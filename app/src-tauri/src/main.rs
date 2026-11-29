@@ -5,6 +5,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+mod headless;
 mod sync;
 mod transfer;
 mod updates;
@@ -153,6 +154,11 @@ fn main() {
             sync::sync_rename,
             sync::sync_forget,
             sync::sync_leave,
+            headless::headless_status,
+            headless::headless_add,
+            headless::headless_remove,
+            headless::headless_set_sync,
+            headless::headless_publish,
         ])
         .setup(move |app| {
             if approving {
