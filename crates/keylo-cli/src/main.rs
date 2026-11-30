@@ -3,6 +3,7 @@
 mod args;
 mod headless_cmd;
 mod mcp;
+mod mfa_cmd;
 mod runner;
 mod sync_cmd;
 mod terminal;
@@ -46,6 +47,7 @@ keylo types                             List secret types and their fields
 keylo get NAME [--clip] [--out FILE] [--field F] [--both]
                                         Print the value (a typed secret's main field, or --field F)
 keylo otp NAME [--clip] | NAME --set     A login's current two-factor code; --set stores its setup key
+keylo mfa setup NAME --provider aws      Provision a login's one-time code via a provider (AWS IAM: creates+enables an MFA device)
 keylo set NAME [--category C] [--username U] [--notes N] [--file FILE]
                                         Add or update (value is prompted, piped, or read from FILE)
 keylo set NAME --type T [--field F=V]... [--category C] [--notes N] [--file FILE]
@@ -150,6 +152,7 @@ fn run(argv: &[String]) -> CliResult<i32> {
         "types" => types_cmd(&c, &args),
         "get" => get(&mut c, &args),
         "otp" | "totp" => otp_cmd(&mut c, &args),
+        "mfa" => mfa_cmd::mfa_cmd(&mut c, &args),
         "set" | "add" => set(&mut c, &args),
         "edit" => edit(&mut c, &args),
         "rm" | "delete" | "remove" => remove(&mut c, &args),
@@ -252,7 +255,10 @@ impl Context {
                 platform::current().verifier_name()
             ));
         }
-        Ok(self.gate.ensure(0, &format!("Keylo: {what}"), true)?)
+        self.gate.ensure(0, &format!("Keylo: {what}"), true)?;
+        // Your own direct access is logged too, so the audit trail is complete.
+        let _ = access::audit(op.as_str(), logged, None, "you (cli)");
+        Ok(())
     }
 
     /// "NAME", "NAME:FIELD", "NAME@ENV" or "NAME@ENV:FIELD", and for a per-environment link the

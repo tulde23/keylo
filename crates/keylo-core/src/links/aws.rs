@@ -154,6 +154,260 @@ impl Aws {
             Ok((scope, target.item_id.clone()))
         }
     }
+
+    // ---------------------------------------------------------------- MFA setup (IAM + STS)
+    // IAM and STS are global services, so these calls carry no region — only the profile.
+
+    /// Runs `aws <args>` with the profile and JSON output, returning the parsed JSON (Null when the
+    /// command prints nothing, as enable-mfa-device does) or a classified error.
+    fn global_call(&self, profile: Option<&str>, args: Vec<String>) -> Result<Value> {
+        let mut all = args;
+        all.extend(["--output".into(), "json".into()]);
+        if let Some(p) = profile {
+            all.extend(["--profile".into(), p.to_string()]);
+        }
+        let out = self.runner.run("aws", &all, None)?;
+        if !out.ok() {
+            return Err(explain(&out, profile));
+        }
+        if out.stdout.trim().is_empty() {
+            return Ok(Value::Null);
+        }
+        serde_json::from_str(&out.stdout).map_err(|e| Error::msg(format!("AWS returned something unexpected: {e}")))
+    }
+
+    /// Whether AWS is signed in for this profile (`sts get-caller-identity`): [`AuthCheck::Ready`]
+    /// with the identity, or [`AuthCheck::NeedsSignIn`] with the command to fix it (for SSO,
+    /// `aws sso login --profile X`). Errors only when the aws CLI isn't installed.
+    pub fn check_auth(&self, profile: Option<&str>) -> Result<AuthCheck> {
+        let mut args = vec!["sts".to_string(), "get-caller-identity".into(), "--output".into(), "json".into()];
+        if let Some(p) = profile {
+            args.extend(["--profile".into(), p.to_string()]);
+        }
+        let out = self.runner.run("aws", &args, None)?;
+        if out.code.is_none() {
+            bail!("{}", not_installed());
+        }
+        if out.ok() {
+            let v: Value = serde_json::from_str(&out.stdout).map_err(|e| Error::msg(format!("AWS returned something unexpected: {e}")))?;
+            return Ok(AuthCheck::Ready(AwsIdentity {
+                account: v["Account"].as_str().unwrap_or_default().to_string(),
+                arn: v["Arn"].as_str().unwrap_or_default().to_string(),
+                user_id: v["UserId"].as_str().unwrap_or_default().to_string(),
+            }));
+        }
+        // Tell "needs sign-in" (prompt the user) apart from a hard error (a missing profile, etc.).
+        let lower = out.stderr.to_lowercase();
+        let needs_sign_in = ["expiredtoken", "the sso session", "token has expired", "unable to locate credentials", "invalidclienttokenid", "unrecognizedclient", "credentials could not be", "please run aws sso login", "sso session associated"]
+            .iter()
+            .any(|k| lower.contains(k));
+        if needs_sign_in {
+            let command = Some(match profile {
+                Some(p) => format!("aws sso login --profile {p}"),
+                None => "aws sso login".into(),
+            });
+            let reason = out.first_error_line().unwrap_or_else(|| "AWS needs you to sign in again.".into());
+            return Ok(AuthCheck::NeedsSignIn { reason, command });
+        }
+        Err(explain(&out, profile))
+    }
+
+    /// Creates a new, not-yet-enabled virtual MFA device and returns its ARN and base32 setup key.
+    /// AWS writes the key to an outfile (never to stdout), so Keylo reads it from a private temp file
+    /// that is zeroed and deleted straight after. The key is the secret; it never touches a command
+    /// line.
+    pub fn create_virtual_mfa(&self, profile: Option<&str>, device_name: &str) -> Result<VirtualMfa> {
+        let outfile = TempOutfile::new()?;
+        let args = vec![
+            "iam".to_string(),
+            "create-virtual-mfa-device".into(),
+            "--virtual-mfa-device-name".into(),
+            device_name.to_string(),
+            "--bootstrap-method".into(),
+            "Base32StringSeed".into(),
+            "--outfile".into(),
+            outfile.path.display().to_string(),
+        ];
+        let v = self.global_call(profile, args)?;
+        let serial = v["VirtualMFADevice"]["SerialNumber"]
+            .as_str()
+            .ok_or_else(|| Error::msg("AWS didn't return the new MFA device's ARN."))?
+            .to_string();
+        let secret_base32 = outfile.read()?;
+        if secret_base32.trim().is_empty() {
+            bail!("AWS created the device but didn't write its setup key.");
+        }
+        Ok(VirtualMfa { serial, secret_base32 })
+    }
+
+    /// Enables (activates) a virtual MFA device with two consecutive codes. Because Keylo holds the
+    /// setup key it can compute both codes at once (this window and the next), so there's no wait.
+    /// The codes are one-time and expire in seconds; only they, never the key, go on the command line.
+    pub fn enable_virtual_mfa(&self, profile: Option<&str>, user_name: &str, serial: &str, code1: &str, code2: &str) -> Result<()> {
+        let args = vec![
+            "iam".to_string(),
+            "enable-mfa-device".into(),
+            "--user-name".into(),
+            user_name.to_string(),
+            "--serial-number".into(),
+            serial.to_string(),
+            "--authentication-code1".into(),
+            code1.to_string(),
+            "--authentication-code2".into(),
+            code2.to_string(),
+        ];
+        self.global_call(profile, args)?;
+        Ok(())
+    }
+
+    /// The serial numbers (ARNs) of the MFA devices already on an IAM user — to show what's there and
+    /// notice when the user is at AWS's limit before creating another.
+    pub fn list_mfa_serials(&self, profile: Option<&str>, user_name: Option<&str>) -> Result<Vec<String>> {
+        let mut args = vec!["iam".to_string(), "list-mfa-devices".into()];
+        if let Some(u) = user_name {
+            args.extend(["--user-name".into(), u.to_string()]);
+        }
+        let v = self.global_call(profile, args)?;
+        Ok(v["MFADevices"].as_array().into_iter().flatten().filter_map(|d| d["SerialNumber"].as_str().map(str::to_string)).collect())
+    }
+}
+
+/// The IAM identity behind the current AWS credentials (from `sts get-caller-identity`).
+#[derive(Debug, Clone)]
+pub struct AwsIdentity {
+    pub account: String,
+    pub arn: String,
+    pub user_id: String,
+}
+
+impl AwsIdentity {
+    /// The IAM user name when this is a user ARN (`arn:aws:iam::acct:user/NAME`), else None — a role
+    /// or an SSO/assumed-role session, which can't own an IAM MFA device under its own name, so the
+    /// caller must name the IAM user to set MFA up for.
+    pub fn iam_user(&self) -> Option<String> {
+        self.arn.rsplit_once(":user/").map(|(_, name)| name.to_string())
+    }
+}
+
+/// Whether AWS is ready, or the user must sign in first.
+#[derive(Debug, Clone)]
+pub enum AuthCheck {
+    Ready(AwsIdentity),
+    NeedsSignIn { reason: String, command: Option<String> },
+}
+
+/// A freshly created, not-yet-enabled virtual MFA device: its ARN and its base32 setup key.
+pub struct VirtualMfa {
+    pub serial: String,
+    pub secret_base32: Zeroizing<String>,
+}
+
+/// The chosen profile from a provider's inputs, or None (the CLI's default).
+fn input_profile(input: &crate::mfa::MfaInput) -> Option<&str> {
+    input.get("profile").map(|s| s.trim()).filter(|s| !s.is_empty())
+}
+
+/// The readable tail of an ARN (`…:user/alice` → `alice`), for a short "signed in as" line.
+fn short_arn(arn: &str) -> String {
+    arn.rsplit(['/', ':']).next().filter(|s| !s.is_empty()).unwrap_or(arn).to_string()
+}
+
+/// AWS IAM as an MFA provider: creates a virtual MFA device, hands back its setup key for Keylo to
+/// store on the login, and enables it with two codes Keylo derives from that key.
+impl crate::mfa::MfaProvider for Aws {
+    fn id(&self) -> &'static str {
+        "aws"
+    }
+
+    fn display_name(&self) -> &'static str {
+        "AWS IAM"
+    }
+
+    fn inputs(&self) -> Vec<crate::mfa::MfaField> {
+        use crate::mfa::{MfaField, MfaFieldKind};
+        let names: Vec<String> = profiles().into_iter().map(|p| p.name).collect();
+        vec![
+            MfaField {
+                id: "profile".into(),
+                label: "AWS profile".into(),
+                kind: if names.is_empty() { MfaFieldKind::Text } else { MfaFieldKind::Choice },
+                required: false,
+                default: None,
+                options: (!names.is_empty()).then_some(names),
+                help: Some("The profile from ~/.aws to use. Leave blank for the default.".into()),
+            },
+            MfaField {
+                id: "user_name".into(),
+                label: "IAM user".into(),
+                kind: MfaFieldKind::Text,
+                required: false,
+                default: None,
+                options: None,
+                help: Some("The IAM user to set MFA up for. Leave blank to use the signed-in user.".into()),
+            },
+            MfaField {
+                id: "device_name".into(),
+                label: "Device name".into(),
+                kind: MfaFieldKind::Text,
+                required: false,
+                default: Some("keylo".into()),
+                options: None,
+                help: Some("A name for the virtual MFA device in AWS.".into()),
+            },
+        ]
+    }
+
+    fn preflight(&self, input: &crate::mfa::MfaInput) -> Result<crate::mfa::MfaReady> {
+        use crate::mfa::MfaReady;
+        match self.check_auth(input_profile(input))? {
+            AuthCheck::Ready(id) => Ok(MfaReady::Ready { summary: format!("Signed in to AWS account {} as {}", id.account, short_arn(&id.arn)) }),
+            AuthCheck::NeedsSignIn { reason, command } => Ok(MfaReady::NeedsSignIn { reason, command }),
+        }
+    }
+
+    fn begin(&self, input: &crate::mfa::MfaInput) -> Result<crate::mfa::MfaDraft> {
+        let profile = input_profile(input);
+        let identity = match self.check_auth(profile)? {
+            AuthCheck::Ready(id) => id,
+            AuthCheck::NeedsSignIn { reason, command } => {
+                let fix = command.map(|c| format!(" Sign in first: {c}")).unwrap_or_default();
+                bail!("{reason}{fix}");
+            }
+        };
+        let user = input
+            .get("user_name")
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or_else(|| identity.iam_user())
+            .ok_or_else(|| Error::msg("This is an SSO or role session with no IAM user of its own. Enter the IAM user to set MFA up for."))?;
+        let device_name = input.get("device_name").map(|s| s.trim()).filter(|s| !s.is_empty()).unwrap_or("keylo").to_string();
+
+        let mfa = self.create_virtual_mfa(profile, &device_name)?;
+
+        // Store as an otpauth:// URI with issuer/account, so the login shows it clearly.
+        let mut totp = crate::totp::Totp::parse(mfa.secret_base32.as_str())?;
+        totp.issuer = Some("AWS".into());
+        totp.account = Some(format!("{user}@{}", identity.account));
+        let setup_key = Zeroizing::new(totp.to_uri("AWS"));
+
+        Ok(crate::mfa::MfaDraft {
+            setup_key,
+            attributes: vec![
+                ("mfa_provider".into(), "aws".into()),
+                ("aws_mfa_serial".into(), mfa.serial.clone()),
+                ("aws_mfa_user".into(), user.clone()),
+                ("aws_profile".into(), profile.unwrap_or("").to_string()),
+            ],
+            summary: format!("Created a virtual MFA device for {user} (AWS account {}).", identity.account),
+        })
+    }
+
+    fn activate(&self, input: &crate::mfa::MfaInput, draft: &crate::mfa::MfaDraft, codes: &crate::mfa::TwoCodes) -> Result<()> {
+        let serial = draft.attribute("aws_mfa_serial").ok_or_else(|| Error::msg("The new MFA device's ARN is missing."))?;
+        let user = draft.attribute("aws_mfa_user").ok_or_else(|| Error::msg("The IAM user is missing."))?;
+        self.enable_virtual_mfa(input_profile(input), user, serial, &codes.code1, &codes.code2)
+    }
 }
 
 /// The profile and region to use: the environment's when settings name one (searching for a
@@ -326,6 +580,44 @@ fn tag_value(text: &str) -> String {
 }
 
 /// A value in a temporary file for `file://` arguments; zeroed and deleted when dropped.
+/// An empty, private temp file for a CLI to write a secret into (an MFA setup key via `--outfile`).
+/// Readable only by this user; its contents are zeroed and the file removed on drop.
+struct TempOutfile {
+    path: PathBuf,
+}
+
+impl TempOutfile {
+    fn new() -> Result<Self> {
+        let path = std::env::temp_dir().join(format!("keylo-{}.tmp", uuid::Uuid::new_v4().simple()));
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        options.open(&path)?;
+        Ok(TempOutfile { path })
+    }
+
+    /// The file's contents, trimmed, as a value to be zeroed.
+    fn read(&self) -> Result<Zeroizing<String>> {
+        Ok(Zeroizing::new(std::fs::read_to_string(&self.path)?.trim().to_string()))
+    }
+}
+
+impl Drop for TempOutfile {
+    fn drop(&mut self) {
+        if let Ok(meta) = std::fs::metadata(&self.path) {
+            if let Ok(mut f) = std::fs::OpenOptions::new().write(true).open(&self.path) {
+                let _ = f.write_all(&vec![0u8; meta.len() as usize]);
+                let _ = f.sync_all();
+            }
+        }
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
 struct TempValue {
     path: PathBuf,
     len: usize,
@@ -623,6 +915,16 @@ mod tests {
 
     fn answer(args: &[String]) -> Output {
         match args[1].as_str() {
+            "get-caller-identity" => ok(r#"{"Account":"123456789012","Arn":"arn:aws:iam::123456789012:user/alice","UserId":"AIDAEXAMPLE"}"#),
+            "create-virtual-mfa-device" => {
+                // AWS writes the seed to --outfile; mirror that, then return the ARN on stdout.
+                if let Some(i) = args.iter().position(|a| a == "--outfile") {
+                    let _ = std::fs::write(&args[i + 1], "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP");
+                }
+                ok(r#"{"VirtualMFADevice":{"SerialNumber":"arn:aws:iam::123456789012:mfa/keylo"}}"#)
+            }
+            "enable-mfa-device" => ok(""),
+            "list-mfa-devices" => ok(r#"{"MFADevices":[{"SerialNumber":"arn:aws:iam::123456789012:mfa/old"}]}"#),
             "list-secrets" => ok(r#"{"SecretList":[{"ARN":"arn:1","Name":"orders/db","Tags":[{"Key":"team","Value":"core"}]},{"ARN":"arn:2","Name":"web/key"}]}"#),
             "get-secret-value" if args.contains(&"orders/db-prod".to_string()) => ok(r#"{"SecretString":"{\"username\":\"p\",\"password\":\"prodpw\",\"port\":5432}"}"#),
             "get-secret-value" => ok(r#"{"SecretString":"{\"username\":\"u\",\"password\":\"pw\",\"port\":5432}"}"#),
@@ -708,5 +1010,61 @@ mod tests {
         let f = fields(&AwsValue::Text(Zeroizing::new("plain".into())));
         assert_eq!((f[0].0.id.as_str(), f[0].1.as_str()), ("value", "plain"));
         assert_eq!(aws_name("my key", &Settings::new()), "keylo/my-key");
+    }
+
+    // --- MFA provider ---
+    use crate::mfa::{MfaInput, MfaProvider, MfaReady, TwoCodes};
+
+    #[test]
+    fn mfa_preflight_reads_the_identity() {
+        let (_calls, aws) = fake();
+        match MfaProvider::preflight(&aws, &MfaInput::new()).unwrap() {
+            MfaReady::Ready { summary } => assert!(summary.contains("123456789012") && summary.contains("alice"), "{summary}"),
+            MfaReady::NeedsSignIn { .. } => panic!("should be signed in"),
+        }
+    }
+
+    #[test]
+    fn mfa_preflight_asks_for_sign_in_when_the_token_expired() {
+        fn expired(args: &[String]) -> Output {
+            if args[1] == "get-caller-identity" {
+                return Output { code: Some(255), stdout: String::new(), stderr: "An error occurred (ExpiredToken) when calling the GetCallerIdentity operation: The security token included in the request is expired".into() };
+            }
+            ok("{}")
+        }
+        let aws = Aws::new(Arc::new(Fake { calls: Mutex::new(vec![]), answer: expired }));
+        let mut input = MfaInput::new();
+        input.insert("profile".into(), "work".into());
+        match MfaProvider::preflight(&aws, &input).unwrap() {
+            MfaReady::NeedsSignIn { command, .. } => assert_eq!(command.as_deref(), Some("aws sso login --profile work")),
+            MfaReady::Ready { .. } => panic!("expired token should ask for sign-in"),
+        }
+    }
+
+    #[test]
+    fn mfa_begin_creates_a_device_and_returns_an_otpauth_key() {
+        let (calls, aws) = fake();
+        let draft = MfaProvider::begin(&aws, &MfaInput::new()).unwrap();
+        assert!(draft.setup_key.starts_with("otpauth://totp/"), "{}", &*draft.setup_key);
+        assert!(draft.setup_key.contains("issuer=AWS"));
+        assert_eq!(draft.attribute("aws_mfa_serial"), Some("arn:aws:iam::123456789012:mfa/keylo"));
+        assert_eq!(draft.attribute("aws_mfa_user"), Some("alice"));
+        // The seed went to AWS's --outfile, never onto the command line.
+        let create = calls.calls.lock().unwrap().iter().find(|c| c.get(1).map(String::as_str) == Some("create-virtual-mfa-device")).cloned().unwrap();
+        assert!(create.iter().any(|a| a == "Base32StringSeed"));
+        assert!(!create.iter().any(|a| a.contains("JBSWY3DP")), "the seed must not be a command-line argument");
+    }
+
+    #[test]
+    fn mfa_activate_enables_with_two_derived_codes() {
+        let (calls, aws) = fake();
+        let draft = MfaProvider::begin(&aws, &MfaInput::new()).unwrap();
+        let codes = TwoCodes::from_key(&draft.setup_key).unwrap();
+        assert_ne!(codes.code1, codes.code2, "two consecutive windows give different codes");
+        MfaProvider::activate(&aws, &MfaInput::new(), &draft, &codes).unwrap();
+        let enable = calls.calls.lock().unwrap().iter().find(|c| c.get(1).map(String::as_str) == Some("enable-mfa-device")).cloned().unwrap();
+        assert!(enable.iter().any(|a| a == "--user-name"));
+        assert!(enable.windows(2).any(|w| w[0] == "--authentication-code1" && w[1] == codes.code1));
+        assert!(enable.windows(2).any(|w| w[0] == "--authentication-code2" && w[1] == codes.code2));
     }
 }

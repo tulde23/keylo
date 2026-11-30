@@ -449,6 +449,7 @@ pub async fn reveal(
     .await
     .map_err(|e| e.to_string())??;
     let _ = Activity::default().record_use(&name, "viewed");
+    let _ = keylo_core::access::audit("get", std::slice::from_ref(&name), None, "you (app)");
     Ok(fields)
 }
 
@@ -491,6 +492,7 @@ pub async fn otp_code(window: WebviewWindow, state: State<'_, AppState>, name: S
         let fields = read_fields(&name, false, None)?;
         let key = fields.get(&field).ok_or_else(|| format!("'{name}' has no one-time code."))?;
         let now = keylo_core::totp::Totp::parse(key).map_err(err)?.now();
+        let _ = keylo_core::access::audit("get", std::slice::from_ref(&name), None, "you (app)");
         Ok(OtpCode { code: now.code, seconds_left: now.seconds_left, period: now.period })
     })
     .await
@@ -544,6 +546,7 @@ pub async fn copy_field(
     });
     if is_secret {
         let _ = Activity::default().record_use(&name, "copied");
+        let _ = keylo_core::access::audit("get", std::slice::from_ref(&name), None, "you (app)");
     }
     Ok(seconds)
 }

@@ -83,6 +83,13 @@ impl Totp {
         format!("{code:0width$}", width = self.digits as usize)
     }
 
+    /// Two consecutive codes — this period and the next — for registering a device that must see the
+    /// clock advance, e.g. AWS `enable-mfa-device`. No waiting: both are derived from the key.
+    pub fn consecutive_codes(&self, unix_seconds: u64) -> (String, String) {
+        let window = unix_seconds - unix_seconds % self.period;
+        (self.code_at(window), self.code_at(window + self.period))
+    }
+
     /// The code now.
     pub fn now(&self) -> Code {
         let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);

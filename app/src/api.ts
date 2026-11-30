@@ -422,6 +422,32 @@ export interface HeadlessPublishResult {
   skippedFileBacked: string[];
 }
 
+export type MfaFieldKind = "text" | "choice";
+
+export interface MfaField {
+  id: string;
+  label: string;
+  kind: MfaFieldKind;
+  required: boolean;
+  default: string | null;
+  options: string[] | null;
+  help: string | null;
+}
+
+export interface MfaProvider {
+  id: string;
+  displayName: string;
+  inputs: MfaField[];
+}
+
+export interface MfaReady {
+  ready: boolean;
+  summary: string | null;
+  reason: string | null;
+  /** When not ready, the command to sign in with (e.g. `aws sso login --profile X`). */
+  command: string | null;
+}
+
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   checkUpdate: () => invoke<UpdateInfo>("check_update"),
@@ -509,6 +535,10 @@ export const api = {
   createLinks: (input: LinkInput) => invoke<{ created: string[]; failed: string[] }>("create_links", { input }),
   pushPreview: (providerId: string, name: string) => invoke<PushPreview>("push_preview", { providerId, name }),
   pushSecret: (providerId: string, name: string) => invoke<PushResult>("push_secret", { providerId, name }),
+  mfaProviders: () => invoke<MfaProvider[]>("mfa_providers"),
+  mfaPreflight: (providerId: string, input: Record<string, string>) => invoke<MfaReady>("mfa_preflight", { providerId, input }),
+  mfaSetup: (providerId: string, secretName: string, input: Record<string, string>) =>
+    invoke<string>("mfa_setup", { providerId, secretName, input }),
   headlessStatus: () => invoke<HeadlessStatus>("headless_status"),
   headlessAdd: (names: string[], keepInSync: boolean) => invoke<void>("headless_add", { names, keepInSync }),
   headlessRemove: (name: string) => invoke<void>("headless_remove", { name }),

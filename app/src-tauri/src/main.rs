@@ -6,6 +6,7 @@
 
 mod commands;
 mod headless;
+mod mfa;
 mod sync;
 mod transfer;
 mod updates;
@@ -163,6 +164,9 @@ fn main() {
             headless::headless_remove,
             headless::headless_set_sync,
             headless::headless_publish,
+            mfa::mfa_providers,
+            mfa::mfa_preflight,
+            mfa::mfa_setup,
         ])
         .setup(move |app| {
             if approving {
