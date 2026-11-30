@@ -1,6 +1,5 @@
 import { createElement, Fragment, useEffect, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
-import { Bot, BookOpen, Crosshair, Fingerprint, HardDrive, Share2, ShieldAlert, ShieldCheck, ShieldQuestion, X, type LucideIcon } from "lucide-react";
+import { Bot, BookOpen, ChevronLeft, Crosshair, Fingerprint, HardDrive, Share2, ShieldAlert, ShieldCheck, ShieldQuestion, type LucideIcon } from "lucide-react";
 import { api, bandClass, message, type PostureCheck, type PostureLevel, type PostureReport } from "../api";
 import type { Run } from "../App";
 
@@ -20,9 +19,9 @@ const TOPICS: { slug: string; label: string; desc: string; icon: LucideIcon }[] 
 ];
 
 /**
- * Settings → Security: a read-out of the install's security posture (the same score and advisory
- * findings as `keylo audit`), each linking into the per-OS security help topics. Advisory, not a
- * verdict — Keylo's deliberate choices stay "Strong".
+ * The Security view (its own tab in the top bar): the install's security posture — the same score and
+ * advisory findings as `keylo audit` — and, inline, the per-OS security help topics. Advisory, not a
+ * verdict: Keylo's deliberate choices stay "Strong".
  */
 export default function SecuritySection({ run }: { run: Run }) {
   const [report, setReport] = useState<PostureReport | null>(null);
@@ -32,21 +31,23 @@ export default function SecuritySection({ run }: { run: Run }) {
     run(api.securityPosture).then((r) => r && setReport(r));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return (
-    <>
-      <section className="card">
-        <div className="card-header">
-          <div>
-            <h2>Security posture</h2>
-            <p className="muted">
-              How this install is set up, scored 0–100. Advice, not a verdict — Keylo's choices (OS‑key vs passphrase,
-              the identity check vs always‑ask) are legitimate, so a lower score means a wider attack surface, not a mistake.
-            </p>
-          </div>
-          <button className="button" onClick={() => setTopic("overview")}><BookOpen size={16} /> Security models</button>
-        </div>
+  if (topic) return <HelpReader topic={topic} onTopic={setTopic} onBack={() => setTopic(null)} />;
 
-        {report && (
+  return (
+    <main className="page wide security-page">
+      <div className="card-header security-head">
+        <div>
+          <h1>Security posture</h1>
+          <p className="muted">
+            How this install is set up, scored 0–100. Advice, not a verdict — Keylo's choices (OS‑key vs passphrase,
+            the identity check vs always‑ask) are legitimate, so a lower score means a wider attack surface, not a mistake.
+          </p>
+        </div>
+        <button className="button" onClick={() => setTopic("overview")}><BookOpen size={16} /> Security models</button>
+      </div>
+
+      {report ? (
+        <>
           <div className={`posture-score ${bandClass(report.score)}`}>
             <div className="posture-number"><strong>{report.score}</strong><span>/100</span></div>
             <div className="posture-band">
@@ -58,17 +59,15 @@ export default function SecuritySection({ run }: { run: Run }) {
               </small>
             </div>
           </div>
-        )}
 
-        {report && (
           <ul className="posture-list">
             {report.checks.map((c) => <CheckRow key={c.id} check={c} onLearn={() => setTopic(c.helpTopic)} />)}
           </ul>
-        )}
-      </section>
-
-      {topic && <HelpDialog topic={topic} onTopic={setTopic} onClose={() => setTopic(null)} />}
-    </>
+        </>
+      ) : (
+        <p className="muted">Loading…</p>
+      )}
+    </main>
   );
 }
 
@@ -91,7 +90,8 @@ function CheckRow({ check, onLearn }: { check: PostureCheck; onLearn: () => void
   );
 }
 
-function HelpDialog({ topic, onTopic, onClose }: { topic: string; onTopic: (t: string) => void; onClose: () => void }) {
+/** The security-models help, rendered inline in the Security view (no modal): topic tabs + markdown. */
+function HelpReader({ topic, onTopic, onBack }: { topic: string; onTopic: (t: string) => void; onBack: () => void }) {
   const [text, setText] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -101,41 +101,26 @@ function HelpDialog({ topic, onTopic, onClose }: { topic: string; onTopic: (t: s
     api.securityHelp(topic).then(setText).catch((e) => setError(message(e)));
   }, [topic]);
 
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [onClose]);
-
-  const active = TOPICS.find((t) => t.slug === topic) ?? TOPICS[0];
-
-  return createPortal(
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="help-dialog" role="dialog" aria-modal="true" aria-label="Security models">
-        <aside className="help-rail">
-          <div className="help-rail-head"><ShieldCheck size={18} /> <span>Security models</span></div>
-          <nav role="tablist" aria-orientation="vertical">
-            {TOPICS.map((t) => (
-              <button key={t.slug} role="tab" aria-selected={t.slug === topic}
-                className={`help-topic${t.slug === topic ? " active" : ""}`} onClick={() => onTopic(t.slug)}>
-                <t.icon size={17} aria-hidden />
-                <span><strong>{t.label}</strong><small>{t.desc}</small></span>
-              </button>
-            ))}
-          </nav>
-        </aside>
-        <div className="help-main">
-          <div className="help-hero">
-            <active.icon size={20} aria-hidden /> <span>{active.label}</span>
-            <button className="icon-button help-close" onClick={onClose} aria-label="Close"><X size={18} /></button>
-          </div>
-          <div className="help-content posture-help" role="tabpanel" aria-label={active.label}>
-            {error ? <p className="notice">{error}</p> : text === null ? <p className="muted">Loading…</p> : <Markdown text={text} />}
-          </div>
-        </div>
+  return (
+    <main className="page wide security-page help-page">
+      <div className="help-page-head">
+        <button className="button small" onClick={onBack}><ChevronLeft size={16} /> Back to posture</button>
+        <h1>Security models</h1>
       </div>
-    </div>,
-    document.body,
+
+      <nav className="help-tabs" role="tablist" aria-label="Security topics">
+        {TOPICS.map((t) => (
+          <button key={t.slug} role="tab" aria-selected={t.slug === topic}
+            className={`help-tab${t.slug === topic ? " active" : ""}`} onClick={() => onTopic(t.slug)}>
+            <t.icon size={16} aria-hidden /> {t.label}
+          </button>
+        ))}
+      </nav>
+
+      <div className="help-content posture-help" role="tabpanel">
+        {error ? <p className="notice">{error}</p> : text === null ? <p className="muted">Loading…</p> : <Markdown text={text} />}
+      </div>
+    </main>
   );
 }
 

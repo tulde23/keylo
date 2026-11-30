@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Activity, FileDown, FolderDown, Link2, Lock, Plus, Search, Settings, X } from "lucide-react";
+import { Activity, FileDown, FolderDown, Link2, Lock, Plus, Search, Settings, ShieldCheck, X } from "lucide-react";
 import { IS_MAC, shortcut } from "./ui";
 
 export const TAGLINE = "Agents use them. Never see them.";
@@ -19,6 +19,8 @@ export default function TopBar(props: {
   onSettings: () => void;
   onActivity: () => void;
   activityActive: boolean;
+  onSecurity: () => void;
+  securityActive: boolean;
   onLock: () => void;
   settingsActive: boolean;
   lockTitle: string;
@@ -94,6 +96,10 @@ export default function TopBar(props: {
         <button className={`tile quiet${props.activityActive ? " active" : ""}`} onClick={props.onActivity}
           title="Activity: every use of a secret by an agent or tool" aria-label="Activity">
           <Activity size={18} />
+        </button>
+        <button className={`tile quiet${props.securityActive ? " active" : ""}`} onClick={props.onSecurity}
+          title="Security: posture score and the tradeoffs behind it" aria-label="Security">
+          <ShieldCheck size={18} />
         </button>
         <button className={`tile quiet${props.settingsActive ? " active" : ""}`} onClick={props.onSettings} title="Settings" aria-label="Settings">
           <Settings size={18} />

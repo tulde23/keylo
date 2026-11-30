@@ -15,6 +15,7 @@ import SecretDetail from "./components/SecretDetail";
 import SecretEditor from "./components/SecretEditor";
 import SettingsView from "./components/SettingsView";
 import ActivityView from "./components/ActivityView";
+import SecuritySection from "./components/SecuritySection";
 import Footer from "./components/Footer";
 import TopBar from "./components/TopBar";
 import UpdateNotice from "./components/UpdateNotice";
@@ -47,9 +48,8 @@ function Shell() {
   const [importing, setImporting] = useState<string[] | null>(null);
   const [linking, setLinking] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<string | undefined>(undefined);
   const [posture, setPosture] = useState<PostureReport | null>(null);
-  const openSettings = (tab?: string) => { setSettingsTab(tab); setSettingsOpen(true); };
+  const showSecurity = () => { setSettingsOpen(false); setView("security"); setQuery(""); setSelected(null); };
   const [dropping, setDropping] = useState(false);
   // False from unlock until the first load finishes, so a slow vault (e.g. just after a reinstall)
   // shows a splash instead of flashing an empty "no secrets" screen.
@@ -259,9 +259,11 @@ function Shell() {
           if (picked?.length) addImports(picked);
         }}
         onLink={() => setLinking(true)}
-        onSettings={() => (settingsOpen ? setSettingsOpen(false) : openSettings())}
+        onSettings={() => setSettingsOpen(!settingsOpen)}
         onActivity={() => { setSettingsOpen(false); setView("activity"); setQuery(""); setSelected(null); }}
         activityActive={view === "activity" && !settingsOpen}
+        onSecurity={showSecurity}
+        securityActive={view === "security" && !settingsOpen}
         onLock={lock}
         settingsActive={settingsOpen}
         lockTitle={lockTitle}
@@ -304,7 +306,8 @@ function Shell() {
         </>
       )}
       {view === "activity" && <ActivityView run={run} version={dataVersion} />}
-      <Footer info={info} posture={posture} onOpenSecurity={() => openSettings("security")} />
+      {view === "security" && <SecuritySection run={run} />}
+      <Footer info={info} posture={posture} onOpenSecurity={showSecurity} />
       {settingsOpen && (
         <SettingsView
           info={info}
@@ -317,7 +320,6 @@ function Shell() {
           onDataChanged={() => { run(refresh); api.types().then(setTypes).catch(() => {}); }}
           onClose={() => setSettingsOpen(false)}
           version={dataVersion}
-          initialTab={settingsTab}
         />
       )}
       {editing && (

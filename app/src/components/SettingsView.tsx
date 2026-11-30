@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Bot, Folder, FolderSync, Gauge, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Plus, Settings2, Shapes, ShieldCheck, TerminalSquare, Trash2, X, type LucideIcon } from "lucide-react";
+import { Bot, Folder, FolderSync, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Plus, Settings2, Shapes, ShieldCheck, TerminalSquare, Trash2, X, type LucideIcon } from "lucide-react";
 import { api, message, timeAgo, type CategorySummary, type ClaudeStatus, type AccessKey, type AppInfo, type KeyInput, type Secret, type SecretType, type Settings } from "../api";
 import TypesSection from "./TypesSection";
 import BackupSection from "./BackupSection";
 import SyncSection from "./SyncSection";
 import HeadlessSection from "./HeadlessSection";
-import SecuritySection from "./SecuritySection";
 import VaultsSection from "./VaultsSection";
 import VaultSecuritySection from "./VaultSecuritySection";
 import HelpSection from "./HelpSection";
@@ -15,12 +14,11 @@ import { autoCheck, setAutoCheck, SHOW_UPDATE } from "./UpdateNotice";
 import type { Run } from "../App";
 import { Drawer, IconTile, Modal, SecretIcon, useToast } from "./ui";
 
-type Tab = "general" | "appearance" | "security" | "agents" | "types" | "vaults" | "sync" | "headless" | "backup" | "help" | "about";
+type Tab = "general" | "appearance" | "agents" | "types" | "vaults" | "sync" | "headless" | "backup" | "help" | "about";
 
 const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id: "general", label: "General", icon: Settings2 },
   { id: "appearance", label: "Appearance", icon: Palette },
-  { id: "security", label: "Security", icon: Gauge },
   { id: "agents", label: "Agents", icon: Bot },
   { id: "types", label: "Secret types", icon: Shapes },
   { id: "vaults", label: "Vault providers", icon: Link2 },
@@ -47,15 +45,9 @@ export default function SettingsView(props: {
   onClose: () => void;
   /** Bumped when Keylo's data changed outside the window: keys, settings and Claude Code's status reload. */
   version: number;
-  /** Which tab to open on (e.g. the footer's security badge opens "security"). */
-  initialTab?: string;
 }) {
   const { info, run, onClose } = props;
-  const [tab, setTab] = useState<Tab>((props.initialTab as Tab) ?? "general");
-  // Opening Settings again on a specific tab (the security badge) while it's already open switches to it.
-  useEffect(() => {
-    if (props.initialTab) setTab(props.initialTab as Tab);
-  }, [props.initialTab]);
+  const [tab, setTab] = useState<Tab>("general");
   const toast = useToast();
   const [saved, setSaved] = useState<Settings | null>(null);
   const [draft, setDraft] = useState<Settings | null>(null);
@@ -181,8 +173,6 @@ export default function SettingsView(props: {
       {tab === "general" && <VaultSecuritySection run={run} platform={info.platform} verifierName={info.verifierName} />}
 
       {tab === "appearance" && <AppearanceSection run={run} />}
-
-      {tab === "security" && <SecuritySection run={run} />}
 
       {tab === "agents" && (
       <section className="card">
