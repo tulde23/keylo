@@ -237,6 +237,8 @@ kbd { font-size: 11px; border: 1px solid var(--border); border-radius: 4px; padd
 .form-row { display: flex; flex-direction: column; gap: 5px; }
 .form-row > span, .form-label { font-weight: 600; font-size: 13px; }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+/* Keep inputs on one baseline even when a label wraps to two lines. */
+.form-grid.align-end { align-items: end; }
 .form-actions { display: flex; justify-content: flex-end; gap: 8px; }
 input[type="text"], input[type="password"], input[type="number"], input:not([type]), textarea {
   width: 100%; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg);
@@ -475,7 +477,7 @@ select {
 
 /* ------------------------------------------------------------------ settings dialog */
 .settings-backdrop { position: fixed; inset: 0; z-index: 8; background: rgba(0, 0, 0, 0.35); display: grid; place-items: center; padding: 24px; animation: fade-in 140ms ease-out; }
-.settings-dialog { width: min(960px, 100%); height: min(720px, 100%); display: grid; grid-template-columns: 210px 1fr; background: var(--bg); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; }
+.settings-dialog { width: min(1080px, 100%); height: min(760px, 100%); display: grid; grid-template-columns: 220px 1fr; background: var(--bg); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; }
 .settings-tabs { display: flex; flex-direction: column; gap: 2px; padding: 18px 10px; background: var(--sidebar); border-right: 1px solid var(--border); overflow-y: auto; }
 .settings-tabs h2 { font-size: 17px; padding: 0 10px 12px; }
 .settings-tab { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: none; border-radius: 8px; background: transparent; text-align: left; cursor: pointer; color: var(--text); }

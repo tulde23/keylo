@@ -145,7 +145,7 @@ export default function SettingsView(props: {
                 </label>
               ))}
             </fieldset>
-            <div className="form-grid">
+            <div className="form-grid align-end">
               <label className="form-row">
                 <span>Session length (minutes)</span>
                 <input type="number" min={1} max={1440} value={draft.sessionMinutes}
