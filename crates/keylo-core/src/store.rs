@@ -273,6 +273,23 @@ impl SecretStore {
         Ok(moved)
     }
 
+    /// Like [`Self::recategorize_all`] but for a whole subtree: every secret at or under `from` moves,
+    /// keeping its path below `from` (`"Product Development"` → `"Products"` also moves
+    /// `"Product Development/AWS"` → `"Products/AWS"`). `to` of None uncategorizes the subtree.
+    pub fn recategorize_subtree(&self, from: &str, to: Option<&str>) -> Result<usize> {
+        let mut moved = 0;
+        for s in self
+            .list()?
+            .into_iter()
+            .filter(|s| s.category.as_deref().is_some_and(|c| crate::category::is_under(c, from)))
+        {
+            let new = to.and_then(|to| crate::category::rename_path(s.category.as_deref().unwrap_or(""), from, to));
+            self.update_details(&s.name, Some(new.as_deref().unwrap_or("")), None, None)?;
+            moved += 1;
+        }
+        Ok(moved)
+    }
+
     pub fn delete(&self, name: &str) -> Result<bool> {
         let Some(details) = creds().read_details(&self.target(name))? else { return Ok(false) };
         creds().delete(&details.target)?;

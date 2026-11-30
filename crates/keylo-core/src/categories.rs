@@ -109,7 +109,8 @@ impl CategoryCatalog {
         self.save()
     }
 
-    /// Renames a category on every secret in it. Renaming onto an existing category merges the two
+    /// Renames a category and its whole subtree: `Product Development` → `Products` also moves
+    /// `Product Development/AWS` → `Products/AWS`. Renaming onto an existing category merges the two
     /// (the target keeps its own style). Returns how many secrets moved.
     pub fn rename(&mut self, store: &SecretStore, from: &str, to: &str) -> Result<usize> {
         let to = validate(to)?;
@@ -120,21 +121,26 @@ impl CategoryCatalog {
             .chain(self.entries.keys().cloned())
             .find(|c| eq_ic(c, &to) && !eq_ic(c, from));
         let to = existing.unwrap_or(to);
-        let moved = store.recategorize_all(from, Some(&to))?;
-        let style = self.key(from).and_then(|k| self.entries.remove(&k));
-        if self.key(&to).is_none() {
-            self.entries.insert(to, style.unwrap_or_default());
+        let moved = store.recategorize_subtree(from, Some(&to))?;
+        // Move the style of `from` and of every descendant category to the new prefix.
+        let keys: Vec<String> = self.entries.keys().filter(|k| crate::category::is_under(k, from)).cloned().collect();
+        for k in keys {
+            let Some(style) = self.entries.remove(&k) else { continue };
+            if let Some(new_key) = crate::category::rename_path(&k, from, &to) {
+                self.entries.entry(new_key).or_insert(style); // don't clobber the target's own style
+            }
         }
         self.save()?;
         Ok(moved)
     }
 
-    /// Removes a category. Its secrets move to `move_to` (None: uncategorized), or are deleted with
-    /// `delete_secrets`. Returns how many secrets were affected.
+    /// Removes a category and its whole subtree. The secrets in it (and under it) move to `move_to`
+    /// keeping their path below `name` (None: uncategorized), or are deleted with `delete_secrets`.
+    /// Returns how many secrets were affected.
     pub fn delete(&mut self, store: &SecretStore, name: &str, move_to: Option<&str>, delete_secrets: bool) -> Result<usize> {
         let affected = if delete_secrets {
             let mut n = 0;
-            for s in store.list()?.into_iter().filter(|s| s.category.as_deref().is_some_and(|c| eq_ic(c, name))) {
+            for s in store.list()?.into_iter().filter(|s| s.category.as_deref().is_some_and(|c| crate::category::is_under(c, name))) {
                 if store.delete(&s.name)? {
                     n += 1;
                 }
@@ -151,9 +157,11 @@ impl CategoryCatalog {
                 }
                 None => None,
             };
-            store.recategorize_all(name, target.as_deref())?
+            store.recategorize_subtree(name, target.as_deref())?
         };
-        if let Some(k) = self.key(name) {
+        // Drop the style of this category and of every descendant.
+        let keys: Vec<String> = self.entries.keys().filter(|k| crate::category::is_under(k, name)).cloned().collect();
+        for k in keys {
             self.entries.remove(&k);
         }
         self.save()?;
@@ -174,13 +182,15 @@ fn validate(name: &str) -> Result<String> {
     if name.is_empty() {
         bail!("Category name is required.");
     }
-    if name.encode_utf16().count() > MAX_CATEGORY_LENGTH {
-        bail!("Category is longer than {MAX_CATEGORY_LENGTH} characters.");
-    }
     if name.chars().any(char::is_control) {
         bail!("Category cannot contain control characters.");
     }
-    Ok(name.to_string())
+    // Categories are slash-delimited paths ("Product Development/AWS"); trim the parts and reject empties.
+    let name = crate::category::normalize(name)?;
+    if name.encode_utf16().count() > MAX_CATEGORY_LENGTH {
+        bail!("Category is longer than {MAX_CATEGORY_LENGTH} characters.");
+    }
+    Ok(name)
 }
 
 #[cfg(test)]
@@ -216,6 +226,42 @@ mod tests {
         let all = catalog.all(&store.list().unwrap());
         assert_eq!(all.len(), 1);
         assert_eq!((all[0].name.as_str(), all[0].count), ("production", 2));
+    }
+
+    #[test]
+    fn renaming_a_parent_moves_the_whole_subtree() {
+        let dir = testing::setup();
+        let store = SecretStore::new(Some(&dir), Some(&testing::prefix()));
+        let mut catalog = CategoryCatalog::in_dir(&dir);
+        add(&store, "a", "Product Development/AWS");
+        add(&store, "b", "Product Development/Docker");
+        add(&store, "c", "Other");
+
+        assert_eq!(catalog.rename(&store, "Product Development", "Products").unwrap(), 2);
+        assert_eq!(category_of(&store, "a").as_deref(), Some("Products/AWS"));
+        assert_eq!(category_of(&store, "b").as_deref(), Some("Products/Docker"));
+        assert_eq!(category_of(&store, "c").as_deref(), Some("Other"));
+    }
+
+    #[test]
+    fn deleting_a_parent_moves_the_subtree_under_the_target() {
+        let dir = testing::setup();
+        let store = SecretStore::new(Some(&dir), Some(&testing::prefix()));
+        let mut catalog = CategoryCatalog::in_dir(&dir);
+        add(&store, "a", "Product Development/AWS");
+        add(&store, "b", "Product Development");
+
+        assert_eq!(catalog.delete(&store, "Product Development", Some("Archive"), false).unwrap(), 2);
+        assert_eq!(category_of(&store, "a").as_deref(), Some("Archive/AWS"));
+        assert_eq!(category_of(&store, "b").as_deref(), Some("Archive"));
+    }
+
+    #[test]
+    fn paths_with_empty_parts_are_rejected() {
+        let dir = testing::setup();
+        let mut catalog = CategoryCatalog::in_dir(&dir);
+        assert!(catalog.create("a//b", None, None).is_err());
+        assert!(catalog.create("Product Development/AWS", None, None).is_ok());
     }
 
     #[test]
