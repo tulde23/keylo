@@ -546,3 +546,74 @@ select {
 .pick-empty { padding: 8px; }
 .pick-search { display: flex; align-items: center; gap: 6px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .pick-search input { flex: 1; border: none !important; background: transparent !important; padding: 7px 0 !important; outline: none; }
+
+/* ---------------------------------------------------------------- Security posture (Settings → Security) */
+.posture-score {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 16px 18px;
+  margin: 14px 0 18px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--level, var(--accent));
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.posture-score.strong { --level: #1a9e5f; }
+.posture-score.reasonable { --level: #c58a1a; }
+.posture-score.consider { --level: #d1453b; }
+.posture-number { display: flex; align-items: baseline; gap: 2px; color: var(--level); }
+.posture-number strong { font-size: 2.6rem; line-height: 1; font-weight: 700; }
+.posture-number span { font-size: 1rem; color: var(--muted); }
+.posture-band { display: flex; flex-direction: column; gap: 3px; }
+.posture-band strong { font-size: 1.1rem; }
+
+.posture-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.posture-check {
+  display: flex;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.posture-check.strong { --level: #1a9e5f; }
+.posture-check.reasonable { --level: #c58a1a; }
+.posture-check.consider { --level: #d1453b; }
+.posture-icon { color: var(--level); flex: none; margin-top: 2px; }
+.posture-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.posture-head { display: flex; align-items: center; gap: 8px; }
+.posture-chip {
+  font-size: .72rem;
+  font-weight: 600;
+  padding: 1px 8px;
+  border-radius: 999px;
+  color: var(--level);
+  background: color-mix(in srgb, var(--level) 14%, transparent);
+}
+.posture-finding { font-size: .92rem; }
+.posture-tradeoff { line-height: 1.4; }
+.posture-suggestion {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 3px 8px;
+  font-size: .82rem;
+  background: var(--hover);
+  border-radius: 6px;
+  white-space: pre-wrap;
+}
+.posture-why { flex: none; align-self: center; }
+
+/* Help topics in the modal */
+.posture-topics { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.posture-help { max-height: 56vh; overflow-y: auto; line-height: 1.55; }
+.posture-help h2 { font-size: 1.25rem; margin: 2px 0 10px; }
+.posture-help h3 { font-size: 1.05rem; margin: 18px 0 6px; }
+.posture-help h4 { font-size: .95rem; margin: 14px 0 4px; }
+.posture-help p { margin: 0 0 10px; }
+.posture-help ul { margin: 0 0 10px; padding-left: 20px; }
+.posture-help li { margin: 3px 0; }
+.posture-help code { background: var(--hover); padding: 1px 5px; border-radius: 5px; font-size: .86em; }
+.posture-table { border-collapse: collapse; width: 100%; margin: 4px 0 14px; font-size: .88rem; }
+.posture-table th, .posture-table td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+.posture-table th { background: var(--hover); font-weight: 600; }

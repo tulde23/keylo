@@ -14,6 +14,24 @@ export interface AppInfo {
   keyloPath: string;
 }
 
+export type PostureLevel = "strong" | "reasonable" | "consider";
+
+export interface PostureCheck {
+  id: string;
+  title: string;
+  level: PostureLevel;
+  finding: string;
+  tradeoff: string;
+  suggestion: string | null;
+  helpTopic: string;
+}
+
+export interface PostureReport {
+  score: number;
+  band: string;
+  checks: PostureCheck[];
+}
+
 export interface Status {
   unlocked: boolean;
   mode: HelloMode;
@@ -546,6 +564,8 @@ export const api = {
   headlessPublish: (passphrase: string) => invoke<HeadlessPublishResult>("headless_publish", { passphrase }),
   approval: () => invoke<Approval | null>("approval_request"),
   answerApproval: (choice: "deny" | "once" | "always") => invoke<void>("answer_approval", { choice }),
+  securityPosture: () => invoke<PostureReport>("security_posture"),
+  securityHelp: (topic: string) => invoke<string>("security_help", { topic }),
 };
 
 export function message(e: unknown): string {
