@@ -8,11 +8,13 @@
 //! secrets you pick. Publishing itself is a macOS/Linux feature (the headless vault is unix-only);
 //! the chosen set can be managed anywhere.
 
+use std::time::Duration;
+
 use keylo_core::headless::{classify, content_hash, HeadlessPlan, HeadlessState};
 use keylo_core::store::SecretStore;
 use keylo_core::{paths, platform::RawCredential};
 use serde::Serialize;
-use tauri::{State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
 use crate::commands::{ensure, err, Res};
 use crate::AppState;
@@ -47,6 +49,9 @@ pub struct HeadlessStatusDto {
     /// Drift was computed against the live values (the vault is open and readable without a prompt);
     /// when false, each entry's state is only what the plan recorded at its last publish.
     live: bool,
+    /// Auto-sync is armed: the headless passphrase is held for this session, so keep-in-sync secrets
+    /// re-publish on their own when they change. Set by a manual publish; cleared on lock/quit.
+    armed: bool,
     entries: Vec<HeadlessEntryDto>,
 }
 
@@ -66,6 +71,7 @@ fn state_name(s: HeadlessState) -> &'static str {
 #[tauri::command]
 pub async fn headless_status(state: State<'_, AppState>) -> Res<HeadlessStatusDto> {
     let live = !state.gate.lock().unwrap().needs_verification(true);
+    let armed = SUPPORTED && state.headless_pass.lock().unwrap().is_some();
     blocking(move || {
         let plan = HeadlessPlan::default();
         let store = SecretStore::default();
@@ -84,7 +90,7 @@ pub async fn headless_status(state: State<'_, AppState>) -> Res<HeadlessStatusDt
             };
             entries.push(HeadlessEntryDto { name: e.name.clone(), keep_in_sync: e.keep_in_sync, state: st });
         }
-        Ok(HeadlessStatusDto { supported: SUPPORTED, exists: headless_file_exists(), live, entries })
+        Ok(HeadlessStatusDto { supported: SUPPORTED, exists: headless_file_exists(), live, armed, entries })
     })
     .await
 }
@@ -141,7 +147,9 @@ pub async fn headless_publish(window: WebviewWindow, state: State<'_, AppState>,
         return Err("Publishing to a headless vault is a macOS or Linux feature.".into());
     }
     ensure(&window, &state, "Keylo: publish secrets for headless access", true).await?;
-    blocking(move || {
+    // Kept for this session so keep-in-sync secrets can auto-republish (dropped on lock/quit).
+    let session_pass = passphrase.clone();
+    let result = blocking(move || {
         let plan = HeadlessPlan::default();
         if plan.entries().is_empty() {
             keylo_core::bail!("No secrets are chosen for headless access yet.");
@@ -173,5 +181,60 @@ pub async fn headless_publish(window: WebviewWindow, state: State<'_, AppState>,
         }
         Ok(HeadlessPublishDto { written: result.written, removed: result.removed, skipped_missing: missing, skipped_file_backed: file_backed })
     })
-    .await
+    .await?;
+    *state.headless_pass.lock().unwrap() = Some(zeroize::Zeroizing::new(session_pass));
+    Ok(result)
+}
+
+/// One auto-sync pass: re-publishes every keep-in-sync secret whose value has drifted since its last
+/// publish, writing only those (no reconcile — other published secrets are untouched). Returns how
+/// many were rewritten. Pending (never-published) secrets are left for a manual publish.
+fn auto_sync_once(passphrase: &str) -> keylo_core::Result<usize> {
+    let mut plan = HeadlessPlan::default();
+    let store = SecretStore::default();
+    let mut creds: Vec<RawCredential> = Vec::new();
+    let mut hashes: Vec<(String, String)> = Vec::new();
+    for e in plan.entries() {
+        if !e.keep_in_sync {
+            continue;
+        }
+        if let Some((cred, true)) = store.raw_for_publish(&e.name)? {
+            if classify(e, Some(&cred)) == HeadlessState::Drifted {
+                hashes.push((e.name.clone(), content_hash(&cred)));
+                creds.push(cred);
+            }
+        }
+    }
+    if creds.is_empty() {
+        return Ok(0);
+    }
+    let n = keylo_platform::headless_update(&paths::data_dir(), passphrase, &creds)?;
+    for (name, hash) in &hashes {
+        plan.mark_published(name, hash)?;
+    }
+    Ok(n)
+}
+
+/// Auto-sync (Phase 2, session-held): while Keylo is unlocked and a manual publish has armed it (the
+/// headless passphrase is held in memory), re-publish keep-in-sync secrets when they change. Checked
+/// every few seconds; only reads values when they're readable without a prompt, and only writes when
+/// something actually drifted. Pauses the moment the session locks or ends.
+pub fn watch(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(6));
+        let state = app.state::<AppState>();
+        let pass = state.headless_pass.lock().unwrap().clone();
+        let Some(pass) = pass else { continue };
+        if state.gate.lock().unwrap().needs_verification(true) {
+            continue;
+        }
+        match auto_sync_once(&pass) {
+            Ok(0) => {}
+            Ok(n) => {
+                let _ = app.emit("keylo://headless-synced", n);
+                let _ = app.emit("keylo://data-changed", ());
+            }
+            Err(_) => {}
+        }
+    });
 }

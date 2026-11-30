@@ -416,6 +416,26 @@ pub fn publish(dir: &Path, passphrase: &str, prefix: &str, creds: &[RawCredentia
     Ok(crate::HeadlessPublish { written, removed })
 }
 
+/// See [`crate::headless_update`]. Writes `creds` into an existing `headless-vault.json` in `dir`
+/// without reconciling — nothing is removed. This is the auto-sync path: only the chosen secrets
+/// whose values drifted are rewritten, leaving every other published secret untouched (unlike
+/// [`publish`], which mirrors the file to exactly the set it's given). Errors if the file doesn't
+/// exist yet (a manual publish creates it first). Inline values only; the caller filters file-backed
+/// secrets out.
+pub fn update(dir: &Path, passphrase: &str, creds: &[RawCredential]) -> Result<usize> {
+    let vault = FileVault::new(dir.join("headless-vault.json"));
+    if !vault.exists() {
+        keylo_core::bail!("There's no headless vault to update yet; publish once first.");
+    }
+    vault.unlock(passphrase)?;
+    let mut written = 0;
+    for c in creds {
+        vault.write(&c.target, &c.blob, c.user_name.as_deref(), c.comment.as_deref(), &c.attributes)?;
+        written += 1;
+    }
+    Ok(written)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -471,6 +491,36 @@ mod tests {
         v.unlock("correct horse battery").unwrap();
         assert_eq!(v.read("Keylo:a").unwrap().unwrap().blob.as_slice(), b"A2");
         assert!(v.read("Keylo:b").unwrap().is_none());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn update_rewrites_only_the_given_secrets_and_keeps_the_rest() {
+        let dir = std::env::temp_dir().join(format!("keylo-hl-upd-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let cred = |target: &str, value: &[u8]| RawCredential {
+            target: target.into(),
+            user_name: None,
+            comment: None,
+            last_written: chrono::Utc::now(),
+            blob: zeroize::Zeroizing::new(value.to_vec()),
+            attributes: BTreeMap::new(),
+        };
+
+        // update before any publish is an error.
+        assert!(update(&dir, "pw correct horse", &[cred("Keylo:a", b"A")]).is_err());
+
+        // Publish two, then auto-sync just 'a' — 'b' must survive (no reconcile).
+        publish(&dir, "pw correct horse", "Keylo:", &[cred("Keylo:a", b"A"), cred("Keylo:b", b"B")]).unwrap();
+        let n = update(&dir, "pw correct horse", &[cred("Keylo:a", b"A2")]).unwrap();
+        assert_eq!(n, 1);
+
+        let v = FileVault::new(dir.join("headless-vault.json"));
+        v.unlock("pw correct horse").unwrap();
+        assert_eq!(v.read("Keylo:a").unwrap().unwrap().blob.as_slice(), b"A2");
+        assert_eq!(v.read("Keylo:b").unwrap().unwrap().blob.as_slice(), b"B", "a non-reconciling update must not remove other secrets");
         let _ = fs::remove_dir_all(&dir);
     }
 }

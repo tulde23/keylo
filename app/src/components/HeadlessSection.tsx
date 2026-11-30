@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { KeyRound, Plus, Search, Trash2, UploadCloud } from "lucide-react";
+import { KeyRound, Plus, RefreshCw, Search, Trash2, UploadCloud } from "lucide-react";
 import { api, message, type HeadlessEntry, type HeadlessState, type HeadlessStatus, type Secret } from "../api";
 import type { Run } from "../App";
 import { Modal, SecretIcon, useToast } from "./ui";
@@ -43,9 +43,15 @@ export default function HeadlessSection({ run, secrets, verifierName }: { run: R
   useEffect(() => {
     load();
     // Reload when a value changes (drift) or the plan file is touched outside the window.
-    const stop = listen("keylo://data-changed", load);
-    return () => { stop.then((f) => f()); };
-  }, [load]);
+    const stopData = listen("keylo://data-changed", load);
+    // Auto-sync re-published some keep-in-sync secrets: say so and refresh.
+    const stopSync = listen<number>("keylo://headless-synced", (e) => {
+      const n = e.payload;
+      toast(`Auto-sync: re-published ${n} changed secret${n === 1 ? "" : "s"} to the headless vault.`);
+      load();
+    });
+    return () => { stopData.then((f) => f()); stopSync.then((f) => f()); };
+  }, [load, toast]);
 
   if (!status) return null;
 
@@ -124,6 +130,15 @@ export default function HeadlessSection({ run, secrets, verifierName }: { run: R
           <UploadCloud size={16} /> Publish…
         </button>
       </div>
+
+      {status.supported && entries.some((e) => e.keepInSync) && (
+        <p className={`small-text ${status.armed ? "" : "muted"}`} style={{ marginTop: 10, display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <RefreshCw size={13} />
+          {status.armed
+            ? "Auto-sync is on: kept-in-sync secrets re-publish automatically while Keylo stays unlocked this session."
+            : "Kept-in-sync secrets re-publish automatically after you publish — until Keylo locks or quits. Publish to arm it."}
+        </p>
+      )}
 
       {dialog === "add" && (
         <AddDialog secrets={secrets} chosen={entries} run={run} onClose={() => setDialog(null)} onAdded={(n) => {

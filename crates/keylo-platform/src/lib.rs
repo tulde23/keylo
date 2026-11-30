@@ -216,6 +216,18 @@ pub fn publish_headless(
     keylo_core::bail!("Headless provisioning isn't available on this platform yet; it publishes to the Linux/macOS headless vault.")
 }
 
+/// Auto-sync: rewrites just `creds` into an existing headless vault (`headless-vault.json` in `dir`)
+/// under `passphrase`, without reconciling — every other published secret is left as it is. Use this
+/// to propagate a drifted keep-in-sync secret; use [`publish_headless`] to (re)mirror the whole set.
+/// Errors if the headless vault doesn't exist yet. Returns how many were written. Unix only.
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(unused_variables))]
+pub fn headless_update(dir: &std::path::Path, passphrase: &str, creds: &[keylo_core::platform::RawCredential]) -> keylo_core::Result<usize> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    return file_vault::update(dir, passphrase, creds);
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    keylo_core::bail!("Headless provisioning isn't available on this platform yet; it publishes to the Linux/macOS headless vault.")
+}
+
 /// An approval dialog for the MCP server when the app isn't installed (macOS and Linux; Windows
 /// uses a message box in keylo itself). 10 denied, 11 once, 12 always.
 pub fn approval_dialog(title: &str, message: &str, allow_always: bool) -> keylo_core::Result<i32> {

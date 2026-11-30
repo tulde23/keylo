@@ -409,6 +409,9 @@ export interface HeadlessStatus {
   exists: boolean;
   /** Drift was computed live (the vault is open and readable); when false, states are plan-recorded. */
   live: boolean;
+  /** Auto-sync is armed: a manual publish this session is holding the passphrase, so keep-in-sync
+   *  secrets re-publish on their own until lock/quit. */
+  armed: boolean;
   entries: HeadlessEntry[];
 }
 

@@ -200,6 +200,8 @@ pub async fn lock(state: State<'_, AppState>) -> Res<()> {
     state.gate.lock().unwrap().lock();
     // A master-passphrase vault locks too, so the session really ends.
     keylo_platform::lock_store();
+    // Forget the headless passphrase: auto-sync pauses until the next manual publish.
+    *state.headless_pass.lock().unwrap() = None;
     Ok(())
 }
 
