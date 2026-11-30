@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Bot, Folder, FolderSync, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Plus, Settings2, Shapes, ShieldCheck, TerminalSquare, Trash2, X, type LucideIcon } from "lucide-react";
 import { api, message, timeAgo, type CategorySummary, type ClaudeStatus, type AccessKey, type AppInfo, type KeyInput, type Secret, type SecretType, type Settings } from "../api";
+import { buildCategoryTree, isUnder, visibleNodes } from "../categoryTree";
 import TypesSection from "./TypesSection";
 import BackupSection from "./BackupSection";
 import SyncSection from "./SyncSection";
@@ -330,8 +331,10 @@ function KeyEditor(props: {
   const same = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" }) === 0;
   const toggle = (list: string[], set: (l: string[]) => void, v: string) =>
     set(list.some((x) => same(x, v)) ? list.filter((x) => !same(x, v)) : [...list, v]);
-  // What the key covers, as Keylo decides it: a chosen category, or the secret by name.
-  const viaCategory = (s: Secret) => (s.category ? cats.find((c) => same(c, s.category!)) : undefined);
+  // What the key covers, as Keylo decides it: a chosen category (or any ancestor of it), or the
+  // secret by name. A category covers its whole subtree, so picking "Product Development" covers
+  // "Product Development/AWS".
+  const viaCategory = (s: Secret) => (s.category ? cats.find((c) => isUnder(s.category!, c)) : undefined);
   const covered = props.secrets.filter((s) => viaCategory(s) || names.some((n) => same(n, s.name)));
   const shown = props.secrets.filter((s) => {
     const q = query.trim().toLowerCase();
@@ -390,15 +393,22 @@ function KeyEditor(props: {
               </div>
               {props.categories.length === 0 ? <p className="muted small-text">No categories yet.</p> : (
                 <ul className="pick-list">
-                  {props.categories.map((c) => {
-                    const on = cats.some((x) => same(x, c.name));
+                  {visibleNodes(buildCategoryTree(props.categories), () => true).map((node) => {
+                    const on = cats.some((x) => same(x, node.path));
+                    // A chosen ancestor already covers this one (picking a parent covers the subtree).
+                    const viaParent = cats.find((c) => !same(c, node.path) && isUnder(node.path, c));
                     return (
-                      <li key={c.name}>
-                        <label className={`pick-row${on ? " on" : ""}`}>
-                          <input type="checkbox" checked={on} onChange={() => toggle(cats, setCats, c.name)} />
-                          <IconTile icon={c.icon} color={c.color} size={22} fallback={Folder} />
-                          <span className="pick-name">{c.name}</span>
-                          <small className="muted">{c.count} secret{c.count === 1 ? "" : "s"}</small>
+                      <li key={node.path}>
+                        <label className={`pick-row${on ? " on" : ""}${viaParent ? " via" : ""}`}
+                          style={{ paddingLeft: 8 + (node.depth - 1) * 18 }}
+                          title={viaParent ? `Covered by the ${viaParent} category` : node.path}>
+                          <input type="checkbox" checked={on || !!viaParent} disabled={!!viaParent}
+                            onChange={() => toggle(cats, setCats, node.path)} />
+                          <IconTile icon={node.icon} color={node.color} size={22} fallback={Folder} />
+                          <span className="pick-name">{node.name}</span>
+                          {viaParent
+                            ? <small className="pick-via">via {viaParent}</small>
+                            : <small className="muted">{node.total} secret{node.total === 1 ? "" : "s"}</small>}
                         </label>
                       </li>
                     );

@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { Pin, Plus } from "lucide-react";
 import { timeAgo, type CategorySummary, type RecentUse, type Secret, type SecretType } from "../api";
+import { isUnder } from "../categoryTree";
 import type { View } from "./Sidebar";
 import { SecretIcon } from "./ui";
 
@@ -41,7 +42,7 @@ export default function SecretList(props: {
     }
     const inView = secrets.filter((s) =>
       view === "all" ? true
-        : view.startsWith("cat:") ? s.category === view.slice(4)
+        : view.startsWith("cat:") ? (s.category != null && isUnder(s.category, view.slice(4)))
         : view.startsWith("type:") ? s.type === view.slice(5) : false);
     return [[null, inView]];
   }, [secrets, props.recent, view, query]);

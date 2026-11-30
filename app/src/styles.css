@@ -546,3 +546,17 @@ select {
 .pick-empty { padding: 8px; }
 .pick-search { display: flex; align-items: center; gap: 6px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .pick-search input { flex: 1; border: none !important; background: transparent !important; padding: 7px 0 !important; outline: none; }
+
+/* ---------------------------------------------------------------- Category tree (sidebar) */
+.nav-tree-row { display: flex; align-items: center; }
+.nav-tree-row .nav-item { flex: 1; min-width: 0; }
+.nav-twisty {
+  display: flex; align-items: center; justify-content: center;
+  width: 18px; height: 32px; flex: none; padding: 0;
+  border: 0; background: transparent; cursor: pointer; color: var(--muted); border-radius: 5px;
+}
+.nav-twisty:hover { color: var(--text); background: var(--row-hover); }
+.nav-twisty svg { transition: transform .12s ease; }
+.nav-twisty svg.open { transform: rotate(90deg); }
+.nav-twisty-spacer { width: 18px; flex: none; }
+.nav-empty { color: var(--muted); font-size: 12px; padding: 4px 10px; }
