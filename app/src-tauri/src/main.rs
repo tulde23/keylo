@@ -5,6 +5,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+mod headless;
 mod sync;
 mod transfer;
 mod updates;
@@ -24,6 +25,10 @@ pub struct AppState {
     pub startup_import: Mutex<Vec<String>>,
     /// A decrypted backup between previewing and restoring it.
     pub pending_restore: Mutex<Option<keylo_core::backup::BackupContents>>,
+    /// The headless vault passphrase, held in memory after a manual publish so kept-in-sync secrets
+    /// can be re-published automatically for the rest of this unlocked session. Dropped on lock and
+    /// on quit; never persisted. See headless.rs.
+    pub headless_pass: Mutex<Option<zeroize::Zeroizing<String>>>,
 }
 
 fn main() {
@@ -41,7 +46,7 @@ fn main() {
 
     let config = KeyloConfig::load().unwrap_or_default();
     let approving = approval.is_some();
-    let state = AppState { gate: Mutex::new(AccessGate::new(&config)), approval, startup_import: Mutex::new(import_args(&args)), pending_restore: Mutex::new(None) };
+    let state = AppState { gate: Mutex::new(AccessGate::new(&config)), approval, startup_import: Mutex::new(import_args(&args)), pending_restore: Mutex::new(None), headless_pass: Mutex::new(None) };
 
     let mut builder = tauri::Builder::default();
     if !approving {
@@ -153,6 +158,11 @@ fn main() {
             sync::sync_rename,
             sync::sync_forget,
             sync::sync_leave,
+            headless::headless_status,
+            headless::headless_add,
+            headless::headless_remove,
+            headless::headless_set_sync,
+            headless::headless_publish,
         ])
         .setup(move |app| {
             if approving {
@@ -183,6 +193,7 @@ fn main() {
                 watch_data_files(app.handle().clone());
                 updates::remove_old_programs();
                 sync::watch(app.handle().clone());
+                headless::watch(app.handle().clone());
             }
             Ok(())
         })
@@ -241,7 +252,10 @@ fn watch_screen_lock(app: tauri::AppHandle) {
             std::thread::sleep(std::time::Duration::from_secs(2));
             let locked = keylo_platform::is_screen_locked();
             if locked && !was_locked {
-                app.state::<AppState>().gate.lock().unwrap().lock();
+                let state = app.state::<AppState>();
+                state.gate.lock().unwrap().lock();
+                // Forget the headless passphrase when the screen locks, like `keylo lock`.
+                *state.headless_pass.lock().unwrap() = None;
                 let _ = app.emit("keylo://locked", ());
             }
             was_locked = locked;

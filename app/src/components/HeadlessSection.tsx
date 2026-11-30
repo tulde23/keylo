@@ -1,0 +1,292 @@
+import { useCallback, useEffect, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import { KeyRound, Plus, RefreshCw, Search, Trash2, UploadCloud } from "lucide-react";
+import { api, message, type HeadlessEntry, type HeadlessState, type HeadlessStatus, type Secret } from "../api";
+import type { Run } from "../App";
+import { Modal, SecretIcon, useToast } from "./ui";
+
+const STATE_LABEL: Record<HeadlessState, string> = {
+  pending: "Not published yet",
+  inSync: "Published",
+  drifted: "Changed — re-publish due",
+  missing: "Deleted from the vault",
+  fileBacked: "File-backed — can't publish",
+  unknown: "Published",
+};
+
+/** A coloured status chip for one chosen secret. */
+function StateChip({ state, live }: { state: HeadlessState; live: boolean }) {
+  // Amber for drift, red for problems, accent for published, muted otherwise.
+  const style: React.CSSProperties =
+    state === "drifted" ? { background: "var(--accent-soft)", color: "#B45309" }
+    : state === "missing" || state === "fileBacked" ? { background: "var(--accent-soft)", color: "var(--danger, #DC2626)" }
+    : {};
+  const cls = state === "inSync" ? "chip" : "chip chip-soft";
+  const label = !live && state === "unknown" ? "Published (unlock to check)" : STATE_LABEL[state];
+  return <span className={cls} style={style}>{label}</span>;
+}
+
+/**
+ * Settings → Headless access: choose a subset of secrets to publish into a separate, passphrase-
+ * encrypted headless vault file for use over SSH (a server, CI, or SSH into this machine). The
+ * headless box only ever holds the secrets you pick. Publishing is a macOS/Linux feature; the chosen
+ * set can be prepared anywhere.
+ */
+export default function HeadlessSection({ run, secrets, verifierName }: { run: Run; secrets: Secret[]; verifierName: string }) {
+  const toast = useToast();
+  const [status, setStatus] = useState<HeadlessStatus | null | undefined>(undefined);
+  const [dialog, setDialog] = useState<"add" | "publish" | null>(null);
+
+  const load = useCallback(() => {
+    api.headlessStatus().then(setStatus).catch(() => setStatus(null));
+  }, []);
+  useEffect(() => {
+    load();
+    // Reload when a value changes (drift) or the plan file is touched outside the window.
+    const stopData = listen("keylo://data-changed", load);
+    // Auto-sync re-published some keep-in-sync secrets: say so and refresh.
+    const stopSync = listen<number>("keylo://headless-synced", (e) => {
+      const n = e.payload;
+      toast(`Auto-sync: re-published ${n} changed secret${n === 1 ? "" : "s"} to the headless vault.`);
+      load();
+    });
+    return () => { stopData.then((f) => f()); stopSync.then((f) => f()); };
+  }, [load, toast]);
+
+  if (!status) return null;
+
+  const entries = status.entries;
+  const hasPublished = entries.some((e) => e.state !== "pending");
+  const publishable = entries.filter((e) => e.state !== "fileBacked" && e.state !== "missing");
+
+  const remove = async (name: string) => {
+    if (await run(() => api.headlessRemove(name)) !== undefined) {
+      toast(`Removed '${name}' from headless access.`);
+      load();
+    }
+  };
+  const setSync = async (name: string, keep: boolean) => {
+    if (await run(() => api.headlessSetSync(name, keep)) !== undefined) load();
+  };
+
+  return (
+    <section className="card">
+      <div className="card-header">
+        <div>
+          <h2>Headless access</h2>
+          <p className="muted">
+            Publish a chosen few secrets into a separate, passphrase-encrypted vault file
+            (<span className="mono">headless-vault.json</span>) so an SSH or CI session can use them with{" "}
+            <span className="mono">keylo run</span> — without the keystore vault, which can't open over SSH. Only the secrets you
+            pick ever leave this machine, and the values stay here until you publish.
+          </p>
+        </div>
+      </div>
+
+      {!status.supported && (
+        <p className="notice small-text">
+          Publishing to a headless vault is a <strong>macOS or Linux</strong> feature. You can choose secrets here now;
+          publish from the machine you'll SSH into.
+        </p>
+      )}
+
+      {entries.length === 0 ? (
+        <p className="muted empty-inline">No secrets are chosen for headless access yet.</p>
+      ) : (
+        <ul className="key-list">
+          {entries.map((e) => {
+            const secret = secrets.find((s) => s.name.toLowerCase() === e.name.toLowerCase());
+            return (
+              <li key={e.name} className="key-row">
+                {secret ? <SecretIcon secret={secret} size={22} /> : <KeyRound size={18} />}
+                <div className="key-text">
+                  <strong>{e.name}</strong>
+                  <span className="muted"><StateChip state={e.state} live={status.live} /></span>
+                </div>
+                <label className="muted small-text" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+                  title="Re-publish this secret automatically when it changes (applied once auto-sync ships).">
+                  <input type="checkbox" checked={e.keepInSync} onChange={(ev) => setSync(e.name, ev.target.checked)} />
+                  Keep in sync
+                </label>
+                <button className="icon-button danger" onClick={() => remove(e.name)} aria-label={`Remove ${e.name}`}
+                  title="Remove from headless access (the next publish drops it from the headless vault)">
+                  <Trash2 size={16} />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {hasPublished && !status.live && (
+        <p className="muted small-text" style={{ marginTop: 10 }}>Unlock Keylo to check whether any published secret has changed.</p>
+      )}
+
+      <div className="form-actions start" style={{ marginTop: 14 }}>
+        <button className="button" onClick={() => setDialog("add")}><Plus size={16} /> Add secrets…</button>
+        <button className="button primary" disabled={!status.supported || publishable.length === 0}
+          title={!status.supported ? "Publish from a macOS or Linux machine." : publishable.length === 0 ? "Add a publishable secret first." : undefined}
+          onClick={() => setDialog("publish")}>
+          <UploadCloud size={16} /> Publish…
+        </button>
+      </div>
+
+      {status.supported && entries.some((e) => e.keepInSync) && (
+        <p className={`small-text ${status.armed ? "" : "muted"}`} style={{ marginTop: 10, display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <RefreshCw size={13} />
+          {status.armed
+            ? "Auto-sync is on: kept-in-sync secrets re-publish automatically while Keylo stays unlocked this session."
+            : "Kept-in-sync secrets re-publish automatically after you publish — until Keylo locks or quits. Publish to arm it."}
+        </p>
+      )}
+
+      {dialog === "add" && (
+        <AddDialog secrets={secrets} chosen={entries} run={run} onClose={() => setDialog(null)} onAdded={(n) => {
+          setDialog(null);
+          toast(`Added ${n} secret${n === 1 ? "" : "s"} to headless access.`);
+          load();
+        }} />
+      )}
+      {dialog === "publish" && (
+        <PublishDialog creating={!status.exists} count={publishable.length} verifierName={verifierName}
+          onClose={() => setDialog(null)} onDone={(r) => {
+            setDialog(null);
+            const parts = [`Published ${r.written} secret${r.written === 1 ? "" : "s"}`];
+            if (r.removed) parts.push(`removed ${r.removed} stale`);
+            if (r.skippedMissing.length) parts.push(`skipped ${r.skippedMissing.length} missing`);
+            if (r.skippedFileBacked.length) parts.push(`skipped ${r.skippedFileBacked.length} file-backed`);
+            toast(parts.join(", ") + ".");
+            load();
+          }} />
+      )}
+    </section>
+  );
+}
+
+function AddDialog({ secrets, chosen, run, onClose, onAdded }: {
+  secrets: Secret[];
+  chosen: HeadlessEntry[];
+  run: Run;
+  onClose: () => void;
+  onAdded: (count: number) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [picked, setPicked] = useState<string[]>([]);
+  const [keepInSync, setKeepInSync] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const already = new Set(chosen.map((e) => e.name.toLowerCase()));
+  const available = secrets.filter((s) => !already.has(s.name.toLowerCase()));
+  const shown = available.filter((s) => {
+    const q = query.trim().toLowerCase();
+    return !q || s.name.toLowerCase().includes(q) || (s.category ?? "").toLowerCase().includes(q);
+  });
+  const toggle = (name: string) => setPicked((p) => (p.includes(name) ? p.filter((x) => x !== name) : [...p, name]));
+
+  const add = async () => {
+    setBusy(true);
+    const done = await run(async () => { await api.headlessAdd(picked, keepInSync); return true; });
+    setBusy(false);
+    if (done) onAdded(picked.length);
+  };
+
+  return (
+    <Modal title="Add secrets to headless access" onClose={onClose} wide
+      footer={<>
+        <button className="button" onClick={onClose}>Cancel</button>
+        <button className="button primary" disabled={picked.length === 0 || busy} onClick={add}>
+          {busy ? "Adding…" : `Add ${picked.length || ""}`.trim()}
+        </button>
+      </>}>
+      <p className="muted small-text">
+        File-backed or large values (certificates, big blobs) can't be published to the headless vault yet and are shown disabled.
+      </p>
+      <div className="pick-search">
+        <Search size={14} className="muted" />
+        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter secrets" aria-label="Filter secrets" spellCheck={false} />
+      </div>
+      <ul className="pick-list scroll">
+        {shown.map((s) => {
+          const on = picked.includes(s.name);
+          return (
+            <li key={s.name}>
+              <label className={`pick-row${on ? " on" : ""}`} title={s.fileBacked ? "File-backed — can't be published yet" : undefined}>
+                <input type="checkbox" checked={on} disabled={s.fileBacked} onChange={() => toggle(s.name)} />
+                <SecretIcon secret={s} size={22} />
+                <span className="pick-name">{s.name}</span>
+                {s.fileBacked ? <small className="muted">file-backed</small> : s.category && <small className="muted">{s.category}</small>}
+              </label>
+            </li>
+          );
+        })}
+        {shown.length === 0 && <li className="muted small-text pick-empty">{available.length === 0 ? "Every secret is already chosen." : "No secrets match."}</li>}
+      </ul>
+      <label className="muted small-text" style={{ display: "inline-flex", alignItems: "center", gap: 6, marginTop: 10 }}>
+        <input type="checkbox" checked={keepInSync} onChange={(e) => setKeepInSync(e.target.checked)} />
+        Keep these in sync (re-publish automatically when they change)
+      </label>
+    </Modal>
+  );
+}
+
+function PublishDialog({ creating, count, verifierName, onClose, onDone }: {
+  creating: boolean;
+  count: number;
+  verifierName: string;
+  onClose: () => void;
+  onDone: (r: { written: number; removed: number; skippedMissing: string[]; skippedFileBacked: string[] }) => void;
+}) {
+  const [pass, setPass] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const mismatch = creating && confirm.length > 0 && pass !== confirm;
+  const ready = pass.length > 0 && (!creating || pass === confirm);
+
+  const go = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      onDone(await api.headlessPublish(pass));
+    } catch (e) {
+      setError(message(e));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title={creating ? "Create the headless vault" : "Publish to the headless vault"} onClose={onClose}
+      footer={<>
+        <button className="button" onClick={onClose}>Cancel</button>
+        <button className="button primary" disabled={!ready || busy} onClick={go}>{busy ? "Publishing…" : "Publish"}</button>
+      </>}>
+      <form className="form" onSubmit={(e) => { e.preventDefault(); if (ready && !busy) go(); }}>
+        <p className="muted">
+          Publishing writes {count} secret{count === 1 ? "" : "s"} into{" "}
+          <span className="mono">headless-vault.json</span>, encrypted under the passphrase below. The SSH or CI session enters this
+          same passphrase (in <span className="mono">KEYLO_PASSPHRASE</span> or at the prompt) to use them. Keylo asks for{" "}
+          {verifierName} first to read the values.
+        </p>
+        <label className="form-row">
+          <span>{creating ? "New headless passphrase" : "Headless vault passphrase"}</span>
+          <input type="password" value={pass} onChange={(e) => setPass(e.target.value)} autoFocus autoComplete="off"
+            aria-label="Headless vault passphrase" />
+        </label>
+        {creating && (
+          <label className="form-row">
+            <span>Confirm passphrase</span>
+            <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off"
+              aria-label="Confirm passphrase" />
+          </label>
+        )}
+        {mismatch && <p className="update-notice-error">The passphrases don't match.</p>}
+        {error && <p className="update-notice-error">{error}</p>}
+        <p className="muted small-text">
+          Keep this passphrase where the headless session can reach it — it's separate from your {verifierName} and your master
+          passphrase, and it alone opens the headless vault.
+        </p>
+      </form>
+    </Modal>
+  );
+}

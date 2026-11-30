@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Bot, Folder, FolderSync, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Plus, Settings2, Shapes, ShieldCheck, Trash2, X, type LucideIcon } from "lucide-react";
+import { Bot, Folder, FolderSync, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Plus, Settings2, Shapes, ShieldCheck, TerminalSquare, Trash2, X, type LucideIcon } from "lucide-react";
 import { api, message, timeAgo, type CategorySummary, type ClaudeStatus, type AccessKey, type AppInfo, type KeyInput, type Secret, type SecretType, type Settings } from "../api";
 import TypesSection from "./TypesSection";
 import BackupSection from "./BackupSection";
 import SyncSection from "./SyncSection";
+import HeadlessSection from "./HeadlessSection";
 import VaultsSection from "./VaultsSection";
 import VaultSecuritySection from "./VaultSecuritySection";
 import HelpSection from "./HelpSection";
@@ -13,7 +14,7 @@ import { autoCheck, setAutoCheck, SHOW_UPDATE } from "./UpdateNotice";
 import type { Run } from "../App";
 import { Drawer, IconTile, Modal, SecretIcon, useToast } from "./ui";
 
-type Tab = "general" | "appearance" | "agents" | "types" | "vaults" | "sync" | "backup" | "help" | "about";
+type Tab = "general" | "appearance" | "agents" | "types" | "vaults" | "sync" | "headless" | "backup" | "help" | "about";
 
 const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id: "general", label: "General", icon: Settings2 },
@@ -22,6 +23,7 @@ const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id: "types", label: "Secret types", icon: Shapes },
   { id: "vaults", label: "Vault providers", icon: Link2 },
   { id: "sync", label: "Sync", icon: FolderSync },
+  { id: "headless", label: "Headless access", icon: TerminalSquare },
   { id: "backup", label: "Backup & import", icon: ShieldCheck },
   { id: "help", label: "Help", icon: HelpCircle },
   { id: "about", label: "About", icon: Info },
@@ -143,7 +145,7 @@ export default function SettingsView(props: {
                 </label>
               ))}
             </fieldset>
-            <div className="form-grid">
+            <div className="form-grid align-end">
               <label className="form-row">
                 <span>Session length (minutes)</span>
                 <input type="number" min={1} max={1440} value={draft.sessionMinutes}
@@ -226,6 +228,8 @@ export default function SettingsView(props: {
       {tab === "vaults" && <VaultsSection run={run} verifierName={info.verifierName} />}
 
       {tab === "sync" && <SyncSection run={run} verifierName={info.verifierName} />}
+
+      {tab === "headless" && <HeadlessSection run={run} secrets={props.secrets} verifierName={info.verifierName} />}
 
       {tab === "backup" && <BackupSection run={run} verifierName={info.verifierName} categories={props.categories} onRestored={props.onDataChanged} />}
 

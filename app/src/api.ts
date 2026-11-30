@@ -394,6 +394,34 @@ export interface UpdateInfo {
 /** The error the backend returns when the session has ended. */
 export const LOCKED = "locked";
 
+export type HeadlessState = "pending" | "inSync" | "drifted" | "missing" | "fileBacked" | "unknown";
+
+export interface HeadlessEntry {
+  name: string;
+  keepInSync: boolean;
+  state: HeadlessState;
+}
+
+export interface HeadlessStatus {
+  /** Publishing to a headless vault is available on this platform (macOS/Linux). */
+  supported: boolean;
+  /** The headless vault file already exists, so a publish unlocks it rather than creating it. */
+  exists: boolean;
+  /** Drift was computed live (the vault is open and readable); when false, states are plan-recorded. */
+  live: boolean;
+  /** Auto-sync is armed: a manual publish this session is holding the passphrase, so keep-in-sync
+   *  secrets re-publish on their own until lock/quit. */
+  armed: boolean;
+  entries: HeadlessEntry[];
+}
+
+export interface HeadlessPublishResult {
+  written: number;
+  removed: number;
+  skippedMissing: string[];
+  skippedFileBacked: string[];
+}
+
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   checkUpdate: () => invoke<UpdateInfo>("check_update"),
@@ -481,6 +509,11 @@ export const api = {
   createLinks: (input: LinkInput) => invoke<{ created: string[]; failed: string[] }>("create_links", { input }),
   pushPreview: (providerId: string, name: string) => invoke<PushPreview>("push_preview", { providerId, name }),
   pushSecret: (providerId: string, name: string) => invoke<PushResult>("push_secret", { providerId, name }),
+  headlessStatus: () => invoke<HeadlessStatus>("headless_status"),
+  headlessAdd: (names: string[], keepInSync: boolean) => invoke<void>("headless_add", { names, keepInSync }),
+  headlessRemove: (name: string) => invoke<void>("headless_remove", { name }),
+  headlessSetSync: (name: string, keep: boolean) => invoke<void>("headless_set_sync", { name, keep }),
+  headlessPublish: (passphrase: string) => invoke<HeadlessPublishResult>("headless_publish", { passphrase }),
   approval: () => invoke<Approval | null>("approval_request"),
   answerApproval: (choice: "deny" | "once" | "always") => invoke<void>("answer_approval", { choice }),
 };
