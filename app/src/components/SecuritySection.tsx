@@ -184,17 +184,18 @@ function Markdown({ text }: { text: string }) {
   return <>{blocks}</>;
 }
 
-/** Inline **bold** and `code`; everything else is text. */
+/** Inline **bold**, *italic* and `code`; everything else is text. Bold is tried before italic. */
 function inline(s: string): ReactNode {
   const parts: ReactNode[] = [];
-  const re = /\*\*([^*]+)\*\*|`([^`]+)`/g;
+  const re = /\*\*([^*]+)\*\*|\*([^*\n]+)\*|`([^`]+)`/g;
   let last = 0;
   let m: RegExpExecArray | null;
   let k = 0;
   while ((m = re.exec(s)) !== null) {
     if (m.index > last) parts.push(<Fragment key={k++}>{s.slice(last, m.index)}</Fragment>);
     if (m[1] !== undefined) parts.push(<strong key={k++}>{m[1]}</strong>);
-    else parts.push(<code key={k++}>{m[2]}</code>);
+    else if (m[2] !== undefined) parts.push(<em key={k++}>{m[2]}</em>);
+    else parts.push(<code key={k++}>{m[3]}</code>);
     last = m.index + m[0].length;
   }
   if (last < s.length) parts.push(<Fragment key={k++}>{s.slice(last)}</Fragment>);
