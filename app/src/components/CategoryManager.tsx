@@ -1,12 +1,17 @@
-import { useState } from "react";
-import { Check, Folder, Plus, Trash2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Check, Folder, FolderPlus, GripVertical, Plus, Trash2 } from "lucide-react";
 import { api, type CategorySummary } from "../api";
 import type { Run } from "../App";
 import { ColorPicker, Drawer, IconPicker, IconTile, useToast } from "./ui";
+import { buildCategoryTree, isUnder, leaf, parentPath, visibleNodes, type CatNode } from "../categoryTree";
+
+/** Indents an <option> label by its depth with non-breaking spaces. */
+const indent = (depth: number) => "  ".repeat(Math.max(0, depth - 1));
+const TOP = "\u0000"; // sentinel for "Top level" in a <select> (distinct from the empty placeholder)
 
 /**
- * Create, rename (renaming onto another merges them), style and delete categories. Categories live
- * on the secrets; empty ones and styles are kept in categories.json.
+ * Create, nest, rename, style and delete categories. Categories are slash-paths under the hood, but
+ * here you pick a parent, drag to re-nest, and rename just the leaf — never type a path.
  */
 export default function CategoryManager({ categories, run, onChanged, onClose }: {
   categories: CategorySummary[];
@@ -15,8 +20,13 @@ export default function CategoryManager({ categories, run, onChanged, onClose }:
   onClose: () => void;
 }) {
   const toast = useToast();
-  const [open, setOpen] = useState<string | null>(null);
-  const [adding, setAdding] = useState("");
+  const [openPath, setOpenPath] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [parent, setParent] = useState("");
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null); // a path, or "" for the top level
+
+  const nodes = useMemo(() => visibleNodes(buildCategoryTree(categories), () => true), [categories]);
 
   const apply = async (call: () => Promise<CategorySummary[]>, done?: string) => {
     const updated = await run(call);
@@ -28,97 +38,168 @@ export default function CategoryManager({ categories, run, onChanged, onClose }:
   };
 
   const create = async () => {
-    const name = adding.trim();
-    if (!name) return;
-    if (await apply(() => api.createCategory(name, null, null), `Added '${name}'.`)) setAdding("");
+    const lf = name.trim();
+    if (!lf) return;
+    const path = parent ? `${parent}/${lf}` : lf;
+    if (await apply(() => api.createCategory(path, null, null), `Added '${path}'.`)) setName("");
+  };
+
+  // Drag a category onto another to nest it under it, or onto "Top level" to un-nest.
+  const canDrop = (src: string, targetParent: string) =>
+    src.toLowerCase() !== targetParent.toLowerCase() && // not onto itself
+    !isUnder(targetParent, src) && // not under its own descendant
+    (parentPath(src) ?? "").toLowerCase() !== targetParent.toLowerCase(); // not its current parent (a no-op)
+  const reparent = (src: string, targetParent: string) =>
+    apply(() => api.renameCategory(src, targetParent ? `${targetParent}/${leaf(src)}` : leaf(src)), `Moved '${leaf(src)}'.`);
+  const drop = (targetParent: string) => {
+    const src = dragging;
+    setDragging(null);
+    setDropTarget(null);
+    if (src && canDrop(src, targetParent)) void reparent(src, targetParent);
   };
 
   return (
     <Drawer title="Categories" onClose={onClose} footer={<button className="button primary" onClick={onClose}>Done</button>}>
       <form className="add-category" onSubmit={(e) => { e.preventDefault(); create(); }}>
-        <input value={adding} onChange={(e) => setAdding(e.target.value)} placeholder="New category" aria-label="New category" maxLength={64} />
-        <button className="button" type="submit" disabled={!adding.trim()}><Plus size={15} /> Add</button>
+        <select value={parent} onChange={(e) => setParent(e.target.value)} aria-label="Parent category" title="Where to put it">
+          <option value="">Top level</option>
+          {nodes.map((n) => <option key={n.path} value={n.path}>{indent(n.depth) + n.name}</option>)}
+        </select>
+        <input value={name} onChange={(e) => setName(e.target.value)}
+          placeholder={parent ? `Sub-category of ${leaf(parent)}` : "New category"} aria-label="New category name" maxLength={64} />
+        <button className="button" type="submit" disabled={!name.trim()}><Plus size={15} /> Add</button>
       </form>
-      {categories.length === 0 && <p className="muted">No categories yet.</p>}
-      <ul className="category-list">
-        {categories.map((c) => (
-          <CategoryRow
-            key={c.name}
-            category={c}
-            others={categories.filter((o) => o.name !== c.name).map((o) => o.name)}
-            expanded={open === c.name}
-            onToggle={() => setOpen(open === c.name ? null : c.name)}
-            apply={apply}
-          />
-        ))}
-      </ul>
+
+      {nodes.length === 0 ? (
+        <p className="muted">No categories yet.</p>
+      ) : (
+        <>
+          <div className={`category-droptop${dragging ? " armed" : ""}${dropTarget === "" ? " over" : ""}`}
+            onDragOver={(e) => { if (dragging && parentPath(dragging)) { e.preventDefault(); setDropTarget(""); } }}
+            onDragLeave={() => setDropTarget((t) => (t === "" ? null : t))}
+            onDrop={(e) => { e.preventDefault(); drop(""); }}>
+            Drop here to move to the top level
+          </div>
+          <ul className="category-list">
+            {nodes.map((node) => (
+              <CategoryRow
+                key={node.path}
+                node={node}
+                nodes={nodes}
+                expanded={openPath === node.path}
+                onToggle={() => setOpenPath(openPath === node.path ? null : node.path)}
+                onAddSub={() => { setParent(node.path); setName(""); }}
+                apply={apply}
+                canDrop={canDrop}
+                isDragging={dragging === node.path}
+                isDropTarget={dropTarget === node.path}
+                onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", node.path); setDragging(node.path); }}
+                onDragEnd={() => { setDragging(null); setDropTarget(null); }}
+                onDragOver={(e) => { if (dragging && canDrop(dragging, node.path)) { e.preventDefault(); setDropTarget(node.path); } }}
+                onDrop={(e) => { e.preventDefault(); drop(node.path); }}
+              />
+            ))}
+          </ul>
+        </>
+      )}
     </Drawer>
   );
 }
 
-function CategoryRow({ category: c, others, expanded, onToggle, apply }: {
-  category: CategorySummary;
-  others: string[];
+function CategoryRow({ node, nodes, expanded, onToggle, onAddSub, apply, canDrop, isDragging, isDropTarget, onDragStart, onDragEnd, onDragOver, onDrop }: {
+  node: CatNode;
+  nodes: CatNode[];
   expanded: boolean;
   onToggle: () => void;
+  onAddSub: () => void;
   apply: (call: () => Promise<CategorySummary[]>, done?: string) => Promise<boolean>;
+  canDrop: (src: string, targetParent: string) => boolean;
+  isDragging: boolean;
+  isDropTarget: boolean;
+  onDragStart: (e: React.DragEvent) => void;
+  onDragEnd: () => void;
+  onDragOver: (e: React.DragEvent) => void;
+  onDrop: (e: React.DragEvent) => void;
 }) {
-  const [name, setName] = useState(c.name);
+  const [leafName, setLeafName] = useState(node.name);
   const [deleting, setDeleting] = useState(false);
   const [moveTo, setMoveTo] = useState("");
-  const merging = others.find((o) => o.toLowerCase() === name.trim().toLowerCase());
+
+  const parent = parentPath(node.path);
+  const newPath = (lf: string) => (parent ? `${parent}/${lf}` : lf);
+  const merging = nodes.find((n) =>
+    n.path.toLowerCase() === newPath(leafName.trim()).toLowerCase() && n.path.toLowerCase() !== node.path.toLowerCase());
 
   const rename = () => {
-    const to = name.trim();
-    if (!to || to === c.name) return setName(c.name);
-    apply(() => api.renameCategory(c.name, to),
-      merging ? `Merged '${c.name}' into '${merging}'.` : `Renamed '${c.name}' to '${to}'.`);
+    const lf = leafName.trim();
+    if (!lf || lf === node.name) return setLeafName(node.name);
+    apply(() => api.renameCategory(node.path, newPath(lf)), merging ? `Merged into '${merging.path}'.` : `Renamed to '${lf}'.`);
+  };
+
+  const moveUnder = (value: string) => {
+    if (!value) return;
+    const target = value === TOP ? "" : value;
+    apply(() => api.renameCategory(node.path, target ? `${target}/${node.name}` : node.name), `Moved '${node.name}'.`);
   };
 
   const remove = (deleteSecrets: boolean) =>
-    apply(() => api.deleteCategory(c.name, deleteSecrets ? null : moveTo || null, deleteSecrets),
-      deleteSecrets ? `Deleted '${c.name}' and its secrets.` : `Deleted '${c.name}'.`);
+    apply(() => api.deleteCategory(node.path, deleteSecrets ? null : moveTo || null, deleteSecrets),
+      deleteSecrets ? `Deleted '${node.name}' and its secrets.` : `Deleted '${node.name}'.`);
 
   return (
-    <li className={`category-row${expanded ? " expanded" : ""}`}>
+    <li className={`category-row${expanded ? " expanded" : ""}${isDropTarget ? " drop-over" : ""}${isDragging ? " dragging" : ""}`}
+      style={{ marginLeft: (node.depth - 1) * 16 }}
+      draggable onDragStart={onDragStart} onDragEnd={onDragEnd} onDragOver={onDragOver} onDrop={onDrop}>
       <div className="category-main">
-        <button className="category-style" onClick={onToggle} title="Icon and colour" aria-label={`Icon and colour of ${c.name}`} aria-expanded={expanded}>
-          <IconTile icon={c.icon} color={c.color} size={32} fallback={Folder} />
+        <span className="category-grip" title="Drag onto another category to nest it"><GripVertical size={15} /></span>
+        <button className="category-style" onClick={onToggle} title="Icon, colour, move" aria-label={`Options for ${node.name}`} aria-expanded={expanded}>
+          <IconTile icon={node.icon} color={node.color} size={32} fallback={Folder} />
         </button>
-        <input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onBlur={rename}
+        <input value={leafName} onChange={(e) => setLeafName(e.target.value)} onBlur={rename}
           onKeyDown={(e) => {
             if (e.key === "Enter") e.currentTarget.blur();
-            if (e.key === "Escape") { e.stopPropagation(); setName(c.name); }
+            if (e.key === "Escape") { e.stopPropagation(); setLeafName(node.name); }
           }}
-          aria-label={`Name of ${c.name}`}
-          maxLength={64}
-        />
-        <span className="muted category-count">{c.count === 1 ? "1 secret" : `${c.count} secrets`}</span>
-        <button className="icon-button danger" onClick={() => setDeleting(!deleting)} aria-label={`Delete ${c.name}`} title="Delete"><Trash2 size={16} /></button>
+          aria-label={`Name of ${node.path}`} maxLength={64} />
+        <span className="muted category-count">{node.total === 1 ? "1 secret" : `${node.total} secrets`}</span>
+        <button className="icon-button" onClick={onAddSub} title={`Add a sub-category under ${node.name}`} aria-label={`Add sub-category under ${node.name}`}>
+          <FolderPlus size={16} />
+        </button>
+        <button className="icon-button danger" onClick={() => setDeleting(!deleting)} aria-label={`Delete ${node.name}`} title="Delete"><Trash2 size={16} /></button>
       </div>
-      {merging && name.trim() !== c.name && (
-        <p className="muted small-text">'{merging}' exists: renaming merges the two.</p>
+
+      {merging && leafName.trim() !== node.name && (
+        <p className="muted small-text">'{merging.path}' already exists: this will merge them.</p>
       )}
+
       {expanded && (
         <div className="category-style-pickers">
-          <IconPicker value={c.icon} allowDefault onChange={(icon) => apply(() => api.setCategoryStyle(c.name, icon, c.color))} />
-          <ColorPicker value={c.color} onChange={(color) => apply(() => api.setCategoryStyle(c.name, c.icon, color))} />
+          <IconPicker value={node.icon} allowDefault onChange={(icon) => apply(() => api.setCategoryStyle(node.path, icon, node.color))} />
+          <ColorPicker value={node.color} onChange={(color) => apply(() => api.setCategoryStyle(node.path, node.icon, color))} />
+          <label className="form-row">
+            <span>Move under</span>
+            <select value="" onChange={(e) => moveUnder(e.target.value)}>
+              <option value="" disabled>Choose a parent…</option>
+              {parent !== null && <option value={TOP}>Top level</option>}
+              {nodes.filter((n) => canDrop(node.path, n.path) && n.path !== parent).map((n) =>
+                <option key={n.path} value={n.path}>{indent(n.depth) + n.name}</option>)}
+            </select>
+          </label>
         </div>
       )}
+
       {deleting && (
         <div className="category-delete">
-          {c.count === 0 ? (
-            <button className="button danger-fill small" onClick={() => remove(false)}><Check size={14} /> Delete '{c.name}'</button>
+          {node.total === 0 ? (
+            <button className="button danger-fill small" onClick={() => remove(false)}><Check size={14} /> Delete '{node.name}'</button>
           ) : (
             <>
               <label className="form-row">
-                <span>Move its {c.count === 1 ? "secret" : `${c.count} secrets`} to</span>
+                <span>Move its {node.total === 1 ? "secret" : `${node.total} secrets`} to</span>
                 <select value={moveTo} onChange={(e) => setMoveTo(e.target.value)}>
                   <option value="">No category</option>
-                  {others.map((o) => <option key={o} value={o}>{o}</option>)}
+                  {nodes.filter((n) => !isUnder(n.path, node.path)).map((n) =>
+                    <option key={n.path} value={n.path}>{indent(n.depth) + n.name}</option>)}
                 </select>
               </label>
               <div className="category-delete-actions">
