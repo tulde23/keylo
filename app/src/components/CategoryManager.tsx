@@ -174,8 +174,8 @@ function CategoryRow({ node, nodes, expanded, onToggle, onAddSub, apply, canDrop
 
       {expanded && (
         <div className="category-style-pickers">
-          <IconPicker value={node.icon} allowDefault onChange={(icon) => apply(() => api.setCategoryStyle(node.path, icon, node.color))} />
-          <ColorPicker value={node.color} onChange={(color) => apply(() => api.setCategoryStyle(node.path, node.icon, color))} />
+          <IconPicker value={node.ownIcon} allowDefault onChange={(icon) => apply(() => api.setCategoryStyle(node.path, icon, node.ownColor))} />
+          <ColorPicker value={node.ownColor} onChange={(color) => apply(() => api.setCategoryStyle(node.path, node.ownIcon, color))} />
           <label className="form-row">
             <span>Move under</span>
             <select value="" onChange={(e) => moveUnder(e.target.value)}>

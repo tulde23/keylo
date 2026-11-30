@@ -18,8 +18,13 @@ use crate::{bail, eq_ic, paths, Result};
 pub struct CategorySummary {
     pub name: String,
     pub count: usize,
+    /// Effective icon/colour for display: this category's own style, or the nearest styled ancestor's
+    /// (a sub-category inherits its parent's icon and colour).
     pub icon: Option<String>,
     pub color: Option<String>,
+    /// This category's own explicit style (None where it only inherits), for editing in the manager.
+    pub own_icon: Option<String>,
+    pub own_color: Option<String>,
 }
 
 pub struct CategoryCatalog {
@@ -55,21 +60,42 @@ impl CategoryCatalog {
             let Some(c) = &s.category else { continue };
             match out.iter_mut().find(|x| eq_ic(&x.name, c)) {
                 Some(x) => x.count += 1,
-                None => out.push(CategorySummary { name: c.clone(), count: 1, icon: None, color: None }),
+                None => out.push(CategorySummary { name: c.clone(), count: 1, icon: None, color: None, own_icon: None, own_color: None }),
             }
         }
         for name in self.entries.keys() {
             if !out.iter().any(|x| eq_ic(&x.name, name)) {
-                out.push(CategorySummary { name: name.clone(), count: 0, icon: None, color: None });
+                out.push(CategorySummary { name: name.clone(), count: 0, icon: None, color: None, own_icon: None, own_color: None });
             }
         }
         for c in out.iter_mut() {
             if let Some(style) = self.style_of(&c.name) {
+                c.own_icon = style.icon.clone();
+                c.own_color = style.color.clone();
                 c.icon = style.icon.clone();
                 c.color = style.color.clone();
             }
         }
         out.sort_by_key(|c| c.name.to_lowercase());
+        // Inherit the effective icon/colour from the nearest styled ancestor. Paths sort parents
+        // before children, and the walk skips any ancestor that isn't itself a category.
+        let mut resolved: BTreeMap<String, (Option<String>, Option<String>)> = BTreeMap::new();
+        for i in 0..out.len() {
+            let mut ancestor = crate::category::parent(&out[i].name).map(str::to_string);
+            while (out[i].icon.is_none() || out[i].color.is_none()) && ancestor.is_some() {
+                let anc = ancestor.unwrap();
+                if let Some((ai, ac)) = resolved.get(&anc.to_lowercase()) {
+                    if out[i].icon.is_none() {
+                        out[i].icon = ai.clone();
+                    }
+                    if out[i].color.is_none() {
+                        out[i].color = ac.clone();
+                    }
+                }
+                ancestor = crate::category::parent(&anc).map(str::to_string);
+            }
+            resolved.insert(out[i].name.to_lowercase(), (out[i].icon.clone(), out[i].color.clone()));
+        }
         out
     }
 
@@ -254,6 +280,28 @@ mod tests {
         assert_eq!(catalog.delete(&store, "Product Development", Some("Archive"), false).unwrap(), 2);
         assert_eq!(category_of(&store, "a").as_deref(), Some("Archive/AWS"));
         assert_eq!(category_of(&store, "b").as_deref(), Some("Archive"));
+    }
+
+    #[test]
+    fn sub_categories_inherit_the_parent_style() {
+        let dir = testing::setup();
+        let store = SecretStore::new(Some(&dir), Some(&testing::prefix()));
+        let mut catalog = CategoryCatalog::in_dir(&dir);
+        catalog.create("Product Development", Some("Shield24"), Some("#ef4444")).unwrap();
+        add(&store, "a", "Product Development/AWS");
+        add(&store, "b", "Product Development/AWS/key");
+
+        let all = catalog.all(&store.list().unwrap());
+        let find = |name: &str| all.iter().find(|c| c.name == name).unwrap().clone();
+
+        let aws = find("Product Development/AWS");
+        assert_eq!(aws.icon.as_deref(), Some("Shield24")); // inherited for display
+        assert_eq!(aws.color.as_deref(), Some("#EF4444"));
+        assert_eq!(aws.own_icon, None); // but not its own
+        // Inherited through a styleless deeper level too.
+        assert_eq!(find("Product Development/AWS/key").icon.as_deref(), Some("Shield24"));
+        // The parent keeps its own style.
+        assert_eq!(find("Product Development").own_icon.as_deref(), Some("Shield24"));
     }
 
     #[test]

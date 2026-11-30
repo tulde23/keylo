@@ -39,8 +39,10 @@ export interface CatNode {
   depth: number;       // 1 for a top-level category
   count: number;       // secrets directly in this category
   total: number;       // secrets in this category and everything under it
-  icon: string | null;
-  color: string | null;
+  icon: string | null;      // effective icon for display (may be inherited from a parent)
+  color: string | null;     // effective color for display
+  ownIcon: string | null;   // this category's own explicit icon (null where it only inherits)
+  ownColor: string | null;  // this category's own explicit color
   real: boolean;       // a real category (vs a parent implied only by a child's path)
   children: CatNode[];
 }
@@ -55,7 +57,7 @@ export function buildCategoryTree(categories: CategorySummary[]): CatNode[] {
     if (existing) return existing;
     const node: CatNode = {
       path, name: leaf(path), depth: segments(path).length,
-      count: 0, total: 0, icon: null, color: null, real: false, children: [],
+      count: 0, total: 0, icon: null, color: null, ownIcon: null, ownColor: null, real: false, children: [],
     };
     nodes.set(key, node);
     const p = parentPath(path);
@@ -68,6 +70,8 @@ export function buildCategoryTree(categories: CategorySummary[]): CatNode[] {
     node.count = c.count;
     node.icon = c.icon;
     node.color = c.color;
+    node.ownIcon = c.ownIcon;
+    node.ownColor = c.ownColor;
     node.real = true;
   }
 

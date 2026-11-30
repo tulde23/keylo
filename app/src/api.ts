@@ -173,8 +173,12 @@ export interface SecretType {
 export interface CategorySummary {
   name: string;
   count: number;
+  /** Effective icon/color for display (inherits the nearest styled ancestor's). */
   icon: string | null;
   color: string | null;
+  /** This category's own explicit style (null where it only inherits), for editing. */
+  ownIcon: string | null;
+  ownColor: string | null;
 }
 
 export interface RecentUse {
