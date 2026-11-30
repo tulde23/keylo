@@ -479,9 +479,10 @@ select {
 
 /* ------------------------------------------------------------------ settings dialog */
 .settings-backdrop { position: fixed; inset: 0; z-index: 8; background: rgba(0, 0, 0, 0.35); display: grid; place-items: center; padding: 24px; animation: fade-in 140ms ease-out; }
-.settings-dialog { width: min(1080px, 100%); height: min(760px, 100%); display: grid; grid-template-columns: 220px 1fr; background: var(--bg); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; }
+.settings-view { grid-column: 2 / 4; display: grid; grid-template-columns: 220px 1fr; background: var(--bg); overflow: hidden; }
 .settings-tabs { display: flex; flex-direction: column; gap: 2px; padding: 18px 10px; background: var(--sidebar); border-right: 1px solid var(--border); overflow-y: auto; }
-.settings-tabs h2 { font-size: 17px; padding: 0 10px 12px; }
+.settings-tabs h2 { display: flex; align-items: center; gap: 8px; font-size: 17px; padding: 0 10px 12px; }
+.settings-tabs h2 svg { color: var(--accent); }
 .settings-tab { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: none; border-radius: 8px; background: transparent; text-align: left; cursor: pointer; color: var(--text); }
 .settings-tab:hover { background: var(--row-hover); }
 .settings-tab.active { background: var(--row-selected); font-weight: 600; }
@@ -501,7 +502,7 @@ select {
 .segmented button + button { border-left: 1px solid var(--border); }
 .segmented button.active { background: var(--accent); color: #fff; }
 @media (max-width: 720px) {
-  .settings-dialog { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .settings-view { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .settings-tabs { flex-direction: row; flex-wrap: wrap; border-right: none; border-bottom: 1px solid var(--border); }
   .settings-tabs h2 { width: 100%; }
 }
@@ -546,3 +547,122 @@ select {
 .pick-empty { padding: 8px; }
 .pick-search { display: flex; align-items: center; gap: 6px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .pick-search input { flex: 1; border: none !important; background: transparent !important; padding: 7px 0 !important; outline: none; }
+
+/* ---------------------------------------------------------------- Security posture (Settings → Security) */
+.posture-score {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 16px 18px;
+  margin: 14px 0 18px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--level, var(--accent));
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.posture-score.strong { --level: #1a9e5f; }
+.posture-score.reasonable { --level: #c58a1a; }
+.posture-score.consider { --level: #d1453b; }
+.posture-number { display: flex; align-items: baseline; gap: 2px; color: var(--level); }
+.posture-number strong { font-size: 2.6rem; line-height: 1; font-weight: 700; }
+.posture-number span { font-size: 1rem; color: var(--muted); }
+.posture-band { display: flex; flex-direction: column; gap: 3px; }
+.posture-band strong { font-size: 1.1rem; }
+
+.posture-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.posture-check {
+  display: flex;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.posture-check.strong { --level: #1a9e5f; }
+.posture-check.reasonable { --level: #c58a1a; }
+.posture-check.consider { --level: #d1453b; }
+.posture-icon { color: var(--level); flex: none; margin-top: 2px; }
+.posture-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.posture-head { display: flex; align-items: center; gap: 8px; }
+.posture-chip {
+  font-size: .72rem;
+  font-weight: 600;
+  padding: 1px 8px;
+  border-radius: 999px;
+  color: var(--level);
+  background: color-mix(in srgb, var(--level) 14%, transparent);
+}
+.posture-finding { font-size: .92rem; }
+.posture-tradeoff { line-height: 1.4; }
+.posture-suggestion {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 3px 8px;
+  font-size: .82rem;
+  background: var(--hover);
+  border-radius: 6px;
+  white-space: pre-wrap;
+}
+.posture-why { flex: none; align-self: center; }
+
+/* Help topics in the modal */
+.posture-topics { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.posture-help { line-height: 1.6; }
+.posture-help h2 { font-size: 1.25rem; margin: 2px 0 10px; }
+.posture-help h3 { font-size: 1.05rem; margin: 18px 0 6px; }
+.posture-help h4 { font-size: .95rem; margin: 14px 0 4px; }
+.posture-help p { margin: 0 0 10px; }
+.posture-help ul { margin: 0 0 10px; padding-left: 20px; }
+.posture-help li { margin: 3px 0; }
+.posture-help code { background: var(--hover); padding: 1px 5px; border-radius: 5px; font-size: .86em; }
+.posture-table { border-collapse: collapse; width: 100%; margin: 4px 0 14px; font-size: .88rem; }
+.posture-table th, .posture-table td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+.posture-table th { background: var(--hover); font-weight: 600; }
+
+/* Footer security badge — same band colors as the posture score in the dialog */
+.footer-posture {
+  display: inline-flex; align-items: center; gap: 5px;
+  margin-left: 2px; padding: 0 9px; height: 18px;
+  border: 1px solid color-mix(in srgb, var(--level) 45%, transparent);
+  border-radius: 999px;
+  font-size: 11px; font-weight: 600; line-height: 1;
+  color: var(--level);
+  background: color-mix(in srgb, var(--level) 14%, transparent);
+  cursor: pointer;
+  transition: background .12s ease, border-color .12s ease;
+}
+.footer-posture:hover { background: color-mix(in srgb, var(--level) 24%, transparent); }
+.footer-posture svg { color: var(--level); }
+.footer-posture.strong { --level: #1a9e5f; }
+.footer-posture.reasonable { --level: #c58a1a; }
+.footer-posture.consider { --level: #d1453b; }
+
+/* ---------------------------------------------------------------- Page title with its toolbar icon (Activity, Security) */
+.page-title { display: flex; align-items: center; gap: 10px; }
+.page-title svg { color: var(--accent); flex: none; }
+
+/* ---------------------------------------------------------------- Security view (top-level) + inline help */
+.security-head h1 { font-size: 22px; }
+
+.help-page-head { display: flex; align-items: center; gap: 14px; }
+.help-page-head h1 { font-size: 22px; }
+
+.help-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.help-tab {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 7px 12px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--surface); color: var(--text); font-size: .86rem; font-weight: 500; cursor: pointer;
+  transition: background .12s ease, border-color .12s ease, color .12s ease;
+}
+.help-tab:hover { background: var(--hover); }
+.help-tab.active { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+.help-tab svg { opacity: .85; }
+.help-tab.active svg { color: var(--accent); opacity: 1; }
+
+.help-page .help-content { max-width: 820px; }
+.help-content h2:first-child { margin-top: 0; }
+.help-content h2:first-child + p { font-size: 1.05rem; color: var(--muted); margin-bottom: 18px; }
+.posture-help h2 {
+  font-size: 1.12rem; margin: 24px 0 8px; padding-bottom: 5px;
+  border-bottom: 1px solid var(--border);
+}
