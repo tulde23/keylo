@@ -606,7 +606,7 @@ select {
 
 /* Help topics in the modal */
 .posture-topics { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
-.posture-help { max-height: 56vh; overflow-y: auto; line-height: 1.55; }
+.posture-help { line-height: 1.6; }
 .posture-help h2 { font-size: 1.25rem; margin: 2px 0 10px; }
 .posture-help h3 { font-size: 1.05rem; margin: 18px 0 6px; }
 .posture-help h4 { font-size: .95rem; margin: 14px 0 4px; }
@@ -617,3 +617,88 @@ select {
 .posture-table { border-collapse: collapse; width: 100%; margin: 4px 0 14px; font-size: .88rem; }
 .posture-table th, .posture-table td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
 .posture-table th { background: var(--hover); font-weight: 600; }
+
+/* Footer security badge — same band colors as the posture score in the dialog */
+.footer-posture {
+  display: inline-flex; align-items: center; gap: 5px;
+  margin-left: 2px; padding: 0 9px; height: 18px;
+  border: 1px solid color-mix(in srgb, var(--level) 45%, transparent);
+  border-radius: 999px;
+  font-size: 11px; font-weight: 600; line-height: 1;
+  color: var(--level);
+  background: color-mix(in srgb, var(--level) 14%, transparent);
+  cursor: pointer;
+  transition: background .12s ease, border-color .12s ease;
+}
+.footer-posture:hover { background: color-mix(in srgb, var(--level) 24%, transparent); }
+.footer-posture svg { color: var(--level); }
+.footer-posture.strong { --level: #1a9e5f; }
+.footer-posture.reasonable { --level: #c58a1a; }
+.footer-posture.consider { --level: #d1453b; }
+
+/* ---------------------------------------------------------------- Security models help dialog (two-pane) */
+.help-dialog {
+  display: grid;
+  grid-template-columns: 236px 1fr;
+  width: min(920px, 100%);
+  height: min(86vh, 660px);
+  background: var(--surface);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+.help-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 16px 12px;
+  background: var(--sidebar);
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+}
+.help-rail-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 4px 8px 14px; font-weight: 700; letter-spacing: .01em;
+}
+.help-rail-head svg { color: var(--accent); }
+.help-topic {
+  display: flex; align-items: center; gap: 11px;
+  width: 100%; text-align: left;
+  padding: 9px 10px; border: 0; border-radius: 10px;
+  background: transparent; color: var(--text); cursor: pointer;
+  transition: background .12s ease;
+}
+.help-topic:hover { background: var(--hover); }
+.help-topic.active { background: var(--accent-soft); }
+.help-topic.active svg { color: var(--accent); }
+.help-topic svg { flex: none; opacity: .85; }
+.help-topic span { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.help-topic strong { font-size: .92rem; font-weight: 600; }
+.help-topic.active strong { color: var(--accent); }
+.help-topic small { color: var(--muted); font-size: .76rem; }
+
+.help-main { display: flex; flex-direction: column; min-width: 0; }
+.help-hero {
+  display: flex; align-items: center; gap: 11px;
+  padding: 18px 22px; font-size: 1.15rem; font-weight: 700;
+  background: linear-gradient(120deg, var(--accent-soft) 0%, transparent 72%);
+  border-bottom: 1px solid var(--border);
+}
+.help-hero > svg { color: var(--accent); }
+.help-close { margin-left: auto; }
+
+.help-content { padding: 20px 24px; overflow-y: auto; flex: 1; }
+.help-content h2:first-child { margin-top: 0; }
+.help-content h2:first-child + p { font-size: 1.04rem; color: var(--muted); margin-bottom: 18px; }
+.posture-help h2 {
+  font-size: 1.05rem; margin: 22px 0 8px; padding-bottom: 5px;
+  border-bottom: 1px solid var(--border);
+}
+
+@media (max-width: 720px) {
+  .help-dialog { grid-template-columns: 1fr; height: 90vh; }
+  .help-rail { flex-direction: row; overflow-x: auto; overflow-y: hidden; border-right: 0; border-bottom: 1px solid var(--border); }
+  .help-rail-head { display: none; }
+  .help-topic { flex: none; }
+  .help-topic small { display: none; }
+}

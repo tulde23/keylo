@@ -580,3 +580,9 @@ export function timeAgo(iso: string): string {
   if (seconds < 86400 * 30) return `${Math.floor(seconds / 86400)} d ago`;
   return new Date(iso).toLocaleDateString();
 }
+
+/** Posture band for a 0-100 score: strong (>=80), reasonable (>=55), else consider. Shared by the
+ *  Security panel and the footer badge so they colour identically. */
+export function bandClass(score: number): "strong" | "reasonable" | "consider" {
+  return score >= 80 ? "strong" : score >= 55 ? "reasonable" : "consider";
+}

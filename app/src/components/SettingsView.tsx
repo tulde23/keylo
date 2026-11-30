@@ -47,9 +47,15 @@ export default function SettingsView(props: {
   onClose: () => void;
   /** Bumped when Keylo's data changed outside the window: keys, settings and Claude Code's status reload. */
   version: number;
+  /** Which tab to open on (e.g. the footer's security badge opens "security"). */
+  initialTab?: string;
 }) {
   const { info, run, onClose } = props;
-  const [tab, setTab] = useState<Tab>("general");
+  const [tab, setTab] = useState<Tab>((props.initialTab as Tab) ?? "general");
+  // Opening Settings again on a specific tab (the security badge) while it's already open switches to it.
+  useEffect(() => {
+    if (props.initialTab) setTab(props.initialTab as Tab);
+  }, [props.initialTab]);
   const toast = useToast();
   const [saved, setSaved] = useState<Settings | null>(null);
   const [draft, setDraft] = useState<Settings | null>(null);

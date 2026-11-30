@@ -1,27 +1,23 @@
 import { createElement, Fragment, useEffect, useState, type ReactNode } from "react";
-import { BookOpen, ShieldAlert, ShieldCheck, ShieldQuestion } from "lucide-react";
-import { api, message, type PostureCheck, type PostureLevel, type PostureReport } from "../api";
-import { Modal } from "./ui";
+import { createPortal } from "react-dom";
+import { Bot, BookOpen, Crosshair, Fingerprint, HardDrive, Share2, ShieldAlert, ShieldCheck, ShieldQuestion, X, type LucideIcon } from "lucide-react";
+import { api, bandClass, message, type PostureCheck, type PostureLevel, type PostureReport } from "../api";
 import type { Run } from "../App";
 
-const LEVEL: Record<PostureLevel, { label: string; icon: typeof ShieldCheck }> = {
+const LEVEL: Record<PostureLevel, { label: string; icon: LucideIcon }> = {
   strong: { label: "Strong", icon: ShieldCheck },
   reasonable: { label: "Worth a look", icon: ShieldQuestion },
   consider: { label: "Consider", icon: ShieldAlert },
 };
 
-const TOPICS: [slug: string, label: string][] = [
-  ["overview", "Overview"],
-  ["at-rest", "At rest"],
-  ["presence-gate", "Presence gate"],
-  ["agent-access", "Agent access"],
-  ["exposure", "Where secrets travel"],
-  ["attack-vectors", "Attack vectors"],
+const TOPICS: { slug: string; label: string; desc: string; icon: LucideIcon }[] = [
+  { slug: "overview", label: "Overview", desc: "The layers, together", icon: BookOpen },
+  { slug: "at-rest", label: "At rest", desc: "Sealing a cold disk", icon: HardDrive },
+  { slug: "presence-gate", label: "Presence gate", desc: "The identity check", icon: Fingerprint },
+  { slug: "agent-access", label: "Agent access", desc: "Keys, scopes, approvals", icon: Bot },
+  { slug: "exposure", label: "Where secrets travel", desc: "Sync, headless, env", icon: Share2 },
+  { slug: "attack-vectors", label: "Attack vectors", desc: "Threats & what stops them", icon: Crosshair },
 ];
-
-function bandClass(score: number): string {
-  return score >= 80 ? "strong" : score >= 55 ? "reasonable" : "consider";
-}
 
 /**
  * Settings → Security: a read-out of the install's security posture (the same score and advisory
@@ -71,7 +67,7 @@ export default function SecuritySection({ run }: { run: Run }) {
         )}
       </section>
 
-      {topic && <HelpModal topic={topic} onTopic={setTopic} onClose={() => setTopic(null)} />}
+      {topic && <HelpDialog topic={topic} onTopic={setTopic} onClose={() => setTopic(null)} />}
     </>
   );
 }
@@ -95,7 +91,7 @@ function CheckRow({ check, onLearn }: { check: PostureCheck; onLearn: () => void
   );
 }
 
-function HelpModal({ topic, onTopic, onClose }: { topic: string; onTopic: (t: string) => void; onClose: () => void }) {
+function HelpDialog({ topic, onTopic, onClose }: { topic: string; onTopic: (t: string) => void; onClose: () => void }) {
   const [text, setText] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -105,21 +101,41 @@ function HelpModal({ topic, onTopic, onClose }: { topic: string; onTopic: (t: st
     api.securityHelp(topic).then(setText).catch((e) => setError(message(e)));
   }, [topic]);
 
-  return (
-    <Modal title="Security models" onClose={onClose} wide
-      footer={<button className="button primary" onClick={onClose}>Done</button>}>
-      <div className="posture-topics" role="tablist" aria-label="Security topics">
-        {TOPICS.map(([slug, label]) => (
-          <button key={slug} role="tab" aria-selected={slug === topic}
-            className={`button small${slug === topic ? " primary" : ""}`} onClick={() => onTopic(slug)}>
-            {label}
-          </button>
-        ))}
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [onClose]);
+
+  const active = TOPICS.find((t) => t.slug === topic) ?? TOPICS[0];
+
+  return createPortal(
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="help-dialog" role="dialog" aria-modal="true" aria-label="Security models">
+        <aside className="help-rail">
+          <div className="help-rail-head"><ShieldCheck size={18} /> <span>Security models</span></div>
+          <nav role="tablist" aria-orientation="vertical">
+            {TOPICS.map((t) => (
+              <button key={t.slug} role="tab" aria-selected={t.slug === topic}
+                className={`help-topic${t.slug === topic ? " active" : ""}`} onClick={() => onTopic(t.slug)}>
+                <t.icon size={17} aria-hidden />
+                <span><strong>{t.label}</strong><small>{t.desc}</small></span>
+              </button>
+            ))}
+          </nav>
+        </aside>
+        <div className="help-main">
+          <div className="help-hero">
+            <active.icon size={20} aria-hidden /> <span>{active.label}</span>
+            <button className="icon-button help-close" onClick={onClose} aria-label="Close"><X size={18} /></button>
+          </div>
+          <div className="help-content posture-help" role="tabpanel" aria-label={active.label}>
+            {error ? <p className="notice">{error}</p> : text === null ? <p className="muted">Loading…</p> : <Markdown text={text} />}
+          </div>
+        </div>
       </div>
-      <div className="posture-help">
-        {error ? <p className="notice">{error}</p> : text === null ? <p className="muted">Loading…</p> : <Markdown text={text} />}
-      </div>
-    </Modal>
+    </div>,
+    document.body,
   );
 }
 
