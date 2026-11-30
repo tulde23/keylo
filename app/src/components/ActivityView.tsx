@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Activity } from "lucide-react";
 import { api, type AuditRow } from "../api";
 import type { Run } from "../App";
 
@@ -15,7 +16,7 @@ export default function ActivityView({ run, version }: { run: Run; version: numb
 
   return (
     <main className="page wide">
-      <h1>Activity</h1>
+      <h1 className="page-title"><Activity size={22} /> Activity</h1>
       <p className="muted">Every time an agent or tool used a secret without asking you (through its access key) or with your approval.</p>
       {rows && rows.length > 0 && <Metrics rows={rows} />}
       {rows === null ? null : rows.length === 0 ? (

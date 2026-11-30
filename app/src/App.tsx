@@ -47,9 +47,8 @@ function Shell() {
   const [managingCategories, setManagingCategories] = useState(false);
   const [importing, setImporting] = useState<string[] | null>(null);
   const [linking, setLinking] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [posture, setPosture] = useState<PostureReport | null>(null);
-  const showSecurity = () => { setSettingsOpen(false); setView("security"); setQuery(""); setSelected(null); };
+  const showSecurity = () => { setView("security"); setQuery(""); setSelected(null); };
   const [dropping, setDropping] = useState(false);
   // False from unlock until the first load finishes, so a slow vault (e.g. just after a reinstall)
   // shows a splash instead of flashing an empty "no secrets" screen.
@@ -121,17 +120,17 @@ function Shell() {
     };
   }, [status?.unlocked, refresh, run]);
   useEffect(() => {
-    if (settingsOpen && status?.unlocked) run(refresh);
-  }, [settingsOpen, status?.unlocked, refresh, run]);
+    if (view === "settings" && status?.unlocked) run(refresh);
+  }, [view, status?.unlocked, refresh, run]);
   // The footer's security badge: (re)load the posture when unlocked and whenever Keylo's data changes.
   useEffect(() => {
     if (status?.unlocked) api.securityPosture().then(setPosture).catch(() => {});
     else setPosture(null);
   }, [status?.unlocked, dataVersion]);
-  // Locking closes Settings; unlocking starts back at the secrets (and shows the splash again).
+  // Locking leaves Settings; unlocking starts back at the secrets (and shows the splash again).
   useEffect(() => {
     if (status && !status.unlocked) {
-      setSettingsOpen(false);
+      setView((v) => (v === "settings" ? "home" : v));
       setLoaded(false);
     }
   }, [status]);
@@ -259,13 +258,13 @@ function Shell() {
           if (picked?.length) addImports(picked);
         }}
         onLink={() => setLinking(true)}
-        onSettings={() => setSettingsOpen(!settingsOpen)}
-        onActivity={() => { setSettingsOpen(false); setView("activity"); setQuery(""); setSelected(null); }}
-        activityActive={view === "activity" && !settingsOpen}
+        onSettings={() => { setView(view === "settings" ? "home" : "settings"); setQuery(""); setSelected(null); }}
+        onActivity={() => { setView("activity"); setQuery(""); setSelected(null); }}
+        activityActive={view === "activity"}
         onSecurity={showSecurity}
-        securityActive={view === "security" && !settingsOpen}
+        securityActive={view === "security"}
         onLock={lock}
-        settingsActive={settingsOpen}
+        settingsActive={view === "settings"}
         lockTitle={lockTitle}
       />
       <Sidebar
@@ -308,7 +307,7 @@ function Shell() {
       {view === "activity" && <ActivityView run={run} version={dataVersion} />}
       {view === "security" && <SecuritySection run={run} />}
       <Footer info={info} posture={posture} onOpenSecurity={showSecurity} />
-      {settingsOpen && (
+      {view === "settings" && (
         <SettingsView
           info={info}
           secrets={secrets}
@@ -318,7 +317,7 @@ function Shell() {
           run={run}
           onSettingsSaved={async () => setStatus(await api.status())}
           onDataChanged={() => { run(refresh); api.types().then(setTypes).catch(() => {}); }}
-          onClose={() => setSettingsOpen(false)}
+          onClose={() => setView("home")}
           version={dataVersion}
         />
       )}

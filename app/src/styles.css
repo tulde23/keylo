@@ -479,9 +479,10 @@ select {
 
 /* ------------------------------------------------------------------ settings dialog */
 .settings-backdrop { position: fixed; inset: 0; z-index: 8; background: rgba(0, 0, 0, 0.35); display: grid; place-items: center; padding: 24px; animation: fade-in 140ms ease-out; }
-.settings-dialog { width: min(1080px, 100%); height: min(760px, 100%); display: grid; grid-template-columns: 220px 1fr; background: var(--bg); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; }
+.settings-view { grid-column: 2 / 4; display: grid; grid-template-columns: 220px 1fr; background: var(--bg); overflow: hidden; }
 .settings-tabs { display: flex; flex-direction: column; gap: 2px; padding: 18px 10px; background: var(--sidebar); border-right: 1px solid var(--border); overflow-y: auto; }
-.settings-tabs h2 { font-size: 17px; padding: 0 10px 12px; }
+.settings-tabs h2 { display: flex; align-items: center; gap: 8px; font-size: 17px; padding: 0 10px 12px; }
+.settings-tabs h2 svg { color: var(--accent); }
 .settings-tab { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: none; border-radius: 8px; background: transparent; text-align: left; cursor: pointer; color: var(--text); }
 .settings-tab:hover { background: var(--row-hover); }
 .settings-tab.active { background: var(--row-selected); font-weight: 600; }
@@ -501,7 +502,7 @@ select {
 .segmented button + button { border-left: 1px solid var(--border); }
 .segmented button.active { background: var(--accent); color: #fff; }
 @media (max-width: 720px) {
-  .settings-dialog { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .settings-view { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .settings-tabs { flex-direction: row; flex-wrap: wrap; border-right: none; border-bottom: 1px solid var(--border); }
   .settings-tabs h2 { width: 100%; }
 }
@@ -635,6 +636,10 @@ select {
 .footer-posture.strong { --level: #1a9e5f; }
 .footer-posture.reasonable { --level: #c58a1a; }
 .footer-posture.consider { --level: #d1453b; }
+
+/* ---------------------------------------------------------------- Page title with its toolbar icon (Activity, Security) */
+.page-title { display: flex; align-items: center; gap: 10px; }
+.page-title svg { color: var(--accent); flex: none; }
 
 /* ---------------------------------------------------------------- Security view (top-level) + inline help */
 .security-head h1 { font-size: 22px; }

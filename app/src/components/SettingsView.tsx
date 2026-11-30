@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { Bot, Folder, FolderSync, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Plus, Settings2, Shapes, ShieldCheck, TerminalSquare, Trash2, X, type LucideIcon } from "lucide-react";
 import { api, message, timeAgo, type CategorySummary, type ClaudeStatus, type AccessKey, type AppInfo, type KeyInput, type Secret, type SecretType, type Settings } from "../api";
 import TypesSection from "./TypesSection";
@@ -95,23 +94,14 @@ export default function SettingsView(props: {
     }
   };
 
-  // Esc closes Settings, unless a drawer or dialog opened from it is showing (that closes first).
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !document.querySelector(".drawer-backdrop, .modal-backdrop")) onClose();
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [onClose]);
-
   const claudeCommand = (t: string) =>
     `claude mcp add keylo --scope user --env KEYLO_ACCESS_KEY=${t} -- "${info.keyloPath}" mcp`;
 
-  return createPortal(
-    <div className="settings-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-    <div className="settings-dialog" role="dialog" aria-modal="true" aria-label="Settings">
+  return (
+    <>
+    <div className="settings-view" role="region" aria-label="Settings">
       <nav className="settings-tabs" role="tablist" aria-orientation="vertical" aria-label="Settings sections">
-        <h2>Settings</h2>
+        <h2><Settings2 size={18} /> Settings</h2>
         {TABS.map((t) => (
           <button key={t.id} role="tab" aria-selected={tab === t.id} className={`settings-tab${tab === t.id ? " active" : ""}`}
             onClick={() => setTab(t.id)}>
@@ -300,8 +290,7 @@ export default function SettingsView(props: {
           <p className="muted">Keep it in your user settings: never put it in a project's .mcp.json, where it could be committed.</p>
         </Modal>
       )}
-    </div>,
-    document.body,
+    </>
   );
 }
 
