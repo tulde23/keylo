@@ -97,7 +97,11 @@ impl Activity {
             let Some(time) = v.get("time").and_then(|t| t.as_str()).and_then(|t| DateTime::parse_from_rfc3339(t).ok()) else {
                 continue;
             };
-            let who = v.get("key").and_then(|k| k.as_str()).filter(|k| !k.is_empty()).unwrap_or("A tool");
+            // The actor: the access key's name, else "You" for your own direct access (via "you …"),
+            // else a tool/approval.
+            let key = v.get("key").and_then(|k| k.as_str()).filter(|k| !k.is_empty());
+            let via = v.get("via").and_then(|x| x.as_str()).unwrap_or("");
+            let who = key.unwrap_or(if via.starts_with("you") { "You" } else { "A tool" });
             let action = v.get("operation").and_then(|o| o.as_str()).unwrap_or("used");
             for name in v.get("secrets").and_then(|s| s.as_array()).into_iter().flatten().filter_map(|s| s.as_str()) {
                 if !name.is_empty() {

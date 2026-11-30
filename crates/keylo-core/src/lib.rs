@@ -15,6 +15,7 @@ pub mod icons;
 pub mod import;
 pub mod inference;
 pub mod links;
+pub mod mfa;
 pub mod password;
 pub mod paths;
 pub mod platform;

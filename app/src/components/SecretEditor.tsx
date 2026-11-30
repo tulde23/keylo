@@ -1,10 +1,10 @@
-import { useMemo, useState } from "react";
-import { Eye, EyeOff, Wand2 } from "lucide-react";
-import { api, type CategorySummary, type Field, type Secret, type SecretType } from "../api";
+import { useEffect, useMemo, useState } from "react";
+import { Copy, Eye, EyeOff, ShieldCheck, Wand2 } from "lucide-react";
+import { api, message, type CategorySummary, type Field, type MfaProvider, type MfaReady, type Secret, type SecretType } from "../api";
 import type { Run } from "../App";
 import CategoryDropdown from "./CategoryDropdown";
 import TypeDropdown from "./TypeDropdown";
-import { ColorPicker, Drawer, IconPicker, SecretIcon } from "./ui";
+import { ColorPicker, Drawer, IconPicker, Modal, SecretIcon, useToast } from "./ui";
 
 const PLAIN = "";
 
@@ -37,6 +37,11 @@ export default function SecretEditor(props: {
   const [fields, setFields] = useState<Record<string, string>>(() => ({ ...(props.values ?? {}) }));
   const [shown, setShown] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  // MFA provisioning: providers that can set up a login's one-time code (AWS…).
+  const [providers, setProviders] = useState<MfaProvider[]>([]);
+  const [setup, setSetup] = useState<{ provider: MfaProvider; fieldId: string } | null>(null);
+  const [mfaDone, setMfaDone] = useState<string | null>(null);
 
   const linked = !!editing?.linked;
   const type = props.types.find((t) => t.id === typeId);
@@ -46,6 +51,12 @@ export default function SecretEditor(props: {
     () => linked ? [] : type?.fields ?? PLAIN_FIELDS,
     [type, linked],
   );
+
+  // Load MFA providers once, when editing a login that has a one-time code field.
+  const hasTotp = formFields.some((f) => f.kind === "Totp");
+  useEffect(() => {
+    if (editing && hasTotp && providers.length === 0) api.mfaProviders().then(setProviders).catch(() => {});
+  }, [editing, hasTotp]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Changing an existing secret's type: values move to the new type's fields with the same id, or
   // the same role (main value, username, website). What has no place there is listed before saving.
@@ -185,7 +196,25 @@ export default function SecretEditor(props: {
                     )}
                   </>
                 )}
+                {f.kind === "Totp" && editing && providers.length > 0 && (
+                  <select className="mfa-provider-select" value="" aria-label="Set up this one-time code with a provider"
+                    onChange={(e) => { const p = providers.find((x) => x.id === e.target.value); e.currentTarget.value = ""; if (p) setSetup({ provider: p, fieldId: f.id }); }}>
+                    <option value="">Set up…</option>
+                    {providers.map((p) => <option key={p.id} value={p.id}>With {p.displayName}</option>)}
+                  </select>
+                )}
               </div>
+              {f.kind === "Totp" && (
+                <small className="muted">
+                  {mfaDone === f.id ? (
+                    <span className="mfa-ok"><ShieldCheck size={13} /> One-time code set up — Save to keep the rest of your edits.</span>
+                  ) : editing ? (
+                    "Paste the setup key, or use Set up to provision one from a provider (e.g. AWS IAM)."
+                  ) : (
+                    "Save this login first, then reopen it to provision a one-time code from a provider."
+                  )}
+                </small>
+              )}
               {listId && <datalist id={listId}>{f.options!.map((o) => <option key={o} value={o} />)}</datalist>}
             </label>
           );
@@ -223,6 +252,89 @@ export default function SecretEditor(props: {
         </label>
         <button type="submit" hidden />
       </form>
+      {setup && editing && (
+        <MfaSetupDialog
+          provider={setup.provider}
+          secretName={editing.name}
+          onClose={() => setSetup(null)}
+          onDone={(summary) => { setMfaDone(setup.fieldId); setSetup(null); toast(summary); }}
+        />
+      )}
     </Drawer>
+  );
+}
+
+/** Provisions a login's one-time code through a provider (AWS…): collect its inputs, optionally check
+ *  access (which can prompt a sign-in), then run setup. The setup key is created and stored by the
+ *  backend and never shown here. */
+function MfaSetupDialog({ provider, secretName, onClose, onDone }: {
+  provider: MfaProvider;
+  secretName: string;
+  onClose: () => void;
+  onDone: (summary: string) => void;
+}) {
+  const [input, setInput] = useState<Record<string, string>>(() =>
+    Object.fromEntries(provider.inputs.map((f) => [f.id, f.default ?? ""])));
+  const [ready, setReady] = useState<MfaReady | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const setOne = (id: string, v: string) => setInput((prev) => ({ ...prev, [id]: v }));
+
+  const check = async () => {
+    setChecking(true); setError(null);
+    try { setReady(await api.mfaPreflight(provider.id, input)); } catch (e) { setError(message(e)); }
+    setChecking(false);
+  };
+  const go = async () => {
+    setBusy(true); setError(null);
+    try { onDone(await api.mfaSetup(provider.id, secretName, input)); } catch (e) { setError(message(e)); setBusy(false); }
+  };
+
+  return (
+    <Modal title={`Set up one-time code · ${provider.displayName}`} onClose={onClose}
+      footer={<>
+        <button className="button" onClick={onClose}>Cancel</button>
+        <button className="button" onClick={check} disabled={checking || busy}>{checking ? "Checking…" : "Check access"}</button>
+        <button className="button primary" onClick={go} disabled={busy}>{busy ? "Setting up…" : "Set up"}</button>
+      </>}>
+      <p className="muted small-text">
+        Keylo asks {provider.displayName} to create a virtual MFA device, stores its setup key on <strong>{secretName}</strong>,
+        and activates it. The key is created and kept inside Keylo — it's never shown or written to disk in the clear.
+      </p>
+      <form className="form" onSubmit={(e) => { e.preventDefault(); if (!busy) go(); }}>
+        {provider.inputs.map((f) => (
+          <label className="form-row" key={f.id}>
+            <span>{f.label}{!f.required && <em className="muted"> · optional</em>}</span>
+            {f.kind === "choice" && f.options ? (
+              <select value={input[f.id] ?? ""} onChange={(e) => setOne(f.id, e.target.value)}>
+                <option value="">Default</option>
+                {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
+              </select>
+            ) : (
+              <input value={input[f.id] ?? ""} onChange={(e) => setOne(f.id, e.target.value)}
+                placeholder={f.default ?? ""} spellCheck={false} autoComplete="off" />
+            )}
+            {f.help && <small className="muted">{f.help}</small>}
+          </label>
+        ))}
+      </form>
+      {ready?.ready && <p className="mfa-ok small-text"><ShieldCheck size={14} /> {ready.summary}</p>}
+      {ready && !ready.ready && (
+        <div className="notice small-text">
+          <p>{ready.reason}</p>
+          {ready.command && (
+            <div className="code-line">
+              <code>{ready.command}</code>
+              <button type="button" className="icon-button small" aria-label="Copy command"
+                onClick={() => ready.command && navigator.clipboard.writeText(ready.command)}>
+                <Copy size={14} />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      {error && <p className="update-notice-error">{error}</p>}
+    </Modal>
   );
 }
