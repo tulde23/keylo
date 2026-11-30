@@ -11,5 +11,8 @@
   },
   // Keep the *.workers.dev preview URL; the custom domain keylo.dev is attached in the
   // Cloudflare dashboard (Workers > keylo > Domains & Routes).
-  "workers_dev": true
+  "workers_dev": true,
+  // Required by `wrangler preview`, which the branch/PR preview builds run. An empty block is
+  // enough — assets and compatibility settings stay at the top level.
+  "previews": {}
 }
