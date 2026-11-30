@@ -58,10 +58,11 @@ internal static class Program
         keylo mcp                               The MCP server for AI agents (started by the agent; run it
                                                 yourself to see how to set it up)
         keylo unlock | lock | status | version
+        keylo audit [--verbose] [--json]        Security posture: a 0-100 score and the tradeoffs behind it
         keylo config [hello session|always|never | session-minutes N | clipboard-seconds N | audit-days N|forever]
         """;
 
-    private static readonly string[] Flags = ["clip", "yes", "overwrite", "delete-originals", "flat", "plain", "all", "json", "force", "dry-run", "password-stdin", "both", "add-to-claude", "help", "stdio", "ask", "no-ask"];
+    private static readonly string[] Flags = ["clip", "yes", "overwrite", "delete-originals", "flat", "plain", "all", "json", "force", "dry-run", "password-stdin", "both", "add-to-claude", "help", "stdio", "ask", "no-ask", "verbose"];
 
     private static Keylo.Core.Platform.IKeyloPlatform Platform => Keylo.Core.Platform.KeyloPlatform.Current;
 
@@ -121,6 +122,7 @@ internal static class Program
                 "unlock" => await UnlockAsync(context, args),
                 "lock" => Lock(context, args),
                 "status" => Status(context, args),
+                "audit" or "security" => Audit(context, args),
                 "config" => await ConfigAsync(context, args),
                 "__clip-clear" => ClipClear(args),
                 _ => throw new UsageException($"Unknown command '{argv[0]}'. Run 'keylo help'."),
@@ -1121,6 +1123,46 @@ internal static class Program
         if (Keylo.Platform.Linux.LinuxPlatform.Current is { } linux)
             Console.WriteLine($"Store: {linux.StoreName}{(linux.Vault is { } v ? $" ({v.Path}, {(v.TryUnlockQuietly() ? "unlocked" : "locked")})" : "")}");
 #endif
+        return 0;
+    }
+
+    private static int Audit(Context c, Args args)
+    {
+        var json = args.Flag("json");
+        var verbose = args.Flag("verbose");
+        args.ThrowOnUnknown(maxPositionals: 0);
+
+        var report = SecurityAudit.Evaluate(PostureInputs.FromEnvironment(c.Config));
+
+        if (json)
+        {
+            Console.WriteLine(JsonSerializer.Serialize(report, JsonOptions));
+            return 0;
+        }
+
+        Console.WriteLine($"Keylo security posture: {report.Score}/100 ({report.Band})");
+        Console.WriteLine($"Store: {Platform.StoreName}   Presence: {Platform.VerifierName}");
+        Console.WriteLine();
+
+        foreach (var check in report.Checks)
+        {
+            var mark = check.Level switch
+            {
+                PostureLevel.Strong => "✓",
+                PostureLevel.Reasonable => "~",
+                _ => "!",
+            };
+            Console.WriteLine($"  {mark}  {check.Title,-22} {check.Finding}");
+            if (verbose)
+                Console.WriteLine($"         {check.Tradeoff}");
+            if (check.Suggestion is { } fix)
+                Console.WriteLine($"         → {fix}");
+        }
+
+        Console.WriteLine();
+        Console.WriteLine(verbose
+            ? "Advisory: Keylo's choices (OS-key vs passphrase, Hello vs always-ask) are legitimate; a lower score reflects a wider attack surface, not a mistake."
+            : "Run 'keylo audit --verbose' for the tradeoff behind each item.");
         return 0;
     }
 
