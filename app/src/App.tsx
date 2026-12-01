@@ -4,13 +4,13 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, LOCKED, message, type AppInfo, type CategorySummary, type PostureReport, type RecentUse, type Secret, type SecretType, type Status } from "./api";
 import CategoryManager from "./components/CategoryManager";
+import FolderBrowser from "./components/FolderBrowser";
 import ImportPanel from "./components/ImportPanel";
 import LinkPanel from "./components/LinkPanel";
 import LockScreen from "./components/LockScreen";
 import VaultUnlock from "./components/VaultUnlock";
 import VaultLoading from "./components/VaultLoading";
-import Sidebar, { type View } from "./components/Sidebar";
-import SecretList from "./components/SecretList";
+import HomeView, { type View } from "./components/HomeView";
 import SecretDetail from "./components/SecretDetail";
 import SecretEditor from "./components/SecretEditor";
 import SettingsView from "./components/SettingsView";
@@ -18,7 +18,7 @@ import ActivityView from "./components/ActivityView";
 import SecuritySection from "./components/SecuritySection";
 import Footer from "./components/Footer";
 import TopBar from "./components/TopBar";
-import NavResizer, { savedNavWidth } from "./components/NavResizer";
+import { X } from "lucide-react";
 import UpdateNotice from "./components/UpdateNotice";
 import { ToastProvider, useToast } from "./components/ui";
 
@@ -46,8 +46,7 @@ function Shell() {
   const [editing, setEditing] = useState<Editing>(null);
   const [categories, setCategories] = useState<CategorySummary[]>([]);
   const [managingCategories, setManagingCategories] = useState(false);
-  const [navWidth, setNavWidth] = useState<number | null>(() => savedNavWidth());
-  const shellRef = useRef<HTMLDivElement>(null);
+  const [browsing, setBrowsing] = useState(false);
   const [importing, setImporting] = useState<string[] | null>(null);
   const [linking, setLinking] = useState(false);
   const [posture, setPosture] = useState<PostureReport | null>(null);
@@ -214,6 +213,20 @@ function Shell() {
 
   const current = secrets.find((s) => s.name === selected) ?? null;
 
+  // Immediate pin/unpin: flip local state now, persist in the background, roll back if it fails.
+  const togglePin = (name: string, pinned: boolean) => {
+    setSecrets((prev) => prev.map((s) => (s.name === name ? { ...s, pinned } : s)));
+    api.setPinned(name, pinned).catch(() =>
+      setSecrets((prev) => prev.map((s) => (s.name === name ? { ...s, pinned: !pinned } : s))));
+  };
+  const toggleFolderPin = (path: string, pinned: boolean) => {
+    const eq = (c: CategorySummary) => c.name.toLowerCase() === path.toLowerCase();
+    setCategories((prev) => prev.map((c) => (eq(c) ? { ...c, pinned } : c)));
+    api.setCategoryPinned(path, pinned)
+      .then(setCategories)
+      .catch(() => setCategories((prev) => prev.map((c) => (eq(c) ? { ...c, pinned: !pinned } : c))));
+  };
+
   if (!info || !status) return <div className="splash" />;
   if (status.vaultLocked) {
     return <VaultUnlock info={info} onUnlocked={async () => setStatus(await api.status())} />;
@@ -247,14 +260,10 @@ function Shell() {
     : "Lock";
 
   return (
-    <div className="shell" ref={shellRef} style={navWidth ? ({ "--nav-w": `${navWidth}px` } as React.CSSProperties) : undefined}>
+    <div className="shell">
       <TopBar
-        query={query}
-        onQuery={(q) => {
-          setQuery(q);
-          // Searching covers every secret, wherever you are.
-          if (q && !isSecretsView) setView("all");
-        }}
+        onHome={() => { setView("home"); setQuery(""); setSelected(null); }}
+        homeActive={isSecretsView}
         onNew={newSecret}
         onImport={async (folder) => {
           const picked = await run(() => api.pickImport(folder));
@@ -270,69 +279,68 @@ function Shell() {
         settingsActive={view === "settings"}
         lockTitle={lockTitle}
       />
-      <Sidebar
-        view={view}
-        onView={(v) => { setView(v); setQuery(""); setSelected(null); }}
-        categories={categories}
-        secrets={secrets}
-        recent={recent}
-        typeOf={typeOf}
-        categoryOf={categoryOf}
-        selectedSecret={isSecretsView ? selected : null}
-        onSelectSecret={(name) => {
-          if (!isSecretsView) setView("all");
-          setQuery("");
-          setSelected(name);
-        }}
-        onManageCategories={() => setManagingCategories(true)}
-      />
-      <NavResizer shell={shellRef} onWidth={setNavWidth} />
-      {isSecretsView && (
-        <>
-          <SecretList
+      <div className="main">
+        {isSecretsView ? (
+          <HomeView
             view={view}
+            query={query}
+            onQuery={setQuery}
             secrets={secrets}
+            categories={categories}
             recent={recent}
             typeOf={typeOf}
             categoryOf={categoryOf}
-            query={query}
             selected={selected}
-            onSelect={setSelected}
+            onSelectSecret={setSelected}
+            onOpenFolder={(path) => { setView(`cat:${path}`); setQuery(""); setSelected(null); }}
+            onClearFolder={() => { setView("home"); setQuery(""); }}
+            onTogglePin={togglePin}
+            onToggleFolderPin={toggleFolderPin}
+            onBrowse={() => setBrowsing(true)}
             onNew={newSecret}
           />
-          <SecretDetail
-            key={current?.name ?? "none"}
-            secret={current}
-            type={current ? typeOf(current) : undefined}
-            category={current ? categoryOf(current) : undefined}
+        ) : view === "activity" ? (
+          <ActivityView run={run} version={dataVersion} />
+        ) : view === "security" ? (
+          <SecuritySection run={run} />
+        ) : view === "settings" ? (
+          <SettingsView
             info={info}
+            secrets={secrets}
+            types={types}
+            onTypes={setTypes}
+            categories={categories}
             run={run}
-            autoRefreshCodes={status.mode !== "always"}
-            onEdit={(values) => current && setEditing({ secret: current, values })}
-            onChanged={async (name) => {
-              await run(refresh);
-              if (name !== undefined) setSelected(name);
-            }}
+            onSettingsSaved={async () => setStatus(await api.status())}
+            onDataChanged={() => { run(refresh); api.types().then(setTypes).catch(() => {}); }}
+            onClose={() => setView("home")}
+            version={dataVersion}
           />
-        </>
+        ) : null}
+      </div>
+
+      {current && !editing && (
+        <div className="detail-overlay" onMouseDown={(e) => e.target === e.currentTarget && setSelected(null)}>
+          <aside className="detail-slideover">
+            <button className="detail-close icon-button" onClick={() => setSelected(null)} aria-label="Close"><X size={18} /></button>
+            <SecretDetail
+              key={current.name}
+              secret={current}
+              type={typeOf(current)}
+              category={categoryOf(current)}
+              info={info}
+              run={run}
+              autoRefreshCodes={status.mode !== "always"}
+              onEdit={(values) => setEditing({ secret: current, values })}
+              onChanged={async (name) => {
+                await run(refresh);
+                setSelected(name === undefined ? current.name : name);
+              }}
+            />
+          </aside>
+        </div>
       )}
-      {view === "activity" && <ActivityView run={run} version={dataVersion} />}
-      {view === "security" && <SecuritySection run={run} />}
       <Footer info={info} posture={posture} onOpenSecurity={showSecurity} />
-      {view === "settings" && (
-        <SettingsView
-          info={info}
-          secrets={secrets}
-          types={types}
-          onTypes={setTypes}
-          categories={categories}
-          run={run}
-          onSettingsSaved={async () => setStatus(await api.status())}
-          onDataChanged={() => { run(refresh); api.types().then(setTypes).catch(() => {}); }}
-          onClose={() => setView("home")}
-          version={dataVersion}
-        />
-      )}
       {editing && (
         <SecretEditor
           secret={editing.secret}
@@ -373,6 +381,18 @@ function Shell() {
         />
       )}
       {dropping && <div className="drop-overlay"><div>Drop files or folders to import them</div></div>}
+      {browsing && !managingCategories && (
+        <FolderBrowser
+          categories={categories}
+          secrets={secrets}
+          recent={recent}
+          activeView={view}
+          onPick={(path) => { setView(`cat:${path}`); setQuery(""); setSelected(null); setBrowsing(false); }}
+          onToggleFolderPin={toggleFolderPin}
+          onManage={() => setManagingCategories(true)}
+          onClose={() => setBrowsing(false)}
+        />
+      )}
       {managingCategories && (
         <CategoryManager
           categories={categories}

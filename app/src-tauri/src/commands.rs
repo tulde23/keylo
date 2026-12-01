@@ -740,6 +740,13 @@ pub async fn set_category_style(state: State<'_, AppState>, name: String, icon: 
     categories(state).await
 }
 
+#[tauri::command]
+pub async fn set_category_pinned(state: State<'_, AppState>, name: String, pinned: bool) -> Res<Vec<CategorySummary>> {
+    require_unlocked(&state)?;
+    CategoryCatalog::default().set_pinned(&name, pinned).map_err(err)?;
+    categories(state).await
+}
+
 /// Renames a category on every secret in it; onto an existing name, merges the two.
 #[tauri::command]
 pub async fn rename_category(window: WebviewWindow, state: State<'_, AppState>, from: String, to: String) -> Res<Vec<CategorySummary>> {

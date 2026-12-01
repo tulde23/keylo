@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::secrets::SecretInfo;
 use crate::store::{normalize_color, normalize_icon, SecretStore, MAX_CATEGORY_LENGTH};
@@ -25,11 +25,28 @@ pub struct CategorySummary {
     /// This category's own explicit style (None where it only inherits), for editing in the manager.
     pub own_icon: Option<String>,
     pub own_color: Option<String>,
+    /// Pinned to the top of the folder list.
+    pub pinned: bool,
+}
+
+/// What `categories.json` stores per category: its style plus whether it's pinned. `style` is
+/// flattened so the file stays `{ "Work": { "icon": ..., "color": ..., "pinned": true } }`, which
+/// keeps files written before pinning existed readable (they deserialize with `pinned: false`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CategoryMeta {
+    #[serde(flatten)]
+    pub style: Style,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub pinned: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 pub struct CategoryCatalog {
     path: PathBuf,
-    entries: BTreeMap<String, Style>,
+    entries: BTreeMap<String, CategoryMeta>,
 }
 
 impl Default for CategoryCatalog {
@@ -60,20 +77,21 @@ impl CategoryCatalog {
             let Some(c) = &s.category else { continue };
             match out.iter_mut().find(|x| eq_ic(&x.name, c)) {
                 Some(x) => x.count += 1,
-                None => out.push(CategorySummary { name: c.clone(), count: 1, icon: None, color: None, own_icon: None, own_color: None }),
+                None => out.push(CategorySummary { name: c.clone(), count: 1, icon: None, color: None, own_icon: None, own_color: None, pinned: false }),
             }
         }
         for name in self.entries.keys() {
             if !out.iter().any(|x| eq_ic(&x.name, name)) {
-                out.push(CategorySummary { name: name.clone(), count: 0, icon: None, color: None, own_icon: None, own_color: None });
+                out.push(CategorySummary { name: name.clone(), count: 0, icon: None, color: None, own_icon: None, own_color: None, pinned: false });
             }
         }
         for c in out.iter_mut() {
-            if let Some(style) = self.style_of(&c.name) {
-                c.own_icon = style.icon.clone();
-                c.own_color = style.color.clone();
-                c.icon = style.icon.clone();
-                c.color = style.color.clone();
+            if let Some(meta) = self.meta_of(&c.name) {
+                c.own_icon = meta.style.icon.clone();
+                c.own_color = meta.style.color.clone();
+                c.icon = meta.style.icon.clone();
+                c.color = meta.style.color.clone();
+                c.pinned = meta.pinned;
             }
         }
         out.sort_by_key(|c| c.name.to_lowercase());
@@ -99,17 +117,30 @@ impl CategoryCatalog {
         out
     }
 
-    pub fn style_of(&self, category: &str) -> Option<&Style> {
+    fn meta_of(&self, category: &str) -> Option<&CategoryMeta> {
         self.entries.iter().find(|(k, _)| eq_ic(k, category)).map(|(_, v)| v)
+    }
+
+    pub fn style_of(&self, category: &str) -> Option<&Style> {
+        self.meta_of(category).map(|m| &m.style)
     }
 
     /// Adds an empty category (keeps an existing one), with an optional style.
     pub fn create(&mut self, name: &str, icon: Option<&str>, color: Option<&str>) -> Result<()> {
         let name = validate(name)?;
         if self.key(&name).is_none() {
-            self.entries.insert(name.clone(), Style::default());
+            self.entries.insert(name.clone(), CategoryMeta::default());
         }
         self.set_style(&name, icon, color)
+    }
+
+    /// Pins or unpins a category so it sorts to the top of the folder list. Creates a bare entry for
+    /// an implicit (secrets-only) category that didn't have one yet.
+    pub fn set_pinned(&mut self, name: &str, pinned: bool) -> Result<()> {
+        let name = validate(name)?;
+        let key = self.key(&name).unwrap_or(name);
+        self.entries.entry(key).or_default().pinned = pinned;
+        self.save()
     }
 
     /// Adds a category from elsewhere (a backup). Its style applies when `overwrite_style`, or when
@@ -120,8 +151,8 @@ impl CategoryCatalog {
         let is_new = key.is_none();
         let key = key.unwrap_or(name);
         let existing = self.entries.entry(key).or_default();
-        if overwrite_style || (existing.icon.is_none() && existing.color.is_none()) {
-            *existing = Style { icon: normalize_icon(style.icon.as_deref())?, color: normalize_color(style.color.as_deref())? };
+        if overwrite_style || (existing.style.icon.is_none() && existing.style.color.is_none()) {
+            existing.style = Style { icon: normalize_icon(style.icon.as_deref())?, color: normalize_color(style.color.as_deref())? };
         }
         self.save()?;
         Ok(is_new)
@@ -131,7 +162,8 @@ impl CategoryCatalog {
         let name = validate(name)?;
         let style = Style { icon: normalize_icon(icon)?, color: normalize_color(color)? };
         let key = self.key(&name).unwrap_or(name);
-        self.entries.insert(key, style);
+        // Keep any pin already on this category; only its style changes here.
+        self.entries.entry(key).or_default().style = style;
         self.save()
     }
 
@@ -148,12 +180,12 @@ impl CategoryCatalog {
             .find(|c| eq_ic(c, &to) && !eq_ic(c, from));
         let to = existing.unwrap_or(to);
         let moved = store.recategorize_subtree(from, Some(&to))?;
-        // Move the style of `from` and of every descendant category to the new prefix.
+        // Move the style and pin of `from` and of every descendant category to the new prefix.
         let keys: Vec<String> = self.entries.keys().filter(|k| crate::category::is_under(k, from)).cloned().collect();
         for k in keys {
-            let Some(style) = self.entries.remove(&k) else { continue };
+            let Some(meta) = self.entries.remove(&k) else { continue };
             if let Some(new_key) = crate::category::rename_path(&k, from, &to) {
-                self.entries.entry(new_key).or_insert(style); // don't clobber the target's own style
+                self.entries.entry(new_key).or_insert(meta); // don't clobber the target's own style
             }
         }
         self.save()?;
@@ -177,7 +209,7 @@ impl CategoryCatalog {
                 Some(m) => {
                     let m = validate(m)?;
                     if self.key(&m).is_none() {
-                        self.entries.insert(m.clone(), Style::default());
+                        self.entries.insert(m.clone(), CategoryMeta::default());
                     }
                     Some(m)
                 }

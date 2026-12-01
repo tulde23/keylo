@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Bot, Folder, FolderSync, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Plus, Settings2, Shapes, ShieldCheck, TerminalSquare, Trash2, X, type LucideIcon } from "lucide-react";
+import { Bot, Folder, FolderSync, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Plus, Settings2, Shapes, ShieldCheck, TerminalSquare, Trash2, type LucideIcon } from "lucide-react";
 import { api, message, timeAgo, type CategorySummary, type ClaudeStatus, type AccessKey, type AppInfo, type KeyInput, type Secret, type SecretType, type Settings } from "../api";
 import { buildCategoryTree, isUnder, visibleNodes } from "../categoryTree";
 import TypesSection from "./TypesSection";
@@ -46,7 +46,7 @@ export default function SettingsView(props: {
   /** Bumped when Keylo's data changed outside the window: keys, settings and Claude Code's status reload. */
   version: number;
 }) {
-  const { info, run, onClose } = props;
+  const { info, run } = props;
   const [tab, setTab] = useState<Tab>("general");
   const toast = useToast();
   const [saved, setSaved] = useState<Settings | null>(null);
@@ -113,7 +113,6 @@ export default function SettingsView(props: {
       <div className="settings-main">
       <header className="settings-header">
         <h1>{TABS.find((t) => t.id === tab)?.label}</h1>
-        <button className="icon-button" onClick={onClose} aria-label="Close settings" title="Close (Esc)"><X size={18} /></button>
       </header>
       <div className="settings-content" role="tabpanel" aria-label={TABS.find((t) => t.id === tab)?.label}>
 

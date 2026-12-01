@@ -98,6 +98,7 @@ fn main() {
             commands::icon_image,
             commands::create_category,
             commands::set_category_style,
+            commands::set_category_pinned,
             commands::rename_category,
             commands::delete_category,
             commands::reveal,

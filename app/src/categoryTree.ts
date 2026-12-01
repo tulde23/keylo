@@ -43,6 +43,7 @@ export interface CatNode {
   color: string | null;     // effective color for display
   ownIcon: string | null;   // this category's own explicit icon (null where it only inherits)
   ownColor: string | null;  // this category's own explicit color
+  pinned: boolean;     // pinned to the top of its sibling group
   real: boolean;       // a real category (vs a parent implied only by a child's path)
   children: CatNode[];
 }
@@ -57,7 +58,7 @@ export function buildCategoryTree(categories: CategorySummary[]): CatNode[] {
     if (existing) return existing;
     const node: CatNode = {
       path, name: leaf(path), depth: segments(path).length,
-      count: 0, total: 0, icon: null, color: null, ownIcon: null, ownColor: null, real: false, children: [],
+      count: 0, total: 0, icon: null, color: null, ownIcon: null, ownColor: null, pinned: false, real: false, children: [],
     };
     nodes.set(key, node);
     const p = parentPath(path);
@@ -72,17 +73,20 @@ export function buildCategoryTree(categories: CategorySummary[]): CatNode[] {
     node.color = c.color;
     node.ownIcon = c.ownIcon;
     node.ownColor = c.ownColor;
+    node.pinned = c.pinned;
     node.real = true;
   }
 
-  const byName = (a: CatNode, b: CatNode) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+  // Pinned folders sort to the top of their sibling group, then A-Z.
+  const order = (a: CatNode, b: CatNode) =>
+    Number(b.pinned) - Number(a.pinned) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
   const finalize = (node: CatNode): number => {
-    node.children.sort(byName);
+    node.children.sort(order);
     node.total = node.count + node.children.reduce((s, ch) => s + finalize(ch), 0);
     return node.total;
   };
 
-  const roots = [...nodes.values()].filter((n) => parentPath(n.path) === null).sort(byName);
+  const roots = [...nodes.values()].filter((n) => parentPath(n.path) === null).sort(order);
   roots.forEach(finalize);
   return roots;
 }
