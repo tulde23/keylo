@@ -48,7 +48,7 @@ fn instructions() -> String {
         "Keylo holds the user's secrets (API keys, passwords, tokens) on this {}.
 - Find secrets with search_secrets. Each result says what your access key allows: \"run\" or \"needs approval\".
 - Secrets have types (login, api_key, database, ssh_key, server, email_account, credit_card, and more: list_types has them all; plus the user's custom ones) with named fields; search results include each
-  secret's field schema. Address one field as \"name:field\" (e.g. \"prod-db:connection_string\"); a bare name means its main value.
+  secret's field schema. A secret's name is its folder path (e.g. \"aws/api-key\"); reference it by the name search_secrets gives, or by a unique leaf (\"api-key\"). Address one field as \"name:field\" (e.g. \"prod-db:connection_string\"); a bare name means its main value.
 - Some secrets are links (type \"link\") to items in another vault such as 1Password or AWS Secrets Manager; they work the same way and are read
   live from that vault, which may ask the user to unlock it.
 - Some links are per environment (search_secrets lists their \"environments\"): add \"@env\" to choose one, e.g.
@@ -1247,7 +1247,7 @@ pub fn definitions() -> Value {
           "properties": {
             "env": {
               "type": "object",
-              "description": "Environment variable -> secret name, which maps its main value, or 'name:field' for one field (see the fields from search_secrets), or 'name@env' / 'name@env:field' for an environment of a per-environment link, e.g. {\"GITHUB_TOKEN\": \"github-token\", \"DB_URL\": \"prod-db:connection_string\", \"DB_USER\": \"prod-db:username\"}. A binary secret can't be an environment variable — put it in files instead.",
+              "description": "Environment variable -> secret name (a secret's name is its folder path, e.g. 'aws/api-key', or a unique leaf), which maps its main value, or 'name:field' for one field (see the fields from search_secrets), or 'name@env' / 'name@env:field' for an environment of a per-environment link, e.g. {\"AWS_KEY\": \"aws/api-key\", \"GITHUB_TOKEN\": \"github-token\", \"DB_URL\": \"prod-db:connection_string\"}. A binary secret can't be an environment variable — put it in files instead.",
               "additionalProperties": { "type": "string" }
             },
             "files": {
