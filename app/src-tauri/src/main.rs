@@ -192,6 +192,10 @@ fn main() {
                     .inner_size(1120.0, 720.0)
                     .min_inner_size(760.0, 480.0)
                     .center()
+                    // The OS-level drag/drop handler (on by default) swallows the webview's own
+                    // HTML5 dragstart/drop events, which breaks in-app drag-to-reparent in the
+                    // category manager. We don't accept dropped files here, so turn it off.
+                    .disable_drag_drop_handler()
                     .build()?;
                 watch_screen_lock(app.handle().clone());
                 watch_data_files(app.handle().clone());

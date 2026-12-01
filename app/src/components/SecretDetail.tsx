@@ -3,6 +3,7 @@ import { Check, Copy, Eye, EyeOff, Link2, Pencil, Pin, PinOff, Send, Terminal, T
 import { api, timeAgo, type AppInfo, type CategorySummary, type PushPreview, type Secret, type SecretType, type VaultProvider } from "../api";
 import type { Run } from "../App";
 import { Modal, SecretIcon, useToast, shortcut } from "./ui";
+import { leaf } from "../categoryTree";
 
 interface Row {
   id: string;
@@ -103,6 +104,19 @@ export default function SecretDetail(props: {
     }
   };
 
+  // Copy a plain-text label (the name or the category path) — no reveal, no value involved.
+  const copyText = async (text: string, mark: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(mark);
+      setTimeout(() => setCopied((c) => (c === mark ? null : c)), 1500);
+      toast(`Copied "${text}".`);
+    } catch {
+      toast("Couldn't copy.", true);
+    }
+  };
+  const copyName = () => copyText(secret.name, "name");
+
   const reveal = async () => {
     if (revealed) return setRevealed(null);
     setReading(!!link);
@@ -137,11 +151,17 @@ export default function SecretDetail(props: {
       <header className="detail-header">
         <SecretIcon secret={secret} type={type} category={props.category} size={48} />
         <div className="detail-title">
-          <h1>{secret.name}</h1>
+          {secret.category && <div className="detail-crumb muted" title={secret.category}>{secret.category}</div>}
+          <div className="detail-name">
+            <h1>{leaf(secret.name)}</h1>
+            <button className="icon-button small" onClick={copyName} title={`Copy the full reference "${secret.name}"`}
+              aria-label={`Copy the reference ${secret.name}`}>
+              {copied === "name" ? <Check size={15} /> : <Copy size={15} />}
+            </button>
+          </div>
           <div className="chips">
             <span className="chip">{link ? `Linked · ${link.providerName}` : type?.name ?? "Secret"}</span>
             {link?.perEnvironment && <span className="chip chip-soft">per environment</span>}
-            {secret.category && <span className="chip chip-soft">{secret.category}</span>}
           </div>
         </div>
       </header>

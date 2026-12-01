@@ -307,7 +307,7 @@ export default function SettingsView(props: {
 }
 
 function covers(k: AccessKey): string {
-  const parts = [...k.categories.map((c) => `${c} (category)`), ...k.secrets];
+  const parts = [...k.categories.map((c) => `${c} (folder)`), ...k.secrets];
   return parts.length ? parts.join(", ") : "Nothing yet (asks each time)";
 }
 
@@ -372,7 +372,7 @@ function KeyEditor(props: {
           <legend>It can use, without asking</legend>
           <label className="radio">
             <input type="radio" checked={scope === "selected"} onChange={() => setScope("selected")} />
-            <span><strong>Selected categories and secrets</strong><small className="muted">Anything else asks you first.</small></span>
+            <span><strong>Selected folders and secrets</strong><small className="muted">Anything else asks you first.</small></span>
           </label>
           <label className="radio">
             <input type="radio" checked={scope === "all"} onChange={() => setScope("all")} />
@@ -388,10 +388,10 @@ function KeyEditor(props: {
 
             <div className="scope-section">
               <div className="scope-head">
-                <h4>Categories</h4>
+                <h4>Folders</h4>
                 <span className="muted small-text">Every secret in them, including ones added later</span>
               </div>
-              {props.categories.length === 0 ? <p className="muted small-text">No categories yet.</p> : (
+              {props.categories.length === 0 ? <p className="muted small-text">No folders yet.</p> : (
                 <ul className="pick-list">
                   {visibleNodes(buildCategoryTree(props.categories), () => true).map((node) => {
                     const on = cats.some((x) => same(x, node.path));
@@ -401,7 +401,7 @@ function KeyEditor(props: {
                       <li key={node.path}>
                         <label className={`pick-row${on ? " on" : ""}${viaParent ? " via" : ""}`}
                           style={{ paddingLeft: 8 + (node.depth - 1) * 18 }}
-                          title={viaParent ? `Covered by the ${viaParent} category` : node.path}>
+                          title={viaParent ? `Covered by the ${viaParent} folder` : node.path}>
                           <input type="checkbox" checked={on || !!viaParent} disabled={!!viaParent}
                             onChange={() => toggle(cats, setCats, node.path)} />
                           <IconTile icon={node.icon} color={node.color} size={22} fallback={Folder} />
@@ -432,7 +432,7 @@ function KeyEditor(props: {
                   const on = !!via || names.some((n) => same(n, s.name));
                   return (
                     <li key={s.name}>
-                      <label className={`pick-row${on ? " on" : ""}${via ? " via" : ""}`} title={via ? `Included through the ${via} category` : undefined}>
+                      <label className={`pick-row${on ? " on" : ""}${via ? " via" : ""}`} title={via ? `Included through the ${via} folder` : undefined}>
                         <input type="checkbox" checked={on} disabled={!!via} onChange={() => toggle(names, setNames, s.name)} />
                         <SecretIcon secret={s} type={typeOf(s)} category={categoryOf(s)} size={22} />
                         <span className="pick-name">{s.name}</span>

@@ -73,4 +73,19 @@ mod tests {
         assert_eq!((r.environment.as_deref(), r.field.as_deref()), (Some("uat"), Some("password")));
         assert!(SecretReference::parse("missing", exists).is_none());
     }
+
+    #[test]
+    fn path_shaped_names_resolve_like_any_other() {
+        // A secret's identity is now its category path; '/' is not a reference delimiter, so paths
+        // resolve through the same "exact wins, then field, then environment" rules.
+        let names = ["AWS/api-key", "Product Development/AWS/db"];
+        let exists = |n: &str| names.contains(&n);
+        assert_eq!(SecretReference::parse("AWS/api-key", exists).unwrap().name, "AWS/api-key");
+        let r = SecretReference::parse("AWS/api-key:password", exists).unwrap();
+        assert_eq!((r.name.as_str(), r.field.as_deref()), ("AWS/api-key", Some("password")));
+        let r = SecretReference::parse("AWS/api-key@prod", exists).unwrap();
+        assert_eq!((r.name.as_str(), r.environment.as_deref()), ("AWS/api-key", Some("prod")));
+        let r = SecretReference::parse("Product Development/AWS/db:connection", exists).unwrap();
+        assert_eq!((r.name.as_str(), r.field.as_deref()), ("Product Development/AWS/db", Some("connection")));
+    }
 }

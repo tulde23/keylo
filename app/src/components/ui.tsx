@@ -220,7 +220,7 @@ export function IconPicker({ value, onChange, allowDefault }: {
       )}
       {allowDefault && (
         <button type="button" role="radio" aria-checked={value === null} className={`icon-swatch default${value === null ? " active" : ""}`}
-          onClick={() => onChange(null)} title="Default (from its category or type)">Auto</button>
+          onClick={() => onChange(null)} title="Default (from its folder or type)">Auto</button>
       )}
       {ICON_CHOICES.map((choice) => {
         const Icon = iconFor(choice);

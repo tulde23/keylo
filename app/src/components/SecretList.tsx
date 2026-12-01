@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { Pin, Plus } from "lucide-react";
 import { timeAgo, type CategorySummary, type RecentUse, type Secret, type SecretType } from "../api";
-import { isUnder } from "../categoryTree";
+import { isUnder, leaf } from "../categoryTree";
 import type { View } from "./Sidebar";
 import { SecretIcon } from "./ui";
 
@@ -99,7 +99,7 @@ export default function SecretList(props: {
                         >
                           <SecretIcon secret={s} type={t} category={props.categoryOf(s)} />
                           <span className="row-text">
-                            <span className="row-name">{s.name}</span>
+                            <span className="row-name">{leaf(s.name)}</span>
                             <span className="row-sub">
                               {use ? `${use.who === "You" ? "You" : use.who} · ${use.action} ${timeAgo(use.time)}`
                                 : [s.username, s.category, t?.name].filter(Boolean).join(" · ") || "Secret"}

@@ -79,14 +79,14 @@ export default function PasswordImportDialog({ initialPath, categories, run, onC
 
           <div className="form-grid">
             <div className="form-row">
-              <span>Category for logins without a folder</span>
+              <span>Folder for logins that have none</span>
               <CategoryDropdown value={category} onChange={setCategory} categories={categories} noneLabel="None" />
             </div>
           </div>
 
           <div className="table-card pm-preview">
             <table className="table">
-              <thead><tr><th>Name</th><th>Username</th><th>Website</th><th>Category</th></tr></thead>
+              <thead><tr><th>Name</th><th>Username</th><th>Website</th><th>Folder</th></tr></thead>
               <tbody>
                 {items.map((i) => (
                   <tr key={i.name} className={i.exists && !overwrite ? "muted" : undefined}>

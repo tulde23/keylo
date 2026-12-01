@@ -59,19 +59,19 @@ export default function CategoryManager({ categories, run, onChanged, onClose }:
   };
 
   return (
-    <Drawer title="Categories" onClose={onClose} footer={<button className="button primary" onClick={onClose}>Done</button>}>
+    <Drawer title="Folders" onClose={onClose} footer={<button className="button primary" onClick={onClose}>Done</button>}>
       <form className="add-category" onSubmit={(e) => { e.preventDefault(); create(); }}>
-        <select value={parent} onChange={(e) => setParent(e.target.value)} aria-label="Parent category" title="Where to put it">
+        <select value={parent} onChange={(e) => setParent(e.target.value)} aria-label="Parent folder" title="Where to put it">
           <option value="">Top level</option>
           {nodes.map((n) => <option key={n.path} value={n.path}>{indent(n.depth) + n.name}</option>)}
         </select>
         <input value={name} onChange={(e) => setName(e.target.value)}
-          placeholder={parent ? `Sub-category of ${leaf(parent)}` : "New category"} aria-label="New category name" maxLength={64} />
+          placeholder={parent ? `Subfolder of ${leaf(parent)}` : "New folder"} aria-label="New folder name" maxLength={64} />
         <button className="button" type="submit" disabled={!name.trim()}><Plus size={15} /> Add</button>
       </form>
 
       {nodes.length === 0 ? (
-        <p className="muted">No categories yet.</p>
+        <p className="muted">No folders yet.</p>
       ) : (
         <>
           <div className={`category-droptop${dragging ? " armed" : ""}${dropTarget === "" ? " over" : ""}`}
@@ -151,7 +151,7 @@ function CategoryRow({ node, nodes, expanded, onToggle, onAddSub, apply, canDrop
       style={{ marginLeft: (node.depth - 1) * 16 }}
       draggable onDragStart={onDragStart} onDragEnd={onDragEnd} onDragOver={onDragOver} onDrop={onDrop}>
       <div className="category-main">
-        <span className="category-grip" title="Drag onto another category to nest it"><GripVertical size={15} /></span>
+        <span className="category-grip" title="Drag onto another folder to nest it"><GripVertical size={15} /></span>
         <button className="category-style" onClick={onToggle} title="Icon, colour, move" aria-label={`Options for ${node.name}`} aria-expanded={expanded}>
           <IconTile icon={node.icon} color={node.color} size={32} fallback={Folder} />
         </button>
@@ -162,7 +162,7 @@ function CategoryRow({ node, nodes, expanded, onToggle, onAddSub, apply, canDrop
           }}
           aria-label={`Name of ${node.path}`} maxLength={64} />
         <span className="muted category-count">{node.total === 1 ? "1 secret" : `${node.total} secrets`}</span>
-        <button className="icon-button" onClick={onAddSub} title={`Add a sub-category under ${node.name}`} aria-label={`Add sub-category under ${node.name}`}>
+        <button className="icon-button" onClick={onAddSub} title={`Add a subfolder under ${node.name}`} aria-label={`Add subfolder under ${node.name}`}>
           <FolderPlus size={16} />
         </button>
         <button className="icon-button danger" onClick={() => setDeleting(!deleting)} aria-label={`Delete ${node.name}`} title="Delete"><Trash2 size={16} /></button>
@@ -197,13 +197,13 @@ function CategoryRow({ node, nodes, expanded, onToggle, onAddSub, apply, canDrop
               <label className="form-row">
                 <span>Move its {node.total === 1 ? "secret" : `${node.total} secrets`} to</span>
                 <select value={moveTo} onChange={(e) => setMoveTo(e.target.value)}>
-                  <option value="">No category</option>
+                  <option value="">No folder</option>
                   {nodes.filter((n) => !isUnder(n.path, node.path)).map((n) =>
                     <option key={n.path} value={n.path}>{indent(n.depth) + n.name}</option>)}
                 </select>
               </label>
               <div className="category-delete-actions">
-                <button className="button small" onClick={() => remove(false)}>Delete the category, keep the secrets</button>
+                <button className="button small" onClick={() => remove(false)}>Delete the folder, keep the secrets</button>
                 <button className="button danger-fill small" onClick={() => remove(true)}>Delete it and its secrets</button>
               </div>
             </>

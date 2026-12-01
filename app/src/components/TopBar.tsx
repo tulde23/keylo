@@ -84,7 +84,7 @@ export default function TopBar(props: {
         <button className="tile quiet" onClick={() => props.onImport(false)} title="Import files as secrets" aria-label="Import files">
           <FileDown size={18} />
         </button>
-        <button className="tile quiet" onClick={() => props.onImport(true)} title="Import a folder; subfolders become categories" aria-label="Import folder">
+        <button className="tile quiet" onClick={() => props.onImport(true)} title="Import a folder; subfolders become folders" aria-label="Import folder">
           <FolderDown size={18} />
         </button>
         <button className="tile quiet" onClick={props.onLink} title="Link from 1Password or AWS Secrets Manager" aria-label="Link from a vault">

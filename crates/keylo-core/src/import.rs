@@ -261,7 +261,7 @@ mod tests {
 
         let result = import(&store, &types, &paths, &ImportOptions::new()).unwrap();
         assert_eq!(result.imported.len(), 4);
-        let db = store.find("orders-db").unwrap().unwrap();
+        let db = store.find("prod/orders-db").unwrap().unwrap();
         assert_eq!((db.category.as_deref(), db.type_id.as_deref()), (Some("prod"), Some("database")));
         assert_eq!(db.fields.get("host").map(String::as_str), Some("db"));
         assert_eq!(store.find("github-token").unwrap().unwrap().type_id.as_deref(), Some("api_key"));

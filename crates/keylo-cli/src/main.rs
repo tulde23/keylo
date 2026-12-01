@@ -266,9 +266,13 @@ impl Context {
     pub fn find_reference(&self, text: &str) -> CliResult<(SecretInfo, SecretReference, Option<VaultEnvironment>)> {
         // Reach the store first, so a locked vault or a wrong passphrase says so instead of "not found".
         self.store.exists(text.trim())?;
-        let r = SecretReference::parse(text, |n| self.store.exists(n).unwrap_or(false))
+        // A reference may be an exact path or a bare leaf (unique); resolve carries that fallback and
+        // errors clearly on an ambiguous leaf.
+        let r = SecretReference::parse(text, |n| self.store.resolvable(n).unwrap_or(false))
             .ok_or_else(|| CliError::Keylo(Error::NotFound(text.to_string())))?;
-        let info = self.store.find(&r.name)?.ok_or_else(|| CliError::Keylo(Error::NotFound(r.name.clone())))?;
+        let info = self.store.resolve(&r.name)?.ok_or_else(|| CliError::Keylo(Error::NotFound(r.name.clone())))?;
+        // Canonicalise to the resolved full path so approvals and the audit log record the real identity.
+        let r = SecretReference { name: info.name.clone(), ..r };
         let env = links::environment_for(&info, &self.config, r.environment.as_deref())?;
         Ok((info, r, env))
     }

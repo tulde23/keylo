@@ -5,6 +5,7 @@ import type { Run } from "../App";
 import CategoryDropdown from "./CategoryDropdown";
 import TypeDropdown from "./TypeDropdown";
 import { ColorPicker, Drawer, IconPicker, Modal, SecretIcon, useToast } from "./ui";
+import { leaf } from "../categoryTree";
 
 const PLAIN = "";
 
@@ -28,7 +29,8 @@ export default function SecretEditor(props: {
 }) {
   const editing = props.secret;
   const [typeId, setTypeId] = useState<string>(editing?.type ?? (editing ? PLAIN : "api_key"));
-  const [name, setName] = useState(editing?.name ?? "");
+  // A secret's identity is its full path; the name field edits the leaf, the category picker the rest.
+  const [name, setName] = useState(leaf(editing?.name ?? ""));
   const [category, setCategory] = useState(editing?.category ?? "");
   const [notes, setNotes] = useState(editing?.notes ?? "");
   const [icon, setIcon] = useState<string | null>(editing?.icon ?? null);
@@ -96,7 +98,7 @@ export default function SecretEditor(props: {
   };
 
   const mainField = formFields.find((f) => f.main);
-  const initial = useMemo(() => JSON.stringify([props.values ?? {}, editing?.name ?? "", editing?.category ?? "", editing?.notes ?? ""]), [props.values, editing]);
+  const initial = useMemo(() => JSON.stringify([props.values ?? {}, leaf(editing?.name ?? ""), editing?.category ?? "", editing?.notes ?? ""]), [props.values, editing]);
   const nonEmpty = (f: Record<string, string>) => Object.fromEntries(Object.entries(f).filter(([, v]) => v !== ""));
   const dirty = editing
     ? (JSON.stringify([nonEmpty(fields), name, category, notes]) !== JSON.stringify([nonEmpty(JSON.parse(initial)[0]), ...JSON.parse(initial).slice(1)])
@@ -159,7 +161,12 @@ export default function SecretEditor(props: {
         <label className="form-row">
           <span>Name</span>
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="github-token" spellCheck={false} />
-          <small className="muted">What agents and commands use to refer to it.</small>
+          <small className="muted">
+            What agents and commands use to refer to it.
+            {name.trim() && (
+              <> Referenced as <code>{name.includes("/") ? name.trim() : category ? `${category}/${name.trim()}` : name.trim()}</code>.</>
+            )}
+          </small>
         </label>
 
         {formFields.map((f) => {
@@ -221,7 +228,7 @@ export default function SecretEditor(props: {
         })}
 
         <div className="form-row">
-          <span>Category</span>
+          <span>Folder</span>
           <CategoryDropdown value={category} onChange={setCategory} categories={props.categories} />
         </div>
 
@@ -235,7 +242,7 @@ export default function SecretEditor(props: {
               category={category ? props.categoryOf({ category } as Secret) : undefined}
               size={36}
             />
-            <span className="muted small-text">{icon || color ? "Its own" : "From its category or type"}</span>
+            <span className="muted small-text">{icon || color ? "Its own" : "From its folder or type"}</span>
             <button type="button" className="button small" onClick={() => setStyling(!styling)}>{styling ? "Done" : "Change"}</button>
           </div>
           {styling && (

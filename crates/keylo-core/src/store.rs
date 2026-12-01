@@ -89,6 +89,38 @@ impl SecretStore {
         Ok(self.find(name)?.is_some())
     }
 
+    /// Resolves a reference name to a secret: an exact path match wins; otherwise — as a convenience
+    /// and for compatibility with references written before path identity — the unique secret whose
+    /// leaf segment matches. Errors if the leaf is ambiguous (several secrets share it), naming the
+    /// candidates so the caller can switch to the full path.
+    pub fn resolve(&self, name: &str) -> Result<Option<SecretInfo>> {
+        if let Some(info) = self.find(name)? {
+            return Ok(Some(info));
+        }
+        let leaf = name.trim();
+        let mut matches: Vec<SecretInfo> =
+            self.list()?.into_iter().filter(|s| eq_ic(crate::category::leaf(&s.name), leaf)).collect();
+        match matches.len() {
+            0 => Ok(None),
+            1 => Ok(Some(matches.remove(0))),
+            _ => {
+                let mut paths: Vec<String> = matches.iter().map(|s| s.name.clone()).collect();
+                paths.sort_by_key(|p| p.to_lowercase());
+                bail!("'{leaf}' is ambiguous — use the full path: {}.", paths.join(", "));
+            }
+        }
+    }
+
+    /// Whether [`Self::resolve`] would find at least one secret for `name` (exact path or by leaf),
+    /// ignoring ambiguity. Drives reference parsing, where a bare leaf should be taken as a name.
+    pub fn resolvable(&self, name: &str) -> Result<bool> {
+        if self.exists(name)? {
+            return Ok(true);
+        }
+        let leaf = name.trim();
+        Ok(self.list()?.iter().any(|s| eq_ic(crate::category::leaf(&s.name), leaf)))
+    }
+
     pub fn get(&self, name: &str) -> Result<Secret> {
         let raw = creds().read(&self.target(name))?.ok_or_else(|| Error::NotFound(name.to_string()))?;
         let info = self
@@ -127,8 +159,10 @@ impl SecretStore {
     /// Adds a secret, or updates one when `original_name` is given (which may differ from the draft's
     /// name, renaming it). Adding fails if the name is taken; so does renaming onto another secret.
     pub fn save(&self, draft: &SecretDraft, original_name: Option<&str>) -> Result<SecretInfo> {
-        let name = normalize_name(&draft.name)?;
-        let category = normalize_optional(draft.category.as_deref(), MAX_CATEGORY_LENGTH, "Category", false)?;
+        // A secret's identity is its full category path (`category/leaf`); compose it from the draft's
+        // name and category, then derive the category back from the path so the two can't disagree.
+        let name = compose_path(draft.category.as_deref(), &draft.name)?;
+        let category = crate::category::parent(&name).map(str::to_string);
         let username = normalize_optional(draft.username.as_deref(), MAX_USERNAME_LENGTH, "Username", false)?;
         let notes = normalize_optional(draft.notes.as_deref(), MAX_NOTES_LENGTH, "Notes", true)?;
 
@@ -259,7 +293,8 @@ impl SecretStore {
         self.find(name)?.ok_or_else(|| Error::NotFound(name.to_string()))
     }
 
-    /// Moves every secret in `from` to `to` (None: uncategorized). Returns how many moved.
+    /// Moves every secret directly in category `from` to `to` (None: uncategorized, i.e. top level).
+    /// Returns how many moved. Since identity is the path, each secret is re-keyed to its new path.
     pub fn recategorize_all(&self, from: &str, to: Option<&str>) -> Result<usize> {
         let mut moved = 0;
         for s in self
@@ -267,27 +302,103 @@ impl SecretStore {
             .into_iter()
             .filter(|s| s.category.as_deref().is_some_and(|c| eq_ic(c, from)))
         {
-            self.update_details(&s.name, Some(to.unwrap_or("")), None, None)?;
+            let leaf = crate::category::leaf(&s.name);
+            let new_name = match to.map(str::trim).filter(|t| !t.is_empty()) {
+                Some(t) => format!("{t}{}{leaf}", crate::category::SEPARATOR),
+                None => leaf.to_string(),
+            };
+            if eq_ic(&new_name, &s.name) || self.exists(&new_name)? {
+                continue;
+            }
+            self.rekey(&s.name, &new_name)?;
             moved += 1;
         }
         Ok(moved)
     }
 
-    /// Like [`Self::recategorize_all`] but for a whole subtree: every secret at or under `from` moves,
-    /// keeping its path below `from` (`"Product Development"` → `"Products"` also moves
-    /// `"Product Development/AWS"` → `"Products/AWS"`). `to` of None uncategorizes the subtree.
+    /// Moves a whole subtree: every secret at or under `from` is re-keyed, keeping its path below
+    /// `from` (`"Product Development"` → `"Products"` also moves `"Product Development/AWS/key"` →
+    /// `"Products/AWS/key"`). `to` of None uncategorizes the subtree (drops the `from` prefix, so
+    /// `"AWS/key"` becomes top-level `"key"`). A move onto a name that already exists is skipped.
     pub fn recategorize_subtree(&self, from: &str, to: Option<&str>) -> Result<usize> {
         let mut moved = 0;
         for s in self
             .list()?
             .into_iter()
-            .filter(|s| s.category.as_deref().is_some_and(|c| crate::category::is_under(c, from)))
+            .filter(|s| crate::category::is_under(&s.name, from))
         {
-            let new = to.and_then(|to| crate::category::rename_path(s.category.as_deref().unwrap_or(""), from, to));
-            self.update_details(&s.name, Some(new.as_deref().unwrap_or("")), None, None)?;
+            let new_name = match to {
+                Some(to) => crate::category::rename_path(&s.name, from, to).unwrap_or_else(|| s.name.clone()),
+                None => crate::category::segments(&s.name)
+                    .into_iter()
+                    .skip(crate::category::depth(from))
+                    .collect::<Vec<_>>()
+                    .join(&crate::category::SEPARATOR.to_string()),
+            };
+            if new_name.is_empty() || eq_ic(&new_name, &s.name) || self.exists(&new_name)? {
+                continue;
+            }
+            self.rekey(&s.name, &new_name)?;
             moved += 1;
         }
         Ok(moved)
+    }
+
+    /// Re-keys a secret from path `old` to path `new`. A secret's identity is its path, so this writes
+    /// a new store item and removes the old one; the encrypted blob and any file reference carry over
+    /// verbatim (no value is decrypted), and the stored category attribute is set to the new parent.
+    /// Errors if `new` already names a different secret.
+    fn rekey(&self, old: &str, new: &str) -> Result<()> {
+        let case_only = eq_ic(old, new) && old != new;
+        if !eq_ic(old, new) && self.exists(new)? {
+            return Err(Error::Exists(new.to_string()));
+        }
+        let raw = creds().read(&self.target(old))?.ok_or_else(|| Error::NotFound(old.to_string()))?;
+        let mut attributes = raw.attributes.clone();
+        match crate::category::parent(new) {
+            Some(c) => drop(attributes.insert(CATEGORY_ATTRIBUTE.to_string(), c.to_string())),
+            None => drop(attributes.remove(CATEGORY_ATTRIBUTE)),
+        }
+        // On a case-insensitive store a case-only change must remove the old item first, or the write
+        // lands on it and keeps the old spelling.
+        if case_only {
+            creds().delete(&self.target(old))?;
+        }
+        creds().write(&self.target(new), &raw.blob, raw.user_name.as_deref(), raw.comment.as_deref(), &attributes)?;
+        if !eq_ic(old, new) {
+            creds().delete(&self.target(old))?;
+        }
+        Ok(())
+    }
+
+    /// One-time upgrade from name-only identity to path identity: a secret stored under a bare leaf
+    /// name with a `KeyloCategory` attribute is re-keyed to `category/leaf`. Idempotent — a name that
+    /// already contains a separator is left alone. Returns the `(old, new)` renames so the caller can
+    /// update anything that referenced the old name (access-key grants, pins). A target that already
+    /// exists is left untouched.
+    pub fn migrate_to_paths(&self) -> Result<Vec<(String, String)>> {
+        let mut renames = Vec::new();
+        for d in creds().enumerate_details(&self.prefix)? {
+            if !starts_with_ic(&d.target, &self.prefix) {
+                continue;
+            }
+            let name = d.target[self.prefix.len()..].to_string();
+            if name.contains(crate::category::SEPARATOR) {
+                continue;
+            }
+            let Some(cat) = d.attribute(CATEGORY_ATTRIBUTE).map(str::trim).filter(|c| !c.is_empty()) else {
+                continue;
+            };
+            let Ok(new_name) = crate::category::normalize(&format!("{cat}{}{name}", crate::category::SEPARATOR)) else {
+                continue;
+            };
+            if eq_ic(&new_name, &name) || self.exists(&new_name)? {
+                continue;
+            }
+            self.rekey(&name, &new_name)?;
+            renames.push((name, new_name));
+        }
+        Ok(renames)
     }
 
     pub fn delete(&self, name: &str) -> Result<bool> {
@@ -321,9 +432,13 @@ impl SecretStore {
             .filter(|(k, v)| k.starts_with(FIELD_ATTRIBUTE_PREFIX) && !v.is_empty())
             .map(|(k, v)| (k[FIELD_ATTRIBUTE_PREFIX.len()..].to_string(), v.clone()))
             .collect();
+        // Identity is the full path: the category is the parent of the name. The stored attribute is
+        // only a fallback for a secret that predates path identity (a bare name not yet migrated).
+        let name = raw.target[self.prefix.len()..].to_string();
+        let category = crate::category::parent(&name).map(str::to_string).or_else(|| non_empty(CATEGORY_ATTRIBUTE));
         Some(SecretInfo {
-            name: raw.target[self.prefix.len()..].to_string(),
-            category: non_empty(CATEGORY_ATTRIBUTE),
+            name,
+            category,
             username: raw.user_name.clone().filter(|u| !u.is_empty()),
             notes: raw.comment.clone().filter(|c| !c.is_empty()),
             updated_at: raw.last_written,
@@ -334,6 +449,16 @@ impl SecretStore {
             type_id: non_empty(TYPE_ATTRIBUTE),
             fields,
         })
+    }
+
+    /// Writes a pre-path-identity record: a bare leaf name carrying only a `KeyloCategory` attribute,
+    /// as older versions stored it. Only for exercising [`Self::migrate_to_paths`].
+    #[cfg(test)]
+    pub fn save_legacy_for_test(&self, name: &str, category: &str) {
+        let blob = vec![KIND_INLINE, b'v'];
+        let mut attributes = BTreeMap::new();
+        attributes.insert(CATEGORY_ATTRIBUTE.to_string(), category.to_string());
+        creds().write(&self.target(name), &blob, None, None, &attributes).unwrap();
     }
 
     fn blob_path(&self, id: Uuid) -> PathBuf {
@@ -386,6 +511,22 @@ fn utf16_len(s: &str) -> usize {
 
 pub fn is_valid_name(name: &str) -> bool {
     normalize_name(name).is_ok()
+}
+
+/// Composes a secret's full identity path from a category and a name, then validates it. The name is
+/// a leaf (`api-key`) or already a full path (`AWS/api-key`); when it already contains a separator it
+/// is taken as the full path and the category hint is ignored — so re-saving an existing secret can't
+/// double its prefix. Trims each segment and rejects empty ones, over-long names and control/`*`.
+pub fn compose_path(category: Option<&str>, name: &str) -> Result<String> {
+    let leaf = name.trim();
+    let composed = match category.map(str::trim).filter(|c| !c.is_empty()) {
+        Some(c) if !leaf.contains(crate::category::SEPARATOR) => {
+            format!("{c}{}{leaf}", crate::category::SEPARATOR)
+        }
+        _ => leaf.to_string(),
+    };
+    let name = normalize_name(&composed)?; // non-empty, length, no control chars, no '*'
+    crate::category::normalize(&name) // trim each segment, reject empty parts (leading/trailing/double '/')
 }
 
 pub fn normalize_name(name: &str) -> Result<String> {

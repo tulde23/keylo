@@ -231,8 +231,16 @@ mod tests {
         store.save(&draft, None).unwrap();
     }
 
-    fn category_of(store: &SecretStore, name: &str) -> Option<String> {
-        store.find(name).unwrap().unwrap().category
+    /// Finds the (single) secret whose leaf segment is `leaf` and returns its category. Identity is
+    /// now the full path, so a secret keeps its leaf but changes path as it moves between categories.
+    fn category_of(store: &SecretStore, leaf: &str) -> Option<String> {
+        store
+            .list()
+            .unwrap()
+            .into_iter()
+            .find(|s| crate::category::leaf(&s.name) == leaf)
+            .unwrap()
+            .category
     }
 
     #[test]
@@ -302,6 +310,61 @@ mod tests {
         assert_eq!(find("Product Development/AWS/key").icon.as_deref(), Some("Shield24"));
         // The parent keeps its own style.
         assert_eq!(find("Product Development").own_icon.as_deref(), Some("Shield24"));
+    }
+
+    #[test]
+    fn the_same_leaf_coexists_in_different_categories() {
+        let dir = testing::setup();
+        let store = SecretStore::new(Some(&dir), Some(&testing::prefix()));
+        add(&store, "api-key", "AWS");
+        add(&store, "api-key", "Docker");
+
+        // Two distinct secrets: identity is the full path, so the shared leaf doesn't collide.
+        let names: Vec<String> = store.list().unwrap().into_iter().map(|s| s.name).collect();
+        assert_eq!(names, ["AWS/api-key", "Docker/api-key"]);
+        assert_eq!(store.find("AWS/api-key").unwrap().unwrap().category.as_deref(), Some("AWS"));
+        assert_eq!(store.find("Docker/api-key").unwrap().unwrap().category.as_deref(), Some("Docker"));
+        // The leaf alone is not an identity any more.
+        assert!(store.find("api-key").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_bare_leaf_resolves_when_unique_and_errors_when_ambiguous() {
+        let dir = testing::setup();
+        let store = SecretStore::new(Some(&dir), Some(&testing::prefix()));
+        add(&store, "github-token", "Work");
+
+        // A pre-path reference (bare leaf) still resolves while it's unique; the exact path also wins.
+        assert_eq!(store.resolve("github-token").unwrap().unwrap().name, "Work/github-token");
+        assert!(store.resolvable("github-token").unwrap());
+        assert_eq!(store.resolve("Work/github-token").unwrap().unwrap().name, "Work/github-token");
+
+        // A second secret with the same leaf makes the bare name ambiguous, with a helpful message.
+        add(&store, "github-token", "Personal");
+        let err = store.resolve("github-token").unwrap_err().to_string();
+        assert!(
+            err.contains("ambiguous") && err.contains("Personal/github-token") && err.contains("Work/github-token"),
+            "{err}"
+        );
+        // The exact paths still resolve, and an unknown name is just None (not an error).
+        assert_eq!(store.resolve("Personal/github-token").unwrap().unwrap().category.as_deref(), Some("Personal"));
+        assert!(store.resolve("nope").unwrap().is_none());
+    }
+
+    #[test]
+    fn migrating_folds_a_legacy_category_attribute_into_the_path() {
+        let dir = testing::setup();
+        let store = SecretStore::new(Some(&dir), Some(&testing::prefix()));
+        // Simulate a pre-path secret: a bare leaf name carrying only a category attribute.
+        store.save_legacy_for_test("github", "Work");
+        assert!(store.find("github").unwrap().is_some());
+
+        let renames = store.migrate_to_paths().unwrap();
+        assert_eq!(renames, vec![("github".to_string(), "Work/github".to_string())]);
+        assert!(store.find("github").unwrap().is_none());
+        assert_eq!(store.find("Work/github").unwrap().unwrap().category.as_deref(), Some("Work"));
+        // Idempotent: a second pass is a no-op.
+        assert!(store.migrate_to_paths().unwrap().is_empty());
     }
 
     #[test]

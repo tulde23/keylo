@@ -105,7 +105,7 @@ export default function CategoryDropdown({ value, onChange, categories, noneLabe
   return (
     <div className="type-dropdown" ref={root} onKeyDown={key}>
       <button type="button" className="type-dropdown-button" aria-haspopup="listbox" aria-expanded={open}
-        aria-label={`Category: ${value || noneLabel}`} onClick={() => (open ? setOpen(false) : show())}>
+        aria-label={`Folder: ${value || noneLabel}`} onClick={() => (open ? setOpen(false) : show())}>
         {value ? <IconTile icon={chosen?.icon ?? null} color={chosen?.color ?? null} size={18} fallback={Folder} />
           : <span className="dropdown-none-icon"><Folder size={14} /></span>}
         <span className={value ? undefined : "muted"}>{value || noneLabel}</span>
@@ -116,17 +116,17 @@ export default function CategoryDropdown({ value, onChange, categories, noneLabe
           <div className="dropdown-search">
             <Search size={14} className="muted" />
             <input ref={search} autoFocus value={query} onChange={(e) => setQuery(e.target.value)} maxLength={64}
-              placeholder={subParent ? `Name a sub-category of “${leaf(subParent)}”` : "Find or create a category"}
-              aria-label="Find or create a category" spellCheck={false} />
+              placeholder={subParent ? `Name a subfolder of “${leaf(subParent)}”` : "Find or create a folder"}
+              aria-label="Find or create a folder" spellCheck={false} />
           </div>
           {subParent && (
             <div className="dropdown-subparent">
               <span>Adding under <strong>{subParent}</strong></span>
-              <button type="button" className="icon-button small" aria-label="Cancel sub-category"
+              <button type="button" className="icon-button small" aria-label="Cancel subfolder"
                 onMouseDown={(e) => { e.preventDefault(); setSubParent(null); }}><X size={13} /></button>
             </div>
           )}
-          <ul role="listbox" aria-label="Category" ref={list}>
+          <ul role="listbox" aria-label="Folder" ref={list}>
             {rows.map((r, n) => {
               const selected = r.kind === "category" ? same(r.name, value) : r.kind === "none" && !value;
               return (
@@ -147,8 +147,8 @@ export default function CategoryDropdown({ value, onChange, categories, noneLabe
                   </span>
                   {r.kind === "category" && r.count !== null && <small className="muted">{r.count}</small>}
                   {r.kind === "category" && (
-                    <button type="button" className="dropdown-addsub" title={`Add a sub-category under ${leaf(r.name)}`}
-                      aria-label={`Add sub-category under ${r.name}`}
+                    <button type="button" className="dropdown-addsub" title={`Add a subfolder under ${leaf(r.name)}`}
+                      aria-label={`Add subfolder under ${r.name}`}
                       onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); addSubUnder(r.name); }}>
                       <Plus size={13} />
                     </button>

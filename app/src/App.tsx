@@ -17,6 +17,7 @@ import SettingsView from "./components/SettingsView";
 import ActivityView from "./components/ActivityView";
 import Footer from "./components/Footer";
 import TopBar from "./components/TopBar";
+import NavResizer, { savedNavWidth } from "./components/NavResizer";
 import UpdateNotice from "./components/UpdateNotice";
 import { ToastProvider, useToast } from "./components/ui";
 
@@ -44,6 +45,8 @@ function Shell() {
   const [editing, setEditing] = useState<Editing>(null);
   const [categories, setCategories] = useState<CategorySummary[]>([]);
   const [managingCategories, setManagingCategories] = useState(false);
+  const [navWidth, setNavWidth] = useState<number | null>(() => savedNavWidth());
+  const shellRef = useRef<HTMLDivElement>(null);
   const [importing, setImporting] = useState<string[] | null>(null);
   const [linking, setLinking] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -237,7 +240,7 @@ function Shell() {
     : "Lock";
 
   return (
-    <div className="shell">
+    <div className="shell" ref={shellRef} style={navWidth ? ({ "--nav-w": `${navWidth}px` } as React.CSSProperties) : undefined}>
       <TopBar
         query={query}
         onQuery={(q) => {
@@ -262,10 +265,19 @@ function Shell() {
         view={view}
         onView={(v) => { setView(v); setQuery(""); setSelected(null); }}
         categories={categories}
-        types={types}
         secrets={secrets}
+        recent={recent}
+        typeOf={typeOf}
+        categoryOf={categoryOf}
+        selectedSecret={isSecretsView ? selected : null}
+        onSelectSecret={(name) => {
+          if (!isSecretsView) setView("all");
+          setQuery("");
+          setSelected(name);
+        }}
         onManageCategories={() => setManagingCategories(true)}
       />
+      <NavResizer shell={shellRef} onWidth={setNavWidth} />
       {isSecretsView && (
         <>
           <SecretList
