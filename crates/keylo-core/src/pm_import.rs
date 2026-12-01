@@ -382,15 +382,16 @@ mod tests {
 
         let r = import(&f, Some("imported"), false, &s).unwrap();
         assert_eq!(r.imported, 2);
-        let secret = s.get("github.com").unwrap();
+        let secret = s.get("imported/github.com").unwrap();
         assert_eq!(secret.info.username.as_deref(), Some("octocat"));
         assert_eq!(secret.info.category.as_deref(), Some("imported"));
         assert_eq!(secret.info.fields["url"], "https://github.com/login");
         assert!(String::from_utf8_lossy(&secret.value).contains("pw1"));
-        assert_eq!(s.find("accounts.example.com").unwrap().unwrap().notes.as_deref(), Some("two\nlines"));
+        assert_eq!(s.find("imported/accounts.example.com").unwrap().unwrap().notes.as_deref(), Some("two\nlines"));
 
-        // Again: they exist now, so nothing is overwritten unless asked.
-        let r = import(&f, None, false, &s).unwrap();
+        // Again, into the same category: they exist now, so nothing is overwritten unless asked.
+        // (The category is part of a secret's identity, so the re-import must target the same one.)
+        let r = import(&f, Some("imported"), false, &s).unwrap();
         assert_eq!(r.imported, 0);
         assert!(r.items.iter().all(|i| i.exists));
     }
@@ -409,9 +410,9 @@ mod tests {
         let r = import(&f, None, false, &s).unwrap();
         assert_eq!(r.format, "Bitwarden");
         assert_eq!(r.imported, 4);
-        let gh = s.find("GitHub").unwrap().unwrap();
+        let gh = s.find("Work/GitHub").unwrap().unwrap();
         assert_eq!((gh.category.as_deref(), gh.fields.get("totp").map(String::as_str)), (Some("Work"), Some("on")));
-        assert!(s.exists("GitHub (second)").unwrap(), "same title, different user");
+        assert!(s.exists("Work/GitHub (second)").unwrap(), "same title, different user");
         assert_eq!(s.find("Wifi at home").unwrap().unwrap().type_id.as_deref(), Some("note"));
         assert!(r.skipped.iter().any(|x| x.reason.contains("card")), "{:?}", r.skipped.iter().map(|x| &x.reason).collect::<Vec<_>>());
         let broken = r.items.iter().find(|i| i.name == "Broken code").unwrap();
@@ -438,13 +439,13 @@ mod tests {
         let s = store();
         let f = csv_file("\"Group\",\"Title\",\"Username\",\"Password\",\"URL\",\"Notes\",\"TOTP\"\n\"Root/Work/Cloud\",\"AWS\",\"admin\",\"pw\",\"https://aws.amazon.com\",\"\",\"\"\n\"Root\",\"Home\",\"me\",\"pw\",\"\",\"\",\"\"\n");
         import(&f, None, false, &s).unwrap();
-        assert_eq!(s.find("AWS").unwrap().unwrap().category.as_deref(), Some("Cloud"));
+        assert_eq!(s.find("Cloud/AWS").unwrap().unwrap().category.as_deref(), Some("Cloud"));
         assert_eq!(s.find("Home").unwrap().unwrap().category, None);
 
         let f = csv_file("url,username,password,totp,extra,name,grouping,fav\nhttp://sn,,,,secret note text,My note,Personal,0\n");
         let r = import(&f, None, false, &s).unwrap();
         assert_eq!(r.imported, 1);
-        assert_eq!(s.find("My note").unwrap().unwrap().type_id.as_deref(), Some("note"));
+        assert_eq!(s.find("Personal/My note").unwrap().unwrap().type_id.as_deref(), Some("note"));
     }
 
     #[test]

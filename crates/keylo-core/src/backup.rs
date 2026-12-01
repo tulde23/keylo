@@ -468,7 +468,7 @@ mod tests {
         let read_back = read(&path, "correct horse battery").unwrap();
         let r = restore(&store2, &mut catalog2, &SecretTypeCatalog::in_dir(&dir2), &dir2, &read_back, false).unwrap();
         assert_eq!((r.added, r.replaced, r.skipped, r.categories_added), (1, 0, 0, 2));
-        assert_eq!(&store2.get("api").unwrap().value[..], b"s3cret");
+        assert_eq!(&store2.get("dev/api").unwrap().value[..], b"s3cret");
         let r = restore(&store2, &mut catalog2, &SecretTypeCatalog::in_dir(&dir2), &dir2, &read_back, false).unwrap();
         assert_eq!((r.added, r.skipped), (0, 1));
         let r = restore(&store2, &mut catalog2, &SecretTypeCatalog::in_dir(&dir2), &dir2, &read_back, true).unwrap();

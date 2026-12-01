@@ -662,9 +662,11 @@ impl Server {
     fn resolve(&self, source: &str) -> Result<SecretUse, ToolError> {
         // Reach the store first, so a locked vault says so instead of "not found".
         self.store.exists(source.trim())?;
-        let r = SecretReference::parse(source, |n| self.store.exists(n).unwrap_or(false))
+        // An exact path or a unique bare leaf (compat with pre-path references); resolve errors clearly
+        // when a leaf is ambiguous.
+        let r = SecretReference::parse(source, |n| self.store.resolvable(n).unwrap_or(false))
             .ok_or_else(|| ToolError(Error::NotFound(source.into()).to_string()))?;
-        let info = self.store.find(&r.name)?.ok_or_else(|| ToolError(Error::NotFound(r.name.clone()).to_string()))?;
+        let info = self.store.resolve(&r.name)?.ok_or_else(|| ToolError(Error::NotFound(r.name.clone()).to_string()))?;
         let env = links::environment_for(&info, &KeyloConfig::load()?, r.environment.as_deref())?;
         Ok(SecretUse { info, field: r.field, env })
     }

@@ -481,7 +481,7 @@ are removed (`keylo config audit-days 365`, or `forever`).
 
 ## The desktop app
 
-<p align="center"><img src="docs/images/keylo-demo.gif" alt="A tour of the Keylo app: searching for a secret, a database secret's fields and the copyable keylo run commands, an API key, the Activity page with usage cards, and switching colour themes" width="900"></p>
+<p align="center"><img src="docs/images/keylo-home.png" alt="The Keylo app's search-first home: the Keylo wordmark over a large search box, a Browse-folders button with API key / Token / Password type filters, pinned folders and secrets, and a recent list — in dark mode" width="900"></p>
 
 Open **Keylo** from the Start menu, Applications or your desktop's menu. Only one copy runs at a
 time: starting it again brings the open window forward.

@@ -22,7 +22,7 @@ export default function HelpSection({ info }: { info: AppInfo }) {
       <div className="help-block">
         <h3><KeyRound size={16} /> Access keys scope what an agent can touch</h3>
         <p className="muted">
-          You give each agent an <strong>access key</strong> (Settings → Agents) that covers chosen categories or secrets, or
+          You give each agent an <strong>access key</strong> (Settings → Agents) that covers chosen folders or secrets, or
           everything. Within that scope the agent runs commands with secrets without asking. Anything outside it needs your
           approval — a prompt that shows the exact command and reason, confirmed with {v}. Every use is written to the audit log.
         </p>

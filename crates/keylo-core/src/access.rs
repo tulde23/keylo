@@ -83,7 +83,9 @@ impl AccessKey {
     pub fn covers(&self, secret: &SecretInfo) -> bool {
         self.scope == KeyScope::All
             || self.secrets.iter().any(|s| eq_ic(s, &secret.name))
-            || secret.category.as_ref().is_some_and(|c| self.categories.iter().any(|k| eq_ic(k, c)))
+            // A granted category covers its whole subtree: "Product Development" covers
+            // "Product Development/AWS" and anything deeper.
+            || secret.category.as_ref().is_some_and(|c| self.categories.iter().any(|k| crate::category::is_under(c, k)))
     }
 
     /// Whether this key alone allows `op` on every one of `secrets`. Browsing is always allowed;

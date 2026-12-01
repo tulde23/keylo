@@ -1101,15 +1101,22 @@ mod tests {
         d
     }
 
+    /// Secrets in these tests live in the "dev" category, so their identity is the path `dev/<leaf>`.
+    /// The helpers take a leaf (or an already-pathed name, e.g. a conflict copy) and resolve the path.
+    fn path(name: &str) -> String {
+        if name.contains('/') { name.to_string() } else { format!("dev/{name}") }
+    }
+
     fn put(dev: &Device, name: &str, value: &str) {
-        let original = dev.store.find(name).unwrap().map(|s| s.name);
+        let original = dev.store.find(&path(name)).unwrap().map(|s| s.name);
         let draft = SecretDraft { name: name.into(), value: Zeroizing::new(value.as_bytes().to_vec()), category: Some("dev".into()), ..Default::default() };
         dev.store.save(&draft, original.as_deref()).unwrap();
     }
 
     fn value(dev: &Device, name: &str) -> Option<String> {
-        dev.store.find(name).unwrap()?;
-        Some(String::from_utf8(dev.store.get(name).unwrap().value.to_vec()).unwrap())
+        let p = path(name);
+        dev.store.find(&p).unwrap()?;
+        Some(String::from_utf8(dev.store.get(&p).unwrap().value.to_vec()).unwrap())
     }
 
     fn names(dev: &Device) -> Vec<String> {
@@ -1134,7 +1141,7 @@ mod tests {
         let r = join(&b, &f, "Laptop", &join_code(&a).unwrap()).unwrap();
         assert_eq!(r.received, 2);
         assert_eq!(value(&b, "prod-db").as_deref(), Some("pg1"));
-        assert_eq!(b.store.find("prod-db").unwrap().unwrap().category.as_deref(), Some("dev"));
+        assert_eq!(b.store.find(&path("prod-db")).unwrap().unwrap().category.as_deref(), Some("dev"));
 
         // Laptop edits one, adds one; the desktop picks both up.
         put(&b, "prod-db", "pg2");
@@ -1146,7 +1153,7 @@ mod tests {
         assert_eq!(value(&a, "stripe").as_deref(), Some("sk1"));
 
         // The desktop deletes one; the laptop deletes it too.
-        a.store.delete("github-token").unwrap();
+        a.store.delete(&path("github-token")).unwrap();
         sync(&a).unwrap();
         sync(&b).unwrap();
         assert_eq!(value(&b, "github-token"), None);
@@ -1154,7 +1161,7 @@ mod tests {
         // Nothing changed: nothing moves, and the deletion doesn't come back.
         let r = sync(&a).unwrap();
         assert_eq!((r.received, r.sent), (0, 0));
-        assert_eq!(names(&a), ["prod-db", "stripe"]);
+        assert_eq!(names(&a), ["dev/prod-db", "dev/stripe"]);
         assert_eq!(status(&a).unwrap().unwrap().devices.len(), 2);
     }
 
@@ -1173,7 +1180,7 @@ mod tests {
         assert_eq!(r.conflicts.len(), 1, "{:?}", r.conflicts);
         assert_eq!(value(&b, "api").as_deref(), Some("from-laptop"));
         let copy = &r.conflicts[0];
-        assert!(copy.starts_with("api (conflict Desktop "), "{copy}");
+        assert!(copy.starts_with("dev/api (conflict Desktop "), "{copy}");
         assert_eq!(value(&b, copy).as_deref(), Some("from-desktop"));
 
         // The desktop converges on the same two secrets, without making a second copy.
@@ -1226,7 +1233,7 @@ mod tests {
         sync(&a).unwrap();
         sync(&b).unwrap();
         for i in 0..8 {
-            a.store.delete(&format!("s{i}")).unwrap(); // as if the OS store was reset
+            a.store.delete(&path(&format!("s{i}"))).unwrap(); // as if the OS store was reset
         }
         let e = sync(&a).unwrap_err().to_string();
         assert!(e.contains("missing on this device"), "{e}");
@@ -1240,7 +1247,7 @@ mod tests {
         assert_eq!(names(&a).len(), 8);
 
         // Deleting a few is fine.
-        a.store.delete("s0").unwrap();
+        a.store.delete(&path("s0")).unwrap();
         sync(&a).unwrap();
         sync(&b).unwrap();
         assert_eq!(names(&b).len(), 7);

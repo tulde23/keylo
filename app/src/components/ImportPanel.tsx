@@ -158,19 +158,19 @@ export default function ImportPanel({ initialPaths, types, categories, run, onCl
 
           <div className="form-grid">
             <div className="form-row">
-              <span>Category for everything</span>
+              <span>Folder for everything</span>
               <CategoryDropdown value={category} onChange={setCategory} categories={categories}
                 noneLabel={subfolders ? "From subfolders" : "None"} />
             </div>
           </div>
           <label className="check">
             <input type="checkbox" checked={subfolders} disabled={!!category.trim()} onChange={(e) => setSubfolders(e.target.checked)} />
-            <span>A folder's subfolders become categories</span>
+            <span>A folder's subfolders become folders</span>
           </label>
 
           {items.length > 0 && (
             <table className="import-table">
-              <thead><tr><th>Secret</th><th>Type</th><th>Category</th></tr></thead>
+              <thead><tr><th>Secret</th><th>Type</th><th>Folder</th></tr></thead>
               <tbody>
                 {items.map((i) => (
                   <tr key={i.sourcePath} className={i.exists && !overwrite ? "skipping" : undefined}>

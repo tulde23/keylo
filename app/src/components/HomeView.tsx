@@ -1,0 +1,274 @@
+import { useEffect, useMemo, useRef } from "react";
+import { ChevronRight, Folder, FolderTree, Pin, Plus, Search, Tag, X } from "lucide-react";
+import { type CategorySummary, type RecentUse, type Secret, type SecretType } from "../api";
+import { isUnder, leaf } from "../categoryTree";
+import { IconView, IS_MAC, SecretIcon, shortcut } from "./ui";
+import { TAGLINE } from "./TopBar";
+
+/** "home", "cat:PATH", "activity", "security", or "settings" — the top-level view. */
+export type View = string;
+
+function matches(s: Secret, query: string, typeName: string | undefined): boolean {
+  const has = (v: string | null | undefined, t: string) => !!v && v.toLowerCase().includes(t);
+  return query.toLowerCase().split(/\s+/).filter(Boolean).every((term) => {
+    if (term.startsWith("cat:")) return has(s.category, term.slice(4));
+    if (term.startsWith("type:")) { const t = term.slice(5); return has(s.type, t) || has(typeName, t); }
+    return has(s.name, term) || has(s.category, term) || has(s.username, term) || has(s.notes, term) ||
+      has(s.type, term) || has(typeName, term) || Object.values(s.fields).some((v) => has(v, term));
+  });
+}
+function folderMatches(path: string, query: string): boolean {
+  const p = path.toLowerCase();
+  return query.toLowerCase().split(/\s+/).filter(Boolean).every((term) => {
+    if (term.startsWith("type:")) return false;
+    const t = term.startsWith("cat:") ? term.slice(4) : term;
+    return t === "" || p.includes(t);
+  });
+}
+
+export default function HomeView(props: {
+  view: View;
+  query: string;
+  onQuery: (q: string) => void;
+  secrets: Secret[];
+  categories: CategorySummary[];
+  recent: RecentUse[];
+  typeOf: (s: Secret) => SecretType | undefined;
+  categoryOf: (s: Secret) => CategorySummary | undefined;
+  selected: string | null;
+  onSelectSecret: (name: string) => void;
+  onOpenFolder: (path: string) => void;
+  onClearFolder: () => void;
+  onTogglePin: (name: string, pinned: boolean) => void;
+  onToggleFolderPin: (path: string, pinned: boolean) => void;
+  onBrowse: () => void;
+  onNew: () => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const { query, secrets, categories } = props;
+  const searching = !!query.trim();
+  const folderView = props.view.startsWith("cat:") ? props.view.slice(4) : null;
+  const idle = !searching && !folderView;
+
+  // Focus the search on ⌘K / Ctrl+K / "/".
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+      const ctrl = IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+      const k = e.key.toLowerCase();
+      if ((ctrl && (k === "k" || k === "f")) || (e.key === "/" && !typing)) {
+        e.preventDefault();
+        input.current?.focus();
+        input.current?.select();
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
+
+  const lastUsed = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const r of props.recent) {
+      const t = Date.parse(r.time);
+      if (!Number.isNaN(t)) m.set(r.name, Math.max(m.get(r.name) ?? 0, t));
+    }
+    return m;
+  }, [props.recent]);
+
+  const matchKeys = useMemo(
+    () => (searching ? secrets.filter((s) => matches(s, query, props.typeOf(s)?.name)) : []),
+    [searching, secrets, query, props.typeOf],
+  );
+  const matchFolders = useMemo(
+    () => (searching
+      ? categories.filter((c) => folderMatches(c.name, query))
+        .map((c) => ({ path: c.name, icon: c.icon, color: c.color, count: secrets.filter((s) => s.category != null && isUnder(s.category, c.name)).length }))
+        .sort((a, b) => b.count - a.count || a.path.localeCompare(b.path))
+        .slice(0, 6)
+      : []),
+    [searching, categories, secrets, query],
+  );
+  const folderKeys = useMemo(
+    () => (folderView ? secrets.filter((s) => s.category != null && isUnder(s.category, folderView)) : []),
+    [folderView, secrets],
+  );
+
+  const pinnedFolders = useMemo(() => categories.filter((c) => c.pinned), [categories]);
+  const pinnedSecrets = useMemo(
+    () => secrets.filter((s) => s.pinned).sort((a, b) => (lastUsed.get(b.name) ?? 0) - (lastUsed.get(a.name) ?? 0)),
+    [secrets, lastUsed],
+  );
+  // The 5 most-recently-used secrets that aren't pinned (pinned ones already have their own section).
+  const recentSecrets = useMemo(() => {
+    const byName = new Map(secrets.map((s) => [s.name.toLowerCase(), s]));
+    const out: Secret[] = [];
+    for (const r of props.recent) {
+      const s = byName.get(r.name.toLowerCase());
+      if (s && !s.pinned && !out.some((o) => o.name === s.name)) out.push(s);
+      if (out.length >= 5) break;
+    }
+    return out;
+  }, [props.recent, secrets]);
+  const havePins = pinnedFolders.length > 0 || pinnedSecrets.length > 0;
+
+  // The 3 most-recently-used types, as quick filters.
+  const recentTypes = useMemo(() => {
+    const byName = new Map(secrets.map((s) => [s.name.toLowerCase(), s]));
+    const seen = new Set<string>();
+    const out: SecretType[] = [];
+    for (const r of props.recent) {
+      const t = (() => { const s = byName.get(r.name.toLowerCase()); return s ? props.typeOf(s) : undefined; })();
+      if (t && !seen.has(t.id)) { seen.add(t.id); out.push(t); }
+      if (out.length >= 3) break;
+    }
+    return out;
+  }, [props.recent, secrets, props.typeOf]);
+
+  const keyRow = (s: Secret) => (
+    <button key={s.name} className={`res-row${props.selected === s.name ? " active" : ""}`}
+      onClick={() => props.onSelectSecret(s.name)} title={s.name}>
+      <SecretIcon secret={s} type={props.typeOf(s)} category={props.categoryOf(s)} size={22} />
+      <span className="res-text">
+        <span className="res-name">{leaf(s.name)}</span>
+        <span className="res-sub">{[s.category, props.typeOf(s)?.name].filter(Boolean).join(" · ") || "Secret"}</span>
+      </span>
+      <span className="res-trail">
+        <button className={`res-pin${s.pinned ? " on" : ""}`} onClick={(e) => { e.stopPropagation(); props.onTogglePin(s.name, !s.pinned); }}
+          title={s.pinned ? "Unpin" : "Pin"} aria-label={s.pinned ? `Unpin ${leaf(s.name)}` : `Pin ${leaf(s.name)}`} aria-pressed={s.pinned}>
+          <Pin size={13} />
+        </button>
+      </span>
+    </button>
+  );
+
+  const folderResultRow = (f: { path: string; icon: string | null; color: string | null; count: number }) => (
+    <button key={f.path} className="res-row res-folder" onClick={() => props.onOpenFolder(f.path)} title={f.path}>
+      <IconView icon={f.icon} size={20} fallback={Folder} style={f.color ? { color: f.color } : undefined} />
+      <span className="res-text">
+        <span className="res-name">{leaf(f.path)}</span>
+        <span className="res-sub">{f.count === 1 ? "1 key" : `${f.count} keys`}</span>
+      </span>
+      <ChevronRight size={16} className="res-chevron" />
+    </button>
+  );
+
+  const secretTile = (s: Secret) => (
+    <div key={s.name} className="home-tile-wrap">
+      <button className="home-tile" onClick={() => props.onSelectSecret(s.name)} title={s.name}>
+        <SecretIcon secret={s} type={props.typeOf(s)} category={props.categoryOf(s)} size={34} />
+        <span className="home-tile-text">
+          <span className="home-tile-name">{leaf(s.name)}</span>
+          <span className="home-tile-sub">{[s.category, props.typeOf(s)?.name].filter(Boolean).join(" · ") || "Secret"}</span>
+        </span>
+      </button>
+      <button className="home-tile-pin" onClick={() => props.onTogglePin(s.name, false)}
+        title="Unpin" aria-label={`Unpin ${leaf(s.name)}`}><Pin size={13} /></button>
+    </div>
+  );
+  const folderTile = (c: CategorySummary) => (
+    <div key={c.name} className="home-tile-wrap">
+      <button className="home-tile" onClick={() => props.onOpenFolder(c.name)} title={c.name}>
+        <span className="home-tile-icon"><IconView icon={c.icon} size={18} fallback={Folder} style={c.color ? { color: c.color } : undefined} /></span>
+        <span className="home-tile-text">
+          <span className="home-tile-name">{leaf(c.name)}</span>
+          <span className="home-tile-sub">{c.count === 1 ? "1 key" : `${c.count} keys`}</span>
+        </span>
+      </button>
+      <button className="home-tile-pin" onClick={() => props.onToggleFolderPin(c.name, false)}
+        title="Unpin" aria-label={`Unpin ${leaf(c.name)}`}><Pin size={13} /></button>
+    </div>
+  );
+
+  return (
+    <div className={`home${idle ? " idle" : ""}`}>
+      <div className="home-search-wrap">
+        {idle && (
+          <div className="home-mark">
+            <div className="home-mark-row"><img src="/keylo.svg" alt="" width={46} height={46} /><h1>keylo</h1></div>
+            <p className="home-tagline">{TAGLINE}</p>
+          </div>
+        )}
+        <div className="home-search">
+          <Search size={idle ? 18 : 16} />
+          <input ref={input} value={query} onChange={(e) => props.onQuery(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Escape") props.onQuery(""); }}
+            placeholder="Search secrets, or paste a reference…" aria-label="Search secrets" spellCheck={false} autoFocus />
+          {query
+            ? <button className="icon-button small" onClick={() => props.onQuery("")} aria-label="Clear search"><X size={15} /></button>
+            : <kbd>{shortcut("K")}</kbd>}
+        </div>
+        {idle && (
+          <div className="home-quick">
+            <button className="home-browse" onClick={props.onBrowse}>
+              <FolderTree size={15} /> Browse folders
+            </button>
+            {recentTypes.map((t) => (
+              <button key={t.id} className="home-type-chip" onClick={() => props.onQuery(`type:${t.name}`)}
+                title={`Show ${t.name} secrets`}>
+                <IconView icon={t.icon} size={14} fallback={Tag} /> {t.name}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="home-body">
+        {searching ? (
+          matchFolders.length === 0 && matchKeys.length === 0 ? (
+            <p className="home-empty muted">Nothing matches “{query.trim()}”.</p>
+          ) : (
+            <div className="res-card">
+              {matchFolders.length > 0 && (
+                <>
+                  <h2 className="res-group">Folders</h2>
+                  {matchFolders.map(folderResultRow)}
+                </>
+              )}
+              {matchKeys.length > 0 && (
+                <>
+                  <h2 className="res-group">Keys</h2>
+                  {matchKeys.map(keyRow)}
+                </>
+              )}
+            </div>
+          )
+        ) : folderView ? (
+          <div className="home-folder">
+            <div className="home-folder-head">
+              <button className="button small" onClick={props.onClearFolder}><ChevronRight size={14} className="flip" /> Home</button>
+              <h2>{folderView}</h2>
+              <span className="muted">{folderKeys.length === 1 ? "1 key" : `${folderKeys.length} keys`}</span>
+            </div>
+            {folderKeys.length === 0
+              ? <p className="home-empty muted">No secrets in this folder yet.</p>
+              : <div className="res-card">{folderKeys.map(keyRow)}</div>}
+          </div>
+        ) : (
+          <>
+            {havePins && (
+              <div className="home-pinned">
+                <div className="home-plabel">Pinned</div>
+                <div className="home-tiles">
+                  {pinnedFolders.map(folderTile)}
+                  {pinnedSecrets.map(secretTile)}
+                </div>
+              </div>
+            )}
+            {recentSecrets.length > 0 && (
+              <div className="home-recent">
+                <div className="home-plabel">Recent</div>
+                <div className="res-card">{recentSecrets.map(keyRow)}</div>
+              </div>
+            )}
+            {secrets.length === 0 && (
+              <div className="home-empty">
+                <p className="muted">No secrets yet.</p>
+                <button className="button primary" onClick={props.onNew}><Plus size={16} /> New secret</button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

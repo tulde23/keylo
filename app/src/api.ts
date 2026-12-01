@@ -191,8 +191,14 @@ export interface SecretType {
 export interface CategorySummary {
   name: string;
   count: number;
+  /** Effective icon/color for display (inherits the nearest styled ancestor's). */
   icon: string | null;
   color: string | null;
+  /** This category's own explicit style (null where it only inherits), for editing. */
+  ownIcon: string | null;
+  ownColor: string | null;
+  /** Pinned to the top of the folder list. */
+  pinned: boolean;
 }
 
 export interface RecentUse {
@@ -518,6 +524,8 @@ export const api = {
     invoke<CategorySummary[]>("create_category", { name, icon, color }),
   setCategoryStyle: (name: string, icon: string | null, color: string | null) =>
     invoke<CategorySummary[]>("set_category_style", { name, icon, color }),
+  setCategoryPinned: (name: string, pinned: boolean) =>
+    invoke<CategorySummary[]>("set_category_pinned", { name, pinned }),
   renameCategory: (from: string, to: string) => invoke<CategorySummary[]>("rename_category", { from, to }),
   deleteCategory: (name: string, moveTo: string | null, deleteSecrets: boolean) =>
     invoke<CategorySummary[]>("delete_category", { name, moveTo, deleteSecrets }),

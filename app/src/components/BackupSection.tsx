@@ -54,7 +54,7 @@ export default function BackupSection({ run, verifierName, categories, onRestore
         <div>
           <h2>Backup</h2>
           <p className="muted">
-            One file with every secret, category, custom type and icon, encrypted with a password you choose. It opens on any
+            One file with every secret, folder, custom type and icon, encrypted with a password you choose. It opens on any
             PC or Mac with Keylo, which your {verifierName}-protected store can't. Keep the password somewhere other than Keylo.
           </p>
         </div>
@@ -129,7 +129,7 @@ const EXPORT_FORMATS: { value: ExportFormat; label: string; description: string 
   {
     value: "bitwarden",
     label: "Bitwarden",
-    description: "For Bitwarden, and other apps that can import a Bitwarden CSV. Keeps categories as folders, one-time codes and extra fields; keys and notes become secure notes.",
+    description: "For Bitwarden, and other apps that can import a Bitwarden CSV. Keeps folders, one-time codes and extra fields; keys and notes become secure notes.",
   },
   {
     value: "browser",
@@ -278,7 +278,7 @@ function RestoreDialog({ path, run, onClose, onRestored }: { path: string; run: 
         Backed up {new Date(preview.createdAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}:{" "}
         {[
           plural(preview.secrets, "secret"),
-          preview.categories > 0 && plural(preview.categories, "category", "categories"),
+          preview.categories > 0 && plural(preview.categories, "folder"),
           preview.types > 0 && plural(preview.types, "custom type"),
           preview.icons > 0 && plural(preview.icons, "icon"),
         ].filter(Boolean).join(", ")}.

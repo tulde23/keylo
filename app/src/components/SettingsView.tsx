@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Bot, Folder, FolderSync, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Plus, Settings2, Shapes, ShieldCheck, TerminalSquare, Trash2, X, type LucideIcon } from "lucide-react";
+import { Bot, Folder, FolderSync, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Plus, Settings2, Shapes, ShieldCheck, TerminalSquare, Trash2, type LucideIcon } from "lucide-react";
 import { api, message, timeAgo, type CategorySummary, type ClaudeStatus, type AccessKey, type AppInfo, type KeyInput, type Secret, type SecretType, type Settings } from "../api";
+import { buildCategoryTree, isUnder, visibleNodes } from "../categoryTree";
 import TypesSection from "./TypesSection";
 import BackupSection from "./BackupSection";
 import SyncSection from "./SyncSection";
@@ -45,7 +46,7 @@ export default function SettingsView(props: {
   /** Bumped when Keylo's data changed outside the window: keys, settings and Claude Code's status reload. */
   version: number;
 }) {
-  const { info, run, onClose } = props;
+  const { info, run } = props;
   const [tab, setTab] = useState<Tab>("general");
   const toast = useToast();
   const [saved, setSaved] = useState<Settings | null>(null);
@@ -112,7 +113,6 @@ export default function SettingsView(props: {
       <div className="settings-main">
       <header className="settings-header">
         <h1>{TABS.find((t) => t.id === tab)?.label}</h1>
-        <button className="icon-button" onClick={onClose} aria-label="Close settings" title="Close (Esc)"><X size={18} /></button>
       </header>
       <div className="settings-content" role="tabpanel" aria-label={TABS.find((t) => t.id === tab)?.label}>
 
@@ -295,7 +295,7 @@ export default function SettingsView(props: {
 }
 
 function covers(k: AccessKey): string {
-  const parts = [...k.categories.map((c) => `${c} (category)`), ...k.secrets];
+  const parts = [...k.categories.map((c) => `${c} (folder)`), ...k.secrets];
   return parts.length ? parts.join(", ") : "Nothing yet (asks each time)";
 }
 
@@ -319,8 +319,10 @@ function KeyEditor(props: {
   const same = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" }) === 0;
   const toggle = (list: string[], set: (l: string[]) => void, v: string) =>
     set(list.some((x) => same(x, v)) ? list.filter((x) => !same(x, v)) : [...list, v]);
-  // What the key covers, as Keylo decides it: a chosen category, or the secret by name.
-  const viaCategory = (s: Secret) => (s.category ? cats.find((c) => same(c, s.category!)) : undefined);
+  // What the key covers, as Keylo decides it: a chosen category (or any ancestor of it), or the
+  // secret by name. A category covers its whole subtree, so picking "Product Development" covers
+  // "Product Development/AWS".
+  const viaCategory = (s: Secret) => (s.category ? cats.find((c) => isUnder(s.category!, c)) : undefined);
   const covered = props.secrets.filter((s) => viaCategory(s) || names.some((n) => same(n, s.name)));
   const shown = props.secrets.filter((s) => {
     const q = query.trim().toLowerCase();
@@ -358,7 +360,7 @@ function KeyEditor(props: {
           <legend>It can use, without asking</legend>
           <label className="radio">
             <input type="radio" checked={scope === "selected"} onChange={() => setScope("selected")} />
-            <span><strong>Selected categories and secrets</strong><small className="muted">Anything else asks you first.</small></span>
+            <span><strong>Selected folders and secrets</strong><small className="muted">Anything else asks you first.</small></span>
           </label>
           <label className="radio">
             <input type="radio" checked={scope === "all"} onChange={() => setScope("all")} />
@@ -374,20 +376,27 @@ function KeyEditor(props: {
 
             <div className="scope-section">
               <div className="scope-head">
-                <h4>Categories</h4>
+                <h4>Folders</h4>
                 <span className="muted small-text">Every secret in them, including ones added later</span>
               </div>
-              {props.categories.length === 0 ? <p className="muted small-text">No categories yet.</p> : (
+              {props.categories.length === 0 ? <p className="muted small-text">No folders yet.</p> : (
                 <ul className="pick-list">
-                  {props.categories.map((c) => {
-                    const on = cats.some((x) => same(x, c.name));
+                  {visibleNodes(buildCategoryTree(props.categories), () => true).map((node) => {
+                    const on = cats.some((x) => same(x, node.path));
+                    // A chosen ancestor already covers this one (picking a parent covers the subtree).
+                    const viaParent = cats.find((c) => !same(c, node.path) && isUnder(node.path, c));
                     return (
-                      <li key={c.name}>
-                        <label className={`pick-row${on ? " on" : ""}`}>
-                          <input type="checkbox" checked={on} onChange={() => toggle(cats, setCats, c.name)} />
-                          <IconTile icon={c.icon} color={c.color} size={22} fallback={Folder} />
-                          <span className="pick-name">{c.name}</span>
-                          <small className="muted">{c.count} secret{c.count === 1 ? "" : "s"}</small>
+                      <li key={node.path}>
+                        <label className={`pick-row${on ? " on" : ""}${viaParent ? " via" : ""}`}
+                          style={{ paddingLeft: 8 + (node.depth - 1) * 18 }}
+                          title={viaParent ? `Covered by the ${viaParent} folder` : node.path}>
+                          <input type="checkbox" checked={on || !!viaParent} disabled={!!viaParent}
+                            onChange={() => toggle(cats, setCats, node.path)} />
+                          <IconTile icon={node.icon} color={node.color} size={22} fallback={Folder} />
+                          <span className="pick-name">{node.name}</span>
+                          {viaParent
+                            ? <small className="pick-via">via {viaParent}</small>
+                            : <small className="muted">{node.total} secret{node.total === 1 ? "" : "s"}</small>}
                         </label>
                       </li>
                     );
@@ -411,7 +420,7 @@ function KeyEditor(props: {
                   const on = !!via || names.some((n) => same(n, s.name));
                   return (
                     <li key={s.name}>
-                      <label className={`pick-row${on ? " on" : ""}${via ? " via" : ""}`} title={via ? `Included through the ${via} category` : undefined}>
+                      <label className={`pick-row${on ? " on" : ""}${via ? " via" : ""}`} title={via ? `Included through the ${via} folder` : undefined}>
                         <input type="checkbox" checked={on} disabled={!!via} onChange={() => toggle(names, setNames, s.name)} />
                         <SecretIcon secret={s} type={typeOf(s)} category={categoryOf(s)} size={22} />
                         <span className="pick-name">{s.name}</span>

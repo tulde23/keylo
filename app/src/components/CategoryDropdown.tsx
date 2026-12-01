@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, Folder, Plus, Search } from "lucide-react";
+import { Check, ChevronDown, Folder, Plus, Search, X } from "lucide-react";
 import type { CategorySummary } from "../api";
+import { leaf, segments } from "../categoryTree";
 import { IconTile } from "./ui";
 
 type Row =
-  | { kind: "category"; name: string; icon: string | null; color: string | null; count: number | null }
+  | { kind: "category"; name: string; icon: string | null; color: string | null; count: number | null; depth: number }
   | { kind: "create"; name: string }
   | { kind: "none" };
 
@@ -27,8 +28,11 @@ export default function CategoryDropdown({ value, onChange, categories, noneLabe
   const [up, setUp] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
+  // When set, a typed name creates a sub-category under this path instead of a top-level one.
+  const [subParent, setSubParent] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
+  const search = useRef<HTMLInputElement>(null);
 
   const chosen = categories.find((c) => same(c.name, value));
 
@@ -36,15 +40,16 @@ export default function CategoryDropdown({ value, onChange, categories, noneLabe
     const q = query.trim();
     const all: Row[] = categories
       .filter((c) => !q || c.name.toLowerCase().includes(q.toLowerCase()))
-      .map((c) => ({ kind: "category" as const, name: c.name, icon: c.icon, color: c.color, count: c.count }));
+      .map((c) => ({ kind: "category" as const, name: c.name, icon: c.icon, color: c.color, count: c.count, depth: segments(c.name).length }));
     // One typed in this form but not saved yet is still listed (and chosen).
     if (value && !chosen && (!q || value.toLowerCase().includes(q.toLowerCase()))) {
-      all.unshift({ kind: "category", name: value, icon: null, color: null, count: null });
+      all.unshift({ kind: "category", name: value, icon: null, color: null, count: null, depth: segments(value).length });
     }
-    if (q && !categories.some((c) => same(c.name, q)) && !(value && same(value, q))) all.unshift({ kind: "create", name: q });
+    const createPath = subParent ? `${subParent}/${q}` : q;
+    if (q && !categories.some((c) => same(c.name, createPath)) && !(value && same(value, createPath))) all.unshift({ kind: "create", name: q });
     all.push({ kind: "none" });
     return all;
-  }, [categories, query, value, chosen]);
+  }, [categories, query, value, chosen, subParent]);
 
   useEffect(() => {
     if (!open) return;
@@ -62,6 +67,7 @@ export default function CategoryDropdown({ value, onChange, categories, noneLabe
 
   const show = () => {
     setQuery("");
+    setSubParent(null);
     const i = rows.findIndex((r) => (r.kind === "category" && same(r.name, value)) || (r.kind === "none" && !value));
     setActive(Math.max(0, i));
     const box = root.current?.getBoundingClientRect();
@@ -69,8 +75,16 @@ export default function CategoryDropdown({ value, onChange, categories, noneLabe
     setOpen(true);
   };
   const choose = (r: Row) => {
-    onChange(r.kind === "none" ? "" : r.name.trim());
+    if (r.kind === "create") onChange(subParent ? `${subParent}/${r.name.trim()}` : r.name.trim());
+    else onChange(r.kind === "none" ? "" : r.name.trim());
+    setSubParent(null);
     setOpen(false);
+  };
+  const addSubUnder = (parent: string) => {
+    setSubParent(parent);
+    setQuery("");
+    setActive(0);
+    search.current?.focus();
   };
 
   const key = (e: React.KeyboardEvent) => {
@@ -91,7 +105,7 @@ export default function CategoryDropdown({ value, onChange, categories, noneLabe
   return (
     <div className="type-dropdown" ref={root} onKeyDown={key}>
       <button type="button" className="type-dropdown-button" aria-haspopup="listbox" aria-expanded={open}
-        aria-label={`Category: ${value || noneLabel}`} onClick={() => (open ? setOpen(false) : show())}>
+        aria-label={`Folder: ${value || noneLabel}`} onClick={() => (open ? setOpen(false) : show())}>
         {value ? <IconTile icon={chosen?.icon ?? null} color={chosen?.color ?? null} size={18} fallback={Folder} />
           : <span className="dropdown-none-icon"><Folder size={14} /></span>}
         <span className={value ? undefined : "muted"}>{value || noneLabel}</span>
@@ -101,25 +115,44 @@ export default function CategoryDropdown({ value, onChange, categories, noneLabe
         <div className={`type-dropdown-list${up ? " up" : ""}`}>
           <div className="dropdown-search">
             <Search size={14} className="muted" />
-            <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} maxLength={64}
-              placeholder="Find or create a category" aria-label="Find or create a category" spellCheck={false} />
+            <input ref={search} autoFocus value={query} onChange={(e) => setQuery(e.target.value)} maxLength={64}
+              placeholder={subParent ? `Name a subfolder of “${leaf(subParent)}”` : "Find or create a folder"}
+              aria-label="Find or create a folder" spellCheck={false} />
           </div>
-          <ul role="listbox" aria-label="Category" ref={list}>
+          {subParent && (
+            <div className="dropdown-subparent">
+              <span>Adding under <strong>{subParent}</strong></span>
+              <button type="button" className="icon-button small" aria-label="Cancel subfolder"
+                onMouseDown={(e) => { e.preventDefault(); setSubParent(null); }}><X size={13} /></button>
+            </div>
+          )}
+          <ul role="listbox" aria-label="Folder" ref={list}>
             {rows.map((r, n) => {
               const selected = r.kind === "category" ? same(r.name, value) : r.kind === "none" && !value;
               return (
                 <li key={r.kind === "none" ? "\u0000none" : `${r.kind}:${r.name}`} role="option" aria-selected={selected} data-index={n}
                   className={`type-dropdown-item${n === active ? " active" : ""}${r.kind === "none" ? " none-row" : ""}`}
+                  title={r.kind === "category" ? r.name : undefined}
                   onMouseEnter={() => setActive(n)} onMouseDown={(e) => { e.preventDefault(); choose(r); }}>
+                  {r.kind === "category" && r.depth > 1 && <span className="dropdown-indent" style={{ width: (r.depth - 1) * 14 }} />}
                   {r.kind === "category" && <IconTile icon={r.icon} color={r.color} size={18} fallback={Folder} />}
                   {r.kind === "create" && <span className="dropdown-none-icon accent"><Plus size={14} /></span>}
                   {r.kind === "none" && <span className="dropdown-none-icon" />}
-                  <span>
-                    {r.kind === "category" && r.name}
-                    {r.kind === "create" && <>Create <strong>“{r.name}”</strong></>}
+                  <span className="dropdown-cat-label">
+                    {r.kind === "category" && leaf(r.name)}
+                    {r.kind === "create" && (subParent
+                      ? <>Create <strong>“{r.name}”</strong> under {leaf(subParent)}</>
+                      : <>Create <strong>“{r.name}”</strong></>)}
                     {r.kind === "none" && <span className="muted">{noneLabel}</span>}
                   </span>
                   {r.kind === "category" && r.count !== null && <small className="muted">{r.count}</small>}
+                  {r.kind === "category" && (
+                    <button type="button" className="dropdown-addsub" title={`Add a subfolder under ${leaf(r.name)}`}
+                      aria-label={`Add subfolder under ${r.name}`}
+                      onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); addSubUnder(r.name); }}>
+                      <Plus size={13} />
+                    </button>
+                  )}
                   {selected && <Check size={15} className="type-dropdown-check" />}
                 </li>
               );

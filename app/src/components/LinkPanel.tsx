@@ -250,7 +250,7 @@ export default function LinkPanel({ categories, run, onClose, onLinked }: {
       )}
       {chosen.length > 0 && (
         <div className="form-row">
-          <span>Category</span>
+          <span>Folder</span>
           <CategoryDropdown value={category} onChange={setCategory} categories={categories}
             noneLabel={chosen.length > 1 ? "Each item's vault" : "From the vault"} />
         </div>

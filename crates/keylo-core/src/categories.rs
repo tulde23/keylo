@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::secrets::SecretInfo;
 use crate::store::{normalize_color, normalize_icon, SecretStore, MAX_CATEGORY_LENGTH};
@@ -18,13 +18,35 @@ use crate::{bail, eq_ic, paths, Result};
 pub struct CategorySummary {
     pub name: String,
     pub count: usize,
+    /// Effective icon/colour for display: this category's own style, or the nearest styled ancestor's
+    /// (a sub-category inherits its parent's icon and colour).
     pub icon: Option<String>,
     pub color: Option<String>,
+    /// This category's own explicit style (None where it only inherits), for editing in the manager.
+    pub own_icon: Option<String>,
+    pub own_color: Option<String>,
+    /// Pinned to the top of the folder list.
+    pub pinned: bool,
+}
+
+/// What `categories.json` stores per category: its style plus whether it's pinned. `style` is
+/// flattened so the file stays `{ "Work": { "icon": ..., "color": ..., "pinned": true } }`, which
+/// keeps files written before pinning existed readable (they deserialize with `pinned: false`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CategoryMeta {
+    #[serde(flatten)]
+    pub style: Style,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub pinned: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 pub struct CategoryCatalog {
     path: PathBuf,
-    entries: BTreeMap<String, Style>,
+    entries: BTreeMap<String, CategoryMeta>,
 }
 
 impl Default for CategoryCatalog {
@@ -55,35 +77,70 @@ impl CategoryCatalog {
             let Some(c) = &s.category else { continue };
             match out.iter_mut().find(|x| eq_ic(&x.name, c)) {
                 Some(x) => x.count += 1,
-                None => out.push(CategorySummary { name: c.clone(), count: 1, icon: None, color: None }),
+                None => out.push(CategorySummary { name: c.clone(), count: 1, icon: None, color: None, own_icon: None, own_color: None, pinned: false }),
             }
         }
         for name in self.entries.keys() {
             if !out.iter().any(|x| eq_ic(&x.name, name)) {
-                out.push(CategorySummary { name: name.clone(), count: 0, icon: None, color: None });
+                out.push(CategorySummary { name: name.clone(), count: 0, icon: None, color: None, own_icon: None, own_color: None, pinned: false });
             }
         }
         for c in out.iter_mut() {
-            if let Some(style) = self.style_of(&c.name) {
-                c.icon = style.icon.clone();
-                c.color = style.color.clone();
+            if let Some(meta) = self.meta_of(&c.name) {
+                c.own_icon = meta.style.icon.clone();
+                c.own_color = meta.style.color.clone();
+                c.icon = meta.style.icon.clone();
+                c.color = meta.style.color.clone();
+                c.pinned = meta.pinned;
             }
         }
         out.sort_by_key(|c| c.name.to_lowercase());
+        // Inherit the effective icon/colour from the nearest styled ancestor. Paths sort parents
+        // before children, and the walk skips any ancestor that isn't itself a category.
+        let mut resolved: BTreeMap<String, (Option<String>, Option<String>)> = BTreeMap::new();
+        for i in 0..out.len() {
+            let mut ancestor = crate::category::parent(&out[i].name).map(str::to_string);
+            while (out[i].icon.is_none() || out[i].color.is_none()) && ancestor.is_some() {
+                let anc = ancestor.unwrap();
+                if let Some((ai, ac)) = resolved.get(&anc.to_lowercase()) {
+                    if out[i].icon.is_none() {
+                        out[i].icon = ai.clone();
+                    }
+                    if out[i].color.is_none() {
+                        out[i].color = ac.clone();
+                    }
+                }
+                ancestor = crate::category::parent(&anc).map(str::to_string);
+            }
+            resolved.insert(out[i].name.to_lowercase(), (out[i].icon.clone(), out[i].color.clone()));
+        }
         out
     }
 
-    pub fn style_of(&self, category: &str) -> Option<&Style> {
+    fn meta_of(&self, category: &str) -> Option<&CategoryMeta> {
         self.entries.iter().find(|(k, _)| eq_ic(k, category)).map(|(_, v)| v)
+    }
+
+    pub fn style_of(&self, category: &str) -> Option<&Style> {
+        self.meta_of(category).map(|m| &m.style)
     }
 
     /// Adds an empty category (keeps an existing one), with an optional style.
     pub fn create(&mut self, name: &str, icon: Option<&str>, color: Option<&str>) -> Result<()> {
         let name = validate(name)?;
         if self.key(&name).is_none() {
-            self.entries.insert(name.clone(), Style::default());
+            self.entries.insert(name.clone(), CategoryMeta::default());
         }
         self.set_style(&name, icon, color)
+    }
+
+    /// Pins or unpins a category so it sorts to the top of the folder list. Creates a bare entry for
+    /// an implicit (secrets-only) category that didn't have one yet.
+    pub fn set_pinned(&mut self, name: &str, pinned: bool) -> Result<()> {
+        let name = validate(name)?;
+        let key = self.key(&name).unwrap_or(name);
+        self.entries.entry(key).or_default().pinned = pinned;
+        self.save()
     }
 
     /// Adds a category from elsewhere (a backup). Its style applies when `overwrite_style`, or when
@@ -94,8 +151,8 @@ impl CategoryCatalog {
         let is_new = key.is_none();
         let key = key.unwrap_or(name);
         let existing = self.entries.entry(key).or_default();
-        if overwrite_style || (existing.icon.is_none() && existing.color.is_none()) {
-            *existing = Style { icon: normalize_icon(style.icon.as_deref())?, color: normalize_color(style.color.as_deref())? };
+        if overwrite_style || (existing.style.icon.is_none() && existing.style.color.is_none()) {
+            existing.style = Style { icon: normalize_icon(style.icon.as_deref())?, color: normalize_color(style.color.as_deref())? };
         }
         self.save()?;
         Ok(is_new)
@@ -105,11 +162,13 @@ impl CategoryCatalog {
         let name = validate(name)?;
         let style = Style { icon: normalize_icon(icon)?, color: normalize_color(color)? };
         let key = self.key(&name).unwrap_or(name);
-        self.entries.insert(key, style);
+        // Keep any pin already on this category; only its style changes here.
+        self.entries.entry(key).or_default().style = style;
         self.save()
     }
 
-    /// Renames a category on every secret in it. Renaming onto an existing category merges the two
+    /// Renames a category and its whole subtree: `Product Development` → `Products` also moves
+    /// `Product Development/AWS` → `Products/AWS`. Renaming onto an existing category merges the two
     /// (the target keeps its own style). Returns how many secrets moved.
     pub fn rename(&mut self, store: &SecretStore, from: &str, to: &str) -> Result<usize> {
         let to = validate(to)?;
@@ -120,21 +179,26 @@ impl CategoryCatalog {
             .chain(self.entries.keys().cloned())
             .find(|c| eq_ic(c, &to) && !eq_ic(c, from));
         let to = existing.unwrap_or(to);
-        let moved = store.recategorize_all(from, Some(&to))?;
-        let style = self.key(from).and_then(|k| self.entries.remove(&k));
-        if self.key(&to).is_none() {
-            self.entries.insert(to, style.unwrap_or_default());
+        let moved = store.recategorize_subtree(from, Some(&to))?;
+        // Move the style and pin of `from` and of every descendant category to the new prefix.
+        let keys: Vec<String> = self.entries.keys().filter(|k| crate::category::is_under(k, from)).cloned().collect();
+        for k in keys {
+            let Some(meta) = self.entries.remove(&k) else { continue };
+            if let Some(new_key) = crate::category::rename_path(&k, from, &to) {
+                self.entries.entry(new_key).or_insert(meta); // don't clobber the target's own style
+            }
         }
         self.save()?;
         Ok(moved)
     }
 
-    /// Removes a category. Its secrets move to `move_to` (None: uncategorized), or are deleted with
-    /// `delete_secrets`. Returns how many secrets were affected.
+    /// Removes a category and its whole subtree. The secrets in it (and under it) move to `move_to`
+    /// keeping their path below `name` (None: uncategorized), or are deleted with `delete_secrets`.
+    /// Returns how many secrets were affected.
     pub fn delete(&mut self, store: &SecretStore, name: &str, move_to: Option<&str>, delete_secrets: bool) -> Result<usize> {
         let affected = if delete_secrets {
             let mut n = 0;
-            for s in store.list()?.into_iter().filter(|s| s.category.as_deref().is_some_and(|c| eq_ic(c, name))) {
+            for s in store.list()?.into_iter().filter(|s| s.category.as_deref().is_some_and(|c| crate::category::is_under(c, name))) {
                 if store.delete(&s.name)? {
                     n += 1;
                 }
@@ -145,15 +209,17 @@ impl CategoryCatalog {
                 Some(m) => {
                     let m = validate(m)?;
                     if self.key(&m).is_none() {
-                        self.entries.insert(m.clone(), Style::default());
+                        self.entries.insert(m.clone(), CategoryMeta::default());
                     }
                     Some(m)
                 }
                 None => None,
             };
-            store.recategorize_all(name, target.as_deref())?
+            store.recategorize_subtree(name, target.as_deref())?
         };
-        if let Some(k) = self.key(name) {
+        // Drop the style of this category and of every descendant.
+        let keys: Vec<String> = self.entries.keys().filter(|k| crate::category::is_under(k, name)).cloned().collect();
+        for k in keys {
             self.entries.remove(&k);
         }
         self.save()?;
@@ -174,13 +240,15 @@ fn validate(name: &str) -> Result<String> {
     if name.is_empty() {
         bail!("Category name is required.");
     }
-    if name.encode_utf16().count() > MAX_CATEGORY_LENGTH {
-        bail!("Category is longer than {MAX_CATEGORY_LENGTH} characters.");
-    }
     if name.chars().any(char::is_control) {
         bail!("Category cannot contain control characters.");
     }
-    Ok(name.to_string())
+    // Categories are slash-delimited paths ("Product Development/AWS"); trim the parts and reject empties.
+    let name = crate::category::normalize(name)?;
+    if name.encode_utf16().count() > MAX_CATEGORY_LENGTH {
+        bail!("Category is longer than {MAX_CATEGORY_LENGTH} characters.");
+    }
+    Ok(name)
 }
 
 #[cfg(test)]
@@ -195,8 +263,16 @@ mod tests {
         store.save(&draft, None).unwrap();
     }
 
-    fn category_of(store: &SecretStore, name: &str) -> Option<String> {
-        store.find(name).unwrap().unwrap().category
+    /// Finds the (single) secret whose leaf segment is `leaf` and returns its category. Identity is
+    /// now the full path, so a secret keeps its leaf but changes path as it moves between categories.
+    fn category_of(store: &SecretStore, leaf: &str) -> Option<String> {
+        store
+            .list()
+            .unwrap()
+            .into_iter()
+            .find(|s| crate::category::leaf(&s.name) == leaf)
+            .unwrap()
+            .category
     }
 
     #[test]
@@ -216,6 +292,119 @@ mod tests {
         let all = catalog.all(&store.list().unwrap());
         assert_eq!(all.len(), 1);
         assert_eq!((all[0].name.as_str(), all[0].count), ("production", 2));
+    }
+
+    #[test]
+    fn renaming_a_parent_moves_the_whole_subtree() {
+        let dir = testing::setup();
+        let store = SecretStore::new(Some(&dir), Some(&testing::prefix()));
+        let mut catalog = CategoryCatalog::in_dir(&dir);
+        add(&store, "a", "Product Development/AWS");
+        add(&store, "b", "Product Development/Docker");
+        add(&store, "c", "Other");
+
+        assert_eq!(catalog.rename(&store, "Product Development", "Products").unwrap(), 2);
+        assert_eq!(category_of(&store, "a").as_deref(), Some("Products/AWS"));
+        assert_eq!(category_of(&store, "b").as_deref(), Some("Products/Docker"));
+        assert_eq!(category_of(&store, "c").as_deref(), Some("Other"));
+    }
+
+    #[test]
+    fn deleting_a_parent_moves_the_subtree_under_the_target() {
+        let dir = testing::setup();
+        let store = SecretStore::new(Some(&dir), Some(&testing::prefix()));
+        let mut catalog = CategoryCatalog::in_dir(&dir);
+        add(&store, "a", "Product Development/AWS");
+        add(&store, "b", "Product Development");
+
+        assert_eq!(catalog.delete(&store, "Product Development", Some("Archive"), false).unwrap(), 2);
+        assert_eq!(category_of(&store, "a").as_deref(), Some("Archive/AWS"));
+        assert_eq!(category_of(&store, "b").as_deref(), Some("Archive"));
+    }
+
+    #[test]
+    fn sub_categories_inherit_the_parent_style() {
+        let dir = testing::setup();
+        let store = SecretStore::new(Some(&dir), Some(&testing::prefix()));
+        let mut catalog = CategoryCatalog::in_dir(&dir);
+        catalog.create("Product Development", Some("Shield24"), Some("#ef4444")).unwrap();
+        add(&store, "a", "Product Development/AWS");
+        add(&store, "b", "Product Development/AWS/key");
+
+        let all = catalog.all(&store.list().unwrap());
+        let find = |name: &str| all.iter().find(|c| c.name == name).unwrap().clone();
+
+        let aws = find("Product Development/AWS");
+        assert_eq!(aws.icon.as_deref(), Some("Shield24")); // inherited for display
+        assert_eq!(aws.color.as_deref(), Some("#EF4444"));
+        assert_eq!(aws.own_icon, None); // but not its own
+        // Inherited through a styleless deeper level too.
+        assert_eq!(find("Product Development/AWS/key").icon.as_deref(), Some("Shield24"));
+        // The parent keeps its own style.
+        assert_eq!(find("Product Development").own_icon.as_deref(), Some("Shield24"));
+    }
+
+    #[test]
+    fn the_same_leaf_coexists_in_different_categories() {
+        let dir = testing::setup();
+        let store = SecretStore::new(Some(&dir), Some(&testing::prefix()));
+        add(&store, "api-key", "AWS");
+        add(&store, "api-key", "Docker");
+
+        // Two distinct secrets: identity is the full path, so the shared leaf doesn't collide.
+        let names: Vec<String> = store.list().unwrap().into_iter().map(|s| s.name).collect();
+        assert_eq!(names, ["AWS/api-key", "Docker/api-key"]);
+        assert_eq!(store.find("AWS/api-key").unwrap().unwrap().category.as_deref(), Some("AWS"));
+        assert_eq!(store.find("Docker/api-key").unwrap().unwrap().category.as_deref(), Some("Docker"));
+        // The leaf alone is not an identity any more.
+        assert!(store.find("api-key").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_bare_leaf_resolves_when_unique_and_errors_when_ambiguous() {
+        let dir = testing::setup();
+        let store = SecretStore::new(Some(&dir), Some(&testing::prefix()));
+        add(&store, "github-token", "Work");
+
+        // A pre-path reference (bare leaf) still resolves while it's unique; the exact path also wins.
+        assert_eq!(store.resolve("github-token").unwrap().unwrap().name, "Work/github-token");
+        assert!(store.resolvable("github-token").unwrap());
+        assert_eq!(store.resolve("Work/github-token").unwrap().unwrap().name, "Work/github-token");
+
+        // A second secret with the same leaf makes the bare name ambiguous, with a helpful message.
+        add(&store, "github-token", "Personal");
+        let err = store.resolve("github-token").unwrap_err().to_string();
+        assert!(
+            err.contains("ambiguous") && err.contains("Personal/github-token") && err.contains("Work/github-token"),
+            "{err}"
+        );
+        // The exact paths still resolve, and an unknown name is just None (not an error).
+        assert_eq!(store.resolve("Personal/github-token").unwrap().unwrap().category.as_deref(), Some("Personal"));
+        assert!(store.resolve("nope").unwrap().is_none());
+    }
+
+    #[test]
+    fn migrating_folds_a_legacy_category_attribute_into_the_path() {
+        let dir = testing::setup();
+        let store = SecretStore::new(Some(&dir), Some(&testing::prefix()));
+        // Simulate a pre-path secret: a bare leaf name carrying only a category attribute.
+        store.save_legacy_for_test("github", "Work");
+        assert!(store.find("github").unwrap().is_some());
+
+        let renames = store.migrate_to_paths().unwrap();
+        assert_eq!(renames, vec![("github".to_string(), "Work/github".to_string())]);
+        assert!(store.find("github").unwrap().is_none());
+        assert_eq!(store.find("Work/github").unwrap().unwrap().category.as_deref(), Some("Work"));
+        // Idempotent: a second pass is a no-op.
+        assert!(store.migrate_to_paths().unwrap().is_empty());
+    }
+
+    #[test]
+    fn paths_with_empty_parts_are_rejected() {
+        let dir = testing::setup();
+        let mut catalog = CategoryCatalog::in_dir(&dir);
+        assert!(catalog.create("a//b", None, None).is_err());
+        assert!(catalog.create("Product Development/AWS", None, None).is_ok());
     }
 
     #[test]
