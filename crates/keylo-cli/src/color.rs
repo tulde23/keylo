@@ -15,12 +15,14 @@ pub fn enabled() -> bool {
 }
 
 fn detect() -> bool {
-    if std::env::var_os("NO_COLOR").is_some() {
-        return false;
-    }
+    // An explicit force wins over everything, including NO_COLOR, so color can be opted back in on a
+    // machine that sets NO_COLOR globally.
     let forced = std::env::var_os("CLICOLOR_FORCE").is_some_and(|v| v != "0")
         || std::env::var_os("FORCE_COLOR").is_some_and(|v| v != "0");
     if !forced {
+        if std::env::var_os("NO_COLOR").is_some() {
+            return false;
+        }
         if !std::io::stdout().is_terminal() {
             return false;
         }
