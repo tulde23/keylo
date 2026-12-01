@@ -96,6 +96,12 @@ from the `DATABASE_URL` environment variable:
 
 There is no tool that returns a value. An agent can use a secret, but it can't read it.
 
+When the agent needs to reach a service over HTTP rather than through a CLI, it uses
+`call_with_secrets` the same way: it gives Keylo the request and says which secret to attach (for
+example `{"scheme": "bearer", "secret": "github-token"}`). Keylo makes the request with the value in
+the `Authorization` header, returns the response with the value replaced by `[keylo:github-token]`,
+and logs the use. The agent reads the response, never the token.
+
 > Secret names in this guide, such as `prod-db`, `github-token` and `stripe/live-key`, are examples
 > of names you might give your own secrets.
 
@@ -107,17 +113,18 @@ real value to whatever consumes it. 1Password's developer SDKs, HashiCorp Vault 
 `.env` loaders all work this way. Injection is a real improvement over plaintext files on disk.
 
 Keylo makes a different, stronger guarantee for the AI-agent case: **the agent never receives the
-value at all.** It names a secret; Keylo runs the command with the value and returns only the exit
-code and (redacted) output. There is no tool that returns a value — so there is nothing to leak into
-the conversation, the model provider, or the logs.
+value at all.** It names a secret; Keylo runs the command — or makes the API call — with the value,
+and returns only the result with secret values redacted. There is no tool that returns a value — so
+there is nothing to leak into the conversation, the model provider, or the logs.
 
 |  | Injection tools | Keylo |
 |---|---|---|
-| **Does the agent get the value?** | Yes — injected at runtime into code/env/agent | **No** — run-only; no tool returns a value |
-| **Command output** | Your responsibility | Secret values replaced with `[keylo:name]` before the agent sees them |
+| **Does the agent get the value?** | Yes — injected at runtime into code/env/agent | **No** — use-only; no tool returns a value |
+| **How the agent uses a secret** | Reads the value, then does as it likes | Keylo runs the command (`run_with_secrets`) or calls the API (`call_with_secrets`) for it |
+| **Command & response output** | Your responsibility | Secret values replaced with `[keylo:name]` before the agent sees them |
 | **Account / cloud** | Usually a hosted account or server | **None** — no account, no server, local-first |
 | **Price / source** | Typically paid SaaS | **Free, source-available** ([BSL 1.1](LICENSE)) — the security-critical code can be audited |
-| **Scope control** | Varies | Run-only access keys, per-secret, with per-use approval and an audit log |
+| **Scope control** | Varies | Use-only access keys, per-secret, with per-use approval and an audit log |
 
 This isn't a setting you turn on — it's how Keylo is built. The full mechanism, with source
 references, is in **[How Keylo conceals secrets from agents](docs/agent-secret-concealment.md)**.
@@ -131,7 +138,8 @@ agent to use secrets it can't read, that's Keylo.
 
 **For agents**
 - MCP server (`keylo mcp`) with tools to search secrets, list categories and types, run commands with
-  secrets, request access, and browse AWS Secrets Manager.
+  secrets (`run_with_secrets`), call HTTP APIs with secrets (`call_with_secrets`), request access, and
+  browse AWS Secrets Manager.
 - Per-agent **access keys** that cover chosen categories and secrets, or everything, with optional
   expiry. Keys are stored only as SHA-256 hashes.
 - **Approvals** for anything outside a key's scope: Deny, Allow once (for your session) or Always
@@ -707,6 +715,7 @@ Other MCP clients: run `keylo mcp` with `KEYLO_ACCESS_KEY` in its environment.
 | `list_categories` | Categories, how many secrets each holds, and how many the key covers. |
 | `list_types` | Every type and its fields. |
 | `run_with_secrets` | Runs a shell command with secrets as environment variables (`env`: `{"VAR": "reference"}`) and/or as temporary files (`files`: `{"VAR": "reference"}` — the value is written to a private temp file, the variable set to its path, the file deleted when the command exits), and returns the exit code and output, with values replaced by `[keylo:name]`. Optional: `shell`, `working_directory`, `timeout_seconds` (default 120, at most 600; the process tree is killed on timeout), and `reason`, which the approval window shows you. |
+| `call_with_secrets` | Makes an HTTP request with a secret injected — for a service reached over HTTP rather than a CLI. Attach the secret with `auth` (`{"scheme": "bearer"\|"basic"\|"header"\|"query", "secret": "reference"}`) and/or `{{PLACEHOLDER}}` tokens declared in `secrets` and used in `url`, `headers`, `query` or `body`. Returns the status, selected headers and body, with secret values replaced by `[keylo:name]`. Optional: `method` (default `GET`), `timeout_seconds` (default 60, at most 300), and `reason`. |
 | `request_access` | Asks you to add secrets to the key permanently, with a reason. |
 | `list_aws_profiles` | AWS environments, the profiles in `~/.aws` (name, region, how each signs in; never keys), every region, and whether the `aws` CLI is installed. |
 | `check_for_updates` | Whether a newer Keylo has been released, and how you can install it. Read-only: agents can't install updates. |
@@ -721,17 +730,19 @@ Output over 30,000 characters is shortened in the middle.
 
 ### What agents can't do
 
-- Read a value: no tool returns one, and keys are run-only.
+- Read a value: no tool returns one, and keys are use-only (run a command or call an API, never read).
 - Use a secret outside their key without your approval, or a secret in an "always ask" environment
   without approving it every time.
 - See the access key from inside a command: commands run by the server don't receive
   `KEYLO_ACCESS_KEY`.
 - Change keys, settings or environments, which need your identity check.
 
-**Redaction catches accidental leaks, not deliberate ones.** A command that transforms a value (base64,
-reversing it, hashing it) can get it past the redactor, and values shorter than 4 characters aren't
-redacted. Keys and approvals decide which secrets a command gets; redaction keeps them out of the
-conversation by accident. Don't approve commands you don't understand.
+**Redaction catches accidental leaks, not deliberate ones.** A command or request that transforms a
+value (base64, reversing it, hashing it) can get it past the redactor, and values shorter than 4
+characters aren't redacted. And an action gets the real value: a command or API call you approve runs
+with the secret, so a request aimed at an attacker's URL would carry it. Keys and approvals decide
+which secrets an action gets; redaction keeps them out of the conversation by accident; the audit log
+records every use. Don't approve actions you don't understand.
 
 For the exact mechanism — the tool surface, the run path, redaction, file delivery and the
 access-key gate, with source references — see

@@ -2,13 +2,14 @@
 
 This is the technical explanation of Keylo's central guarantee: **an AI agent can *use* a
 secret without ever *reading* it.** It describes the exact mechanism — the MCP tool surface, the
-run path, output redaction, file delivery, and the access-key gate — with references to the
-source so the claims can be audited rather than taken on faith.
+run path, the HTTP-call path, output redaction, file delivery, and the access-key gate — with
+references to the source so the claims can be audited rather than taken on faith.
 
-The short version: a secret value leaves Keylo only as an environment variable or a file **inside a
-child process that Keylo starts**, never as a value returned to the agent. The agent names secrets;
-Keylo supplies the values to the command and hands back only the command's exit code and its
-(redacted) output.
+The short version: a secret value leaves Keylo only **into an action Keylo itself performs** — an
+environment variable or file inside a child process it starts (`run_with_secrets`), or an injected
+header/parameter of an HTTP request it sends (`call_with_secrets`) — never as a value returned to the
+agent. The agent names secrets; Keylo supplies the values to the command or the request and hands back
+only the result, with secret values redacted.
 
 > Contrast with secret-injection tools (including 1Password's developer SDKs, Vault agents, and
 > `.env` loaders): those **deliver the value to the consuming code or agent** at runtime. Keylo does
@@ -29,6 +30,7 @@ complete set of tools it exposes is defined in `definitions()` (`mcp.rs:1180`):
 | `check_for_updates` | version info |
 | `request_access` | asks the user to widen the agent's key |
 | `run_with_secrets` | exit code, stdout, stderr (redacted) |
+| `call_with_secrets` | HTTP status, selected headers, response body (redacted) |
 
 There is deliberately **no `get_secret`, `read`, or `reveal` tool.** The server's own module doc
 states it plainly (`mcp.rs:2`):
@@ -79,12 +81,47 @@ process's exit status and its console streams.
 
 ---
 
+## 2b. `call_with_secrets`: the value goes into the request, not back out
+
+The same guarantee for agents that reach a service over HTTP rather than through a CLI. The flow,
+implemented in `Server::call` (`mcp.rs`, dispatched from `call_tool`):
+
+1. **The agent names a secret, it does not hold one.** It attaches the credential with `auth`
+   (`{ "scheme": "bearer"|"basic"|"header"|"query", "secret": "github-token" }`) and/or declares
+   `{{PLACEHOLDER}}` tokens in a `secrets` map and uses them in `url`, `headers`, `query` or `body`.
+   Only declared placeholders are substituted, so the value goes exactly where the agent writes it and
+   nowhere else — it supplies no secret material and receives none.
+
+2. **Authorization happens before any value is read**, through the same path as the run case
+   (`authorize(... SecretOperation::Run ...)`; see §5).
+
+3. **Keylo reads the values itself and builds the request** — substituting them into the URL, headers,
+   query and body, and composing the `auth` header (Bearer, Basic, a custom header, or a query
+   parameter). Each value is registered with the redactor as it is read (§3).
+
+4. **Keylo sends the request** (via `ureq`) and reads the response. Non-2xx statuses are returned as
+   responses, not errors, so the agent can act on them.
+
+5. **Values are destroyed immediately after sending:** the URL, header and body buffers that held
+   substituted plaintext are zeroized, and the picked values (held in `Zeroizing`) are dropped.
+
+6. **The agent gets back only** the status, a short list of non-sensitive headers, and the body —
+   after redaction (§3), with every secret value replaced by `[keylo:<name>]`.
+
+The response *is* data the agent asked for, so — unlike a command's output — it is not withheld; only
+the credential is scrubbed. There is still no code path from a secret value to a tool result.
+
+---
+
 ## 3. Output redaction: a second, defense-in-depth layer
 
-A command might echo its own credential (a verbose client, an error dumping a connection string).
-To stop that reaching the conversation by accident, every value Keylo hands to a command is
+A command might echo its own credential (a verbose client, an error dumping a connection string), and
+an API might reflect the token it was given back in its response. To stop either reaching the
+conversation by accident, every value Keylo hands to a command *or injects into a request* is
 registered with an `OutputRedactor` (`crates/keylo-core/src/redactor.rs`), and the command's stdout
-and stderr are passed through it before return.
+and stderr — and `call_with_secrets`' response body — are passed through it before return. The
+redactor is one long-lived instance on the server, so a value used in any call is scrubbed from every
+later result too.
 
 - Values are registered as they are read (`read_all`/`read_bytes` call `redactor.add`,
   `mcp.rs:699, 707, 732`). The redactor is a single long-lived instance on the server

@@ -21,8 +21,9 @@ having Keylo run commands with them, and never **read** them. This is a summary;
 
 ### What Keylo protects against
 
-- **Values reaching an agent's context.** No MCP tool returns a value, access keys are run-only, and
-  values that appear in a command's output are replaced with `[keylo:name]` before the agent sees it.
+- **Values reaching an agent's context.** No MCP tool returns a value, access keys are use-only (an
+  agent can run a command or make an API call *with* a secret, never read it), and values that appear
+  in a command's output or an API response are replaced with `[keylo:name]` before the agent sees them.
 - **Agents using secrets they shouldn't.** An access key covers chosen categories or secrets; anything
   else needs your approval, confirmed with Windows Hello, Touch ID or your system password. Approvals
   show the exact command and the agent's stated reason. Every use is written to an audit log.
