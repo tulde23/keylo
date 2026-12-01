@@ -147,8 +147,8 @@ agent to use secrets it can't read, that's Keylo.
 - **14 built-in secret types** (login, API key, password, database, SSH key, secure note, server,
   email account, software license, wireless router, crypto wallet, document, credit card, bank
   account) plus your own **custom types**, each with named fields.
-- **Categories** with icons and colours, pinned and recently used secrets, and search across names,
-  categories, usernames, notes and non-secret fields.
+- **Nestable folders** with icons and colours, pinned folders and secrets, recently used secrets, and
+  search across names, folders, usernames, notes and non-secret fields.
 - **Linked secrets**: point at items in **1Password** or **AWS Secrets Manager** and read them live,
   with **per-environment links** (`orders-db@uat`, `orders-db@prod`).
 - **Push** secrets into 1Password or AWS Secrets Manager.
@@ -306,13 +306,14 @@ secrets is sent.
 ## Quick start
 
 ```bash
-# 1. Add a secret (the value is asked for, so it never appears on screen or in shell history)
+# 1. Add a secret in the "dev" folder (the value is asked for, so it never appears on screen or in
+#    shell history). Its full reference becomes dev/github-token.
 keylo set github-token --category dev
 
-# 2. Use it in a command, as an environment variable
+# 2. Use it in a command, as an environment variable (the bare leaf works while it's unique)
 keylo run --env GITHUB_TOKEN=github-token -- gh repo list
 
-# 3. Give Claude Code its own access key, covering the "dev" category, and register Keylo with it
+# 3. Give Claude Code its own access key, covering the "dev" folder, and register Keylo with it
 keylo keys create "Claude Code" --category dev --add-to-claude
 ```
 
@@ -328,20 +329,27 @@ an **Add to Claude Code** button.
 
 ### Secrets and names
 
-A secret has a **name** that you choose (for example `prod-db` or `stripe/live-key`), a **value**, and optional details: a
-**category**, a **username**, **notes**, an icon and a colour. Names are up to 128 characters and can
-contain `/`, `:`, `@` and spaces. Values can be up to 4 MB, text or binary.
+A secret has a **name** that you choose, a **value**, and optional details: a **username**, **notes**,
+an icon and a colour. A secret lives in a **folder**, and its **name is its full folder path** — so
+`Billing/stripe-key` is the `stripe-key` secret in the `Billing` folder, and the same leaf can live in
+two folders (`AWS/api-key` and `Docker/api-key` are different secrets). Names need only be unique
+within a folder, are up to 128 characters, and can contain `/` (the folder separator), `:`, `@` and
+spaces. Values can be up to 4 MB, text or binary.
 
-Commands and agents refer to secrets by **reference**:
+Commands and agents refer to secrets by **reference** — the full path, or a bare leaf when it's
+unambiguous:
 
 | Reference | Means |
 |---|---|
-| `prod-db` | the secret's main value |
+| `Billing/stripe-key` | the secret's main value, by its full path |
+| `stripe-key` | the same, by its leaf — resolves while the leaf is unique across folders |
 | `prod-db:password` | one field of a typed secret (`:username` works for any secret) |
 | `orders-db@uat` | a per-environment link, read from the `uat` environment |
 | `orders-db@prod:password` | one field, from one environment |
 
-An exact name always wins, so a secret named `a:b` is still found as `a:b`.
+An exact path always wins. A bare leaf resolves to the one secret with that leaf; if two folders share
+it, the reference is ambiguous and Keylo lists the candidate paths so you can qualify it. (A secret
+named `a:b` is still found as `a:b` — references split only on `:` and `@`, never on `/`.)
 
 ### Secret types
 
@@ -410,12 +418,22 @@ Keeping the password and its second factor in the same place is convenient, but 
 gets into Keylo has both. For your most important accounts, consider keeping the codes in a separate
 authenticator app.
 
-### Categories
+### Folders
 
-One category per secret, with an optional icon and colour that its secrets show unless they have
-their own. The categories manager (**Manage**, next to *Categories* in the sidebar) creates empty
-categories, renames (rename onto an existing one to merge), sets icons and colours, and deletes,
-either moving the secrets elsewhere or deleting them too.
+Secrets live in **folders**, which **nest**: `Product Development/AWS` is the `AWS` folder under
+`Product Development`. A secret's name is its full folder path, so the same leaf can exist in two
+folders and names need only be unique within one. A folder has an optional icon and colour that its
+secrets and subfolders inherit unless they set their own.
+
+Open **Browse folders** on the Home screen to pick a folder (which filters the Home to its secrets),
+or pin a folder to the top. **Manage folders** (from the Browse panel) creates empty folders, nests
+them — drag one onto another, or onto *Top level* to un-nest — renames (rename onto an existing folder
+to merge), sets icons and colours, and deletes, either moving the secrets elsewhere or deleting them
+too. Renaming or moving a folder **re-keys every secret under it** to the new path; access keys that
+cover a folder keep covering it.
+
+> The command line and the stored files still call folders **categories** — `--category`,
+> `keylo categories`, `categories.json`, the `cat:` search filter — they're the same thing.
 
 ### The identity check
 
@@ -441,8 +459,8 @@ Changing these settings, access keys or environments always asks for the check, 
 
 An **access key** identifies an agent (`kyl_…`) and sets what it may use **without asking**:
 
-- **Selected categories and secrets**: everything in the chosen categories (including secrets added
-  to them later), plus individually chosen secrets. With nothing chosen, every use asks.
+- **Selected folders and secrets**: everything in the chosen folders — including subfolders and
+  secrets added to them later — plus individually chosen secrets. With nothing chosen, every use asks.
 - **Every secret**: including ones added later.
 
 Keys are **run-only**: they let an agent run commands with secrets, never read a value. `keylo get`
@@ -488,26 +506,34 @@ time: starting it again brings the open window forward.
 
 - **Lock screen**: click **Unlock** (or press Enter) for your identity check; it never prompts on its
   own. Keylo locks itself when your screen locks and when the session ends.
-- **Top bar**: search everything (**Ctrl+K**, **Ctrl+F** or **/**), **+** new secret (**Ctrl+N**),
-  **Import files**, **Import folder**, **Link from a vault**, **Activity** (the audit log),
-  **Settings** and **Lock** (**Ctrl+L**). On a Mac the shortcuts use **⌘** instead of Ctrl.
-- **Sidebar**: *Home* (pinned secrets, recently used ones by you or your agents, then the rest),
-  *All secrets*, your *categories* (with **Manage**) and the *types* in use. Home and All secrets
-  stay in view while the rest scrolls.
-- **Footer**: the version and build; hover it for the store and data folder.
-- **Secret details**: copy the main value or any field to the secure clipboard, show the values,
-  edit, pin to Home, push to a vault, or delete. **Use it in a command** gives `keylo run` commands
-  to copy and paste, the same in PowerShell, Command Prompt, bash and zsh: a check that the value
-  arrives (Node.js), and for a database or GitHub token the real client (`psql`, `mysql`,
-  `redis-cli`, `sqlcmd`, `gh`) with the details you saved. For a linked secret: where it points, its fields, and for a per-environment
+- **Top bar**: **page tabs** on the left — **Home**, **Activity** (the audit log), **Security** (the
+  posture score) and **Settings** — and **action buttons** on the right: **+ New** secret (**Ctrl+N**),
+  **Import** files, **Import** a folder, **Link** from a vault, and **Lock** (**Ctrl+L**). On a Mac the
+  shortcuts use **⌘** instead of Ctrl.
+- **Home**: one search-first surface. The **search** box (**Ctrl+K**, **Ctrl+F** or **/**) finds
+  secrets across names, paths, usernames, notes and fields; as you type, results list matching
+  **folders** (open one to filter the view) over matching **keys** (open or copy). Beneath the search
+  are a **Browse folders** button and your most-used **types** as quick filters, then your **Pinned**
+  folders and secrets and a **Recent** list. Pick a key and its details slide in from the right.
+- **Browse folders**: a panel listing every folder, pinned-first then by most-recent use, each
+  openable (to filter the Home) or pinnable, with **Manage folders** to create, nest, rename and
+  restyle them.
+- **Footer**: the version and build, and the **security posture**; hover it for the store and data
+  folder.
+- **Secret details** (a panel that slides in from the right): its full **reference** (`folder/leaf`),
+  copyable; copy the main value or any field to the secure clipboard, show the values, edit, pin,
+  push to a vault, or delete. **Use it in a command** gives `keylo run` commands to copy and paste,
+  the same in PowerShell, Command Prompt, bash and zsh: a check that the value arrives (Node.js), and
+  for a database or GitHub token the real client (`psql`, `mysql`, `redis-cli`, `sqlcmd`, `gh`) with
+  the details you saved. For a linked secret: where it points, its fields, and for a per-environment
   link an environment picker.
 - **Editor**: a panel that slides in from the right, for new secrets and changes, with a type picker,
-  a category picker (pick, filter or create by typing), a password generator for password fields, and
-  icon and colour choices.
-- **Import panel**: drop files or folders on the window, or use the Import tiles. Each file is listed
-  with its proposed name, detected type and category, all editable, before anything is imported.
+  a **folder** picker (pick, filter or create by typing), a password generator for password fields,
+  and icon and colour choices.
+- **Import panel**: drop files or folders on the window, or use the Import buttons. Each file is
+  listed with its proposed name, detected type and folder, all editable, before anything is imported.
 - **Link panel**: search 1Password or AWS Secrets Manager, choose one item or several, and link them.
-- **Settings** (a dialog with tabs):
+- **Settings** (a page with tabs):
   - **General**: the identity check, session length, clipboard timeout and audit-log retention.
   - **Appearance**: Quiet violet (the default), Graphite, Ocean, Evergreen or Ember; match system,
     light or dark.
