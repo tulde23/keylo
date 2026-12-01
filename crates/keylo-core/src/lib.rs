@@ -9,6 +9,7 @@ pub mod categories;
 pub mod category;
 pub mod claude_code;
 pub mod config;
+pub mod egress;
 pub mod error;
 pub mod gate;
 pub mod headless;

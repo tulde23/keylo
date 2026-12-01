@@ -325,6 +325,7 @@ pub fn draft(name: &str, link: &Link, category: Option<&str>, notes: Option<&str
         color: color.map(str::to_string),
         type_id: Some(TYPE_ID.into()),
         fields: f,
+        egress: None,
     }
 }
 
@@ -612,6 +613,7 @@ mod tests {
             color: None,
             type_id: draft.type_id.clone(),
             fields: draft.fields.clone(),
+            egress: draft.egress.clone().unwrap_or_default(),
         }
     }
 

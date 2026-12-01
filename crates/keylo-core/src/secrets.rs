@@ -33,6 +33,10 @@ pub struct SecretInfo {
     pub type_id: Option<String>,
     /// The type's non-secret fields (host, url…); secret fields are in the value.
     pub fields: BTreeMap<String, String>,
+    /// Egress allowlist: destinations this secret may be sent to by `call_with_secrets`. Empty means
+    /// unrestricted. See [`crate::egress`].
+    #[serde(default)]
+    pub egress: Vec<String>,
 }
 
 /// A secret together with its value (wiped when dropped).
@@ -53,6 +57,9 @@ pub struct SecretDraft {
     pub color: Option<String>,
     pub type_id: Option<String>,
     pub fields: BTreeMap<String, String>,
+    /// Egress allowlist to store: `None` keeps the secret's current policy, `Some(rules)` replaces it
+    /// (an empty vec clears it). See [`crate::egress`].
+    pub egress: Option<Vec<String>>,
 }
 
 impl SecretDraft {
@@ -69,6 +76,7 @@ impl SecretDraft {
             color: i.color.clone(),
             type_id: i.type_id.clone(),
             fields: i.fields.clone(),
+            egress: Some(i.egress.clone()),
         }
     }
 }

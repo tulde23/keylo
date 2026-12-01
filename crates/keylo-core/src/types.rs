@@ -467,6 +467,7 @@ pub fn typed_draft(
         color,
         type_id: Some(t.id.clone()),
         fields: visible,
+        egress: None,
     })
 }
 
@@ -595,6 +596,7 @@ mod tests {
             color: None,
             type_id: Some("login".into()),
             fields: draft.fields.clone(),
+            egress: Vec::new(),
         };
         let used = read_fields(&login, &info, &draft.value, true);
         assert_eq!(used["totp"], crate::totp::Totp::parse(key).unwrap().now().code);

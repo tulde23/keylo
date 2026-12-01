@@ -82,6 +82,8 @@ pub struct BackupSecret {
     pub type_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fields: Option<BTreeMap<String, String>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub egress: Vec<String>,
 }
 
 /// A decrypted backup, held in memory only (values are wiped when it's dropped).
@@ -188,6 +190,7 @@ pub fn collect(store: &SecretStore, catalog: &CategoryCatalog, types: &SecretTyp
             value: secret.value.clone(),
             type_id: info.type_id.clone(),
             fields: (!info.fields.is_empty()).then(|| info.fields.clone()),
+            egress: info.egress.clone(),
         });
     }
     let categories: BTreeMap<String, Style> =
@@ -335,6 +338,7 @@ pub fn restore(
                 color: s.color.clone(),
                 type_id: s.type_id.clone(),
                 fields: s.fields.clone().unwrap_or_default(),
+                egress: Some(s.egress.clone()),
             };
             store.save(&draft, found.as_ref().map(|f| f.name.as_str()))?;
             Ok(Some(found.is_some()))
