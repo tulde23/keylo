@@ -2373,6 +2373,7 @@ dependencies = [
  "rpassword",
  "serde",
  "serde_json",
+ "ureq",
  "windows",
  "zeroize",
 ]

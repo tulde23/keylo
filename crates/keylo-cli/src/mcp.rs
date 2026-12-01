@@ -56,7 +56,8 @@ fn instructions() -> String {
   \"always ask\" (usually prod) open an approval window every time, whatever your key covers.
 - Prefer run_with_secrets: values reach the command as environment variables and are redacted from its output, so they never enter this conversation.
 - For a credential a program reads as a file (service-account/OAuth JSON, kubeconfig, PEM): use run_with_secrets' \"files\" map instead of \"env\". Keylo writes it to a private temp file, sets the variable to its path, and deletes the file when the command finishes. Don't ask for the value to write the file yourself. Binary secrets (a .p12 certificate, a keystore) can only be used this way, never as env.
-- Keylo never returns secret values to agents. To use one, run a command with run_with_secrets.
+- For a service reached over HTTP (an API) rather than a CLI, use call_with_secrets: Keylo makes the request with the secret injected (auth bearer/basic/header/query, or {{placeholder}} tokens), returns the response, and scrubs the secret from it. Prefer run_with_secrets when a CLI exists.
+- Keylo never returns secret values to agents. To use one, run a command with run_with_secrets or call an API with call_with_secrets.
 - Using a secret outside your key's scope asks the user to approve it (with {}); an approval
   lasts for their Keylo session (15 minutes by default). If they deny it, don't retry; ask them.
 - request_access asks the user to add secrets to your key permanently.
@@ -207,6 +208,7 @@ impl Server {
             "list_categories" => self.list_categories(),
             "list_types" => self.list_types(),
             "run_with_secrets" => self.run(args),
+            "call_with_secrets" => self.call(args),
             "request_access" => self.request_access(args),
             "list_aws_profiles" => self.list_aws_profiles(),
             "list_aws_secrets" => self.list_aws_secrets(args),
@@ -503,6 +505,203 @@ impl Server {
         append_stream(&mut output, "stdout", &r.stdout, r.stdout_cut, &redactor);
         append_stream(&mut output, "stderr", &r.stderr, r.stderr_cut, &redactor);
         Ok(output.trim_end().to_string())
+    }
+
+    /// Make an authenticated HTTP request on the agent's behalf, injecting a secret into it (the
+    /// `auth` sugar for the common Bearer/Basic/header/query case, and/or `{{PLACEHOLDER}}` tokens
+    /// declared in `secrets`). The agent sees the response — the credential never reaches it, is
+    /// scrubbed from the response, and the use is audited. This is the API-call analogue of
+    /// run_with_secrets for agents that call services rather than run commands.
+    fn call(&self, args: &Map<String, Value>) -> ToolResult {
+        let (_, key) = load_key()?;
+        let url_in = req_str(args, "url")?;
+        let method = opt_str(args, "method").unwrap_or_else(|| "GET".into()).to_uppercase();
+        if !matches!(method.as_str(), "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD") {
+            tool_fail!("method must be one of GET, POST, PUT, PATCH, DELETE, HEAD.");
+        }
+        let timeout = opt_int(args, "timeout_seconds").unwrap_or(60).clamp(1, 300) as u64;
+        let reason = opt_str(args, "reason");
+
+        // Which secret each {{PLACEHOLDER}} maps to, plus the `auth` sugar's secret.
+        let mut placeholders: BTreeMap<String, String> = BTreeMap::new();
+        if let Some(map) = args.get("secrets").and_then(Value::as_object) {
+            for (k, v) in map {
+                let Some(s) = v.as_str() else { tool_fail!("secrets.{k} must be a secret name.") };
+                placeholders.insert(k.clone(), s.to_string());
+            }
+        }
+        let auth = args.get("auth").and_then(Value::as_object);
+        let auth_ref = auth.and_then(|a| a.get("secret")).and_then(Value::as_str).map(str::to_string);
+        if placeholders.is_empty() && auth_ref.is_none() {
+            tool_fail!("Use a secret: `auth` (e.g. {{\"scheme\":\"bearer\",\"secret\":\"github-token\"}}) and/or a `secrets` map declaring each {{{{PLACEHOLDER}}}}.");
+        }
+
+        // Resolve and authorize every distinct secret once (an out-of-scope one asks the user).
+        let mut refs: Vec<String> = placeholders.values().cloned().collect();
+        if let Some(a) = &auth_ref {
+            refs.push(a.clone());
+        }
+        refs.sort();
+        refs.dedup();
+        let uses: Vec<(String, SecretUse)> = refs.iter().map(|r| Ok((r.clone(), self.resolve(r)?))).collect::<Result<_, ToolError>>()?;
+        let use_list: Vec<SecretUse> = uses.iter().map(|(_, u)| u.clone()).collect();
+        self.authorize(&key, SecretOperation::Run, &use_list, reason.as_deref(), Some(&format!("{method} {}", clip(&url_in))))?;
+
+        // Read each secret's value (registered for response redaction as we go).
+        let mut read: HashMap<String, BTreeMap<String, String>> = HashMap::new();
+        let mut values: BTreeMap<String, Zeroizing<String>> = BTreeMap::new();
+        for (r, u) in &uses {
+            let label = u.label().to_lowercase();
+            if !read.contains_key(&label) {
+                read.insert(label.clone(), self.read_all(u)?);
+            }
+            values.insert(r.clone(), Zeroizing::new(self.pick(&u.info, &read[&label], u.field.as_deref())?));
+        }
+        for vals in read.values_mut() {
+            for v in vals.values_mut() {
+                zeroize::Zeroize::zeroize(v);
+            }
+        }
+        let value_of = |refstr: &str| -> Result<&str, ToolError> {
+            values.get(refstr).map(|z| z.as_str()).ok_or_else(|| ToolError(format!("No value for '{refstr}'.")))
+        };
+        // Substitute {{PLACEHOLDER}} tokens with their secret's value.
+        let subst = |s: &str| -> Result<String, ToolError> {
+            let mut out = s.to_string();
+            for (ph, refstr) in &placeholders {
+                let token = format!("{{{{{ph}}}}}");
+                if out.contains(&token) {
+                    out = out.replace(&token, value_of(refstr)?);
+                }
+            }
+            Ok(out)
+        };
+
+        // Build the request. These strings hold plaintext after substitution — zeroized after sending.
+        let mut url = subst(&url_in)?;
+        let mut headers: Vec<(String, String)> = Vec::new();
+        if let Some(h) = args.get("headers").and_then(Value::as_object) {
+            for (k, v) in h {
+                let Some(vs) = v.as_str() else { tool_fail!("headers.{k} must be a string.") };
+                headers.push((k.clone(), subst(vs)?));
+            }
+        }
+        if let Some(q) = args.get("query").and_then(Value::as_object) {
+            let pairs: Vec<String> = q
+                .iter()
+                .map(|(k, v)| Ok(format!("{}={}", urlencode(k), urlencode(&subst(v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()).as_str())?))))
+                .collect::<Result<_, ToolError>>()?;
+            if !pairs.is_empty() {
+                url.push(if url.contains('?') { '&' } else { '?' });
+                url.push_str(&pairs.join("&"));
+            }
+        }
+        let mut body: Option<String> = match args.get("body") {
+            Some(Value::String(s)) => Some(subst(s)?),
+            Some(v) if !v.is_null() => {
+                if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("content-type")) {
+                    headers.push(("Content-Type".into(), "application/json".into()));
+                }
+                Some(subst(&v.to_string())?)
+            }
+            _ => None,
+        };
+        // `auth` sugar for the common cases.
+        if let Some(a) = auth {
+            let scheme = a.get("scheme").and_then(Value::as_str).unwrap_or("bearer").to_lowercase();
+            let val = value_of(auth_ref.as_deref().unwrap_or_default())?;
+            match scheme.as_str() {
+                "bearer" => headers.push(("Authorization".into(), format!("Bearer {val}"))),
+                "basic" => {
+                    let user = a.get("username").and_then(Value::as_str).unwrap_or("");
+                    headers.push(("Authorization".into(), format!("Basic {}", base64(format!("{user}:{val}").as_bytes()))));
+                }
+                "header" => {
+                    let name = a.get("header").or_else(|| a.get("name")).and_then(Value::as_str).unwrap_or("Authorization");
+                    headers.push((name.to_string(), val.to_string()));
+                }
+                "query" => {
+                    let name = a.get("name").and_then(Value::as_str).unwrap_or("api_key");
+                    url.push(if url.contains('?') { '&' } else { '?' });
+                    url.push_str(&format!("{}={}", urlencode(name), urlencode(val)));
+                }
+                other => tool_fail!("auth.scheme '{other}' isn't supported (bearer, basic, header or query)."),
+            }
+        }
+
+        // Send. 4xx/5xx come back as responses, not errors, so the agent can see them.
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(timeout)))
+            .http_status_as_error(false)
+            .user_agent("Keylo")
+            .build()
+            .into();
+        let result = match method.as_str() {
+            "GET" | "HEAD" | "DELETE" => {
+                let mut b = match method.as_str() {
+                    "GET" => agent.get(&url),
+                    "HEAD" => agent.head(&url),
+                    _ => agent.delete(&url),
+                };
+                for (k, v) in &headers {
+                    b = b.header(k.as_str(), v.as_str());
+                }
+                b.call()
+            }
+            _ => {
+                let mut b = match method.as_str() {
+                    "POST" => agent.post(&url),
+                    "PUT" => agent.put(&url),
+                    _ => agent.patch(&url),
+                };
+                for (k, v) in &headers {
+                    b = b.header(k.as_str(), v.as_str());
+                }
+                b.send(body.as_deref().unwrap_or(""))
+            }
+        };
+
+        // Wipe the plaintext we built into the request.
+        zeroize::Zeroize::zeroize(&mut url);
+        for (_, v) in headers.iter_mut() {
+            zeroize::Zeroize::zeroize(v);
+        }
+        if let Some(b) = body.as_mut() {
+            zeroize::Zeroize::zeroize(b);
+        }
+        drop(values);
+
+        let mut resp = result.map_err(|e| ToolError(format!("Request failed: {e}")))?;
+        let status = resp.status();
+        let reason_txt = status.canonical_reason().unwrap_or("");
+        let resp_headers: Vec<(String, String)> =
+            resp.headers().iter().map(|(k, v)| (k.as_str().to_string(), v.to_str().unwrap_or("").to_string())).collect();
+        let body_text = resp
+            .body_mut()
+            .with_config()
+            .limit(MAX_CAPTURE as u64)
+            .read_to_string()
+            .unwrap_or_else(|e| format!("<couldn't read the response body: {e}>"));
+
+        // Redact every known secret value from the response before the agent sees it.
+        let redactor = self.redactor.lock().unwrap();
+        let mut out = format!("HTTP {} {reason_txt}\n", status.as_u16());
+        for (k, v) in &resp_headers {
+            if matches!(
+                k.to_ascii_lowercase().as_str(),
+                "content-type" | "content-length" | "location" | "retry-after" | "x-ratelimit-remaining" | "x-ratelimit-limit"
+            ) {
+                out.push_str(&format!("{k}: {v}\n"));
+            }
+        }
+        out.push('\n');
+        if body_text.len() > MAX_SHOWN {
+            out.push_str(&body_text.chars().take(MAX_SHOWN).collect::<String>());
+            out.push_str(&format!("\n… [response truncated at {MAX_SHOWN} characters]"));
+        } else {
+            out.push_str(&body_text);
+        }
+        Ok(redactor.redact(out.trim_end()))
     }
 
     fn request_access(&self, args: &Map<String, Value>) -> ToolResult {
@@ -895,6 +1094,34 @@ fn clip(text: &str) -> String {
     }
 }
 
+/// Percent-encode a query component (RFC 3986 unreserved set kept).
+fn urlencode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// Standard base64 (RFC 4648), for HTTP Basic credentials.
+fn base64(data: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut s = String::with_capacity(data.len().div_ceil(3) * 4);
+    for c in data.chunks(3) {
+        let b = [c[0], *c.get(1).unwrap_or(&0), *c.get(2).unwrap_or(&0)];
+        let n = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
+        s.push(A[(n >> 18 & 63) as usize] as char);
+        s.push(A[(n >> 12 & 63) as usize] as char);
+        s.push(if c.len() > 1 { A[(n >> 6 & 63) as usize] as char } else { '=' });
+        s.push(if c.len() > 2 { A[(n & 63) as usize] as char } else { '=' });
+    }
+    s
+}
+
 fn append_stream(output: &mut String, label: &str, text: &str, truncated: bool, redactor: &OutputRedactor) {
     if text.is_empty() {
         return;
@@ -1266,6 +1493,40 @@ pub fn definitions() -> Value {
         "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": true }
       },
       {
+        "name": "call_with_secrets",
+        "title": "Call an HTTP API with a secret",
+        "description": "Make an HTTP request with a secret injected into it, when a service is reached over HTTP rather than a CLI. Keylo performs the request, returns the status, selected headers and body, and NEVER returns the secret: it's scrubbed from the response and the use is logged. Use `auth` for the common cases, or declare {{PLACEHOLDER}} tokens in `secrets` and reference them in url/headers/query/body. Secrets your key doesn't cover ask the user first. Prefer run_with_secrets when a CLI exists.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "url": { "type": "string", "description": "The request URL. May contain {{PLACEHOLDER}} tokens declared in `secrets`." },
+            "method": { "type": "string", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"], "description": "Default GET." },
+            "auth": {
+              "type": "object",
+              "description": "The common way to attach a credential. { \"scheme\": \"bearer\"|\"basic\"|\"header\"|\"query\", \"secret\": \"<secret name>\" } — e.g. {\"scheme\":\"bearer\",\"secret\":\"github-token\"} sends Authorization: Bearer <value>. basic also takes \"username\"; header/query take \"name\" (header defaults to Authorization, query to api_key). The secret value is never shown.",
+              "properties": {
+                "scheme": { "type": "string", "enum": ["bearer", "basic", "header", "query"] },
+                "secret": { "type": "string", "description": "Secret name (folder path or unique leaf), or 'name:field'." },
+                "name": { "type": "string", "description": "Header or query-parameter name (for scheme header/query)." },
+                "username": { "type": "string", "description": "Username (for scheme basic)." }
+              }
+            },
+            "secrets": {
+              "type": "object",
+              "description": "Declares each {{PLACEHOLDER}} used in url/headers/query/body: placeholder -> secret name, e.g. {\"TOKEN\": \"stripe-key\"}. Only declared placeholders are substituted; the value goes exactly where you write {{PLACEHOLDER}}.",
+              "additionalProperties": { "type": "string" }
+            },
+            "headers": { "type": "object", "description": "Request headers. Values may contain {{PLACEHOLDER}} tokens.", "additionalProperties": { "type": "string" } },
+            "query": { "type": "object", "description": "Query parameters appended to the URL (values may contain {{PLACEHOLDER}} tokens).", "additionalProperties": { "type": "string" } },
+            "body": { "description": "Request body for POST/PUT/PATCH: a string, or a JSON value (sent as application/json). May contain {{PLACEHOLDER}} tokens." },
+            "timeout_seconds": { "type": "integer", "description": "Default 60, max 300." },
+            "reason": { "type": "string", "description": "Why you need this; shown to the user if approval is needed." }
+          },
+          "required": ["url"]
+        },
+        "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": true }
+      },
+      {
         "name": "request_access",
         "title": "Request access to secrets",
         "description": "Ask the user to add secrets to your access key permanently, so future uses don't need approval. The user confirms with their device sign-in.",
@@ -1297,6 +1558,7 @@ mod tests {
         "list_aws_profiles",
         "list_aws_secrets",
         "run_with_secrets",
+        "call_with_secrets",
         "request_access",
     ];
 
@@ -1417,5 +1679,35 @@ mod tests {
         let a = &tool("request_access")["annotations"];
         assert_eq!(a["readOnlyHint"], false);
         assert_eq!(a["destructiveHint"], false);
+    }
+
+    #[test]
+    fn call_with_secrets_requires_a_url_and_touches_the_network() {
+        let t = tool("call_with_secrets");
+        assert_eq!(t["annotations"]["openWorldHint"], true);
+        assert_eq!(t["annotations"]["destructiveHint"], true);
+        assert!(
+            t["inputSchema"]["required"].as_array().is_some_and(|r| r.iter().any(|v| v == "url")),
+            "call_with_secrets must require a url"
+        );
+        // The value must never be requested or returned — only used.
+        for prop in ["method", "auth", "secrets", "headers", "body"] {
+            assert!(t["inputSchema"]["properties"].get(prop).is_some(), "missing property {prop}");
+        }
+    }
+
+    #[test]
+    fn base64_matches_rfc4648() {
+        assert_eq!(super::base64(b""), "");
+        assert_eq!(super::base64(b"f"), "Zg==");
+        assert_eq!(super::base64(b"fo"), "Zm8=");
+        assert_eq!(super::base64(b"foo"), "Zm9v");
+        assert_eq!(super::base64(b"user:pa:ss"), "dXNlcjpwYTpzcw==");
+    }
+
+    #[test]
+    fn urlencode_keeps_unreserved_and_escapes_the_rest() {
+        assert_eq!(super::urlencode("aZ9-_.~"), "aZ9-_.~");
+        assert_eq!(super::urlencode("a b&c=d/e"), "a%20b%26c%3Dd%2Fe");
     }
 }
