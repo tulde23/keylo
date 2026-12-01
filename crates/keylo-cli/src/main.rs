@@ -644,6 +644,11 @@ fn edit(c: &mut Context, args: &Args) -> CliResult<i32> {
         usage!("Nothing to change. Use --rename, --category, --username, --notes or --field.");
     }
     c.browse()?;
+    // Resolve a bare leaf to its full path (a secret's name is its folder path now).
+    let name = match c.store.resolve(&name)? {
+        Some(found) => found.name,
+        None => return Err(Error::NotFound(name).into()),
+    };
     let secret = c.store.get(&name)?;
     let i = &secret.info;
     let t = c.types.find(i.type_id.as_deref())?;
@@ -742,7 +747,7 @@ fn otp_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
         usage!("--set stores a setup key; --clip copies a code. Use one.");
     }
 
-    let found = c.store.find(&name)?.ok_or_else(|| Error::NotFound(name.clone()))?;
+    let found = c.store.resolve(&name)?.ok_or_else(|| Error::NotFound(name.clone()))?;
     if links::is_linked(&found) {
         fail!("'{name}' is linked to another vault; Keylo doesn't keep one-time codes for linked secrets.");
     }
@@ -788,9 +793,11 @@ fn remove(c: &mut Context, args: &Args) -> CliResult<i32> {
     let yes = args.flag("yes");
     args.throw_on_unknown(Some(1))?;
     c.browse()?;
-    if c.store.find(&name)?.is_none() {
+    // Resolve a bare leaf to its full path (a secret's name is its folder path now).
+    let Some(found) = c.store.resolve(&name)? else {
         return Err(Error::NotFound(name).into());
-    }
+    };
+    let name = found.name;
     if !yes && !terminal::confirm(&format!("Delete '{name}'?")) {
         info("Not deleted.");
         return Ok(1);
