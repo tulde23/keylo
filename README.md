@@ -142,6 +142,8 @@ agent to use secrets it can't read, that's Keylo.
   browse AWS Secrets Manager.
 - Per-agent **access keys** that cover chosen categories and secrets, or everything, with optional
   expiry. Keys are stored only as SHA-256 hashes.
+- **Egress allowlists** — restrict an API secret to named destinations (host, path, methods);
+  `call_with_secrets` denies any other request before the value is read.
 - **Approvals** for anything outside a key's scope: Deny, Allow once (for your session) or Always
   allow (adds it to the key), each confirmed with your identity check.
 - **Output redaction** of every value a command received, including values from earlier commands.
@@ -740,8 +742,11 @@ Output over 30,000 characters is shortened in the middle.
 **Redaction catches accidental leaks, not deliberate ones.** A command or request that transforms a
 value (base64, reversing it, hashing it) can get it past the redactor, and values shorter than 4
 characters aren't redacted. And an action gets the real value: a command or API call you approve runs
-with the secret, so a request aimed at an attacker's URL would carry it. Keys and approvals decide
-which secrets an action gets; redaction keeps them out of the conversation by accident; the audit log
+with the secret, so a request aimed at an attacker's URL would carry it. For API calls, an **egress
+allowlist** closes that gap — a secret with one is only ever sent to the destinations you name, and
+`call_with_secrets` denies any other request before the value is read (`keylo set|edit NAME --allow
+api.github.com`). Keys and approvals decide which secrets an action gets; egress allowlists decide
+where an API secret may go; redaction keeps values out of the conversation by accident; the audit log
 records every use. Don't approve actions you don't understand.
 
 For the exact mechanism — the tool surface, the run path, redaction, file delivery and the

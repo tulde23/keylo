@@ -387,6 +387,7 @@ call_with_secrets({
       <ul>
         <li><b>MCP server</b> (<code>keylo mcp</code>): search secrets, run commands with them (<code>run_with_secrets</code>), call APIs with them (<code>call_with_secrets</code>), request access, browse AWS Secrets Manager.</li>
         <li><b>Command and API brokering</b> — a CLI command or an authenticated HTTP request (bearer, basic, custom header or query), performed by Keylo so the value never reaches the agent.</li>
+        <li><b>Egress allowlists</b> — pin an API secret to the destinations you name (host, path, methods); <code>call_with_secrets</code> denies any other request before the value is read.</li>
         <li><b>Per-agent access keys</b> covering chosen folders/secrets or everything, with optional expiry — stored only as SHA-256 hashes.</li>
         <li><b>Approvals</b> for anything out of scope: Deny, Allow once, or Always allow — each confirmed with your identity check.</li>
         <li><b>Output redaction</b> of every value a command or API response received, including values from earlier calls.</li>
@@ -482,7 +483,7 @@ claude mcp add keylo --scope user --env KEYLO_ACCESS_KEY=kyl_… -- "/path/to/ke
     <ul>
       <li><span><b>Built for one developer, not a fleet.</b> No company-wide discovery, SSO/SCIM, or SIEM feeds. To govern secrets across an org, a team platform is the right tool.</span></li>
       <li><span><b>Redaction stops slips, not schemes.</b> It scrubs values that appear as-is in output; a command or request that first transforms one — base64, a hash — can carry it past. Redaction is a safety net; what actually protects a secret is scope and approval.</span></li>
-      <li><span><b>Whatever you approve gets the real value.</b> Keylo keeps the agent from <i>reading</i> a secret; it doesn't vet the command or API call you let it <i>use</i>. A request the agent aims at its own URL would still carry the value — so approve only actions you understand. Every one is on the audit log.</span></li>
+      <li><span><b>Whatever you approve gets the real value.</b> Keylo keeps the agent from <i>reading</i> a secret; it doesn't vet the command you let it <i>use</i>. For API calls you can set an <b>egress allowlist</b> so a secret is only ever sent to destinations you name — any other request is denied before the value is read. Past that, approve only actions you understand; every use is on the audit log.</span></li>
     </ul>
   </div>
 </div></section>
