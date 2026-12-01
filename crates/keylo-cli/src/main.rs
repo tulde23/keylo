@@ -3,6 +3,7 @@
 mod args;
 mod color;
 mod headless_cmd;
+mod help;
 mod logo;
 mod mcp;
 mod mfa_cmd;
@@ -38,83 +39,7 @@ const FLAGS: &[&str] = &[
 ];
 
 fn usage_text() -> String {
-    let p = platform::current();
-    format!(
-        "keylo - local secrets in {store}
-
-A secret's NAME is its folder path, e.g. aws/api-key; a bare leaf (api-key) also works when it's
-unique across folders. Add one with --category (the folder), or type the path: keylo set aws/api-key.
-
-keylo list [search...] [--category C] [--json]
-                                        List secrets (search matches name, category, username, notes,
-                                        non-secret fields; \"type:login\" and \"cat:dev\" narrow it)
-keylo categories                        List categories with counts
-keylo types                             List secret types and their fields
-keylo get NAME [--clip] [--out FILE] [--field F] [--both]
-                                        Print the value (a typed secret's main field, or --field F)
-keylo otp NAME [--clip] | NAME --set     A login's current two-factor code; --set stores its setup key
-keylo mfa setup NAME --provider aws      Provision a login's one-time code via a provider (AWS IAM: creates+enables an MFA device)
-keylo set NAME [--category C] [--username U] [--notes N] [--file FILE]
-                                        Add or update (value is prompted, piped, or read from FILE)
-keylo set NAME --type T [--field F=V]... [--category C] [--notes N] [--file FILE]
-                                        Add a typed secret (the main secret field is prompted)
-keylo edit NAME [--rename NEW] [--category C] [--username U] [--notes N] [--field F=V]...
-keylo rm NAME [--yes]                   Delete a secret
-keylo run --env VAR=NAME [--file VAR=NAME] [...] -- CMD [ARGS]
-                                        Run CMD with secrets as environment variables
-                                        (--file writes the secret to a temporary file and sets VAR
-                                        to its path, for creds a program reads as a file;
-                                        NAME:FIELD maps one field, e.g. prod-db:password;
-                                        NAME@ENV picks an environment of a per-environment link)
-keylo link NAME --item ITEM [--provider 1password|aws] [--vault V] [--account A] [--field F] [--category C]
-                                        Link to an item in another vault (read live, never copied)
-keylo link --search QUERY [--provider P] [--account A]   Find items to link
-                                        (aws: --profile P --region R, else the provider settings)
-keylo link NAME --provider aws --item SECRET --environment ENV [--env-name ENV=OTHER-NAME]...
-                                        Link per environment: NAME@dev, NAME@prod… read SECRET from
-                                        each environment's account (see keylo provider env)
-keylo push PROVIDER [NAME...] [--category C] [--all] [--yes]
-                                        Copy secrets into 1Password or AWS Secrets Manager
-keylo provider list | status ID | set ID KEY VALUE
-keylo provider env aws [list | set ENV PROFILE REGION [--ask|--no-ask] | remove ENV | default ENV]
-                                        Environments (dev, uat, prod…) for per-environment links
-keylo keys                              List access keys (let tools use secrets without {verifier})
-keylo keys create NAME [--all | --category C... --secret S...] [--expires-days N] [--add-to-claude]
-keylo keys revoke NAME
-keylo import PATH... [--category C | --flat] [--overwrite] [--delete-originals] [--plain]
-                                        Import files as secrets (a folder's subfolders become
-                                        categories; types are guessed unless --plain)
-keylo import EXPORT.csv [--category C] [--overwrite] [--dry-run] [--delete-originals]
-                                        Import another password manager's CSV export as logins
-keylo export-passwords FILE.csv [--format bitwarden|browser] [--category C] [--force]
-                                        Export as a CSV another password manager imports (plain
-                                        text: delete it after importing)
-keylo backup FILE [--force] [--password-stdin]
-                                        Encrypted, password-protected backup of everything
-keylo restore FILE [--overwrite] [--dry-run] [--password-stdin]
-                                        Restore a backup (existing secrets are skipped unless --overwrite)
-keylo mcp                               The MCP server for AI agents
-keylo unlock | lock | status | version
-keylo audit [--verbose] [--json]        Security posture: a 0-100 score and the tradeoffs behind it
-keylo audit --explain TOPIC             Read a security help topic (overview, at-rest, presence-gate,
-                                        agent-access, exposure, attack-vectors)
-keylo passphrase set | change | remove  Master passphrase for the vault (Windows/macOS), on top of
-                                        your OS account; needed to open it on a copied disk
-keylo sync [status | code]              Sync now with your other devices (a shared folder; see status)
-keylo sync create FOLDER [--name N]     Start syncing: a new vault in a folder your devices share
-keylo sync join FOLDER [--name N]       Join it from another device (asks for the code)
-keylo sync rename NAME | forget DEVICE | leave
-keylo headless [status]                 Secrets chosen for headless/SSH use, and whether each is current
-keylo headless add NAME... [--sync]     Choose secrets to publish to the headless vault (--sync: auto-update)
-keylo headless remove NAME...           Drop secrets from the headless set
-keylo headless sync NAME [--off]        Turn keep-in-sync on (or off) for a chosen secret
-keylo headless publish                  Write the chosen secrets into the headless vault (asks a passphrase)
-keylo update [--check] [--yes]          Check for a newer Keylo and install it (Windows: the app and
-                                        keylo, in place; macOS: from the app; Linux: the release page)
-keylo config [hello session|always|never | session-minutes N | clipboard-seconds N | audit-days N|forever]",
-        store = p.store_name(),
-        verifier = p.verifier_name()
-    )
+    help::usage_text()
 }
 
 fn main() -> ExitCode {
@@ -142,7 +67,6 @@ fn run(argv: &[String]) -> CliResult<i32> {
         logo::print_banner(2);
         println!();
         println!("{}", usage_text());
-        info("The Rust build has no app yet; everything is in the keylo command.");
         return Ok(0);
     };
     let command = first.to_lowercase();

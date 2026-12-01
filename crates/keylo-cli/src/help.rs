@@ -1,0 +1,152 @@
+//! The `keylo` usage screen: the commands grouped into sections and rendered with color, so a
+//! command reads apart from its options. Plain text when color is off (see [`crate::color`]).
+
+use keylo_core::platform;
+
+use crate::color;
+
+struct Entry {
+    /// The command and any subcommand keywords, e.g. `keys create`.
+    cmd: &'static str,
+    /// The arguments and options, shown dimmed, e.g. `NAME [--all] [--expires-days N]`.
+    args: &'static str,
+    /// One-line description; `{v}` is replaced with the platform verifier (e.g. Windows Hello).
+    desc: &'static str,
+}
+
+struct Section {
+    title: &'static str,
+    entries: &'static [Entry],
+}
+
+const fn e(cmd: &'static str, args: &'static str, desc: &'static str) -> Entry {
+    Entry { cmd, args, desc }
+}
+
+const SECTIONS: &[Section] = &[
+    Section {
+        title: "SECRETS",
+        entries: &[
+            e("list", "[search...] [--category C] [--json]", "List secrets; search matches name, category, username, notes and fields (type:login, cat:dev narrow it)"),
+            e("categories", "", "List categories with counts"),
+            e("types", "", "List secret types and their fields"),
+            e("get", "NAME [--clip] [--out FILE] [--field F] [--both]", "Print the value (a typed secret's main field, or --field F)"),
+            e("otp", "NAME [--clip] | NAME --set", "A login's current two-factor code; --set stores its setup key"),
+            e("set", "NAME [--category C] [--username U] [--notes N] [--file FILE]", "Add or update (value is prompted, piped, or read from FILE)"),
+            e("set", "NAME --type T [--field F=V]... [--category C] [--notes N]", "Add a typed secret (the main secret field is prompted)"),
+            e("edit", "NAME [--rename NEW] [--category C] [--username U] [--notes N] [--field F=V]...", ""),
+            e("rm", "NAME [--yes]", "Delete a secret"),
+        ],
+    },
+    Section {
+        title: "RUN A COMMAND",
+        entries: &[
+            e("run", "--env VAR=NAME [--file VAR=NAME]... -- CMD [ARGS]", "Run CMD with secrets as environment variables; --file writes one to a temp file and sets VAR to its path"),
+            e("", "", "NAME:FIELD maps one field (prod-db:password); NAME@ENV picks a per-environment link"),
+        ],
+    },
+    Section {
+        title: "TWO-FACTOR",
+        entries: &[
+            e("mfa setup", "NAME --provider aws", "Provision a login's one-time code via a provider (AWS IAM creates + enables an MFA device)"),
+        ],
+    },
+    Section {
+        title: "LINKED VAULTS",
+        entries: &[
+            e("link", "NAME --item ITEM [--provider 1password|aws] [--vault V] [--account A] [--field F] [--category C]", "Link to an item in another vault (read live, never copied)"),
+            e("link", "--search QUERY [--provider P] [--account A]", "Find items to link (aws: --profile P --region R, else the provider settings)"),
+            e("link", "NAME --provider aws --item SECRET --environment ENV [--env-name ENV=OTHER-NAME]...", "Link per environment: NAME@dev, NAME@prod… from each environment's account"),
+            e("push", "PROVIDER [NAME...] [--category C] [--all] [--yes]", "Copy secrets into 1Password or AWS Secrets Manager"),
+            e("provider", "list | status ID | set ID KEY VALUE", "Inspect and configure providers"),
+            e("provider env", "aws [list | set ENV PROFILE REGION [--ask|--no-ask] | remove ENV | default ENV]", "Environments (dev, uat, prod…) for per-environment links"),
+        ],
+    },
+    Section {
+        title: "ACCESS KEYS",
+        entries: &[
+            e("keys", "", "List access keys (let tools use secrets without {v})"),
+            e("keys create", "NAME [--all | --category C... --secret S...] [--expires-days N] [--add-to-claude]", "Create an access key with a chosen scope"),
+            e("keys revoke", "NAME", "Revoke an access key"),
+        ],
+    },
+    Section {
+        title: "IMPORT · EXPORT · BACKUP",
+        entries: &[
+            e("import", "PATH... [--category C | --flat] [--overwrite] [--delete-originals] [--plain]", "Import files as secrets (subfolders become categories; types guessed unless --plain)"),
+            e("import", "EXPORT.csv [--category C] [--overwrite] [--dry-run] [--delete-originals]", "Import a password manager's CSV export as logins"),
+            e("export-passwords", "FILE.csv [--format bitwarden|browser] [--category C] [--force]", "Export as a CSV another manager imports (plain text — delete it after)"),
+            e("backup", "FILE [--force] [--password-stdin]", "Encrypted, password-protected backup of everything"),
+            e("restore", "FILE [--overwrite] [--dry-run] [--password-stdin]", "Restore a backup (existing secrets skipped unless --overwrite)"),
+        ],
+    },
+    Section {
+        title: "SYNC",
+        entries: &[
+            e("sync", "[status | code]", "Sync now with your other devices (a shared folder; see status)"),
+            e("sync create", "FOLDER [--name N]", "Start syncing: a new vault in a folder your devices share"),
+            e("sync join", "FOLDER [--name N]", "Join from another device (asks for the code)"),
+            e("sync", "rename NAME | forget DEVICE | leave", "Manage the sync set"),
+        ],
+    },
+    Section {
+        title: "HEADLESS / SSH",
+        entries: &[
+            e("headless", "[status]", "Secrets chosen for headless/SSH use, and whether each is current"),
+            e("headless add", "NAME... [--sync]", "Choose secrets to publish to the headless vault (--sync: auto-update)"),
+            e("headless remove", "NAME...", "Drop secrets from the headless set"),
+            e("headless sync", "NAME [--off]", "Turn keep-in-sync on (or off) for a chosen secret"),
+            e("headless publish", "", "Write the chosen secrets into the headless vault (asks a passphrase)"),
+        ],
+    },
+    Section {
+        title: "VAULT · SESSION",
+        entries: &[
+            e("unlock | lock | status | version", "", "Unlock or lock the vault, show status, print the version"),
+            e("audit", "[--verbose] [--json]", "Security posture: a 0-100 score and the tradeoffs behind it"),
+            e("audit", "--explain TOPIC", "Read a help topic (overview, at-rest, presence-gate, agent-access, exposure, attack-vectors)"),
+            e("passphrase", "set | change | remove", "Master passphrase for the vault, on top of your OS account (needed on a copied disk)"),
+            e("config", "hello session|always|never | session-minutes N | clipboard-seconds N | audit-days N|forever", "Change settings"),
+            e("update", "[--check] [--yes]", "Check for a newer Keylo and install it"),
+            e("mcp", "", "The MCP server for AI agents"),
+        ],
+    },
+];
+
+pub fn usage_text() -> String {
+    let p = platform::current();
+    let v = p.verifier_name();
+    let mut out = String::new();
+    out.push_str(&format!(
+        "{} {} local secrets in {}\n",
+        color::brand_bold("keylo"),
+        color::dim("—"),
+        p.store_name()
+    ));
+    out.push_str(&color::dim(
+        "A secret's NAME is its folder path, e.g. aws/api-key; a bare leaf works too when unique.\n",
+    ));
+
+    // Width of the command column so descriptions line up within a section.
+    for section in SECTIONS {
+        out.push('\n');
+        out.push_str(&color::bold(&color::cyan(section.title)));
+        out.push('\n');
+        for en in section.entries {
+            let line = if en.args.is_empty() {
+                format!("  {}", color::brand_bold(en.cmd))
+            } else if en.cmd.is_empty() {
+                format!("    {}", color::dim(en.args))
+            } else {
+                format!("  {} {}", color::brand_bold(en.cmd), color::dim(en.args))
+            };
+            out.push_str(&line);
+            out.push('\n');
+            if !en.desc.is_empty() {
+                let desc = en.desc.replace("{v}", &v);
+                out.push_str(&format!("      {}\n", color::dim(&desc)));
+            }
+        }
+    }
+    out
+}

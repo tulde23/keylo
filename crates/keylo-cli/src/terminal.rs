@@ -106,10 +106,13 @@ pub fn print_table(headers: &[&str], rows: &[Vec<String>]) {
                     c.clone()
                 };
                 let padded = format!("{c:<w$}", w = widths[i]);
+                let last = i + 1 == widths.len();
                 if header {
-                    crate::color::bold(&padded)
+                    crate::color::bold(&crate::color::cyan(&padded))
                 } else if i == 0 {
                     crate::color::brand(&padded)
+                } else if last {
+                    crate::color::dim(&padded)
                 } else {
                     padded
                 }

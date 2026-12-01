@@ -79,11 +79,16 @@ pub fn yellow(s: &str) -> String {
 pub fn cyan(s: &str) -> String {
     wrap("36", s)
 }
-/// Keylo's brand purple (truecolor, falls back gracefully on 256-color terminals).
+/// Keylo's brand purple — a light tint that stays legible on a dark terminal (the deep #7C3AED
+/// reads as near-grey on black). Truecolor; degrades gracefully on 256-color terminals.
 pub fn brand(s: &str) -> String {
-    wrap("38;2;124;58;237", s)
+    wrap("38;2;167;139;250", s)
 }
 /// Brand purple, bold.
 pub fn brand_bold(s: &str) -> String {
-    wrap("1;38;2;124;58;237", s)
+    wrap("1;38;2;167;139;250", s)
+}
+/// Underline (for headings).
+pub fn underline(s: &str) -> String {
+    wrap("4", s)
 }
