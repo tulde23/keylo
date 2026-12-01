@@ -40,6 +40,9 @@ fn usage_text() -> String {
     format!(
         "keylo - local secrets in {store}
 
+A secret's NAME is its folder path, e.g. aws/api-key; a bare leaf (api-key) also works when it's
+unique across folders. Add one with --category (the folder), or type the path: keylo set aws/api-key.
+
 keylo list [search...] [--category C] [--json]
                                         List secrets (search matches name, category, username, notes,
                                         non-secret fields; \"type:login\" and \"cat:dev\" narrow it)
