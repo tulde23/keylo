@@ -56,6 +56,8 @@ export interface Secret {
   /** For a linked secret: where it points and its fields (no values). */
   link: Link | null;
   fileBacked: boolean;
+  /** Egress allowlist: destinations call_with_secrets may send this secret to. Empty = unrestricted. */
+  egress: string[];
 }
 
 export interface LinkedField {

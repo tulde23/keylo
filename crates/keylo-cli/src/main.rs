@@ -35,8 +35,28 @@ use zeroize::Zeroizing;
 const FLAGS: &[&str] = &[
     "clip", "yes", "overwrite", "delete-originals", "flat", "plain", "all", "json", "force", "dry-run",
     "password-stdin", "both", "add-to-claude", "help", "stdio", "ask", "no-ask", "check", "set",
-    "sync", "off", "verbose",
+    "sync", "off", "verbose", "allow-clear",
 ];
+
+/// Reads `--allow <rule>` (repeatable) and `--allow-clear` into an egress-allowlist override.
+/// `None` leaves the secret's current policy unchanged; `Some(rules)` replaces it (empty clears).
+fn egress_override(args: &Args) -> CliResult<Option<Vec<String>>> {
+    if args.flag("allow-clear") {
+        return Ok(Some(Vec::new()));
+    }
+    let allow = args.options("allow");
+    if allow.is_empty() {
+        return Ok(None);
+    }
+    for r in &allow {
+        if !keylo_core::egress::valid(r) {
+            return Err(CliError::Usage(format!(
+                "Invalid --allow rule '{r}'. Use host[/path] with optional methods, e.g. 'api.github.com', '*.github.com', or 'GET,POST api.github.com/repos/'."
+            )));
+        }
+    }
+    Ok(Some(allow))
+}
 
 fn usage_text() -> String {
     help::usage_text()
@@ -499,6 +519,7 @@ fn set(c: &mut Context, args: &Args) -> CliResult<i32> {
     let file = args.option("file");
     let type_name = args.option("type");
     let field_args = args.options("field");
+    let egress = egress_override(args)?;
     args.throw_on_unknown(Some(1))?;
     c.browse()?;
 
@@ -521,6 +542,7 @@ fn set(c: &mut Context, args: &Args) -> CliResult<i32> {
             notes: notes.or_else(|| e.and_then(|e| e.notes.clone())),
             icon: e.and_then(|e| e.icon.clone()),
             color: e.and_then(|e| e.color.clone()),
+            egress: egress.clone(),
             ..Default::default()
         };
         c.store.save(&draft, original.as_deref())?;
@@ -549,7 +571,7 @@ fn set(c: &mut Context, args: &Args) -> CliResult<i32> {
             }
         }
         let e = existing.as_ref();
-        let draft = types::typed_draft(
+        let mut draft = types::typed_draft(
             &t,
             &name,
             &fields,
@@ -558,6 +580,7 @@ fn set(c: &mut Context, args: &Args) -> CliResult<i32> {
             e.and_then(|e| e.icon.clone()),
             e.and_then(|e| e.color.clone()),
         )?;
+        draft.egress = egress.clone();
         c.store.save(&draft, original.as_deref())?;
     }
     info(&if existing.is_none() { format!("Added '{name}'.") } else { format!("Updated '{name}'.") });
@@ -571,9 +594,10 @@ fn edit(c: &mut Context, args: &Args) -> CliResult<i32> {
     let username = args.option("username");
     let notes = args.option("notes");
     let field_args = args.options("field");
+    let egress = egress_override(args)?;
     args.throw_on_unknown(Some(1))?;
-    if rename.is_none() && category.is_none() && username.is_none() && notes.is_none() && field_args.is_empty() {
-        usage!("Nothing to change. Use --rename, --category, --username, --notes or --field.");
+    if rename.is_none() && category.is_none() && username.is_none() && notes.is_none() && field_args.is_empty() && egress.is_none() {
+        usage!("Nothing to change. Use --rename, --category, --username, --notes, --field, --allow or --allow-clear.");
     }
     c.browse()?;
     // Resolve a bare leaf to its full path (a secret's name is its folder path now).
@@ -585,7 +609,7 @@ fn edit(c: &mut Context, args: &Args) -> CliResult<i32> {
     let i = &secret.info;
     let t = c.types.find(i.type_id.as_deref())?;
 
-    let draft = if !field_args.is_empty() {
+    let mut draft = if !field_args.is_empty() {
         let Some(t) = t else { usage!("'{name}' is a plain secret; --field only applies to typed secrets.") };
         let mut fields = types::read_fields(&t, i, &secret.value, false);
         fields.extend(parse_field_args(&t, &field_args)?); // "" clears
@@ -618,6 +642,9 @@ fn edit(c: &mut Context, args: &Args) -> CliResult<i32> {
         }
         d
     };
+    if egress.is_some() {
+        draft.egress = egress;
+    }
     let saved = c.store.save(&draft, Some(&i.name))?;
     info(&format!("Updated '{}'.", saved.name));
     Ok(0)

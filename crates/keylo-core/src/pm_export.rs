@@ -281,6 +281,7 @@ mod tests {
             color: None,
             type_id: type_id.map(str::to_string),
             fields: fields.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            egress: Vec::new(),
         }
     }
 

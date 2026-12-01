@@ -31,6 +31,12 @@ const ICON_ATTRIBUTE: &str = "KeyloIcon";
 const COLOR_ATTRIBUTE: &str = "KeyloColor";
 const TYPE_ATTRIBUTE: &str = "KeyloType";
 const FIELD_ATTRIBUTE_PREFIX: &str = "KeyloField:";
+const EGRESS_ATTRIBUTE: &str = "KeyloEgress";
+
+/// Egress rules are stored newline-separated in one attribute.
+fn parse_egress(stored: &str) -> Vec<String> {
+    stored.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect()
+}
 
 fn creds() -> &'static dyn CredentialStore {
     platform::current().credentials()
@@ -210,6 +216,15 @@ impl SecretStore {
             normalize_color(draft.color.as_deref())?,
         );
         add_type_attributes(&mut attributes, draft.type_id.as_deref(), &draft.fields)?;
+        // Egress allowlist: `None` keeps whatever the existing item has (so an unrelated edit can't
+        // drop it); `Some` replaces it; an empty result stores no attribute.
+        let egress = match &draft.egress {
+            Some(rules) => rules.iter().map(|r| r.trim().to_string()).filter(|r| !r.is_empty()).collect::<Vec<_>>(),
+            None => previous.as_ref().and_then(|p| p.attributes.get(EGRESS_ATTRIBUTE)).map(|s| parse_egress(s)).unwrap_or_default(),
+        };
+        if !egress.is_empty() {
+            attributes.insert(EGRESS_ATTRIBUTE.to_string(), egress.join("\n"));
+        }
 
         let write = (|| -> Result<()> {
             // Credential Manager names are case-insensitive, so a case-only rename has to remove the
@@ -448,6 +463,7 @@ impl SecretStore {
             color: non_empty(COLOR_ATTRIBUTE),
             type_id: non_empty(TYPE_ATTRIBUTE),
             fields,
+            egress: raw.attribute(EGRESS_ATTRIBUTE).map(parse_egress).unwrap_or_default(),
         })
     }
 

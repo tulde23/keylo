@@ -35,6 +35,7 @@ const SECTIONS: &[Section] = &[
             e("set", "NAME [--category C] [--username U] [--notes N] [--file FILE]", "Add or update (value is prompted, piped, or read from FILE)"),
             e("set", "NAME --type T [--field F=V]... [--category C] [--notes N]", "Add a typed secret (the main secret field is prompted)"),
             e("edit", "NAME [--rename NEW] [--category C] [--username U] [--notes N] [--field F=V]...", ""),
+            e("set|edit", "NAME --allow RULE... | --allow-clear", "Egress allowlist: limit where call_with_secrets may send the secret. RULE is host[/path] with optional methods, e.g. 'api.github.com', '*.github.com', 'GET,POST api.github.com/repos/'"),
             e("rm", "NAME [--yes]", "Delete a secret"),
         ],
     },

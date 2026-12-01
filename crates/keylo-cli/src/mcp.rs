@@ -57,6 +57,7 @@ fn instructions() -> String {
 - Prefer run_with_secrets: values reach the command as environment variables and are redacted from its output, so they never enter this conversation.
 - For a credential a program reads as a file (service-account/OAuth JSON, kubeconfig, PEM): use run_with_secrets' \"files\" map instead of \"env\". Keylo writes it to a private temp file, sets the variable to its path, and deletes the file when the command finishes. Don't ask for the value to write the file yourself. Binary secrets (a .p12 certificate, a keystore) can only be used this way, never as env.
 - For a service reached over HTTP (an API) rather than a CLI, use call_with_secrets: Keylo makes the request with the secret injected (auth bearer/basic/header/query, or {{placeholder}} tokens), returns the response, and scrubs the secret from it. Prefer run_with_secrets when a CLI exists.
+- Some secrets carry an \"egress\" allowlist in search_secrets: call_with_secrets will only send such a secret to a listed destination (host, optional path, optional methods) and denies any other — don't retry a denied call against a different URL; ask the user to widen the allowlist if needed.
 - Keylo never returns secret values to agents. To use one, run a command with run_with_secrets or call an API with call_with_secrets.
 - Using a secret outside your key's scope asks the user to approve it (with {}); an approval
   lasts for their Keylo session (15 minutes by default). If they deny it, don't retry; ask them.
@@ -254,6 +255,10 @@ impl Server {
                     }
                 }
                 r.insert("access".into(), json!(if covered { "run" } else { "needs approval" }));
+                if !s.egress.is_empty() {
+                    // Agents see the allowlist so they don't attempt a call that would be denied.
+                    r.insert("egress".into(), json!(s.egress));
+                }
                 if let Some(e) = environments_of(s) {
                     r.insert("environments".into(), e);
                 }
@@ -546,6 +551,20 @@ impl Server {
         let uses: Vec<(String, SecretUse)> = refs.iter().map(|r| Ok((r.clone(), self.resolve(r)?))).collect::<Result<_, ToolError>>()?;
         let use_list: Vec<SecretUse> = uses.iter().map(|(_, u)| u.clone()).collect();
         self.authorize(&key, SecretOperation::Run, &use_list, reason.as_deref(), Some(&format!("{method} {}", clip(&url_in))))?;
+
+        // Egress allowlist: deny before any value is read. Checked against the URL as given (before
+        // placeholder substitution), so a value smuggled into the host can't match and fails closed.
+        for (_, u) in &uses {
+            if !u.info.egress.is_empty() && !keylo_core::egress::allows(&u.info.egress, &method, &url_in) {
+                tool_fail!(
+                    "'{}' has an egress allowlist and may not be sent to {}. Allowed: {}. Ask the user to widen it with `keylo edit {} --allow …` if this is intended.",
+                    u.info.name,
+                    clip(&url_in),
+                    keylo_core::egress::describe(&u.info.egress),
+                    u.info.name
+                );
+            }
+        }
 
         // Read each secret's value (registered for response redaction as we go).
         let mut read: HashMap<String, BTreeMap<String, String>> = HashMap::new();
