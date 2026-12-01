@@ -86,14 +86,54 @@ pub fn write_raw(value: &[u8]) -> CliResult<()> {
     Ok(())
 }
 
-/// Columns padded to the widest cell (max 48 characters, longer cells cut with "…").
+/// The terminal's column count, so a table can fit instead of wrapping. Falls back to `$COLUMNS`
+/// or 100 when it can't be read (e.g. output is piped).
+pub fn term_width() -> usize {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::Console::{
+            GetConsoleScreenBufferInfo, GetStdHandle, CONSOLE_SCREEN_BUFFER_INFO, STD_OUTPUT_HANDLE,
+        };
+        unsafe {
+            if let Ok(h) = GetStdHandle(STD_OUTPUT_HANDLE) {
+                let mut info = CONSOLE_SCREEN_BUFFER_INFO::default();
+                if GetConsoleScreenBufferInfo(h, &mut info).is_ok() {
+                    let w = (info.srWindow.Right - info.srWindow.Left + 1) as usize;
+                    if w > 0 {
+                        return w;
+                    }
+                }
+            }
+        }
+    }
+    std::env::var("COLUMNS").ok().and_then(|c| c.parse::<usize>().ok()).filter(|&w| w > 0).unwrap_or(100)
+}
+
+/// Columns padded to the widest cell; the table is shrunk to fit the terminal width (the widest
+/// text columns give up space first, longer cells cut with "…"), so rows don't wrap.
 pub fn print_table(headers: &[&str], rows: &[Vec<String>]) {
-    let widths: Vec<usize> = headers
+    let mut widths: Vec<usize> = headers
         .iter()
         .enumerate()
         .map(|(i, h)| rows.iter().map(|r| r[i].chars().count()).chain([h.chars().count()]).max().unwrap_or(0).min(48))
         .collect();
-    let line = |cells: Vec<String>| {
+
+    // Shrink to fit: while the row is wider than the terminal, trim a character off the widest
+    // column (never below a floor that still shows a useful prefix).
+    const GAP: usize = 2;
+    const FLOOR: usize = 8;
+    let budget = term_width().saturating_sub(1); // leave a column so the cursor doesn't wrap
+    let total = |w: &[usize]| w.iter().sum::<usize>() + GAP * w.len().saturating_sub(1);
+    while total(&widths) > budget {
+        // widest shrinkable column
+        let Some((i, _)) = widths.iter().enumerate().filter(|(_, &w)| w > FLOOR).max_by_key(|(_, &w)| w) else {
+            break; // nothing left to trim
+        };
+        widths[i] -= 1;
+    }
+    // Pad on the raw text (ANSI codes would break alignment), then colorize the padded cell so the
+    // width math stays correct: the first column is the identifier (accented), headers are bold.
+    let line = |cells: Vec<String>, header: bool| {
         cells
             .iter()
             .enumerate()
@@ -103,15 +143,25 @@ pub fn print_table(headers: &[&str], rows: &[Vec<String>]) {
                 } else {
                     c.clone()
                 };
-                format!("{c:<w$}", w = widths[i])
+                let padded = format!("{c:<w$}", w = widths[i]);
+                let last = i + 1 == widths.len();
+                if header {
+                    crate::color::bold(&crate::color::cyan(&padded))
+                } else if i == 0 {
+                    crate::color::brand(&padded)
+                } else if last {
+                    crate::color::dim(&padded)
+                } else {
+                    padded
+                }
             })
             .collect::<Vec<_>>()
             .join("  ")
             .trim_end()
             .to_string()
     };
-    println!("{}", line(headers.iter().map(|h| h.to_string()).collect()));
+    println!("{}", line(headers.iter().map(|h| h.to_string()).collect(), true));
     for r in rows {
-        println!("{}", line(r.clone()));
+        println!("{}", line(r.clone(), false));
     }
 }

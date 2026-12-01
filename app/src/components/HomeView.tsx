@@ -165,19 +165,23 @@ export default function HomeView(props: {
         title="Unpin" aria-label={`Unpin ${leaf(s.name)}`}><Pin size={13} /></button>
     </div>
   );
-  const folderTile = (c: CategorySummary) => (
+  const folderTile = (c: CategorySummary) => {
+    // Recursive total (this folder + all nested subfolders), matching the tree and search rows.
+    const total = secrets.filter((s) => s.category != null && isUnder(s.category, c.name)).length;
+    return (
     <div key={c.name} className="home-tile-wrap">
       <button className="home-tile" onClick={() => props.onOpenFolder(c.name)} title={c.name}>
         <span className="home-tile-icon"><IconView icon={c.icon} size={18} fallback={Folder} style={c.color ? { color: c.color } : undefined} /></span>
         <span className="home-tile-text">
           <span className="home-tile-name">{leaf(c.name)}</span>
-          <span className="home-tile-sub">{c.count === 1 ? "1 key" : `${c.count} keys`}</span>
+          <span className="home-tile-sub">{total === 1 ? "1 key" : `${total} keys`}</span>
         </span>
       </button>
       <button className="home-tile-pin" onClick={() => props.onToggleFolderPin(c.name, false)}
         title="Unpin" aria-label={`Unpin ${leaf(c.name)}`}><Pin size={13} /></button>
     </div>
-  );
+    );
+  };
 
   return (
     <div className={`home${idle ? " idle" : ""}`}>
