@@ -109,6 +109,38 @@
   .tag.safe{background:var(--ok-bg);color:var(--ok)}
   .flow .cap{color:var(--faint);font-size:.8rem;margin:0 0 12px;min-height:2.3em}
   .svgbox{width:100%;height:auto}
+  /* #how: tabbed Injection | Keylo (CSS-only), full-width panels so each diagram is large */
+  .flowtabs{margin-top:10px}
+  .ht-radio{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+  .ht-list{display:flex;gap:4px;margin:0 0 0 2px;padding:0}
+  .ht-tab{padding:9px 24px;font-family:var(--display);font-weight:700;font-size:.9rem;color:var(--muted);background:color-mix(in srgb,var(--panel) 55%,transparent);border:1px solid var(--line);border-bottom:none;border-radius:11px 11px 0 0;cursor:pointer;user-select:none;margin-bottom:-1px;position:relative;z-index:1;transition:background .15s,color .15s}
+  .ht-tab:hover{color:var(--ink)}
+  #ht-inject:checked~.ht-list label[for=ht-inject]{background:var(--panel);color:var(--no);z-index:2}
+  #ht-keylo:checked~.ht-list label[for=ht-keylo]{background:var(--panel);color:var(--accent);z-index:2}
+  #ht-inject:focus-visible~.ht-list label[for=ht-inject],#ht-keylo:focus-visible~.ht-list label[for=ht-keylo]{outline:2px solid var(--accent);outline-offset:-3px}
+  .ht-panel{display:none;border-top-left-radius:0;border-top-right-radius:0}
+  #ht-inject:checked~.ht-panels #p-inject,#ht-keylo:checked~.ht-panels #p-keylo{display:block}
+  .diagram{position:relative;max-width:600px;margin:12px auto 0}
+  .diagram .svgbox{max-width:100%;display:block}
+  .hot{position:absolute;transform:translate(-50%,-50%);width:27px;height:27px;border-radius:50%;border:2px solid var(--bg);background:var(--accent);color:#fff;font-family:var(--display);font-weight:700;font-size:.8rem;line-height:1;display:grid;place-items:center;cursor:pointer;padding:0;box-shadow:0 2px 9px rgba(0,0,0,.4);transition:transform .1s;z-index:2}
+  .hot:hover,.hot:focus{transform:translate(-50%,-50%) scale(1.18);outline:none;z-index:3}
+  .h1{left:16%;top:57.5%}.h2{left:50%;top:34%}.h3{left:84%;top:57.5%}.h4{left:50%;top:57.5%}.h5{left:50%;top:94%}
+  .pop{display:none;position:absolute;left:50%;bottom:calc(100% + 12px);transform:translateX(-50%);width:250px;max-width:72vw;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:11px 14px;font-size:.82rem;line-height:1.5;font-weight:400;color:var(--ink);text-align:left;box-shadow:0 10px 28px rgba(0,0,0,.45);z-index:6;pointer-events:none}
+  .hot:hover .pop,.hot:focus .pop{display:block}
+  .pop code{background:var(--bg);padding:1px 5px;border-radius:5px;font-size:.84em}
+  /* #how: flowing data in the diagrams + staggered steps (motion-safe) */
+  @media (prefers-reduced-motion: no-preference){
+    .flow svg>line,.flow svg>path{stroke-dasharray:6 5;animation:flowdash .9s linear infinite}
+    .flow.keylo svg>path{animation-duration:1.15s}
+    @keyframes flowdash{to{stroke-dashoffset:-22}}
+    .step{animation:stepin .5s ease backwards}
+    .step:nth-child(1){animation-delay:.04s}
+    .step:nth-child(2){animation-delay:.12s}
+    .step:nth-child(3){animation-delay:.20s}
+    .step:nth-child(4){animation-delay:.28s}
+    .step:nth-child(5){animation-delay:.36s}
+    @keyframes stepin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+  }
   @media (max-width:640px){.flows{grid-template-columns:1fr}}
 
   /* comparison table */
@@ -244,38 +276,59 @@
   <p class="eyebrow">How it works</p>
   <h2>Keylo hands the value to the command, never to the agent.</h2>
   <p class="sub">Say you've saved your production database login as a secret named <code>prod-db</code>, and you ask Claude Code to run <code>npm run migrate</code>, which reads <code>DATABASE_URL</code>:</p>
-  <div class="steps">
-    <div class="step"><p><b>The agent finds the secret by name, never by value.</b> <code>search_secrets</code> returns <code>prod-db</code>, its type and field names, and whether the key can use it.</p></div>
-    <div class="step"><p><b>The agent asks Keylo to run the command,</b> mapping a variable to a secret: <code>run_with_secrets</code> with <code>{"DATABASE_URL": "prod-db:connection_string"}</code>.</p></div>
-    <div class="step"><p><b>Keylo checks the agent's access key.</b> If <code>prod-db</code> is out of scope, an approval window opens, confirmed with Windows Hello, Touch ID or your system password.</p></div>
-    <div class="step"><p><b>Keylo starts the command</b> with the value in <code>DATABASE_URL</code>. If the value appears in output, it's replaced with <code>[keylo:prod-db]</code> before the agent sees it.</p></div>
-    <div class="step"><p><b>The use is written to an audit log,</b> with the key, the secret and the process that asked.</p></div>
-  </div>
-  <div class="flows">
-    <div class="flow inject">
-      <h3>Injection tools <span class="tag inject">value injected</span></h3>
-      <p class="cap">1Password SDKs, Vault, Doppler, <code>.env</code> loaders: the real value is placed into the agent at runtime.</p>
-      <svg class="svgbox" viewBox="0 0 320 150" role="img" aria-label="Vault sends the secret value to the agent, which runs the command.">
-        <defs><marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--no)"/></marker></defs>
-        <rect x="6" y="54" width="78" height="42" rx="9" fill="none" stroke="var(--line)" stroke-width="1.5"/><text x="45" y="79" text-anchor="middle" font-size="12" fill="var(--muted)" font-family="Inter,sans-serif">Vault</text>
-        <rect x="121" y="54" width="78" height="42" rx="9" fill="color-mix(in srgb,var(--no) 12%,transparent)" stroke="var(--no)" stroke-width="1.5"/><text x="160" y="79" text-anchor="middle" font-size="12" fill="var(--no)" font-family="Inter,sans-serif">Agent</text>
-        <rect x="236" y="54" width="78" height="42" rx="9" fill="none" stroke="var(--line)" stroke-width="1.5"/><text x="275" y="79" text-anchor="middle" font-size="12" fill="var(--muted)" font-family="Inter,sans-serif">Command</text>
-        <line x1="86" y1="75" x2="117" y2="75" stroke="var(--no)" stroke-width="2.5" marker-end="url(#ar)"/><text x="101" y="45" text-anchor="middle" font-size="10.5" fill="var(--no)" font-family="Inter,sans-serif">value</text>
-        <line x1="201" y1="75" x2="232" y2="75" stroke="var(--muted)" stroke-width="2" marker-end="url(#ar)" opacity=".7"/><text x="216" y="45" text-anchor="middle" font-size="10.5" fill="var(--muted)" font-family="Inter,sans-serif">value</text>
-      </svg>
+  <p class="sub subhint">Hover (or tap) the numbered steps on the Keylo diagram to follow the flow.</p>
+  <div class="flowtabs">
+    <input type="radio" name="howtab" id="ht-inject" class="ht-radio">
+    <input type="radio" name="howtab" id="ht-keylo" class="ht-radio" checked>
+    <div class="ht-list" role="tablist" aria-label="Injection versus Keylo">
+      <label for="ht-inject" class="ht-tab">Injection</label>
+      <label for="ht-keylo" class="ht-tab">Keylo</label>
     </div>
-    <div class="flow keylo">
-      <h3>Keylo <span class="tag safe">run-only</span></h3>
-      <p class="cap">The agent names a secret; Keylo runs the command with it and returns only redacted output.</p>
-      <svg class="svgbox" viewBox="0 0 320 150" role="img" aria-label="The agent names a secret to Keylo; Keylo passes the value to the command and returns redacted output to the agent.">
-        <defs><marker id="ag" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"/></marker><marker id="ao" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--ok)"/></marker></defs>
-        <rect x="6" y="14" width="78" height="42" rx="9" fill="none" stroke="var(--line)" stroke-width="1.5"/><text x="45" y="39" text-anchor="middle" font-size="12" fill="var(--muted)" font-family="Inter,sans-serif">Agent</text>
-        <rect x="121" y="54" width="78" height="42" rx="9" fill="color-mix(in srgb,var(--accent) 14%,transparent)" stroke="var(--accent)" stroke-width="1.5"/><text x="160" y="79" text-anchor="middle" font-size="12" fill="var(--accent-ink)" font-family="Inter,sans-serif" font-weight="600">Keylo</text>
-        <rect x="236" y="54" width="78" height="42" rx="9" fill="none" stroke="var(--line)" stroke-width="1.5"/><text x="275" y="79" text-anchor="middle" font-size="12" fill="var(--muted)" font-family="Inter,sans-serif">Command</text>
-        <line x1="78" y1="40" x2="128" y2="60" stroke="var(--accent)" stroke-width="2" marker-end="url(#ag)"/><text x="86" y="28" text-anchor="start" font-size="10" fill="var(--accent)" font-family="Inter,sans-serif">name only</text>
-        <line x1="201" y1="75" x2="232" y2="75" stroke="var(--accent)" stroke-width="2.5" marker-end="url(#ag)"/><text x="216" y="45" text-anchor="middle" font-size="10.5" fill="var(--accent)" font-family="Inter,sans-serif">value</text>
-        <path d="M240,100 Q150,138 70,58" fill="none" stroke="var(--ok)" stroke-width="2" marker-end="url(#ao)"/><text x="158" y="134" text-anchor="middle" font-size="10" fill="var(--ok)" font-family="Inter,sans-serif">output · [keylo:name]</text>
+    <div class="ht-panels">
+    <div class="ht-panel flow inject" id="p-inject">
+      <p class="cap">1Password SDKs, Vault, Doppler, <code>.env</code> loaders: <b>the real value is placed inside the agent</b> at runtime — it can read it, quote it, commit it.</p>
+      <div class="diagram">
+      <svg class="svgbox" viewBox="0 0 420 215" role="img" aria-label="An SDK injects the secret value into the agent as DATABASE_URL. The agent holds the real value and runs npm run migrate with it, so it can read, echo or commit the value.">
+        <defs><marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--no)"/></marker><marker id="arm" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs>
+        <rect x="142" y="50" width="262" height="112" rx="16" fill="color-mix(in srgb,var(--no) 6%,transparent)" stroke="color-mix(in srgb,var(--no) 32%,transparent)" stroke-width="1.5" stroke-dasharray="5 5"/>
+        <rect x="16" y="74" width="100" height="50" rx="11" fill="none" stroke="var(--line)" stroke-width="1.5"/><text x="66" y="104" text-anchor="middle" font-size="13" fill="var(--muted)" font-family="Inter,sans-serif">Vault · SDK</text>
+        <rect x="160" y="74" width="100" height="50" rx="11" fill="color-mix(in srgb,var(--no) 13%,transparent)" stroke="var(--no)" stroke-width="1.5"/><text x="210" y="104" text-anchor="middle" font-size="14" fill="var(--no)" font-family="Inter,sans-serif" font-weight="600">Agent</text>
+        <rect x="304" y="74" width="100" height="50" rx="11" fill="none" stroke="var(--line)" stroke-width="1.5"/><text x="354" y="98" text-anchor="middle" font-size="12.5" fill="var(--muted)" font-family="Inter,sans-serif"><tspan x="354">npm run</tspan><tspan x="354" dy="15">migrate</tspan></text>
+        <text x="138" y="66" text-anchor="middle" font-size="11.5" fill="var(--no)" font-family="Inter,sans-serif">value → DATABASE_URL</text>
+        <line x1="120" y1="99" x2="158" y2="99" stroke="var(--no)" stroke-width="3" marker-end="url(#ar)"/>
+        <text x="282" y="66" text-anchor="middle" font-size="11.5" fill="var(--muted)" font-family="Inter,sans-serif">DATABASE_URL</text>
+        <line x1="262" y1="99" x2="302" y2="99" stroke="var(--muted)" stroke-width="2.5" marker-end="url(#arm)" opacity=".75"/>
+        <text x="273" y="150" text-anchor="middle" font-size="11.5" fill="var(--no)" font-family="Inter,sans-serif">the agent holds the value — it can read, echo or commit it</text>
       </svg>
+      </div>
+    </div>
+    <div class="ht-panel flow keylo" id="p-keylo">
+      <p class="cap"><b>The agent never sees the value.</b> It sends a name; Keylo runs the command with the value, streams back redacted output, and logs the use.</p>
+      <div class="diagram">
+      <svg class="svgbox" viewBox="0 0 420 215" role="img" aria-label="The agent names the secret prod-db to Keylo. Keylo runs npm run migrate with the value delivered as DATABASE_URL, streams stdout and stderr back to the agent with the value redacted to [keylo:prod-db], and records the use in the audit log.">
+        <defs><marker id="ag" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"/></marker><marker id="ao" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--ok)"/></marker><marker id="am" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker></defs>
+        <rect x="142" y="50" width="262" height="112" rx="16" fill="color-mix(in srgb,var(--accent) 6%,transparent)" stroke="color-mix(in srgb,var(--accent) 30%,transparent)" stroke-width="1.5" stroke-dasharray="5 5"/>
+        <rect x="16" y="74" width="100" height="50" rx="11" fill="none" stroke="var(--line)" stroke-width="1.5"/><text x="66" y="104" text-anchor="middle" font-size="14" fill="var(--muted)" font-family="Inter,sans-serif">Agent</text>
+        <rect x="160" y="74" width="100" height="50" rx="11" fill="color-mix(in srgb,var(--accent) 14%,transparent)" stroke="var(--accent)" stroke-width="1.5"/><text x="210" y="104" text-anchor="middle" font-size="14" fill="var(--accent-ink)" font-family="Inter,sans-serif" font-weight="600">Keylo</text>
+        <rect x="304" y="74" width="100" height="50" rx="11" fill="none" stroke="var(--line)" stroke-width="1.5"/><text x="354" y="98" text-anchor="middle" font-size="12.5" fill="var(--muted)" font-family="Inter,sans-serif"><tspan x="354">npm run</tspan><tspan x="354" dy="15">migrate</tspan></text>
+        <text x="138" y="66" text-anchor="middle" font-size="11.5" fill="var(--accent)" font-family="Inter,sans-serif">prod-db</text>
+        <line x1="120" y1="94" x2="158" y2="94" stroke="var(--accent)" stroke-width="2.5" marker-end="url(#ag)"/>
+        <text x="282" y="66" text-anchor="middle" font-size="11.5" fill="var(--accent)" font-family="Inter,sans-serif">value → DATABASE_URL</text>
+        <line x1="262" y1="94" x2="302" y2="94" stroke="var(--accent)" stroke-width="3" marker-end="url(#ag)"/>
+        <line x1="302" y1="110" x2="262" y2="110" stroke="var(--muted)" stroke-width="2.5" marker-end="url(#am)"/>
+        <text x="282" y="146" text-anchor="middle" font-size="11.5" fill="var(--muted)" font-family="Inter,sans-serif">stdout / stderr</text>
+        <line x1="158" y1="110" x2="120" y2="110" stroke="var(--ok)" stroke-width="3" marker-end="url(#ao)"/>
+        <text x="134" y="146" text-anchor="middle" font-size="11" fill="var(--ok)" font-family="Inter,sans-serif">redacted · [keylo:prod-db]</text>
+        <line x1="210" y1="124" x2="210" y2="166" stroke="var(--muted)" stroke-width="2" marker-end="url(#am)"/>
+        <rect x="162" y="168" width="96" height="38" rx="9" fill="none" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="3 3"/><text x="210" y="192" text-anchor="middle" font-size="13" fill="var(--muted)" font-family="Inter,sans-serif">Audit log</text>
+      </svg>
+      <button class="hot h1" aria-label="Step 1: the agent finds the secret and asks Keylo to run"><span>1</span><span class="pop"><b>1 · The agent finds the secret and asks Keylo to run.</b> <code>search_secrets</code> returns <code>prod-db</code> — its type, fields and access, never a value; then <code>run_with_secrets</code> maps a variable to it: <code>{"DATABASE_URL": "prod-db:connection_string"}</code>.</span></button>
+      <button class="hot h2" aria-label="Step 2: Keylo checks the access key"><span>2</span><span class="pop"><b>2 · Keylo checks the access key.</b> If <code>prod-db</code> is out of scope, an approval window opens — confirmed with Windows Hello, Touch ID or your system password.</span></button>
+      <button class="hot h3" aria-label="Step 3: Keylo runs it and redacts output"><span>3</span><span class="pop"><b>3 · Keylo runs the command</b> with the value, and scrubs any value in the output to <code>[keylo:prod-db]</code> before the agent sees it.</span></button>
+      <button class="hot h4" aria-label="Step 4: Keylo zeroes the value from memory"><span>4</span><span class="pop"><b>4 · Keylo wipes the value from memory.</b> The plaintext is held only while the command runs; the instant the process exits, Keylo overwrites the buffer with zeros so the secret can't linger to be swapped to disk or scraped from a crash dump.</span></button>
+      <button class="hot h5" aria-label="Step 5: the use is logged"><span>5</span><span class="pop"><b>5 · The use is logged.</b> The key, the secret and the process chain are written to the audit log.</span></button>
+      </div>
+    </div>
     </div>
   </div>
 </div></section>
