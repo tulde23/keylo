@@ -18,7 +18,8 @@ import ActivityView from "./components/ActivityView";
 import SecuritySection from "./components/SecuritySection";
 import Footer from "./components/Footer";
 import TopBar from "./components/TopBar";
-import { X } from "lucide-react";
+import MergeConflicts, { conflictPairs } from "./components/MergeConflicts";
+import { AlertTriangle, X } from "lucide-react";
 import UpdateNotice from "./components/UpdateNotice";
 import { ToastProvider, useToast } from "./components/ui";
 
@@ -103,8 +104,19 @@ function Shell() {
   useEffect(() => {
     const focus = getCurrentWindow().onFocusChanged(({ payload: focused }) => { if (focused) reloadFromOutside(); });
     const files = listen("keylo://data-changed", reloadFromOutside);
-    return () => { focus.then((f) => f()); files.then((f) => f()); };
+    const synced = listen("keylo://synced", reloadFromOutside);
+    return () => { focus.then((f) => f()); files.then((f) => f()); synced.then((f) => f()); };
   }, [reloadFromOutside]);
+
+  // Sync conflicts waiting to be resolved (secrets Keylo saved as "… (conflict …)"). The dialog
+  // opens itself when new ones appear; a banner stays until they're all handled.
+  const conflicts = useMemo(() => conflictPairs(secrets), [secrets]);
+  const [mergeOpen, setMergeOpen] = useState(false);
+  const autoShown = useRef(false);
+  useEffect(() => {
+    if (conflicts.length === 0) { autoShown.current = false; return; }
+    if (!autoShown.current) { autoShown.current = true; setMergeOpen(true); }
+  }, [conflicts.length]);
 
   // Reload on unlock, and when Settings opens (it counts secrets per type; the CLI may have added some).
   // The splash stays up until the first load settles AND a short minimum has passed — so it's a
@@ -279,6 +291,15 @@ function Shell() {
         settingsActive={view === "settings"}
         lockTitle={lockTitle}
       />
+      {conflicts.length > 0 && !mergeOpen && (
+        <button className="conflict-banner" onClick={() => setMergeOpen(true)}>
+          <AlertTriangle size={16} />
+          {conflicts.length === 1
+            ? `A synced secret has a conflict to resolve`
+            : `${conflicts.length} synced secrets have conflicts to resolve`}
+          <span className="conflict-banner-cta">Resolve</span>
+        </button>
+      )}
       <div className="main">
         {isSecretsView ? (
           <HomeView
@@ -378,6 +399,15 @@ function Shell() {
             if (isSecretsView) setSelected(name);
             else { setView("all"); setSelected(name); }
           }}
+        />
+      )}
+      {mergeOpen && conflicts.length > 0 && (
+        <MergeConflicts
+          secrets={secrets}
+          typeOf={typeOf}
+          run={run}
+          onResolved={() => run(refresh).then(() => {})}
+          onClose={() => setMergeOpen(false)}
         />
       )}
       {dropping && <div className="drop-overlay"><div>Drop files or folders to import them</div></div>}
