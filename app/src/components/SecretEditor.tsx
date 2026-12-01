@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Copy, Eye, EyeOff, ShieldCheck, Wand2 } from "lucide-react";
+import { Copy, Eye, EyeOff, Plus, ShieldCheck, Wand2, X } from "lucide-react";
 import { api, message, type CategorySummary, type Field, type MfaProvider, type MfaReady, type Secret, type SecretType } from "../api";
 import type { Run } from "../App";
 import CategoryDropdown from "./CategoryDropdown";
@@ -35,6 +35,7 @@ export default function SecretEditor(props: {
   const [notes, setNotes] = useState(editing?.notes ?? "");
   const [icon, setIcon] = useState<string | null>(editing?.icon ?? null);
   const [color, setColor] = useState<string | null>(editing?.color ?? null);
+  const [egress, setEgress] = useState<string[]>(editing?.egress ?? []);
   const [styling, setStyling] = useState(false);
   const [fields, setFields] = useState<Record<string, string>>(() => ({ ...(props.values ?? {}) }));
   const [shown, setShown] = useState<Record<string, boolean>>({});
@@ -102,7 +103,8 @@ export default function SecretEditor(props: {
   const nonEmpty = (f: Record<string, string>) => Object.fromEntries(Object.entries(f).filter(([, v]) => v !== ""));
   const dirty = editing
     ? (JSON.stringify([nonEmpty(fields), name, category, notes]) !== JSON.stringify([nonEmpty(JSON.parse(initial)[0]), ...JSON.parse(initial).slice(1)])
-       || icon !== (editing.icon ?? null) || color !== (editing.color ?? null) || typeChanged)
+       || icon !== (editing.icon ?? null) || color !== (editing.color ?? null) || typeChanged
+       || JSON.stringify(egress.filter(Boolean)) !== JSON.stringify(editing.egress ?? []))
     : Object.values(fields).some((v) => v !== "") || name !== "" || category !== "" || notes !== "";
   // A new secret, or one changing type, needs its main value; otherwise an empty secret field keeps the stored one.
   const canSave = name.trim() !== "" && (!mainField || (fields[mainField.id] ?? "") !== "" || (!!editing && !typeChanged));
@@ -120,6 +122,7 @@ export default function SecretEditor(props: {
         notes: notes.trim() || null,
         icon,
         color,
+        egress: egress.map((r) => r.trim()).filter(Boolean),
       }),
     );
     setBusy(false);
@@ -257,6 +260,29 @@ export default function SecretEditor(props: {
           <span>Notes</span>
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={255} />
         </label>
+
+        <div className="form-row">
+          <span>Egress allowlist</span>
+          <div className="egress-edit">
+            {egress.length === 0 ? (
+              <p className="muted small-text egress-hint">Unrestricted. Add a destination to limit where an agent's <code>call_with_secrets</code> may send this secret.</p>
+            ) : (
+              <p className="muted small-text egress-hint"><code>call_with_secrets</code> may send this secret only to the destinations below; any other is denied.</p>
+            )}
+            {egress.map((rule, i) => (
+              <div className="egress-rule" key={i}>
+                <input className="mono" value={rule} spellCheck={false} autoComplete="off"
+                  placeholder="api.github.com   —   or   GET,POST api.github.com/repos/"
+                  onChange={(e) => setEgress((r) => r.map((x, j) => (j === i ? e.target.value : x)))} />
+                <button type="button" className="icon-button" aria-label="Remove rule" title="Remove"
+                  onClick={() => setEgress((r) => r.filter((_, j) => j !== i))}><X size={16} /></button>
+              </div>
+            ))}
+            <button type="button" className="button small" onClick={() => setEgress((r) => [...r, ""])}>
+              <Plus size={14} /> Add destination
+            </button>
+          </div>
+        </div>
         <button type="submit" hidden />
       </form>
       {setup && editing && (

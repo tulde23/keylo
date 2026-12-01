@@ -282,6 +282,8 @@ export interface SaveInput {
   notes: string | null;
   icon: string | null;
   color: string | null;
+  /** Egress allowlist to store: omitted/null keeps the current policy, an array replaces it (empty clears). */
+  egress?: string[] | null;
 }
 
 export interface ImportItem {

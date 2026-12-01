@@ -564,6 +564,9 @@ pub struct SaveInput {
     notes: Option<String>,
     icon: Option<String>,
     color: Option<String>,
+    /// Egress allowlist: None keeps the stored policy, Some replaces it (empty clears).
+    #[serde(default)]
+    egress: Option<Vec<String>>,
 }
 
 #[tauri::command]
@@ -578,7 +581,7 @@ pub async fn save_secret(window: WebviewWindow, state: State<'_, AppState>, inpu
         Some(o) => store.find(o).map_err(err)?.and_then(|i| links::read(&i)),
         None => None,
     };
-    let draft = match input.type_id.as_deref().filter(|t| !t.is_empty()) {
+    let mut draft = match input.type_id.as_deref().filter(|t| !t.is_empty()) {
         Some(links::TYPE_ID) => {
             let link = original_link.ok_or("Link secrets with Link, not Add.")?;
             links::draft(
@@ -619,6 +622,7 @@ pub async fn save_secret(window: WebviewWindow, state: State<'_, AppState>, inpu
             }
         }
     };
+    draft.egress = input.egress.clone();
     let saved = store.save(&draft, input.original_name.as_deref()).map_err(err)?;
     if let Some(original) = &input.original_name {
         let _ = Activity::default().renamed(original, &saved.name);
