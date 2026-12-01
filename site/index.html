@@ -305,7 +305,7 @@
       <h3>For agents <span class="k">run-only</span></h3>
       <ul>
         <li><b>MCP server</b> (<code>keylo mcp</code>): search secrets, list types, run commands with secrets, request access, browse AWS Secrets Manager.</li>
-        <li><b>Per-agent access keys</b> covering chosen categories/secrets or everything, with optional expiry — stored only as SHA-256 hashes.</li>
+        <li><b>Per-agent access keys</b> covering chosen folders/secrets or everything, with optional expiry — stored only as SHA-256 hashes.</li>
         <li><b>Approvals</b> for anything out of scope: Deny, Allow once, or Always allow — each confirmed with your identity check.</li>
         <li><b>Output redaction</b> of every value a command received, including values from earlier commands.</li>
         <li><b>"Always ask" environments</b>: production secrets need approval every time, whatever the key covers.</li>
@@ -318,6 +318,7 @@
       <ul>
         <li><b>Desktop app</b> for Windows, macOS and Linux, plus a CLI that does everything the app does.</li>
         <li><b>14 built-in secret types</b> (login, API key, database, SSH key, note, credit card, bank account…) plus your own <b>custom types</b> with named fields.</li>
+        <li><b>Nestable folders</b> and a search-first home: pin, browse and filter by type, with path-based references like <code>Billing/stripe-key</code>.</li>
         <li><b>Linked secrets</b>: read items live from <b>1Password</b> or <b>AWS Secrets Manager</b>, with per-environment links (<code>orders-db@prod</code>).</li>
         <li><b>Import</b> files, folders, and CSV exports from Chrome, Bitwarden, 1Password, LastPass, KeePassXC, Apple Passwords — and <b>export</b> back out, so you're never locked in.</li>
         <li><b>Optional master passphrase</b> (Argon2id), unlocked with <b>Windows Hello</b> (TPM) or <b>Touch ID</b> (Secure Enclave).</li>
@@ -383,7 +384,7 @@ keylo add github-token --type api_key</pre></div>
 
 <span class="c"># A file-delivered credential (service-account JSON, kubeconfig, PEM):</span>
 keylo run --file GOOGLE_APPLICATION_CREDENTIALS=google-oauth -- gcloud auth activate-service-account</pre></div>
-    <div class="codecard"><div class="h">3 · Give Claude Code its own access key (covers the "dev" category) and register Keylo</div>
+    <div class="codecard"><div class="h">3 · Give Claude Code its own access key (covers the "dev" folder) and register Keylo</div>
 <pre>keylo keys create "Claude Code" --category dev --add-to-claude
 
 <span class="c"># ...or by hand, keeping the key in your user settings:</span>
