@@ -1,7 +1,9 @@
 //! keylo: the command line for Keylo's secrets, and (keylo mcp) the MCP server for AI agents.
 
 mod args;
+mod color;
 mod headless_cmd;
+mod logo;
 mod mcp;
 mod mfa_cmd;
 mod runner;
@@ -125,11 +127,11 @@ fn main() -> ExitCode {
     match run(&argv) {
         Ok(code) => ExitCode::from(code as u8),
         Err(CliError::Usage(m)) => {
-            info(&format!("keylo: {m}"));
+            info(&format!("{} {m}", color::red("keylo:")));
             ExitCode::from(2)
         }
         Err(CliError::Keylo(e)) => {
-            info(&format!("keylo: {e}"));
+            info(&format!("{} {e}", color::red("keylo:")));
             ExitCode::from(1)
         }
     }
@@ -137,6 +139,8 @@ fn main() -> ExitCode {
 
 fn run(argv: &[String]) -> CliResult<i32> {
     let Some(first) = argv.first() else {
+        logo::print_banner(2);
+        println!();
         println!("{}", usage_text());
         info("The Rust build has no app yet; everything is in the keylo command.");
         return Ok(0);
@@ -410,12 +414,13 @@ fn categories(c: &mut Context, args: &Args) -> CliResult<i32> {
 fn types_cmd(c: &Context, args: &Args) -> CliResult<i32> {
     args.throw_on_unknown(None)?;
     for t in c.types.all()? {
-        println!("{}  ({}{})", t.id, t.name, if t.is_built_in { "" } else { ", custom" });
+        println!("{}  {}", color::brand_bold(&t.id), color::dim(&format!("({}{})", t.name, if t.is_built_in { "" } else { ", custom" })));
         let primary = t.primary().map(|p| p.id.clone());
         for f in &t.fields {
             let main = if Some(&f.id) == primary.as_ref() { ", main value" } else { "" };
             let opts = f.options.as_ref().filter(|o| !o.is_empty()).map(|o| format!("  [{}]", o.join(", "))).unwrap_or_default();
-            println!("    {:<20} {:?}{main}{opts}", f.id, f.kind);
+            let id = color::cyan(&format!("{:<20}", f.id)); // pad first, then colorize
+            println!("    {id} {}", color::dim(&format!("{:?}{main}{opts}", f.kind)));
         }
     }
     println!();
@@ -1230,10 +1235,12 @@ fn status(c: &Context, args: &Args) -> CliResult<i32> {
             None => "locked".into(),
         },
     };
-    println!("Keylo {}: {state}", keylo_core::build_version!());
-    println!("Data:  {}", paths::data_dir().display());
+    logo::print_banner(2);
+    println!();
+    println!("{} {}: {state}", color::brand_bold("Keylo"), color::dim(&keylo_core::build_version!()));
+    println!("{}  {}", color::dim("Data: "), paths::data_dir().display());
     if let Some(store) = keylo_platform::store_status() {
-        println!("Store: {store}");
+        println!("{} {store}", color::dim("Store:"));
     }
     Ok(0)
 }

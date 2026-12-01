@@ -93,7 +93,9 @@ pub fn print_table(headers: &[&str], rows: &[Vec<String>]) {
         .enumerate()
         .map(|(i, h)| rows.iter().map(|r| r[i].chars().count()).chain([h.chars().count()]).max().unwrap_or(0).min(48))
         .collect();
-    let line = |cells: Vec<String>| {
+    // Pad on the raw text (ANSI codes would break alignment), then colorize the padded cell so the
+    // width math stays correct: the first column is the identifier (accented), headers are bold.
+    let line = |cells: Vec<String>, header: bool| {
         cells
             .iter()
             .enumerate()
@@ -103,15 +105,22 @@ pub fn print_table(headers: &[&str], rows: &[Vec<String>]) {
                 } else {
                     c.clone()
                 };
-                format!("{c:<w$}", w = widths[i])
+                let padded = format!("{c:<w$}", w = widths[i]);
+                if header {
+                    crate::color::bold(&padded)
+                } else if i == 0 {
+                    crate::color::brand(&padded)
+                } else {
+                    padded
+                }
             })
             .collect::<Vec<_>>()
             .join("  ")
             .trim_end()
             .to_string()
     };
-    println!("{}", line(headers.iter().map(|h| h.to_string()).collect()));
+    println!("{}", line(headers.iter().map(|h| h.to_string()).collect(), true));
     for r in rows {
-        println!("{}", line(r.clone()));
+        println!("{}", line(r.clone(), false));
     }
 }
