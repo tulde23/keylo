@@ -277,6 +277,10 @@ kbd { font-size: 11px; border: 1px solid var(--border); border-radius: 4px; padd
 .form { display: flex; flex-direction: column; gap: 14px; }
 .form-row { display: flex; flex-direction: column; gap: 5px; }
 .form-row > span, .form-label { font-weight: 600; font-size: 13px; }
+.egress-edit { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.egress-hint { margin: 0; }
+.egress-rule { display: flex; gap: 6px; width: 100%; align-items: center; }
+.egress-rule input { flex: 1; min-width: 0; }
 .mfa-ok { color: var(--accent); display: inline-flex; align-items: center; gap: 5px; }
 .mfa-provider-select { max-width: 150px; }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
