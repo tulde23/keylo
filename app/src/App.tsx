@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { api, LOCKED, message, type AppInfo, type CategorySummary, type RecentUse, type Secret, type SecretType, type Status } from "./api";
+import { api, LOCKED, message, type AppInfo, type CategorySummary, type PostureReport, type RecentUse, type Secret, type SecretType, type Status } from "./api";
 import CategoryManager from "./components/CategoryManager";
 import ImportPanel from "./components/ImportPanel";
 import LinkPanel from "./components/LinkPanel";
@@ -15,6 +15,7 @@ import SecretDetail from "./components/SecretDetail";
 import SecretEditor from "./components/SecretEditor";
 import SettingsView from "./components/SettingsView";
 import ActivityView from "./components/ActivityView";
+import SecuritySection from "./components/SecuritySection";
 import Footer from "./components/Footer";
 import TopBar from "./components/TopBar";
 import NavResizer, { savedNavWidth } from "./components/NavResizer";
@@ -49,7 +50,8 @@ function Shell() {
   const shellRef = useRef<HTMLDivElement>(null);
   const [importing, setImporting] = useState<string[] | null>(null);
   const [linking, setLinking] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [posture, setPosture] = useState<PostureReport | null>(null);
+  const showSecurity = () => { setView("security"); setQuery(""); setSelected(null); };
   const [dropping, setDropping] = useState(false);
   // False from unlock until the first load finishes, so a slow vault (e.g. just after a reinstall)
   // shows a splash instead of flashing an empty "no secrets" screen.
@@ -121,12 +123,17 @@ function Shell() {
     };
   }, [status?.unlocked, refresh, run]);
   useEffect(() => {
-    if (settingsOpen && status?.unlocked) run(refresh);
-  }, [settingsOpen, status?.unlocked, refresh, run]);
-  // Locking closes Settings; unlocking starts back at the secrets (and shows the splash again).
+    if (view === "settings" && status?.unlocked) run(refresh);
+  }, [view, status?.unlocked, refresh, run]);
+  // The footer's security badge: (re)load the posture when unlocked and whenever Keylo's data changes.
+  useEffect(() => {
+    if (status?.unlocked) api.securityPosture().then(setPosture).catch(() => {});
+    else setPosture(null);
+  }, [status?.unlocked, dataVersion]);
+  // Locking leaves Settings; unlocking starts back at the secrets (and shows the splash again).
   useEffect(() => {
     if (status && !status.unlocked) {
-      setSettingsOpen(false);
+      setView((v) => (v === "settings" ? "home" : v));
       setLoaded(false);
     }
   }, [status]);
@@ -254,11 +261,13 @@ function Shell() {
           if (picked?.length) addImports(picked);
         }}
         onLink={() => setLinking(true)}
-        onSettings={() => setSettingsOpen(!settingsOpen)}
-        onActivity={() => { setSettingsOpen(false); setView("activity"); setQuery(""); setSelected(null); }}
-        activityActive={view === "activity" && !settingsOpen}
+        onSettings={() => { setView(view === "settings" ? "home" : "settings"); setQuery(""); setSelected(null); }}
+        onActivity={() => { setView("activity"); setQuery(""); setSelected(null); }}
+        activityActive={view === "activity"}
+        onSecurity={showSecurity}
+        securityActive={view === "security"}
         onLock={lock}
-        settingsActive={settingsOpen}
+        settingsActive={view === "settings"}
         lockTitle={lockTitle}
       />
       <Sidebar
@@ -308,8 +317,9 @@ function Shell() {
         </>
       )}
       {view === "activity" && <ActivityView run={run} version={dataVersion} />}
-      <Footer info={info} />
-      {settingsOpen && (
+      {view === "security" && <SecuritySection run={run} />}
+      <Footer info={info} posture={posture} onOpenSecurity={showSecurity} />
+      {view === "settings" && (
         <SettingsView
           info={info}
           secrets={secrets}
@@ -319,7 +329,7 @@ function Shell() {
           run={run}
           onSettingsSaved={async () => setStatus(await api.status())}
           onDataChanged={() => { run(refresh); api.types().then(setTypes).catch(() => {}); }}
-          onClose={() => setSettingsOpen(false)}
+          onClose={() => setView("home")}
           version={dataVersion}
         />
       )}

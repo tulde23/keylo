@@ -17,6 +17,7 @@ use keylo_core::access::{self, AccessKey, KeyScope, SecretOperation};
 use keylo_core::config::{HelloMode, KeyloConfig};
 use keylo_core::gate::{verifier_name, AccessGate};
 use keylo_core::platform;
+use keylo_core::posture::{self, PostureLevel};
 use keylo_core::links::{self, VaultEnvironment};
 use keylo_core::refs::SecretReference;
 use keylo_core::secrets::{SecretDraft, SecretInfo};
@@ -31,7 +32,7 @@ use zeroize::Zeroizing;
 const FLAGS: &[&str] = &[
     "clip", "yes", "overwrite", "delete-originals", "flat", "plain", "all", "json", "force", "dry-run",
     "password-stdin", "both", "add-to-claude", "help", "stdio", "ask", "no-ask", "check", "set",
-    "sync", "off",
+    "sync", "off", "verbose",
 ];
 
 fn usage_text() -> String {
@@ -89,6 +90,9 @@ keylo restore FILE [--overwrite] [--dry-run] [--password-stdin]
                                         Restore a backup (existing secrets are skipped unless --overwrite)
 keylo mcp                               The MCP server for AI agents
 keylo unlock | lock | status | version
+keylo audit [--verbose] [--json]        Security posture: a 0-100 score and the tradeoffs behind it
+keylo audit --explain TOPIC             Read a security help topic (overview, at-rest, presence-gate,
+                                        agent-access, exposure, attack-vectors)
 keylo passphrase set | change | remove  Master passphrase for the vault (Windows/macOS), on top of
                                         your OS account; needed to open it on a copied disk
 keylo sync [status | code]              Sync now with your other devices (a shared folder; see status)
@@ -176,6 +180,7 @@ fn run(argv: &[String]) -> CliResult<i32> {
             Ok(0)
         }
         "status" => status(&c, &args),
+        "audit" | "security" => audit(&c, &args),
         "update" => update_cmd(&args),
         "sync" => sync_cmd::sync_cmd(&mut c, &args),
         "headless" => headless_cmd::headless_cmd(&mut c, &args),
@@ -1219,6 +1224,60 @@ fn status(c: &Context, args: &Args) -> CliResult<i32> {
     println!("Data:  {}", paths::data_dir().display());
     if let Some(store) = keylo_platform::store_status() {
         println!("Store: {store}");
+    }
+    Ok(0)
+}
+
+fn audit(c: &Context, args: &Args) -> CliResult<i32> {
+    let json = args.flag("json");
+    let verbose = args.flag("verbose");
+    let explain = args.option("explain").map(|s| s.to_string());
+    args.throw_on_unknown(Some(0))?;
+
+    let env = posture::PostureEnv::detect(
+        &paths::data_dir(),
+        keylo_platform::vault_has_passphrase().unwrap_or(false),
+        keylo_platform::store_status(),
+    );
+
+    if let Some(topic) = explain {
+        return match posture::render_help(&topic, &env) {
+            Some(text) => {
+                println!("{text}");
+                Ok(0)
+            }
+            None => usage!("Unknown help topic '{topic}'. Topics: {}.", posture::HELP_TOPICS.join(", ")),
+        };
+    }
+
+    let report = posture::evaluate(&c.config, &env);
+    if json {
+        println!("{}", serde_json::to_string_pretty(&report).unwrap());
+        return Ok(0);
+    }
+
+    println!("Keylo security posture: {}/100 ({})", report.score, report.band);
+    println!("Store: {}   Presence: {}", env.store_detail.as_deref().unwrap_or(&env.store_name), env.verifier_name);
+    println!();
+    for ch in &report.checks {
+        let mark = match ch.level {
+            PostureLevel::Strong => "✓",
+            PostureLevel::Reasonable => "~",
+            PostureLevel::Consider => "!",
+        };
+        println!("  {mark}  {:<22} {}", ch.title, ch.finding);
+        if verbose {
+            println!("         {}", ch.tradeoff);
+        }
+        if let Some(fix) = &ch.suggestion {
+            println!("         → {fix}");
+        }
+    }
+    println!();
+    if verbose {
+        println!("Advisory: Keylo's choices (OS-key vs passphrase, the presence gate vs always-ask) are legitimate; a lower score reflects a wider attack surface, not a mistake.");
+    } else {
+        println!("Run 'keylo audit --verbose' for the tradeoff behind each item, or 'keylo audit --explain <topic>'.");
     }
     Ok(0)
 }

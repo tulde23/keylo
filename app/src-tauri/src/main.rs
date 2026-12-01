@@ -7,6 +7,7 @@
 mod commands;
 mod headless;
 mod mfa;
+mod security;
 mod sync;
 mod transfer;
 mod updates;
@@ -167,6 +168,8 @@ fn main() {
             mfa::mfa_providers,
             mfa::mfa_preflight,
             mfa::mfa_setup,
+            security::security_posture,
+            security::security_help,
         ])
         .setup(move |app| {
             if approving {

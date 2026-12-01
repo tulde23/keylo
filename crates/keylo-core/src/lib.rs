@@ -20,6 +20,7 @@ pub mod mfa;
 pub mod password;
 pub mod paths;
 pub mod platform;
+pub mod posture;
 pub mod pm_export;
 pub mod pm_import;
 pub mod redactor;
