@@ -8,7 +8,7 @@ An **access key** (presented in the `KEYLO_ACCESS_KEY` environment variable) let
 
 So even a fully compromised agent with a broad key can run commands or make requests that *use* a secret, but can't exfiltrate the raw value through Keylo. The command's output and the request's response are both passed through a redactor that replaces any secret value with `[keylo:name]`.
 
-One limit worth stating: an action the key covers (or that you approve) receives the real value, so a command or API call aimed at an attacker's destination would carry it. Scope, approvals, and the audit log — not redaction — are what bound that.
+One limit worth stating: an action the key covers (or that you approve) receives the real value, so a command or API call aimed at an attacker's destination would carry it. Scope, approvals, and the audit log — not redaction — are what bound that. For API calls you can go further with an **egress allowlist** on the secret (`keylo set|edit NAME --allow api.github.com`): `call_with_secrets` will only send that secret to a listed destination (host, optional path, optional methods) and denies any other **before the value is read**, so a value smuggled into a request to another host never leaves. A `{{placeholder}}` left in the URL host can't match a rule, so that fails closed too.
 
 ## Scope is the main dial
 
