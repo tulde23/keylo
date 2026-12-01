@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Keylo — Secrets your AI agent can use but never read</title>
-<meta name="description" content="Keylo hands credentials to the command, not to the agent. It runs the command with your secret and returns only redacted output. No account, no cloud, source you can audit. A product of Admonis LLC.">
+<title>Keylo — The credential broker for your AI agents</title>
+<meta name="description" content="Keylo is a credential broker for AI agents: it runs commands and calls APIs with your secrets and returns only redacted output — the value never reaches the agent. No account, no cloud, source you can audit. A product of Admonis LLC.">
 <meta property="og:title" content="Keylo — Secrets your AI agent can use but never read">
 <meta property="og:description" content="Agent-safe secrets. The agent uses them; it never sees them. No account, no cloud, source you can audit.">
 <meta property="og:type" content="website">
@@ -186,6 +186,7 @@
   .codecard .h{font-size:.82rem;color:var(--muted);padding:10px 16px;border-bottom:1px solid var(--line);font-weight:500}
   pre{margin:0;padding:16px;overflow-x:auto;background:var(--code-bg);font-family:var(--mono);font-size:.84rem;line-height:1.6;color:var(--code-ink)}
   pre .c{color:var(--faint)}
+  pre .s{color:var(--accent-ink)}
 
   /* honest */
   .honest{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:24px}
@@ -233,6 +234,7 @@
     <div class="links">
       <a href="#problem">Problem</a>
       <a href="#how">How it works</a>
+      <a href="#use">Commands &amp; APIs</a>
       <a href="#compare">Compare</a>
       <a href="#features">Features</a>
       <a href="#security">Security</a>
@@ -245,16 +247,16 @@
 </nav>
 
 <header class="hero gut"><div class="wrap">
-  <span class="pill">Agent-safe secrets · free · source-available</span>
+  <span class="pill">A credential broker for AI agents · free · source-available</span>
   <h1>Secrets your AI agent can <span class="grad">use but never read.</span></h1>
-  <p class="lead">Keylo hands credentials to the <b>command</b>, not to the agent. It runs the command with your secret and returns only the output — with the value scrubbed out. No account, no cloud, and the source is yours to audit.</p>
+  <p class="lead">Keylo is a <b>credential broker</b>: your agent names a secret, and Keylo <b>runs the command</b> or <b>calls the API</b> with it, returning only the result — the value scrubbed out. The secret does its job without ever entering the agent's context. No account, no cloud, and the source is yours to audit.</p>
   <div class="cta">
     <a class="btn primary lg" href="https://github.com/tulde23/keylo#install">Install Keylo</a>
     <a class="btn ghost lg" href="#how">See how it works</a>
   </div>
   <div class="trust">
-    <span><b>No tool returns a value</b> — run-only by design</span>
-    <span><b>Windows · macOS · Linux</b></span>
+    <span><b>No tool returns a value</b> — the agent uses, never reads</span>
+    <span><b>Commands &amp; API calls</b> — both value-free</span>
     <span><b>Works with Claude Code</b> &amp; any MCP agent</span>
   </div>
 </div></header>
@@ -262,7 +264,7 @@
 <section id="problem" class="block alt gut"><div class="wrap">
   <p class="eyebrow">The problem</p>
   <h2>Every normal way to give an agent a secret leaks it.</h2>
-  <p class="sub">AI coding agents run commands for you — deploys, migrations, API calls, <code>git push</code>. Those commands need credentials, and a password manager's job ends the moment it hands the value over. Once a value is in an agent's context, it has leaked.</p>
+  <p class="sub">AI agents act for you — they deploy, run migrations, <code>git push</code>, and call APIs like Stripe, GitHub or OpenAI. Every one of those needs a credential, and a password manager's job ends the moment it hands the value over. Once a value is in an agent's context, it has leaked.</p>
   <div class="leaks">
     <div class="leak"><b>.env files &amp; key folders</b><p>Sit in plain text next to your code. Agents read them, quote them back, sometimes commit them.</p></div>
     <div class="leak"><b>Pasting into the chat</b><p>Lands in conversation history, in logs, and wherever that chat is stored or synced.</p></div>
@@ -333,6 +335,31 @@
   </div>
 </div></section>
 
+<section id="use" class="block gut"><div class="wrap">
+  <p class="eyebrow">Two ways to use a secret</p>
+  <h2>Run a command, or call an API. Neither returns the value.</h2>
+  <p class="sub">An agent reaches a service through a CLI or over HTTP. Keylo brokers both: it performs the action with your secret and hands back only the result, with the value replaced by <code>[keylo:name]</code>. Same access keys, same approvals, same audit log.</p>
+  <div class="feat-cols">
+    <div class="codecard"><div class="h">Run a command — <code>run_with_secrets</code></div>
+<pre><span class="c"># the agent asks Keylo to run, by secret name</span>
+run_with_secrets({
+  env: { GITHUB_TOKEN: <span class="s">"github-token"</span> },
+  command: <span class="s">"gh pr list"</span>
+})
+<span class="c"># Keylo runs gh with the token, returns the list;</span>
+<span class="c"># any token in the output → [keylo:github-token]</span></pre></div>
+    <div class="codecard"><div class="h">Call an API — <code>call_with_secrets</code></div>
+<pre><span class="c"># the agent asks Keylo to make the request</span>
+call_with_secrets({
+  url: <span class="s">"https://api.github.com/user/repos"</span>,
+  auth: { scheme: <span class="s">"bearer"</span>, secret: <span class="s">"github-token"</span> }
+})
+<span class="c"># Keylo sends Authorization: Bearer &lt;value&gt;,</span>
+<span class="c"># returns the JSON; the token → [keylo:github-token]</span></pre></div>
+  </div>
+  <p class="sub subhint" style="margin-top:14px">In both, the agent sends a <b>name</b> and gets a <b>result</b>. The value is injected by Keylo, scrubbed from what comes back, and the use is logged — it never enters the conversation.</p>
+</div></section>
+
 <section id="compare" class="block alt gut"><div class="wrap">
   <p class="eyebrow">Keylo vs. secret injection</p>
   <h2>Injection hands over the value. Keylo doesn't.</h2>
@@ -340,11 +367,12 @@
   <div class="tablewrap"><table>
     <thead><tr><th>&nbsp;</th><th>Injection tools</th><th class="keycol">Keylo</th></tr></thead>
     <tbody>
-      <tr><td class="row-h">Does the agent receive the value?</td><td><span class="no">Yes</span> — injected at runtime</td><td class="keycell"><span class="yes">No</span> — run-only; no tool returns a value</td></tr>
-      <tr><td class="row-h">Command output</td><td>Your responsibility</td><td class="keycell">Replaced with <code>[keylo:name]</code> first</td></tr>
+      <tr><td class="row-h">Does the agent receive the value?</td><td><span class="no">Yes</span> — injected at runtime</td><td class="keycell"><span class="yes">No</span> — use-only; no tool returns a value</td></tr>
+      <tr><td class="row-h">How the agent uses a secret</td><td>Reads the value, then does as it likes</td><td class="keycell">Keylo runs the command <i>or</i> calls the API for it</td></tr>
+      <tr><td class="row-h">Command &amp; response output</td><td>Your responsibility</td><td class="keycell">Value replaced with <code>[keylo:name]</code> first</td></tr>
       <tr><td class="row-h">Account / cloud</td><td>Hosted account or server</td><td class="keycell"><span class="yes">None</span> — local-first</td></tr>
       <tr><td class="row-h">Price / source</td><td>Typically paid SaaS, closed</td><td class="keycell">Free, source-available (BSL 1.1)</td></tr>
-      <tr><td class="row-h">Scope control</td><td>Varies</td><td class="keycell">Run-only keys, per-use approval, audit log</td></tr>
+      <tr><td class="row-h">Scope control</td><td>Varies</td><td class="keycell">Use-only keys, per-use approval, audit log</td></tr>
       <tr><td class="row-h">Team governance (SSO, SIEM)</td><td><span class="yes">Yes</span></td><td class="keycell"><span class="no">No</span> — single-dev by design</td></tr>
     </tbody>
   </table></div>
@@ -355,12 +383,13 @@
   <h2>Everything your agents need — and everything you do.</h2>
   <div class="feat-cols">
     <div class="feat">
-      <h3>For agents <span class="k">run-only</span></h3>
+      <h3>For agents <span class="k">use-only</span></h3>
       <ul>
-        <li><b>MCP server</b> (<code>keylo mcp</code>): search secrets, list types, run commands with secrets, request access, browse AWS Secrets Manager.</li>
+        <li><b>MCP server</b> (<code>keylo mcp</code>): search secrets, run commands with them (<code>run_with_secrets</code>), call APIs with them (<code>call_with_secrets</code>), request access, browse AWS Secrets Manager.</li>
+        <li><b>Command and API brokering</b> — a CLI command or an authenticated HTTP request (bearer, basic, custom header or query), performed by Keylo so the value never reaches the agent.</li>
         <li><b>Per-agent access keys</b> covering chosen folders/secrets or everything, with optional expiry — stored only as SHA-256 hashes.</li>
         <li><b>Approvals</b> for anything out of scope: Deny, Allow once, or Always allow — each confirmed with your identity check.</li>
-        <li><b>Output redaction</b> of every value a command received, including values from earlier commands.</li>
+        <li><b>Output redaction</b> of every value a command or API response received, including values from earlier calls.</li>
         <li><b>"Always ask" environments</b>: production secrets need approval every time, whatever the key covers.</li>
         <li><b>Audit log</b> of every agent use, with the calling process chain.</li>
         <li><b>One-step Claude Code setup</b>: <code>keylo keys create … --add-to-claude</code>, or a button in the app.</li>
@@ -399,7 +428,7 @@
     <div class="protect">
       <h3>What Keylo protects against</h3>
       <ul>
-        <li><b>Agents seeing values</b> — they get redacted output, never the value.</li>
+        <li><b>Agents seeing values</b> — they get redacted command output and API responses, never the value.</li>
         <li><b>Agents using secrets they shouldn't</b> — access keys, approvals, "always ask" environments.</li>
         <li><b>Secrets in plaintext files</b> getting committed, synced or shared.</li>
         <li><b>Other users</b> on the same computer.</li>
@@ -452,8 +481,8 @@ claude mcp add keylo --scope user --env KEYLO_ACCESS_KEY=kyl_… -- "/path/to/ke
     <p class="sub" style="margin:0">Keylo fails closed and documents its edges — that candor is what makes the rest trustworthy.</p>
     <ul>
       <li><span><b>Not a team platform.</b> No fleet-wide discovery, SSO/SCIM, or SIEM. For org-wide governance, an injection platform is the right tool.</span></li>
-      <li><span><b>Redaction catches accidents, not intent.</b> A command that transforms a value (base64, hashing) can get it past the redactor. Access keys and approval are the real control.</span></li>
-      <li><span><b>An approved command gets the real value.</b> Keylo stops the agent reading secrets, not a command you chose to run. Don't approve commands you don't understand.</span></li>
+      <li><span><b>Redaction catches accidents, not intent.</b> A command or request that transforms a value (base64, hashing) can get it past the redactor. Access keys and approval are the real control.</span></li>
+      <li><span><b>An approved action gets the real value.</b> Keylo stops the agent reading secrets, not a command or API call you chose to allow — so a request the agent aims at an attacker's URL would carry the value. Don't approve actions you don't understand; the audit log records every one.</span></li>
     </ul>
   </div>
 </div></section>
