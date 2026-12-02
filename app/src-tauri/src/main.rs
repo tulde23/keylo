@@ -105,6 +105,7 @@ fn main() {
             commands::copy_field,
             commands::otp_code,
             commands::save_secret,
+            commands::set_egress,
             commands::delete_secret,
             commands::set_pinned,
             commands::recent,

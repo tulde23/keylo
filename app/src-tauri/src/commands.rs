@@ -630,6 +630,18 @@ pub async fn save_secret(window: WebviewWindow, state: State<'_, AppState>, inpu
     Ok(saved)
 }
 
+/// Replace just a secret's egress allowlist, keeping its value, type, fields and everything else
+/// intact. Lets the detail view change "where agents can send this" without re-entering the editor.
+#[tauri::command]
+pub async fn set_egress(window: WebviewWindow, state: State<'_, AppState>, name: String, rules: Vec<String>) -> Res<SecretInfo> {
+    ensure(&window, &state, "Unlock Keylo", false).await?;
+    let store = SecretStore::default();
+    let secret = store.get(&name).map_err(err)?;
+    let mut draft = SecretDraft::from_secret(&secret);
+    draft.egress = Some(rules.into_iter().map(|r| r.trim().to_string()).filter(|r| !r.is_empty()).collect());
+    store.save(&draft, Some(&name)).map_err(err)
+}
+
 #[tauri::command]
 pub async fn delete_secret(window: WebviewWindow, state: State<'_, AppState>, name: String) -> Res<()> {
     ensure(&window, &state, "Unlock Keylo", false).await?;

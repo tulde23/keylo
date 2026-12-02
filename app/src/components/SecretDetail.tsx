@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, Copy, Eye, EyeOff, Link2, Pencil, Pin, PinOff, Send, Terminal, Trash2 } from "lucide-react";
+import { Check, Copy, Eye, EyeOff, Globe, Link2, Pencil, Pin, PinOff, Plus, Send, Terminal, Trash2, X } from "lucide-react";
 import { api, timeAgo, type AppInfo, type CategorySummary, type PushPreview, type Secret, type SecretType, type VaultProvider } from "../api";
 import type { Run } from "../App";
 import { Modal, SecretIcon, useToast, shortcut } from "./ui";
@@ -267,6 +267,8 @@ export default function SecretDetail(props: {
         )}
       </dl>
 
+      {!link && <EgressBox secret={secret} run={run} onChanged={props.onChanged} />}
+
       <div className="use-box">
         <h3><Terminal size={15} /> Use it in a command</h3>
         <p className="muted">
@@ -320,6 +322,73 @@ export default function SecretDetail(props: {
         </Modal>
       )}
     </section>
+  );
+}
+
+/**
+ * "Where agents can send it" — the egress allowlist in plain language, edited in place. Adding or
+ * removing a site saves immediately (keeping the value and everything else intact), so you never
+ * have to open the editor to see or change it.
+ */
+function EgressBox({ secret, run, onChanged }: { secret: Secret; run: Run; onChanged: (selectName?: string | null) => Promise<void> }) {
+  const toast = useToast();
+  const [adding, setAdding] = useState(false);
+  const [draft, setDraft] = useState("");
+  const rules = secret.egress ?? [];
+
+  const apply = async (next: string[]) => {
+    const saved = await run(() => api.setEgress(secret.name, next));
+    if (saved) await onChanged(secret.name);
+    return !!saved;
+  };
+  const add = async () => {
+    const v = draft.trim();
+    if (!v) return;
+    if (rules.includes(v)) { setDraft(""); setAdding(false); return; }
+    if (await apply([...rules, v])) { toast(`This secret can now reach ${v}.`); setDraft(""); setAdding(false); }
+  };
+  const removeSite = async (r: string) => {
+    if (await apply(rules.filter((x) => x !== r))) toast(rules.length === 1 ? "No longer limited — agents can send it anywhere." : `Removed ${r}.`);
+  };
+
+  return (
+    <div className="egress-box">
+      <h3><Globe size={15} /> Where agents can send it</h3>
+      {rules.length === 0 ? (
+        <p className="muted">
+          Anywhere. An agent using <code>call_with_secrets</code> can send this secret to any site. Limit it to
+          the sites you trust and every other request is blocked before the value is read.
+        </p>
+      ) : (
+        <p className="muted">Only the sites below. Every other request is blocked before the value is read.</p>
+      )}
+      <div className="egress-sites">
+        {rules.map((r) => (
+          <span className="egress-site" key={r}>
+            <code>{r}</code>
+            <button className="icon-button small" aria-label={`Remove ${r}`} title="Remove" onClick={() => removeSite(r)}><X size={14} /></button>
+          </span>
+        ))}
+        {adding ? (
+          <span className="egress-add">
+            <input className="mono" autoFocus value={draft} spellCheck={false} autoComplete="off" placeholder="example.com"
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } if (e.key === "Escape") { setDraft(""); setAdding(false); } }} />
+            <button type="button" className="button small primary" onClick={add}>Add</button>
+            <button type="button" className="button small" onClick={() => { setDraft(""); setAdding(false); }}>Cancel</button>
+          </span>
+        ) : (
+          <button type="button" className="button small" onClick={() => setAdding(true)}>
+            <Plus size={14} /> {rules.length === 0 ? "Limit to a site" : "Add a site"}
+          </button>
+        )}
+      </div>
+      {adding && (
+        <p className="muted small-text">
+          Just the site, like <code>api.github.com</code>. Advanced: add a path or method, like <code>GET api.github.com/repos</code>.
+        </p>
+      )}
+    </div>
   );
 }
 

@@ -262,24 +262,24 @@ export default function SecretEditor(props: {
         </label>
 
         <div className="form-row">
-          <span>Egress allowlist</span>
+          <span>Where agents can send it</span>
           <div className="egress-edit">
             {egress.length === 0 ? (
-              <p className="muted small-text egress-hint">Unrestricted. Add a destination to limit where an agent's <code>call_with_secrets</code> may send this secret.</p>
+              <p className="muted small-text egress-hint">Anywhere. Add a site to limit where an agent's <code>call_with_secrets</code> can send this secret; every other request is blocked before the value is read.</p>
             ) : (
-              <p className="muted small-text egress-hint"><code>call_with_secrets</code> may send this secret only to the destinations below; any other is denied.</p>
+              <p className="muted small-text egress-hint">Only the sites below. Every other request is blocked before the value is read. Just the site, like <code>api.github.com</code> — or add a path or method, like <code>GET api.github.com/repos</code>.</p>
             )}
             {egress.map((rule, i) => (
               <div className="egress-rule" key={i}>
                 <input className="mono" value={rule} spellCheck={false} autoComplete="off"
-                  placeholder="api.github.com   —   or   GET,POST api.github.com/repos/"
+                  placeholder="example.com"
                   onChange={(e) => setEgress((r) => r.map((x, j) => (j === i ? e.target.value : x)))} />
-                <button type="button" className="icon-button" aria-label="Remove rule" title="Remove"
+                <button type="button" className="icon-button" aria-label="Remove site" title="Remove"
                   onClick={() => setEgress((r) => r.filter((_, j) => j !== i))}><X size={16} /></button>
               </div>
             ))}
             <button type="button" className="button small" onClick={() => setEgress((r) => [...r, ""])}>
-              <Plus size={14} /> Add destination
+              <Plus size={14} /> {egress.length === 0 ? "Limit to a site" : "Add a site"}
             </button>
           </div>
         </div>
