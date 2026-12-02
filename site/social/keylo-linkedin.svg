@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" font-family="'Inter','Segoe UI Variable Text','Segoe UI',system-ui,Arial,sans-serif">
+  <!-- Keylo LinkedIn promo (1200x630). Edit text here; export to PNG for posting. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#17161c"/>
+      <stop offset="1" stop-color="#111015"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.78" cy="0.34" r="0.6">
+      <stop offset="0" stop-color="#7C3AED" stop-opacity="0.38"/>
+      <stop offset="0.55" stop-color="#7C3AED" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#7C3AED" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.2"/>
+      <stop offset="0.5" stop-color="#fff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#1E1B4B" stop-opacity="0.1"/>
+    </linearGradient>
+    <clipPath id="piece0"><path d="M18.9,140.2 Q12.0,128.0 18.9,115.8 L55.1,52.2 Q62.0,40.0 76.0,40.0 L156.0,40.0 Q170.0,40.0 163.5,52.4 L130.5,115.6 Q124.0,128.0 130.5,140.4 L163.5,203.6 Q170.0,216.0 156.0,216.0 L76.0,216.0 Q62.0,216.0 55.1,203.8 Z"/></clipPath>
+    <clipPath id="piece1"><path d="M150.5,136.7 Q146.0,128.0 150.5,119.3 L173.9,74.7 Q178.4,66.0 187.1,70.5 L227.3,91.5 Q236.0,96.0 236.0,105.8 L236.0,150.2 Q236.0,160.0 227.3,164.5 L187.1,185.5 Q178.4,190.0 173.9,181.3 Z"/></clipPath>
+  </defs>
+
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <rect width="1200" height="630" fill="url(#glow)"/>
+  <rect x="0" y="0" width="1200" height="6" fill="#7C3AED"/>
+
+  <!-- hero logo, right -->
+  <g transform="translate(812,150) scale(1.30)" opacity="0.98">
+    <g clip-path="url(#piece0)">
+      <path fill="#9333EA" d="M84.0,118.0 L62.0,216.0 L12.0,128.0 Z"/>
+      <path fill="#A855F7" d="M84.0,118.0 L12.0,128.0 L62.0,40.0 Z"/>
+      <path fill="#8B5CF6" d="M84.0,118.0 L62.0,40.0 L170.0,40.0 Z"/>
+      <path fill="#6D28D9" d="M84.0,118.0 L170.0,40.0 L124.0,128.0 Z"/>
+      <path fill="#7C3AED" d="M84.0,118.0 L124.0,128.0 L170.0,216.0 Z"/>
+      <path fill="#5B21B6" d="M84.0,118.0 L170.0,216.0 L62.0,216.0 Z"/>
+      <path fill="url(#sheen)" d="M18.9,140.2 Q12.0,128.0 18.9,115.8 L55.1,52.2 Q62.0,40.0 76.0,40.0 L156.0,40.0 Q170.0,40.0 163.5,52.4 L130.5,115.6 Q124.0,128.0 130.5,140.4 L163.5,203.6 Q170.0,216.0 156.0,216.0 L76.0,216.0 Q62.0,216.0 55.1,203.8 Z"/>
+    </g>
+    <g clip-path="url(#piece1)">
+      <path fill="#DDD6FE" d="M146.0,128.0 L178.4,66.0 L236.0,96.0 Z"/>
+      <path fill="#A78BFA" d="M146.0,128.0 L236.0,96.0 L236.0,160.0 Z"/>
+      <path fill="#7C3AED" d="M146.0,128.0 L236.0,160.0 L178.4,190.0 Z"/>
+      <path fill="url(#sheen)" d="M150.5,136.7 Q146.0,128.0 150.5,119.3 L173.9,74.7 Q178.4,66.0 187.1,70.5 L227.3,91.5 Q236.0,96.0 236.0,105.8 L236.0,150.2 Q236.0,160.0 227.3,164.5 L187.1,185.5 Q178.4,190.0 173.9,181.3 Z"/>
+    </g>
+  </g>
+
+  <!-- wordmark -->
+  <text x="72" y="92" font-size="30" font-weight="700" letter-spacing="0.5" fill="#F4F3F9">keylo</text>
+
+  <!-- eyebrow -->
+  <text x="72" y="214" font-size="17" font-weight="600" letter-spacing="2.6" fill="#A78BFA">CREDENTIAL BROKER FOR AI AGENTS</text>
+
+  <!-- headline -->
+  <text x="70" y="288" font-size="62" font-weight="800" letter-spacing="-1" fill="#F7F6FB">Give agents the task.</text>
+  <text x="70" y="356" font-size="62" font-weight="800" letter-spacing="-1" fill="#F7F6FB">Never the secret.</text>
+
+  <!-- subhead -->
+  <text x="72" y="412" font-size="23" font-weight="400" fill="#B7B6C6">Keylo runs the command or API call with your credential and</text>
+  <text x="72" y="444" font-size="23" font-weight="400" fill="#B7B6C6">redacts it from the output. The raw value never leaves.</text>
+
+  <!-- pills -->
+  <g font-size="17" font-weight="600" fill="#CFC9F7">
+    <g>
+      <rect x="72" y="486" width="186" height="42" rx="21" fill="#7C3AED" fill-opacity="0.15" stroke="#A78BFA" stroke-opacity="0.4"/>
+      <text x="165" y="513" text-anchor="middle">Use-only access</text>
+    </g>
+    <g>
+      <rect x="272" y="486" width="196" height="42" rx="21" fill="#7C3AED" fill-opacity="0.15" stroke="#A78BFA" stroke-opacity="0.4"/>
+      <text x="370" y="513" text-anchor="middle">Egress allowlists</text>
+    </g>
+    <g>
+      <rect x="482" y="486" width="172" height="42" rx="21" fill="#7C3AED" fill-opacity="0.15" stroke="#A78BFA" stroke-opacity="0.4"/>
+      <text x="568" y="513" text-anchor="middle">Full audit log</text>
+    </g>
+  </g>
+
+  <!-- footer -->
+  <text x="72" y="586" font-size="20" font-weight="600" fill="#ECEBF2">keylo.dev<tspan fill="#8A8A98" font-weight="400">   ·   open source   ·   every use audited</tspan></text>
+</svg>
