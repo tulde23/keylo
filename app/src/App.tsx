@@ -5,6 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, LOCKED, message, type AppInfo, type CategorySummary, type PostureReport, type RecentUse, type Secret, type SecretType, type Status } from "./api";
 import CategoryManager from "./components/CategoryManager";
 import FolderBrowser from "./components/FolderBrowser";
+import FolderRail from "./components/FolderRail";
 import ImportPanel from "./components/ImportPanel";
 import LinkPanel from "./components/LinkPanel";
 import LockScreen from "./components/LockScreen";
@@ -48,6 +49,9 @@ function Shell() {
   const [categories, setCategories] = useState<CategorySummary[]>([]);
   const [managingCategories, setManagingCategories] = useState(false);
   const [browsing, setBrowsing] = useState(false);
+  const [railCollapsed, setRailCollapsed] = useState(() => {
+    try { return localStorage.getItem("keylo.folderRail") === "collapsed"; } catch { return false; }
+  });
   const [importing, setImporting] = useState<string[] | null>(null);
   const [linking, setLinking] = useState(false);
   const [posture, setPosture] = useState<PostureReport | null>(null);
@@ -267,6 +271,17 @@ function Shell() {
 
   const isSecretsView = view === "home" || view === "all" || view.startsWith("cat:") || view.startsWith("type:");
   const newSecret = () => setEditing({ secret: null, values: null });
+  const railFolder = view.startsWith("cat:") ? view.slice(4) : null;
+  const selectFolder = (path: string | null) => {
+    setView(path ? `cat:${path}` : "home");
+    setQuery("");
+    setSelected(null);
+  };
+  const toggleRail = () => setRailCollapsed((c) => {
+    const next = !c;
+    try { localStorage.setItem("keylo.folderRail", next ? "collapsed" : "open"); } catch { /* ignore */ }
+    return next;
+  });
   const lockTitle = status.mode !== "never" && status.sessionExpires
     ? `Unlocked until ${new Date(status.sessionExpires).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
     : "Lock";
@@ -300,7 +315,18 @@ function Shell() {
           <span className="conflict-banner-cta">Resolve</span>
         </button>
       )}
-      <div className="main">
+      <div className={`main${isSecretsView ? " with-rail" : ""}${railCollapsed ? " rail-collapsed" : ""}`}>
+        {isSecretsView && (
+          <FolderRail
+            categories={categories}
+            totalSecrets={secrets.length}
+            selected={railFolder}
+            onSelect={selectFolder}
+            onManage={() => setManagingCategories(true)}
+            collapsed={railCollapsed}
+            onToggleCollapse={toggleRail}
+          />
+        )}
         {isSecretsView ? (
           <HomeView
             view={view}
@@ -319,6 +345,8 @@ function Shell() {
             onToggleFolderPin={toggleFolderPin}
             onBrowse={() => setBrowsing(true)}
             onNew={newSecret}
+            run={run}
+            onCategoriesChanged={setCategories}
           />
         ) : view === "activity" ? (
           <ActivityView run={run} version={dataVersion} />

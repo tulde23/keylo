@@ -29,6 +29,7 @@ const SECTIONS: &[Section] = &[
         entries: &[
             e("list", "[search...] [--category C] [--json]", "List secrets; search matches name, category, username, notes and fields (type:login, cat:dev narrow it)"),
             e("categories", "", "List categories with counts"),
+            e("folder allow", "PATH RULE... | --clear", "Egress allowlist for a whole folder: limits every secret in it (and its subfolders) to the listed sites. 'keylo folder show PATH' prints what applies."),
             e("types", "", "List secret types and their fields"),
             e("get", "NAME [--clip] [--out FILE] [--field F] [--both]", "Print the value (a typed secret's main field, or --field F)"),
             e("otp", "NAME [--clip] | NAME --set", "A login's current two-factor code; --set stores its setup key"),

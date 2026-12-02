@@ -201,6 +201,10 @@ export interface CategorySummary {
   ownColor: string | null;
   /** Pinned to the top of the folder list. */
   pinned: boolean;
+  /** Egress allowlist set on this folder itself, for editing. */
+  ownEgress: string[];
+  /** What actually applies to secrets here: this folder's rules plus every ancestor's (the floor). */
+  inheritedEgress: string[];
 }
 
 export interface RecentUse {
@@ -531,6 +535,8 @@ export const api = {
     invoke<CategorySummary[]>("set_category_style", { name, icon, color }),
   setCategoryPinned: (name: string, pinned: boolean) =>
     invoke<CategorySummary[]>("set_category_pinned", { name, pinned }),
+  setCategoryEgress: (name: string, rules: string[]) =>
+    invoke<CategorySummary[]>("set_category_egress", { name, rules }),
   renameCategory: (from: string, to: string) => invoke<CategorySummary[]>("rename_category", { from, to }),
   deleteCategory: (name: string, moveTo: string | null, deleteSecrets: boolean) =>
     invoke<CategorySummary[]>("delete_category", { name, moveTo, deleteSecrets }),

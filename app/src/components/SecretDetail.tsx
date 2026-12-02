@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, Copy, Eye, EyeOff, Globe, Link2, Pencil, Pin, PinOff, Plus, Send, Terminal, Trash2, X } from "lucide-react";
+import { Check, Copy, Eye, EyeOff, Globe, Link2, Lock, Pencil, Pin, PinOff, Plus, Send, Terminal, Trash2, X } from "lucide-react";
 import { api, timeAgo, type AppInfo, type CategorySummary, type PushPreview, type Secret, type SecretType, type VaultProvider } from "../api";
 import type { Run } from "../App";
 import { Modal, SecretIcon, useToast, shortcut } from "./ui";
@@ -267,7 +267,7 @@ export default function SecretDetail(props: {
         )}
       </dl>
 
-      {!link && <EgressBox secret={secret} run={run} onChanged={props.onChanged} />}
+      {!link && <EgressBox secret={secret} inherited={props.category?.inheritedEgress ?? []} run={run} onChanged={props.onChanged} />}
 
       <div className="use-box">
         <h3><Terminal size={15} /> Use it in a command</h3>
@@ -330,11 +330,14 @@ export default function SecretDetail(props: {
  * removing a site saves immediately (keeping the value and everything else intact), so you never
  * have to open the editor to see or change it.
  */
-function EgressBox({ secret, run, onChanged }: { secret: Secret; run: Run; onChanged: (selectName?: string | null) => Promise<void> }) {
+function EgressBox({ secret, inherited, run, onChanged }: { secret: Secret; inherited: string[]; run: Run; onChanged: (selectName?: string | null) => Promise<void> }) {
   const toast = useToast();
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
   const rules = secret.egress ?? [];
+  // The folder's rules (and its ancestors') always apply here and can only be changed on the folder.
+  const fromFolder = inherited.filter((r) => !rules.some((o) => o.toLowerCase() === r.toLowerCase()));
+  const limited = rules.length > 0 || fromFolder.length > 0;
 
   const apply = async (next: string[]) => {
     const saved = await run(() => api.setEgress(secret.name, next));
@@ -348,13 +351,13 @@ function EgressBox({ secret, run, onChanged }: { secret: Secret; run: Run; onCha
     if (await apply([...rules, v])) { toast(`This secret can now reach ${v}.`); setDraft(""); setAdding(false); }
   };
   const removeSite = async (r: string) => {
-    if (await apply(rules.filter((x) => x !== r))) toast(rules.length === 1 ? "No longer limited — agents can send it anywhere." : `Removed ${r}.`);
+    if (await apply(rules.filter((x) => x !== r))) toast(`Removed ${r}.`);
   };
 
   return (
-    <div className="egress-box">
+    <div className={`egress-box${limited ? " on" : ""}`}>
       <h3><Globe size={15} /> Where agents can send it</h3>
-      {rules.length === 0 ? (
+      {!limited ? (
         <p className="muted">
           Anywhere. An agent using <code>call_with_secrets</code> can send this secret to any site. Limit it to
           the sites you trust and every other request is blocked before the value is read.
@@ -363,6 +366,11 @@ function EgressBox({ secret, run, onChanged }: { secret: Secret; run: Run; onCha
         <p className="muted">Only the sites below. Every other request is blocked before the value is read.</p>
       )}
       <div className="egress-sites">
+        {fromFolder.map((r) => (
+          <span className="egress-site inherited" key={`i-${r}`} title={`Set on the ${secret.category ?? "parent"} folder — change it there`}>
+            <Lock size={12} /><code>{r}</code><span className="egress-from">· from folder</span>
+          </span>
+        ))}
         {rules.map((r) => (
           <span className="egress-site" key={r}>
             <code>{r}</code>
@@ -379,13 +387,19 @@ function EgressBox({ secret, run, onChanged }: { secret: Secret; run: Run; onCha
           </span>
         ) : (
           <button type="button" className="button small" onClick={() => setAdding(true)}>
-            <Plus size={14} /> {rules.length === 0 ? "Limit to a site" : "Add a site"}
+            <Plus size={14} /> {limited ? "Add a site" : "Limit to a site"}
           </button>
         )}
       </div>
       {adding && (
         <p className="muted small-text">
           Just the site, like <code>api.github.com</code>. Advanced: add a path or method, like <code>GET api.github.com/repos</code>.
+        </p>
+      )}
+      {fromFolder.length > 0 && (
+        <p className="muted small-text egress-foot">
+          {fromFolder.length === 1 ? "1 site is" : `${fromFolder.length} sites are`} set on the <b>{secret.category}</b> folder and
+          always apply — open that folder to change them. Here you can only add more.
         </p>
       )}
     </div>
