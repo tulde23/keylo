@@ -1267,6 +1267,17 @@ mod tests {
     }
 
     #[test]
+    fn folder_egress_syncs_with_categories_json() {
+        // Egress lives in categories.json, which is a synced file, so a folder policy propagates.
+        let (a, b, _) = pair();
+        fs::write(a.data_dir.join("categories.json"), br#"{"dev":{"icon":"Code24","egress":["api.github.com"]}}"#).unwrap();
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        let catalog = crate::categories::CategoryCatalog::in_dir(&b.data_dir);
+        assert_eq!(catalog.effective_egress("dev"), vec!["api.github.com".to_string()]);
+    }
+
+    #[test]
     fn codes_round_trip_and_a_wrong_one_is_refused() {
         let key: Vec<u8> = (0u8..32).collect();
         let code = encode_code(&key);
