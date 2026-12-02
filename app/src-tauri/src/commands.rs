@@ -763,6 +763,15 @@ pub async fn set_category_pinned(state: State<'_, AppState>, name: String, pinne
     categories(state).await
 }
 
+/// Sets a folder's egress allowlist. It applies to every secret in the folder (and its subfolders,
+/// by inheritance) as a floor a secret can add to but not escape.
+#[tauri::command]
+pub async fn set_category_egress(state: State<'_, AppState>, name: String, rules: Vec<String>) -> Res<Vec<CategorySummary>> {
+    require_unlocked(&state)?;
+    CategoryCatalog::default().set_egress(&name, &rules).map_err(err)?;
+    categories(state).await
+}
+
 /// Renames a category on every secret in it; onto an existing name, merges the two.
 #[tauri::command]
 pub async fn rename_category(window: WebviewWindow, state: State<'_, AppState>, from: String, to: String) -> Res<Vec<CategorySummary>> {

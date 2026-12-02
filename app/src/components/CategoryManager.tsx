@@ -3,7 +3,7 @@ import { Check, Folder, FolderPlus, GripVertical, Plus, Trash2 } from "lucide-re
 import { api, type CategorySummary } from "../api";
 import type { Run } from "../App";
 import { ColorPicker, Drawer, IconPicker, IconTile, useToast } from "./ui";
-import { buildCategoryTree, isUnder, leaf, parentPath, visibleNodes, type CatNode } from "../categoryTree";
+import { buildCategoryTree, isUnder, leaf, parentPath, segments, visibleNodes, type CatNode } from "../categoryTree";
 
 /** Indents an <option> label by its depth with non-breaking spaces. */
 const indent = (depth: number) => "  ".repeat(Math.max(0, depth - 1));
@@ -25,8 +25,12 @@ export default function CategoryManager({ categories, run, onChanged, onClose }:
   const [parent, setParent] = useState("");
   const [dragging, setDragging] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null); // a path, or "" for the top level
-
   const nodes = useMemo(() => visibleNodes(buildCategoryTree(categories), () => true), [categories]);
+  // Choosing a parent in the Add form also focuses the list on that parent's subtree, so when you add
+  // to a parent in a long list you see exactly where the new folder lands. "Top level" shows everything.
+  const scope = parent && nodes.some((n) => n.path.toLowerCase() === parent.toLowerCase()) ? parent : "";
+  const shown = scope ? nodes.filter((n) => isUnder(n.path, scope)) : nodes;
+  const depthBase = scope ? Math.max(0, segments(scope).length - 1) : 0;
 
   const apply = async (call: () => Promise<CategorySummary[]>, done?: string) => {
     const updated = await run(call);
@@ -60,18 +64,27 @@ export default function CategoryManager({ categories, run, onChanged, onClose }:
 
   return (
     <Drawer title="Folders" onClose={onClose} footer={<button className="button primary" onClick={onClose}>Done</button>}>
+      <div className="add-category-label">New folder</div>
       <form className="add-category" onSubmit={(e) => { e.preventDefault(); create(); }}>
+        <input className="add-name" value={name} onChange={(e) => setName(e.target.value)}
+          placeholder="Name it…" aria-label="New folder name" maxLength={64} autoFocus />
+        <span className="add-conn">in</span>
         <select value={parent} onChange={(e) => setParent(e.target.value)} aria-label="Parent folder" title="Where to put it">
           <option value="">Top level</option>
           {nodes.map((n) => <option key={n.path} value={n.path}>{indent(n.depth) + n.name}</option>)}
         </select>
-        <input value={name} onChange={(e) => setName(e.target.value)}
-          placeholder={parent ? `Subfolder of ${leaf(parent)}` : "New folder"} aria-label="New folder name" maxLength={64} />
-        <button className="button" type="submit" disabled={!name.trim()}><Plus size={15} /> Add</button>
+        <button className="button primary" type="submit" disabled={!name.trim()}><Plus size={15} /> Add</button>
       </form>
 
-      {nodes.length === 0 ? (
-        <p className="muted">No folders yet.</p>
+      {scope && (
+        <p className="category-scope-hint muted small-text">
+          Showing <b>{leaf(scope)}</b> and its subfolders.{" "}
+          <button type="button" className="linklike" onClick={() => setParent("")}>Show all folders</button>
+        </p>
+      )}
+
+      {shown.length === 0 ? (
+        <p className="muted">{scope ? "No subfolders here yet." : "No folders yet."}</p>
       ) : (
         <>
           <div className={`category-droptop${dragging ? " armed" : ""}${dropTarget === "" ? " over" : ""}`}
@@ -81,11 +94,12 @@ export default function CategoryManager({ categories, run, onChanged, onClose }:
             Drop here to move to the top level
           </div>
           <ul className="category-list">
-            {nodes.map((node) => (
+            {shown.map((node) => (
               <CategoryRow
                 key={node.path}
                 node={node}
                 nodes={nodes}
+                depthBase={depthBase}
                 expanded={openPath === node.path}
                 onToggle={() => setOpenPath(openPath === node.path ? null : node.path)}
                 onAddSub={() => { setParent(node.path); setName(""); }}
@@ -106,9 +120,10 @@ export default function CategoryManager({ categories, run, onChanged, onClose }:
   );
 }
 
-function CategoryRow({ node, nodes, expanded, onToggle, onAddSub, apply, canDrop, isDragging, isDropTarget, onDragStart, onDragEnd, onDragOver, onDrop }: {
+function CategoryRow({ node, nodes, depthBase, expanded, onToggle, onAddSub, apply, canDrop, isDragging, isDropTarget, onDragStart, onDragEnd, onDragOver, onDrop }: {
   node: CatNode;
   nodes: CatNode[];
+  depthBase: number;
   expanded: boolean;
   onToggle: () => void;
   onAddSub: () => void;
@@ -148,7 +163,7 @@ function CategoryRow({ node, nodes, expanded, onToggle, onAddSub, apply, canDrop
 
   return (
     <li className={`category-row${expanded ? " expanded" : ""}${isDropTarget ? " drop-over" : ""}${isDragging ? " dragging" : ""}`}
-      style={{ marginLeft: (node.depth - 1) * 16 }}
+      style={{ marginLeft: Math.max(0, node.depth - 1 - depthBase) * 16 }}
       draggable onDragStart={onDragStart} onDragEnd={onDragEnd} onDragOver={onDragOver} onDrop={onDrop}>
       <div className="category-main">
         <span className="category-grip" title="Drag onto another folder to nest it"><GripVertical size={15} /></span>

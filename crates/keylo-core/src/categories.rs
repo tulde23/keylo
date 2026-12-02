@@ -27,6 +27,11 @@ pub struct CategorySummary {
     pub own_color: Option<String>,
     /// Pinned to the top of the folder list.
     pub pinned: bool,
+    /// Egress allowlist set on this folder itself, for editing. See [`crate::egress`].
+    pub own_egress: Vec<String>,
+    /// What actually applies to secrets in this folder: this folder's rules plus every ancestor's
+    /// (the "floor" — a folder policy can't be escaped by a secret inside it).
+    pub inherited_egress: Vec<String>,
 }
 
 /// What `categories.json` stores per category: its style plus whether it's pinned. `style` is
@@ -38,6 +43,10 @@ pub struct CategoryMeta {
     pub style: Style,
     #[serde(default, skip_serializing_if = "is_false")]
     pub pinned: bool,
+    /// Egress allowlist for every secret in this folder (and, by inheritance, its subfolders). Empty
+    /// = no folder policy. See [`crate::egress`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub egress: Vec<String>,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -77,12 +86,12 @@ impl CategoryCatalog {
             let Some(c) = &s.category else { continue };
             match out.iter_mut().find(|x| eq_ic(&x.name, c)) {
                 Some(x) => x.count += 1,
-                None => out.push(CategorySummary { name: c.clone(), count: 1, icon: None, color: None, own_icon: None, own_color: None, pinned: false }),
+                None => out.push(CategorySummary { name: c.clone(), count: 1, icon: None, color: None, own_icon: None, own_color: None, pinned: false, own_egress: Vec::new(), inherited_egress: Vec::new() }),
             }
         }
         for name in self.entries.keys() {
             if !out.iter().any(|x| eq_ic(&x.name, name)) {
-                out.push(CategorySummary { name: name.clone(), count: 0, icon: None, color: None, own_icon: None, own_color: None, pinned: false });
+                out.push(CategorySummary { name: name.clone(), count: 0, icon: None, color: None, own_icon: None, own_color: None, pinned: false, own_egress: Vec::new(), inherited_egress: Vec::new() });
             }
         }
         for c in out.iter_mut() {
@@ -92,6 +101,7 @@ impl CategoryCatalog {
                 c.icon = meta.style.icon.clone();
                 c.color = meta.style.color.clone();
                 c.pinned = meta.pinned;
+                c.own_egress = meta.egress.clone();
             }
         }
         out.sort_by_key(|c| c.name.to_lowercase());
@@ -113,6 +123,25 @@ impl CategoryCatalog {
                 ancestor = crate::category::parent(&anc).map(str::to_string);
             }
             resolved.insert(out[i].name.to_lowercase(), (out[i].icon.clone(), out[i].color.clone()));
+        }
+        // Effective egress is the "floor": a folder's own rules plus every ancestor folder's, unioned.
+        // A secret in the folder is bound by all of them and can only add more, never remove these.
+        let own: BTreeMap<String, Vec<String>> =
+            out.iter().map(|c| (c.name.to_lowercase(), c.own_egress.clone())).collect();
+        for c in out.iter_mut() {
+            let mut eff: Vec<String> = Vec::new();
+            let mut node = Some(c.name.clone());
+            while let Some(n) = node {
+                if let Some(rules) = own.get(&n.to_lowercase()) {
+                    for r in rules {
+                        if !eff.iter().any(|e| eq_ic(e, r)) {
+                            eff.push(r.clone());
+                        }
+                    }
+                }
+                node = crate::category::parent(&n).map(str::to_string);
+            }
+            c.inherited_egress = eff;
         }
         out
     }
@@ -165,6 +194,39 @@ impl CategoryCatalog {
         // Keep any pin already on this category; only its style changes here.
         self.entries.entry(key).or_default().style = style;
         self.save()
+    }
+
+    /// Replaces a folder's egress allowlist (empty clears it). Each rule is validated. Creates a bare
+    /// entry for an implicit (secrets-only) folder that didn't have one yet.
+    pub fn set_egress(&mut self, name: &str, rules: &[String]) -> Result<()> {
+        let name = validate(name)?;
+        let clean: Vec<String> = rules.iter().map(|r| r.trim().to_string()).filter(|r| !r.is_empty()).collect();
+        for r in &clean {
+            if !crate::egress::valid(r) {
+                bail!("'{r}' is not a valid destination.");
+            }
+        }
+        let key = self.key(&name).unwrap_or(name);
+        self.entries.entry(key).or_default().egress = clean;
+        self.save()
+    }
+
+    /// The effective egress "floor" for a category path: its own rules plus every ancestor folder's,
+    /// unioned. Empty means no folder restricts this path. Used to enforce the limit on secrets.
+    pub fn effective_egress(&self, category: &str) -> Vec<String> {
+        let mut eff: Vec<String> = Vec::new();
+        let mut node = Some(category.to_string());
+        while let Some(n) = node {
+            if let Some(meta) = self.meta_of(&n) {
+                for r in &meta.egress {
+                    if !eff.iter().any(|e| eq_ic(e, r)) {
+                        eff.push(r.clone());
+                    }
+                }
+            }
+            node = crate::category::parent(&n).map(str::to_string);
+        }
+        eff
     }
 
     /// Renames a category and its whole subtree: `Product Development` → `Products` also moves
@@ -307,6 +369,59 @@ mod tests {
         assert_eq!(category_of(&store, "a").as_deref(), Some("Products/AWS"));
         assert_eq!(category_of(&store, "b").as_deref(), Some("Products/Docker"));
         assert_eq!(category_of(&store, "c").as_deref(), Some("Other"));
+    }
+
+    #[test]
+    fn folder_egress_sets_persists_and_reads_back() {
+        let dir = testing::setup();
+        let mut catalog = CategoryCatalog::in_dir(&dir);
+        catalog.set_egress("AWS", &["api.github.com".into(), "*.amazonaws.com".into()]).unwrap();
+        assert_eq!(catalog.effective_egress("AWS"), vec!["api.github.com".to_string(), "*.amazonaws.com".into()]);
+        // Reloading from disk keeps it (stored in categories.json).
+        assert_eq!(CategoryCatalog::in_dir(&dir).effective_egress("AWS").len(), 2);
+        // Clearing removes the limit.
+        catalog.set_egress("AWS", &[]).unwrap();
+        assert!(catalog.effective_egress("AWS").is_empty());
+    }
+
+    #[test]
+    fn folder_egress_is_a_floor_inherited_by_subfolders() {
+        let dir = testing::setup();
+        let mut catalog = CategoryCatalog::in_dir(&dir);
+        catalog.set_egress("Product Development", &["corp.example.com".into()]).unwrap();
+        catalog.set_egress("Product Development/AWS", &["*.amazonaws.com".into()]).unwrap();
+        // The child is bound by its own rules AND the parent's (union).
+        let eff = catalog.effective_egress("Product Development/AWS");
+        assert!(eff.contains(&"corp.example.com".to_string()));
+        assert!(eff.contains(&"*.amazonaws.com".to_string()));
+        assert_eq!(eff.len(), 2);
+        // The parent is not bound by the child's rule.
+        assert_eq!(catalog.effective_egress("Product Development"), vec!["corp.example.com".to_string()]);
+    }
+
+    #[test]
+    fn all_reports_own_and_inherited_egress() {
+        let dir = testing::setup();
+        let store = SecretStore::new(Some(&dir), Some(&testing::prefix()));
+        let mut catalog = CategoryCatalog::in_dir(&dir);
+        add(&store, "key", "A/B");
+        catalog.set_egress("A", &["a.example.com".into()]).unwrap();
+        catalog.set_egress("A/B", &["b.example.com".into()]).unwrap();
+        let all = catalog.all(&store.list().unwrap());
+        let b = all.iter().find(|c| c.name == "A/B").unwrap();
+        assert_eq!(b.own_egress, vec!["b.example.com".to_string()]);
+        assert!(b.inherited_egress.contains(&"a.example.com".to_string()));
+        assert!(b.inherited_egress.contains(&"b.example.com".to_string()));
+        // The parent carries only its own rule, not the child's.
+        let a = all.iter().find(|c| c.name == "A").unwrap();
+        assert_eq!(a.inherited_egress, vec!["a.example.com".to_string()]);
+    }
+
+    #[test]
+    fn folder_egress_rejects_an_invalid_rule() {
+        let dir = testing::setup();
+        let mut catalog = CategoryCatalog::in_dir(&dir);
+        assert!(catalog.set_egress("AWS", &["/path-without-a-host".into()]).is_err());
     }
 
     #[test]

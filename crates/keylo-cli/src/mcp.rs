@@ -233,6 +233,7 @@ impl Server {
         let limit = opt_int(args, "limit").unwrap_or(50).clamp(1, 200) as usize;
         let all = self.store.list()?;
         let matches = search::filter(&all, query.as_deref(), category.as_deref());
+        let categories = keylo_core::categories::CategoryCatalog::default();
         let results: Vec<Value> = matches
             .iter()
             .take(limit)
@@ -255,9 +256,18 @@ impl Server {
                     }
                 }
                 r.insert("access".into(), json!(if covered { "run" } else { "needs approval" }));
-                if !s.egress.is_empty() {
-                    // Agents see the allowlist so they don't attempt a call that would be denied.
-                    r.insert("egress".into(), json!(s.egress));
+                // Agents see the effective allowlist (the secret's own rules plus any its folder
+                // imposes) so they don't attempt a call that would be denied.
+                let mut egress = s.egress.clone();
+                if let Some(c) = &s.category {
+                    for rule in categories.effective_egress(c) {
+                        if !egress.iter().any(|e| keylo_core::eq_ic(e, &rule)) {
+                            egress.push(rule);
+                        }
+                    }
+                }
+                if !egress.is_empty() {
+                    r.insert("egress".into(), json!(egress));
                 }
                 if let Some(e) = environments_of(s) {
                     r.insert("environments".into(), e);
@@ -554,14 +564,26 @@ impl Server {
 
         // Egress allowlist: deny before any value is read. Checked against the URL as given (before
         // placeholder substitution), so a value smuggled into the host can't match and fails closed.
+        // The effective allowlist is the secret's own rules plus every folder it's under (the floor):
+        // a folder policy applies to all its secrets and can't be escaped by one secret.
+        let categories = keylo_core::categories::CategoryCatalog::default();
         for (_, u) in &uses {
-            if !u.info.egress.is_empty() && !keylo_core::egress::allows(&u.info.egress, &method, &url_in) {
+            let mut effective = u.info.egress.clone();
+            if let Some(cat) = &u.info.category {
+                for r in categories.effective_egress(cat) {
+                    if !effective.iter().any(|e| keylo_core::eq_ic(e, &r)) {
+                        effective.push(r);
+                    }
+                }
+            }
+            if !effective.is_empty() && !keylo_core::egress::allows(&effective, &method, &url_in) {
+                let from_folder = u.info.egress.len() != effective.len();
                 tool_fail!(
-                    "'{}' has an egress allowlist and may not be sent to {}. Allowed: {}. Ask the user to widen it with `keylo edit {} --allow …` if this is intended.",
+                    "'{}' may not be sent to {}. Allowed: {}.{} Ask the user to widen the allowlist if this is intended.",
                     u.info.name,
                     clip(&url_in),
-                    keylo_core::egress::describe(&u.info.egress),
-                    u.info.name
+                    keylo_core::egress::describe(&effective),
+                    if from_folder { " Some of these come from its folder." } else { "" }
                 );
             }
         }

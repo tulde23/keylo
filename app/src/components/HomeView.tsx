@@ -4,6 +4,8 @@ import { type CategorySummary, type RecentUse, type Secret, type SecretType } fr
 import { isUnder, leaf } from "../categoryTree";
 import { IconView, IS_MAC, SecretIcon, shortcut } from "./ui";
 import { TAGLINE } from "./TopBar";
+import FolderEgress from "./FolderEgress";
+import type { Run } from "../App";
 
 /** "home", "cat:PATH", "activity", "security", or "settings" — the top-level view. */
 export type View = string;
@@ -43,6 +45,8 @@ export default function HomeView(props: {
   onToggleFolderPin: (path: string, pinned: boolean) => void;
   onBrowse: () => void;
   onNew: () => void;
+  run: Run;
+  onCategoriesChanged: (cats: CategorySummary[]) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const { query, secrets, categories } = props;
@@ -243,6 +247,10 @@ export default function HomeView(props: {
               <h2>{folderView}</h2>
               <span className="muted">{folderKeys.length === 1 ? "1 key" : `${folderKeys.length} keys`}</span>
             </div>
+            {(() => {
+              const f = categories.find((c) => c.name.toLowerCase() === folderView.toLowerCase());
+              return f ? <FolderEgress folder={f} run={props.run} onChanged={props.onCategoriesChanged} /> : null;
+            })()}
             {folderKeys.length === 0
               ? <p className="home-empty muted">No secrets in this folder yet.</p>
               : <div className="res-card">{folderKeys.map(keyRow)}</div>}

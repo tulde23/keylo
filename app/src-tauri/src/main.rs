@@ -99,6 +99,7 @@ fn main() {
             commands::create_category,
             commands::set_category_style,
             commands::set_category_pinned,
+            commands::set_category_egress,
             commands::rename_category,
             commands::delete_category,
             commands::reveal,

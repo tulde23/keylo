@@ -35,7 +35,7 @@ use zeroize::Zeroizing;
 const FLAGS: &[&str] = &[
     "clip", "yes", "overwrite", "delete-originals", "flat", "plain", "all", "json", "force", "dry-run",
     "password-stdin", "both", "add-to-claude", "help", "stdio", "ask", "no-ask", "check", "set",
-    "sync", "off", "verbose", "allow-clear",
+    "sync", "off", "verbose", "allow-clear", "clear",
 ];
 
 /// Reads `--allow <rule>` (repeatable) and `--allow-clear` into an egress-allowlist override.
@@ -104,6 +104,7 @@ fn run(argv: &[String]) -> CliResult<i32> {
         }
         "list" | "ls" | "search" => list(&mut c, &args),
         "categories" | "cats" => categories(&mut c, &args),
+        "folder" | "folders" => folder_cmd(&mut c, &args),
         "types" => types_cmd(&c, &args),
         "get" => get(&mut c, &args),
         "otp" | "totp" => otp_cmd(&mut c, &args),
@@ -353,6 +354,54 @@ fn categories(c: &mut Context, args: &Args) -> CliResult<i32> {
     let rows: Vec<Vec<String>> = groups.into_iter().map(|(k, n)| vec![k, n.to_string()]).collect();
     terminal::print_table(&["CATEGORY", "SECRETS"], &rows);
     Ok(0)
+}
+
+/// `keylo folder allow <path> [rule...] | --clear` — the egress allowlist for a whole folder. It
+/// applies to every secret in the folder (and its subfolders) as a floor they can add to but not
+/// escape. `keylo folder show <path>` prints the folder's own rules and what effectively applies.
+fn folder_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
+    let action = args.positional(0, "action ('allow' or 'show')")?;
+    let path = args.positional(1, "folder path")?;
+    let mut catalog = CategoryCatalog::default();
+    match action.as_str() {
+        "allow" => {
+            let clear = args.flag("clear");
+            let rules = args.positionals_from(2);
+            args.throw_on_unknown(None)?;
+            if clear {
+                catalog.set_egress(&path, &[])?;
+                info(&format!("Cleared the egress allowlist on '{path}'. Its secrets are no longer limited by the folder."));
+                return Ok(0);
+            }
+            if rules.is_empty() {
+                usage!("List the sites to allow, e.g. keylo folder allow '{path}' api.github.com, or --clear to remove the limit.");
+            }
+            for r in &rules {
+                if !keylo_core::egress::valid(r) {
+                    usage!("'{r}' isn't a valid destination. Use host[/path] with optional methods, e.g. 'api.github.com', '*.github.com', or 'GET,POST api.github.com/repos/'.");
+                }
+            }
+            catalog.set_egress(&path, &rules)?;
+            info(&format!("'{path}' now limits its secrets to: {}.", keylo_core::egress::describe(&rules)));
+            Ok(0)
+        }
+        "show" => {
+            args.throw_on_unknown(Some(2))?;
+            let summary = catalog.all(&c.visible_secrets()?).into_iter().find(|s| eq_ic(&s.name, &path));
+            match summary {
+                Some(s) if !s.inherited_egress.is_empty() => {
+                    info(&format!("'{}' effective limit: {}.", s.name, keylo_core::egress::describe(&s.inherited_egress)));
+                    if s.own_egress.len() != s.inherited_egress.len() {
+                        let own = if s.own_egress.is_empty() { "(none; all inherited from a parent)".to_string() } else { keylo_core::egress::describe(&s.own_egress) };
+                        info(&format!("  set on this folder: {own}"));
+                    }
+                }
+                _ => info(&format!("'{path}' has no egress limit; its secrets can be sent anywhere.")),
+            }
+            Ok(0)
+        }
+        other => usage!("Unknown folder action '{other}'. Use 'allow' or 'show'."),
+    }
 }
 
 fn types_cmd(c: &Context, args: &Args) -> CliResult<i32> {
