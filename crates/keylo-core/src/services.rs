@@ -17,9 +17,13 @@ pub struct Service {
     pub keywords: Vec<String>,
     /// Egress rules (hosts, optionally with path/methods) this service is reached at.
     pub egress: Vec<String>,
-    /// How `call_with_secrets` should present the value: "bearer", "basic", "header"… (informational).
+    /// How `call_with_secrets` should present the value: "bearer", "basic", or "header".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth: Option<String>,
+    /// For `auth: "header"`, the header the raw value goes in (e.g. "x-api-key"). Used to infer the
+    /// scheme when the caller omits it.
+    #[serde(default, rename = "authHeader", skip_serializing_if = "Option::is_none")]
+    pub auth_header: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub docs: Option<String>,
 }
@@ -82,6 +86,16 @@ mod tests {
     fn find_is_case_insensitive() {
         assert_eq!(find("GitHub").unwrap().id, "github");
         assert!(find("nope").is_none());
+    }
+
+    #[test]
+    fn header_auth_carries_its_header_name() {
+        // call_with_secrets infers the scheme from this when the caller omits it.
+        let a = find("anthropic").unwrap();
+        assert_eq!(a.auth.as_deref(), Some("header"));
+        assert_eq!(a.auth_header.as_deref(), Some("x-api-key"));
+        // A bearer service needs no header name.
+        assert_eq!(find("github").unwrap().auth.as_deref(), Some("bearer"));
     }
 
     #[test]

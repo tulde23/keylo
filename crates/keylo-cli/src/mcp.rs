@@ -56,7 +56,7 @@ fn instructions() -> String {
   \"always ask\" (usually prod) open an approval window every time, whatever your key covers.
 - Prefer run_with_secrets: values reach the command as environment variables and are redacted from its output, so they never enter this conversation.
 - For a credential a program reads as a file (service-account/OAuth JSON, kubeconfig, PEM): use run_with_secrets' \"files\" map instead of \"env\". Keylo writes it to a private temp file, sets the variable to its path, and deletes the file when the command finishes. Don't ask for the value to write the file yourself. Binary secrets (a .p12 certificate, a keystore) can only be used this way, never as env.
-- For a service reached over HTTP (an API) rather than a CLI, use call_with_secrets: Keylo makes the request with the secret injected (auth bearer/basic/header/query, or {{placeholder}} tokens), returns the response, and scrubs the secret from it. Prefer run_with_secrets when a CLI exists.
+- For a service reached over HTTP (an API) rather than a CLI, use call_with_secrets: Keylo makes the request with the secret injected (auth bearer/basic/header/query, or {{placeholder}} tokens), returns the response, and scrubs the secret from it. Prefer run_with_secrets when a CLI exists. If you omit auth.scheme for a secret Keylo recognises as a known service, Keylo uses that service's scheme (e.g. Anthropic's x-api-key header); otherwise it defaults to bearer.
 - Some secrets carry an \"egress\" allowlist in search_secrets: call_with_secrets will only send such a secret to a listed destination (host, optional path, optional methods) and denies any other — don't retry a denied call against a different URL; ask the user to widen the allowlist if needed.
 - Keylo never returns secret values to agents. To use one, run a command with run_with_secrets or call an API with call_with_secrets.
 - Using a secret outside your key's scope asks the user to approve it (with {}); an approval
@@ -649,7 +649,26 @@ impl Server {
         };
         // `auth` sugar for the common cases.
         if let Some(a) = auth {
-            let scheme = a.get("scheme").and_then(Value::as_str).unwrap_or("bearer").to_lowercase();
+            // When the agent omits `scheme`, infer it from the known-service catalog for the auth
+            // secret — but only the unambiguous cases: "bearer", and "header" with a known header
+            // name (e.g. Anthropic's x-api-key). "basic" needs a username, so it stays explicit.
+            let svc = auth_ref
+                .as_deref()
+                .and_then(|r| uses.iter().find(|(n, _)| n == r).map(|(_, u)| &u.info))
+                .and_then(|info| {
+                    let type_id = self.type_of(info).map(|t| t.id).unwrap_or_default();
+                    let hints: Vec<&str> = [info.name.as_str(), info.category.as_deref().unwrap_or(""), type_id.as_str()]
+                        .into_iter().filter(|h| !h.is_empty()).collect();
+                    keylo_core::services::suggest(&hints).into_iter().next()
+                });
+            let inferred = svc.as_ref().and_then(|s| match s.auth.as_deref() {
+                Some("bearer") => Some("bearer".to_string()),
+                Some("header") if s.auth_header.is_some() => Some("header".to_string()),
+                _ => None,
+            });
+            let scheme = a.get("scheme").and_then(Value::as_str).map(str::to_lowercase)
+                .or(inferred)
+                .unwrap_or_else(|| "bearer".into());
             let val = value_of(auth_ref.as_deref().unwrap_or_default())?;
             match scheme.as_str() {
                 "bearer" => headers.push(("Authorization".into(), format!("Bearer {val}"))),
@@ -658,8 +677,10 @@ impl Server {
                     headers.push(("Authorization".into(), format!("Basic {}", base64(format!("{user}:{val}").as_bytes()))));
                 }
                 "header" => {
-                    let name = a.get("header").or_else(|| a.get("name")).and_then(Value::as_str).unwrap_or("Authorization");
-                    headers.push((name.to_string(), val.to_string()));
+                    let name = a.get("header").or_else(|| a.get("name")).and_then(Value::as_str).map(str::to_string)
+                        .or_else(|| svc.as_ref().and_then(|s| s.auth_header.clone()))
+                        .unwrap_or_else(|| "Authorization".into());
+                    headers.push((name, val.to_string()));
                 }
                 "query" => {
                     let name = a.get("name").and_then(Value::as_str).unwrap_or("api_key");
