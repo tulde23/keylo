@@ -28,6 +28,7 @@ pub mod redactor;
 pub mod refs;
 pub mod search;
 pub mod secrets;
+pub mod services;
 pub mod store;
 pub mod sync;
 pub mod totp;

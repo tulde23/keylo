@@ -763,6 +763,19 @@ pub async fn set_category_pinned(state: State<'_, AppState>, name: String, pinne
     categories(state).await
 }
 
+/// The bundled catalog of well-known services and their egress hosts (for the "known service" picker).
+#[tauri::command]
+pub fn known_services() -> Vec<keylo_core::services::Service> {
+    keylo_core::services::all()
+}
+
+/// Services suggested for the given hints (a secret's name/path/type, or a folder's name).
+#[tauri::command]
+pub fn suggest_services(hints: Vec<String>) -> Vec<keylo_core::services::Service> {
+    let refs: Vec<&str> = hints.iter().map(|s| s.as_str()).collect();
+    keylo_core::services::suggest(&refs)
+}
+
 /// Sets a folder's egress allowlist. It applies to every secret in the folder (and its subfolders,
 /// by inheritance) as a floor a secret can add to but not escape.
 #[tauri::command]

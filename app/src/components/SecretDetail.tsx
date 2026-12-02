@@ -4,6 +4,7 @@ import { api, timeAgo, type AppInfo, type CategorySummary, type PushPreview, typ
 import type { Run } from "../App";
 import { Modal, SecretIcon, useToast, shortcut } from "./ui";
 import { leaf } from "../categoryTree";
+import EgressSuggest from "./EgressSuggest";
 
 interface Row {
   id: string;
@@ -391,6 +392,11 @@ function EgressBox({ secret, inherited, run, onChanged }: { secret: Secret; inhe
           </button>
         )}
       </div>
+      <EgressSuggest
+        hints={[leaf(secret.name), secret.name, secret.category ?? "", secret.type ?? ""]}
+        existing={[...rules, ...fromFolder]}
+        onAdd={(hosts) => apply([...rules, ...hosts.filter((h) => !rules.some((r) => r.toLowerCase() === h.toLowerCase()))])}
+      />
       {adding && (
         <p className="muted small-text">
           Just the site, like <code>api.github.com</code>. Advanced: add a path or method, like <code>GET api.github.com/repos</code>.

@@ -100,6 +100,8 @@ fn main() {
             commands::set_category_style,
             commands::set_category_pinned,
             commands::set_category_egress,
+            commands::known_services,
+            commands::suggest_services,
             commands::rename_category,
             commands::delete_category,
             commands::reveal,
