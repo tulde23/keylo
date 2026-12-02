@@ -305,8 +305,8 @@ kbd { font-size: 11px; border: 1px solid var(--border); border-radius: 4px; padd
 .svc-chip:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 .svc-chip.ghost { background: transparent; color: var(--muted); border-color: var(--border); }
 .svc-chip.ghost:hover { background: var(--row-hover); color: var(--text); }
-.svc-picker { position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; width: min(440px, 92vw); max-height: 320px;
-  overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); }
+.svc-picker { flex-basis: 100%; width: 100%; margin-top: 2px; max-height: 300px; overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); }
 .svc-picker-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px;
   border-bottom: 1px solid var(--border); font-weight: 600; font-size: 13px; position: sticky; top: 0; background: var(--surface); }
 .svc-list { display: flex; flex-direction: column; padding: 4px; }
