@@ -6,7 +6,7 @@
 <title>Keylo — The credential broker for your AI agents</title>
 <meta name="description" content="Keylo is a credential broker for AI agents: it runs commands and calls APIs with your secrets and returns only redacted output — the value never reaches the agent. No account, no cloud, source you can audit. A product of Admonis LLC.">
 <meta property="og:title" content="Keylo — Secrets your AI agent can use but never read">
-<meta property="og:description" content="Agent-safe secrets. The agent uses them; it never sees them. No account, no cloud, source you can audit.">
+<meta property="og:description" content="The agent uses your secrets; it never reads them. No account, no cloud, source you can audit.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://keylo.dev/">
 <link rel="canonical" href="https://keylo.dev/">
@@ -14,7 +14,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
 <style>
   /* Full marketing site built from the README. Sticky nav -> hero -> problem -> how it works (+flows)
-     -> comparison -> features -> security -> works-with -> quickstart -> honest limits -> CTA/footer.
+     -> comparison -> features -> security -> works-with -> quickstart -> limits -> CTA/footer.
      Keylo violet, violet-biased neutrals, both themes. */
   :root{
     --bg:#f5f3fb; --panel:#ffffff; --panel-2:#faf8ff; --line:#e7e2f4;
@@ -380,7 +380,7 @@ call_with_secrets({
 
 <section id="features" class="block gut"><div class="wrap">
   <p class="eyebrow">Features</p>
-  <h2>Built for your agents, and for you.</h2>
+  <h2>For your agents, and for you.</h2>
   <div class="feat-cols">
     <div class="feat">
       <h3>For agents <span class="k">use-only</span></h3>
@@ -442,7 +442,7 @@ call_with_secrets({
 
 <section class="block gut"><div class="wrap">
   <p class="eyebrow">Works with</p>
-  <h2>Drops into the tools you already use.</h2>
+  <h2>Works with the tools you already use.</h2>
   <div class="chips">
     <span class="chip"><span class="dot"></span>Claude Code</span>
     <span class="chip"><span class="dot"></span>Any MCP agent (Cursor, Codex…)</span>
@@ -457,7 +457,7 @@ call_with_secrets({
 
 <section id="start" class="block alt gut"><div class="wrap">
   <p class="eyebrow">Quick start</p>
-  <h2>Three commands to agent-safe secrets.</h2>
+  <h2>Set up in three commands.</h2>
   <div class="codewrap">
     <div class="codecard"><div class="h">1 · Add a secret (the value is prompted, never shown or kept in shell history)</div>
 <pre><span class="c"># Add via the app, or the CLI:</span>
@@ -476,21 +476,21 @@ claude mcp add keylo --scope user --env KEYLO_ACCESS_KEY=kyl_… -- "/path/to/ke
 </div></section>
 
 <section class="block gut"><div class="wrap">
-  <p class="eyebrow">Honest limits</p>
-  <h2>What Keylo doesn't claim.</h2>
+  <p class="eyebrow">Limits</p>
+  <h2>What Keylo doesn't do.</h2>
   <div class="honest">
-    <p class="sub" style="margin:0">We'd rather tell you where Keylo stops than oversell what it does. Three things it won't do:</p>
+    <p class="sub" style="margin:0">A few things worth knowing:</p>
     <ul>
-      <li><span><b>Built for one developer, not a fleet.</b> No company-wide discovery, SSO/SCIM, or SIEM feeds. To govern secrets across an org, a team platform is the right tool.</span></li>
-      <li><span><b>Redaction stops slips, not schemes.</b> It scrubs values that appear as-is in output; a command or request that first transforms one — base64, a hash — can carry it past. Redaction is a safety net; what actually protects a secret is scope and approval.</span></li>
-      <li><span><b>Whatever you approve gets the real value.</b> Keylo keeps the agent from <i>reading</i> a secret; it doesn't vet the command you let it <i>use</i>. For API calls you can set an <b>egress allowlist</b> so a secret is only ever sent to destinations you name — any other request is denied before the value is read. Past that, approve only actions you understand; every use is on the audit log.</span></li>
+      <li><span><b>It's built for one developer, not a fleet.</b> No company-wide discovery, SSO/SCIM, or SIEM feeds. To manage secrets across an org, use a team platform.</span></li>
+      <li><span><b>Redaction catches values passed through as-is, not ones a command transforms first.</b> It scrubs a value that appears unchanged in output; base64-encode or hash it first and that can carry it past. Redaction is a backstop — scope and approval are what limit a secret.</span></li>
+      <li><span><b>Anything you approve gets the real value.</b> Keylo stops the agent from <i>reading</i> a secret; it doesn't check the command you let it <i>use</i>. For API calls, an <b>egress allowlist</b> limits a secret to destinations you name — any other request is denied before the value is read. Otherwise, approve only actions you understand; every use is on the audit log.</span></li>
     </ul>
   </div>
 </div></section>
 
 <div class="block gut"><div class="wrap">
   <div class="cta-band">
-    <h2>Let your agent use secrets it can never read.</h2>
+    <h2>Let agents use your secrets without reading them.</h2>
     <p>Local-first, free, and source-available. Works with Claude Code and any MCP-capable agent.</p>
     <div class="cta" style="justify-content:center">
       <a class="btn primary lg" href="https://github.com/tulde23/keylo#install">Install Keylo</a>
