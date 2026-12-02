@@ -87,6 +87,17 @@ pub struct BackupSecret {
 }
 
 /// A decrypted backup, held in memory only (values are wiped when it's dropped).
+/// A folder's backed-up metadata: its style plus its own egress allowlist. `style` is flattened so
+/// the on-disk shape stays `{ "Work": { "icon": …, "color": … } }` — backups written before egress
+/// existed (a bare style) still deserialize, with `egress` defaulting to empty.
+#[derive(Serialize, Deserialize, Default, Clone)]
+pub struct CategoryBackup {
+    #[serde(flatten)]
+    pub style: Style,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub egress: Vec<String>,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackupContents {
@@ -94,7 +105,7 @@ pub struct BackupContents {
     pub created_at: DateTime<FixedOffset>,
     pub secrets: Vec<BackupSecret>,
     #[serde(default)]
-    pub categories: BTreeMap<String, Style>,
+    pub categories: BTreeMap<String, CategoryBackup>,
     #[serde(default, with = "b64_map")]
     pub icons: BTreeMap<String, Vec<u8>>,
     #[serde(default, deserialize_with = "null_as_empty")]
@@ -193,11 +204,16 @@ pub fn collect(store: &SecretStore, catalog: &CategoryCatalog, types: &SecretTyp
             egress: info.egress.clone(),
         });
     }
-    let categories: BTreeMap<String, Style> =
-        catalog.all(&infos).into_iter().map(|c| (c.name, Style { icon: c.icon, color: c.color })).collect();
+    let categories: BTreeMap<String, CategoryBackup> = catalog
+        .all(&infos)
+        .into_iter()
+        // Style is the effective (displayed) icon/colour, as before; egress is this folder's OWN
+        // rules only — inherited ones are reconstructed from ancestors on restore.
+        .map(|c| (c.name, CategoryBackup { style: Style { icon: c.icon, color: c.color }, egress: c.own_egress }))
+        .collect();
 
     let mut images = BTreeMap::new();
-    let used = secrets.iter().filter_map(|s| s.icon.as_ref()).chain(categories.values().filter_map(|c| c.icon.as_ref()));
+    let used = secrets.iter().filter_map(|s| s.icon.as_ref()).chain(categories.values().filter_map(|c| c.style.icon.as_ref()));
     for icon in used {
         if icons::is_image(icon) && !images.contains_key(icon) {
             if let Ok(png) = fs::read(icon_file(data_dir, icon)) {
@@ -302,8 +318,8 @@ pub fn restore(
     }
 
     let mut categories_added = 0;
-    for (name, style) in &contents.categories {
-        if catalog.merge(name, style, overwrite)? {
+    for (name, cat) in &contents.categories {
+        if catalog.merge(name, &cat.style, &cat.egress, overwrite)? {
             categories_added += 1;
         }
     }
@@ -457,6 +473,7 @@ mod tests {
         let draft = SecretDraft { name: "api".into(), value: Zeroizing::new(b"s3cret".to_vec()), category: Some("dev".into()), ..Default::default() };
         store.save(&draft, None).unwrap();
         catalog.create("empty", Some("Shield24"), None).unwrap();
+        catalog.set_egress("dev", &["api.github.com".into()]).unwrap(); // folder egress must survive a round trip
 
         let path = dir.join("b.keylo");
         let contents = collect(&store, &catalog, &types, &dir).unwrap();
@@ -473,6 +490,7 @@ mod tests {
         let r = restore(&store2, &mut catalog2, &SecretTypeCatalog::in_dir(&dir2), &dir2, &read_back, false).unwrap();
         assert_eq!((r.added, r.replaced, r.skipped, r.categories_added), (1, 0, 0, 2));
         assert_eq!(&store2.get("dev/api").unwrap().value[..], b"s3cret");
+        assert_eq!(catalog2.effective_egress("dev"), vec!["api.github.com".to_string()]); // folder egress restored
         let r = restore(&store2, &mut catalog2, &SecretTypeCatalog::in_dir(&dir2), &dir2, &read_back, false).unwrap();
         assert_eq!((r.added, r.skipped), (0, 1));
         let r = restore(&store2, &mut catalog2, &SecretTypeCatalog::in_dir(&dir2), &dir2, &read_back, true).unwrap();
