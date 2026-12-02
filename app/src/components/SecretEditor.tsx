@@ -3,6 +3,7 @@ import { Copy, Eye, EyeOff, Plus, ShieldCheck, Wand2, X } from "lucide-react";
 import { api, message, type CategorySummary, type Field, type MfaProvider, type MfaReady, type Secret, type SecretType } from "../api";
 import type { Run } from "../App";
 import CategoryDropdown from "./CategoryDropdown";
+import EgressSuggest from "./EgressSuggest";
 import TypeDropdown from "./TypeDropdown";
 import { ColorPicker, Drawer, IconPicker, Modal, SecretIcon, useToast } from "./ui";
 import { leaf } from "../categoryTree";
@@ -281,6 +282,15 @@ export default function SecretEditor(props: {
             <button type="button" className="button small" onClick={() => setEgress((r) => [...r, ""])}>
               <Plus size={14} /> {egress.length === 0 ? "Limit to a site" : "Add a site"}
             </button>
+            <EgressSuggest
+              hints={[name, category, typeId]}
+              existing={egress.map((r) => r.trim()).filter(Boolean)}
+              onAdd={(hosts) => setEgress((r) => {
+                const cur = r.map((x) => x.trim()).filter(Boolean);
+                const add = hosts.filter((h) => !cur.some((x) => x.toLowerCase() === h.toLowerCase()));
+                return [...cur, ...add];
+              })}
+            />
           </div>
         </div>
         <button type="submit" hidden />

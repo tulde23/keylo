@@ -3,6 +3,7 @@ import { Globe, Lock, Plus, X } from "lucide-react";
 import { api, type CategorySummary } from "../api";
 import type { Run } from "../App";
 import { useToast } from "./ui";
+import EgressSuggest from "./EgressSuggest";
 
 /**
  * "Where agents can send secrets in this folder" — a folder's egress allowlist, in plain language.
@@ -78,6 +79,11 @@ export default function FolderEgress({ folder, run, onChanged }: {
           </button>
         )}
       </div>
+      <EgressSuggest
+        hints={[leafName(folder.name), folder.name]}
+        existing={[...own, ...inherited]}
+        onAdd={(hosts) => apply([...own, ...hosts.filter((h) => !own.some((o) => o.toLowerCase() === h.toLowerCase()))])}
+      />
       <p className="egress-foot muted small-text">
         Applies to every secret in <b>{leafName(folder.name)}</b> and its subfolders.
         {inherited.length > 0 && ` ${inherited.length} ${inherited.length === 1 ? "site is" : "sites are"} inherited from a parent and locked here.`}

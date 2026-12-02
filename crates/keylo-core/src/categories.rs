@@ -172,16 +172,20 @@ impl CategoryCatalog {
         self.save()
     }
 
-    /// Adds a category from elsewhere (a backup). Its style applies when `overwrite_style`, or when
-    /// the existing category has none. Returns whether the category is new.
-    pub fn merge(&mut self, name: &str, style: &Style, overwrite_style: bool) -> Result<bool> {
+    /// Adds a category from elsewhere (a backup). Its style and egress allowlist apply when
+    /// `overwrite`, or when the existing category has none of its own. Returns whether it's new.
+    pub fn merge(&mut self, name: &str, style: &Style, egress: &[String], overwrite: bool) -> Result<bool> {
         let name = validate(name)?;
+        let clean_egress: Vec<String> = egress.iter().map(|r| r.trim().to_string()).filter(|r| !r.is_empty()).collect();
         let key = self.key(&name);
         let is_new = key.is_none();
         let key = key.unwrap_or(name);
         let existing = self.entries.entry(key).or_default();
-        if overwrite_style || (existing.style.icon.is_none() && existing.style.color.is_none()) {
+        if overwrite || (existing.style.icon.is_none() && existing.style.color.is_none()) {
             existing.style = Style { icon: normalize_icon(style.icon.as_deref())?, color: normalize_color(style.color.as_deref())? };
+        }
+        if !clean_egress.is_empty() && (overwrite || existing.egress.is_empty()) {
+            existing.egress = clean_egress;
         }
         self.save()?;
         Ok(is_new)

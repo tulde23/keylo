@@ -190,6 +190,16 @@ export interface SecretType {
   fields: Field[];
 }
 
+/** A known service from the bundled catalog, used to suggest egress rules. */
+export interface Service {
+  id: string;
+  name: string;
+  keywords: string[];
+  egress: string[];
+  auth?: string | null;
+  docs?: string | null;
+}
+
 export interface CategorySummary {
   name: string;
   count: number;
@@ -537,6 +547,8 @@ export const api = {
     invoke<CategorySummary[]>("set_category_pinned", { name, pinned }),
   setCategoryEgress: (name: string, rules: string[]) =>
     invoke<CategorySummary[]>("set_category_egress", { name, rules }),
+  knownServices: () => invoke<Service[]>("known_services"),
+  suggestServices: (hints: string[]) => invoke<Service[]>("suggest_services", { hints }),
   renameCategory: (from: string, to: string) => invoke<CategorySummary[]>("rename_category", { from, to }),
   deleteCategory: (name: string, moveTo: string | null, deleteSecrets: boolean) =>
     invoke<CategorySummary[]>("delete_category", { name, moveTo, deleteSecrets }),

@@ -38,24 +38,42 @@ const FLAGS: &[&str] = &[
     "sync", "off", "verbose", "allow-clear", "clear",
 ];
 
-/// Reads `--allow <rule>` (repeatable) and `--allow-clear` into an egress-allowlist override.
-/// `None` leaves the secret's current policy unchanged; `Some(rules)` replaces it (empty clears).
+/// De-duplicates rules case-insensitively, keeping first-seen order.
+fn dedupe_rules(rules: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for r in rules {
+        if !out.iter().any(|o| o.eq_ignore_ascii_case(&r)) {
+            out.push(r);
+        }
+    }
+    out
+}
+
+/// Reads `--allow <rule>`, `--allow-service <id>` (both repeatable) and `--allow-clear` into an
+/// egress-allowlist override. `None` leaves the secret's current policy unchanged; `Some(rules)`
+/// replaces it (empty clears).
 fn egress_override(args: &Args) -> CliResult<Option<Vec<String>>> {
     if args.flag("allow-clear") {
         return Ok(Some(Vec::new()));
     }
-    let allow = args.options("allow");
+    let mut allow = args.options("allow");
+    for id in args.options("allow-service") {
+        match keylo_core::services::find(&id) {
+            Some(svc) => allow.extend(svc.egress),
+            None => usage!("No known service '{id}'. Run `keylo services` for the list."),
+        }
+    }
     if allow.is_empty() {
         return Ok(None);
     }
     for r in &allow {
         if !keylo_core::egress::valid(r) {
             return Err(CliError::Usage(format!(
-                "Invalid --allow rule '{r}'. Use host[/path] with optional methods, e.g. 'api.github.com', '*.github.com', or 'GET,POST api.github.com/repos/'."
+                "Invalid rule '{r}'. Use host[/path] with optional methods, e.g. 'api.github.com', '*.github.com', or 'GET,POST api.github.com/repos/'."
             )));
         }
     }
-    Ok(Some(allow))
+    Ok(Some(dedupe_rules(allow)))
 }
 
 fn usage_text() -> String {
@@ -105,6 +123,7 @@ fn run(argv: &[String]) -> CliResult<i32> {
         "list" | "ls" | "search" => list(&mut c, &args),
         "categories" | "cats" => categories(&mut c, &args),
         "folder" | "folders" => folder_cmd(&mut c, &args),
+        "services" | "apis" => services_cmd(&c, &args),
         "types" => types_cmd(&c, &args),
         "get" => get(&mut c, &args),
         "otp" | "totp" => otp_cmd(&mut c, &args),
@@ -356,6 +375,26 @@ fn categories(c: &mut Context, args: &Args) -> CliResult<i32> {
     Ok(0)
 }
 
+/// `keylo services [filter]` — the bundled catalog of known services and their egress hosts, used to
+/// fill an egress allowlist with `--service` / `--allow-service`.
+fn services_cmd(_c: &Context, args: &Args) -> CliResult<i32> {
+    let filter = args.optional_positional(0).map(|s| s.to_lowercase());
+    args.throw_on_unknown(Some(1))?;
+    let rows: Vec<Vec<String>> = keylo_core::services::all()
+        .into_iter()
+        .filter(|s| filter.as_ref().is_none_or(|f| s.id.to_lowercase().contains(f) || s.name.to_lowercase().contains(f)))
+        .map(|s| vec![s.id, s.name, s.egress.join(", ")])
+        .collect();
+    if rows.is_empty() {
+        info("No matching services.");
+        return Ok(0);
+    }
+    terminal::print_table(&["ID", "SERVICE", "EGRESS"], &rows);
+    println!();
+    println!("Use one: keylo folder allow <folder> --service <id>  ·  keylo set|edit <name> --allow-service <id>");
+    Ok(0)
+}
+
 /// `keylo folder allow <path> [rule...] | --clear` — the egress allowlist for a whole folder. It
 /// applies to every secret in the folder (and its subfolders) as a floor they can add to but not
 /// escape. `keylo folder show <path>` prints the folder's own rules and what effectively applies.
@@ -366,7 +405,13 @@ fn folder_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     match action.as_str() {
         "allow" => {
             let clear = args.flag("clear");
-            let rules = args.positionals_from(2);
+            let mut rules = args.positionals_from(2);
+            for id in args.options("service") {
+                match keylo_core::services::find(&id) {
+                    Some(svc) => rules.extend(svc.egress),
+                    None => usage!("No known service '{id}'. Run `keylo services` for the list."),
+                }
+            }
             args.throw_on_unknown(None)?;
             if clear {
                 catalog.set_egress(&path, &[])?;
@@ -374,13 +419,14 @@ fn folder_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
                 return Ok(0);
             }
             if rules.is_empty() {
-                usage!("List the sites to allow, e.g. keylo folder allow '{path}' api.github.com, or --clear to remove the limit.");
+                usage!("List the sites to allow, e.g. keylo folder allow '{path}' api.github.com (or --service stripe), or --clear to remove the limit.");
             }
             for r in &rules {
                 if !keylo_core::egress::valid(r) {
                     usage!("'{r}' isn't a valid destination. Use host[/path] with optional methods, e.g. 'api.github.com', '*.github.com', or 'GET,POST api.github.com/repos/'.");
                 }
             }
+            let rules = dedupe_rules(rules);
             catalog.set_egress(&path, &rules)?;
             info(&format!("'{path}' now limits its secrets to: {}.", keylo_core::egress::describe(&rules)));
             Ok(0)
