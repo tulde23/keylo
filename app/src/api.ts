@@ -520,6 +520,7 @@ export const api = {
   copy: (name: string, field?: string, environment: string | null = null) =>
     invoke<number>("copy_field", { name, field: field ?? null, environment }),
   save: (input: SaveInput) => invoke<Secret>("save_secret", { input }),
+  setEgress: (name: string, rules: string[]) => invoke<Secret>("set_egress", { name, rules }),
   remove: (name: string) => invoke<void>("delete_secret", { name }),
   setPinned: (name: string, pinned: boolean) => invoke<void>("set_pinned", { name, pinned }),
   recent: () => invoke<RecentUse[]>("recent"),
