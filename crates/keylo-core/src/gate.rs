@@ -28,6 +28,13 @@ fn env_sealed() -> bool {
     std::env::var(SEALED_ENV).is_ok_and(|v| !v.is_empty() && v != "0")
 }
 
+/// Whether this process is a sealed (sandboxed) `keylo shell` context, read from the environment.
+/// Surfaces that authorize without an [`AccessGate`] (the MCP server's approval path) check this to
+/// refuse interactive escalation: a sandboxed agent can only use what its key already covers.
+pub fn is_sealed_context() -> bool {
+    env_sealed()
+}
+
 pub struct AccessGate {
     mode: HelloMode,
     session_minutes: i64,

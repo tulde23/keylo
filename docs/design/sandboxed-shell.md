@@ -54,6 +54,16 @@ This removes the "agent rides your unlock to `keylo get`" and "agent clears a po
 uses an in-scope secret through the broker (redacted) but is refused on reveal, on mutation, and on an
 out-of-scope secret; the ephemeral key is gone afterward.
 
+**MCP confinement.** An agent's main path is its own `keylo mcp` server, which normally carries a
+standing broad key — so the shell writes an ephemeral MCP registration pointing at a `keylo mcp` that
+inherits the shell's scoped key + `KEYLO_NO_AMBIENT`, exposes it as `KEYLO_MCP_CONFIG`, and for Claude
+Code passes `--strict-mcp-config` so the standing registration is ignored. In a sealed MCP server:
+`search_secrets` returns **only** the key's secrets (out-of-scope names aren't leaked), and an
+out-of-scope `run_with_secrets`/`call_with_secrets` is **denied outright** (no approval dialog — there's
+no human in the box). The **standing** registration (`keys create --add-to-claude`) is now itself
+registered sealed + scoped, so even a directly-launched agent (no shell) is use-only, scoped, and
+can't escalate by dialog — the shell is the stronger per-task option on top.
+
 ### Phase 2 — filesystem isolation (per-platform)
 
 Stop the agent reading your *other* on-disk secrets.

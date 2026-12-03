@@ -22,18 +22,27 @@ pub fn find_cli() -> Option<PathBuf> {
     })
 }
 
-/// The command that registers `keylo_exe mcp` with `token`, for people to run themselves.
+/// The command that registers `keylo_exe mcp` with `token`, for people to run themselves. The server
+/// is registered **sealed** (`KEYLO_NO_AMBIENT=1`): the agent is a use-only, scoped principal that
+/// can never reveal or change anything and can't ride your unlock — out-of-scope requests are denied
+/// outright, not escalated by a dialog.
 pub fn add_command(keylo_exe: &str, token: &str) -> String {
-    format!("claude mcp add {SERVER_NAME} --scope user --env {}={token} -- \"{keylo_exe}\" mcp", access::ENVIRONMENT_VARIABLE)
+    format!(
+        "claude mcp add {SERVER_NAME} --scope user --env {}={token} --env {}=1 -- \"{keylo_exe}\" mcp",
+        access::ENVIRONMENT_VARIABLE,
+        crate::gate::SEALED_ENV
+    )
 }
 
-/// Replaces any "keylo" server with one that runs `keylo_exe mcp` with `token` as its access key.
-/// The key goes into Claude Code's user config (~/.claude.json), which only this account can read.
+/// Replaces any "keylo" server with one that runs `keylo_exe mcp` with `token` as its access key, in a
+/// **sealed** context (`KEYLO_NO_AMBIENT=1`). The key goes into Claude Code's user config
+/// (~/.claude.json), which only this account can read.
 pub fn register(keylo_exe: &str, token: &str) -> Result<()> {
     let cli = find_cli().ok_or_else(|| Error::msg("Claude Code ('claude') wasn't found on PATH."))?;
     run(&cli, &["mcp", "remove", SERVER_NAME, "--scope", "user"], true)?;
     let env = format!("{}={token}", access::ENVIRONMENT_VARIABLE);
-    run(&cli, &["mcp", "add", SERVER_NAME, "--scope", "user", "--env", &env, "--", keylo_exe, "mcp"], false)
+    let sealed = format!("{}=1", crate::gate::SEALED_ENV);
+    run(&cli, &["mcp", "add", SERVER_NAME, "--scope", "user", "--env", &env, "--env", &sealed, "--", keylo_exe, "mcp"], false)
 }
 
 fn run(cli: &Path, args: &[&str], allow_failure: bool) -> Result<()> {

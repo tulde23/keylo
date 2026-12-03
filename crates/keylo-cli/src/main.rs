@@ -1201,12 +1201,35 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
         args.rest.first().map(String::as_str).unwrap_or("")
     ));
 
+    // So an MCP agent is confined to the sandbox too (not just its Bash `keylo` calls): write an
+    // ephemeral MCP registration pointing at a `keylo mcp` server that inherits THIS child's scoped
+    // ephemeral key + KEYLO_NO_AMBIENT. Expose it as KEYLO_MCP_CONFIG, and for Claude Code pass
+    // --strict-mcp-config so its standing (broad baked-key) registration is ignored in favor of ours.
+    let mcp_json = serde_json::json!({
+        "mcpServers": { "keylo": { "type": "stdio", "command": self_path(), "args": ["mcp"] } }
+    });
+    let cfg_path = std::env::temp_dir().join(format!("keylo-shell-mcp-{}.json", std::process::id()));
+    let wrote_cfg = std::fs::write(&cfg_path, serde_json::to_string(&mcp_json).unwrap_or_default()).is_ok();
+    let cfg_str = cfg_path.to_string_lossy().into_owned();
+
+    let mut command = args.rest.clone();
+    let is_claude = command
+        .first()
+        .and_then(|p| std::path::Path::new(p).file_stem().and_then(|s| s.to_str()))
+        .is_some_and(|s| s.eq_ignore_ascii_case("claude"));
+    if is_claude && wrote_cfg {
+        command.splice(1..1, ["--strict-mcp-config".to_string(), "--mcp-config".to_string(), cfg_str.clone()]);
+        info("Claude will reach Keylo only through the sandbox's scoped MCP server (its standing registration is ignored here).");
+    }
+
     // Run the child sealed (KEYLO_NO_AMBIENT) with its key, then revoke the ephemeral key no matter how
     // the child exited.
-    let result = runner::run_with_env(
-        &args.rest,
-        &[("KEYLO_ACCESS_KEY", token.as_str()), (keylo_core::gate::SEALED_ENV, "1")],
-    );
+    let mut env: Vec<(&str, &str)> = vec![("KEYLO_ACCESS_KEY", token.as_str()), (keylo_core::gate::SEALED_ENV, "1")];
+    if wrote_cfg {
+        env.push(("KEYLO_MCP_CONFIG", cfg_str.as_str()));
+    }
+    let result = runner::run_with_env(&command, &env);
+    let _ = std::fs::remove_file(&cfg_path);
     c.config.access_keys.retain(|k| k.id != key_id);
     if c.config.save().is_ok() {
         info("Sandbox closed; its ephemeral key is revoked.");
@@ -1286,8 +1309,11 @@ fn keys(c: &mut Context, args: &Args) -> CliResult<i32> {
             if add_to_claude {
                 keylo_core::claude_code::register(&self_path(), &token)?;
                 info(&format!(
-                    "Created '{name}' and added Keylo to Claude Code (user scope) with it. Restart Claude Code, or run /mcp, to load it."
+                    "Created '{name}' and added Keylo to Claude Code (user scope), sealed — the agent can use its secrets but never reveal or change anything. Restart Claude Code, or run /mcp, to load it."
                 ));
+                if all {
+                    info("Note: this key covers EVERY secret. The agent can't read or change them, but least privilege is better — scope it with --category/--secret, or run agents per-task with 'keylo shell'.");
+                }
                 return Ok(0);
             }
             info(&format!("Created '{name}'. This is the only time the key is shown:"));
