@@ -4,7 +4,6 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, LOCKED, message, type AppInfo, type CategorySummary, type PostureReport, type RecentUse, type Secret, type SecretType, type Status } from "./api";
 import CategoryManager from "./components/CategoryManager";
-import FolderBrowser from "./components/FolderBrowser";
 import FolderRail from "./components/FolderRail";
 import ImportPanel from "./components/ImportPanel";
 import LinkPanel from "./components/LinkPanel";
@@ -48,13 +47,15 @@ function Shell() {
   const [editing, setEditing] = useState<Editing>(null);
   const [categories, setCategories] = useState<CategorySummary[]>([]);
   const [managingCategories, setManagingCategories] = useState(false);
-  const [browsing, setBrowsing] = useState(false);
   const [railCollapsed, setRailCollapsed] = useState(() => {
     try { return localStorage.getItem("keylo.folderRail") === "collapsed"; } catch { return false; }
   });
   const [importing, setImporting] = useState<string[] | null>(null);
   const [linking, setLinking] = useState(false);
   const [posture, setPosture] = useState<PostureReport | null>(null);
+  // Which settings section to open on. The gear opens "general"; the footer version opens "about".
+  const [settingsTab, setSettingsTab] = useState<"general" | "about">("general");
+  const openSettings = (tab: "general" | "about") => { setSettingsTab(tab); setView("settings"); setQuery(""); setSelected(null); };
   const showSecurity = () => { setView("security"); setQuery(""); setSelected(null); };
   const [dropping, setDropping] = useState(false);
   // False from unlock until the first load finishes, so a slow vault (e.g. just after a reinstall)
@@ -297,7 +298,7 @@ function Shell() {
           if (picked?.length) addImports(picked);
         }}
         onLink={() => setLinking(true)}
-        onSettings={() => { setView(view === "settings" ? "home" : "settings"); setQuery(""); setSelected(null); }}
+        onSettings={() => { if (view === "settings") { setView("home"); } else { openSettings("general"); } setQuery(""); setSelected(null); }}
         onActivity={() => { setView("activity"); setQuery(""); setSelected(null); }}
         activityActive={view === "activity"}
         onSecurity={showSecurity}
@@ -343,7 +344,6 @@ function Shell() {
             onClearFolder={() => { setView("home"); setQuery(""); }}
             onTogglePin={togglePin}
             onToggleFolderPin={toggleFolderPin}
-            onBrowse={() => setBrowsing(true)}
             onNew={newSecret}
             run={run}
             onCategoriesChanged={setCategories}
@@ -364,6 +364,7 @@ function Shell() {
             onDataChanged={() => { run(refresh); api.types().then(setTypes).catch(() => {}); }}
             onClose={() => setView("home")}
             version={dataVersion}
+            initialTab={settingsTab}
           />
         ) : null}
       </div>
@@ -389,7 +390,7 @@ function Shell() {
           </aside>
         </div>
       )}
-      <Footer info={info} posture={posture} onOpenSecurity={showSecurity} />
+      <Footer info={info} posture={posture} onOpenSecurity={showSecurity} onOpenAbout={() => openSettings("about")} />
       {editing && (
         <SecretEditor
           secret={editing.secret}
@@ -439,18 +440,6 @@ function Shell() {
         />
       )}
       {dropping && <div className="drop-overlay"><div>Drop files or folders to import them</div></div>}
-      {browsing && !managingCategories && (
-        <FolderBrowser
-          categories={categories}
-          secrets={secrets}
-          recent={recent}
-          activeView={view}
-          onPick={(path) => { setView(`cat:${path}`); setQuery(""); setSelected(null); setBrowsing(false); }}
-          onToggleFolderPin={toggleFolderPin}
-          onManage={() => setManagingCategories(true)}
-          onClose={() => setBrowsing(false)}
-        />
-      )}
       {managingCategories && (
         <CategoryManager
           categories={categories}

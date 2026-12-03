@@ -45,9 +45,11 @@ export default function SettingsView(props: {
   onClose: () => void;
   /** Bumped when Keylo's data changed outside the window: keys, settings and Claude Code's status reload. */
   version: number;
+  /** Which section to open first (e.g. "about" when arriving from the version number). */
+  initialTab?: Tab;
 }) {
   const { info, run } = props;
-  const [tab, setTab] = useState<Tab>("general");
+  const [tab, setTab] = useState<Tab>(props.initialTab ?? "general");
   const toast = useToast();
   const [saved, setSaved] = useState<Settings | null>(null);
   const [draft, setDraft] = useState<Settings | null>(null);
