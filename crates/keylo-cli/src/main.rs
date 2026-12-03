@@ -1116,8 +1116,12 @@ fn run_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     // after the command exits.
     let mut files = if pairs.iter().any(|p| p.4) { Some(runner::SecretFiles::new()?) } else { None };
     let mut env = BTreeMap::new();
-    // The actual secret values in play, for output redaction when this run is captured (not a TTY).
-    // File-delivered secrets contribute only a temp path, which isn't sensitive, so they're not here.
+    // The actual secret values in play, for redacting captured output. Redaction applies to an
+    // AGENT run — one authorized by an access key — matching run_with_secrets. Your own run at the
+    // terminal is never redacted: you own the secrets, and a script that captures `keylo run` output
+    // expects the real value (revealing a value is gated separately, through `keylo get`).
+    // File-delivered secrets contribute only a temp path, which isn't sensitive.
+    let keyed = c.key().is_some();
     let mut redact: Vec<(String, String)> = Vec::new();
     for (var, info, field, environment, as_file) in &pairs {
         let env_name = environment.as_ref().map(|e| e.name.as_str());
@@ -1131,7 +1135,7 @@ fn run_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             env.insert(var.clone(), value);
         }
     }
-    let code = runner::run(&args.rest, &env, &redact);
+    let code = runner::run(&args.rest, &env, if keyed { &redact } else { &[] });
     for v in env.values_mut() {
         zeroize::Zeroize::zeroize(v);
     }
