@@ -65,6 +65,91 @@ pub fn scrub_list<'a>(names: impl Iterator<Item = &'a str>, keep: &[String]) -> 
         .collect()
 }
 
+// ---------------------------------------------------------------------------- credential-store shield
+
+/// Cross-platform **credential-store shield** (sandbox Phase 3, best-effort). Many CLIs read their
+/// credentials from a location named by an environment variable; pointing those at an empty sandbox
+/// directory makes them find *nothing* instead of your real `~/.aws`, `~/.config/gcloud`, etc. — so a
+/// sandboxed agent can't quietly reuse your cloud logins. Returns `(var, value)` pairs to set in the
+/// child, where each value is a path inside `dir`.
+///
+/// This is cooperative, **not a kernel boundary**: a tool that ignores these variables and reads an
+/// absolute path, or the agent reading a credential file directly, is not stopped — that needs real
+/// filesystem isolation (bubblewrap on Linux; see [`bwrap_command`]). It covers the common, cooperative
+/// case with no risk of breaking the agent's own config (which lives elsewhere).
+pub fn credential_store_env(dir: &std::path::Path) -> Vec<(String, String)> {
+    let at = |p: &str| dir.join(p).to_string_lossy().into_owned();
+    vec![
+        ("AWS_SHARED_CREDENTIALS_FILE".into(), at("aws/credentials")),
+        ("AWS_CONFIG_FILE".into(), at("aws/config")),
+        ("AZURE_CONFIG_DIR".into(), at("azure")),
+        ("CLOUDSDK_CONFIG".into(), at("gcloud")),
+        ("DOCKER_CONFIG".into(), at("docker")),
+        ("GH_CONFIG_DIR".into(), at("gh")),
+        ("KUBECONFIG".into(), at("kube/config")),
+    ]
+}
+
+// ---------------------------------------------------------------------------- Linux bubblewrap (opt-in)
+
+/// The credential directories under `$HOME` that [`bwrap_command`] overlays with empty tmpfs, so the
+/// sandboxed child genuinely can't read them (a real kernel boundary, not a redirect). A denylist of
+/// well-known locations: the rest of `$HOME` stays visible so the agent's own config still works.
+pub const SECRET_HOME_DIRS: &[&str] =
+    &[".ssh", ".aws", ".config/gcloud", ".kube", ".docker", ".azure", ".gnupg", ".config/gh", ".netrc", ".npmrc"];
+
+/// Builds the argv that runs `inner` under **bubblewrap** (`bwrap`) on Linux: `$HOME` and the working
+/// directory stay read-write, the system is read-only, and each well-known credential directory is
+/// hidden behind an empty tmpfs — so the agent can't read `~/.ssh`, `~/.aws`, etc. `shares` are paths
+/// to leave visible (un-hide). Pure and unit-testable; the caller runs it only on Linux with `bwrap`
+/// present. This is opt-in (`--isolate-fs`) and should be validated on Linux before relying on it.
+pub fn bwrap_command(bwrap: &str, home: &str, inner: &[String], shares: &[String]) -> Vec<String> {
+    let mut a: Vec<String> = vec![bwrap.to_string()];
+    let mut push = |args: &[&str]| a.extend(args.iter().map(|s| s.to_string()));
+    // Read-only system, a private /proc, /dev and /tmp, then $HOME and the CWD read-write.
+    for d in ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/opt", "/var"] {
+        push(&["--ro-bind-try", d, d]);
+    }
+    push(&["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]);
+    push(&["--bind", home, home]);
+    push(&["--chdir", "."]);
+    // Hide each credential directory behind an empty tmpfs, unless explicitly shared.
+    for rel in SECRET_HOME_DIRS {
+        let path = format!("{}/{}", home.trim_end_matches('/'), rel);
+        if shares.iter().any(|s| s == &path || s == rel) {
+            continue;
+        }
+        push(&["--tmpfs", &path]);
+    }
+    push(&["--die-with-parent", "--unshare-ipc", "--unshare-uts", "--"]);
+    a.extend(inner.iter().cloned());
+    a
+}
+
+#[cfg(test)]
+mod shield_tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn credential_store_points_into_the_sandbox_dir() {
+        let env = credential_store_env(Path::new("/box"));
+        let aws = env.iter().find(|(k, _)| k == "AWS_SHARED_CREDENTIALS_FILE").unwrap();
+        assert!(aws.1.replace('\\', "/").starts_with("/box/aws"));
+        assert!(env.iter().any(|(k, _)| k == "KUBECONFIG"));
+    }
+
+    #[test]
+    fn bwrap_hides_secret_dirs_but_keeps_home_and_can_share() {
+        let argv = bwrap_command("/usr/bin/bwrap", "/home/me", &["claude".into(), "-p".into()], &[".aws".into()]);
+        assert_eq!(argv[0], "/usr/bin/bwrap");
+        assert!(argv.windows(2).any(|w| w[0] == "--bind" && w[1] == "/home/me")); // HOME stays
+        assert!(argv.windows(2).any(|w| w[0] == "--tmpfs" && w[1] == "/home/me/.ssh")); // .ssh hidden
+        assert!(!argv.windows(2).any(|w| w[0] == "--tmpfs" && w[1] == "/home/me/.aws")); // .aws shared
+        assert_eq!(&argv[argv.len() - 2..], &["claude".to_string(), "-p".to_string()]); // command last
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

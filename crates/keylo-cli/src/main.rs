@@ -34,7 +34,7 @@ use zeroize::Zeroizing;
 const FLAGS: &[&str] = &[
     "clip", "yes", "overwrite", "delete-originals", "flat", "plain", "all", "json", "force", "dry-run",
     "password-stdin", "both", "add-to-claude", "help", "stdio", "ask", "no-ask", "check", "set",
-    "sync", "off", "verbose", "allow-clear", "clear", "allow-command-clear", "no-scrub-env",
+    "sync", "off", "verbose", "allow-clear", "clear", "allow-command-clear", "no-scrub-env", "no-shield-fs", "isolate-fs",
 ];
 
 /// De-duplicates rules case-insensitively, keeping first-seen order.
@@ -1161,6 +1161,9 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     let expires = args.option("expires-days");
     let keep_env = args.options("keep-env");
     let no_scrub = args.flag("no-scrub-env");
+    let no_shield = args.flag("no-shield-fs");
+    let isolate_fs = args.flag("isolate-fs");
+    let shares = args.options("share");
     args.throw_on_unknown(None)?;
     if args.positional_count() > 0 {
         usage!("Put the command after '--': keylo shell --secret NAME -- <command>");
@@ -1243,14 +1246,44 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
         info(&format!("Scrubbed {} ambient credential variable(s) from the sandbox: {}.", scrub.len(), scrub.join(", ")));
     }
 
+    // Credential-store shield: point the common credential-reading CLIs at an empty sandbox directory,
+    // so they find no ambient logins (your real ~/.aws, ~/.config/gcloud… stay out of reach via the
+    // cooperative path). Best-effort, not a kernel boundary; --no-shield-fs disables it.
+    let shield_dir = std::env::temp_dir().join(format!("keylo-shell-fs-{}", std::process::id()));
+    let cred_env: Vec<(String, String)> = if no_shield {
+        Vec::new()
+    } else {
+        let _ = std::fs::create_dir_all(&shield_dir);
+        keylo_core::sandbox::credential_store_env(&shield_dir)
+    };
+    if !cred_env.is_empty() {
+        info("Credential-store shield on: cloud CLIs in the sandbox see no ambient logins (use --no-shield-fs to allow them).");
+    }
+
+    // Optional kernel filesystem isolation on Linux: run the command under bubblewrap so it genuinely
+    // can't read ~/.ssh, ~/.aws, etc. Opt-in (--isolate-fs); requires `bwrap`. --share PATH un-hides one.
+    if isolate_fs {
+        match bwrap_wrap(&command, &shares) {
+            Ok(wrapped) => {
+                command = wrapped;
+                info("Filesystem isolation on: the command runs under bubblewrap with your credential directories hidden.");
+            }
+            Err(why) => usage!("{why}"),
+        }
+    }
+
     // Run the child sealed (KEYLO_NO_AMBIENT + sandbox key) with its key, then revoke the ephemeral key
     // no matter how the child exited.
     let mut env: Vec<(&str, &str)> = vec![("KEYLO_ACCESS_KEY", token.as_str()), (keylo_core::gate::SEALED_ENV, "1")];
     if wrote_cfg {
         env.push(("KEYLO_MCP_CONFIG", cfg_str.as_str()));
     }
+    for (k, v) in &cred_env {
+        env.push((k.as_str(), v.as_str()));
+    }
     let result = runner::run_with_env(&command, &env, &scrub);
     let _ = std::fs::remove_file(&cfg_path);
+    let _ = std::fs::remove_dir_all(&shield_dir);
     c.config.access_keys.retain(|k| k.id != key_id);
     if c.config.save().is_ok() {
         info("Sandbox closed; its ephemeral key is revoked.");
@@ -1258,6 +1291,23 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
         info(&format!("Sandbox closed. Couldn't auto-revoke its key; remove it with: keylo keys revoke 'keylo shell {}'.", std::process::id()));
     }
     result
+}
+
+/// Wraps `command` to run under bubblewrap (Linux kernel filesystem isolation), or explains why it
+/// can't. Only Linux with `bwrap` installed; elsewhere `--isolate-fs` is an error, not a silent no-op,
+/// so you never think you're isolated when you aren't.
+#[cfg(target_os = "linux")]
+fn bwrap_wrap(command: &[String], shares: &[String]) -> Result<Vec<String>, String> {
+    let bwrap = keylo_core::links::process::which("bwrap").ok_or_else(|| {
+        "Filesystem isolation needs 'bwrap' (bubblewrap) on PATH — install it (e.g. 'apt install bubblewrap'), or drop --isolate-fs.".to_string()
+    })?;
+    let home = std::env::var("HOME").map_err(|_| "Can't isolate the filesystem: HOME isn't set.".to_string())?;
+    Ok(keylo_core::sandbox::bwrap_command(&bwrap.to_string_lossy(), &home, command, shares))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn bwrap_wrap(_command: &[String], _shares: &[String]) -> Result<Vec<String>, String> {
+    Err("Filesystem isolation (--isolate-fs) uses Linux bubblewrap and isn't available on this platform yet. Pair `keylo shell` with an OS sandbox, a container, or a separate user account instead.".to_string())
 }
 
 fn keys(c: &mut Context, args: &Args) -> CliResult<i32> {
