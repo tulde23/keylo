@@ -235,8 +235,13 @@ impl Server {
         let all = self.store.list()?;
         let matches = search::filter(&all, query.as_deref(), category.as_deref());
         let categories = keylo_core::categories::CategoryCatalog::default();
+        // A sealed (sandboxed) agent can never reach an out-of-scope secret and has no approval path,
+        // so it must not even see their names: show only what its key covers. A standing (non-sealed)
+        // agent sees all names marked "needs approval" so it can ask you for one.
+        let sealed = keylo_core::gate::is_sealed_context();
         let results: Vec<Value> = matches
             .iter()
+            .filter(|s| !sealed || key.covers(s))
             .take(limit)
             .map(|s| {
                 let covered = key.covers(s);
@@ -289,10 +294,12 @@ impl Server {
                 Value::Object(r)
             })
             .collect();
-        let header = if matches.len() > limit {
+        // In a sealed context the list is filtered to the key's secrets, so the count must reflect
+        // what's actually shown — otherwise it leaks that other secrets exist.
+        let header = if !sealed && matches.len() > limit {
             format!("{} matches; showing {limit}.\n", matches.len())
         } else {
-            format!("{} match(es).\n", matches.len())
+            format!("{} match(es).\n", results.len())
         };
         Ok(header + &serde_json::to_string(&results).unwrap())
     }
@@ -878,6 +885,16 @@ impl Server {
         if recent {
             access::audit(op.as_str(), &logged, Some(key), "approved earlier this session")?;
             return Ok(());
+        }
+        // A sandboxed (keylo shell) agent has no human to approve an out-of-scope request: deny it
+        // outright rather than pop an approval dialog that would hang. It can use only what its
+        // ephemeral key already covers.
+        if keylo_core::gate::is_sealed_context() {
+            tool_fail!(
+                "{} {} outside this agent's access-key scope. A sealed agent can't request approval — widen its key's scope (keys create/edit), or launch `keylo shell` with a wider --secret/--category, if it genuinely needs them.",
+                names.join(", "),
+                if names.len() == 1 { "is" } else { "are" }
+            );
         }
         let choice = self.ask(key, "use", &names, reason, command, !always_ask, false);
         if choice == Approval::Denied {

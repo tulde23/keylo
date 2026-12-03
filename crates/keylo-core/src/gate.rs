@@ -17,12 +17,32 @@ const SESSION_ENTROPY: &[u8] = b"keylo:session:v1";
 /// Ticks (100 ns since 0001-01-01) at the Unix epoch.
 const UNIX_EPOCH_TICKS: i64 = 621_355_968_000_000_000;
 
+/// Set (to any non-empty value) in a **sandboxed** Keylo process — the child launched by
+/// `keylo shell`. A sealed gate ignores any standing session unlock and refuses to perform a presence
+/// check: the process can only act as its access key (use secrets through the broker), never ride the
+/// human's unlock to reveal a value or change the vault. `keylo shell` sets it alongside
+/// `KEYLO_ACCESS_KEY`, so an agent running inside the shell is a distinct, lesser principal — not you.
+pub const SEALED_ENV: &str = "KEYLO_NO_AMBIENT";
+
+fn env_sealed() -> bool {
+    std::env::var(SEALED_ENV).is_ok_and(|v| !v.is_empty() && v != "0")
+}
+
+/// Whether this process is a sealed (sandboxed) `keylo shell` context, read from the environment.
+/// Surfaces that authorize without an [`AccessGate`] (the MCP server's approval path) check this to
+/// refuse interactive escalation: a sandboxed agent can only use what its key already covers.
+pub fn is_sealed_context() -> bool {
+    env_sealed()
+}
+
 pub struct AccessGate {
     mode: HelloMode,
     session_minutes: i64,
     session_path: PathBuf,
     // In Always mode, browsing is allowed after one verification in this process.
     browse_unlocked: bool,
+    // A sandboxed (keylo shell) process: never unlock, never prompt — key-only.
+    sealed: bool,
 }
 
 impl AccessGate {
@@ -32,7 +52,19 @@ impl AccessGate {
             session_minutes: config.session_minutes,
             session_path: paths::data_dir().join("session.bin"),
             browse_unlocked: false,
+            sealed: env_sealed(),
         }
+    }
+
+    /// Whether this process is a sealed (sandboxed) context.
+    pub fn is_sealed(&self) -> bool {
+        self.sealed
+    }
+
+    fn sealed_denial() -> Error {
+        Error::AccessDenied(
+            "this is a sandboxed Keylo context (keylo shell): a secret can only be used through the access key here, never revealed or changed. Run it outside the sandbox.".into(),
+        )
     }
 
     pub fn mode(&self) -> HelloMode {
@@ -45,6 +77,9 @@ impl AccessGate {
 
     /// Whether the secret list can be shown without prompting.
     pub fn is_unlocked(&self) -> bool {
+        if self.sealed {
+            return false; // a sandboxed process never rides the human's unlock
+        }
         match self.mode {
             HelloMode::Never => true,
             HelloMode::Session => self.read_session().is_some(),
@@ -58,6 +93,9 @@ impl AccessGate {
 
     /// Whether [`AccessGate::ensure`] would prompt now.
     pub fn needs_verification(&self, value_access: bool) -> bool {
+        if self.sealed {
+            return true; // and it will be refused, not prompted
+        }
         match self.mode {
             HelloMode::Never => false,
             HelloMode::Session => self.read_session().is_none(),
@@ -67,6 +105,9 @@ impl AccessGate {
 
     /// Fails with AccessDenied unless access is (or just became) allowed.
     pub fn ensure(&mut self, owner: isize, message: &str, value_access: bool) -> Result<()> {
+        if self.sealed {
+            return Err(Self::sealed_denial());
+        }
         if !self.needs_verification(value_access) {
             return Ok(());
         }
@@ -110,6 +151,9 @@ impl AccessGate {
     /// Always verifies (ignoring any session) unless the check is off. For changes to the settings
     /// that decide what skips verification.
     pub fn confirm(&self, owner: isize, message: &str) -> Result<()> {
+        if self.sealed {
+            return Err(Self::sealed_denial());
+        }
         if self.mode == HelloMode::Never {
             return Ok(());
         }
