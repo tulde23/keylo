@@ -1,8 +1,9 @@
 # Design: the sandboxed agent shell
 
-Status: **Phases 1–2 shipped** (software boundary + environment isolation); Phases 3–4 (OS
-filesystem/network isolation) proposed. Builds on the broker model (`docs/security/agent-access.md`,
-`docs/security/attack-vectors.md`).
+Status: **Phases 1–3 shipped** (software boundary + environment isolation + filesystem shielding;
+Phase 3 is partial — a cross-platform credential-store shield plus opt-in Linux bubblewrap isolation;
+kernel isolation on Windows/macOS is still open). Phase 4 (network isolation) proposed. Builds on the
+broker model (`docs/security/agent-access.md`, `docs/security/attack-vectors.md`).
 
 ## The gap this closes
 
@@ -30,8 +31,9 @@ A first-class way to run an agent (or any untrusted command) such that:
 4. (Phased) It is **OS-isolated**: a restricted filesystem view and network, so it can't read your other
    on-disk secrets or exfiltrate off the egress allowlist. *(Phases 3–4)*
 
-Shape: `keylo shell [--all | --secret S… | --category C…] [--keep-env VAR…] [--no-scrub-env] -- <command>`,
-and the MCP launcher that confines an agent's `keylo mcp` server to the same scoped, sealed key.
+Shape: `keylo shell [--all | --secret S… | --category C…] [--keep-env VAR…] [--no-scrub-env]
+[--no-shield-fs] [--isolate-fs] [--share PATH…] -- <command>`, and the MCP launcher that confines an
+agent's `keylo mcp` server to the same scoped, sealed key.
 
 ## Design
 
@@ -85,16 +87,29 @@ one; `--no-scrub-env` keeps all. (Verified: launching a child with `AWS_SECRET_A
 This covers secrets carried in the *environment*. Secrets on disk (`~/.ssh`, `~/.aws`) and the network
 are Phases 3–4; they need OS-level isolation and are per-platform.
 
-### Phase 3 — filesystem isolation (per-platform)
+### Phase 3 — filesystem isolation — **PARTIAL**
 
-Stop the agent reading your *other* on-disk secrets.
+Stop the agent reading your *other* on-disk secrets. Two mechanisms, shipped in order of tractability:
 
-- **Linux:** a user namespace + bind-mounts (bubblewrap-style): a minimal rootfs, the project dir
-  read-write, everything else absent; `~/.ssh`, `~/.aws`, keyrings not mounted.
-- **macOS:** `sandbox-exec` profile (or the App Sandbox if packaged) denying file reads outside an
-  allowlist.
-- **Windows:** a restricted token + separate desktop/Job Object, or AppContainer with explicit
-  capability grants; deny the user profile dirs. (Hardest; may ship later than the Unix variants.)
+**3a. Credential-store shield (cross-platform, default on).** Many CLIs read their credentials from a
+location named by an environment variable, so `keylo shell` points those at an empty sandbox directory
+(`keylo_core::sandbox::credential_store_env`): `AWS_SHARED_CREDENTIALS_FILE`, `AWS_CONFIG_FILE`,
+`AZURE_CONFIG_DIR`, `CLOUDSDK_CONFIG`, `DOCKER_CONFIG`, `GH_CONFIG_DIR`, `KUBECONFIG`. The cloud CLIs
+then find *no* ambient login instead of your real `~/.aws`, `~/.config/gcloud`, etc. `--no-shield-fs`
+disables it. This is **cooperative, not a kernel boundary**: a tool that reads an absolute path anyway,
+or the agent reading a credential file directly, is not stopped — that's 3b.
+
+**3b. Kernel isolation via bubblewrap (Linux, opt-in `--isolate-fs`).** On Linux with `bwrap` present,
+the command runs under bubblewrap (`keylo_core::sandbox::bwrap_command`): the system read-only, `$HOME`
+and the working directory read-write, and each well-known credential directory (`~/.ssh`, `~/.aws`,
+`~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.azure`, `~/.gnupg`, `~/.config/gh`, `~/.netrc`,
+`~/.npmrc`) overlaid with an empty tmpfs — a *real* kernel boundary. The rest of `$HOME` stays visible
+so the agent's own config still works (a denylist, so an unusual credential path could still leak).
+`--share PATH` un-hides one. On a non-Linux host `--isolate-fs` is a clear error, never a silent no-op.
+
+**Still open:** macOS `sandbox-exec` and Windows AppContainer/restricted-token isolation. Both are
+materially harder (AppContainer tends to break general agents, which need network, their install dir,
+temp and node), so the Unix path landed first; the Windows kernel boundary remains future work.
 
 ### Phase 4 — network isolation
 
@@ -113,16 +128,19 @@ Make the egress allowlist a *kernel* boundary, not just Keylo's own check.
 | Agent lifts the seal by clearing `KEYLO_NO_AMBIENT` | n/a | **denied** (seal rides the key) | — | — | — |
 | Agent reads a credential you exported (`$GITHUB_TOKEN`) | **open** | open | **scrubbed** | scrubbed | scrubbed |
 | Agent feeds a secret to an arbitrary program | command allowlist | command allowlist | command allowlist | command allowlist | — |
-| Agent reads `~/.ssh`, `~/.aws`, cookies | **open** (it's you) | open | open | **denied** | denied |
+| Agent reuses your cloud login via a CLI (`aws`, `gcloud`…) | **open** | open | open | **shielded** (CLIs see no creds) | shielded |
+| Agent reads `~/.ssh`, `~/.aws` files directly | **open** (it's you) | open | open | **hidden on Linux** (`--isolate-fs`); open elsewhere | hidden |
 | Agent POSTs an extracted value off-allowlist | redaction (shallow) | redaction | redaction | redaction | **denied** |
 
 ## Residual / open questions
 
 - A secret with **no** command allowlist is still usable by any command *inside* the key's scope — the
   sandbox narrows the blast radius, not the posture nudge's job (command-lock agent-reachable secrets).
-- **Direct file tampering remains the irreducible escape:** a process running as you can still edit
-  `config.json` to add its own (non-sandboxed) key, or read `~/.ssh`/`~/.aws` directly. Only Phase 3
-  (filesystem isolation) closes that — it's the boundary that finally makes the agent "not you."
+- **Direct file tampering is the irreducible escape off Linux:** a process running as you can still edit
+  `config.json` to add its own (non-sandboxed) key, or read `~/.ssh`/`~/.aws` directly. On Linux
+  `--isolate-fs` (bubblewrap) closes the file-read half with a kernel boundary; on Windows/macOS it's
+  still open until their kernel-isolation backends land. It's the boundary that finally makes the agent
+  "not you."
 - Env scrubbing is a denylist; an unusually-named credential variable (no telltale suffix, not a known
   name) would slip through. `--keep-env`/`--no-scrub-env` tune it; a stricter allowlist mode is
   possible but risks breaking tools that need ordinary variables.

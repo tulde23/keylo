@@ -636,11 +636,19 @@ keylo shell --category ci --secret deploy/aws-key -- ./agent-task.sh
 (auto-revoked when it exits) in a *sealed* context. Inside, the command can **use** the listed secrets
 through the broker — but can never reveal a value, change the vault, or touch anything outside its
 scope, even while your own vault is unlocked, and it can't lift the seal by clearing its environment.
-The credential variables you've exported (`$AWS_SECRET_ACCESS_KEY`, `$GITHUB_TOKEN`, …) are stripped
-from it too (`--keep-env VAR` keeps one, `--no-scrub-env` keeps all). For Claude Code it also confines
-the agent's own MCP server to the same scoped key. It's a software boundary, not a kernel one yet — it
-doesn't stop the agent reading your *other* on-disk files — so for untrusted code pair it with an OS
-sandbox or container. See [`docs/design/sandboxed-shell.md`](docs/design/sandboxed-shell.md).
+It also shrinks the agent's reach beyond Keylo:
+
+- the credential variables you've exported (`$AWS_SECRET_ACCESS_KEY`, `$GITHUB_TOKEN`, …) are **stripped**
+  (`--keep-env VAR` keeps one, `--no-scrub-env` keeps all);
+- the common cloud CLIs are pointed at an empty sandbox dir, so they find **no ambient login** instead
+  of your real `~/.aws`, `~/.config/gcloud`, … (`--no-shield-fs` to allow them);
+- on Linux, `--isolate-fs` runs the command under **bubblewrap** with your credential directories
+  (`~/.ssh`, `~/.aws`, …) hidden behind empty tmpfs — a real kernel boundary (`--share PATH` un-hides one);
+- for Claude Code it confines the agent's own MCP server to the same scoped key.
+
+It's still a software boundary off Linux — it doesn't stop an agent reading your *other* on-disk files or
+editing Keylo's config directly — so for untrusted code pair it with an OS sandbox or container.
+See [`docs/design/sandboxed-shell.md`](docs/design/sandboxed-shell.md).
 
 ### Linked secrets and vaults
 

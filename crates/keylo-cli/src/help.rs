@@ -48,7 +48,7 @@ const SECTIONS: &[Section] = &[
         entries: &[
             e("run", "--env VAR=NAME [--file VAR=NAME]... -- CMD [ARGS]", "Run CMD with secrets as environment variables; --file writes one to a temp file and sets VAR to its path"),
             e("", "", "NAME:FIELD maps one field (prod-db:password); NAME@ENV picks a per-environment link"),
-            e("shell", "[--all | --secret S... --category C...] [--expires-days N] [--keep-env VAR...] [--no-scrub-env] -- CMD [ARGS]", "Run CMD (an agent, a build) as a sandboxed, use-only principal: a scoped ephemeral key in a sealed context that can't ride your unlock — it can use the listed secrets through the broker, never reveal or change them, and can't lift the seal. Ambient credential env vars (AWS keys, tokens…) are stripped; --keep-env keeps one, --no-scrub-env keeps all."),
+            e("shell", "[--all | --secret S... --category C...] [--keep-env VAR...] [--no-scrub-env] [--no-shield-fs] [--isolate-fs] [--share PATH...] -- CMD [ARGS]", "Run CMD (an agent, a build) as a sandboxed, use-only principal: a scoped ephemeral key in a sealed context that can't ride your unlock — use the listed secrets through the broker, never reveal/change them, can't lift the seal. Ambient credential env vars are stripped (--keep-env/--no-scrub-env); cloud CLIs see no ambient logins (--no-shield-fs); --isolate-fs hides your credential dirs via bubblewrap (Linux), --share un-hides one."),
         ],
     },
     Section {
