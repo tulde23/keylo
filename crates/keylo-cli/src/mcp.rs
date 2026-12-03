@@ -238,7 +238,7 @@ impl Server {
         // A sealed (sandboxed) agent can never reach an out-of-scope secret and has no approval path,
         // so it must not even see their names: show only what its key covers. A standing (non-sealed)
         // agent sees all names marked "needs approval" so it can ask you for one.
-        let sealed = keylo_core::gate::is_sealed_context();
+        let sealed = keylo_core::gate::is_sealed_context() || key.sandboxed;
         let results: Vec<Value> = matches
             .iter()
             .filter(|s| !sealed || key.covers(s))
@@ -889,7 +889,7 @@ impl Server {
         // A sandboxed (keylo shell) agent has no human to approve an out-of-scope request: deny it
         // outright rather than pop an approval dialog that would hang. It can use only what its
         // ephemeral key already covers.
-        if keylo_core::gate::is_sealed_context() {
+        if keylo_core::gate::is_sealed_context() || key.sandboxed {
             tool_fail!(
                 "{} {} outside this agent's access-key scope. A sealed agent can't request approval — widen its key's scope (keys create/edit), or launch `keylo shell` with a wider --secret/--category, if it genuinely needs them.",
                 names.join(", "),

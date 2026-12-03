@@ -69,8 +69,8 @@ having Keylo run commands with them, and never **read** them. This is a summary;
   password; keep one, and its password, somewhere other than Keylo. Synced installs can also recover
   from another device with the join code.
 - **An agent, or any program, with unrestricted shell access as you.** Keylo's protection holds for
-  agents that use secrets through Keylo (the MCP server or `keylo run`). It doesn't sandbox the agent.
-  A program running as you can read the same store Keylo uses:
+  agents that use secrets through Keylo (the MCP server or `keylo run`). A program running as you can
+  otherwise read the same store Keylo uses:
   - **Windows:** the vault's key is protected with DPAPI, which any program running as your user can
     ask Windows to decrypt, so such a program can decrypt the vault's values (as it could read
     Credential Manager).
@@ -80,10 +80,16 @@ having Keylo run commands with them, and never **read** them. This is a summary;
     before any program other than Keylo reads it (a program that reads it can then decrypt the vault's
     values). Deny the prompt unless you started that program yourself.
 
-  To keep an agent from going around Keylo, limit what its shell can do: run it in a sandbox, a
-  container or dev container, or as a different user account, and use your agent's own permission
-  rules to block commands that read credential stores. `keylo get` always asks for your identity
-  check, so it can't be used silently.
+  To keep an agent from going around Keylo, run it with **`keylo shell`** — it launches the agent as a
+  distinct, lesser principal: a scoped, ephemeral access key in a **sealed** context that can't ride
+  your unlock, can't reveal or mutate, denies anything outside its scope (on both the Bash `keylo`
+  path and the agent's MCP server), can't lift the seal by clearing its environment, and has your
+  exported credential variables (`$AWS_SECRET_ACCESS_KEY`, `$GITHUB_TOKEN`, …) stripped from it. It is
+  a software boundary, not yet a kernel one: a program running as you can still read your *other*
+  on-disk credentials or edit Keylo's config files directly, so for untrusted code also use an OS
+  sandbox, a container or dev container, or a separate user account. `keylo get` always asks for your
+  identity check, so it can't be used silently, and a **master passphrase** keeps the vault — hence all
+  agent access — locked until you unlock it. See `docs/design/sandboxed-shell.md`.
 - **A command you approve.** It receives the real value and can do anything with it, including sending
   it elsewhere or encoding it so the redactor doesn't recognise it. Redaction catches accidental
   leaks, not deliberate ones. Don't approve commands you don't understand.

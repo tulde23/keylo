@@ -625,6 +625,23 @@ keylo keys revoke NAME
 keylo mcp                                      # the MCP server (started by agents; in a terminal it explains itself)
 ```
 
+### Sandboxing an agent
+
+```bash
+keylo shell --secret github-token -- claude          # run an agent scoped to one secret
+keylo shell --category ci --secret deploy/aws-key -- ./agent-task.sh
+```
+
+`keylo shell` runs a command as a **distinct, lesser principal**: a scoped, ephemeral access key
+(auto-revoked when it exits) in a *sealed* context. Inside, the command can **use** the listed secrets
+through the broker — but can never reveal a value, change the vault, or touch anything outside its
+scope, even while your own vault is unlocked, and it can't lift the seal by clearing its environment.
+The credential variables you've exported (`$AWS_SECRET_ACCESS_KEY`, `$GITHUB_TOKEN`, …) are stripped
+from it too (`--keep-env VAR` keeps one, `--no-scrub-env` keeps all). For Claude Code it also confines
+the agent's own MCP server to the same scoped key. It's a software boundary, not a kernel one yet — it
+doesn't stop the agent reading your *other* on-disk files — so for untrusted code pair it with an OS
+sandbox or container. See [`docs/design/sandboxed-shell.md`](docs/design/sandboxed-shell.md).
+
 ### Linked secrets and vaults
 
 ```bash

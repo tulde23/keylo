@@ -52,7 +52,9 @@ impl AccessGate {
             session_minutes: config.session_minutes,
             session_path: paths::data_dir().join("session.bin"),
             browse_unlocked: false,
-            sealed: env_sealed(),
+            // Sealed by the environment marker OR by a sandbox key — the latter can't be cleared by a
+            // sandboxed process, so it can't lift its own seal by unsetting KEYLO_NO_AMBIENT.
+            sealed: env_sealed() || crate::access::env_key_is_sandboxed(config),
         }
     }
 

@@ -25,6 +25,7 @@ pub mod paths;
 pub mod platform;
 pub mod posture;
 pub mod pm_export;
+pub mod sandbox;
 pub mod pm_import;
 pub mod redactor;
 pub mod refs;
