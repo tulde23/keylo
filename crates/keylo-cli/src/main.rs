@@ -159,6 +159,7 @@ fn run(argv: &[String]) -> CliResult<i32> {
         "edit" => edit(&mut c, &args),
         "rm" | "delete" | "remove" => remove(&mut c, &args),
         "run" => run_cmd(&mut c, &args),
+        "shell" | "sandbox" => shell_cmd(&mut c, &args),
         "keys" | "key" => keys(&mut c, &args),
         "mcp" => {
             if args.flag("stdio") || terminal::input_redirected() {
@@ -1140,6 +1141,79 @@ fn run_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     }
     drop(files); // wipe and remove the temporary files
     code
+}
+
+/// `keylo shell [--all | --secret S... --category C...] [--expires-days N] -- <command>` — run a
+/// command (an agent, a build, anything untrusted) as a **distinct, lesser principal**: a scoped,
+/// ephemeral access key, in a *sealed* context that can't ride your session unlock. Inside the shell a
+/// secret can be *used* through the broker (run_with_secrets / call_with_secrets) within the key's
+/// scope and allowlists, but never revealed or changed — so even though your own vault is unlocked,
+/// the child is use-only and bounded. This is Phase 1 of the sandbox (docs/design/sandboxed-shell.md):
+/// the software boundary. Filesystem/network isolation come in later phases.
+fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
+    let all = args.flag("all");
+    let cats = args.options("category");
+    let secrets = args.options("secret");
+    let expires = args.option("expires-days");
+    args.throw_on_unknown(None)?;
+    if args.positional_count() > 0 {
+        usage!("Put the command after '--': keylo shell --secret NAME -- <command>");
+    }
+    if args.rest.is_empty() {
+        usage!("Give a command to run in the sandbox, after '--', e.g. keylo shell --secret github-token -- claude");
+    }
+    if !all && cats.is_empty() && secrets.is_empty() {
+        usage!("Scope the sandbox: --secret NAME… and/or --category C…, or --all. The command can only use what you list.");
+    }
+    // A short expiry backstops cleanup: if this process is killed before it can revoke the key, the
+    // key still lapses on its own.
+    let days = match expires {
+        None => 1,
+        Some(d) => match d.parse::<i64>() {
+            Ok(n) if n > 0 => n,
+            _ => usage!("--expires-days must be a positive number."),
+        },
+    };
+    // Minting a key writes config and is privileged — a fresh presence check: you authorize the box.
+    c.mutate("create an ephemeral sandbox access key")?;
+    let (mut key, token) = access::create(&format!("keylo shell {}", std::process::id()), Some(days));
+    key.categories = dedup_ic(cats.clone());
+    key.secrets = dedup_ic(secrets.clone());
+    key.scope = if all { KeyScope::All } else { KeyScope::Selected };
+    let key_id = key.id.clone();
+    c.config.access_keys.push(key);
+    c.config.save()?;
+
+    let scope = if all {
+        "every secret".to_string()
+    } else {
+        let mut parts = Vec::new();
+        if !secrets.is_empty() {
+            parts.push(secrets.join(", "));
+        }
+        if !cats.is_empty() {
+            parts.push(format!("categories {}", cats.join(", ")));
+        }
+        parts.join("; ")
+    };
+    info(&format!(
+        "Sandbox: '{}' runs as a use-only key scoped to {scope}. It can use those secrets through the broker — not reveal or change them — and can't touch anything else, even though your vault is unlocked.",
+        args.rest.first().map(String::as_str).unwrap_or("")
+    ));
+
+    // Run the child sealed (KEYLO_NO_AMBIENT) with its key, then revoke the ephemeral key no matter how
+    // the child exited.
+    let result = runner::run_with_env(
+        &args.rest,
+        &[("KEYLO_ACCESS_KEY", token.as_str()), (keylo_core::gate::SEALED_ENV, "1")],
+    );
+    c.config.access_keys.retain(|k| k.id != key_id);
+    if c.config.save().is_ok() {
+        info("Sandbox closed; its ephemeral key is revoked.");
+    } else {
+        info(&format!("Sandbox closed. Couldn't auto-revoke its key; remove it with: keylo keys revoke 'keylo shell {}'.", std::process::id()));
+    }
+    result
 }
 
 fn keys(c: &mut Context, args: &Args) -> CliResult<i32> {

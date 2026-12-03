@@ -1,6 +1,6 @@
 # Design: the sandboxed agent shell
 
-Status: **proposed** (next initiative). Owner: TBD. Supersedes nothing; builds on the broker model
+Status: **Phase 1 shipped**; Phases 2–3 proposed. Builds on the broker model
 (`docs/security/agent-access.md`, `docs/security/attack-vectors.md`).
 
 ## The gap this closes
@@ -34,21 +34,25 @@ and an agent-runtime variant the MCP launcher uses.
 
 ## Design
 
-### Phase 1 — the software boundary (cross-platform, small)
+### Phase 1 — the software boundary (cross-platform, small) — **SHIPPED**
 
 The win that needs no OS sandboxing: make the child a key principal with no ambient unlock.
 
-- `keylo shell` mints or takes a **scoped, short-lived access key**, sets `KEYLO_ACCESS_KEY` in the
-  child's environment, and launches the command.
-- The child's Keylo context is marked **sealed**: a new env marker (e.g. `KEYLO_NO_AMBIENT=1`, honored
-  by `Context`/`AccessGate`) makes `browse()`/`ensure`/`confirm` **refuse to ride or perform a presence
-  unlock** in that process. So inside the shell, the vault behaves as if locked-except-for-the-key:
-  `run`/`call` work within the key; `get`/`otp`/`set`/`edit`/every mutation fail (no human to present).
-- Net effect: even though your *outer* session is unlocked, the agent in the shell is use-only and
-  key-bounded. The command/egress allowlists (already enforced on both surfaces) are its whole world.
+- `keylo shell [--all | --secret S… --category C…] [--expires-days N] -- <command>` mints a
+  **scoped, ephemeral access key** (auto-revoked when the child exits; a short expiry backstops a hard
+  kill), sets `KEYLO_ACCESS_KEY` in the child's environment, and launches the command. Minting is
+  fresh-presence gated — you authorize the box.
+- The child's gate is **sealed** via `KEYLO_NO_AMBIENT` (`gate::SEALED_ENV`): `AccessGate::is_unlocked`
+  returns false and `ensure`/`confirm` return `AccessDenied` instead of prompting. So inside the shell
+  the vault behaves as locked-except-for-the-key: `run`/`call` work within the key; `get`/`otp`/every
+  mutation fail (no human to present), as does any out-of-scope secret.
+- Net effect: even though your *outer* session is unlocked, the command in the shell is use-only and
+  key-bounded. The command/egress allowlists (enforced on both surfaces) are its whole world.
 
-This already removes the "agent rides your unlock to `keylo get`" and "agent clears a policy then
-exfils" paths *for anything launched through the shell*, with no kernel features.
+This removes the "agent rides your unlock to `keylo get`" and "agent clears a policy then exfils" paths
+*for anything launched through the shell*, with no kernel features. Verified end-to-end: a sealed child
+uses an in-scope secret through the broker (redacted) but is refused on reveal, on mutation, and on an
+out-of-scope secret; the ephemeral key is gone afterward.
 
 ### Phase 2 — filesystem isolation (per-platform)
 
