@@ -326,6 +326,7 @@ pub fn draft(name: &str, link: &Link, category: Option<&str>, notes: Option<&str
         type_id: Some(TYPE_ID.into()),
         fields: f,
         egress: None,
+        commands: None,
     }
 }
 
@@ -614,6 +615,7 @@ mod tests {
             type_id: draft.type_id.clone(),
             fields: draft.fields.clone(),
             egress: draft.egress.clone().unwrap_or_default(),
+            commands: draft.commands.clone().unwrap_or_default(),
         }
     }
 

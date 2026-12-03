@@ -98,6 +98,12 @@ pub struct AppInfo {
     version: String,
     data_dir: String,
     keylo_path: String,
+    // Build details for the About screen.
+    rust_version: String,
+    tauri_version: String,
+    webview_version: String,
+    target: String,
+    profile: String,
 }
 
 // ---------------------------------------------------------------------------- appearance
@@ -170,6 +176,12 @@ pub async fn app_info() -> AppInfo {
         version: keylo_core::build_version!(),
         data_dir: paths::data_dir().display().to_string(),
         keylo_path: keylo,
+        // "rustc 1.84.0 (… …)" → just the number for the screen.
+        rust_version: env!("KEYLO_RUSTC").split_whitespace().nth(1).unwrap_or(env!("KEYLO_RUSTC")).to_string(),
+        tauri_version: tauri::VERSION.to_string(),
+        webview_version: tauri::webview_version().unwrap_or_default(),
+        target: env!("KEYLO_TARGET").to_string(),
+        profile: if cfg!(debug_assertions) { "Debug" } else { "Release" }.to_string(),
     }
 }
 
@@ -567,6 +579,9 @@ pub struct SaveInput {
     /// Egress allowlist: None keeps the stored policy, Some replaces it (empty clears).
     #[serde(default)]
     egress: Option<Vec<String>>,
+    /// Command allowlist: None keeps the stored policy, Some replaces it (empty clears).
+    #[serde(default)]
+    commands: Option<Vec<String>>,
 }
 
 #[tauri::command]
@@ -623,6 +638,7 @@ pub async fn save_secret(window: WebviewWindow, state: State<'_, AppState>, inpu
         }
     };
     draft.egress = input.egress.clone();
+    draft.commands = input.commands.clone();
     let saved = store.save(&draft, input.original_name.as_deref()).map_err(err)?;
     if let Some(original) = &input.original_name {
         let _ = Activity::default().renamed(original, &saved.name);
@@ -639,6 +655,17 @@ pub async fn set_egress(window: WebviewWindow, state: State<'_, AppState>, name:
     let secret = store.get(&name).map_err(err)?;
     let mut draft = SecretDraft::from_secret(&secret);
     draft.egress = Some(rules.into_iter().map(|r| r.trim().to_string()).filter(|r| !r.is_empty()).collect());
+    store.save(&draft, Some(&name)).map_err(err)
+}
+
+/// Replace just a secret's command allowlist (the `run_with_secrets` counterpart of [`set_egress`]).
+#[tauri::command]
+pub async fn set_commands(window: WebviewWindow, state: State<'_, AppState>, name: String, rules: Vec<String>) -> Res<SecretInfo> {
+    ensure(&window, &state, "Unlock Keylo", false).await?;
+    let store = SecretStore::default();
+    let secret = store.get(&name).map_err(err)?;
+    let mut draft = SecretDraft::from_secret(&secret);
+    draft.commands = Some(rules.into_iter().map(|r| r.trim().to_string()).filter(|r| !r.is_empty()).collect());
     store.save(&draft, Some(&name)).map_err(err)
 }
 
@@ -782,6 +809,15 @@ pub fn suggest_services(hints: Vec<String>) -> Vec<keylo_core::services::Service
 pub async fn set_category_egress(state: State<'_, AppState>, name: String, rules: Vec<String>) -> Res<Vec<CategorySummary>> {
     require_unlocked(&state)?;
     CategoryCatalog::default().set_egress(&name, &rules).map_err(err)?;
+    categories(state).await
+}
+
+/// Sets a folder's command allowlist. It applies to every secret in the folder (and its subfolders,
+/// by inheritance) as a floor a secret can add to but not escape.
+#[tauri::command]
+pub async fn set_category_commands(state: State<'_, AppState>, name: String, rules: Vec<String>) -> Res<Vec<CategorySummary>> {
+    require_unlocked(&state)?;
+    CategoryCatalog::default().set_commands(&name, &rules).map_err(err)?;
     categories(state).await
 }
 

@@ -464,6 +464,8 @@ struct SecretPayload {
     fields: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     egress: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    commands: Vec<String>,
 }
 
 impl Drop for SecretPayload {
@@ -886,6 +888,7 @@ fn local_secret(dev: &Device, key: &[u8], info: crate::secrets::SecretInfo) -> R
         type_id: info.type_id.clone(),
         fields: info.fields.clone(),
         egress: info.egress.clone(),
+        commands: info.commands.clone(),
     };
     let k = secret_key(&info.name);
     let canonical = Zeroizing::new(serde_json::to_vec(&payload).unwrap());
@@ -963,6 +966,7 @@ fn draft_of(p: &SecretPayload) -> Result<SecretDraft> {
         type_id: p.type_id.clone(),
         fields: p.fields.clone(),
         egress: Some(p.egress.clone()),
+        commands: Some(p.commands.clone()),
     })
 }
 

@@ -89,6 +89,11 @@ pub struct PostureEnv {
     pub headless_published: usize,
     pub headless_keep_in_sync: usize,
     pub sync_enabled: bool,
+    /// How many secrets there are, and how many have neither an egress nor a command allowlist (so an
+    /// agent with run access could send them anywhere or hand them to any command). Drives the agent-
+    /// exposure check. Zero when the store can't be read (e.g. locked).
+    pub secrets_total: usize,
+    pub secrets_unrestricted: usize,
     pub now: DateTime<FixedOffset>,
 }
 
@@ -110,6 +115,11 @@ impl PostureEnv {
         let headless_published = plan.entries().iter().filter(|e| !e.published_hash.is_empty()).count();
         let headless_keep_in_sync = plan.entries().iter().filter(|e| e.keep_in_sync && !e.published_hash.is_empty()).count();
 
+        // Best-effort: a locked or unreadable store just reports no exposure (0/0).
+        let secrets = crate::store::SecretStore::default().list().unwrap_or_default();
+        let secrets_total = secrets.len();
+        let secrets_unrestricted = secrets.iter().filter(|s| s.egress.is_empty() && s.commands.is_empty()).count();
+
         PostureEnv {
             platform_name: p.name().to_string(),
             verifier_name: p.verifier_name().to_string(),
@@ -124,6 +134,8 @@ impl PostureEnv {
             headless_published,
             headless_keep_in_sync,
             sync_enabled: data_dir.join("sync.json").exists(),
+            secrets_total,
+            secrets_unrestricted,
             now: Local::now().fixed_offset(),
         }
     }
@@ -156,6 +168,12 @@ pub fn evaluate(config: &KeyloConfig, env: &PostureEnv) -> PostureReport {
         checks.push(c);
     }
     checks.push(access_keys(config, env));
+    if let Some(c) = agent_exposure(config, env) {
+        checks.push(c);
+    }
+    if let Some(c) = ambient_unlock(config, env) {
+        checks.push(c);
+    }
     checks.push(clipboard(config));
     checks.push(audit_retention(config));
     if let Some(c) = environment(env) {
@@ -496,10 +514,70 @@ fn screen_lock() -> (PostureCheck, f64) {
     )
 }
 
+/// Agent exposure: once there's a usable access key (an agent can run secrets without a prompt), how
+/// many secrets have no egress or command limit, so an agent could send them anywhere or hand them to
+/// any command. A gentle nudge — Reasonable, not Consider — toward limiting the sensitive ones.
+fn agent_exposure(config: &KeyloConfig, env: &PostureEnv) -> Option<(PostureCheck, f64)> {
+    let has_key = config.access_keys.iter().any(|k| !k.is_expired(env.now));
+    if !has_key || env.secrets_total == 0 {
+        return None;
+    }
+    Some(if env.secrets_unrestricted == 0 {
+        check(
+            "agent-exposure", "Agent exposure", PostureLevel::Strong,
+            "Every secret limits where it can go and which commands can use it.".to_string(),
+            "An agent with an access key can only use each secret within its API (egress) and command allowlists.",
+            None, "command-isolation", 8.0,
+        )
+    } else {
+        check(
+            "agent-exposure", "Agent exposure", PostureLevel::Reasonable,
+            format!("{} of {} secrets have no API or command limit.", env.secrets_unrestricted, env.secrets_total),
+            "An agent with run access can send an unrestricted secret to any site (call_with_secrets) or hand it to any command (run_with_secrets). A limit denies before the value is read.",
+            Some("Add API control (egress) or Command control to the sensitive ones — open a secret and use its access tabs, or `keylo set NAME --allow … / --allow-command …`.".to_string()),
+            "command-isolation", 8.0,
+        )
+    })
+}
+
+/// When you run agents (you hold a usable access key), a standing unlock is a distinct risk from the
+/// walk-up one the presence gate covers: a co-resident process you launched shares your identity, so
+/// while the vault is unlocked it can *use* secrets without the key's leash. Reveal and bulk export
+/// are already fresh-gated and off the CLI, so this is specifically about the use path. `Always` means
+/// no standing unlock to ride; a session window or `never` leaves one open.
+fn ambient_unlock(config: &KeyloConfig, env: &PostureEnv) -> Option<(PostureCheck, f64)> {
+    let has_key = config.access_keys.iter().any(|k| !k.is_expired(env.now));
+    if !has_key {
+        return None;
+    }
+    Some(match config.hello {
+        HelloMode::Always => check(
+            "ambient-unlock", "Ambient use", PostureLevel::Strong,
+            "No standing unlock: every use re-checks your presence.".to_string(),
+            "A process you launch can't ride an open unlock to use secrets without its own access key.",
+            None, "attack-vectors", 6.0,
+        ),
+        HelloMode::Session => check(
+            "ambient-unlock", "Ambient use", PostureLevel::Reasonable,
+            format!("A session unlock stays open for {} min.", config.session_minutes),
+            "While unlocked, any process you run — including an agent — can use secrets without presenting a key, so a key's command/egress limits don't apply to it. Reveal and export are still fresh-gated.",
+            Some("For agent work, prefer no standing unlock: keylo config hello always. Keep agents on their own scoped key via the MCP server.".to_string()),
+            "attack-vectors", 6.0,
+        ),
+        HelloMode::Never => check(
+            "ambient-unlock", "Ambient use", PostureLevel::Consider,
+            "No presence gate (hello = never).".to_string(),
+            "Any process running as you can use secrets freely, with no key and no prompt — the weakest posture for running agents.",
+            Some("Turn the gate on: keylo config hello always.".to_string()),
+            "attack-vectors", 6.0,
+        ),
+    })
+}
+
 // ---------------------------------------------------------------------------- help topics
 
 /// The security help topics, authored in `docs/security/*.md` and rendered per-OS.
-pub const HELP_TOPICS: &[&str] = &["overview", "at-rest", "presence-gate", "agent-access", "exposure", "attack-vectors"];
+pub const HELP_TOPICS: &[&str] = &["overview", "at-rest", "presence-gate", "agent-access", "command-isolation", "exposure", "attack-vectors"];
 
 /// The raw markdown of a help topic (tokens not yet substituted), or `None` for an unknown slug.
 pub fn help_topic(slug: &str) -> Option<&'static str> {
@@ -508,6 +586,7 @@ pub fn help_topic(slug: &str) -> Option<&'static str> {
         "at-rest" => include_str!("../../../docs/security/at-rest.md"),
         "presence-gate" => include_str!("../../../docs/security/presence-gate.md"),
         "agent-access" => include_str!("../../../docs/security/agent-access.md"),
+        "command-isolation" => include_str!("../../../docs/security/command-isolation.md"),
         "exposure" => include_str!("../../../docs/security/exposure.md"),
         "attack-vectors" => include_str!("../../../docs/security/attack-vectors.md"),
         _ => return None,
@@ -584,6 +663,8 @@ mod tests {
             headless_published: 0,
             headless_keep_in_sync: 0,
             sync_enabled: false,
+            secrets_total: 0,
+            secrets_unrestricted: 0,
             now: Local::now().fixed_offset(),
         }
     }
@@ -593,6 +674,53 @@ mod tests {
     }
     fn has(report: &PostureReport, id: &str) -> bool {
         report.checks.iter().any(|c| c.id == id)
+    }
+
+    #[test]
+    fn agent_exposure_nudges_only_when_a_key_can_run_unrestricted_secrets() {
+        let (key, _) = crate::access::create("agents", None);
+        let mut config = hardened_config();
+        config.access_keys.push(key);
+        let mut env = hardened_env();
+
+        // A usable key plus unrestricted secrets → a gentle (Reasonable) nudge naming the count.
+        env.secrets_total = 5;
+        env.secrets_unrestricted = 3;
+        let report = evaluate(&config, &env);
+        let c = find(&report, "agent-exposure");
+        assert_eq!(c.level, PostureLevel::Reasonable);
+        assert!(c.finding.contains("3 of 5"), "{}", c.finding);
+
+        // Every secret limited → Strong, no penalty.
+        env.secrets_unrestricted = 0;
+        assert_eq!(find(&evaluate(&config, &env), "agent-exposure").level, PostureLevel::Strong);
+
+        // No usable key → the check doesn't apply (agents can't run without a prompt).
+        config.access_keys.clear();
+        env.secrets_unrestricted = 3;
+        assert!(!has(&evaluate(&config, &env), "agent-exposure"));
+    }
+
+    #[test]
+    fn ambient_unlock_flags_a_standing_unlock_only_when_a_key_exists() {
+        let (key, _) = crate::access::create("agents", None);
+        let mut config = hardened_config(); // hello = always
+        let env = hardened_env();
+
+        // No key → not applicable.
+        assert!(!has(&evaluate(&config, &env), "ambient-unlock"));
+
+        // With a key, hello = always → no standing unlock to ride (Strong).
+        config.access_keys.push(key);
+        assert_eq!(find(&evaluate(&config, &env), "ambient-unlock").level, PostureLevel::Strong);
+
+        // A session window → a co-resident process can ride it (Reasonable).
+        config.hello = HelloMode::Session;
+        assert_eq!(find(&evaluate(&config, &env), "ambient-unlock").level, PostureLevel::Reasonable);
+
+        // No gate at all → weakest (Consider).
+        config.hello = HelloMode::Never;
+        assert_eq!(find(&evaluate(&config, &env), "ambient-unlock").level, PostureLevel::Consider);
     }
 
     #[test]

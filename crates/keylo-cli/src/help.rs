@@ -31,6 +31,7 @@ const SECTIONS: &[Section] = &[
             e("categories", "", "List categories with counts"),
             e("services", "[filter]", "List known services and their egress hosts (GitHub, Stripe, AWS…), for use with --service / --allow-service."),
             e("folder allow", "PATH RULE... | --service ID... | --clear", "Egress allowlist for a whole folder: limits every secret in it (and its subfolders) to the listed sites. --service fills in a known service's hosts. 'keylo folder show PATH' prints what applies."),
+            e("folder allow-command", "PATH RULE... | --command-service ID... | --clear", "Command allowlist for a whole folder: limits every secret in it (and its subfolders) to the listed commands (run_with_secrets). --command-service fills in a known service's CLI. A floor its secrets can add to but not escape."),
             e("types", "", "List secret types and their fields"),
             e("get", "NAME [--clip] [--out FILE] [--field F] [--both]", "Print the value (a typed secret's main field, or --field F)"),
             e("otp", "NAME [--clip] | NAME --set", "A login's current two-factor code; --set stores its setup key"),
@@ -38,6 +39,7 @@ const SECTIONS: &[Section] = &[
             e("set", "NAME --type T [--field F=V]... [--category C] [--notes N]", "Add a typed secret (the main secret field is prompted)"),
             e("edit", "NAME [--rename NEW] [--category C] [--username U] [--notes N] [--field F=V]...", ""),
             e("set|edit", "NAME --allow RULE... | --allow-service ID... | --allow-clear", "Egress allowlist: limit where call_with_secrets may send the secret. RULE is host[/path] with optional methods, e.g. 'api.github.com', '*.github.com', 'GET,POST api.github.com/repos/'. --allow-service fills in a known service's hosts (see 'keylo services')"),
+            e("set|edit", "NAME --allow-command RULE... | --command-service ID... | --allow-command-clear", "Command allowlist: limit which commands run_with_secrets may hand the secret to. RULE is a program name with optional leading args, e.g. 'aws', 'git push'. A limited secret only runs as a single command (no pipes or chaining). --command-service fills in a known service's CLI (see 'keylo services')"),
             e("rm", "NAME [--yes]", "Delete a secret"),
         ],
     },
@@ -74,13 +76,11 @@ const SECTIONS: &[Section] = &[
         ],
     },
     Section {
-        title: "IMPORT · EXPORT · BACKUP",
+        title: "BACKUP",
         entries: &[
-            e("import", "PATH... [--category C | --flat] [--overwrite] [--delete-originals] [--plain]", "Import files as secrets (subfolders become categories; types guessed unless --plain)"),
-            e("import", "EXPORT.csv [--category C] [--overwrite] [--dry-run] [--delete-originals]", "Import a password manager's CSV export as logins"),
-            e("export-passwords", "FILE.csv [--format bitwarden|browser] [--category C] [--force]", "Export as a CSV another manager imports (plain text — delete it after)"),
             e("backup", "FILE [--force] [--password-stdin]", "Encrypted, password-protected backup of everything"),
             e("restore", "FILE [--overwrite] [--dry-run] [--password-stdin]", "Restore a backup (existing secrets skipped unless --overwrite)"),
+            e("", "", "Bulk import and plain-text export live in the Keylo app (behind its identity check), not the CLI."),
         ],
     },
     Section {
@@ -107,7 +107,7 @@ const SECTIONS: &[Section] = &[
         entries: &[
             e("unlock | lock | status | version", "", "Unlock or lock the vault, show status, print the version"),
             e("audit", "[--verbose] [--json]", "Security posture: a 0-100 score and the tradeoffs behind it"),
-            e("audit", "--explain TOPIC", "Read a help topic (overview, at-rest, presence-gate, agent-access, exposure, attack-vectors)"),
+            e("audit", "--explain TOPIC", "Read a help topic (overview, at-rest, presence-gate, agent-access, command-isolation, exposure, attack-vectors)"),
             e("passphrase", "set | change | remove", "Master passphrase for the vault, on top of your OS account (needed on a copied disk)"),
             e("config", "hello session|always|never | session-minutes N | clipboard-seconds N | audit-days N|forever", "Change settings"),
             e("update", "[--check] [--yes]", "Check for a newer Keylo and install it"),

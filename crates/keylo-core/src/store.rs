@@ -32,8 +32,9 @@ const COLOR_ATTRIBUTE: &str = "KeyloColor";
 const TYPE_ATTRIBUTE: &str = "KeyloType";
 const FIELD_ATTRIBUTE_PREFIX: &str = "KeyloField:";
 const EGRESS_ATTRIBUTE: &str = "KeyloEgress";
+const COMMAND_ATTRIBUTE: &str = "KeyloCommand";
 
-/// Egress rules are stored newline-separated in one attribute.
+/// Egress/command rules are stored newline-separated in one attribute.
 fn parse_egress(stored: &str) -> Vec<String> {
     stored.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect()
 }
@@ -224,6 +225,14 @@ impl SecretStore {
         };
         if !egress.is_empty() {
             attributes.insert(EGRESS_ATTRIBUTE.to_string(), egress.join("\n"));
+        }
+        // Command allowlist: same None-keeps / Some-replaces rule as egress.
+        let commands = match &draft.commands {
+            Some(rules) => rules.iter().map(|r| r.trim().to_string()).filter(|r| !r.is_empty()).collect::<Vec<_>>(),
+            None => previous.as_ref().and_then(|p| p.attributes.get(COMMAND_ATTRIBUTE)).map(|s| parse_egress(s)).unwrap_or_default(),
+        };
+        if !commands.is_empty() {
+            attributes.insert(COMMAND_ATTRIBUTE.to_string(), commands.join("\n"));
         }
 
         let write = (|| -> Result<()> {
@@ -464,6 +473,7 @@ impl SecretStore {
             type_id: non_empty(TYPE_ATTRIBUTE),
             fields,
             egress: raw.attribute(EGRESS_ATTRIBUTE).map(parse_egress).unwrap_or_default(),
+            commands: raw.attribute(COMMAND_ATTRIBUTE).map(parse_egress).unwrap_or_default(),
         })
     }
 

@@ -268,7 +268,7 @@ export default function SecretDetail(props: {
         )}
       </dl>
 
-      {!link && <EgressBox secret={secret} inherited={props.category?.inheritedEgress ?? []} run={run} onChanged={props.onChanged} />}
+      {!link && <AccessControl secret={secret} inherited={props.category?.inheritedEgress ?? []} inheritedCommands={props.category?.inheritedCommands ?? []} run={run} onChanged={props.onChanged} />}
 
       <div className="use-box">
         <h3><Terminal size={15} /> Use it in a command</h3>
@@ -327,6 +327,32 @@ export default function SecretDetail(props: {
 }
 
 /**
+ * The two broker controls, tabbed: API control (egress — where call_with_secrets may send the value)
+ * and Command control (which commands run_with_secrets may hand it to). A dot marks a tab whose
+ * policy is set, so a locked-down secret reads at a glance.
+ */
+function AccessControl({ secret, inherited, inheritedCommands, run, onChanged }: { secret: Secret; inherited: string[]; inheritedCommands: string[]; run: Run; onChanged: (selectName?: string | null) => Promise<void> }) {
+  const [tab, setTab] = useState<"api" | "command">("api");
+  const apiOn = (secret.egress?.length ?? 0) > 0 || inherited.length > 0;
+  const cmdOn = (secret.commands?.length ?? 0) > 0 || inheritedCommands.length > 0;
+  return (
+    <div className="access-control">
+      <div className="access-tabs" role="tablist" aria-label="Access control">
+        <button role="tab" aria-selected={tab === "api"} className={`access-tab${tab === "api" ? " active" : ""}`} onClick={() => setTab("api")}>
+          <Globe size={14} /> API control {apiOn && <span className="access-dot" title="Limited" />}
+        </button>
+        <button role="tab" aria-selected={tab === "command"} className={`access-tab${tab === "command" ? " active" : ""}`} onClick={() => setTab("command")}>
+          <Terminal size={14} /> Command control {cmdOn && <span className="access-dot" title="Limited" />}
+        </button>
+      </div>
+      {tab === "api"
+        ? <EgressBox secret={secret} inherited={inherited} run={run} onChanged={onChanged} />
+        : <CommandBox secret={secret} inherited={inheritedCommands} run={run} onChanged={onChanged} />}
+    </div>
+  );
+}
+
+/**
  * "Where agents can send it" — the egress allowlist in plain language, edited in place. Adding or
  * removing a site saves immediately (keeping the value and everything else intact), so you never
  * have to open the editor to see or change it.
@@ -357,15 +383,18 @@ function EgressBox({ secret, inherited, run, onChanged }: { secret: Secret; inhe
 
   return (
     <div className={`egress-box${limited ? " on" : ""}`}>
-      <h3><Globe size={15} /> Where agents can send it</h3>
-      {!limited ? (
-        <p className="muted">
-          Anywhere. An agent using <code>call_with_secrets</code> can send this secret to any site. Limit it to
-          the sites you trust and every other request is blocked before the value is read.
-        </p>
-      ) : (
-        <p className="muted">Only the sites below. Every other request is blocked before the value is read.</p>
-      )}
+      <div className="egress-top">
+        <span className="egress-glyph"><Globe size={16} /></span>
+        <div className="egress-lead">
+          <h3>Where agents can send it</h3>
+          <p className="muted">
+            {!limited
+              ? <><b className="state-open">Anywhere.</b> An agent using <code>call_with_secrets</code> can send this secret to any site. Limit it to the sites you trust and every other request is blocked before the value is read.</>
+              : <><b className="state-limited">Only the sites below.</b> Every other request is blocked before the value is read.</>}
+          </p>
+        </div>
+        <span className={`egress-state ${limited ? "limited" : "any"}`}>{limited ? "Limited" : "Anywhere"}</span>
+      </div>
       <div className="egress-sites">
         {fromFolder.map((r) => (
           <span className="egress-site inherited" key={`i-${r}`} title={`Set on the ${secret.category ?? "parent"} folder — change it there`}>
@@ -405,6 +434,95 @@ function EgressBox({ secret, inherited, run, onChanged }: { secret: Secret; inhe
       {fromFolder.length > 0 && (
         <p className="muted small-text egress-foot">
           {fromFolder.length === 1 ? "1 site is" : `${fromFolder.length} sites are`} set on the <b>{secret.category}</b> folder and
+          always apply — open that folder to change them. Here you can only add more.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * "Which commands can use it" — the command allowlist (run_with_secrets) in plain language, edited in
+ * place. A command-limited secret is only ever handed to an approved program, run on its own.
+ */
+function CommandBox({ secret, inherited, run, onChanged }: { secret: Secret; inherited: string[]; run: Run; onChanged: (selectName?: string | null) => Promise<void> }) {
+  const toast = useToast();
+  const [adding, setAdding] = useState(false);
+  const [draft, setDraft] = useState("");
+  const rules = secret.commands ?? [];
+  // The folder's rules (and its ancestors') always apply here and can only be changed on the folder.
+  const fromFolder = inherited.filter((r) => !rules.some((o) => o.toLowerCase() === r.toLowerCase()));
+  const limited = rules.length > 0 || fromFolder.length > 0;
+
+  const apply = async (next: string[]) => {
+    const saved = await run(() => api.setCommands(secret.name, next));
+    if (saved) await onChanged(secret.name);
+    return !!saved;
+  };
+  const add = async () => {
+    const v = draft.trim();
+    if (!v) return;
+    if (rules.includes(v)) { setDraft(""); setAdding(false); return; }
+    if (await apply([...rules, v])) { toast(`This secret can now be used with ${v}.`); setDraft(""); setAdding(false); }
+  };
+  const removeCmd = async (r: string) => {
+    if (await apply(rules.filter((x) => x !== r))) toast(`Removed ${r}.`);
+  };
+
+  return (
+    <div className={`egress-box${limited ? " on" : ""}`}>
+      <div className="egress-top">
+        <span className="egress-glyph"><Terminal size={16} /></span>
+        <div className="egress-lead">
+          <h3>Which commands can use it</h3>
+          <p className="muted">
+            {!limited
+              ? <><b className="state-open">Any command.</b> An agent using <code>run_with_secrets</code> can hand this secret to any program. Limit it to the commands you trust and every other command is blocked before the value is read.</>
+              : <><b className="state-limited">Only the commands below</b>, each run on its own (no pipes or chaining). Every other command is blocked before the value is read.</>}
+          </p>
+        </div>
+        <span className={`egress-state ${limited ? "limited" : "any"}`}>{limited ? "Limited" : "Any command"}</span>
+      </div>
+      <div className="egress-sites">
+        {fromFolder.map((r) => (
+          <span className="egress-site inherited" key={`i-${r}`} title={`Set on the ${secret.category ?? "parent"} folder — change it there`}>
+            <Lock size={12} /><code>{r}</code><span className="egress-from">· from folder</span>
+          </span>
+        ))}
+        {rules.map((r) => (
+          <span className="egress-site" key={r}>
+            <code>{r}</code>
+            <button className="icon-button small" aria-label={`Remove ${r}`} title="Remove" onClick={() => removeCmd(r)}><X size={14} /></button>
+          </span>
+        ))}
+        {adding ? (
+          <span className="egress-add">
+            <input className="mono" autoFocus value={draft} spellCheck={false} autoComplete="off" placeholder="aws"
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } if (e.key === "Escape") { setDraft(""); setAdding(false); } }} />
+            <button type="button" className="button small primary" onClick={add}>Add</button>
+            <button type="button" className="button small" onClick={() => { setDraft(""); setAdding(false); }}>Cancel</button>
+          </span>
+        ) : (
+          <button type="button" className="button small" onClick={() => setAdding(true)}>
+            <Plus size={14} /> {limited ? "Add a command" : "Limit to a command"}
+          </button>
+        )}
+      </div>
+      <EgressSuggest
+        hints={[leaf(secret.name), secret.name, secret.category ?? "", secret.type ?? ""]}
+        existing={[...rules, ...fromFolder]}
+        valuesOf={(s) => s.commands ?? []}
+        onAdd={(cmds) => apply([...rules, ...cmds.filter((c) => !rules.some((r) => r.toLowerCase() === c.toLowerCase()))])}
+      />
+      {adding && (
+        <p className="muted small-text">
+          Just the program, like <code>aws</code>. Advanced: require leading arguments, like <code>git push</code>.
+        </p>
+      )}
+      {fromFolder.length > 0 && (
+        <p className="muted small-text egress-foot">
+          {fromFolder.length === 1 ? "1 command is" : `${fromFolder.length} commands are`} set on the <b>{secret.category}</b> folder and
           always apply — open that folder to change them. Here you can only add more.
         </p>
       )}

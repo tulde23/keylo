@@ -40,6 +40,13 @@ impl SecretOperation {
             SecretOperation::Get => "get",
         }
     }
+
+    /// Whether this operation surfaces a raw secret value to the caller (printing, copying, writing it
+    /// out). Reveal operations always require a fresh presence check — they never ride an ambient
+    /// session unlock, so a value is only ever exposed to a human proving presence at that moment.
+    pub fn reveals_value(self) -> bool {
+        matches!(self, SecretOperation::Get)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]

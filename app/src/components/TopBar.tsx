@@ -1,5 +1,5 @@
-import { useEffect } from "react";
-import { Activity, FileDown, FolderDown, Home, Link2, Lock, Plus, Settings, ShieldCheck } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Activity, ChevronDown, FileDown, FolderDown, Home, Link2, Lock, Plus, Settings, ShieldCheck } from "lucide-react";
 import { IS_MAC, shortcut } from "./ui";
 
 export const TAGLINE = "Agents use them. Never see them.";
@@ -26,6 +26,10 @@ export default function TopBar(props: {
   lockTitle: string;
 }) {
   const { onNew, onLock } = props;
+  // The Import menu: Files / Folder / Link from a vault are one idea (bring secrets in), so they live
+  // under one button instead of three.
+  const [importOpen, setImportOpen] = useState(false);
+  const importRef = useRef<HTMLDivElement>(null);
 
   // Ctrl+N (⌘N) adds a secret; Ctrl+L locks. (Search focus lives on the Home surface.)
   useEffect(() => {
@@ -38,6 +42,16 @@ export default function TopBar(props: {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [onNew, onLock]);
+
+  // Close the Import menu on an outside click or Escape.
+  useEffect(() => {
+    if (!importOpen) return;
+    const down = (e: MouseEvent) => importRef.current && !importRef.current.contains(e.target as Node) && setImportOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setImportOpen(false);
+    window.addEventListener("mousedown", down);
+    window.addEventListener("keydown", esc);
+    return () => { window.removeEventListener("mousedown", down); window.removeEventListener("keydown", esc); };
+  }, [importOpen]);
 
   return (
     <header className="topbar">
@@ -54,28 +68,40 @@ export default function TopBar(props: {
           aria-current={props.securityActive ? "page" : undefined} title="Posture score and the tradeoffs behind it">
           <ShieldCheck size={16} /> Security
         </button>
-        <button className={`topbar-tab${props.settingsActive ? " active" : ""}`} onClick={props.onSettings}
-          aria-current={props.settingsActive ? "page" : undefined} title="Settings">
-          <Settings size={16} /> Settings
-        </button>
       </nav>
 
       <div className="topbar-actions">
         <button className="tile accent" onClick={props.onNew} title={`New secret (${shortcut("N")})`} aria-label="New secret">
-          <Plus size={17} /><span className="tile-label">New</span>
+          <Plus size={16} /><span className="tile-label">New</span>
         </button>
-        <button className="tile quiet" onClick={() => props.onImport(false)} title="Import files as secrets" aria-label="Import files">
-          <FileDown size={17} /><span className="tile-label">Import</span>
-        </button>
-        <button className="tile quiet" onClick={() => props.onImport(true)} title="Import a folder; subfolders become folders" aria-label="Import folder">
-          <FolderDown size={17} /><span className="tile-label">Folder</span>
-        </button>
-        <button className="tile quiet" onClick={props.onLink} title="Link from 1Password or AWS Secrets Manager" aria-label="Link from a vault">
-          <Link2 size={17} /><span className="tile-label">Link</span>
-        </button>
-        <button className="tile quiet" onClick={props.onLock} title={`${props.lockTitle} (${shortcut("L")})`} aria-label="Lock">
-          <Lock size={17} /><span className="tile-label">Lock</span>
-        </button>
+        <div className="topbar-menu" ref={importRef}>
+          <button className="tile" onClick={() => setImportOpen((o) => !o)} aria-haspopup="menu" aria-expanded={importOpen}
+            title="Bring secrets in from files, a folder, or another vault" aria-label="Import">
+            <FileDown size={16} /><span className="tile-label">Import</span><ChevronDown size={14} className="muted" />
+          </button>
+          {importOpen && (
+            <div className="menu-pop" role="menu" aria-label="Import">
+              <button className="menu-item" role="menuitem" onClick={() => { setImportOpen(false); props.onImport(false); }}>
+                <FileDown size={16} /><span>Files…</span>
+              </button>
+              <button className="menu-item" role="menuitem" onClick={() => { setImportOpen(false); props.onImport(true); }}>
+                <FolderDown size={16} /><span>Folder…</span>
+              </button>
+              <button className="menu-item" role="menuitem" onClick={() => { setImportOpen(false); props.onLink(); }}>
+                <Link2 size={16} /><span>From a vault…</span>
+              </button>
+            </div>
+          )}
+        </div>
+        <div className="tile-bar" role="group" aria-label="Session">
+          <button className="tile quiet" onClick={props.onLock} title={`${props.lockTitle} (${shortcut("L")})`} aria-label="Lock">
+            <Lock size={16} /><span className="tile-label">Lock</span>
+          </button>
+          <button className={`tile quiet${props.settingsActive ? " active" : ""}`} onClick={props.onSettings}
+            aria-current={props.settingsActive ? "page" : undefined} title="Settings" aria-label="Settings">
+            <Settings size={16} /><span className="tile-label">Settings</span>
+          </button>
+        </div>
       </div>
     </header>
   );

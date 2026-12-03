@@ -8,10 +8,12 @@ import { api, type Service } from "../api";
  * service…" picker lists them all. Hosts already present are hidden, so a suggestion only shows what
  * it would add.
  */
-export default function EgressSuggest({ hints, existing, onAdd }: {
+export default function EgressSuggest({ hints, existing, onAdd, valuesOf = (s) => s.egress }: {
   hints: string[];
   existing: string[];                   // rules already applied (own + inherited)
-  onAdd: (hosts: string[]) => void;     // add these hosts to the secret/folder
+  onAdd: (hosts: string[]) => void;     // add these values to the secret/folder
+  /** What a service contributes: its egress hosts (default) or, for command control, its CLIs. */
+  valuesOf?: (s: Service) => string[];
 }) {
   const [suggested, setSuggested] = useState<Service[]>([]);
   const [all, setAll] = useState<Service[] | null>(null);
@@ -25,7 +27,7 @@ export default function EgressSuggest({ hints, existing, onAdd }: {
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const has = (host: string) => existing.some((e) => e.toLowerCase() === host.toLowerCase());
-  const missing = (s: Service) => s.egress.filter((h) => !has(h));
+  const missing = (s: Service) => valuesOf(s).filter((h) => !has(h));
   const auto = useMemo(() => suggested.filter((s) => missing(s).length > 0).slice(0, 3), [suggested, existing.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const openPicker = async () => {
@@ -51,13 +53,13 @@ export default function EgressSuggest({ hints, existing, onAdd }: {
             <button className="icon-button small" onClick={() => setPicking(false)} aria-label="Close"><X size={14} /></button>
           </div>
           <div className="svc-list">
-            {(all ?? []).map((s) => {
+            {(all ?? []).filter((s) => valuesOf(s).length > 0).map((s) => {
               const add = missing(s);
               return (
                 <button key={s.id} type="button" className="svc-row" disabled={add.length === 0}
                   onClick={() => { onAdd(add); setPicking(false); }}>
                   <span className="svc-row-name">{s.name}</span>
-                  <span className="svc-row-hosts mono">{s.egress.join(", ")}</span>
+                  <span className="svc-row-hosts mono">{valuesOf(s).join(", ")}</span>
                 </button>
               );
             })}
