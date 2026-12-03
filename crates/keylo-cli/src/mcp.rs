@@ -294,10 +294,12 @@ impl Server {
                 Value::Object(r)
             })
             .collect();
-        let header = if matches.len() > limit {
+        // In a sealed context the list is filtered to the key's secrets, so the count must reflect
+        // what's actually shown — otherwise it leaks that other secrets exist.
+        let header = if !sealed && matches.len() > limit {
             format!("{} matches; showing {limit}.\n", matches.len())
         } else {
-            format!("{} match(es).\n", matches.len())
+            format!("{} match(es).\n", results.len())
         };
         Ok(header + &serde_json::to_string(&results).unwrap())
     }
