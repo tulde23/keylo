@@ -34,7 +34,7 @@ use zeroize::Zeroizing;
 const FLAGS: &[&str] = &[
     "clip", "yes", "overwrite", "delete-originals", "flat", "plain", "all", "json", "force", "dry-run",
     "password-stdin", "both", "add-to-claude", "help", "stdio", "ask", "no-ask", "check", "set",
-    "sync", "off", "verbose", "allow-clear", "clear", "allow-command-clear",
+    "sync", "off", "verbose", "allow-clear", "clear", "allow-command-clear", "no-scrub-env",
 ];
 
 /// De-duplicates rules case-insensitively, keeping first-seen order.
@@ -1159,6 +1159,8 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     let cats = args.options("category");
     let secrets = args.options("secret");
     let expires = args.option("expires-days");
+    let keep_env = args.options("keep-env");
+    let no_scrub = args.flag("no-scrub-env");
     args.throw_on_unknown(None)?;
     if args.positional_count() > 0 {
         usage!("Put the command after '--': keylo shell --secret NAME -- <command>");
@@ -1184,6 +1186,7 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     key.categories = dedup_ic(cats.clone());
     key.secrets = dedup_ic(secrets.clone());
     key.scope = if all { KeyScope::All } else { KeyScope::Selected };
+    key.sandboxed = true; // the seal rides the key, so clearing KEYLO_NO_AMBIENT can't lift it
     let key_id = key.id.clone();
     c.config.access_keys.push(key);
     c.config.save()?;
@@ -1226,13 +1229,27 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
         info("Claude will reach Keylo only through the sandbox's scoped MCP server (its standing registration is ignored here).");
     }
 
-    // Run the child sealed (KEYLO_NO_AMBIENT) with its key, then revoke the ephemeral key no matter how
-    // the child exited.
+    // Environment isolation: a sandboxed agent gets its secrets through the broker, so strip the
+    // credential-bearing variables you've exported in your own shell (AWS keys, a GitHub token, a
+    // database URL…). Keylo's own vars and the agent's model auth are never scrubbed. --no-scrub-env
+    // disables this; --keep-env VAR keeps a specific one.
+    let scrub: Vec<String> = if no_scrub {
+        Vec::new()
+    } else {
+        let names: Vec<String> = std::env::vars().map(|(k, _)| k).collect();
+        keylo_core::sandbox::scrub_list(names.iter().map(String::as_str), &keep_env)
+    };
+    if !scrub.is_empty() {
+        info(&format!("Scrubbed {} ambient credential variable(s) from the sandbox: {}.", scrub.len(), scrub.join(", ")));
+    }
+
+    // Run the child sealed (KEYLO_NO_AMBIENT + sandbox key) with its key, then revoke the ephemeral key
+    // no matter how the child exited.
     let mut env: Vec<(&str, &str)> = vec![("KEYLO_ACCESS_KEY", token.as_str()), (keylo_core::gate::SEALED_ENV, "1")];
     if wrote_cfg {
         env.push(("KEYLO_MCP_CONFIG", cfg_str.as_str()));
     }
-    let result = runner::run_with_env(&command, &env);
+    let result = runner::run_with_env(&command, &env, &scrub);
     let _ = std::fs::remove_file(&cfg_path);
     c.config.access_keys.retain(|k| k.id != key_id);
     if c.config.save().is_ok() {

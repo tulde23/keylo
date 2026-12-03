@@ -80,6 +80,12 @@ pub struct AccessKey {
     pub created: DateTime<FixedOffset>,
     #[serde(default)]
     pub expires: Option<DateTime<FixedOffset>>,
+    /// A `keylo shell` sandbox key. Any process authorized by it is **sealed**, regardless of the
+    /// `KEYLO_NO_AMBIENT` environment variable: use-only within scope, no reveal, no mutation, no
+    /// approval escalation, no ambient-unlock fallback. The seal rides the key so a sandboxed agent
+    /// can't lift it by clearing the environment.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sandboxed: bool,
 }
 
 impl AccessKey {
@@ -127,6 +133,7 @@ pub fn create(name: &str, expires_days: Option<i64>) -> (AccessKey, String) {
         secrets: vec![],
         created,
         expires: expires_days.map(|d| created + Duration::days(d)),
+        sandboxed: false,
     };
     (key, token)
 }
@@ -153,6 +160,12 @@ pub fn from_environment(config: &KeyloConfig) -> Option<&AccessKey> {
 /// Whether this process was given a key at all (valid or not), for clearer errors.
 pub fn is_present_in_environment() -> bool {
     std::env::var(ENVIRONMENT_VARIABLE).is_ok_and(|v| !v.trim().is_empty())
+}
+
+/// Whether the key in KEYLO_ACCESS_KEY is a sandbox key — i.e. this process is sealed by virtue of its
+/// key, independent of the `KEYLO_NO_AMBIENT` variable.
+pub fn env_key_is_sandboxed(config: &KeyloConfig) -> bool {
+    from_environment(config).is_some_and(|k| k.sandboxed)
 }
 
 /// Adds secrets to a key's scope, e.g. after "Always allow" in an approval.

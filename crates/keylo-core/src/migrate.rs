@@ -90,6 +90,7 @@ mod tests {
             secrets: secrets.iter().map(|s| s.to_string()).collect(),
             created: Local::now().fixed_offset(),
             expires: None,
+            sandboxed: false,
         }
     }
 

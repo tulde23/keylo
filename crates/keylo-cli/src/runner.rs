@@ -164,16 +164,20 @@ pub fn run(command: &[String], env: &BTreeMap<String, String>, secrets: &[(Strin
     Ok(status.code().unwrap_or(1))
 }
 
-/// Launches `command` with extra environment variables, inheriting this process's stdio (the human
-/// started it). Used by `keylo shell` to run a child carrying `KEYLO_ACCESS_KEY` + `KEYLO_NO_AMBIENT`.
-/// Output is not redacted here: inside the shell the child uses secrets through the broker (which
-/// redacts), and its own output goes to the terminal the human is watching.
-pub fn run_with_env(command: &[String], extra_env: &[(&str, &str)]) -> CliResult<i32> {
+/// Launches `command` with extra environment variables added and `scrub` variables removed, inheriting
+/// this process's stdio (the human started it). Used by `keylo shell` to run a child carrying
+/// `KEYLO_ACCESS_KEY` + `KEYLO_NO_AMBIENT`, with ambient credential variables stripped. Output is not
+/// redacted here: inside the shell the child uses secrets through the broker (which redacts), and its
+/// own output goes to the terminal the human is watching.
+pub fn run_with_env(command: &[String], extra_env: &[(&str, &str)], scrub: &[String]) -> CliResult<i32> {
     let Some(first) = command.first() else {
         usage!("Nothing to run. Put the command after '--': keylo shell --secret NAME -- <command>");
     };
     let Some(exe) = resolve(first) else { usage!("'{first}' wasn't found on PATH.") };
     let mut cmd = build(&exe, &command[1..]);
+    for name in scrub {
+        cmd.env_remove(name);
+    }
     for (k, v) in extra_env {
         cmd.env(k, v);
     }
