@@ -182,9 +182,14 @@ pub struct Context {
 
 impl Context {
     pub fn new() -> CliResult<Self> {
-        let config = KeyloConfig::load()?;
+        let mut config = KeyloConfig::load()?;
+        let store = SecretStore::default();
+        // One-time upgrade to path identity (a secret's name is its full folder path). Gated by a
+        // config marker, so only the first launch after the upgrade scans the store; best-effort —
+        // a transient failure just retries next launch, and it never touches secret values.
+        let _ = keylo_core::migrate::to_paths_if_needed(&store, &mut config, &keylo_core::paths::data_dir());
         let gate = AccessGate::new(&config);
-        Ok(Context { config, store: SecretStore::default(), types: SecretTypeCatalog::default(), gate })
+        Ok(Context { config, store, types: SecretTypeCatalog::default(), gate })
     }
 
     /// The access key in KEYLO_ACCESS_KEY, if it's valid and unexpired.

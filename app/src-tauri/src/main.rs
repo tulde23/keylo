@@ -195,6 +195,13 @@ fn main() {
                     handle.exit(approval::DENIED);
                 });
             } else {
+                // One-time upgrade to path identity (a secret's name is its full folder path),
+                // before the UI reads the secret list. Gated by a config marker, so it only scans
+                // the store on the first launch after the upgrade; best-effort and value-free.
+                if let Ok(mut config) = keylo_core::config::KeyloConfig::load() {
+                    let store = keylo_core::store::SecretStore::default();
+                    let _ = keylo_core::migrate::to_paths_if_needed(&store, &mut config, &keylo_core::paths::data_dir());
+                }
                 WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                     .title("Keylo")
                     .inner_size(1120.0, 720.0)
