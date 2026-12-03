@@ -32,6 +32,10 @@ pub struct CategorySummary {
     /// What actually applies to secrets in this folder: this folder's rules plus every ancestor's
     /// (the "floor" — a folder policy can't be escaped by a secret inside it).
     pub inherited_egress: Vec<String>,
+    /// Command allowlist set on this folder itself, for editing. See [`crate::command`].
+    pub own_commands: Vec<String>,
+    /// The effective command "floor": this folder's rules plus every ancestor's.
+    pub inherited_commands: Vec<String>,
 }
 
 /// What `categories.json` stores per category: its style plus whether it's pinned. `style` is
@@ -47,10 +51,24 @@ pub struct CategoryMeta {
     /// = no folder policy. See [`crate::egress`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub egress: Vec<String>,
+    /// Command allowlist for every secret in this folder (and its subfolders). Empty = no folder
+    /// policy. See [`crate::command`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<String>,
 }
 
 fn is_false(b: &bool) -> bool {
     !*b
+}
+
+/// A command the run path refused: the secret it was for, the allowlist it violated (already
+/// rendered by [`crate::command::describe`]), the program that was attempted, and whether any of the
+/// allowed rules came from a folder floor. Each surface phrases its own error from these.
+pub struct CommandDenial {
+    pub secret: String,
+    pub allowed: String,
+    pub attempted: String,
+    pub from_folder: bool,
 }
 
 pub struct CategoryCatalog {
@@ -86,12 +104,12 @@ impl CategoryCatalog {
             let Some(c) = &s.category else { continue };
             match out.iter_mut().find(|x| eq_ic(&x.name, c)) {
                 Some(x) => x.count += 1,
-                None => out.push(CategorySummary { name: c.clone(), count: 1, icon: None, color: None, own_icon: None, own_color: None, pinned: false, own_egress: Vec::new(), inherited_egress: Vec::new() }),
+                None => out.push(CategorySummary { name: c.clone(), count: 1, icon: None, color: None, own_icon: None, own_color: None, pinned: false, own_egress: Vec::new(), inherited_egress: Vec::new(), own_commands: Vec::new(), inherited_commands: Vec::new() }),
             }
         }
         for name in self.entries.keys() {
             if !out.iter().any(|x| eq_ic(&x.name, name)) {
-                out.push(CategorySummary { name: name.clone(), count: 0, icon: None, color: None, own_icon: None, own_color: None, pinned: false, own_egress: Vec::new(), inherited_egress: Vec::new() });
+                out.push(CategorySummary { name: name.clone(), count: 0, icon: None, color: None, own_icon: None, own_color: None, pinned: false, own_egress: Vec::new(), inherited_egress: Vec::new(), own_commands: Vec::new(), inherited_commands: Vec::new() });
             }
         }
         for c in out.iter_mut() {
@@ -102,6 +120,7 @@ impl CategoryCatalog {
                 c.color = meta.style.color.clone();
                 c.pinned = meta.pinned;
                 c.own_egress = meta.egress.clone();
+                c.own_commands = meta.commands.clone();
             }
         }
         out.sort_by_key(|c| c.name.to_lowercase());
@@ -143,6 +162,24 @@ impl CategoryCatalog {
             }
             c.inherited_egress = eff;
         }
+        // The command floor, the same union of own + ancestors.
+        let own_cmds: BTreeMap<String, Vec<String>> =
+            out.iter().map(|c| (c.name.to_lowercase(), c.own_commands.clone())).collect();
+        for c in out.iter_mut() {
+            let mut eff: Vec<String> = Vec::new();
+            let mut node = Some(c.name.clone());
+            while let Some(n) = node {
+                if let Some(rules) = own_cmds.get(&n.to_lowercase()) {
+                    for r in rules {
+                        if !eff.iter().any(|e| eq_ic(e, r)) {
+                            eff.push(r.clone());
+                        }
+                    }
+                }
+                node = crate::category::parent(&n).map(str::to_string);
+            }
+            c.inherited_commands = eff;
+        }
         out
     }
 
@@ -174,9 +211,10 @@ impl CategoryCatalog {
 
     /// Adds a category from elsewhere (a backup). Its style and egress allowlist apply when
     /// `overwrite`, or when the existing category has none of its own. Returns whether it's new.
-    pub fn merge(&mut self, name: &str, style: &Style, egress: &[String], overwrite: bool) -> Result<bool> {
+    pub fn merge(&mut self, name: &str, style: &Style, egress: &[String], commands: &[String], overwrite: bool) -> Result<bool> {
         let name = validate(name)?;
         let clean_egress: Vec<String> = egress.iter().map(|r| r.trim().to_string()).filter(|r| !r.is_empty()).collect();
+        let clean_commands: Vec<String> = commands.iter().map(|r| r.trim().to_string()).filter(|r| !r.is_empty()).collect();
         let key = self.key(&name);
         let is_new = key.is_none();
         let key = key.unwrap_or(name);
@@ -186,6 +224,9 @@ impl CategoryCatalog {
         }
         if !clean_egress.is_empty() && (overwrite || existing.egress.is_empty()) {
             existing.egress = clean_egress;
+        }
+        if !clean_commands.is_empty() && (overwrite || existing.commands.is_empty()) {
+            existing.commands = clean_commands;
         }
         self.save()?;
         Ok(is_new)
@@ -215,14 +256,72 @@ impl CategoryCatalog {
         self.save()
     }
 
+    /// Replaces a folder's command allowlist (empty clears it). Each rule is validated. Creates a bare
+    /// entry for an implicit (secrets-only) folder that didn't have one yet.
+    pub fn set_commands(&mut self, name: &str, rules: &[String]) -> Result<()> {
+        let name = validate(name)?;
+        let clean: Vec<String> = rules.iter().map(|r| r.trim().to_string()).filter(|r| !r.is_empty()).collect();
+        for r in &clean {
+            if !crate::command::valid(r) {
+                bail!("'{r}' is not a valid command rule.");
+            }
+        }
+        let key = self.key(&name).unwrap_or(name);
+        self.entries.entry(key).or_default().commands = clean;
+        self.save()
+    }
+
     /// The effective egress "floor" for a category path: its own rules plus every ancestor folder's,
     /// unioned. Empty means no folder restricts this path. Used to enforce the limit on secrets.
     pub fn effective_egress(&self, category: &str) -> Vec<String> {
+        self.effective_of(category, |m| &m.egress)
+    }
+
+    /// The effective command "floor" for a category path: its own rules plus every ancestor folder's.
+    /// Empty means no folder restricts this path. Used to enforce the limit on secrets.
+    pub fn effective_commands(&self, category: &str) -> Vec<String> {
+        self.effective_of(category, |m| &m.commands)
+    }
+
+    /// One secret's effective command allowlist: its own rules plus this catalog's folder floor for
+    /// its category. Empty means nothing restricts which command it may be handed to.
+    pub fn effective_commands_for(&self, info: &SecretInfo) -> Vec<String> {
+        let mut rules = info.commands.clone();
+        if let Some(cat) = &info.category {
+            for r in self.effective_commands(cat) {
+                if !rules.iter().any(|e| eq_ic(e, &r)) {
+                    rules.push(r);
+                }
+            }
+        }
+        rules
+    }
+
+    /// The single command-allowlist gate both the MCP tool and `keylo run` call, so the two surfaces
+    /// can't drift. Given the secrets about to be used and the argv (program first, then its args)
+    /// they'd be handed to, returns the first secret whose effective allowlist forbids that command,
+    /// or `None` if every secret allows it. The caller checks this *before reading any value*.
+    pub fn deny_command(&self, secrets: &[SecretInfo], argv: &[String]) -> Option<CommandDenial> {
+        for info in secrets {
+            let rules = self.effective_commands_for(info);
+            if !rules.is_empty() && !crate::command::allows(&rules, argv) {
+                return Some(CommandDenial {
+                    secret: info.name.clone(),
+                    allowed: crate::command::describe(&rules),
+                    attempted: argv.first().cloned().unwrap_or_default(),
+                    from_folder: info.commands.len() != rules.len(),
+                });
+            }
+        }
+        None
+    }
+
+    fn effective_of(&self, category: &str, pick: impl Fn(&CategoryMeta) -> &Vec<String>) -> Vec<String> {
         let mut eff: Vec<String> = Vec::new();
         let mut node = Some(category.to_string());
         while let Some(n) = node {
             if let Some(meta) = self.meta_of(&n) {
-                for r in &meta.egress {
+                for r in pick(meta) {
                     if !eff.iter().any(|e| eq_ic(e, r)) {
                         eff.push(r.clone());
                     }
@@ -426,6 +525,94 @@ mod tests {
         let dir = testing::setup();
         let mut catalog = CategoryCatalog::in_dir(&dir);
         assert!(catalog.set_egress("AWS", &["/path-without-a-host".into()]).is_err());
+    }
+
+    #[test]
+    fn folder_commands_are_a_floor_inherited_by_subfolders() {
+        let dir = testing::setup();
+        let mut catalog = CategoryCatalog::in_dir(&dir);
+        catalog.set_commands("deploy", &["aws".into()]).unwrap();
+        catalog.set_commands("deploy/ci", &["git push".into()]).unwrap();
+        // Persisted and reloadable.
+        assert_eq!(CategoryCatalog::in_dir(&dir).effective_commands("deploy"), vec!["aws".to_string()]);
+        // The child is bound by its own rules AND the parent's (union).
+        let eff = catalog.effective_commands("deploy/ci");
+        assert!(eff.contains(&"aws".to_string()));
+        assert!(eff.contains(&"git push".to_string()));
+        assert_eq!(eff.len(), 2);
+        // The parent is not bound by the child's rule.
+        assert_eq!(catalog.effective_commands("deploy"), vec!["aws".to_string()]);
+        // Clearing removes the limit.
+        catalog.set_commands("deploy", &[]).unwrap();
+        assert!(catalog.effective_commands("deploy").is_empty());
+    }
+
+    #[test]
+    fn all_reports_own_and_inherited_commands() {
+        let dir = testing::setup();
+        let store = SecretStore::new(Some(&dir), Some(&testing::prefix()));
+        let mut catalog = CategoryCatalog::in_dir(&dir);
+        add(&store, "key", "A/B");
+        catalog.set_commands("A", &["aws".into()]).unwrap();
+        catalog.set_commands("A/B", &["gh".into()]).unwrap();
+        let all = catalog.all(&store.list().unwrap());
+        let b = all.iter().find(|c| c.name == "A/B").unwrap();
+        assert_eq!(b.own_commands, vec!["gh".to_string()]);
+        assert!(b.inherited_commands.contains(&"aws".to_string()));
+        assert!(b.inherited_commands.contains(&"gh".to_string()));
+        let a = all.iter().find(|c| c.name == "A").unwrap();
+        assert_eq!(a.inherited_commands, vec!["aws".to_string()]);
+    }
+
+    fn info(name: &str, category: Option<&str>, commands: &[&str]) -> SecretInfo {
+        SecretInfo {
+            name: name.into(),
+            category: category.map(str::to_string),
+            username: None,
+            notes: None,
+            updated_at: chrono::Utc::now(),
+            size: 0,
+            storage: crate::secrets::StorageKind::CredentialManager,
+            icon: None,
+            color: None,
+            type_id: None,
+            fields: BTreeMap::new(),
+            egress: Vec::new(),
+            commands: commands.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+
+    #[test]
+    fn deny_command_enforces_own_rules_and_folder_floor() {
+        let dir = testing::setup();
+        let mut catalog = CategoryCatalog::in_dir(&dir);
+        catalog.set_commands("deploy", &["aws".into()]).unwrap(); // folder floor
+
+        // A secret under the floor with no own rules: only the floor's command passes.
+        let s = info("deploy/token", Some("deploy"), &[]);
+        assert!(catalog.deny_command(std::slice::from_ref(&s), &["node".into(), "-e".into()]).is_some());
+        let d = catalog.deny_command(std::slice::from_ref(&s), &["node".into()]).unwrap();
+        assert_eq!(d.secret, "deploy/token");
+        assert!(d.from_folder); // the only rule came from the folder
+        assert!(catalog.deny_command(std::slice::from_ref(&s), &["aws".into(), "s3".into(), "ls".into()]).is_none());
+
+        // A secret with its own rule outside any floor.
+        let g = info("ci/gh", Some("ci"), &["gh"]);
+        assert!(catalog.deny_command(std::slice::from_ref(&g), &["curl".into()]).is_some());
+        assert!(catalog.deny_command(std::slice::from_ref(&g), &["gh".into(), "auth".into()]).is_none());
+
+        // An unrestricted secret (no own rule, no floor) allows anything.
+        let free = info("misc/thing", Some("misc"), &[]);
+        assert!(catalog.deny_command(std::slice::from_ref(&free), &["anything".into()]).is_none());
+    }
+
+    #[test]
+    fn folder_commands_drop_blank_rules() {
+        // A whitespace-only rule carries no program, so it's filtered out rather than stored.
+        let dir = testing::setup();
+        let mut catalog = CategoryCatalog::in_dir(&dir);
+        catalog.set_commands("AWS", &["   ".into()]).unwrap();
+        assert!(catalog.effective_commands("AWS").is_empty());
     }
 
     #[test]

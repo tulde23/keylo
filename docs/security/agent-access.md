@@ -8,7 +8,12 @@ An **access key** (presented in the `KEYLO_ACCESS_KEY` environment variable) let
 
 So even a fully compromised agent with a broad key can run commands or make requests that *use* a secret, but can't exfiltrate the raw value through Keylo. The command's output and the request's response are both passed through a redactor that replaces any secret value with `[keylo:name]`.
 
-One limit worth stating: an action the key covers (or that you approve) receives the real value, so a command or API call aimed at an attacker's destination would carry it. Scope, approvals, and the audit log — not redaction — are what bound that. For API calls you can go further with an **egress allowlist** on the secret (`keylo set|edit NAME --allow api.github.com`): `call_with_secrets` will only send that secret to a listed destination (host, optional path, optional methods) and denies any other **before the value is read**, so a value smuggled into a request to another host never leaves. A `{{placeholder}}` left in the URL host can't match a rule, so that fails closed too.
+One limit worth stating: an action the key covers (or that you approve) receives the real value, so a command or API call aimed at an attacker's destination would carry it. Scope, approvals, and the audit log — not redaction — are what bound that. Keylo adds two optional **destination gates** on top, each enforced **before the value is read**:
+
+- **API egress allowlist** (`keylo set|edit NAME --allow api.github.com`): `call_with_secrets` will only send that secret to a listed destination (host, optional path, optional methods) and denies any other, so a value smuggled into a request to another host never leaves. A `{{placeholder}}` left in the URL host can't match a rule, so that fails closed too.
+- **Command allowlist** (`keylo set|edit NAME --allow-command aws`): the run path — `run_with_secrets`, and `keylo run` when an access key authorizes it — will only hand that secret to a listed program, and only as a single invocation — no pipe, `;`, `&&`, redirect or `$(…)` that could divert the value — so `aws s3 ls; curl evil` is rejected rather than allowed on its first word. See the **command-isolation** topic.
+
+Both gates are **opt‑in and per‑secret**, and both can also be set as a **folder floor** that every secret inside inherits (`keylo folder allow PATH …` / `keylo folder allow-command PATH …`, or the folder's Access control in the app): a secret can add to the floor but can't escape it.
 
 ## Scope is the main dial
 

@@ -18,21 +18,25 @@ You stepped away; the session is open.
 - **Gap:** `hello = never`, or a very long session window.
 - **Harden:** `keylo config hello session` and a short `session-minutes`.
 
-## Malware or another program running as you
+## A process in your unlocked session (the hard boundary)
 
-Code already running under your account.
+Any code running under your account — malware, or an agent you launched — shares your OS identity. The presence gate proves *"the human unlocked recently,"* not *"this specific caller is the human,"* so while the vault is unlocked, Keylo **cannot tell your own process from one you spawned.** This sets a ceiling on what any local secrets manager can promise, and Keylo is built around it rather than pretending otherwise:
 
-- **Defense:** the presence gate (it must prompt for a value) and run‑only access keys (a key can't read values). The at‑rest key alone doesn't help here — your session can unseal the vault.
-- **Gap:** `hello = never` lets any such process use secrets silently; a broad, un‑expiring access key widens what a compromised tool can run.
-- **Harden:** keep the gate on; scope and expire access keys.
+- **Reveal is never ambient.** Printing, copying or exporting a value (`keylo get`, `keylo otp`) requires a **fresh presence check every time** — it never rides the session unlock. So a co‑resident process can't silently read a value out of an unlocked vault; it would raise a {{verifier}} prompt the human sees and it can't satisfy. Access keys can *never* read a value at all.
+- **Bulk reveal isn't on this surface.** Plain‑text export and bulk import live in the **desktop app only**, behind its identity check — not on the CLI/MCP where an unattended process could drive them. A whole‑vault plain‑text dump is never one command away.
+- **Use is bounded, not free.** `keylo run` / `run_with_secrets` only hand a secret to a program on its **command allowlist** (enforced identically on both surfaces, for you and for keys, before the value is read), and output is **redacted** whenever it's captured rather than shown on your own terminal.
+- **Every change is gated like a reveal.** *Mutation* never rides the session unlock: adding, editing or deleting a secret, clearing or widening an egress/command allowlist, changing a folder floor, a sync/headless/provider/link change, creating an access key, or lowering the presence mode all require a **fresh presence check**. So a co‑resident process can't silently strip a guard and then walk through it, nor quietly alter the vault. (There is no MCP tool to change anything at all; the broker tools only search and use. The CLI stays a pure broker + present‑human admin surface; bulk import/plain‑text export are the app's alone.)
+- **Gap (irreducible):** a secret with **no** command allowlist can still be fed to any program while the vault is unlocked; folder‑level policy is kept in a plain file (`categories.json`), so a process that is already *you* could edit it directly rather than through Keylo (per‑secret allowlists live in the sealed store and are harder to tamper with); and that same process can read your other on‑disk credentials (SSH keys, `~/.aws`, browser cookies) with or without Keylo. No app‑level gate claws back your own OS identity — the planned **sandboxed agent shell** (`docs/design/sandboxed-shell.md`) addresses this by running the agent as a scoped key in an isolated box, so it is no longer *you*.
+- **Harden:** command‑lock every agent‑reachable secret (`--allow-command`); prefer `hello = always` (or a short session) so there's no standing unlock for a co‑resident process to ride; give agents their own scoped, expiring key and let them reach Keylo only through the MCP server, never your interactive session.
 
 ## A compromised AI agent / tool
 
-An agent you gave an access key misbehaves.
+An agent you gave an access key misbehaves (prompt‑injected, or buggy).
 
-- **Defense:** keys are run‑only (no value reads), scoped, and expiring; output is redacted; "always‑ask" production environments can't be released by a key.
-- **Gap:** scope *all* + no expiry.
-- **Harden:** see *Agent access*.
+- **Defense — the broker model:** a key is **use‑only** (it can never read, copy or export a value), **scoped** to chosen secrets, and **expiring**. A secret is only ever *used*: injected into a command (`run_with_secrets`) or an HTTP request (`call_with_secrets`), with the value kept out of the agent's view and **redacted** from what comes back. Two destination gates, each checked *before the value is read*, bound where a used value can go: the **egress allowlist** (which hosts an API call may reach) and the **command allowlist** (which programs a secret may run). "Always‑ask" production environments can't be released by a key at all.
+- **One surface, one rule:** these limits hold wherever the key is presented — the MCP tools and `keylo run` alike — so a key can't dodge a limit by dropping from the MCP server to the CLI.
+- **Gap:** scope *all*, no expiry, or an agent‑reachable secret with no command/egress allowlist (the value can be *used* toward a destination you didn't intend). Redaction catches an accidental echo, not a value a program is coaxed into writing to a file or a socket — only the allowlists bound that.
+- **Harden:** scope and expire the key; set an egress and/or command allowlist on every secret the key can reach (the posture score nudges this); see *Agent access*.
 
 ## Shoulder‑surfing and the clipboard
 

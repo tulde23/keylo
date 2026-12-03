@@ -27,7 +27,6 @@ use keylo_core::secrets::{SecretDraft, SecretInfo};
 use keylo_core::store::{normalize_name, SecretStore};
 use keylo_core::types::{self, SecretTypeCatalog, SecretTypeDefinition};
 use keylo_core::categories::CategoryCatalog;
-use keylo_core::import::{self, ImportOptions};
 use keylo_core::{backup, eq_ic, paths, search, Error};
 use terminal::info;
 use zeroize::Zeroizing;
@@ -35,7 +34,7 @@ use zeroize::Zeroizing;
 const FLAGS: &[&str] = &[
     "clip", "yes", "overwrite", "delete-originals", "flat", "plain", "all", "json", "force", "dry-run",
     "password-stdin", "both", "add-to-claude", "help", "stdio", "ask", "no-ask", "check", "set",
-    "sync", "off", "verbose", "allow-clear", "clear",
+    "sync", "off", "verbose", "allow-clear", "clear", "allow-command-clear",
 ];
 
 /// De-duplicates rules case-insensitively, keeping first-seen order.
@@ -70,6 +69,34 @@ fn egress_override(args: &Args) -> CliResult<Option<Vec<String>>> {
         if !keylo_core::egress::valid(r) {
             return Err(CliError::Usage(format!(
                 "Invalid rule '{r}'. Use host[/path] with optional methods, e.g. 'api.github.com', '*.github.com', or 'GET,POST api.github.com/repos/'."
+            )));
+        }
+    }
+    Ok(Some(dedupe_rules(allow)))
+}
+
+/// Reads `--allow-command <rule>`, `--command-service <id>` (both repeatable) and
+/// `--allow-command-clear` into a command-allowlist override, the `run_with_secrets` counterpart of
+/// [`egress_override`]. `None` leaves the current policy unchanged; `Some(rules)` replaces it.
+fn command_override(args: &Args) -> CliResult<Option<Vec<String>>> {
+    if args.flag("allow-command-clear") {
+        return Ok(Some(Vec::new()));
+    }
+    let mut allow = args.options("allow-command");
+    for id in args.options("command-service") {
+        match keylo_core::services::find(&id) {
+            Some(svc) if !svc.commands.is_empty() => allow.extend(svc.commands),
+            Some(_) => usage!("'{id}' has no known CLI to allow (it's an API-only service). Use --allow-service for its egress instead."),
+            None => usage!("No known service '{id}'. Run `keylo services` for the list."),
+        }
+    }
+    if allow.is_empty() {
+        return Ok(None);
+    }
+    for r in &allow {
+        if !keylo_core::command::valid(r) {
+            return Err(CliError::Usage(format!(
+                "Invalid command rule '{r}'. Use a program name, optionally with leading arguments, e.g. 'aws' or 'git push'."
             )));
         }
     }
@@ -197,9 +224,18 @@ impl Context {
         access::from_environment(&self.config).cloned()
     }
 
-    /// For commands that change secrets or settings: access keys never apply.
+    /// For read-only commands: unlock for browsing (names and details, never values). Access keys
+    /// never apply, and a standing session unlock is accepted.
     pub fn browse(&mut self) -> CliResult<()> {
         Ok(self.gate.ensure(0, "Unlock Keylo", false)?)
+    }
+
+    /// For commands that CHANGE the vault (add/edit/remove a secret, policy, link, sync, provider,
+    /// headless set, …): always a FRESH presence check, never a standing session unlock. A mutation
+    /// is held to proof-of-presence so a co-resident process — an agent sharing your unlocked session
+    /// — can't change the vault or weaken a guard silently. Access keys never apply to a mutation.
+    pub fn mutate(&mut self, what: &str) -> CliResult<()> {
+        Ok(self.gate.confirm(0, &format!("Keylo: {what}"))?)
     }
 
     /// What this caller may see: everything once unlocked; for a caller with an access key, only
@@ -236,7 +272,15 @@ impl Context {
                 platform::current().verifier_name()
             ));
         }
-        self.gate.ensure(0, &format!("Keylo: {what}"), true)?;
+        // Reveal operations (printing/copying/exporting a value) always require a FRESH presence check
+        // — they never ride a standing session unlock, so a co-resident process can't silently read a
+        // value out of an unlocked vault; only a human proving presence right now can. Use operations
+        // (run) may ride the session unlock for your convenience, bounded by the command allowlist.
+        if op.reveals_value() {
+            self.gate.confirm(0, &format!("Keylo: {what}"))?;
+        } else {
+            self.gate.ensure(0, &format!("Keylo: {what}"), true)?;
+        }
         // Your own direct access is logged too, so the audit trail is complete.
         let _ = access::audit(op.as_str(), logged, None, "you (cli)");
         Ok(())
@@ -406,6 +450,12 @@ fn services_cmd(_c: &Context, args: &Args) -> CliResult<i32> {
 fn folder_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     let action = args.positional(0, "action ('allow' or 'show')")?;
     let path = args.positional(1, "folder path")?;
+    // Changing a folder's egress/command policy (above all *clearing* it) weakens the floor every
+    // secret inside relies on — an escalation, so it always takes a fresh presence check and never
+    // rides a standing session unlock. (Reading it, 'show', does not.)
+    if matches!(action.as_str(), "allow" | "allow-command") {
+        c.gate.confirm(0, &format!("Keylo: change the security policy on folder '{path}'"))?;
+    }
     let mut catalog = CategoryCatalog::default();
     match action.as_str() {
         "allow" => {
@@ -436,22 +486,66 @@ fn folder_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             info(&format!("'{path}' now limits its secrets to: {}.", keylo_core::egress::describe(&rules)));
             Ok(0)
         }
+        "allow-command" => {
+            let clear = args.flag("clear");
+            let mut rules = args.positionals_from(2);
+            for id in args.options("command-service") {
+                match keylo_core::services::find(&id) {
+                    Some(svc) if !svc.commands.is_empty() => rules.extend(svc.commands),
+                    Some(_) => usage!("'{id}' has no known CLI to allow (it's an API-only service). Use 'folder allow' for its egress instead."),
+                    None => usage!("No known service '{id}'. Run `keylo services` for the list."),
+                }
+            }
+            args.throw_on_unknown(None)?;
+            if clear {
+                catalog.set_commands(&path, &[])?;
+                info(&format!("Cleared the command allowlist on '{path}'. Its secrets are no longer limited to specific commands by the folder."));
+                return Ok(0);
+            }
+            if rules.is_empty() {
+                usage!("List the commands to allow, e.g. keylo folder allow-command '{path}' aws (or --command-service github), or --clear to remove the limit.");
+            }
+            for r in &rules {
+                if !keylo_core::command::valid(r) {
+                    usage!("'{r}' isn't a valid command rule. Use a program name with optional leading args, e.g. 'aws' or 'git push'.");
+                }
+            }
+            let rules = dedupe_rules(rules);
+            catalog.set_commands(&path, &rules)?;
+            info(&format!("'{path}' now limits its secrets to the commands: {}.", keylo_core::command::describe(&rules)));
+            Ok(0)
+        }
         "show" => {
             args.throw_on_unknown(Some(2))?;
             let summary = catalog.all(&c.visible_secrets()?).into_iter().find(|s| eq_ic(&s.name, &path));
             match summary {
-                Some(s) if !s.inherited_egress.is_empty() => {
-                    info(&format!("'{}' effective limit: {}.", s.name, keylo_core::egress::describe(&s.inherited_egress)));
-                    if s.own_egress.len() != s.inherited_egress.len() {
-                        let own = if s.own_egress.is_empty() { "(none; all inherited from a parent)".to_string() } else { keylo_core::egress::describe(&s.own_egress) };
-                        info(&format!("  set on this folder: {own}"));
+                Some(s) => {
+                    let mut any = false;
+                    if !s.inherited_egress.is_empty() {
+                        any = true;
+                        info(&format!("'{}' API egress limit: {}.", s.name, keylo_core::egress::describe(&s.inherited_egress)));
+                        if s.own_egress.len() != s.inherited_egress.len() {
+                            let own = if s.own_egress.is_empty() { "(none; all inherited from a parent)".to_string() } else { keylo_core::egress::describe(&s.own_egress) };
+                            info(&format!("  set on this folder: {own}"));
+                        }
+                    }
+                    if !s.inherited_commands.is_empty() {
+                        any = true;
+                        info(&format!("'{}' command limit: {}.", s.name, keylo_core::command::describe(&s.inherited_commands)));
+                        if s.own_commands.len() != s.inherited_commands.len() {
+                            let own = if s.own_commands.is_empty() { "(none; all inherited from a parent)".to_string() } else { keylo_core::command::describe(&s.own_commands) };
+                            info(&format!("  set on this folder: {own}"));
+                        }
+                    }
+                    if !any {
+                        info(&format!("'{path}' has no egress or command limit; its secrets can be sent anywhere and used with any command."));
                     }
                 }
-                _ => info(&format!("'{path}' has no egress limit; its secrets can be sent anywhere.")),
+                _ => info(&format!("'{path}' has no egress or command limit; its secrets can be sent anywhere and used with any command.")),
             }
             Ok(0)
         }
-        other => usage!("Unknown folder action '{other}'. Use 'allow' or 'show'."),
+        other => usage!("Unknown folder action '{other}'. Use 'allow', 'allow-command' or 'show'."),
     }
 }
 
@@ -620,8 +714,9 @@ fn set(c: &mut Context, args: &Args) -> CliResult<i32> {
     let type_name = args.option("type");
     let field_args = args.options("field");
     let egress = egress_override(args)?;
+    let commands = command_override(args)?;
     args.throw_on_unknown(Some(1))?;
-    c.browse()?;
+    c.mutate(&format!("add or update '{name}'"))?;
 
     let existing = c.store.find(&name)?;
     let original = existing.as_ref().map(|e| e.name.clone());
@@ -643,6 +738,7 @@ fn set(c: &mut Context, args: &Args) -> CliResult<i32> {
             icon: e.and_then(|e| e.icon.clone()),
             color: e.and_then(|e| e.color.clone()),
             egress: egress.clone(),
+            commands: commands.clone(),
             ..Default::default()
         };
         c.store.save(&draft, original.as_deref())?;
@@ -681,6 +777,7 @@ fn set(c: &mut Context, args: &Args) -> CliResult<i32> {
             e.and_then(|e| e.color.clone()),
         )?;
         draft.egress = egress.clone();
+        draft.commands = commands.clone();
         c.store.save(&draft, original.as_deref())?;
     }
     info(&if existing.is_none() { format!("Added '{name}'.") } else { format!("Updated '{name}'.") });
@@ -695,11 +792,12 @@ fn edit(c: &mut Context, args: &Args) -> CliResult<i32> {
     let notes = args.option("notes");
     let field_args = args.options("field");
     let egress = egress_override(args)?;
+    let commands = command_override(args)?;
     args.throw_on_unknown(Some(1))?;
-    if rename.is_none() && category.is_none() && username.is_none() && notes.is_none() && field_args.is_empty() && egress.is_none() {
-        usage!("Nothing to change. Use --rename, --category, --username, --notes, --field, --allow or --allow-clear.");
+    if rename.is_none() && category.is_none() && username.is_none() && notes.is_none() && field_args.is_empty() && egress.is_none() && commands.is_none() {
+        usage!("Nothing to change. Use --rename, --category, --username, --notes, --field, --allow(-clear) or --allow-command(-clear).");
     }
-    c.browse()?;
+    c.mutate(&format!("edit '{name}'"))?;
     // Resolve a bare leaf to its full path (a secret's name is its folder path now).
     let name = match c.store.resolve(&name)? {
         Some(found) => found.name,
@@ -744,6 +842,9 @@ fn edit(c: &mut Context, args: &Args) -> CliResult<i32> {
     };
     if egress.is_some() {
         draft.egress = egress;
+    }
+    if commands.is_some() {
+        draft.commands = commands;
     }
     let saved = c.store.save(&draft, Some(&i.name))?;
     info(&format!("Updated '{}'.", saved.name));
@@ -818,7 +919,7 @@ fn otp_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     };
 
     if set {
-        c.browse()?;
+        c.mutate(&format!("set the one-time code of '{name}'"))?;
         let key = terminal::read_secret("Setup key or otpauth:// link (from the site's two-factor setup): ", false)?;
         let key = String::from_utf8_lossy(&key).trim().to_string();
         let totp = keylo_core::totp::Totp::parse(&key)?;
@@ -851,7 +952,7 @@ fn remove(c: &mut Context, args: &Args) -> CliResult<i32> {
     let name = args.positional(0, "secret name")?;
     let yes = args.flag("yes");
     args.throw_on_unknown(Some(1))?;
-    c.browse()?;
+    c.mutate(&format!("delete '{name}'"))?;
     // Resolve a bare leaf to its full path (a secret's name is its folder path now).
     let Some(found) = c.store.resolve(&name)? else {
         return Err(Error::NotFound(name).into());
@@ -866,107 +967,15 @@ fn remove(c: &mut Context, args: &Args) -> CliResult<i32> {
     Ok(0)
 }
 
-fn import_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
-    let paths = args.positionals_from(0);
-    let category = args.option("category");
-    let mut options = ImportOptions::new();
-    options.overwrite = args.flag("overwrite");
-    options.subfolder_categories = !args.flag("flat");
-    options.infer_types = !args.flag("plain");
-    let delete_originals = args.flag("delete-originals");
-    let dry_run = args.flag("dry-run");
-    args.throw_on_unknown(None)?;
-    if paths.is_empty() {
-        usage!("Give one or more files or folders to import.");
-    }
-    if args.flag("flat") && category.is_some() {
-        usage!("Use --category or --flat, not both.");
-    }
-    // One CSV exported from another password manager: its rows become logins.
-    if paths.len() == 1 && options.infer_types {
-        let path = std::path::PathBuf::from(&paths[0]);
-        if path.is_file() && keylo_core::pm_import::detect(&path).is_some() {
-            return import_passwords(c, &path, category.as_deref(), options.overwrite, dry_run, delete_originals);
-        }
-    }
-    if dry_run {
-        usage!("--dry-run is for password exports (a CSV from another password manager) and restore.");
-    }
-    options.category = category;
-    c.browse()?;
-
-    let result = import::import(&c.store, &c.types, &paths, &options)?;
-    for item in &result.imported {
-        let t = item.type_id.as_ref().map(|t| format!("  ({t})")).unwrap_or_default();
-        let cat = item.category.as_ref().map(|c| format!("  [{c}]")).unwrap_or_default();
-        info(&format!("  + {}{t}{cat}", item.name));
-    }
-    for skip in &result.skipped {
-        info(&format!("  - {}: {}", skip.source_path, skip.reason));
-    }
-    info(&format!("Imported {}, skipped {}.", result.imported.len(), result.skipped.len()));
-
-    if delete_originals && !result.imported.is_empty() {
-        let failed = import::delete_originals(&result.imported);
-        for f in &failed {
-            info(&format!("  ! couldn't delete {}: {}", f.source_path, f.reason));
-        }
-        info(&format!("Deleted {} original file(s).", result.imported.len() - failed.len()));
-    } else if !result.imported.is_empty() {
-        info("The original files are untouched. Re-run with --delete-originals once you've checked the import.");
-    }
-    Ok(if result.skipped.is_empty() { 0 } else { 1 })
+fn import_cmd(_c: &mut Context, _args: &Args) -> CliResult<i32> {
+    // Bulk import and export are reveal-adjacent, high-blast-radius operations (a CSV import/export
+    // moves many secrets as plain text at once). They live in the desktop app only, behind its
+    // identity check and a visible window — never on the automation surface where an agent could
+    // drive them unattended. The CLI stays a pure broker: it uses secrets, it doesn't bulk-move them.
+    fail!("Import moved to the Keylo app (it's a bulk, plain-text operation that belongs behind the app's identity check). Open Keylo and use Import. To add one secret from the CLI: keylo set NAME.")
 }
 
-/// keylo import EXPORT.csv: another password manager's export, one login (or note) per row.
-fn import_passwords(c: &mut Context, path: &std::path::Path, category: Option<&str>, overwrite: bool, dry_run: bool, delete: bool) -> CliResult<i32> {
-    use keylo_core::pm_import;
-    c.browse()?;
-    let result = if dry_run { pm_import::plan(path, category, &c.store)? } else { pm_import::import(path, category, overwrite, &c.store)? };
-    info(&format!("Export from: {}.", result.format));
-    for item in &result.items {
-        let mark = if item.exists && !overwrite { "=" } else { "+" };
-        let mut extra = Vec::new();
-        if item.type_id != "login" {
-            extra.push(item.type_id.clone());
-        }
-        if let Some(u) = &item.username {
-            extra.push(u.clone());
-        }
-        if item.has_one_time_code {
-            extra.push("one-time code".into());
-        }
-        if item.exists {
-            extra.push(if overwrite { "replaces the existing one".into() } else { "exists; skipped (--overwrite replaces it)".into() });
-        }
-        let cat = item.category.as_ref().map(|c| format!("  [{c}]")).unwrap_or_default();
-        info(&format!("  {mark} {}{}{cat}", item.name, if extra.is_empty() { String::new() } else { format!("  ({})", extra.join(", ")) }));
-        for w in &item.warnings {
-            info(&format!("      {w}"));
-        }
-    }
-    for s in &result.skipped {
-        let what = if s.title.is_empty() { format!("row {}", s.row) } else { format!("row {} ({})", s.row, s.title) };
-        info(&format!("  - {what}: {}", s.reason));
-    }
-    if dry_run {
-        let would = result.items.iter().filter(|i| !i.exists || overwrite).count();
-        info(&format!("Would import {would}, skip {}. Nothing was changed.", result.items.len() - would + result.skipped.len()));
-        return Ok(0);
-    }
-    info(&format!("Imported {}, skipped {}.", result.imported, result.items.len() - result.imported + result.skipped.len()));
-    if delete && result.imported > 0 {
-        std::fs::remove_file(path)?;
-        info(&format!("Deleted {} (it held every password in plain text).", path.display()));
-    } else {
-        info(&format!(
-            "{} holds every password in plain text: delete it (and empty the recycle bin) once you've checked the import, or re-run with --delete-originals.",
-            path.display()
-        ));
-    }
-    Ok(if result.skipped.is_empty() { 0 } else { 1 })
-}
-
+#[allow(dead_code)]
 fn backup_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     let path = backup::with_extension(std::path::Path::new(&absolute(&args.positional(0, "backup file")?)));
     let force = args.flag("force");
@@ -994,38 +1003,12 @@ fn backup_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     Ok(0)
 }
 
-fn export_passwords_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
-    use keylo_core::pm_export::{self, ExportFormat};
-    let mut path = std::path::PathBuf::from(absolute(&args.positional(0, "export file")?));
-    if path.extension().is_none() {
-        path.set_extension("csv");
-    }
-    let format = match args.option("format") {
-        None => ExportFormat::Bitwarden,
-        Some(f) => match ExportFormat::parse(&f) {
-            Some(f) => f,
-            None => usage!("Unknown format '{f}'. Use bitwarden or browser."),
-        },
-    };
-    let category = args.option("category");
-    let force = args.flag("force");
-    args.throw_on_unknown(Some(1))?;
-    if path.exists() && !force {
-        usage!("{} exists. Use --force to replace it.", path.display());
-    }
-
-    // Writes values in plain text, so it always verifies: no session shortcut.
-    c.gate.confirm(0, "Keylo: export passwords in plain text")?;
-    let result = pm_export::export(&path, format, category.as_deref(), &c.store, &c.types)?;
-    info(&format!("Exported {} secrets to {} ({} format).", result.exported, result.path, result.format));
-    if !result.skipped.is_empty() {
-        info(&format!("Left out {}:", result.skipped.len()));
-        for s in &result.skipped {
-            info(&format!("  {}: {}", s.name, s.reason));
-        }
-    }
-    info("The file holds every exported password in plain text. Delete it once it's imported.");
-    Ok(0)
+fn export_passwords_cmd(_c: &mut Context, _args: &Args) -> CliResult<i32> {
+    // A plain-text export is a whole-vault dump in one command — the single highest-blast-radius leak
+    // in the product. It is deliberately not on the CLI/automation surface, where an agent sharing an
+    // unlocked session could drive it. It lives in the desktop app only, behind its identity check and
+    // a visible window. For an encrypted, password-protected archive, use `keylo backup` instead.
+    fail!("Plain-text export moved to the Keylo app (it dumps every secret as plain text — it belongs behind the app's identity check, not on the automation surface). For an encrypted archive, use: keylo backup FILE.")
 }
 
 fn restore_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
@@ -1037,7 +1020,7 @@ fn restore_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     if !path.is_file() {
         usage!("{} doesn't exist.", path.display());
     }
-    c.browse()?;
+    c.mutate("restore a backup into the vault")?;
     let password = terminal::read_password("Backup password: ", false, from_stdin)?;
 
     info("Decrypting\u{2026}");
@@ -1113,10 +1096,29 @@ fn run_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     let always_ask = pairs.iter().any(|(_, _, _, e, _)| e.as_ref().is_some_and(|e| e.always_ask));
     c.authorize_uses(SecretOperation::Run, &infos, &format!("run with {}", labels.join(", ")), always_ask, &labels)?;
 
+    // Command allowlist — the same gate run_with_secrets uses, enforced here for EVERY principal (you
+    // or an access key), before any value is read. A command-locked secret can't be fed to a program
+    // its allowlist forbids through either surface. `keylo run` executes the program directly (no
+    // shell), so `args.rest` is exactly the argv that will run.
+    let categories = keylo_core::categories::CategoryCatalog::default();
+    if let Some(d) = categories.deny_command(&infos, &args.rest) {
+        usage!(
+            "'{}' may only be run with: {}.{} The command '{}' isn't allowed — refused before the value was read. Widen it with: keylo set '{}' --allow-command <program>.",
+            d.secret,
+            d.allowed,
+            if d.from_folder { " Some of these come from its folder." } else { "" },
+            d.attempted,
+            d.secret
+        );
+    }
+
     // Secrets delivered as files live in a private directory that is wiped when `files` is dropped,
     // after the command exits.
     let mut files = if pairs.iter().any(|p| p.4) { Some(runner::SecretFiles::new()?) } else { None };
     let mut env = BTreeMap::new();
+    // The actual secret values in play, for output redaction when this run is captured (not a TTY).
+    // File-delivered secrets contribute only a temp path, which isn't sensitive, so they're not here.
+    let mut redact: Vec<(String, String)> = Vec::new();
     for (var, info, field, environment, as_file) in &pairs {
         let env_name = environment.as_ref().map(|e| e.name.as_str());
         if *as_file {
@@ -1124,11 +1126,16 @@ fn run_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             let path = files.as_mut().unwrap().add(var, &bytes)?;
             env.insert(var.clone(), path.to_string_lossy().into_owned());
         } else {
-            env.insert(var.clone(), c.field_value(info, field.as_deref(), env_name)?.to_string());
+            let value = c.field_value(info, field.as_deref(), env_name)?.to_string();
+            redact.push((info.name.clone(), value.clone()));
+            env.insert(var.clone(), value);
         }
     }
-    let code = runner::run(&args.rest, &env);
+    let code = runner::run(&args.rest, &env, &redact);
     for v in env.values_mut() {
+        zeroize::Zeroize::zeroize(v);
+    }
+    for (_, v) in redact.iter_mut() {
         zeroize::Zeroize::zeroize(v);
     }
     drop(files); // wipe and remove the temporary files

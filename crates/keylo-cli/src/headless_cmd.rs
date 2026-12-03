@@ -18,21 +18,22 @@ pub fn headless_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     let action = args.optional_positional(0).map(|a| a.to_lowercase()).unwrap_or_else(|| "status".into());
     match action.as_str() {
         "status" | "list" => status(c, args),
-        "add" => add(args),
-        "remove" | "rm" => remove(args),
-        "sync" => keep_in_sync(args),
+        "add" => add(c, args),
+        "remove" | "rm" => remove(c, args),
+        "sync" => keep_in_sync(c, args),
         "publish" => publish(c, args),
         other => usage!("Unknown 'keylo headless' action '{other}'. Try: status, add, remove, sync, publish."),
     }
 }
 
-fn add(args: &Args) -> CliResult<i32> {
+fn add(c: &mut Context, args: &Args) -> CliResult<i32> {
     let names = args.positionals_from(1);
     if names.is_empty() {
         usage!("Give one or more secret names to add. Example: keylo headless add github-token db-url");
     }
     let keep = args.flag("sync");
     args.throw_on_unknown(None)?;
+    c.mutate("change the headless set")?;
     let mut plan = HeadlessPlan::default();
     let mut added = 0;
     for name in &names {
@@ -47,12 +48,13 @@ fn add(args: &Args) -> CliResult<i32> {
     Ok(0)
 }
 
-fn remove(args: &Args) -> CliResult<i32> {
+fn remove(c: &mut Context, args: &Args) -> CliResult<i32> {
     let names = args.positionals_from(1);
     if names.is_empty() {
         usage!("Give one or more secret names to remove.");
     }
     args.throw_on_unknown(None)?;
+    c.mutate("change the headless set")?;
     let mut plan = HeadlessPlan::default();
     let mut removed = 0;
     for name in &names {
@@ -64,10 +66,11 @@ fn remove(args: &Args) -> CliResult<i32> {
     Ok(0)
 }
 
-fn keep_in_sync(args: &Args) -> CliResult<i32> {
+fn keep_in_sync(c: &mut Context, args: &Args) -> CliResult<i32> {
     let name = args.positional(1, "secret name")?;
     let off = args.flag("off");
     args.throw_on_unknown(Some(2))?;
+    c.mutate("change the headless set")?;
     let mut plan = HeadlessPlan::default();
     if !plan.set_keep_in_sync(&name, !off)? {
         usage!("'{name}' isn't in the headless set. Add it first with 'keylo headless add {name}'.");
@@ -121,8 +124,9 @@ fn publish(c: &mut Context, args: &Args) -> CliResult<i32> {
     if plan.entries().is_empty() {
         usage!("No secrets are chosen for headless access. Add some with 'keylo headless add NAME' first.");
     }
-    // Publishing reads the chosen values, so it needs the identity check (or a session).
-    c.browse()?;
+    // Publishing reads the chosen values and writes them to the headless vault, so it's held to a
+    // fresh presence check — never a standing session unlock.
+    c.mutate("publish secrets to the headless vault")?;
 
     // Gather the inline secrets to publish; note what can't go.
     let mut creds: Vec<RawCredential> = Vec::new();

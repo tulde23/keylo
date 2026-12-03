@@ -41,6 +41,7 @@ function Shell() {
   const [secrets, setSecrets] = useState<Secret[]>([]);
   const [types, setTypes] = useState<SecretType[]>([]);
   const [recent, setRecent] = useState<RecentUse[]>([]);
+  const [todayUses, setTodayUses] = useState(0);
   const [view, setView] = useState<View>("home");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
@@ -75,10 +76,12 @@ function Shell() {
   }, [toast]);
 
   const refresh = useCallback(async () => {
-    const [list, uses, cats] = await Promise.all([api.secrets(), api.recent(), api.categories()]);
+    const [list, uses, cats, audit] = await Promise.all([api.secrets(), api.recent(), api.categories(), api.audit(2000)]);
     setSecrets(list);
     setRecent(uses);
     setCategories(cats);
+    const today = new Date().toDateString();
+    setTodayUses(audit.filter((r) => { const t = new Date(r.time); return !isNaN(t.getTime()) && t.toDateString() === today; }).length);
   }, []);
 
   useEffect(() => {
@@ -390,7 +393,11 @@ function Shell() {
           </aside>
         </div>
       )}
-      <Footer info={info} posture={posture} onOpenSecurity={showSecurity} onOpenAbout={() => openSettings("about")} />
+      <Footer info={info} posture={posture}
+        secretCount={secrets.length} folderCount={categories.length} todayUses={todayUses}
+        onSecrets={() => { setView("home"); setQuery(""); setSelected(null); }}
+        onActivity={() => { setView("activity"); setQuery(""); setSelected(null); }}
+        onOpenSecurity={showSecurity} onOpenAbout={() => openSettings("about")} />
       {editing && (
         <SecretEditor
           secret={editing.secret}

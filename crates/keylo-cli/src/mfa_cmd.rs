@@ -66,8 +66,8 @@ fn setup(c: &mut Context, args: &Args) -> CliResult<i32> {
         },
     }
 
-    // Writing the key to the login is a change to a secret: identity check.
-    c.browse()?;
+    // Writing the key to the login is a change to a secret: fresh presence check, never ambient.
+    c.mutate("provision a two-factor device")?;
 
     // Create the device, store its key on the login, then activate it.
     let draft = provider.begin(&input)?;

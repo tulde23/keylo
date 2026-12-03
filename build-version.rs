@@ -22,6 +22,17 @@ fn stamp_version() {
     println!("cargo:rustc-env=KEYLO_BUILD_DATE={date}");
     println!("cargo:rustc-env=KEYLO_COMMIT={commit}");
 
+    // Toolchain facts for the About screen's build details. RUSTC and TARGET are set by cargo for
+    // build scripts; `rustc --version` gives e.g. "rustc 1.84.0 (9fc6b4312 2025-01-07)".
+    let rustc = std::env::var("RUSTC")
+        .ok()
+        .and_then(|rustc| std::process::Command::new(rustc).arg("--version").output().ok())
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+    println!("cargo:rustc-env=KEYLO_RUSTC={rustc}");
+    println!("cargo:rustc-env=KEYLO_TARGET={}", std::env::var("TARGET").unwrap_or_default());
+
     // Restamp when this crate changes (cargo's default), and when git moves: a commit, a checkout,
     // or staging (the index). Works in worktrees too, where .git is a file.
     println!("cargo:rerun-if-changed=.");

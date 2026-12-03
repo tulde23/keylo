@@ -37,6 +37,10 @@ pub struct SecretInfo {
     /// unrestricted. See [`crate::egress`].
     #[serde(default)]
     pub egress: Vec<String>,
+    /// Command allowlist: programs this secret may be handed to by `run_with_secrets`. Empty means
+    /// unrestricted. See [`crate::command`].
+    #[serde(default)]
+    pub commands: Vec<String>,
 }
 
 /// A secret together with its value (wiped when dropped).
@@ -60,6 +64,9 @@ pub struct SecretDraft {
     /// Egress allowlist to store: `None` keeps the secret's current policy, `Some(rules)` replaces it
     /// (an empty vec clears it). See [`crate::egress`].
     pub egress: Option<Vec<String>>,
+    /// Command allowlist to store: `None` keeps the secret's current policy, `Some(rules)` replaces it
+    /// (an empty vec clears it). See [`crate::command`].
+    pub commands: Option<Vec<String>>,
 }
 
 impl SecretDraft {
@@ -77,6 +84,7 @@ impl SecretDraft {
             type_id: i.type_id.clone(),
             fields: i.fields.clone(),
             egress: Some(i.egress.clone()),
+            commands: Some(i.commands.clone()),
         }
     }
 }

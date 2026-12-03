@@ -102,15 +102,65 @@ fn write_private_file(path: &Path, value: &[u8]) -> std::io::Result<()> {
     f.flush()
 }
 
-pub fn run(command: &[String], env: &BTreeMap<String, String>) -> CliResult<i32> {
+/// Runs `command` with `env` added. When this process's output is an interactive terminal, the child
+/// inherits it directly (live, for a human watching their own screen). When it is captured — a pipe,
+/// a file, an agent harness — the child's stdout/stderr are instead buffered and run through a
+/// redactor that replaces each `secrets` value with `[keylo:name]` before relaying them, so a
+/// captured value can't echo straight back to whatever is reading this process. `secrets` is
+/// `(name, value)` pairs for the actual secret values in play (never the paths of file-delivered
+/// secrets, which aren't themselves sensitive).
+pub fn run(command: &[String], env: &BTreeMap<String, String>, secrets: &[(String, String)]) -> CliResult<i32> {
+    use std::io::IsTerminal;
     let Some(first) = command.first() else {
         usage!("Nothing to run. Usage: keylo run --env VAR=secret -- <command> [args]");
     };
     let Some(exe) = resolve(first) else { usage!("'{first}' wasn't found on PATH.") };
-    let mut cmd = build(&exe, &command[1..]);
-    cmd.envs(env);
     ignore_ctrl_c();
-    let status = cmd.status()?;
+
+    // A human at a real terminal sees live, unmodified output (they already have their own secrets).
+    if secrets.is_empty() || (std::io::stdout().is_terminal() && std::io::stderr().is_terminal()) {
+        let mut cmd = build(&exe, &command[1..]);
+        cmd.envs(env);
+        let status = cmd.status()?;
+        return Ok(status.code().unwrap_or(1));
+    }
+
+    // Captured output: buffer both streams (concurrently, so a full pipe can't deadlock), redact, relay.
+    use std::io::{Read, Write};
+    use std::process::Stdio;
+    let mut redactor = keylo_core::redactor::OutputRedactor::new();
+    for (name, value) in secrets {
+        redactor.add(name, value);
+    }
+    let mut cmd = build(&exe, &command[1..]);
+    cmd.envs(env).stdin(Stdio::inherit()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = cmd.spawn()?;
+    let mut out = child.stdout.take().expect("piped stdout");
+    let mut err = child.stderr.take().expect("piped stderr");
+    let out_h = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        let _ = out.read_to_end(&mut b);
+        b
+    });
+    let err_h = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        let _ = err.read_to_end(&mut b);
+        b
+    });
+    let status = child.wait()?;
+    let out_b = out_h.join().unwrap_or_default();
+    let err_b = err_h.join().unwrap_or_default();
+    // Non-UTF-8 output can't be string-matched, so it passes through unchanged (a secret value is text).
+    let scrub = |b: Vec<u8>| -> Vec<u8> {
+        match String::from_utf8(b) {
+            Ok(s) => redactor.redact(&s).into_bytes(),
+            Err(e) => e.into_bytes(),
+        }
+    };
+    let _ = std::io::stdout().write_all(&scrub(out_b));
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stderr().write_all(&scrub(err_b));
+    let _ = std::io::stderr().flush();
     Ok(status.code().unwrap_or(1))
 }
 

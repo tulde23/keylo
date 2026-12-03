@@ -237,6 +237,14 @@ export default function SettingsView(props: {
           <dt>Data folder</dt><dd className="mono">{info.dataDir}</dd>
         </dl>
         <UpdatesRow />
+        <h3 className="about-sub">Build details</h3>
+        <dl className="about">
+          {info.rustVersion && <><dt>Rust</dt><dd className="mono">{info.rustVersion}</dd></>}
+          {info.tauriVersion && <><dt>Tauri</dt><dd className="mono">{info.tauriVersion}</dd></>}
+          {info.webviewVersion && <><dt>WebView</dt><dd className="mono">{info.webviewVersion}</dd></>}
+          {info.target && <><dt>Target</dt><dd className="mono">{info.target}</dd></>}
+          {info.profile && <><dt>Profile</dt><dd>{info.profile}</dd></>}
+        </dl>
       </section>
       )}
       </div>

@@ -17,6 +17,10 @@ pub struct Service {
     pub keywords: Vec<String>,
     /// Egress rules (hosts, optionally with path/methods) this service is reached at.
     pub egress: Vec<String>,
+    /// The CLI(s) this service is used through, for a `run_with_secrets` command allowlist (e.g.
+    /// `aws`, `gh`). Empty when the service is API-only.
+    #[serde(default, rename = "commands", skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<String>,
     /// How `call_with_secrets` should present the value: "bearer", "basic", or "header".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth: Option<String>,

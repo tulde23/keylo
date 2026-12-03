@@ -58,6 +58,7 @@ fn instructions() -> String {
 - For a credential a program reads as a file (service-account/OAuth JSON, kubeconfig, PEM): use run_with_secrets' \"files\" map instead of \"env\". Keylo writes it to a private temp file, sets the variable to its path, and deletes the file when the command finishes. Don't ask for the value to write the file yourself. Binary secrets (a .p12 certificate, a keystore) can only be used this way, never as env.
 - For a service reached over HTTP (an API) rather than a CLI, use call_with_secrets: Keylo makes the request with the secret injected (auth bearer/basic/header/query, or {{placeholder}} tokens), returns the response, and scrubs the secret from it. Prefer run_with_secrets when a CLI exists. If you omit auth.scheme for a secret Keylo recognises as a known service, Keylo uses that service's scheme (e.g. Anthropic's x-api-key header); otherwise it defaults to bearer.
 - Some secrets carry an \"egress\" allowlist in search_secrets: call_with_secrets will only send such a secret to a listed destination (host, optional path, optional methods) and denies any other — don't retry a denied call against a different URL; ask the user to widen the allowlist if needed.
+- Some secrets carry a \"commands\" allowlist in search_secrets: run_with_secrets will only hand such a secret to a listed program, and only as a single command (no pipes, ';', '&&', redirects or $(…)). Run the one allowed command on its own; don't wrap it or chain it. Ask the user to widen the command allowlist if needed.
 - Keylo never returns secret values to agents. To use one, run a command with run_with_secrets or call an API with call_with_secrets.
 - Using a secret outside your key's scope asks the user to approve it (with {}); an approval
   lasts for their Keylo session (15 minutes by default). If they deny it, don't retry; ask them.
@@ -269,6 +270,19 @@ impl Server {
                 if !egress.is_empty() {
                     r.insert("egress".into(), json!(egress));
                 }
+                // The command allowlist (run_with_secrets): the secret's own rules plus any its folder
+                // imposes (the floor), so agents see the full effective limit.
+                let mut commands = s.commands.clone();
+                if let Some(c) = &s.category {
+                    for rule in categories.effective_commands(c) {
+                        if !commands.iter().any(|e| keylo_core::eq_ic(e, &rule)) {
+                            commands.push(rule);
+                        }
+                    }
+                }
+                if !commands.is_empty() {
+                    r.insert("commands".into(), json!(commands));
+                }
                 if let Some(e) = environments_of(s) {
                     r.insert("environments".into(), e);
                 }
@@ -477,6 +491,37 @@ impl Server {
         }
         let uses: Vec<SecretUse> = mappings.iter().map(|(_, u, _)| u.clone()).collect();
         self.authorize(&key, SecretOperation::Run, &uses, reason.as_deref(), Some(&format!("[{shell}] {command}")))?;
+
+        // Command allowlist: deny before any value is read, through the same core gate `keylo run`
+        // uses (so the two surfaces can't drift). A command-locked secret may only be handed to an
+        // approved program, and — because the MCP tool runs a shell command line — only as a single
+        // invocation: no shell operator (;, |, &&, a redirect, or $(…)) that could run another program
+        // or divert the value. The effective limit is the secret's own rules plus any folder floor.
+        let categories = keylo_core::categories::CategoryCatalog::default();
+        let infos: Vec<SecretInfo> = uses.iter().map(|u| u.info.clone()).collect();
+        let locked = infos.iter().any(|i| !categories.effective_commands_for(i).is_empty());
+        if locked {
+            let Some(argv) = keylo_core::command::single_invocation(&command) else {
+                let name = infos
+                    .iter()
+                    .find(|i| !categories.effective_commands_for(i).is_empty())
+                    .map(|i| i.name.as_str())
+                    .unwrap_or("This secret");
+                tool_fail!(
+                    "'{}' is limited to specific commands, so it can only be used with a single command — no pipes, ';', '&&', redirects or $(…). Run the one command on its own.",
+                    name
+                );
+            };
+            if let Some(d) = categories.deny_command(&infos, &argv) {
+                tool_fail!(
+                    "'{}' may only be handed to: {}.{} The command '{}' isn't allowed. Ask the user to widen the command allowlist if this is intended.",
+                    d.secret,
+                    d.allowed,
+                    if d.from_folder { " Some of these come from its folder." } else { "" },
+                    d.attempted
+                );
+            }
+        }
 
         // Secrets handed over as files live in a private directory, wiped when `files` is dropped
         // (after the command exits). The value never reaches the command's environment — only the path.
@@ -1544,7 +1589,7 @@ pub fn definitions() -> Value {
               "description": "For secrets a program reads as a FILE rather than a variable (a service-account or OAuth JSON, a kubeconfig, a PEM key or certificate), and the only way to use a binary secret (a .p12/PFX certificate, a keystore, a DER key): environment variable -> secret name. Keylo writes each value to a private temporary file only you can read, deleted when the command finishes, and sets the variable to that file's path. Same name grammar as env ('name', 'name:field', 'name@env:field'). Example: {\"GOOGLE_APPLICATION_CREDENTIALS\": \"google-oauth\"}.",
               "additionalProperties": { "type": "string" }
             },
-            "command": { "type": "string", "description": "The command line. Reference variables in the shell's syntax: $env:VAR (powershell), %VAR% (cmd), $VAR (bash, zsh, sh). A files entry's variable holds the path to the written file." },
+            "command": { "type": "string", "description": "The command line. Reference variables in the shell's syntax: $env:VAR (powershell), %VAR% (cmd), $VAR (bash, zsh, sh). A files entry's variable holds the path to the written file. Note: a secret may be limited to specific commands; if so it only runs as a single approved command (no pipes, ';', '&&', redirects or $(…)), and any other command is refused before the value is read." },
             "shell": { "type": "string", "enum": ["powershell", "cmd", "bash", "zsh", "sh"], "description": "Windows: powershell (default; pwsh if installed), cmd, or bash (Git Bash). macOS: zsh (default), bash, sh, or powershell if installed. Linux: bash (default), zsh, sh, or powershell if installed." },
             "working_directory": { "type": "string", "description": "Defaults to the server's working directory (the project Claude Code was started in)." },
             "timeout_seconds": { "type": "integer", "description": "Default 120, max 600. The process tree is killed on timeout." },

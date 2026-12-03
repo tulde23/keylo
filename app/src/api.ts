@@ -12,6 +12,11 @@ export interface AppInfo {
   version: string;
   dataDir: string;
   keyloPath: string;
+  rustVersion: string;
+  tauriVersion: string;
+  webviewVersion: string;
+  target: string;
+  profile: string;
 }
 
 export type PostureLevel = "strong" | "reasonable" | "consider";
@@ -58,6 +63,8 @@ export interface Secret {
   fileBacked: boolean;
   /** Egress allowlist: destinations call_with_secrets may send this secret to. Empty = unrestricted. */
   egress: string[];
+  /** Command allowlist: programs run_with_secrets may hand this secret to. Empty = unrestricted. */
+  commands: string[];
 }
 
 export interface LinkedField {
@@ -196,6 +203,8 @@ export interface Service {
   name: string;
   keywords: string[];
   egress: string[];
+  /** CLIs this service is used through, for a command allowlist (e.g. `aws`, `gh`). */
+  commands?: string[];
   auth?: string | null;
   docs?: string | null;
 }
@@ -215,6 +224,10 @@ export interface CategorySummary {
   ownEgress: string[];
   /** What actually applies to secrets here: this folder's rules plus every ancestor's (the floor). */
   inheritedEgress: string[];
+  /** Command allowlist set on this folder itself, for editing. */
+  ownCommands: string[];
+  /** The effective command floor: this folder's rules plus every ancestor's. */
+  inheritedCommands: string[];
 }
 
 export interface RecentUse {
@@ -535,6 +548,7 @@ export const api = {
     invoke<number>("copy_field", { name, field: field ?? null, environment }),
   save: (input: SaveInput) => invoke<Secret>("save_secret", { input }),
   setEgress: (name: string, rules: string[]) => invoke<Secret>("set_egress", { name, rules }),
+  setCommands: (name: string, rules: string[]) => invoke<Secret>("set_commands", { name, rules }),
   remove: (name: string) => invoke<void>("delete_secret", { name }),
   setPinned: (name: string, pinned: boolean) => invoke<void>("set_pinned", { name, pinned }),
   recent: () => invoke<RecentUse[]>("recent"),
@@ -547,6 +561,8 @@ export const api = {
     invoke<CategorySummary[]>("set_category_pinned", { name, pinned }),
   setCategoryEgress: (name: string, rules: string[]) =>
     invoke<CategorySummary[]>("set_category_egress", { name, rules }),
+  setCategoryCommands: (name: string, rules: string[]) =>
+    invoke<CategorySummary[]>("set_category_commands", { name, rules }),
   knownServices: () => invoke<Service[]>("known_services"),
   suggestServices: (hints: string[]) => invoke<Service[]>("suggest_services", { hints }),
   renameCategory: (from: string, to: string) => invoke<CategorySummary[]>("rename_category", { from, to }),

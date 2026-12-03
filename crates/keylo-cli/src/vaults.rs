@@ -72,7 +72,7 @@ pub fn link(c: &mut Context, args: &Args) -> CliResult<i32> {
     let Some(item) = item else {
         usage!("Usage: keylo link NAME --item ITEM [--vault V] [--account A] [--field F] [--category C]   (find items with --search QUERY)")
     };
-    c.browse()?;
+    c.mutate(&format!("link '{name}' to an external vault item"))?;
     if c.store.exists(&name)? {
         return Err(Error::Exists(name).into());
     }
@@ -175,7 +175,7 @@ pub fn push(c: &mut Context, args: &Args) -> CliResult<i32> {
         fail!("{}: {}", provider.display_name(), status.message);
     }
 
-    c.browse()?;
+    c.mutate("push secrets to an external vault")?;
     let selected = if !names.is_empty() {
         let mut list = Vec::new();
         for n in &names {
@@ -258,6 +258,7 @@ pub fn provider_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             if !known.iter().any(|k| eq_ic(k, &key)) {
                 usage!("{} settings: {}", p.display_name(), known.join(", "));
             }
+            c.mutate(&format!("change {} provider settings", p.display_name()))?;
             settings_mut(c, p.id()).insert(key.to_lowercase(), value.clone());
             c.config.save()?;
             info(&format!("{}: {key} = {value}", p.display_name()));
@@ -318,6 +319,8 @@ fn environments_cmd(c: &mut Context, args: &Args, p: Box<dyn VaultProvider>, ask
             if !environments::is_valid_name(&name) {
                 usage!("'{name}' isn't a valid environment name: use letters, digits, '-' and '_'.");
             }
+            // An environment's "always ask" flag guards production, so changing it is a policy change.
+            c.mutate(&format!("change the '{name}' environment"))?;
             all.retain(|e| !eq_ic(&e.name, &name));
             all.push(updated.clone());
             save(c, &all, stored_default)?;
@@ -336,6 +339,7 @@ fn environments_cmd(c: &mut Context, args: &Args, p: Box<dyn VaultProvider>, ask
             if all.len() == before {
                 fail!("No environment '{name}'.");
             }
+            c.mutate(&format!("remove the '{name}' environment"))?;
             save(c, &all, stored_default.filter(|d| !eq_ic(d, &name)))?;
             info(&format!("Removed {name}."));
             Ok(0)
@@ -345,6 +349,7 @@ fn environments_cmd(c: &mut Context, args: &Args, p: Box<dyn VaultProvider>, ask
             if !all.iter().any(|e| eq_ic(&e.name, &name)) {
                 fail!("No environment '{name}'.");
             }
+            c.mutate(&format!("set the default environment to '{name}'"))?;
             save(c, &all, Some(name.clone()))?;
             info(&format!("Default environment: {name}."));
             Ok(0)
