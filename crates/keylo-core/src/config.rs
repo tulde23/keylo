@@ -47,6 +47,11 @@ pub struct KeyloConfig {
     pub audit_retention_days: i64,
     #[serde(default)]
     pub access_keys: Vec<AccessKey>,
+    /// Set once the vault has been upgraded from name-only identity to path identity (a secret's
+    /// name is its full category path). Keeps the one-time migration from re-scanning the store on
+    /// every launch. See [`crate::migrate`].
+    #[serde(default)]
+    pub paths_migrated: bool,
     /// Per-provider settings, e.g. { "1password": { "vault": "Private" } }.
     #[serde(default)]
     pub providers: BTreeMap<String, BTreeMap<String, String>>,

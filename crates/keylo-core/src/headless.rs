@@ -169,6 +169,23 @@ impl HeadlessPlan {
         }
     }
 
+    /// Re-keys chosen secrets whose identity changed (the path-identity migration), keeping each
+    /// entry's publish history and keep-in-sync choice. `renames` is `(old, new)` pairs. Returns how
+    /// many entries were renamed; saves once if any were.
+    pub fn rename_many(&mut self, renames: &[(String, String)]) -> Result<usize> {
+        let mut changed = 0;
+        for (old, new) in renames {
+            if let Some(i) = self.index(old) {
+                self.entries[i].name = new.clone();
+                changed += 1;
+            }
+        }
+        if changed > 0 {
+            self.save()?;
+        }
+        Ok(changed)
+    }
+
     /// Records the content hash a secret was published with, so later drift is measured from here.
     pub fn mark_published(&mut self, name: &str, hash: &str) -> Result<()> {
         if let Some(i) = self.index(name) {

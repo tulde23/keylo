@@ -18,6 +18,7 @@ pub mod import;
 pub mod inference;
 pub mod links;
 pub mod mfa;
+pub mod migrate;
 pub mod password;
 pub mod paths;
 pub mod platform;
