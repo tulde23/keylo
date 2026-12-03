@@ -151,7 +151,11 @@ code, .mono { font-family: "Cascadia Mono", "SF Mono", Consolas, monospace; font
   grid-column: 1 / -1; grid-row: 3; display: flex; align-items: center; gap: 12px; height: 26px; padding: 0 14px;
   background: var(--sidebar); border-top: 1px solid var(--border); font-size: 12px;
 }
-.footer-build { margin-left: auto; color: var(--muted); font-size: 11px; user-select: text; }
+.footer-build {
+  margin-left: auto; padding: 2px 6px; border: 0; border-radius: 5px; background: none;
+  color: var(--muted); font: inherit; font-size: 11px; cursor: pointer;
+}
+.footer-build:hover { background: var(--row-hover); color: var(--text); }
 
 /* ------------------------------------------------------------------ list */
 .list-pane { display: flex; flex-direction: column; border-right: 1px solid var(--border); background: var(--surface); min-width: 0; }
@@ -982,15 +986,8 @@ select {
 .home-tile-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .home-tile-name { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-tile-sub { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Under-search quick row: browse + recent-type filters */
+/* Under-search quick row: recent-type filters */
 .home-quick { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
-.home-browse {
-  display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 13px;
-  border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text);
-  font: inherit; font-size: 12.5px; cursor: pointer;
-}
-.home-browse:hover { background: var(--row-hover); border-color: var(--accent); }
-.home-browse svg { color: var(--accent); }
 .home-type-chip {
   display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 999px;
   border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-size: 12.5px; cursor: pointer;

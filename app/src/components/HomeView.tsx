@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
-import { ChevronRight, Folder, FolderTree, Pin, Plus, Search, Tag, X } from "lucide-react";
+import { ChevronRight, Folder, Pin, Plus, Search, Tag, X } from "lucide-react";
 import { type CategorySummary, type RecentUse, type Secret, type SecretType } from "../api";
 import { isUnder, leaf } from "../categoryTree";
 import { IconView, IS_MAC, SecretIcon, shortcut } from "./ui";
@@ -43,7 +43,6 @@ export default function HomeView(props: {
   onClearFolder: () => void;
   onTogglePin: (name: string, pinned: boolean) => void;
   onToggleFolderPin: (path: string, pinned: boolean) => void;
-  onBrowse: () => void;
   onNew: () => void;
   run: Run;
   onCategoriesChanged: (cats: CategorySummary[]) => void;
@@ -205,11 +204,8 @@ export default function HomeView(props: {
             ? <button className="icon-button small" onClick={() => props.onQuery("")} aria-label="Clear search"><X size={15} /></button>
             : <kbd>{shortcut("K")}</kbd>}
         </div>
-        {idle && (
+        {idle && recentTypes.length > 0 && (
           <div className="home-quick">
-            <button className="home-browse" onClick={props.onBrowse}>
-              <FolderTree size={15} /> Browse folders
-            </button>
             {recentTypes.map((t) => (
               <button key={t.id} className="home-type-chip" onClick={() => props.onQuery(`type:${t.name}`)}
                 title={`Show ${t.name} secrets`}>
