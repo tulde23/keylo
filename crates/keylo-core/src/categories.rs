@@ -27,6 +27,9 @@ pub struct CategorySummary {
     pub own_color: Option<String>,
     /// Pinned to the top of the folder list.
     pub pinned: bool,
+    /// A short note about the folder (plain metadata, visible to agents). See
+    /// [`CategoryCatalog::set_description`].
+    pub description: Option<String>,
     /// Egress allowlist set on this folder itself, for editing. See [`crate::egress`].
     pub own_egress: Vec<String>,
     /// What actually applies to secrets in this folder: this folder's rules plus every ancestor's
@@ -47,6 +50,11 @@ pub struct CategoryMeta {
     pub style: Style,
     #[serde(default, skip_serializing_if = "is_false")]
     pub pinned: bool,
+    /// A short note about the folder, shown in the app and to agents. Plain metadata: like the
+    /// style, it's outside what `categories.json`'s signature covers (only the allowlists are), so
+    /// editing it needs no approval and can't change any rule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     /// Egress allowlist for every secret in this folder (and, by inheritance, its subfolders). Empty
     /// = no folder policy. See [`crate::egress`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -78,6 +86,9 @@ pub struct CategoryCatalog {
     /// then denies everything (see [`crate::policy`]).
     untrusted: bool,
 }
+
+/// The longest folder description, in characters.
+pub const MAX_DESCRIPTION_LENGTH: usize = 280;
 
 /// A rule no destination or command matches: an untrusted folder floor is "nothing".
 pub const DENY_ALL: &str = "policy-untrusted.invalid";
@@ -111,12 +122,12 @@ impl CategoryCatalog {
             let Some(c) = &s.category else { continue };
             match out.iter_mut().find(|x| eq_ic(&x.name, c)) {
                 Some(x) => x.count += 1,
-                None => out.push(CategorySummary { name: c.clone(), count: 1, icon: None, color: None, own_icon: None, own_color: None, pinned: false, own_egress: Vec::new(), inherited_egress: Vec::new(), own_commands: Vec::new(), inherited_commands: Vec::new() }),
+                None => out.push(CategorySummary { name: c.clone(), count: 1, icon: None, color: None, own_icon: None, own_color: None, pinned: false, description: None, own_egress: Vec::new(), inherited_egress: Vec::new(), own_commands: Vec::new(), inherited_commands: Vec::new() }),
             }
         }
         for name in self.entries.keys() {
             if !out.iter().any(|x| eq_ic(&x.name, name)) {
-                out.push(CategorySummary { name: name.clone(), count: 0, icon: None, color: None, own_icon: None, own_color: None, pinned: false, own_egress: Vec::new(), inherited_egress: Vec::new(), own_commands: Vec::new(), inherited_commands: Vec::new() });
+                out.push(CategorySummary { name: name.clone(), count: 0, icon: None, color: None, own_icon: None, own_color: None, pinned: false, description: None, own_egress: Vec::new(), inherited_egress: Vec::new(), own_commands: Vec::new(), inherited_commands: Vec::new() });
             }
         }
         for c in out.iter_mut() {
@@ -126,6 +137,7 @@ impl CategoryCatalog {
                 c.icon = meta.style.icon.clone();
                 c.color = meta.style.color.clone();
                 c.pinned = meta.pinned;
+                c.description = meta.description.clone();
                 c.own_egress = meta.egress.clone();
                 c.own_commands = meta.commands.clone();
             }
@@ -248,6 +260,35 @@ impl CategoryCatalog {
         self.save()
     }
 
+    /// Sets a folder's description (`None`, `""` or only spaces removes it). Trimmed; at most
+    /// [`MAX_DESCRIPTION_LENGTH`] characters; no control characters other than line breaks and tabs.
+    /// Creates a bare entry for an implicit (secrets-only) folder. Needs no approval: the signature
+    /// over `categories.json` covers only the allowlists, so this save keeps the existing signature.
+    pub fn set_description(&mut self, name: &str, description: Option<&str>) -> Result<()> {
+        let name = validate(name)?;
+        let text = description.map(str::trim).filter(|d| !d.is_empty()).map(str::to_string);
+        if let Some(t) = &text {
+            if t.chars().count() > MAX_DESCRIPTION_LENGTH {
+                bail!("A folder description can be at most {MAX_DESCRIPTION_LENGTH} characters.");
+            }
+            if t.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t')) {
+                bail!("A folder description can't contain control characters.");
+            }
+        }
+        let key = match self.key(&name) {
+            Some(k) => k,
+            None if text.is_none() => return Ok(()),
+            None => name,
+        };
+        self.entries.entry(key).or_default().description = text;
+        self.save()
+    }
+
+    /// A folder's own description, if it has one.
+    pub fn description_of(&self, name: &str) -> Option<&str> {
+        self.meta_of(name).and_then(|m| m.description.as_deref())
+    }
+
     /// Replaces a folder's egress allowlist (empty clears it). Each rule is validated. Creates a bare
     /// entry for an implicit (secrets-only) folder that didn't have one yet.
     pub fn set_egress(&mut self, name: &str, rules: &[String]) -> Result<()> {
@@ -352,32 +393,79 @@ impl CategoryCatalog {
 
     /// Renames a category and its whole subtree: `Product Development` → `Products` also moves
     /// `Product Development/AWS` → `Products/AWS`. Renaming onto an existing category merges the two
-    /// (the target keeps its own style). Returns how many secrets moved.
+    /// (the target keeps its own style). Goes through [`crate::relocate`], so access-key grants,
+    /// pins, the headless set and sandbox profiles follow the secrets, and the folder's style, pin and
+    /// allowlists move with it. A secret whose new path is taken stops the rename (nothing is
+    /// overwritten). Returns how many secrets moved.
     pub fn rename(&mut self, store: &SecretStore, from: &str, to: &str) -> Result<usize> {
-        let to = validate(to)?;
-        // Merging into an existing category keeps its spelling ("Production" onto "production").
-        let existing = store
-            .categories()?
-            .into_iter()
-            .chain(self.entries.keys().cloned())
-            .find(|c| eq_ic(c, &to) && !eq_ic(c, from));
-        let to = existing.unwrap_or(to);
-        let moved = store.recategorize_subtree(from, Some(&to))?;
-        // Move the style and pin of `from` and of every descendant category to the new prefix.
+        let dir = self.dir();
+        let relocator = crate::relocate::Relocator::new(store, &dir);
+        let plan = relocator.plan(&crate::relocate::Request::folder(from, to))?;
+        let outcome = relocator.apply(&plan)?;
+        self.reload();
+        outcome.into_result().map(|o| o.moved.len())
+    }
+
+    /// The folder this catalog lives in (the data folder).
+    pub(crate) fn dir(&self) -> PathBuf {
+        self.path.parent().map(Path::to_path_buf).unwrap_or_default()
+    }
+
+    fn reload(&mut self) {
+        let fresh = Self::in_dir(&self.dir());
+        self.entries = fresh.entries;
+        self.untrusted = fresh.untrusted;
+    }
+
+    /// Whether `name` is a folder: it has secrets under it (per `secrets`) or a catalog entry.
+    pub fn exists(&self, name: &str, secrets: &[SecretInfo]) -> bool {
+        self.entries.keys().any(|k| crate::category::is_under(k, name))
+            || secrets.iter().any(|s| s.category.as_deref().is_some_and(|c| crate::category::is_under(c, name)))
+    }
+
+    /// The catalog entries (style, pin, allowlists) at or under `from`, as `(key, has allowlists)`.
+    pub(crate) fn entries_under(&self, from: &str) -> Vec<(String, bool)> {
+        self.entries
+            .iter()
+            .filter(|(k, _)| crate::category::is_under(k, from))
+            .map(|(k, m)| (k.clone(), !m.egress.is_empty() || !m.commands.is_empty()))
+            .collect()
+    }
+
+    /// Moves the entries of `from` and every folder under it to `to` (keeping the path below `from`).
+    /// An entry that already exists at the target keeps its own settings (merging folders). With
+    /// `keep_source` (a folder only partly moved) the entries are copied instead, so the secrets left
+    /// behind keep their folder's rules too. Saves (signed when allowlists move). Returns how many
+    /// entries moved or were copied.
+    pub(crate) fn move_entries(&mut self, from: &str, to: &str, keep_source: bool) -> Result<usize> {
         let keys: Vec<String> = self.entries.keys().filter(|k| crate::category::is_under(k, from)).cloned().collect();
+        if keys.is_empty() {
+            return Ok(0);
+        }
+        let mut n = 0;
         for k in keys {
-            let Some(meta) = self.entries.remove(&k) else { continue };
-            if let Some(new_key) = crate::category::rename_path(&k, from, &to) {
-                self.entries.entry(new_key).or_insert(meta); // don't clobber the target's own style
+            let Some(new_key) = crate::category::rename_path(&k, from, to) else { continue };
+            if new_key == k {
+                continue;
             }
+            let meta = if keep_source { self.entries.get(&k).cloned() } else { self.entries.remove(&k) };
+            let Some(meta) = meta else { continue };
+            // A case-only rename: the old spelling's entry is already gone; any other entry that
+            // matches the new path case-insensitively is the merge target and keeps its settings.
+            match self.key(&new_key) {
+                Some(existing) if !eq_ic(&existing, &k) || keep_source => {}
+                _ => drop(self.entries.insert(new_key, meta)),
+            }
+            n += 1;
         }
         self.save()?;
-        Ok(moved)
+        Ok(n)
     }
 
     /// Removes a category and its whole subtree. The secrets in it (and under it) move to `move_to`
     /// keeping their path below `name` (None: uncategorized), or are deleted with `delete_secrets`.
-    /// Returns how many secrets were affected.
+    /// Moving goes through [`crate::relocate`] (references follow; a taken name stops it). Returns
+    /// how many secrets were affected.
     pub fn delete(&mut self, store: &SecretStore, name: &str, move_to: Option<&str>, delete_secrets: bool) -> Result<usize> {
         let affected = if delete_secrets {
             let mut n = 0;
@@ -393,12 +481,34 @@ impl CategoryCatalog {
                     let m = validate(m)?;
                     if self.key(&m).is_none() {
                         self.entries.insert(m.clone(), CategoryMeta::default());
+                        self.save()?;
                     }
                     Some(m)
                 }
                 None => None,
             };
-            store.recategorize_subtree(name, target.as_deref())?
+            let renames: Vec<(String, String)> = store
+                .list()?
+                .into_iter()
+                .filter(|s| crate::category::is_under(&s.name, name) && !eq_ic(&s.name, name))
+                .filter_map(|s| {
+                    let new_name = match target.as_deref() {
+                        Some(to) => crate::category::rename_path(&s.name, name, to)?,
+                        None => crate::category::segments(&s.name)
+                            .into_iter()
+                            .skip(crate::category::depth(name))
+                            .collect::<Vec<_>>()
+                            .join(&crate::category::SEPARATOR.to_string()),
+                    };
+                    (!new_name.is_empty()).then_some((s.name, new_name))
+                })
+                .collect();
+            let dir = self.dir();
+            let relocator = crate::relocate::Relocator::new(store, &dir);
+            let plan = relocator.plan(&crate::relocate::Request { secrets: renames, ..Default::default() })?;
+            let outcome = relocator.apply(&plan)?;
+            self.reload();
+            outcome.into_result()?.moved.len()
         };
         // Drop the style of this category and of every descendant.
         let keys: Vec<String> = self.entries.keys().filter(|k| crate::category::is_under(k, name)).cloned().collect();
@@ -419,7 +529,7 @@ impl CategoryCatalog {
     }
 }
 
-fn validate(name: &str) -> Result<String> {
+pub(crate) fn validate(name: &str) -> Result<String> {
     let name = name.trim();
     if name.is_empty() {
         bail!("Category name is required.");
@@ -599,6 +709,7 @@ mod tests {
             egress: Vec::new(),
             commands: commands.iter().map(|s| s.to_string()).collect(),
             policy_tampered: false,
+            binary: None,
         }
     }
 
@@ -731,6 +842,48 @@ mod tests {
         let mut catalog = CategoryCatalog::in_dir(&dir);
         assert!(catalog.create("a//b", None, None).is_err());
         assert!(catalog.create("Product Development/AWS", None, None).is_ok());
+    }
+
+    #[test]
+    fn descriptions_set_clear_and_are_capped() {
+        let dir = testing::setup();
+        let mut catalog = CategoryCatalog::in_dir(&dir);
+        catalog.set_description("Orbit", Some("  Mobile app release credentials. \n")).unwrap();
+        assert_eq!(CategoryCatalog::in_dir(&dir).description_of("orbit"), Some("Mobile app release credentials."));
+        let all = CategoryCatalog::in_dir(&dir).all(&[]);
+        assert_eq!(all[0].description.as_deref(), Some("Mobile app release credentials."));
+        // At the cap is fine (counted in characters); one over isn't, and changes nothing.
+        catalog.set_description("Orbit", Some(&"é".repeat(MAX_DESCRIPTION_LENGTH))).unwrap();
+        assert!(catalog.set_description("Orbit", Some(&"x".repeat(MAX_DESCRIPTION_LENGTH + 1))).is_err());
+        assert!(catalog.set_description("Orbit", Some("bell\u{7}")).is_err());
+        assert_eq!(CategoryCatalog::in_dir(&dir).description_of("Orbit").map(|d| d.chars().count()), Some(MAX_DESCRIPTION_LENGTH));
+        // Empty removes it.
+        catalog.set_description("Orbit", Some("   ")).unwrap();
+        assert_eq!(CategoryCatalog::in_dir(&dir).description_of("Orbit"), None);
+        // Clearing one that never had a description doesn't create a folder.
+        catalog.set_description("Nowhere", None).unwrap();
+        assert!(!CategoryCatalog::in_dir(&dir).all(&[]).iter().any(|c| c.name == "Nowhere"));
+    }
+
+    #[test]
+    fn a_description_is_outside_the_signed_policy() {
+        let dir = testing::setup();
+        let mut catalog = CategoryCatalog::in_dir(&dir);
+        catalog.set_egress("prod", &["api.example.com".into()]).unwrap();
+        let sig = dir.join("categories.json.sig");
+        let before = std::fs::read(&sig).unwrap();
+        // Editing the description keeps the signature as it is: no new signature, so no approval.
+        catalog.set_description("prod", Some("Production only")).unwrap();
+        assert_eq!(std::fs::read(&sig).unwrap(), before, "the description needed no signature");
+        let (bytes, status) = crate::policy::read(&dir.join("categories.json")).unwrap();
+        assert_eq!(status, crate::policy::Status::Verified);
+        assert!(String::from_utf8(bytes.unwrap()).unwrap().contains("Production only"));
+        // A description changed outside Keylo is just a description: the allowlists still verify.
+        let text = std::fs::read_to_string(dir.join("categories.json")).unwrap().replace("Production only", "edited elsewhere");
+        std::fs::write(dir.join("categories.json"), text).unwrap();
+        let reread = CategoryCatalog::in_dir(&dir);
+        assert_eq!(reread.description_of("prod"), Some("edited elsewhere"));
+        assert_eq!(reread.effective_egress("prod"), ["api.example.com"]);
     }
 
     #[test]

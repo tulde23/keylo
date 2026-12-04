@@ -61,6 +61,22 @@ export default function MergeConflicts({ secrets, typeOf, run, onResolved, onClo
   const discardCopy = (p: ConflictPair) => api.remove(p.loser.name);
   const adoptCopy = async (p: ConflictPair) => {
     const fields = await api.reveal(p.loser.name, true);
+    // A binary value never comes to the window, so it can't be copied across: the copy itself takes
+    // the name instead (its bytes move with it, untouched).
+    if (p.loser.binary || (!p.loser.type && !("value" in fields))) {
+      await api.remove(p.base);
+      await api.save({
+        originalName: p.loser.name,
+        name: p.base,
+        typeId: p.loser.type,
+        fields,
+        category: p.winner?.category ?? p.loser.category,
+        notes: p.loser.notes,
+        icon: p.winner?.icon ?? p.loser.icon,
+        color: p.winner?.color ?? p.loser.color,
+      });
+      return;
+    }
     await api.save({
       originalName: p.base,
       name: p.base,

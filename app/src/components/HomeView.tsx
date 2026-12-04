@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef } from "react";
-import { ChevronRight, Folder, Pin, Plus, Search, Tag, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronRight, FileBox, Folder, FolderInput, Pin, Plus, Search, SquareCheck, Tag, X } from "lucide-react";
 import { type CategorySummary, type RecentUse, type Secret, type SecretType } from "../api";
 import { isUnder, leaf } from "../categoryTree";
 import { IconView, IS_MAC, SecretIcon, shortcut } from "./ui";
@@ -10,13 +10,18 @@ import type { Run } from "../App";
 /** "home", "cat:PATH", "activity", "security", or "settings" — the top-level view. */
 export type View = string;
 
+/** The drag type for secrets dragged onto a folder (a JSON list of their paths). */
+export const SECRETS_DRAG_TYPE = "application/x-keylo-secrets";
+
 function matches(s: Secret, query: string, typeName: string | undefined): boolean {
   const has = (v: string | null | undefined, t: string) => !!v && v.toLowerCase().includes(t);
   return query.toLowerCase().split(/\s+/).filter(Boolean).every((term) => {
     if (term.startsWith("cat:")) return has(s.category, term.slice(4));
     if (term.startsWith("type:")) { const t = term.slice(5); return has(s.type, t) || has(typeName, t); }
     return has(s.name, term) || has(s.category, term) || has(s.username, term) || has(s.notes, term) ||
-      has(s.type, term) || has(typeName, term) || Object.values(s.fields).some((v) => has(v, term));
+      has(s.type, term) || has(typeName, term) || Object.values(s.fields).some((v) => has(v, term)) ||
+      // "binary", "file" or the kind ("pkcs#12", "keystore") finds secrets holding a file's bytes.
+      (!!s.binary && (has(`binary file ${s.binary}`, term)));
   });
 }
 function folderMatches(path: string, query: string): boolean {
@@ -46,8 +51,13 @@ export default function HomeView(props: {
   onNew: () => void;
   run: Run;
   onCategoriesChanged: (cats: CategorySummary[]) => void;
+  /** Opens the folder picker to move these secrets. */
+  onMoveSecrets: (names: string[]) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  // Select mode: tick several secrets, then move them together.
+  const [selecting, setSelecting] = useState(false);
+  const [checked, setChecked] = useState<Set<string>>(new Set());
   const { query, secrets, categories } = props;
   const searching = !!query.trim();
   const folderView = props.view.startsWith("cat:") ? props.view.slice(4) : null;
@@ -96,6 +106,32 @@ export default function HomeView(props: {
     [folderView, secrets],
   );
 
+  // Leaving a list (another folder, a new search) ends select mode.
+  useEffect(() => { setSelecting(false); setChecked(new Set()); }, [props.view, query]);
+  const listed = searching ? matchKeys : folderKeys;
+  const toggleChecked = (name: string) => setChecked((c) => {
+    const next = new Set(c);
+    if (next.has(name)) next.delete(name); else next.add(name);
+    return next;
+  });
+  const selectBar = selecting ? (
+    <div className="select-bar" role="toolbar" aria-label="Selected secrets">
+      <span className="select-count">{checked.size === 0 ? "Select secrets to move" : `${checked.size} selected`}</span>
+      <button className="linklike" onClick={() => setChecked(checked.size === listed.length ? new Set() : new Set(listed.map((s) => s.name)))}>
+        {checked.size === listed.length && listed.length > 0 ? "Select none" : "Select all"}
+      </button>
+      <button className="button small primary" disabled={checked.size === 0} onClick={() => props.onMoveSecrets([...checked])}>
+        <FolderInput size={14} /> Move to folder…
+      </button>
+      <button className="button small" onClick={() => { setSelecting(false); setChecked(new Set()); }}>Done</button>
+    </div>
+  ) : null;
+  const selectButton = !selecting && listed.length > 0 ? (
+    <button className="button small" onClick={() => setSelecting(true)} title="Select several secrets to move them together">
+      <SquareCheck size={14} /> Select
+    </button>
+  ) : null;
+
   const pinnedFolders = useMemo(() => categories.filter((c) => c.pinned), [categories]);
   const pinnedSecrets = useMemo(
     () => secrets.filter((s) => s.pinned).sort((a, b) => (lastUsed.get(b.name) ?? 0) - (lastUsed.get(a.name) ?? 0)),
@@ -128,12 +164,25 @@ export default function HomeView(props: {
   }, [props.recent, secrets, props.typeOf]);
 
   const keyRow = (s: Secret) => (
-    <button key={s.name} className={`res-row${props.selected === s.name ? " active" : ""}`}
-      onClick={() => props.onSelectSecret(s.name)} title={s.name}>
+    <button key={s.name} className={`res-row${props.selected === s.name ? " active" : ""}${selecting && checked.has(s.name) ? " checked" : ""}`}
+      onClick={() => (selecting ? toggleChecked(s.name) : props.onSelectSecret(s.name))} title={s.name}
+      aria-pressed={selecting ? checked.has(s.name) : undefined}
+      draggable
+      onDragStart={(e) => {
+        // Drag onto a folder in the folder tree to move it (or every ticked secret, if it's ticked).
+        const names = selecting && checked.has(s.name) ? [...checked] : [s.name];
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData(SECRETS_DRAG_TYPE, JSON.stringify(names));
+        e.dataTransfer.setData("text/plain", names.join("\n"));
+      }}>
+      {selecting && <input type="checkbox" className="res-check" checked={checked.has(s.name)} readOnly tabIndex={-1} aria-hidden="true" />}
       <SecretIcon secret={s} type={props.typeOf(s)} category={props.categoryOf(s)} size={22} />
       <span className="res-text">
         <span className="res-name">{leaf(s.name)}</span>
-        <span className="res-sub">{[s.category, props.typeOf(s)?.name].filter(Boolean).join(" · ") || "Secret"}</span>
+        <span className="res-sub">
+          {s.binary && <span className="res-binary" title={`A file's bytes (${s.binary}), not text`}><FileBox size={11} /> {s.binary === "Binary" ? "binary" : s.binary} · </span>}
+          {[s.category, props.typeOf(s)?.name].filter(Boolean).join(" · ") || "Secret"}
+        </span>
       </span>
       <span className="res-trail">
         <button className={`res-pin${s.pinned ? " on" : ""}`} onClick={(e) => { e.stopPropagation(); props.onTogglePin(s.name, !s.pinned); }}
@@ -161,7 +210,10 @@ export default function HomeView(props: {
         <SecretIcon secret={s} type={props.typeOf(s)} category={props.categoryOf(s)} size={34} />
         <span className="home-tile-text">
           <span className="home-tile-name">{leaf(s.name)}</span>
-          <span className="home-tile-sub">{[s.category, props.typeOf(s)?.name].filter(Boolean).join(" · ") || "Secret"}</span>
+          <span className="home-tile-sub">
+            {s.binary && <span className="res-binary" title={`A file's bytes (${s.binary}), not text`}><FileBox size={11} /> </span>}
+            {[s.category, props.typeOf(s)?.name].filter(Boolean).join(" · ") || "Secret"}
+          </span>
         </span>
       </button>
       <button className="home-tile-pin" onClick={() => props.onTogglePin(s.name, false)}
@@ -230,7 +282,8 @@ export default function HomeView(props: {
               )}
               {matchKeys.length > 0 && (
                 <>
-                  <h2 className="res-group">Keys</h2>
+                  <h2 className="res-group">Keys {selectButton}</h2>
+                  {selectBar}
                   {matchKeys.map(keyRow)}
                 </>
               )}
@@ -242,11 +295,19 @@ export default function HomeView(props: {
               <button className="button small" onClick={props.onClearFolder}><ChevronRight size={14} className="flip" /> Home</button>
               <h2>{folderView}</h2>
               <span className="muted">{folderKeys.length === 1 ? "1 key" : `${folderKeys.length} keys`}</span>
+              <span className="toolbar-gap" />
+              {selectButton}
             </div>
             {(() => {
               const f = categories.find((c) => c.name.toLowerCase() === folderView.toLowerCase());
-              return f ? <FolderEgress folder={f} run={props.run} onChanged={props.onCategoriesChanged} /> : null;
+              return f ? (
+                <>
+                  {f.description && <p className="home-folder-desc">{f.description}</p>}
+                  <FolderEgress folder={f} run={props.run} onChanged={props.onCategoriesChanged} />
+                </>
+              ) : null;
             })()}
+            {selectBar}
             {folderKeys.length === 0
               ? <p className="home-empty muted">No secrets in this folder yet.</p>
               : <div className="res-card">{folderKeys.map(keyRow)}</div>}

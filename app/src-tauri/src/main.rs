@@ -6,6 +6,7 @@
 
 mod commands;
 mod diag;
+mod files;
 mod headless;
 mod mfa;
 mod policy;
@@ -112,11 +113,19 @@ fn main() {
             commands::known_services,
             commands::suggest_services,
             commands::rename_category,
+            commands::set_category_description,
+            commands::plan_move,
+            commands::move_secrets,
             commands::delete_category,
             commands::reveal,
             commands::copy_field,
             commands::otp_code,
             commands::save_secret,
+            files::pick_secret_file,
+            files::stage_secret_bytes,
+            files::discard_staged_file,
+            files::export_secret_to_file,
+            files::replace_secret_from_file,
             commands::set_egress,
             commands::set_commands,
             commands::delete_secret,

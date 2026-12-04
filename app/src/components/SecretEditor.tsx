@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
-import { Copy, Eye, EyeOff, Plus, ShieldCheck, Wand2, X } from "lucide-react";
-import { api, message, type CategorySummary, type Field, type MfaProvider, type MfaReady, type Secret, type SecretType } from "../api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Copy, Eye, EyeOff, FileUp, Plus, ShieldCheck, Wand2, X } from "lucide-react";
+import { api, formatBytes, message, type StagedFile, type CategorySummary, type Field, type MfaProvider, type MfaReady, type Secret, type SecretType } from "../api";
 import type { Run } from "../App";
 import CategoryDropdown from "./CategoryDropdown";
 import EgressSuggest from "./EgressSuggest";
@@ -48,6 +48,17 @@ export default function SecretEditor(props: {
   const [mfaDone, setMfaDone] = useState<string | null>(null);
 
   const linked = !!editing?.linked;
+  // A file chosen for the main value (From file… or dropped): saved as its exact bytes.
+  const [file, setFile] = useState<StagedFile | null>(null);
+  const [dropping, setDropping] = useState(false);
+  const fileRef = useRef<StagedFile | null>(null);
+  fileRef.current = file;
+  // The app holds a chosen file's bytes until it's saved; let go of them when the editor closes.
+  useEffect(() => () => { if (fileRef.current) api.discardStagedFile(fileRef.current.token).catch(() => {}); }, []);
+  // The secret being edited holds a binary value (never sent here): it's kept as it is unless replaced.
+  const storedBinary = !!editing && !linked
+    && (editing.binary ? true : !editing.type && !!props.values && !("value" in props.values))
+    ? editing.binary ?? "Binary" : null;
   const type = props.types.find((t) => t.id === typeId);
   const fieldsOf = (id: string): Field[] => props.types.find((t) => t.id === id)?.fields ?? PLAIN_FIELDS;
   const formFields = useMemo(
@@ -102,13 +113,48 @@ export default function SecretEditor(props: {
   const mainField = formFields.find((f) => f.main);
   const initial = useMemo(() => JSON.stringify([props.values ?? {}, leaf(editing?.name ?? ""), editing?.category ?? "", editing?.notes ?? ""]), [props.values, editing]);
   const nonEmpty = (f: Record<string, string>) => Object.fromEntries(Object.entries(f).filter(([, v]) => v !== ""));
-  const dirty = editing
+  const dirty = file !== null || (editing
     ? (JSON.stringify([nonEmpty(fields), name, category, notes]) !== JSON.stringify([nonEmpty(JSON.parse(initial)[0]), ...JSON.parse(initial).slice(1)])
        || icon !== (editing.icon ?? null) || color !== (editing.color ?? null) || typeChanged
        || JSON.stringify(egress.filter(Boolean)) !== JSON.stringify(editing.egress ?? []))
-    : Object.values(fields).some((v) => v !== "") || name !== "" || category !== "" || notes !== "";
-  // A new secret, or one changing type, needs its main value; otherwise an empty secret field keeps the stored one.
-  const canSave = name.trim() !== "" && (!mainField || (fields[mainField.id] ?? "") !== "" || (!!editing && !typeChanged));
+    : Object.values(fields).some((v) => v !== "") || name !== "" || category !== "" || notes !== "");
+  // A new secret, or one changing type, needs its main value; otherwise an empty secret field keeps the
+  // stored one. A stored binary value is kept through a type change too.
+  const canSave = name.trim() !== "" && (!mainField || (fields[mainField.id] ?? "") !== "" || file !== null || (!!editing && (!typeChanged || !!storedBinary)));
+
+  /** A file for the main value: a small text file fills the field as text; anything else is kept as bytes. */
+  const useFile = (staged: StagedFile | null) => {
+    if (!staged) return;
+    if (file) api.discardStagedFile(file.token).catch(() => {});
+    if (!name.trim()) setName(staged.suggestedName);
+    const binary = staged.text === null;
+    // A new secret from a binary file is plain unless it's a Document (a keystore isn't an API key).
+    let target = type;
+    if (!editing && binary && typeId !== "document" && typeId !== PLAIN) { setTypeId(PLAIN); target = undefined; }
+    const main = (target?.fields ?? PLAIN_FIELDS).find((f) => f.main);
+    if (target?.fields.some((f) => f.id === "file_name") && !fields.file_name) set("file_name", staged.fileName);
+    if (!binary && main) {
+      api.discardStagedFile(staged.token).catch(() => {});
+      setFile(null);
+      set(main.id, staged.text ?? "");
+      setShown((s) => ({ ...s, [main.id]: true }));
+    } else {
+      setFile(staged);
+      if (main) set(main.id, "");
+    }
+  };
+  const pickFile = async () => useFile(await props.run(() => api.pickSecretFile()) ?? null);
+  const dropFile = async (e: React.DragEvent) => {
+    setDropping(false);
+    const f = e.dataTransfer.files?.[0];
+    if (!f) return; // dropped text goes into the field as usual
+    e.preventDefault();
+    useFile(await props.run(() => api.stageSecretBytes(f)) ?? null);
+  };
+  const removeFile = () => {
+    if (file) api.discardStagedFile(file.token).catch(() => {});
+    setFile(null);
+  };
 
   const save = async () => {
     setBusy(true);
@@ -118,16 +164,21 @@ export default function SecretEditor(props: {
         originalName: editing?.name ?? null,
         name: name.trim(),
         typeId: typeId || null,
-        fields: Object.fromEntries(Object.entries(fields).filter(([k]) => ids.has(k))),
+        // A chosen file is the main value: the field's text (if any) doesn't go with it.
+        fields: Object.fromEntries(Object.entries(fields).filter(([k]) => ids.has(k) && !(file && k === mainField?.id))),
         category: category.trim() || null,
         notes: notes.trim() || null,
         icon,
         color,
         egress: egress.map((r) => r.trim()).filter(Boolean),
+        valueFile: file?.token ?? null,
       }),
     );
     setBusy(false);
-    if (saved) props.onSaved(saved);
+    if (saved) {
+      fileRef.current = null; // saved: the app has already let go of it
+      props.onSaved(saved);
+    }
   };
 
   return (
@@ -176,8 +227,41 @@ export default function SecretEditor(props: {
         {formFields.map((f) => {
           const value = fields[f.id] ?? "";
           const listId = f.options ? `opts-${f.id}` : undefined;
+          if (f.main && (file || (storedBinary && value === ""))) {
+            // A file's bytes: never shown as text. Kept as they are unless another file replaces them.
+            return (
+              <div className={`form-row${dropping ? " file-drop-active" : ""}`} key={f.id}
+                onDragOver={(e) => { e.preventDefault(); setDropping(true); }} onDragLeave={() => setDropping(false)} onDrop={dropFile}>
+                <span>{f.label}<em className="muted"> · main value</em></span>
+                <div className="binary-value">
+                  <span className="binary-summary">
+                    <span className="chip">{file ? (file.binary ? "Binary file" : "Text file") : "Binary"}</span>
+                    {file ? <span className="mono">{file.fileName}</span> : <span>{formatBytes(editing?.size ?? 0)}</span>}
+                    {file && <span>{formatBytes(file.size)}</span>}
+                    {(file ? file.binary : storedBinary) && (file ? file.binary : storedBinary) !== "Binary" && (
+                      <span className="muted">· {file ? file.binary : storedBinary}</span>
+                    )}
+                  </span>
+                  <span className="binary-actions">
+                    <button type="button" className="button small" onClick={pickFile}><FileUp size={14} /> {file || storedBinary ? "Replace from file…" : "From file…"}</button>
+                    {file && <button type="button" className="button small" onClick={removeFile}>{storedBinary ? "Keep the current value" : "Remove"}</button>}
+                  </span>
+                </div>
+                <small className="muted">
+                  {file
+                    ? "Stored exactly as it is, byte for byte, when you save."
+                    : "Kept exactly as it is. Replace it from a file, or drop a file here."}
+                </small>
+              </div>
+            );
+          }
           return (
-            <label className="form-row" key={f.id}>
+            <label className={`form-row${f.main && f.kind === "SecretText" && dropping ? " file-drop-active" : ""}`} key={f.id}
+              {...(f.main && f.kind === "SecretText" ? {
+                onDragOver: (e: React.DragEvent) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDropping(true); } },
+                onDragLeave: () => setDropping(false),
+                onDrop: dropFile,
+              } : {})}>
               <span>{f.label}{f.main && <em className="muted"> · main value</em>}</span>
               <div className="input-group">
                 {f.kind === "SecretText" && (shown[f.id] || !f.secret) ? (
@@ -224,6 +308,14 @@ export default function SecretEditor(props: {
                   ) : (
                     "Save this login first, then reopen it to provision a one-time code from a provider."
                   )}
+                </small>
+              )}
+              {f.main && f.kind === "SecretText" && (
+                <small className="muted file-hint">
+                  <button type="button" className="link-button" onClick={(e) => { e.preventDefault(); pickFile(); }}>
+                    <FileUp size={12} /> From file…
+                  </button>{" "}
+                  or drop one here. A keystore, certificate or other binary file is stored exactly as it is.
                 </small>
               )}
               {listId && <datalist id={listId}>{f.options!.map((o) => <option key={o} value={o} />)}</datalist>}

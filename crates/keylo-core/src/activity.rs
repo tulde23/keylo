@@ -103,6 +103,10 @@ impl Activity {
             let via = v.get("via").and_then(|x| x.as_str()).unwrap_or("");
             let who = key.unwrap_or(if via.starts_with("you") { "You" } else { "A tool" });
             let action = v.get("operation").and_then(|o| o.as_str()).unwrap_or("used");
+            // A move is recorded in the log (old and new path) but isn't a use of the secret.
+            if action == crate::relocate::AUDIT_OPERATION {
+                continue;
+            }
             for name in v.get("secrets").and_then(|s| s.as_array()).into_iter().flatten().filter_map(|s| s.as_str()) {
                 if !name.is_empty() {
                     uses.push(RecentUse { name: name.into(), time, who: who.into(), action: action.into() });
