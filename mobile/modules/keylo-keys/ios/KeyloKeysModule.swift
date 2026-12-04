@@ -113,9 +113,15 @@ public class KeyloKeysModule: Module {
   // MARK: - Which key
 
   /// The Secure Enclave, unless a Keychain fallback key already exists (made where there was none).
+  /// Never on the Simulator: CryptoKit reports an enclave there, but keys behind an access control
+  /// can't be made ("not supported on iOS Simulator").
   private func useSecureEnclave() -> Bool {
-    if keychainKeyExists() { return false }
-    return SecureEnclave.isAvailable
+    #if targetEnvironment(simulator)
+      return false
+    #else
+      if keychainKeyExists() { return false }
+      return SecureEnclave.isAvailable
+    #endif
   }
 
   private func authenticatedContext() throws -> LAContext {
