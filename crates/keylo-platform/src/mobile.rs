@@ -184,9 +184,10 @@ impl Platform for MobilePlatform {
 pub struct MobileVault(Arc<Shared>);
 
 impl MobileVault {
-    /// Whether a vault has been made on this phone (its file exists).
+    /// Whether a vault has been made on this phone: its file exists and holds a wrapped key (a file
+    /// left by a first unlock that didn't finish doesn't count).
     pub fn exists(&self) -> bool {
-        self.0.dir.join("keylo.db").is_file()
+        crate::sqlite_vault::is_set_up(&self.0.dir.join("keylo.db"))
     }
 
     /// How the vault's key is held ("android-keystore", …).
@@ -307,6 +308,26 @@ mod tests {
         assert!(!on_disk.windows(32).any(|w| w == &first[..]), "the files key is stored wrapped");
         keys.authed.store(false, Ordering::SeqCst);
         assert!(load_files_key(&dir, &os_key).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn a_vault_file_left_by_an_unfinished_first_unlock_is_not_a_vault() {
+        let dir = std::env::temp_dir().join(format!("keylo-mobile-setup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("keylo.db");
+        assert!(!crate::sqlite_vault::is_set_up(&path));
+        // The first open failed after SQLite made the file: empty, no tables.
+        drop(rusqlite::Connection::open(&path).unwrap());
+        assert!(path.is_file());
+        assert!(!crate::sqlite_vault::is_set_up(&path));
+
+        // It opens (and is set up) once the hardware key works.
+        let keys = Arc::new(FakeKeys { key: random_key(), authed: AtomicBool::new(true) });
+        let vault = crate::sqlite_vault::SqliteVault::new(path.clone(), Box::new(HardwareOsKey { keys, kind: "test-hardware" }));
+        assert_eq!(vault.guard_kind().unwrap(), "none");
+        vault.try_unlock_quietly().unwrap();
+        assert!(crate::sqlite_vault::is_set_up(&path));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
