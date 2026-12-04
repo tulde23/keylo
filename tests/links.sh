@@ -42,7 +42,7 @@ check "uat field" "uat.db" "$(k get orders-db@uat:host)"
 check "prod own name" "fake-prod-pw" "$(k get orders-db@prod)"
 check "uat region from profile" "--region us-east-1 --profile uat-p" "$(grep 'get-secret-value.*uat-p' "$FAKE_LOG" | head -1)"
 check "unknown env" "There's no environment 'qa'" "$(k get orders-db@qa)"
-check "run with env" "P=fake-uat-pw" "$(k run --env P=orders-db@uat:password -- cmd //c echo P=%P%)"
+check "run with env" "P=fake-uat-pw" "$(k run --reveal --env P=orders-db@uat:password -- cmd //c echo P=%P% 2>/dev/null)"
 
 check "plain aws link" "Fields: username, password, host" "$(k link web --provider aws --profile dev-p --region eu-west-1 --item orders/db)"
 check "plain aws get" "orders_dev" "$(k get web:username)"

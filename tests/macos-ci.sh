@@ -61,7 +61,9 @@ echo "== headless vault file (KEYLO_STORE=file)"
   check "file vault: value round-trips" "file-value" "$("$keylo" get plain)"
   check "file vault: it's the vault file, not the Keychain db" "vault.json" "$(ls "$KEYLO_HOME")"
   check "file vault: status names it" "encrypted vault" "$("$keylo" status)"
-  check "file vault: run delivers the value" "V=file-value" "$("$keylo" run --env V=plain -- sh -c 'echo V=$V')"
+  # Output is redacted by default; --reveal is the audited opt-out that shows the delivered value.
+  check "file vault: run redacts the value" "V=[keylo:dev/plain]" "$("$keylo" run --env V=plain -- sh -c 'echo V=$V')"
+  check "file vault: run --reveal delivers the value" "V=file-value" "$("$keylo" run --reveal --env V=plain -- sh -c 'echo V=$V' 2>/dev/null)"
   # Binary round-trips through --file (a file vault stores raw bytes, no Keychain involved).
   printf '\000\377\001\002' > "$KEYLO_HOME/bin"
   "$keylo" set cert --file "$KEYLO_HOME/bin" >/dev/null
