@@ -8,7 +8,7 @@
  * placeholder the app says plainly that Google Drive isn't set up in this build instead of failing
  * at Google's sign-in.
  */
-export const GOOGLE_ANDROID_CLIENT_ID = 'YOUR_ANDROID_CLIENT_ID.apps.googleusercontent.com';
+export const GOOGLE_ANDROID_CLIENT_ID = '986188634583-vmdomivnoe46f07lof9scfmtjk3sus04.apps.googleusercontent.com';
 
 /** Whether Google Drive sign-in is set up in this build. */
 export function driveConfigured(): boolean {
