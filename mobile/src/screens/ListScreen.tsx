@@ -2,7 +2,7 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { SecretSummary } from 'keylo-rn';
 import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { errorText, getVault, isLockedError } from '../keylo';
@@ -24,7 +24,14 @@ export default function ListScreen() {
 
   useLayoutEffect(() => {
     nav.setOptions({
-      headerRight: () => <IconButton name="settings" label="Settings" onPress={() => nav.navigate('Settings')} />,
+      // iOS: Add sits in the navigation bar (the search field takes the bottom of the screen on
+      // iOS 26); Android: a floating button.
+      headerRight: () => (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          <IconButton name="settings" label="Settings" onPress={() => nav.navigate('Settings')} />
+          {Platform.OS === 'ios' && <IconButton name="add" label="Add a secret" onPress={() => nav.navigate('Edit', { folder })} />}
+        </View>
+      ),
       headerSearchBarOptions: {
         placeholder: 'Search',
         hideWhenScrolling: false,
@@ -33,7 +40,7 @@ export default function ListScreen() {
         onCancelButtonPress: () => setQuery(''),
       },
     });
-  }, [nav]);
+  }, [nav, folder]);
 
   useEffect(() => {
     try {
@@ -105,15 +112,17 @@ export default function ListScreen() {
           </View>
         }
       />
-      <Pressable
-        testID="add"
-        accessibilityRole="button"
-        accessibilityLabel="Add a secret"
-        onPress={() => nav.navigate('Edit', { folder })}
-        style={({ pressed }) => [styles.fab, { backgroundColor: t.accent, bottom: insets.bottom + 20, opacity: pressed ? 0.8 : 1 }]}
-      >
-        <Icon name="add" size={28} color={t.onAccent} />
-      </Pressable>
+      {Platform.OS === 'android' && (
+        <Pressable
+          testID="add"
+          accessibilityRole="button"
+          accessibilityLabel="Add a secret"
+          onPress={() => nav.navigate('Edit', { folder })}
+          style={({ pressed }) => [styles.fab, { backgroundColor: t.accent, bottom: insets.bottom + 20, opacity: pressed ? 0.8 : 1 }]}
+        >
+          <Icon name="add" size={28} color={t.onAccent} />
+        </Pressable>
+      )}
     </View>
   );
 }
