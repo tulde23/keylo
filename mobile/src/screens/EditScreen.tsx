@@ -111,7 +111,7 @@ export default function EditScreen() {
         <TypeField value={type} onPress={() => setPicking(true)} />
 
         <Text style={[styles.section, { color: t.muted }]}>Name</Text>
-        <TextInput testID="name" style={input} value={name} onChangeText={setName} placeholder="GitHub" placeholderTextColor={t.muted} autoCapitalize="words" />
+        <TextInput testID="name" style={input} value={name} onChangeText={setName} placeholder="GitHub" placeholderTextColor={t.muted} autoCapitalize="sentences" />
         <Text style={[styles.section, { color: t.muted }]}>Folder</Text>
         <TextInput testID="folder" style={input} value={folder} onChangeText={setFolder} placeholder="work/dev (optional)" placeholderTextColor={t.muted} autoCapitalize="none" autoCorrect={false} />
 
