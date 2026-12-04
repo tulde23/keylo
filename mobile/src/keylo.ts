@@ -27,7 +27,7 @@ function fromBase64(b64: string): ArrayBuffer {
 /** A native error as the KeyError Rust expects. */
 function keyError(e: unknown): Error {
   const code = (e as { code?: string })?.code;
-  const message = (e as Error)?.message ?? String(e);
+  const message = nativeReason(e);
   if (code === 'E_KEY_CANCELED') return new KeyError.Canceled();
   if (code === 'E_KEY_UNAVAILABLE') return new KeyError.Unavailable({ message });
   return new KeyError.Failed({ message });
@@ -132,6 +132,16 @@ export function lockVault(): void {
 }
 
 /** Words for any error from the vault. */
+/**
+ * The reason a native call gave, without Expo's wrapping: on iOS a sync function's error reads
+ * "FunctionCallException: Calling the 'wrap' function has failed (at …) → Caused by: KeyUnavailableException: <reason> (at …)".
+ */
+function nativeReason(e: unknown): string {
+  const raw = (e as Error)?.message ?? String(e);
+  const caused = raw.split('Caused by: ').pop() ?? raw;
+  return caused.replace(/^\w+Exception: /, '').replace(/ \(at [^)]*\)\s*$/, '').trim() || raw;
+}
+
 export function errorText(e: unknown): string {
   if (KeyloError.instanceOf(e)) {
     const err = e as KeyloError;
