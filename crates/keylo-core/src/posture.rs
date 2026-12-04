@@ -81,6 +81,9 @@ pub struct PostureEnv {
     pub backend: StoreBackend,
     /// A master passphrase (Argon2id) wraps the OS-sealed vault key. Meaningful only for `OsSealed`.
     pub has_master_passphrase: bool,
+    /// The vault also opens with the biometric unlock (Windows Hello / Touch ID), whose key comes from
+    /// a classical public-key operation in the TPM / Secure Enclave. Drives the quantum-readiness check.
+    pub biometric_unlock: bool,
     /// The passphrase vault's PBKDF2 iteration count, when there is one.
     pub vault_kdf_iterations: Option<u64>,
     pub passphrase_in_env: bool,
@@ -98,10 +101,10 @@ pub struct PostureEnv {
 }
 
 impl PostureEnv {
-    /// Reads the current install. `has_master_passphrase` and `store_detail` come from the platform
-    /// crate (`keylo_platform::vault_has_passphrase()` / `store_status()`); everything else is read
-    /// here from the data folder and the environment.
-    pub fn detect(data_dir: &Path, has_master_passphrase: bool, store_detail: Option<String>) -> Self {
+    /// Reads the current install. `has_master_passphrase`, `biometric_unlock` and `store_detail` come
+    /// from the platform crate (`keylo_platform::vault_has_passphrase()` / `vault_has_hello()` /
+    /// `store_status()`); everything else is read here from the data folder and the environment.
+    pub fn detect(data_dir: &Path, has_master_passphrase: bool, biometric_unlock: bool, store_detail: Option<String>) -> Self {
         let p = crate::platform::current();
 
         let vault_path = data_dir.join("vault.json");
@@ -127,6 +130,7 @@ impl PostureEnv {
             store_detail,
             backend,
             has_master_passphrase,
+            biometric_unlock,
             vault_kdf_iterations,
             passphrase_in_env: env_set("KEYLO_PASSPHRASE") || env_set("KEYLO_PASSPHRASE_FILE"),
             data_dir_relocated: env_set("KEYLO_HOME"),
@@ -189,6 +193,7 @@ pub fn evaluate(config: &KeyloConfig, env: &PostureEnv) -> PostureReport {
         checks.push(c);
     }
     checks.push(screen_lock());
+    checks.push(quantum_readiness(env));
 
     let total: f64 = checks.iter().map(|(_, w)| w).sum();
     let penalty: f64 = checks.iter().map(|(c, w)| w * penalty_factor(c.level)).sum();
@@ -514,6 +519,38 @@ fn screen_lock() -> (PostureCheck, f64) {
     )
 }
 
+/// Which protections would hold against a future quantum computer. Symmetric 256-bit keys (the vault,
+/// backups, sync) and hybrid post-quantum HTTPS (X25519MLKEM768, see `crate::net`) do; classical
+/// public-key steps don't. Of those, only the biometric unlock is a choice the user makes, so it alone
+/// moves the level: its key comes from an RSA signature (Windows Hello) or a P-256 key agreement
+/// (Touch ID), so a disk copied today plus the OS login could be opened by a quantum computer later
+/// without the passphrase. Update signing (Ed25519) is named, not scored: forging an update needs a
+/// quantum computer at the time of the attack, and nothing the user sets changes it.
+fn quantum_readiness(env: &PostureEnv) -> (PostureCheck, f64) {
+    const RESISTANT: &str = "Vault encryption, backups and sync use 256-bit symmetric keys (AES-256-GCM), and Keylo's own HTTPS offers the hybrid post-quantum key exchange X25519MLKEM768, used whenever the server supports it.";
+    const NOT_YET: &str = "Update signatures are still classical (Ed25519); a forged update would need a quantum computer at the time of the attack, and a hybrid signature is planned before that's practical.";
+    let v = &env.verifier_name;
+    if env.biometric_unlock {
+        check(
+            "quantum", "Quantum readiness", PostureLevel::Reasonable,
+            format!("{v} unlock derives its key from classical public-key cryptography; the rest is quantum-resistant."),
+            &format!(
+                "A copy of this disk taken today, together with your {} login, could let a future quantum computer open the vault without your master passphrase. {RESISTANT} {NOT_YET}",
+                env.platform_name
+            ),
+            Some(format!("If recorded-now, broken-later attacks are in your threat model, turn off Unlock with {v} in Settings and unlock with the passphrase.")),
+            "quantum", 5.0,
+        )
+    } else {
+        check(
+            "quantum", "Quantum readiness", PostureLevel::Strong,
+            "Your vault, backups, sync and Keylo's HTTPS are quantum-resistant.".to_string(),
+            &format!("{RESISTANT} {NOT_YET}"),
+            None, "quantum", 5.0,
+        )
+    }
+}
+
 /// Agent exposure: once there's a usable access key (an agent can run secrets without a prompt), how
 /// many secrets have no egress or command limit, so an agent could send them anywhere or hand them to
 /// any command. A gentle nudge — Reasonable, not Consider — toward limiting the sensitive ones.
@@ -577,7 +614,7 @@ fn ambient_unlock(config: &KeyloConfig, env: &PostureEnv) -> Option<(PostureChec
 // ---------------------------------------------------------------------------- help topics
 
 /// The security help topics, authored in `docs/security/*.md` and rendered per-OS.
-pub const HELP_TOPICS: &[&str] = &["overview", "at-rest", "presence-gate", "agent-access", "command-isolation", "exposure", "attack-vectors"];
+pub const HELP_TOPICS: &[&str] = &["overview", "at-rest", "presence-gate", "agent-access", "command-isolation", "exposure", "attack-vectors", "quantum"];
 
 /// The raw markdown of a help topic (tokens not yet substituted), or `None` for an unknown slug.
 pub fn help_topic(slug: &str) -> Option<&'static str> {
@@ -589,6 +626,7 @@ pub fn help_topic(slug: &str) -> Option<&'static str> {
         "command-isolation" => include_str!("../../../docs/security/command-isolation.md"),
         "exposure" => include_str!("../../../docs/security/exposure.md"),
         "attack-vectors" => include_str!("../../../docs/security/attack-vectors.md"),
+        "quantum" => include_str!("../../../docs/security/quantum.md"),
         _ => return None,
     })
 }
@@ -656,6 +694,7 @@ mod tests {
             store_detail: None,
             backend: StoreBackend::OsSealed,
             has_master_passphrase: true,
+            biometric_unlock: false,
             vault_kdf_iterations: None,
             passphrase_in_env: false,
             data_dir_relocated: false,
@@ -814,6 +853,25 @@ mod tests {
         env.sync_enabled = true;
         assert_eq!(find(&evaluate(&hardened_config(), &env), "sync").level, PostureLevel::Strong);
         assert!(!has(&evaluate(&hardened_config(), &hardened_env()), "sync"));
+    }
+
+    #[test]
+    fn quantum_readiness_is_strong_unless_the_biometric_unlock_is_on() {
+        let mut env = hardened_env();
+        let c = find(&evaluate(&hardened_config(), &env), "quantum").clone();
+        assert_eq!(c.level, PostureLevel::Strong);
+        // Honest about what isn't covered yet, even when strong.
+        assert!(c.tradeoff.contains("Ed25519"), "{}", c.tradeoff);
+        assert!(c.suggestion.is_none());
+
+        env.biometric_unlock = true;
+        let report = evaluate(&hardened_config(), &env);
+        let c = find(&report, "quantum");
+        assert_eq!(c.level, PostureLevel::Reasonable);
+        assert!(c.finding.contains("Windows Hello"), "{}", c.finding);
+        assert!(c.tradeoff.contains("Windows login"), "{}", c.tradeoff);
+        assert!(c.suggestion.as_deref().is_some_and(|s| s.contains("Unlock with Windows Hello")));
+        assert!(report.score < 100, "score was {}", report.score);
     }
 
     #[test]

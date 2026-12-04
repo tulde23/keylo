@@ -8,12 +8,13 @@ use keylo_core::posture::{self, PostureEnv, PostureReport};
 
 use crate::commands::{err, Res};
 
-/// Reads the environment the scorer needs, filling the two platform-crate facts (master passphrase,
-/// store status) that `keylo_core` can't reach on its own.
+/// Reads the environment the scorer needs, filling the platform-crate facts (master passphrase,
+/// biometric unlock, store status) that `keylo_core` can't reach on its own.
 fn env() -> PostureEnv {
     PostureEnv::detect(
         &paths::data_dir(),
         keylo_platform::vault_has_passphrase().unwrap_or(false),
+        keylo_platform::vault_has_hello().unwrap_or(false),
         keylo_platform::store_status(),
     )
 }
