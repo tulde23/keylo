@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use keylo_core::sync::{self, Device, PendingDeletions, Report, Status, SyncOptions};
+use keylo_core::sync::{self, Device, LastSync, PendingDeletions, Report, Status, SyncOptions};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
@@ -18,11 +18,32 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> keylo_core::Result<T> +
 }
 
 /// After a sync: the window reloads what changed, and Settings → Sync shows the result.
+/// The event carries the report, so the footer can say what came and went; a failed sync sends
+/// `null` (its result is in [`sync_last`]).
 fn announce(app: &AppHandle, report: &Report) {
     if report.received > 0 || !report.conflicts.is_empty() {
         let _ = app.emit("keylo://data-changed", ());
     }
-    let _ = app.emit("keylo://synced", ());
+    let _ = app.emit("keylo://synced", report);
+}
+
+/// A sync is starting: the footer shows it (after a moment, so a quick one doesn't flicker).
+fn starting(app: &AppHandle) {
+    let _ = app.emit("keylo://syncing", ());
+}
+
+/// The last sync's result, for the footer: read from this device's sync settings alone, so it's
+/// cheap to ask after every sync (unlike [`sync_status`], which reads every device's file).
+/// `None` when this device doesn't sync.
+#[tauri::command]
+pub async fn sync_last() -> Res<Option<SyncLast>> {
+    blocking(|| Ok(sync::config(&Device::local())?.map(|c| SyncLast { last: c.last }))).await
+}
+
+/// This device syncs; `last` is its most recent sync, if it has had one.
+#[derive(serde::Serialize)]
+pub struct SyncLast {
+    last: Option<LastSync>,
 }
 
 #[tauri::command]
@@ -73,7 +94,14 @@ pub async fn sync_code(window: WebviewWindow) -> Res<String> {
 #[tauri::command]
 pub async fn sync_now(app: AppHandle, state: State<'_, AppState>) -> Res<Report> {
     require_unlocked(&state)?;
-    let report = blocking(|| sync::sync(&Device::local())).await?;
+    starting(&app);
+    let report = match blocking(|| sync::sync(&Device::local())).await {
+        Ok(report) => report,
+        Err(e) => {
+            let _ = app.emit("keylo://synced", ());
+            return Err(e);
+        }
+    };
     announce(&app, &report);
     Ok(report)
 }
@@ -162,6 +190,7 @@ pub fn watch(app: AppHandle) {
             }
             last_stamp = stamp;
             last_sync = Some(Instant::now());
+            starting(&app);
             match sync::sync(&dev) {
                 Ok(report) => announce(&app, &report),
                 // Recorded as the last result; Settings → Sync shows it (and the diagnostic log has

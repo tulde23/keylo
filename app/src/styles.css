@@ -191,6 +191,12 @@ code, .mono { font-family: "Cascadia Mono", "SF Mono", Consolas, monospace; font
 }
 .footer-stat:hover { background: var(--row-hover); color: var(--text); }
 .footer-stat svg { color: var(--muted); }
+/* Sync in the footer: what a sync moved (briefly), and held back or failed, in colour. */
+.footer-sync.fresh, .footer-sync.fresh svg { color: var(--accent); }
+.footer-sync.warn, .footer-sync.warn svg { color: #c58a1a; }
+.footer-sync.bad, .footer-sync.bad svg { color: #d1453b; }
+.footer-sync .spinning { animation: approve-spin 1s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .footer-sync .spinning { animation: none; } }
 
 /* ------------------------------------------------------------------ list */
 .list-pane { display: flex; flex-direction: column; border-right: 1px solid var(--border); background: var(--surface); min-width: 0; }

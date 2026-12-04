@@ -470,7 +470,7 @@ function Shell() {
         secretCount={secrets.length} folderCount={categories.length} todayUses={todayUses}
         onSecrets={() => { setView("home"); setQuery(""); setSelected(null); }}
         onActivity={() => { setView("activity"); setQuery(""); setSelected(null); }}
-        onOpenSecurity={showSecurity} onOpenAbout={() => openSettings("about")} />
+        onOpenSecurity={showSecurity} onOpenAbout={() => openSettings("about")} onOpenSync={() => openSettings("sync")} />
       {editing && (
         <SecretEditor
           secret={editing.secret}
