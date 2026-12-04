@@ -706,6 +706,10 @@ select {
 .approve-text { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--bg); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 110px; overflow-y: auto; font-size: 13px; }
 .approve > p { margin: 0; }
 .approve-actions { margin-top: auto; display: flex; gap: 8px; }
+.approve-waiting { margin-top: auto; display: flex; gap: 12px; align-items: center; padding: 12px 14px; border-radius: 10px; background: var(--accent-soft); }
+.approve-waiting p { margin: 2px 0 0; }
+.approve-spinner { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--border); border-top-color: var(--accent); animation: approve-spin 0.9s linear infinite; }
+@keyframes approve-spin { to { transform: rotate(360deg); } }
 
 @media (max-width: 900px) {
   .shell { grid-template-columns: var(--nav-w, 200px) minmax(240px, 300px) 1fr; }

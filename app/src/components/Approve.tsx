@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { ShieldAlert } from "lucide-react";
+import { Fingerprint, ShieldAlert } from "lucide-react";
 import { api, message, type Approval } from "../api";
 
 /** keylow --approve: an agent asks to use secrets its key doesn't cover. Exits with the answer. */
 export default function Approve() {
   const [request, setRequest] = useState<Approval | null>(null);
-  const [busy, setBusy] = useState(false);
+  // asking → (Allow) verifying: the system prompt is up → the app exits with the answer, or back
+  // here with what went wrong (failed), offering Try again or Deny.
+  const [phase, setPhase] = useState<"asking" | "verifying" | "failed">("asking");
+  const [choice, setChoice] = useState<"once" | "always">("once");
   const [error, setError] = useState<string | null>(null);
+  const busy = phase === "verifying";
   // The window opens on top and takes focus; a click or key press meant for another window mustn't
   // answer it, so the buttons wake up a moment after it appears.
   const [ready, setReady] = useState(false);
@@ -28,14 +32,17 @@ export default function Approve() {
   const count = request.secrets.length === 1 ? "a secret" : `${request.secrets.length} secrets`;
   const title = request.grantOnly ? `${agent} wants permanent access to ${count}` : `${agent} wants to use ${count}`;
 
-  const answer = async (choice: "deny" | "once" | "always") => {
-    setBusy(true);
+  const answer = async (c: "deny" | "once" | "always") => {
+    if (c !== "deny") {
+      setChoice(c);
+      setPhase("verifying"); // shown before the prompt opens, so the window never looks stuck
+    }
     setError(null);
     try {
-      await api.answerApproval(choice);
+      await api.answerApproval(c); // an allow exits the app once verified: this window closes
     } catch (e) {
       setError(message(e));
-      setBusy(false);
+      setPhase("failed");
     }
   };
 
@@ -63,23 +70,43 @@ export default function Approve() {
       <p className="muted small-text">
         The agent won't see the values: they go to the command as environment variables. Allowing asks for {request.verifierName}.
       </p>
-      {error && <p className="error-text">{error}</p>}
-      <footer className="approve-actions">
-        <button ref={deny} className="button" onClick={() => answer("deny")} disabled={busy || !ready}>Deny</button>
-        <span className="toolbar-gap" />
-        {request.grantOnly ? (
-          <button className="button primary" onClick={() => answer("always")} disabled={busy || !ready}>Add to its key</button>
-        ) : (
-          <>
-            {request.canAlwaysAllow && (
-              <button className="button" onClick={() => answer("always")} disabled={busy || !ready} title="Adds these secrets to the agent's access key">
-                Always allow
-              </button>
-            )}
-            <button className="button primary" onClick={() => answer("once")} disabled={busy || !ready}>Allow once</button>
-          </>
-        )}
-      </footer>
+      {phase === "verifying" ? (
+        <div className="approve-waiting" role="status" aria-live="polite">
+          <span className="approve-spinner" aria-hidden />
+          <div>
+            <strong>Confirm with {request.verifierName}…</strong>
+            <p className="muted small-text">Its prompt is open in front of this window. Keylo goes ahead as soon as you confirm.</p>
+          </div>
+        </div>
+      ) : phase === "failed" ? (
+        <>
+          <p className="error-text">{error ?? `${request.verifierName} didn't confirm.`} Nothing was allowed.</p>
+          <footer className="approve-actions">
+            <button ref={deny} className="button" onClick={() => answer("deny")}>Deny</button>
+            <span className="toolbar-gap" />
+            <button className="button primary" onClick={() => answer(choice)} autoFocus>
+              <Fingerprint size={16} /> Try again
+            </button>
+          </footer>
+        </>
+      ) : (
+        <footer className="approve-actions">
+          <button ref={deny} className="button" onClick={() => answer("deny")} disabled={busy || !ready}>Deny</button>
+          <span className="toolbar-gap" />
+          {request.grantOnly ? (
+            <button className="button primary" onClick={() => answer("always")} disabled={busy || !ready}>Add to its key</button>
+          ) : (
+            <>
+              {request.canAlwaysAllow && (
+                <button className="button" onClick={() => answer("always")} disabled={busy || !ready} title="Adds these secrets to the agent's access key">
+                  Always allow
+                </button>
+              )}
+              <button className="button primary" onClick={() => answer("once")} disabled={busy || !ready}>Allow once</button>
+            </>
+          )}
+        </footer>
+      )}
     </main>
   );
 }

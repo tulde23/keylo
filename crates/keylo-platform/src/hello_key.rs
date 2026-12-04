@@ -75,9 +75,77 @@ fn open_or_create() -> Result<KeyCredential> {
     }
 }
 
+/// Keeps Windows Hello's dialog in front while a [`KeyCredential`] request is pending.
+///
+/// Unlike UserConsentVerifier (which takes an owner window), KeyCredentialManager can't be given a
+/// window by a desktop app: Windows shows its dialog as a separate top-level window ("Credential
+/// Dialog Xaml Host", from the credential UI broker). It can open behind the window that asked, or
+/// without focus, and the user is left looking at an app that seems to be waiting for nothing. While
+/// the request is pending this lets that dialog take the foreground and brings it forward once it
+/// appears (the approach Bitwarden's and KeePassWinHello's Hello integrations take). It only finds
+/// and focuses a window: nothing is injected or hooked. Stops when dropped.
+pub(crate) struct HelloInFront {
+    done: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl HelloInFront {
+    pub(crate) fn start() -> Self {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use windows::core::w;
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            AllowSetForegroundWindow, BringWindowToTop, FindWindowW, GetForegroundWindow, SetForegroundWindow, ASFW_ANY,
+        };
+        // We usually have the foreground (the user just clicked Allow): pass the right to take it on
+        // to the broker's process.
+        unsafe {
+            let _ = AllowSetForegroundWindow(ASFW_ANY);
+        }
+        let done = std::sync::Arc::new(AtomicBool::new(false));
+        let stop = done.clone();
+        let thread = std::thread::spawn(move || {
+            // Up to 30 s for the dialog to appear; then a few tries to bring it forward. Once it's in
+            // front we leave it be: the user may click elsewhere on purpose.
+            let mut tries = 0;
+            for _ in 0..300 {
+                if stop.load(Ordering::Relaxed) {
+                    return;
+                }
+                let dialog: Option<HWND> = unsafe { FindWindowW(w!("Credential Dialog Xaml Host"), windows::core::PCWSTR::null()) }.ok().filter(|h| !h.is_invalid());
+                if let Some(dialog) = dialog {
+                    if unsafe { GetForegroundWindow() } == dialog {
+                        return;
+                    }
+                    unsafe {
+                        let _ = BringWindowToTop(dialog);
+                        let _ = SetForegroundWindow(dialog);
+                    }
+                    tries += 1;
+                    if tries >= 20 {
+                        return;
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        });
+        HelloInFront { done, thread: Some(thread) }
+    }
+}
+
+impl Drop for HelloInFront {
+    fn drop(&mut self) {
+        self.done.store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
 /// Signs the fixed challenge with the Hello key (one gesture) and returns the raw signature bytes.
 fn sign(cred: &KeyCredential) -> Result<Vec<u8>> {
     let buf = w(ibuffer(CHALLENGE))?;
+    let _front = HelloInFront::start();
     let res = w(w(cred.RequestSignAsync(&buf))?.join())?;
     match w(res.Status())? {
         KeyCredentialStatus::Success => w(buffer_bytes(&w(res.Result())?)),
@@ -205,6 +273,8 @@ impl keylo_core::platform::PresenceKey for PolicyKey {
         if owner == 0 && !message.is_empty() {
             eprintln!("{message} — approve with Windows Hello.");
         }
+        // Hello's dialog here has no owner window (see HelloInFront): make sure it's the one in front.
+        let _front = HelloInFront::start();
         let cred = match open_policy(true) {
             Ok(Some(c)) => c,
             Ok(None) => return Err((V::Unavailable, None)),

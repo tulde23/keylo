@@ -1300,7 +1300,15 @@ pub async fn answer_approval(window: WebviewWindow, app: AppHandle, state: State
     }
     let always = choice == "always" || request.grant_only;
     let agent = request.key_name.clone().unwrap_or_else(|| "an agent".into());
-    confirm(&window, &format!("Keylo: allow '{agent}' to use {}", request.secrets.join(", "))).await?;
+    // The window opened always-on-top so it can't be missed; now it has to step back, or it covers
+    // the Windows Hello / Touch ID dialog (on Windows that dialog has no owner window: see
+    // keylo_platform's HelloInFront). The window shows "Confirm with …" meanwhile.
+    let _ = window.set_always_on_top(false);
+    if let Err(e) = confirm(&window, &format!("Keylo: allow '{agent}' to use {}", request.secrets.join(", "))).await {
+        // Cancelled or failed: back to the window, which says so and offers Try again or Deny.
+        let _ = window.set_focus();
+        return Err(e);
+    }
     let mut code = approval::ALLOWED_ONCE;
     if always {
         let mut c = KeyloConfig::load().map_err(err)?;
