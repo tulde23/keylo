@@ -21,7 +21,7 @@
  * Windows the MSVC environment (vcvars64) is loaded for the host build scripts if it isn't already.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -53,6 +53,10 @@ else if (platform === 'ios') args.push('--targets', 'aarch64-apple-ios,aarch64-a
 if (platform === 'ios' && rest.includes('--sim')) args.push('--sim-only');
 
 const env = { ...process.env };
+// The workspace's release profile strips symbols, and that removes the UNIFFI_META_* symbols ubrn reads
+// the bindings from: it then writes an empty generated/index.ts and the app crashes at startup. Strip
+// only debug info here; Gradle and Xcode strip the library's symbols when they package the app.
+if (release) env.CARGO_PROFILE_RELEASE_STRIP = 'debuginfo';
 if (platform === 'android' && !env.ANDROID_NDK_HOME) {
   const sdk = env.ANDROID_HOME || env.ANDROID_SDK_ROOT || (process.platform === 'win32' ? 'C:\\AndroidSDK' : join(process.env.HOME ?? '', 'Library/Android/sdk'));
   const ndks = existsSync(join(sdk, 'ndk')) ? readdirSync(join(sdk, 'ndk')).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })) : [];
@@ -99,4 +103,11 @@ if (platform === 'android' && targets) {
 }
 
 const r = spawnSync(command, commandArgs, { cwd: lib, env, stdio: 'inherit', windowsVerbatimArguments: command === 'cmd.exe' });
-process.exit(r.status ?? 1);
+if (r.status !== 0) process.exit(r.status ?? 1);
+
+// Fail the build here, not on the phone, if the bindings came out empty.
+const index = join(lib, 'src', 'generated', 'index.ts');
+if (!existsSync(index) || !readFileSync(index, 'utf8').includes("from './keylo_ffi'")) {
+  console.error(`build-rust: ${index} does not export keylo_ffi; ubrn found no UniFFI metadata in the library (was it stripped?).`);
+  process.exit(1);
+}
