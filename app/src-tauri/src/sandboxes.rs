@@ -334,11 +334,13 @@ pub async fn sandbox_start(window: WebviewWindow, app: AppHandle, state: State<'
     let events_path = std::env::temp_dir().join(format!("keylo-sandbox-{}-{id}.jsonl", std::process::id()));
     let _ = std::fs::remove_file(&events_path);
     let mut args: Vec<String> = vec!["shell".into(), "--events".into(), events_path.to_string_lossy().into_owned()];
-    if input.isolate_fs {
-        args.push("--isolate-fs".into());
+    // `keylo shell` isolates by default; only an opt-out is passed. Where file isolation can't run,
+    // unchecked isn't a choice, so it isn't reported as one (the shell warns it's not enforced here).
+    if !input.isolate_fs && (cfg!(target_os = "macos") || (cfg!(target_os = "linux") && which("bwrap"))) {
+        args.push("--no-isolate-fs".into());
     }
-    if input.isolate_net {
-        args.push("--isolate-net".into());
+    if !input.isolate_net {
+        args.push("--no-isolate-net".into());
     }
     for h in &input.allow_hosts {
         args.extend(["--allow-host".into(), h.clone()]);

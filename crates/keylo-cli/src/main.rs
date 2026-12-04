@@ -35,7 +35,7 @@ use zeroize::Zeroizing;
 const FLAGS: &[&str] = &[
     "clip", "yes", "overwrite", "delete-originals", "flat", "plain", "all", "json", "force", "dry-run",
     "password-stdin", "both", "add-to-claude", "help", "stdio", "ask", "no-ask", "check", "set",
-    "sync", "off", "verbose", "allow-clear", "clear", "allow-command-clear", "no-scrub-env", "no-shield-fs", "isolate-fs", "isolate-net",
+    "sync", "off", "verbose", "allow-clear", "clear", "allow-command-clear", "no-scrub-env", "no-shield-fs", "isolate-fs", "isolate-net", "no-isolate-fs", "no-isolate-net",
 ];
 
 /// De-duplicates rules case-insensitively, keeping first-seen order.
@@ -1213,8 +1213,15 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     let keep_env = args.options("keep-env");
     let no_scrub = args.flag("no-scrub-env");
     let no_shield = args.flag("no-shield-fs");
-    let mut isolate_fs = args.flag("isolate-fs");
-    let mut isolate_net = args.flag("isolate-net");
+    // Secure by default: files and network are isolated unless you opt out (--no-isolate-fs /
+    // --no-isolate-net). --isolate-fs/--isolate-net still say "I require it": then a missing backend
+    // is an error rather than a warning.
+    let require_fs = args.flag("isolate-fs");
+    let require_net = args.flag("isolate-net");
+    let no_isolate_fs = args.flag("no-isolate-fs");
+    let no_isolate_net = args.flag("no-isolate-net");
+    let mut isolate_fs = !no_isolate_fs;
+    let mut isolate_net = !no_isolate_net;
     let mut allow_host = args.options("allow-host");
     let mut shares = args.options("share");
     let profile_name = args.option("profile");
@@ -1223,6 +1230,9 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     args.throw_on_unknown(None)?;
     if args.positional_count() > 0 {
         usage!("Put the command after '--': keylo shell --secret NAME -- <command>");
+    }
+    if (require_fs && no_isolate_fs) || (require_net && no_isolate_net) {
+        usage!("Pick one: --isolate-fs/--isolate-net require a protection, --no-isolate-fs/--no-isolate-net turn it off.");
     }
     let mut rest = args.rest.clone();
     let user_hosts = allow_host.clone(); // what --save-profile keeps (not the agent's own API host)
@@ -1246,8 +1256,13 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             cats = p.categories.clone();
             all = p.all;
         }
-        isolate_fs |= p.isolate_fs;
-        isolate_net |= p.isolate_net;
+        // A profile can carry an opt-out (saved deliberately); the command line's --isolate-* wins.
+        if !p.isolate_fs && !require_fs {
+            isolate_fs = false;
+        }
+        if !p.isolate_net && !require_net {
+            isolate_net = false;
+        }
         for h in &p.allow_hosts {
             if !allow_host.iter().any(|x| eq_ic(x, h)) {
                 allow_host.push(h.clone());
@@ -1286,6 +1301,38 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     }
     if !all && cats.is_empty() && secrets.is_empty() {
         usage!("Scope the sandbox: --secret NAME… and/or --category C…, or --all (or --profile NAME). The command can only use what you list.");
+    }
+    // What the profile keeps (your choices), before this machine's limits are applied.
+    let (saved_fs, saved_net) = (isolate_fs, isolate_net);
+    // What this machine can enforce. A default protection it can't is reported loudly and the sandbox
+    // runs with the rest; one you required (--isolate-fs) is an error instead (apply_isolation says why).
+    let kernel = kernel_sandbox_available();
+    let mut not_enforced: Vec<String> = Vec::new();
+    if isolate_fs && !kernel && !require_fs {
+        isolate_fs = false;
+        not_enforced.push(if cfg!(windows) {
+            "file isolation (Windows has no kernel sandbox for it yet; run the agent in WSL2 for one)".to_string()
+        } else if cfg!(target_os = "linux") {
+            "file isolation (install bubblewrap: e.g. 'sudo apt install bubblewrap')".to_string()
+        } else {
+            "file isolation (no kernel sandbox found)".to_string()
+        });
+    }
+    if isolate_net && !kernel {
+        not_enforced.push("a kernel network boundary (the egress proxy still limits HTTP(S) clients, but a raw socket can go around it)".to_string());
+    }
+    let mut opted_out: Vec<&str> = Vec::new();
+    if !saved_fs {
+        opted_out.push("file isolation");
+    }
+    if !saved_net {
+        opted_out.push("network limit");
+    }
+    if no_scrub {
+        opted_out.push("environment scrub");
+    }
+    if no_shield {
+        opted_out.push("credential-store shield");
     }
     // A known agent needs its own model API: add it, so a network-limited Claude Code just works.
     if isolate_net {
@@ -1334,8 +1381,8 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
                 secrets: secrets.clone(),
                 categories: cats.clone(),
                 all,
-                isolate_fs,
-                isolate_net,
+                isolate_fs: saved_fs,
+                isolate_net: saved_net,
                 allow_hosts: user_hosts,
                 shares: shares.clone(),
                 folder: Some(cwd.to_string_lossy().into_owned()),
@@ -1379,6 +1426,18 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     info(&format!(
         "Sandbox: '{program}' runs as a use-only key scoped to {scope}. It can use those secrets through the broker — not reveal or change them — and can't touch anything else, even though your vault is unlocked."
     ));
+    // Weakened protections are loud, and on the record.
+    if !opted_out.is_empty() {
+        let source = match &chosen {
+            Some(p) if (!p.isolate_fs || !p.isolate_net) => format!(" (profile '{}' or the command line)", p.name),
+            _ => String::new(),
+        };
+        info(&color::red(&format!("⚠ Protection turned OFF{source}: {}. This sandbox is weaker than the default.", opted_out.join(", "))));
+        let _ = access::audit(&format!("sandbox started with {} off", opted_out.join(", ")), &coverage.secrets, Some(&coverage), &coverage.name);
+    }
+    for what in &not_enforced {
+        info(&color::yellow(&format!("⚠ Not enforced on this machine: {what}.")));
+    }
     let original_command = rest.clone();
 
     // So an MCP agent is confined to the sandbox too (not just its Bash `keylo` calls): write an
@@ -1454,72 +1513,70 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     let mut net_mode = "off";
     let mut net_hosts: Vec<String> = Vec::new();
     if isolate_net {
-        let rules = sandbox_egress_union(c, &coverage, &allow_host);
-        net_mode = "unbounded";
-        if let Some(r) = &rules {
-            if !r.is_empty() {
-                net_hosts = r.clone();
-                let kernel = (cfg!(target_os = "linux") && keylo_core::links::process::which("bwrap").is_some())
-                    || (cfg!(target_os = "macos") && keylo_core::links::process::which("sandbox-exec").is_some());
-                net_mode = if kernel { "kernel" } else { "proxy" };
-            }
+        // Fail closed: a secret with no egress allowlist adds no hosts (it can't be sent anywhere from
+        // in here), and with no hosts at all nothing gets out.
+        let (rules, unlisted) = sandbox_egress_union(c, &coverage, &allow_host);
+        net_hosts = rules.clone();
+        net_mode = if kernel { "kernel" } else { "proxy" };
+        if !unlisted.is_empty() {
+            info(&color::yellow(&format!(
+                "{} {} no egress allowlist, so the sandbox can't send {} anywhere. Allow a site with 'keylo set NAME --allow HOST' (or --allow-host HOST for this run).",
+                unlisted.join(", "),
+                if unlisted.len() == 1 { "has" } else { "have" },
+                if unlisted.len() == 1 { "it" } else { "them" },
+            )));
         }
-        match rules {
-            None => info("Network isolation requested, but an in-scope secret has no egress allowlist, so every host would be allowed — proxy not started. Give the secrets an egress allowlist (keylo set NAME --allow HOST), or scope the shell more tightly."),
-            Some(rules) if rules.is_empty() => info("Network isolation requested, but there are no egress rules to enforce — proxy not started."),
-            Some(rules) => {
-                let kernel_ok = cfg!(target_os = "linux") && keylo_core::links::process::which("bwrap").is_some();
-                if kernel_ok {
-                    // Kernel-enforced: proxy on a UNIX socket bound into the (otherwise network-less)
-                    // sandbox; an in-netns forwarder presents it as a loopback proxy. Nothing else has
-                    // a route out — the kernel enforces the allowlist, not the child's cooperation.
-                    let dir = std::env::temp_dir().join(format!("keylo-shell-net-{}", std::process::id()));
-                    let _ = std::fs::create_dir_all(&dir);
-                    let sock = dir.join("egress.sock");
-                    match start_unix_proxy(rules.clone(), sock.clone()) {
-                        Ok(p) => {
-                            _proxy = Some(p);
-                            kernel_net = Some((sock.to_string_lossy().into_owned(), "127.0.0.1:3128".to_string()));
-                            net_shim_dir = Some(dir);
-                            info(&format!(
-                                "Network isolation on (kernel-enforced via bubblewrap): the sandbox has no network but a proxy limited to {} — a raw socket to anywhere else has no route.",
-                                keylo_core::egress::describe(&rules)
-                            ));
-                        }
-                        Err(e) => usage!("Couldn't start the egress proxy: {e}."),
-                    }
-                } else {
-                    // Loopback TCP proxy + the proxy env vars for HTTP clients. On macOS with
-                    // sandbox-exec the kernel profile then denies every other outbound connection
-                    // (kernel-enforced); elsewhere it's cooperative.
-                    let mac_kernel = cfg!(target_os = "macos") && keylo_core::links::process::which("sandbox-exec").is_some();
-                    match proxy::EgressProxy::start(rules.clone()) {
-                        Ok(p) => {
-                            let ep = format!("http://{}", p.endpoint());
-                            for v in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"] {
-                                proxy_env.push((v.to_string(), ep.clone()));
-                            }
-                            for v in ["NO_PROXY", "no_proxy"] {
-                                proxy_env.push((v.to_string(), "localhost,127.0.0.1,::1".to_string()));
-                            }
-                            let port = p.endpoint().rsplit(':').next().and_then(|s| s.parse::<u16>().ok());
-                            if mac_kernel && port.is_some() {
-                                mac_net_port = port;
-                                info(&format!(
-                                    "Network isolation on (kernel-enforced via sandbox-exec): the sandbox may only connect out through a proxy limited to {} — a raw socket to anywhere else is refused.",
-                                    keylo_core::egress::describe(&rules)
-                                ));
-                            } else {
-                                info(&format!(
-                                    "Network isolation on: the sandbox's HTTP(S) traffic may only reach {} (via a local egress proxy). A program that opens a raw socket and ignores the proxy isn't bounded — on Linux (bwrap) and macOS (sandbox-exec) this is a kernel boundary.",
-                                    keylo_core::egress::describe(&rules)
-                                ));
-                            }
-                            _proxy = Some(p);
-                        }
-                        Err(e) => usage!("Couldn't start the egress proxy: {e}."),
-                    }
+        let allowed = if rules.is_empty() { "no hosts at all (add --allow-host HOST to open one)".to_string() } else { keylo_core::egress::describe(&rules) };
+        let kernel_ok = cfg!(target_os = "linux") && keylo_core::links::process::which("bwrap").is_some();
+        if kernel_ok {
+            // Kernel-enforced: proxy on a UNIX socket bound into the (otherwise network-less)
+            // sandbox; an in-netns forwarder presents it as a loopback proxy. Nothing else has
+            // a route out — the kernel enforces the allowlist, not the child's cooperation.
+            let dir = std::env::temp_dir().join(format!("keylo-shell-net-{}", std::process::id()));
+            let _ = std::fs::create_dir_all(&dir);
+            let sock = dir.join("egress.sock");
+            match start_unix_proxy(rules.clone(), sock.clone()) {
+                Ok(p) => {
+                    _proxy = Some(p);
+                    kernel_net = Some((sock.to_string_lossy().into_owned(), "127.0.0.1:3128".to_string()));
+                    net_shim_dir = Some(dir);
+                    info(&format!(
+                        "Network isolation on (kernel-enforced via bubblewrap): the sandbox has no network but a proxy limited to {} — a raw socket to anywhere else has no route.",
+                        allowed
+                    ));
                 }
+                Err(e) => usage!("Couldn't start the egress proxy: {e}."),
+            }
+        } else {
+            // Loopback TCP proxy + the proxy env vars for HTTP clients. On macOS with
+            // sandbox-exec the kernel profile then denies every other outbound connection
+            // (kernel-enforced); elsewhere it's cooperative.
+            let mac_kernel = cfg!(target_os = "macos") && keylo_core::links::process::which("sandbox-exec").is_some();
+            match proxy::EgressProxy::start(rules.clone()) {
+                Ok(p) => {
+                    let ep = format!("http://{}", p.endpoint());
+                    for v in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"] {
+                        proxy_env.push((v.to_string(), ep.clone()));
+                    }
+                    for v in ["NO_PROXY", "no_proxy"] {
+                        proxy_env.push((v.to_string(), "localhost,127.0.0.1,::1".to_string()));
+                    }
+                    let port = p.endpoint().rsplit(':').next().and_then(|s| s.parse::<u16>().ok());
+                    if mac_kernel && port.is_some() {
+                        mac_net_port = port;
+                        info(&format!(
+                            "Network isolation on (kernel-enforced via sandbox-exec): the sandbox may only connect out through a proxy limited to {} — a raw socket to anywhere else is refused.",
+                            allowed
+                        ));
+                    } else {
+                        info(&format!(
+                            "Network isolation on: the sandbox's HTTP(S) traffic may only reach {} (via a local egress proxy). A program that opens a raw socket and ignores the proxy isn't bounded — on Linux (bwrap) and macOS (sandbox-exec) this is a kernel boundary.",
+                            allowed
+                        ));
+                    }
+                    _proxy = Some(p);
+                }
+                Err(e) => usage!("Couldn't start the egress proxy: {e}."),
             }
         }
     }
@@ -1708,14 +1765,22 @@ fn net_bridge_cmd(_args: &Args) -> CliResult<i32> {
     usage!("__net-bridge is an internal Linux-only sandbox helper.");
 }
 
+/// Whether this machine has the kernel sandbox `keylo shell` uses (bubblewrap on Linux, sandbox-exec on
+/// macOS; none on Windows yet).
+fn kernel_sandbox_available() -> bool {
+    (cfg!(target_os = "linux") && keylo_core::links::process::which("bwrap").is_some())
+        || (cfg!(target_os = "macos") && keylo_core::links::process::which("sandbox-exec").is_some())
+}
+
 /// The sandbox's egress allowlist: the union of the covered secrets' effective egress rules (own rules
-/// + folder floor) plus `allow_host`. `None` means a covered secret has *no* allowlist, so the union
-/// would permit everything — the caller should then not enforce (nothing to bound).
-fn sandbox_egress_union(c: &mut Context, coverage: &AccessKey, allow_host: &[String]) -> Option<Vec<String>> {
+/// + folder floor) plus `allow_host`, and the covered secrets that have *no* allowlist. Those add no
+/// hosts: the sandbox fails closed for them rather than opening the network.
+fn sandbox_egress_union(c: &mut Context, coverage: &AccessKey, allow_host: &[String]) -> (Vec<String>, Vec<String>) {
     let cats = keylo_core::categories::CategoryCatalog::default();
     let covered: Vec<SecretInfo> =
         c.store.list().unwrap_or_default().into_iter().filter(|s| coverage.covers(s)).collect();
     let mut rules: Vec<String> = Vec::new();
+    let mut unlisted: Vec<String> = Vec::new();
     for s in &covered {
         let mut eff = s.egress.clone();
         if let Some(cat) = &s.category {
@@ -1726,7 +1791,8 @@ fn sandbox_egress_union(c: &mut Context, coverage: &AccessKey, allow_host: &[Str
             }
         }
         if eff.is_empty() {
-            return None; // a covered secret with no rules → the union bounds nothing
+            unlisted.push(s.name.clone());
+            continue;
         }
         for r in eff {
             if !rules.iter().any(|x| eq_ic(x, &r)) {
@@ -1739,7 +1805,7 @@ fn sandbox_egress_union(c: &mut Context, coverage: &AccessKey, allow_host: &[Str
             rules.push(h.clone());
         }
     }
-    Some(rules)
+    (rules, unlisted)
 }
 
 /// Wraps `command` under this platform's **kernel sandbox** for `--isolate-fs` (hide credential dirs)

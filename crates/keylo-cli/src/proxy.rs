@@ -85,7 +85,7 @@ pub struct EgressProxy {
 
 impl EgressProxy {
     /// Binds a loopback TCP port and starts serving. `rules` is the sandbox's egress allowlist (empty
-    /// means unrestricted — the caller should not start a proxy in that case).
+    /// means nothing may pass).
     pub fn start(rules: Vec<String>) -> std::io::Result<Self> {
         let listener = TcpListener::bind(("127.0.0.1", 0))?;
         let addr: SocketAddr = listener.local_addr()?;
@@ -246,13 +246,14 @@ fn handle_client(mut client: Box<dyn Duplex>, rules: &[String], denied: &Denials
         let _ = client.write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n");
         return Ok(());
     };
-    if !keylo_core::egress::host_allowed(rules, &host) {
+    // The sandbox fails closed: an empty allowlist lets nothing out (unlike an empty *secret* policy).
+    if rules.is_empty() || !keylo_core::egress::host_allowed(rules, &host) {
         denied.record(&host);
-        let body = format!(
-            "This sandbox may only reach: {}. '{}' is off the egress allowlist.",
-            keylo_core::egress::describe(rules),
-            host
-        );
+        let body = if rules.is_empty() {
+            format!("This sandbox may not reach any host. '{host}' was blocked.")
+        } else {
+            format!("This sandbox may only reach: {}. '{}' is off the egress allowlist.", keylo_core::egress::describe(rules), host)
+        };
         let _ = client.write_all(
             format!("HTTP/1.1 403 Forbidden\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).as_bytes(),
         );
@@ -381,6 +382,18 @@ mod tests {
         let mut c2 = TcpStream::connect(proxy.endpoint()).unwrap();
         c2.write_all(b"CONNECT evil.example:443 HTTP/1.1\r\n\r\n").unwrap();
         let resp = read_until_blank(&mut c2);
+        assert!(resp.starts_with("HTTP/1.1 403"), "resp was: {resp:?}");
+        assert_eq!(proxy.denied_count(), 1);
+    }
+
+    #[test]
+    fn an_empty_allowlist_lets_nothing_out() {
+        let upstream = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = upstream.local_addr().unwrap().port();
+        let proxy = EgressProxy::start(Vec::new()).unwrap();
+        let mut c = TcpStream::connect(proxy.endpoint()).unwrap();
+        c.write_all(format!("CONNECT 127.0.0.1:{port} HTTP/1.1\r\n\r\n").as_bytes()).unwrap();
+        let resp = read_until_blank(&mut c);
         assert!(resp.starts_with("HTTP/1.1 403"), "resp was: {resp:?}");
         assert_eq!(proxy.denied_count(), 1);
     }

@@ -88,8 +88,8 @@ export default function SandboxLauncher(props: {
   const cli = [
     "keylo shell",
     ...picked.map((n) => `--secret ${quote(n)}`),
-    protectFiles ? "--isolate-fs" : "",
-    limitNet ? "--isolate-net" : "",
+    defaults.filesSupported && !protectFiles ? "--no-isolate-fs" : "",
+    limitNet ? "" : "--no-isolate-net",
     ...(limitNet ? extra.map((h) => `--allow-host ${quote(h)}`) : []),
     save && profileName.trim() ? `--save-profile ${quote(profileName.trim())}` : "",
     "--",
@@ -278,7 +278,7 @@ export default function SandboxLauncher(props: {
           </label>
           {limitNet && unbounded.length > 0 && (
             <p className="warning small-text launcher-warning">
-              <AlertTriangle size={14} /> {unbounded.map((s) => s.name).join(", ")} {unbounded.length === 1 ? "has" : "have"} no limit on where {unbounded.length === 1 ? "it" : "they"} may be sent, so the network can't be limited. Set where {unbounded.length === 1 ? "it" : "they"} may go first (Command palette: allow NAME HOST).
+              <AlertTriangle size={14} /> {unbounded.map((s) => s.name).join(", ")} {unbounded.length === 1 ? "has" : "have"} no list of sites, so the sandbox can't send {unbounded.length === 1 ? "it" : "them"} anywhere. Allow a site first (Command palette: allow NAME HOST), or add one above.
             </p>
           )}
         </div>

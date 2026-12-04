@@ -119,8 +119,8 @@ export function ProfileDetail({ p, defaults, secrets, categoryOf, verifier, onSt
     ...p.allowHosts,
   ])];
   const unbounded = p.secrets.filter((n) => { const s = byName.get(n); return s && egressOf(s, categoryOf).length === 0; });
-  // `keylo shell` skips the limit when a secret may be sent anywhere (every host would be allowed).
-  const limited = p.isolateNet && unbounded.length === 0;
+  // `keylo shell` fails closed: a secret with no list of sites just can't be sent from the sandbox.
+  const limited = p.isolateNet;
   const go = async (inTerminal: boolean) => { setBusy(true); try { await onStart(inTerminal); } finally { setBusy(false); } };
 
   return (
@@ -159,9 +159,9 @@ export function ProfileDetail({ p, defaults, secrets, categoryOf, verifier, onSt
             {p.categories.map((c) => <li key={c}><span className="mono">{c}/</span></li>)}
           </ul>
         </Section>
-        <Section icon={<Globe size={15} />} title="Network" note={limited ? "Limited" : unbounded.length ? "Not limited · a secret may go anywhere" : "Not limited"} warn={!limited}>
+        <Section icon={<Globe size={15} />} title="Network" note={limited ? (hosts.length ? "Limited" : "No way out") : "Not limited"} warn={!limited}>
           {limited && hosts.length > 0 && <ul className="boundary-list">{hosts.map((h) => <li key={h} className="mono">{h}</li>)}</ul>}
-          {p.isolateNet && !limited && <p className="muted small-text">{unbounded.join(", ")} can be sent anywhere, so the network can't be limited. Give {unbounded.length === 1 ? "it" : "them"} a list of sites first.</p>}
+          {limited && unbounded.length > 0 && <p className="muted small-text">{unbounded.join(", ")} {unbounded.length === 1 ? "has" : "have"} no list of sites, so the sandbox can't send {unbounded.length === 1 ? "it" : "them"} anywhere.</p>}
         </Section>
         <Section icon={<FileLock2 size={15} />} title="Files" note={p.isolateFs && defaults.filesSupported ? "Protected" : "Not protected"} warn={!p.isolateFs || !defaults.filesSupported}>
           {p.isolateFs && !defaults.filesSupported && <p className="muted small-text">{defaults.filesNote}</p>}
