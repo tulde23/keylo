@@ -12,9 +12,10 @@ apps:
     root: mobile
     android:
       id: dev.keylo.app
-      # TODO(release): the upload key and Play service account, once they're in Keylo, e.g.
-      #   signing: keylo:keylo/android-signing
-      #   play: { key: keylo:keylo/play, track: internal }
+      # The shared Play upload key (keystore, alias, storePassword, keyPassword under GooglePlay/).
+      signing: keylo:GooglePlay
+      # The Play Developer API service account's JSON key: add it to Keylo as GooglePlay/service-account.
+      play: { key: keylo:GooglePlay/service-account, track: internal }
       hooks:
         # The Rust core for the emulator and phones (hooks run in mobile/android).
         beforeBuild: node ../scripts/build-rust.mjs android --targets x86_64,arm64-v8a
@@ -22,8 +23,8 @@ apps:
       scheme: Keylo
       id: dev.keylo.app
       team: 8R4JRSZ8KB
-      # TODO(release): the App Store Connect API key, once it's in Keylo, e.g.
-      #   appStore: keylo:keylo/app-store
+      # The team's App Store Connect API key (key, keyId, issuer under AppStore/).
+      appStore: keylo:AppStore
       hooks:
         # The Rust core as an xcframework (hooks run in mobile/ios, on the Mac).
         beforeBuild: node ../scripts/build-rust.mjs ios
