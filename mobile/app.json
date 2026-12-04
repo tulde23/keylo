@@ -20,6 +20,7 @@
       }
     },
     "android": {
+      "versionCode": 2,
       "package": "dev.keylo.app",
       "allowBackup": false,
       "adaptiveIcon": {
