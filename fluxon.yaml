@@ -18,8 +18,8 @@ apps:
       # The Play Developer API service account's JSON key (the developer account's, shared).
       play: { key: keylo:GooglePlay/service-account, track: internal }
       hooks:
-        # The Rust core for the emulator and phones (hooks run in mobile/android).
-        beforeBuild: node ../scripts/build-rust.mjs android --targets x86_64,arm64-v8a
+        # The Rust core for the emulator and phones. Hooks run in the app's root (mobile/).
+        beforeBuild: node scripts/build-rust.mjs android --targets x86_64,arm64-v8a
     ios:
       scheme: Keylo
       id: dev.keylo.app
@@ -27,8 +27,7 @@ apps:
       # The team's App Store Connect API key (key, keyId, issuer under AppStore/).
       appStore: keylo:AppStore
       hooks:
-        # The Rust core as an xcframework. iOS hooks run in the app's root (mobile/), on the Mac;
-        # Android's run in its native folder (mobile/android), hence the different paths.
+        # The Rust core as an xcframework, built on the Mac. Hooks run in the app's root (mobile/).
         beforeBuild: node scripts/build-rust.mjs ios
 
 versions:
