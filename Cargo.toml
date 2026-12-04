@@ -30,6 +30,15 @@ rustls = "0.23"
 keylo-core = { path = "crates/keylo-core" }
 keylo-platform = { path = "crates/keylo-platform" }
 
+# The vault's key derivation (PBKDF2, 600k rounds) and the hashing under it take seconds per command
+# unoptimized; optimize just those in dev builds so a debug `keylo` responds like a release one.
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.hmac]
+opt-level = 3
+[profile.dev.package.pbkdf2]
+opt-level = 3
+
 [profile.release]
 lto = true
 codegen-units = 1

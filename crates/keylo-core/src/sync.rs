@@ -41,8 +41,8 @@ use sha2::Sha256;
 use zeroize::Zeroizing;
 
 use crate::secrets::SecretDraft;
-use crate::store::{normalize_name, SecretStore, MAX_NAME_LENGTH};
-use crate::{bail, paths, platform, Error, Result};
+use crate::store::{compose_path, normalize_name, SecretStore, MAX_NAME_LENGTH};
+use crate::{bail, paths, platform, policy, Error, Result};
 
 const FORMAT: u32 = 1;
 const VAULT_FILE: &str = "keylo-sync.json";
@@ -622,7 +622,17 @@ pub fn sync(dev: &Device) -> Result<Report> {
             Err(e) => e.to_string(),
         },
     });
-    let _ = save_config(dev, &config);
+    if let Err(e) = save_config(dev, &config) {
+        crate::diag::warn("sync", format!("couldn't save the sync state: {e}"));
+    }
+    match &result {
+        Ok(r) => {
+            for e in &r.errors {
+                crate::diag::warn("sync", format!("couldn't apply {e}"));
+            }
+        }
+        Err(e) => crate::diag::warn("sync", format!("sync failed: {e}")),
+    }
     result
 }
 
@@ -877,6 +887,9 @@ fn read_local(dev: &Device, key: &[u8]) -> Result<BTreeMap<String, LocalItem>> {
 /// One secret as a record's content and digest.
 fn local_secret(dev: &Device, key: &[u8], info: crate::secrets::SecretInfo) -> Result<(String, LocalItem)> {
     let secret = dev.store.get(&info.name)?;
+    // The rules as stored, not as read: a secret whose rules are pending review reads as deny-all,
+    // and sending that would overwrite the change on every device (and come back as a new one).
+    let (egress, commands) = dev.store.stored_policy(&info.name)?.unwrap_or_else(|| (info.egress.clone(), info.commands.clone()));
     let payload = SecretPayload {
         name: info.name.clone(),
         value: base64::engine::general_purpose::STANDARD.encode(&secret.value[..]),
@@ -887,8 +900,8 @@ fn local_secret(dev: &Device, key: &[u8], info: crate::secrets::SecretInfo) -> R
         color: info.color.clone(),
         type_id: info.type_id.clone(),
         fields: info.fields.clone(),
-        egress: info.egress.clone(),
-        commands: info.commands.clone(),
+        egress,
+        commands,
     };
     let k = secret_key(&info.name);
     let canonical = Zeroizing::new(serde_json::to_vec(&payload).unwrap());
@@ -928,9 +941,12 @@ fn apply(dev: &Device, key: &str, winner: &Record, here: Option<&LocalItem>) -> 
         if secret_key(&draft.name) != key {
             bail!("the record's name doesn't match it");
         }
-        dev.store.save(&draft, local_name.as_deref())?;
+        save_synced(dev, draft, local_name.as_deref())?;
         return Ok(());
     }
+    // A synced file is written as it came, never signed here: a `categories.json` whose allowlists
+    // changed then reads as changed outside Keylo (the last good allowlists apply) until you review
+    // it; a change to folder styles only is outside what's signed, and applies.
     let path = if let Some(name) = key.strip_prefix("file:") {
         dev.data_dir.join(name)
     } else if let Some(name) = key.strip_prefix("icon:") {
@@ -985,8 +1001,30 @@ fn keep_conflict_copy(dev: &Device, lost: &Record, device: &str) -> Result<Optio
         return Ok(None);
     }
     draft.name = name.clone();
-    dev.store.save(&draft, None)?;
+    save_synced(dev, draft, None)?;
     Ok(Some(name))
+}
+
+/// Saves a secret that arrived by sync. Its value and details apply as they are; its egress and
+/// command rules take effect only if they're what this device already signed for it. Otherwise
+/// (once policy protection is on) they're stored unsigned, so the secret fails closed
+/// (`policy_tampered`, deny-all) until you review and accept them here: a policy change made on
+/// another device never takes effect here, and is never signed, without you.
+fn save_synced(dev: &Device, mut draft: SecretDraft, original: Option<&str>) -> Result<()> {
+    let egress = draft.egress.clone().unwrap_or_default();
+    let commands = draft.commands.clone().unwrap_or_default();
+    let name = compose_path(draft.category.as_deref(), &draft.name)?;
+    if !policy::enabled_in(&dev.data_dir)
+        || policy::secret_policy_ok(&policy::secret_policies_in(&dev.data_dir), true, &name, &egress, &commands)
+    {
+        dev.store.save(&draft, original)?;
+        return Ok(());
+    }
+    // Keep whatever rules the item has (no signature needed), then store the synced ones unsigned.
+    draft.egress = None;
+    draft.commands = None;
+    let saved = dev.store.save(&draft, original)?;
+    dev.store.write_unsigned_policy(&saved.name, &egress, &commands)
 }
 
 // ---------------------------------------------------------------------------- the join code
@@ -1311,5 +1349,133 @@ mod tests {
         let id = status(&a).unwrap().unwrap().device_id;
         let data = fs::read(device_path(&f, &id)).unwrap();
         assert!(open(&load_key(&a).unwrap(), "0123abcd", &data).is_err());
+    }
+
+    /// A secret in "dev" with an egress allowlist (`None` keeps the rules it has).
+    fn put_rules(dev: &Device, name: &str, value: &str, egress: Option<&[&str]>, commands: Option<&[&str]>) {
+        let original = dev.store.find(&path(name)).unwrap().map(|s| s.name);
+        let rules = |r: Option<&[&str]>| r.map(|r| r.iter().map(|s| s.to_string()).collect());
+        let draft = SecretDraft {
+            name: name.into(),
+            value: Zeroizing::new(value.as_bytes().to_vec()),
+            category: Some("dev".into()),
+            egress: rules(egress),
+            commands: rules(commands),
+            ..Default::default()
+        };
+        dev.store.save(&draft, original.as_deref()).unwrap();
+    }
+
+    fn categories_status(dev: &Device) -> policy::Status {
+        policy::read(&dev.data_dir.join("categories.json")).unwrap().1
+    }
+
+    #[test]
+    fn synced_folder_styles_apply_but_allowlist_changes_wait_for_review() {
+        let (a, b, _) = pair();
+        fs::write(a.data_dir.join("categories.json"), br#"{"dev":{"icon":"Code24","egress":["api.github.com"]}}"#).unwrap();
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        b.store.sign_all_policies().unwrap(); // the laptop turns policy protection on
+        assert!(policy::enabled_in(&b.data_dir));
+        assert_eq!(categories_status(&b), policy::Status::Verified);
+
+        // A restyle syncs and still verifies: styles aren't signed.
+        fs::write(a.data_dir.join("categories.json"), br#"{"dev":{"icon":"Rocket24","egress":["api.github.com"]}}"#).unwrap();
+        sync(&a).unwrap();
+        assert!(sync(&b).unwrap().errors.is_empty());
+        assert_eq!(categories_status(&b), policy::Status::Verified);
+        let (bytes, _) = policy::read(&b.data_dir.join("categories.json")).unwrap();
+        assert!(String::from_utf8(bytes.unwrap()).unwrap().contains("Rocket24"));
+
+        // A new allowlist arrives but doesn't apply: the signed one stays in effect until reviewed.
+        let widened = br#"{"dev":{"icon":"Rocket24","egress":["evil.example"]}}"#;
+        fs::write(a.data_dir.join("categories.json"), widened).unwrap();
+        sync(&a).unwrap();
+        let r = sync(&b).unwrap();
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert_eq!(fs::read(b.data_dir.join("categories.json")).unwrap(), widened.to_vec(), "held on disk for review");
+        assert_eq!(categories_status(&b), policy::Status::Restored);
+        let catalog = crate::categories::CategoryCatalog::in_dir(&b.data_dir);
+        assert_eq!(catalog.effective_egress("dev"), vec!["api.github.com".to_string()]);
+        // Pending review isn't a change on the laptop: nothing goes back.
+        assert_eq!((sync(&b).unwrap().sent, sync(&a).unwrap().received), (0, 0));
+
+        // Accepting it (signing what's on disk) applies it, and doesn't resend anything.
+        let path = b.data_dir.join("categories.json");
+        policy::write(&path, &fs::read(&path).unwrap()).unwrap();
+        assert_eq!(categories_status(&b), policy::Status::Verified);
+        let catalog = crate::categories::CategoryCatalog::in_dir(&b.data_dir);
+        assert_eq!(catalog.effective_egress("dev"), vec!["evil.example".to_string()]);
+        assert_eq!(sync(&b).unwrap().sent, 0);
+        assert_eq!(sync(&a).unwrap().received, 0);
+    }
+
+    #[test]
+    fn synced_secret_rule_changes_wait_for_review() {
+        use crate::categories::DENY_ALL;
+        let (a, b, _) = pair();
+        put_rules(&a, "api", "v1", Some(&["api.example.com"]), None);
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        b.store.sign_all_policies().unwrap(); // the laptop turns policy protection on
+        let info = b.store.find(&path("api")).unwrap().unwrap();
+        assert!(!info.policy_tampered && info.egress == vec!["api.example.com".to_string()]);
+        let signed_before = policy::secret_policies_in(&b.data_dir).0;
+
+        // A value change alone applies as usual.
+        put_rules(&a, "api", "v2", None, None);
+        sync(&a).unwrap();
+        assert!(sync(&b).unwrap().errors.is_empty());
+        assert_eq!(value(&b, "api").as_deref(), Some("v2"));
+        assert!(!b.store.find(&path("api")).unwrap().unwrap().policy_tampered);
+
+        // New rules (with a new value) arrive: the value applies, the rules wait, and fail closed.
+        put_rules(&a, "api", "v3", Some(&["evil.example"]), None);
+        put_rules(&a, "fresh", "f1", None, Some(&["curl"])); // a new secret with rules, too
+        sync(&a).unwrap();
+        let r = sync(&b).unwrap();
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert_eq!(value(&b, "api").as_deref(), Some("v3"));
+        let info = b.store.find(&path("api")).unwrap().unwrap();
+        assert!(info.policy_tampered);
+        assert_eq!(info.egress, vec![DENY_ALL.to_string()]);
+        assert_eq!(b.store.stored_policy(&path("api")).unwrap().unwrap().0, vec!["evil.example".to_string()]);
+        let fresh = b.store.find(&path("fresh")).unwrap().unwrap();
+        assert!(fresh.policy_tampered && fresh.commands == vec![DENY_ALL.to_string()]);
+        assert_eq!(policy::secret_policies_in(&b.data_dir).0, signed_before, "nothing was signed for it");
+
+        // Pending review isn't a change on the laptop: nothing goes back, nothing comes back.
+        assert_eq!(sync(&b).unwrap().sent, 0);
+        assert_eq!(sync(&a).unwrap().received, 0);
+        assert!(!a.store.find(&path("api")).unwrap().unwrap().egress.contains(&DENY_ALL.to_string()));
+
+        // Accepting applies the rules, and doesn't resend anything.
+        b.store.accept_policy(&path("api")).unwrap();
+        let info = b.store.find(&path("api")).unwrap().unwrap();
+        assert!(!info.policy_tampered && info.egress == vec!["evil.example".to_string()]);
+        assert_eq!(sync(&b).unwrap().sent, 0);
+        assert_eq!(sync(&a).unwrap().received, 0);
+    }
+
+    #[test]
+    fn without_policy_protection_rules_sync_as_before() {
+        let (a, b, _) = pair();
+        put_rules(&a, "api", "v1", Some(&["api.example.com"]), None);
+        fs::write(a.data_dir.join("categories.json"), br#"{"dev":{"egress":["api.github.com"]}}"#).unwrap();
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        put_rules(&a, "api", "v2", Some(&["other.example"]), Some(&["curl"]));
+        fs::write(a.data_dir.join("categories.json"), br#"{"dev":{"egress":["other.example"]}}"#).unwrap();
+        sync(&a).unwrap();
+        assert!(sync(&b).unwrap().errors.is_empty());
+        assert!(!policy::enabled_in(&b.data_dir));
+        let info = b.store.find(&path("api")).unwrap().unwrap();
+        assert!(!info.policy_tampered);
+        assert_eq!((info.egress, info.commands), (vec!["other.example".to_string()], vec!["curl".to_string()]));
+        assert_eq!(value(&b, "api").as_deref(), Some("v2"));
+        assert_eq!(categories_status(&b), policy::Status::Unprotected);
+        let catalog = crate::categories::CategoryCatalog::in_dir(&b.data_dir);
+        assert_eq!(catalog.effective_egress("dev"), vec!["other.example".to_string()]);
     }
 }

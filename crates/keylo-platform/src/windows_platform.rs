@@ -156,6 +156,9 @@ impl Platform for WindowsPlatform {
     fn processes(&self) -> &dyn ProcessAncestry {
         &self.processes
     }
+    fn presence_key(&self) -> Option<&dyn keylo_core::platform::PresenceKey> {
+        Some(&crate::hello_key::POLICY_KEY)
+    }
 }
 
 fn win_err(what: &str, e: windows::core::Error) -> Error {

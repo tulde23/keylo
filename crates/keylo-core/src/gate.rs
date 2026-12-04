@@ -32,7 +32,7 @@ fn env_sealed() -> bool {
 /// Surfaces that authorize without an [`AccessGate`] (the MCP server's approval path) check this to
 /// refuse interactive escalation: a sandboxed agent can only use what its key already covers.
 pub fn is_sealed_context() -> bool {
-    env_sealed()
+    env_sealed() || crate::sandbox_lock::current().is_some()
 }
 
 pub struct AccessGate {
@@ -54,7 +54,8 @@ impl AccessGate {
             browse_unlocked: false,
             // Sealed by the environment marker OR by a sandbox key — the latter can't be cleared by a
             // sandboxed process, so it can't lift its own seal by unsetting KEYLO_NO_AMBIENT.
-            sealed: env_sealed() || crate::access::env_key_is_sandboxed(config),
+            // Or by running inside a registered sandbox at all, which clearing both variables can't undo.
+            sealed: env_sealed() || crate::access::env_key_is_sandboxed(config) || crate::sandbox_lock::current().is_some(),
         }
     }
 
@@ -122,21 +123,9 @@ impl AccessGate {
     /// so the rest of the app isn't stuck behind a prompt left open.
     pub fn verify(owner: isize, message: &str) -> Result<()> {
         let (result, detail) = platform::current().verifier().verify(owner, message);
-        let name = verifier_name();
         match result {
             VerificationResult::Verified => Ok(()),
-            VerificationResult::Unavailable => {
-                let how = if cfg!(windows) { "Set it up in Settings → Accounts → Sign-in options, or run " } else { "Set it up, or run " };
-                Err(Error::AccessDenied(format!(
-                    "{name} isn't available ({}). {how}'keylo config hello never'.",
-                    detail.unwrap_or_default()
-                )))
-            }
-            VerificationResult::Canceled => Err(Error::AccessDenied(format!("{name} was canceled."))),
-            VerificationResult::Failed => Err(Error::AccessDenied(format!(
-                "{name} verification failed{}.",
-                detail.map(|d| format!(" ({d})")).unwrap_or_default()
-            ))),
+            r => Err(denial(r, detail)),
         }
     }
 
@@ -151,15 +140,13 @@ impl AccessGate {
     }
 
     /// Always verifies (ignoring any session) unless the check is off. For changes to the settings
-    /// that decide what skips verification.
+    /// that decide what skips verification. The approval also starts the short signing session the
+    /// change is written under ([`crate::policy`]).
     pub fn confirm(&self, owner: isize, message: &str) -> Result<()> {
         if self.sealed {
             return Err(Self::sealed_denial());
         }
-        if self.mode == HelloMode::Never {
-            return Ok(());
-        }
-        Self::verify(owner, message)
+        crate::policy::authorize(owner, message, self.mode == HelloMode::Never)
     }
 
     /// Slides an active session's expiry to a full session length from now (app activity only).
@@ -202,6 +189,22 @@ impl AccessGate {
 }
 
 /// "Windows Hello", "Touch ID"… capitalized, to start a message with.
+/// The denial for a presence check that didn't pass.
+pub fn denial(result: VerificationResult, detail: Option<String>) -> Error {
+    let name = verifier_name();
+    match result {
+        VerificationResult::Verified => Error::msg(format!("{name} verified, but the change couldn't be approved.")),
+        VerificationResult::Unavailable => {
+            let how = if cfg!(windows) { "Set it up in Settings → Accounts → Sign-in options, or run " } else { "Set it up, or run " };
+            Error::AccessDenied(format!("{name} isn't available ({}). {how}'keylo config hello never'.", detail.unwrap_or_default()))
+        }
+        VerificationResult::Canceled => Error::AccessDenied(format!("{name} was canceled.")),
+        VerificationResult::Failed => {
+            Error::AccessDenied(format!("{name} verification failed{}.", detail.map(|d| format!(" ({d})")).unwrap_or_default()))
+        }
+    }
+}
+
 pub fn verifier_name() -> String {
     let name = if platform::is_installed() { platform::current().verifier_name() } else { "device sign-in".into() };
     let mut c = name.chars();

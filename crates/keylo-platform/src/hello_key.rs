@@ -128,3 +128,108 @@ pub fn selftest() -> Result<String> {
         a.len()
     ))
 }
+
+// ---- the policy key ----
+//
+// A second Hello key, separate from the unlock key above: approving a policy change signs Keylo's
+// short-lived policy certificate with it (see keylo_core::policy). Keeping it separate means signing
+// policy can never produce the fixed-challenge signature that unwraps the vault.
+
+/// The policy key's name in the NGC container.
+const POLICY_KEY_NAME: &str = "keylo-policy-key";
+
+/// Windows Hello as Keylo's [`keylo_core::platform::PresenceKey`].
+pub struct PolicyKey {
+    /// The public key, once read (it can't change while the key exists).
+    public: std::sync::Mutex<Option<Vec<u8>>>,
+}
+
+pub static POLICY_KEY: PolicyKey = PolicyKey { public: std::sync::Mutex::new(None) };
+
+fn open_policy(create: bool) -> Result<Option<KeyCredential>> {
+    let name = HSTRING::from(POLICY_KEY_NAME);
+    let opened = w(w(KeyCredentialManager::OpenAsync(&name))?.join())?;
+    match w(opened.Status())? {
+        KeyCredentialStatus::Success => Ok(Some(w(opened.Credential())?)),
+        KeyCredentialStatus::NotFound if !create => Ok(None),
+        KeyCredentialStatus::NotFound => {
+            let created = w(w(KeyCredentialManager::RequestCreateAsync(&name, KeyCredentialCreationOption::FailIfExists))?.join())?;
+            match w(created.Status())? {
+                KeyCredentialStatus::Success => Ok(Some(w(created.Credential())?)),
+                KeyCredentialStatus::UserCanceled => bail!("Windows Hello was cancelled."),
+                KeyCredentialStatus::UserPrefersPassword => {
+                    bail!("Windows Hello isn't set up for this account (choose a PIN in Sign-in options).")
+                }
+                s => bail!("Couldn't create the Windows Hello policy key (status {:?}).", s),
+            }
+        }
+        s => bail!("Couldn't open the Windows Hello policy key (status {:?}).", s),
+    }
+}
+
+fn public_of(cred: &KeyCredential) -> Result<Vec<u8>> {
+    use windows::Security::Cryptography::Core::CryptographicPublicKeyBlobType;
+    w(buffer_bytes(&w(cred.RetrievePublicKeyWithBlobType(CryptographicPublicKeyBlobType::Pkcs1RsaPublicKey))?))
+}
+
+impl keylo_core::platform::PresenceKey for PolicyKey {
+    fn available(&self) -> bool {
+        available()
+    }
+
+    fn algorithm(&self) -> keylo_core::platform::PresenceAlg {
+        keylo_core::platform::PresenceAlg::RsaPkcs1Sha256
+    }
+
+    fn public_key(&self) -> Option<Vec<u8>> {
+        let mut cached = self.public.lock().unwrap();
+        if cached.is_none() {
+            *cached = open_policy(false).ok().flatten().and_then(|c| public_of(&c).ok());
+        }
+        cached.clone()
+    }
+
+    fn exists(&self) -> bool {
+        // Only "not found" means no key; any other failure to open it counts as present.
+        self.public_key().is_some() || !matches!(open_policy(false), Ok(None))
+    }
+
+    fn sign(
+        &self,
+        owner: isize,
+        message: &str,
+        data: &[u8],
+    ) -> std::result::Result<Vec<u8>, (keylo_core::platform::VerificationResult, Option<String>)> {
+        use keylo_core::platform::VerificationResult as V;
+        // Hello's signing dialog can't show Keylo's text, so a terminal caller sees what it approves.
+        if owner == 0 && !message.is_empty() {
+            eprintln!("{message} — approve with Windows Hello.");
+        }
+        let cred = match open_policy(true) {
+            Ok(Some(c)) => c,
+            Ok(None) => return Err((V::Unavailable, None)),
+            Err(e) if e.to_string().contains("cancelled") => return Err((V::Canceled, None)),
+            Err(e) => return Err((V::Unavailable, Some(e.to_string()))),
+        };
+        let run = || -> windows::core::Result<(KeyCredentialStatus, Option<Vec<u8>>)> {
+            let res = cred.RequestSignAsync(&ibuffer(data)?)?.join()?;
+            let status = res.Status()?;
+            let bytes = if status == KeyCredentialStatus::Success { Some(buffer_bytes(&res.Result()?)?) } else { None };
+            Ok((status, bytes))
+        };
+        match run() {
+            Ok((KeyCredentialStatus::Success, Some(sig))) => {
+                *self.public.lock().unwrap() = public_of(&cred).ok();
+                Ok(sig)
+            }
+            Ok((KeyCredentialStatus::UserCanceled, _)) => Err((V::Canceled, None)),
+            Ok((s, _)) => Err((V::Failed, Some(format!("status {s:?}")))),
+            Err(e) => Err((V::Failed, Some(e.message().to_string()))),
+        }
+    }
+
+    fn remove(&self) -> Result<()> {
+        *self.public.lock().unwrap() = None;
+        w(w(KeyCredentialManager::DeleteAsync(&HSTRING::from(POLICY_KEY_NAME)))?.join())
+    }
+}

@@ -136,6 +136,37 @@ pub trait UserVerifier: Send + Sync {
     fn verify(&self, owner: isize, message: &str) -> (VerificationResult, Option<String>);
 }
 
+/// How a [`PresenceKey`] signs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PresenceAlg {
+    /// RSA PKCS#1 v1.5 with SHA-256 (Windows Hello). The public key is a DER `RSAPublicKey`.
+    RsaPkcs1Sha256,
+    /// ECDSA P-256 with SHA-256, ASN.1 signature (a Secure Enclave key). The public key is an
+    /// uncompressed point.
+    EcdsaP256Sha256,
+}
+
+/// A key that signs only after the person at the keyboard approves: Windows Hello's TPM-backed key,
+/// a Touch ID-guarded Secure Enclave key. Keylo signs its policy with it, so a change made outside
+/// Keylo can't carry a valid signature (see [`crate::policy`]).
+pub trait PresenceKey: Send + Sync {
+    /// Whether this machine can make and use such a key (Windows Hello / Touch ID is set up).
+    fn available(&self) -> bool;
+    fn algorithm(&self) -> PresenceAlg;
+    /// The public key, read without a prompt. `None` until the key has been created.
+    fn public_key(&self) -> Option<Vec<u8>>;
+    /// Whether the key has been created, erring toward `true` when that can't be checked right now
+    /// (a locked keychain, a failing API): an unreadable key must never weaken protection to basic.
+    fn exists(&self) -> bool {
+        self.public_key().is_some()
+    }
+    /// Shows the presence prompt (creating the key the first time) and signs `data` with it.
+    /// `message` describes what's being approved, where the platform's prompt can show it.
+    fn sign(&self, owner: isize, message: &str, data: &[u8]) -> std::result::Result<Vec<u8>, (VerificationResult, Option<String>)>;
+    /// Deletes the key (policy protection then drops to basic).
+    fn remove(&self) -> Result<()>;
+}
+
 /// A clipboard that keeps copied secrets out of history and sync, and can clear them later.
 pub trait SecureClipboard: Send + Sync {
     /// Copies `text`; returns a token for [`SecureClipboard::clear_if_unchanged`].
@@ -176,6 +207,10 @@ pub trait Platform: Send + Sync {
     }
     fn clipboard(&self) -> &dyn SecureClipboard;
     fn processes(&self) -> &dyn ProcessAncestry;
+    /// The presence-bound key that signs Keylo's policy, where the platform has one.
+    fn presence_key(&self) -> Option<&dyn PresenceKey> {
+        None
+    }
 }
 
 static CURRENT: OnceLock<Box<dyn Platform>> = OnceLock::new();

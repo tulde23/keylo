@@ -636,25 +636,30 @@ keylo shell --category ci --secret deploy/aws-key -- ./agent-task.sh
 (auto-revoked when it exits) in a *sealed* context. Inside, the command can **use** the listed secrets
 through the broker — but can never reveal a value, change the vault, or touch anything outside its
 scope, even while your own vault is unlocked, and it can't lift the seal by clearing its environment.
-It also shrinks the agent's reach beyond Keylo:
+It also shrinks the agent's reach beyond Keylo. **Every protection below is on by default**; weakening
+one takes an explicit flag, prints a red warning and is recorded in the audit log:
 
 - the credential variables you've exported (`$AWS_SECRET_ACCESS_KEY`, `$GITHUB_TOKEN`, …) are **stripped**
   (`--keep-env VAR` keeps one, `--no-scrub-env` keeps all);
 - the common cloud CLIs are pointed at an empty sandbox dir, so they find **no ambient login** instead
   of your real `~/.aws`, `~/.config/gcloud`, … (`--no-shield-fs` to allow them);
-- `--isolate-fs` runs the command under a **kernel sandbox** — bubblewrap on Linux, `sandbox-exec` on
+- **file isolation** runs the command under a **kernel sandbox** — bubblewrap on Linux, `sandbox-exec` on
   macOS — with your credential directories (`~/.ssh`, `~/.aws`, …) hidden, and Keylo's policy files,
   your shell startup files and the repository's git hooks read-only, so the agent can't grant itself a
-  key or plant something you'll run later (`--share PATH` exempts one);
-- `--isolate-net` bounds its network to the secrets' egress hosts, plus any `--allow-host HOST` (e.g.
-  the agent's own API) — on **Linux** and **macOS** a kernel boundary (`bwrap --unshare-net` /
+  key or plant something you'll run later (`--share PATH` exempts one; `--no-isolate-fs` turns it off);
+- **network isolation** bounds its network to the secrets' egress hosts, plus any `--allow-host HOST`
+  and a known agent's own API. It fails closed: a secret with no egress allowlist adds no hosts, and
+  with no hosts nothing gets out (`--no-isolate-net` turns it off) — on **Linux** and **macOS** a kernel boundary (`bwrap --unshare-net` /
   `sandbox-exec`: no route off-allowlist), on Windows a cooperative proxy — so a held value can't be
   POSTed off-list;
+- whatever key an app keeps in its own settings (Codex, Gemini…), only the sandbox's key works inside;
 - for Claude Code it confines the agent's own MCP server to the same scoped key.
 
-On **Windows** kernel file isolation isn't available yet (the env scrub and credential-store shield
-still apply); the network proxy is **cooperative** (a raw socket can ignore it). For untrusted code,
-pair `keylo shell` with WSL2 (`--isolate-fs`), a container, or a separate account.
+Where a protection can't be enforced (on **Windows** kernel file isolation isn't available yet and
+the network proxy is **cooperative**, so a raw socket can ignore it; on Linux without bubblewrap),
+the sandbox still starts with everything else and says plainly what isn't enforced.
+`--isolate-fs` / `--isolate-net` turn that into an error instead. For untrusted code,
+pair `keylo shell` with WSL2, a container, or a separate account.
 See [`docs/design/sandboxed-shell.md`](docs/design/sandboxed-shell.md).
 
 ### Linked secrets and vaults

@@ -74,7 +74,13 @@ pub struct CommandDenial {
 pub struct CategoryCatalog {
     path: PathBuf,
     entries: BTreeMap<String, CategoryMeta>,
+    /// The folder allowlists were changed outside Keylo and no good copy is left: every folder floor
+    /// then denies everything (see [`crate::policy`]).
+    untrusted: bool,
 }
+
+/// A rule no destination or command matches: an untrusted folder floor is "nothing".
+pub const DENY_ALL: &str = "policy-untrusted.invalid";
 
 impl Default for CategoryCatalog {
     fn default() -> Self {
@@ -85,12 +91,13 @@ impl Default for CategoryCatalog {
 impl CategoryCatalog {
     pub fn in_dir(dir: &Path) -> Self {
         let path = dir.join("categories.json");
-        // A damaged file only loses icons and empty categories; secrets keep their categories.
-        let entries = fs::read_to_string(&path)
-            .ok()
-            .and_then(|t| serde_json::from_str(t.trim_start_matches('\u{feff}')).ok())
+        // Verified: allowlists changed outside Keylo give way to the last good ones. A damaged file
+        // only loses icons and empty categories; secrets keep their categories.
+        let (bytes, status) = crate::policy::read(&path).unwrap_or((None, crate::policy::Status::Untrusted));
+        let entries = bytes
+            .and_then(|b| serde_json::from_str(String::from_utf8_lossy(&b).trim_start_matches('\u{feff}')).ok())
             .unwrap_or_default();
-        CategoryCatalog { path, entries }
+        CategoryCatalog { path, entries, untrusted: status == crate::policy::Status::Untrusted }
     }
 
     fn key(&self, name: &str) -> Option<String> {
@@ -273,13 +280,24 @@ impl CategoryCatalog {
 
     /// The effective egress "floor" for a category path: its own rules plus every ancestor folder's,
     /// unioned. Empty means no folder restricts this path. Used to enforce the limit on secrets.
+    /// Whether this folder or one below it has an egress or command allowlist (signed policy).
+    pub fn has_policy_under(&self, name: &str) -> bool {
+        self.entries.iter().any(|(k, m)| crate::category::is_under(k, name) && (!m.egress.is_empty() || !m.commands.is_empty()))
+    }
+
     pub fn effective_egress(&self, category: &str) -> Vec<String> {
+        if self.untrusted {
+            return vec![DENY_ALL.to_string()];
+        }
         self.effective_of(category, |m| &m.egress)
     }
 
     /// The effective command "floor" for a category path: its own rules plus every ancestor folder's.
     /// Empty means no folder restricts this path. Used to enforce the limit on secrets.
     pub fn effective_commands(&self, category: &str) -> Vec<String> {
+        if self.untrusted {
+            return vec![DENY_ALL.to_string()];
+        }
         self.effective_of(category, |m| &m.commands)
     }
 
@@ -395,8 +413,9 @@ impl CategoryCatalog {
         if let Some(dir) = self.path.parent() {
             fs::create_dir_all(dir)?;
         }
-        fs::write(&self.path, serde_json::to_string_pretty(&self.entries).unwrap())?;
-        Ok(())
+        // Signed: a change to a folder's allowlists needs an approval moments ago; a style change
+        // doesn't touch what's signed, so it doesn't.
+        crate::policy::write(&self.path, serde_json::to_string_pretty(&self.entries).unwrap().as_bytes())
     }
 }
 
@@ -579,6 +598,7 @@ mod tests {
             fields: BTreeMap::new(),
             egress: Vec::new(),
             commands: commands.iter().map(|s| s.to_string()).collect(),
+            policy_tampered: false,
         }
     }
 

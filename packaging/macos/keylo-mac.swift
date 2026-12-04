@@ -7,6 +7,12 @@
 //   keylo-mac clear COUNT                 Clear the pasteboard if its change count is still COUNT (exit 0).
 //   keylo-mac approve TITLE MESSAGE [1]   Ask with an alert: Deny / Allow once (/ Always allow when 1).
 //                                         Exit 10 deny, 11 once, 12 always.
+//   keylo-mac policy-pubkey BLOB          The policy key's public point (base64, 0x04||X||Y), no prompt.
+//                                         Exit 0, 2 no Secure Enclave, 3 unreadable blob.
+//   keylo-mac policy-sign REASON [BLOB]   Sign base64 stdin with the policy key (Touch ID / password).
+//                                         Without BLOB, makes a new key first. Prints the DER signature,
+//                                         the public point and (new key only) the key's blob, base64.
+//                                         Exit 0, 1 canceled, 2 unavailable, 3 failed (message on stdout).
 
 import AppKit
 import CryptoKit
@@ -157,6 +163,99 @@ func bioDerive(_ blob: String) -> Int32 {
     }
 }
 
+// ---- The policy key: a Secure Enclave P-256 signing key behind user presence, held like the unlock
+// key above: no keychain item (so no entitlement), just the Secure Enclave's wrapped blob, which Keylo
+// keeps in a file. The blob only works on this Mac's Secure Enclave, and signing needs Touch ID or the
+// password. Keylo doesn't trust the file for the public key: it pins the public point when the key is
+// made and refuses a blob whose key doesn't match (see docs/design/signed-policy.md).
+
+func say(_ text: String) {
+    FileHandle.standardOutput.write((text + "\n").data(using: .utf8)!)
+}
+
+/// 1 for a cancel (the user, the app or the system), else 3 with the message on stdout.
+func policyFailure(_ error: Error, _ what: String) -> Int32 {
+    if let la = error as? LAError, [.userCancel, .appCancel, .systemCancel].contains(la.code) { return 1 }
+    let ns = error as NSError
+    if (ns.domain == LAErrorDomain && [LAError.userCancel.rawValue, LAError.appCancel.rawValue, LAError.systemCancel.rawValue].contains(ns.code))
+        || (ns.domain == NSOSStatusErrorDomain && ns.code == Int(errSecUserCanceled)) {
+        return 1
+    }
+    let message = "\(error)"
+    if message.contains("-128") { return 1 }
+    say("\(what): \(message)")
+    return 3
+}
+
+func policyPubkey(_ blob: String) -> Int32 {
+    guard SecureEnclave.isAvailable else { return 2 }
+    guard let data = Data(base64Encoded: blob.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+        say("unreadable policy key blob")
+        return 3
+    }
+    let context = LAContext()
+    context.interactionNotAllowed = true // reading the public half must never prompt; make sure of it
+    do {
+        let key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: data, authenticationContext: context)
+        say(key.publicKey.x963Representation.base64EncodedString())
+        return 0
+    } catch {
+        say("couldn't open the policy key: \(error)")
+        return 3
+    }
+}
+
+func policySign(_ reason: String, _ blob: String) -> Int32 {
+    let input = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
+    guard let data = Data(base64Encoded: input.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+        say("unreadable data to sign")
+        return 3
+    }
+    guard SecureEnclave.isAvailable else {
+        say("this Mac has no Secure Enclave")
+        return 2
+    }
+    let context = LAContext()
+    context.localizedReason = reason
+    var laError: NSError?
+    guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &laError) else {
+        say(laError?.localizedDescription ?? "no Touch ID, Apple Watch or password available")
+        return 2
+    }
+
+    let key: SecureEnclave.P256.Signing.PrivateKey
+    var made: String?
+    do {
+        if blob.isEmpty {
+            // Making it needs no gesture; signing with it does (below), so the first approval is one prompt.
+            guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .userPresence], nil) else {
+                say("couldn't build the access control")
+                return 3
+            }
+            key = try SecureEnclave.P256.Signing.PrivateKey(accessControl: access, authenticationContext: context)
+            made = key.dataRepresentation.base64EncodedString()
+        } else {
+            guard let blobData = Data(base64Encoded: blob.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+                say("unreadable policy key blob")
+                return 3
+            }
+            key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: blobData, authenticationContext: context)
+        }
+    } catch {
+        return policyFailure(error, "couldn't open the policy key")
+    }
+
+    do {
+        let signature = try key.signature(for: data) // ECDSA over SHA-256 of data; the gesture is here
+        say(signature.derRepresentation.base64EncodedString())
+        say(key.publicKey.x963Representation.base64EncodedString())
+        if let made { say(made) }
+        return 0
+    } catch {
+        return policyFailure(error, "couldn't sign")
+    }
+}
+
 switch argument(1) {
 case "auth": exit(authenticate(argument(2, "use your secrets")))
 case "copy": exit(copy())
@@ -165,7 +264,9 @@ case "approve": exit(approve(title: argument(2, "Keylo"), message: argument(3), 
 case "bio-available": exit(bioAvailable())
 case "bio-enroll": exit(bioEnroll())
 case "bio-derive": exit(bioDerive(argument(2)))
+case "policy-pubkey": exit(policyPubkey(argument(2)))
+case "policy-sign": exit(policySign(argument(2, "approve a change to Keylo's settings"), argument(3)))
 default:
-    FileHandle.standardError.write("usage: keylo-mac auth REASON | copy | clear COUNT | approve TITLE MESSAGE [1] | bio-available | bio-enroll | bio-derive BLOB\n".data(using: .utf8)!)
+    FileHandle.standardError.write("usage: keylo-mac auth REASON | copy | clear COUNT | approve TITLE MESSAGE [1] | bio-available | bio-enroll | bio-derive BLOB | policy-pubkey BLOB | policy-sign REASON [BLOB]\n".data(using: .utf8)!)
     exit(64)
 }

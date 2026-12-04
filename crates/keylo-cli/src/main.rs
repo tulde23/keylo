@@ -4,9 +4,11 @@ mod args;
 mod color;
 mod headless_cmd;
 mod help;
+mod log_cmd;
 mod logo;
 mod mcp;
 mod mfa_cmd;
+mod policy_cmd;
 mod proxy;
 mod runner;
 mod sync_cmd;
@@ -35,7 +37,8 @@ use zeroize::Zeroizing;
 const FLAGS: &[&str] = &[
     "clip", "yes", "overwrite", "delete-originals", "flat", "plain", "all", "json", "force", "dry-run",
     "password-stdin", "both", "add-to-claude", "help", "stdio", "ask", "no-ask", "check", "set",
-    "sync", "off", "verbose", "allow-clear", "clear", "allow-command-clear", "no-scrub-env", "no-shield-fs", "isolate-fs", "isolate-net",
+    "sync", "off", "verbose", "allow-clear", "clear", "allow-command-clear", "no-scrub-env", "no-shield-fs", "isolate-fs", "isolate-net", "no-isolate-fs", "no-isolate-net", "reveal",
+    "follow", "path",
 ];
 
 /// De-duplicates rules case-insensitively, keeping first-seen order.
@@ -151,6 +154,12 @@ fn main_inner() -> u8 {
     // MCP server (its stdin and stdout are the agent's) and the clipboard clearer.
     let command = argv.first().map(|a| a.to_lowercase()).unwrap_or_default();
     keylo_platform::set_terminal_prompts(!matches!(command.as_str(), "mcp" | "__clip-clear"));
+    // The diagnostic log names the process "mcp" for the MCP server, "cli" otherwise. (Not the
+    // in-sandbox network bridge: it runs inside a namespace without the data folder.)
+    if command != "__net-bridge" {
+        keylo_core::diag::init(if command == "mcp" { "mcp" } else { "cli" });
+        keylo_core::diag::install_panic_hook();
+    }
     match run(&argv) {
         Ok(code) => code as u8,
         Err(CliError::Usage(m)) => {
@@ -158,6 +167,7 @@ fn main_inner() -> u8 {
             2
         }
         Err(CliError::Keylo(e)) => {
+            keylo_core::diag::log_error(if command.is_empty() { "keylo" } else { &command }, &e);
             info(&format!("{} {e}", color::red("keylo:")));
             1
         }
@@ -183,8 +193,13 @@ fn run(argv: &[String]) -> CliResult<i32> {
     if command == "__net-bridge" {
         return net_bridge_cmd(&args);
     }
+    // The diagnostic log needs no vault, so it works even when the rest of Keylo can't start.
+    if matches!(command.as_str(), "log" | "logs") {
+        return log_cmd::log_cmd(&args);
+    }
 
     let mut c = Context::new()?;
+    policy_cmd::warn_if_tampered(&command, &args);
     match command.as_str() {
         "version" | "--version" | "-v" => {
             println!("keylo {}", keylo_core::build_version!());
@@ -226,6 +241,7 @@ fn run(argv: &[String]) -> CliResult<i32> {
         "update" => update_cmd(&args),
         "sync" => sync_cmd::sync_cmd(&mut c, &args),
         "headless" => headless_cmd::headless_cmd(&mut c, &args),
+        "policy" => policy_cmd::policy_cmd(&mut c, &args),
         "config" => config_cmd(&mut c, &args),
         "__clip-clear" => clip_clear(&args),
         "__hello-selftest" => {
@@ -309,6 +325,8 @@ impl Context {
                 access::audit(op.as_str(), logged, Some(&key), "access key")?;
                 return Ok(());
             }
+        } else if access::refused_by_sandbox(&self.config) {
+            fail!("this runs inside a Keylo sandbox (keylo shell), where only the sandbox's own access key works; {} holds a different one.", access::ENVIRONMENT_VARIABLE);
         } else if access::is_present_in_environment() {
             info(&format!(
                 "keylo: {} isn't a valid, unexpired access key; asking {} instead.",
@@ -1101,9 +1119,18 @@ fn restore_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     Ok(if r.errors.is_empty() { 0 } else { 1 })
 }
 
+/// `keylo run --env VAR=NAME [--file VAR=NAME]... [--reveal] -- CMD [ARGS]` — run CMD with secrets in
+/// its environment. Its output is **redacted by default**, for everyone: a secret printed to the
+/// console is a leak even on your own unlocked machine, so each value is replaced with `[keylo:name]`
+/// as the output streams by. `--reveal` turns that off for your own run (loudly, and audited); an
+/// access key (an agent) can never use it. `keylo run --check --env ...` resolves the mappings exactly
+/// as a run would — same access checks, prompts and audit — but runs nothing and prints only what
+/// would be delivered (a length or size, never any part of the value).
 fn run_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     let env_maps = args.options("env");
     let file_maps = args.options("file");
+    let reveal = args.flag("reveal");
+    let check = args.flag("check");
     args.throw_on_unknown(None)?;
     if env_maps.is_empty() && file_maps.is_empty() {
         usage!("Map at least one secret: --env VAR=NAME (or --file VAR=NAME to hand it over as a temporary file).");
@@ -1111,8 +1138,22 @@ fn run_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     if args.positional_count() > 0 {
         usage!("Put the command after '--': keylo run --env VAR=NAME -- CMD");
     }
+    if check {
+        if !args.rest.is_empty() {
+            usage!("--check runs no command; drop everything after '--' (or drop --check to run it).");
+        }
+        if reveal {
+            usage!("--check never shows a value; --reveal doesn't apply to it.");
+        }
+    } else if args.rest.is_empty() {
+        usage!("Nothing to run. Put the command after '--': keylo run --env VAR=NAME -- CMD (or use --check to just test the mappings).");
+    }
     if args.rest.first().map(String::as_str) == Some("YOUR-COMMAND") {
         usage!("Replace YOUR-COMMAND with the program that needs the secret, e.g. ... -- node deploy.js (it reads the variables from its environment).");
+    }
+    let keyed = c.key().is_some();
+    if reveal && keyed {
+        usage!("--reveal isn't available with an access key: output of a run an agent starts is always redacted.");
     }
 
     // (var, info, field, environment, as_file)
@@ -1138,7 +1179,28 @@ fn run_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
         }
     }
     let always_ask = pairs.iter().any(|(_, _, _, e, _)| e.as_ref().is_some_and(|e| e.always_ask));
-    c.authorize_uses(SecretOperation::Run, &infos, &format!("run with {}", labels.join(", ")), always_ask, &labels)?;
+    let what = if check { format!("check delivery of {}", labels.join(", ")) } else { format!("run with {}", labels.join(", ")) };
+    c.authorize_uses(SecretOperation::Run, &infos, &what, always_ask, &labels)?;
+
+    if check {
+        // Read each value exactly as a run would, report only its size, and wipe it.
+        for (var, info, field, environment, as_file) in &pairs {
+            let env_name = environment.as_ref().map(|e| e.name.as_str());
+            if *as_file {
+                let bytes = c.field_bytes(info, field.as_deref(), env_name)?;
+                println!("{var}: file ({})", human_size(bytes.len()));
+            } else {
+                let value = c.field_value(info, field.as_deref(), env_name)?;
+                let n = value.chars().count();
+                if n == 0 {
+                    println!("{var}: {}", color::yellow("delivered, but empty (0 chars)"));
+                } else {
+                    println!("{var}: delivered ({n} char{})", if n == 1 { "" } else { "s" });
+                }
+            }
+        }
+        return Ok(0);
+    }
 
     // Command allowlist — the same gate run_with_secrets uses, enforced here for EVERY principal (you
     // or an access key), before any value is read. A command-locked secret can't be fed to a program
@@ -1161,16 +1223,18 @@ fn run_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
         }
     }
 
+    // Opting out of redaction is explicit and loud, like turning off a sandbox protection.
+    if reveal {
+        info(&color::red("⚠ --reveal: secret values will appear in this command's output."));
+        let _ = access::audit("run with output redaction off (--reveal)", &labels, None, "you (cli)");
+    }
+
     // Secrets delivered as files live in a private directory that is wiped when `files` is dropped,
     // after the command exits.
     let mut files = if pairs.iter().any(|p| p.4) { Some(runner::SecretFiles::new()?) } else { None };
     let mut env = BTreeMap::new();
-    // The actual secret values in play, for redacting captured output. Redaction applies to an
-    // AGENT run — one authorized by an access key — matching run_with_secrets. Your own run at the
-    // terminal is never redacted: you own the secrets, and a script that captures `keylo run` output
-    // expects the real value (revealing a value is gated separately, through `keylo get`).
+    // The actual secret values in play, redacted from the command's output (unless --reveal).
     // File-delivered secrets contribute only a temp path, which isn't sensitive.
-    let keyed = c.key().is_some();
     let mut redact: Vec<(String, String)> = Vec::new();
     for (var, info, field, environment, as_file) in &pairs {
         let env_name = environment.as_ref().map(|e| e.name.as_str());
@@ -1184,7 +1248,7 @@ fn run_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             env.insert(var.clone(), value);
         }
     }
-    let code = runner::run(&args.rest, &env, if keyed { &redact } else { &[] });
+    let code = runner::run(&args.rest, &env, if reveal { &[] } else { &redact });
     for v in env.values_mut() {
         zeroize::Zeroize::zeroize(v);
     }
@@ -1193,6 +1257,15 @@ fn run_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     }
     drop(files); // wipe and remove the temporary files
     code
+}
+
+/// A byte count for people: "812 B", "1.2 KB", "3.4 MB".
+fn human_size(n: usize) -> String {
+    match n {
+        0..=1023 => format!("{n} B"),
+        1024..=1_048_575 => format!("{:.1} KB", n as f64 / 1024.0),
+        _ => format!("{:.1} MB", n as f64 / 1_048_576.0),
+    }
 }
 
 /// `keylo shell [--all | --secret S... --category C...] [--expires-days N] -- <command>` — run a
@@ -1211,8 +1284,15 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     let keep_env = args.options("keep-env");
     let no_scrub = args.flag("no-scrub-env");
     let no_shield = args.flag("no-shield-fs");
-    let mut isolate_fs = args.flag("isolate-fs");
-    let mut isolate_net = args.flag("isolate-net");
+    // Secure by default: files and network are isolated unless you opt out (--no-isolate-fs /
+    // --no-isolate-net). --isolate-fs/--isolate-net still say "I require it": then a missing backend
+    // is an error rather than a warning.
+    let require_fs = args.flag("isolate-fs");
+    let require_net = args.flag("isolate-net");
+    let no_isolate_fs = args.flag("no-isolate-fs");
+    let no_isolate_net = args.flag("no-isolate-net");
+    let mut isolate_fs = !no_isolate_fs;
+    let mut isolate_net = !no_isolate_net;
     let mut allow_host = args.options("allow-host");
     let mut shares = args.options("share");
     let profile_name = args.option("profile");
@@ -1221,6 +1301,9 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     args.throw_on_unknown(None)?;
     if args.positional_count() > 0 {
         usage!("Put the command after '--': keylo shell --secret NAME -- <command>");
+    }
+    if (require_fs && no_isolate_fs) || (require_net && no_isolate_net) {
+        usage!("Pick one: --isolate-fs/--isolate-net require a protection, --no-isolate-fs/--no-isolate-net turn it off.");
     }
     let mut rest = args.rest.clone();
     let user_hosts = allow_host.clone(); // what --save-profile keeps (not the agent's own API host)
@@ -1244,8 +1327,13 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             cats = p.categories.clone();
             all = p.all;
         }
-        isolate_fs |= p.isolate_fs;
-        isolate_net |= p.isolate_net;
+        // A profile can carry an opt-out (saved deliberately); the command line's --isolate-* wins.
+        if !p.isolate_fs && !require_fs {
+            isolate_fs = false;
+        }
+        if !p.isolate_net && !require_net {
+            isolate_net = false;
+        }
         for h in &p.allow_hosts {
             if !allow_host.iter().any(|x| eq_ic(x, h)) {
                 allow_host.push(h.clone());
@@ -1284,6 +1372,38 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     }
     if !all && cats.is_empty() && secrets.is_empty() {
         usage!("Scope the sandbox: --secret NAME… and/or --category C…, or --all (or --profile NAME). The command can only use what you list.");
+    }
+    // What the profile keeps (your choices), before this machine's limits are applied.
+    let (saved_fs, saved_net) = (isolate_fs, isolate_net);
+    // What this machine can enforce. A default protection it can't is reported loudly and the sandbox
+    // runs with the rest; one you required (--isolate-fs) is an error instead (apply_isolation says why).
+    let kernel = kernel_sandbox_available();
+    let mut not_enforced: Vec<String> = Vec::new();
+    if isolate_fs && !kernel && !require_fs {
+        isolate_fs = false;
+        not_enforced.push(if cfg!(windows) {
+            "file isolation (Windows has no kernel sandbox for it yet; run the agent in WSL2 for one)".to_string()
+        } else if cfg!(target_os = "linux") {
+            "file isolation (install bubblewrap: e.g. 'sudo apt install bubblewrap')".to_string()
+        } else {
+            "file isolation (no kernel sandbox found)".to_string()
+        });
+    }
+    if isolate_net && !kernel {
+        not_enforced.push("a kernel network boundary (the egress proxy still limits HTTP(S) clients, but a raw socket can go around it)".to_string());
+    }
+    let mut opted_out: Vec<&str> = Vec::new();
+    if !saved_fs {
+        opted_out.push("file isolation");
+    }
+    if !saved_net {
+        opted_out.push("network limit");
+    }
+    if no_scrub {
+        opted_out.push("environment scrub");
+    }
+    if no_shield {
+        opted_out.push("credential-store shield");
     }
     // A known agent needs its own model API: add it, so a network-limited Claude Code just works.
     if isolate_net {
@@ -1332,8 +1452,8 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
                 secrets: secrets.clone(),
                 categories: cats.clone(),
                 all,
-                isolate_fs,
-                isolate_net,
+                isolate_fs: saved_fs,
+                isolate_net: saved_net,
                 allow_hosts: user_hosts,
                 shares: shares.clone(),
                 folder: Some(cwd.to_string_lossy().into_owned()),
@@ -1361,11 +1481,33 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     };
     let key_id = key.id.clone();
     let key_name = key.name.clone();
+    // Register the sandbox, so every Keylo process inside it accepts only its key (an app's standing
+    // key read from its settings, or your unlock, doesn't widen it). Removed when this returns.
+    let expires = key.expires.map(|e| e.with_timezone(&chrono::Utc)).unwrap_or_else(|| chrono::Utc::now() + chrono::Duration::days(days.into()));
+    let lock = match keylo_core::sandbox_lock::register(&key_id, std::process::id(), expires) {
+        Ok(l) => l,
+        Err(e) => {
+            let _ = c.config.revoke_key(&key_id);
+            fail!("couldn't register the sandbox ({e}), so it wasn't started.");
+        }
+    };
     let coverage = key; // to compute the sandbox's egress union
 
     info(&format!(
         "Sandbox: '{program}' runs as a use-only key scoped to {scope}. It can use those secrets through the broker — not reveal or change them — and can't touch anything else, even though your vault is unlocked."
     ));
+    // Weakened protections are loud, and on the record.
+    if !opted_out.is_empty() {
+        let source = match &chosen {
+            Some(p) if (!p.isolate_fs || !p.isolate_net) => format!(" (profile '{}' or the command line)", p.name),
+            _ => String::new(),
+        };
+        info(&color::red(&format!("⚠ Protection turned OFF{source}: {}. This sandbox is weaker than the default.", opted_out.join(", "))));
+        let _ = access::audit(&format!("sandbox started with {} off", opted_out.join(", ")), &coverage.secrets, Some(&coverage), &coverage.name);
+    }
+    for what in &not_enforced {
+        info(&color::yellow(&format!("⚠ Not enforced on this machine: {what}.")));
+    }
     let original_command = rest.clone();
 
     // So an MCP agent is confined to the sandbox too (not just its Bash `keylo` calls): write an
@@ -1441,72 +1583,70 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     let mut net_mode = "off";
     let mut net_hosts: Vec<String> = Vec::new();
     if isolate_net {
-        let rules = sandbox_egress_union(c, &coverage, &allow_host);
-        net_mode = "unbounded";
-        if let Some(r) = &rules {
-            if !r.is_empty() {
-                net_hosts = r.clone();
-                let kernel = (cfg!(target_os = "linux") && keylo_core::links::process::which("bwrap").is_some())
-                    || (cfg!(target_os = "macos") && keylo_core::links::process::which("sandbox-exec").is_some());
-                net_mode = if kernel { "kernel" } else { "proxy" };
-            }
+        // Fail closed: a secret with no egress allowlist adds no hosts (it can't be sent anywhere from
+        // in here), and with no hosts at all nothing gets out.
+        let (rules, unlisted) = sandbox_egress_union(c, &coverage, &allow_host);
+        net_hosts = rules.clone();
+        net_mode = if kernel { "kernel" } else { "proxy" };
+        if !unlisted.is_empty() {
+            info(&color::yellow(&format!(
+                "{} {} no egress allowlist, so the sandbox can't send {} anywhere. Allow a site with 'keylo set NAME --allow HOST' (or --allow-host HOST for this run).",
+                unlisted.join(", "),
+                if unlisted.len() == 1 { "has" } else { "have" },
+                if unlisted.len() == 1 { "it" } else { "them" },
+            )));
         }
-        match rules {
-            None => info("Network isolation requested, but an in-scope secret has no egress allowlist, so every host would be allowed — proxy not started. Give the secrets an egress allowlist (keylo set NAME --allow HOST), or scope the shell more tightly."),
-            Some(rules) if rules.is_empty() => info("Network isolation requested, but there are no egress rules to enforce — proxy not started."),
-            Some(rules) => {
-                let kernel_ok = cfg!(target_os = "linux") && keylo_core::links::process::which("bwrap").is_some();
-                if kernel_ok {
-                    // Kernel-enforced: proxy on a UNIX socket bound into the (otherwise network-less)
-                    // sandbox; an in-netns forwarder presents it as a loopback proxy. Nothing else has
-                    // a route out — the kernel enforces the allowlist, not the child's cooperation.
-                    let dir = std::env::temp_dir().join(format!("keylo-shell-net-{}", std::process::id()));
-                    let _ = std::fs::create_dir_all(&dir);
-                    let sock = dir.join("egress.sock");
-                    match start_unix_proxy(rules.clone(), sock.clone()) {
-                        Ok(p) => {
-                            _proxy = Some(p);
-                            kernel_net = Some((sock.to_string_lossy().into_owned(), "127.0.0.1:3128".to_string()));
-                            net_shim_dir = Some(dir);
-                            info(&format!(
-                                "Network isolation on (kernel-enforced via bubblewrap): the sandbox has no network but a proxy limited to {} — a raw socket to anywhere else has no route.",
-                                keylo_core::egress::describe(&rules)
-                            ));
-                        }
-                        Err(e) => usage!("Couldn't start the egress proxy: {e}."),
-                    }
-                } else {
-                    // Loopback TCP proxy + the proxy env vars for HTTP clients. On macOS with
-                    // sandbox-exec the kernel profile then denies every other outbound connection
-                    // (kernel-enforced); elsewhere it's cooperative.
-                    let mac_kernel = cfg!(target_os = "macos") && keylo_core::links::process::which("sandbox-exec").is_some();
-                    match proxy::EgressProxy::start(rules.clone()) {
-                        Ok(p) => {
-                            let ep = format!("http://{}", p.endpoint());
-                            for v in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"] {
-                                proxy_env.push((v.to_string(), ep.clone()));
-                            }
-                            for v in ["NO_PROXY", "no_proxy"] {
-                                proxy_env.push((v.to_string(), "localhost,127.0.0.1,::1".to_string()));
-                            }
-                            let port = p.endpoint().rsplit(':').next().and_then(|s| s.parse::<u16>().ok());
-                            if mac_kernel && port.is_some() {
-                                mac_net_port = port;
-                                info(&format!(
-                                    "Network isolation on (kernel-enforced via sandbox-exec): the sandbox may only connect out through a proxy limited to {} — a raw socket to anywhere else is refused.",
-                                    keylo_core::egress::describe(&rules)
-                                ));
-                            } else {
-                                info(&format!(
-                                    "Network isolation on: the sandbox's HTTP(S) traffic may only reach {} (via a local egress proxy). A program that opens a raw socket and ignores the proxy isn't bounded — on Linux (bwrap) and macOS (sandbox-exec) this is a kernel boundary.",
-                                    keylo_core::egress::describe(&rules)
-                                ));
-                            }
-                            _proxy = Some(p);
-                        }
-                        Err(e) => usage!("Couldn't start the egress proxy: {e}."),
-                    }
+        let allowed = if rules.is_empty() { "no hosts at all (add --allow-host HOST to open one)".to_string() } else { keylo_core::egress::describe(&rules) };
+        let kernel_ok = cfg!(target_os = "linux") && keylo_core::links::process::which("bwrap").is_some();
+        if kernel_ok {
+            // Kernel-enforced: proxy on a UNIX socket bound into the (otherwise network-less)
+            // sandbox; an in-netns forwarder presents it as a loopback proxy. Nothing else has
+            // a route out — the kernel enforces the allowlist, not the child's cooperation.
+            let dir = std::env::temp_dir().join(format!("keylo-shell-net-{}", std::process::id()));
+            let _ = std::fs::create_dir_all(&dir);
+            let sock = dir.join("egress.sock");
+            match start_unix_proxy(rules.clone(), sock.clone()) {
+                Ok(p) => {
+                    _proxy = Some(p);
+                    kernel_net = Some((sock.to_string_lossy().into_owned(), "127.0.0.1:3128".to_string()));
+                    net_shim_dir = Some(dir);
+                    info(&format!(
+                        "Network isolation on (kernel-enforced via bubblewrap): the sandbox has no network but a proxy limited to {} — a raw socket to anywhere else has no route.",
+                        allowed
+                    ));
                 }
+                Err(e) => usage!("Couldn't start the egress proxy: {e}."),
+            }
+        } else {
+            // Loopback TCP proxy + the proxy env vars for HTTP clients. On macOS with
+            // sandbox-exec the kernel profile then denies every other outbound connection
+            // (kernel-enforced); elsewhere it's cooperative.
+            let mac_kernel = cfg!(target_os = "macos") && keylo_core::links::process::which("sandbox-exec").is_some();
+            match proxy::EgressProxy::start(rules.clone()) {
+                Ok(p) => {
+                    let ep = format!("http://{}", p.endpoint());
+                    for v in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"] {
+                        proxy_env.push((v.to_string(), ep.clone()));
+                    }
+                    for v in ["NO_PROXY", "no_proxy"] {
+                        proxy_env.push((v.to_string(), "localhost,127.0.0.1,::1".to_string()));
+                    }
+                    let port = p.endpoint().rsplit(':').next().and_then(|s| s.parse::<u16>().ok());
+                    if mac_kernel && port.is_some() {
+                        mac_net_port = port;
+                        info(&format!(
+                            "Network isolation on (kernel-enforced via sandbox-exec): the sandbox may only connect out through a proxy limited to {} — a raw socket to anywhere else is refused.",
+                            allowed
+                        ));
+                    } else {
+                        info(&format!(
+                            "Network isolation on: the sandbox's HTTP(S) traffic may only reach {} (via a local egress proxy). A program that opens a raw socket and ignores the proxy isn't bounded — on Linux (bwrap) and macOS (sandbox-exec) this is a kernel boundary.",
+                            allowed
+                        ));
+                    }
+                    _proxy = Some(p);
+                }
+                Err(e) => usage!("Couldn't start the egress proxy: {e}."),
             }
         }
     }
@@ -1516,7 +1656,7 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     // and a forwarder; the macOS one denies outbound but the proxy port. On a platform without a
     // backend, --isolate-fs is a clear error, not a no-op.
     if isolate_fs || kernel_net.is_some() || mac_net_port.is_some() {
-        match apply_isolation(&command, &shares, isolate_fs, kernel_net.as_ref(), mac_net_port) {
+        match apply_isolation(&command, &shares, isolate_fs, kernel_net.as_ref(), mac_net_port, &lock) {
             Ok(wrapped) => {
                 command = wrapped;
                 if isolate_fs {
@@ -1580,8 +1720,8 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     }
     let _ = std::fs::remove_file(&cfg_path);
     let _ = std::fs::remove_dir_all(&shield_dir);
-    c.config.access_keys.retain(|k| k.id != key_id);
-    if c.config.save().is_ok() {
+    // Revoking needs no approval (it only takes access away): revocations.json, applied on every load.
+    if c.config.revoke_key(&key_id).is_ok() {
         info("Sandbox closed; its ephemeral key is revoked.");
     } else {
         info(&format!("Sandbox closed. Couldn't auto-revoke its key; remove it with: keylo keys revoke 'keylo shell {}'.", std::process::id()));
@@ -1695,14 +1835,22 @@ fn net_bridge_cmd(_args: &Args) -> CliResult<i32> {
     usage!("__net-bridge is an internal Linux-only sandbox helper.");
 }
 
+/// Whether this machine has the kernel sandbox `keylo shell` uses (bubblewrap on Linux, sandbox-exec on
+/// macOS; none on Windows yet).
+fn kernel_sandbox_available() -> bool {
+    (cfg!(target_os = "linux") && keylo_core::links::process::which("bwrap").is_some())
+        || (cfg!(target_os = "macos") && keylo_core::links::process::which("sandbox-exec").is_some())
+}
+
 /// The sandbox's egress allowlist: the union of the covered secrets' effective egress rules (own rules
-/// + folder floor) plus `allow_host`. `None` means a covered secret has *no* allowlist, so the union
-/// would permit everything — the caller should then not enforce (nothing to bound).
-fn sandbox_egress_union(c: &mut Context, coverage: &AccessKey, allow_host: &[String]) -> Option<Vec<String>> {
+/// + folder floor) plus `allow_host`, and the covered secrets that have *no* allowlist. Those add no
+/// hosts: the sandbox fails closed for them rather than opening the network.
+fn sandbox_egress_union(c: &mut Context, coverage: &AccessKey, allow_host: &[String]) -> (Vec<String>, Vec<String>) {
     let cats = keylo_core::categories::CategoryCatalog::default();
     let covered: Vec<SecretInfo> =
         c.store.list().unwrap_or_default().into_iter().filter(|s| coverage.covers(s)).collect();
     let mut rules: Vec<String> = Vec::new();
+    let mut unlisted: Vec<String> = Vec::new();
     for s in &covered {
         let mut eff = s.egress.clone();
         if let Some(cat) = &s.category {
@@ -1713,7 +1861,8 @@ fn sandbox_egress_union(c: &mut Context, coverage: &AccessKey, allow_host: &[Str
             }
         }
         if eff.is_empty() {
-            return None; // a covered secret with no rules → the union bounds nothing
+            unlisted.push(s.name.clone());
+            continue;
         }
         for r in eff {
             if !rules.iter().any(|x| eq_ic(x, &r)) {
@@ -1726,7 +1875,7 @@ fn sandbox_egress_union(c: &mut Context, coverage: &AccessKey, allow_host: &[Str
             rules.push(h.clone());
         }
     }
-    Some(rules)
+    (rules, unlisted)
 }
 
 /// Wraps `command` under this platform's **kernel sandbox** for `--isolate-fs` (hide credential dirs)
@@ -1739,6 +1888,7 @@ fn apply_isolation(
     isolate_fs: bool,
     net: Option<&(String, String)>,
     _proxy_port: Option<u16>,
+    lock: &keylo_core::sandbox_lock::Registration,
 ) -> Result<Vec<String>, String> {
     let bwrap = keylo_core::links::process::which("bwrap").ok_or_else(|| {
         "Isolation needs 'bwrap' (bubblewrap) on PATH — install it (e.g. 'apt install bubblewrap'), or drop --isolate-fs/--isolate-net.".to_string()
@@ -1754,8 +1904,10 @@ fn apply_isolation(
         }
         None => (command.to_vec(), None),
     };
-    let (data_dir, protect) = write_protection(&home, shares, isolate_fs);
-    Ok(keylo_core::sandbox::bwrap_command(
+    let (data_dir, mut protect) = write_protection(&home, shares, isolate_fs);
+    // The sandbox key lock: its records read-only, and this sandbox's own probe masked.
+    protect.push(lock.dir().to_string_lossy().into_owned());
+    Ok(keylo_core::sandbox::bwrap_command_masked(
         &bwrap.to_string_lossy(),
         &home,
         &inner,
@@ -1766,6 +1918,7 @@ fn apply_isolation(
         &keylo_core::sandbox::probe_path,
         Some(&data_dir),
         &protect,
+        &[lock.probe_path().to_string_lossy().into_owned()],
     ))
 }
 
@@ -1789,6 +1942,7 @@ fn apply_isolation(
     isolate_fs: bool,
     _net: Option<&(String, String)>,
     proxy_port: Option<u16>,
+    lock: &keylo_core::sandbox_lock::Registration,
 ) -> Result<Vec<String>, String> {
     // macOS: one sandbox-exec profile carries both halves. --isolate-fs denies reading the credential
     // dirs; kernel-net (`proxy_port`) denies every outbound connection but the loopback egress proxy.
@@ -1801,10 +1955,12 @@ fn apply_isolation(
     }
     let home = std::env::var("HOME").map_err(|_| "Can't isolate: HOME isn't set.".to_string())?;
     let mut profile = keylo_core::sandbox::macos_sandbox_profile(&home, shares, isolate_fs, proxy_port, &keylo_core::sandbox::probe_path);
-    if isolate_fs {
-        let (data_dir, protect) = write_protection(&home, shares, isolate_fs);
-        profile.push_str(&keylo_core::sandbox::macos_write_protection(Some(&data_dir), &protect, &keylo_core::sandbox::probe_path));
-    }
+    let (data_dir, mut protect) = write_protection(&home, shares, isolate_fs);
+    // The sandbox key lock: its records read-only, and this sandbox's own probe unreadable.
+    protect.push(lock.dir().to_string_lossy().into_owned());
+    profile.push_str(&keylo_core::sandbox::macos_write_protection(isolate_fs.then_some(data_dir.as_str()), &protect, &keylo_core::sandbox::probe_path));
+    let probe = lock.probe_path().to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"");
+    profile.push_str(&format!("(deny file-read* (literal \"{probe}\"))\n"));
     Ok(keylo_core::sandbox::sandbox_exec_command(&profile, command))
 }
 
@@ -1815,6 +1971,7 @@ fn apply_isolation(
     _isolate_fs: bool,
     _net: Option<&(String, String)>,
     _proxy_port: Option<u16>,
+    _lock: &keylo_core::sandbox_lock::Registration,
 ) -> Result<Vec<String>, String> {
     // Windows has no clean user-space per-process file-hiding: AppContainer is deny-by-default (it
     // breaks general agents and can't reach a loopback proxy without an admin loopback exemption), and

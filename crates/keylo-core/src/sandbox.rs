@@ -192,6 +192,7 @@ pub fn protected_paths(
 /// one that resolves outside everything the sandbox mounts (e.g. a link into `/mnt/c` on WSL), is
 /// skipped: it's not visible inside, and bwrap can't mount over it. [`probe_path`] is the real probe.
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub fn bwrap_command(
     bwrap: &str,
     home: &str,
@@ -203,6 +204,26 @@ pub fn bwrap_command(
     probe: &dyn Fn(&str) -> Option<(String, bool)>,
     pin_dir: Option<&str>,
     protect: &[String],
+) -> Vec<String> {
+    bwrap_command_masked(bwrap, home, inner, shares, hide_secrets, unshare_net, bind_socket, probe, pin_dir, protect, &[])
+}
+
+/// [`bwrap_command`], plus files to `mask`: each is replaced by an empty `/dev/null` inside the sandbox
+/// (after the read-only binds, so it can sit in a protected folder). The sandbox key lock masks its
+/// probe this way (see [`crate::sandbox_lock`]).
+#[allow(clippy::too_many_arguments)]
+pub fn bwrap_command_masked(
+    bwrap: &str,
+    home: &str,
+    inner: &[String],
+    shares: &[String],
+    hide_secrets: bool,
+    unshare_net: bool,
+    bind_socket: Option<&str>,
+    probe: &dyn Fn(&str) -> Option<(String, bool)>,
+    pin_dir: Option<&str>,
+    protect: &[String],
+    mask: &[String],
 ) -> Vec<String> {
     const SYSTEM_DIRS: [&str; 8] = ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/opt", "/var"];
     let home_t = home.trim_end_matches('/');
@@ -231,6 +252,11 @@ pub fn bwrap_command(
     for p in protect {
         if let Some((real, _)) = probe(p).filter(|(real, _)| visible(real)) {
             push(&["--ro-bind", &real, &real]);
+        }
+    }
+    for m in mask {
+        if let Some((real, false)) = probe(m).filter(|(real, _)| visible(real)) {
+            push(&["--ro-bind", "/dev/null", &real]);
         }
     }
     // Hide each credential directory behind an empty tmpfs (a file behind /dev/null), unless shared.
@@ -529,6 +555,17 @@ mod shield_tests {
         assert!(argv.windows(2).any(|w| w[0] == "--tmpfs" && w[1] == "/home/me/dotfiles/ssh")); // the real dir
         assert!(!argv.iter().any(|s| s.starts_with("/mnt/c"))); // invisible inside → no mount
         assert!(!argv.iter().any(|s| s == "/home/me/.azure"));
+    }
+
+    #[test]
+    fn masked_files_become_dev_null_after_the_read_only_binds() {
+        let probe = |p: &str| Some((p.to_string(), !p.ends_with(".probe")));
+        let lock_dir = "/home/me/.local/share/Keylo/sandbox-locks".to_string();
+        let mask = "/home/me/.local/share/Keylo/sandbox-locks/abc.probe".to_string();
+        let argv = bwrap_command_masked("/usr/bin/bwrap", "/home/me", &["sh".into()], &[], false, false, None, &probe, None, &[lock_dir.clone()], &[mask.clone()]);
+        let ro = argv.windows(3).position(|w| w[0] == "--ro-bind" && w[2] == lock_dir).expect("lock dir read-only");
+        let masked = argv.windows(3).position(|w| w[0] == "--ro-bind" && w[1] == "/dev/null" && w[2] == mask).expect("probe masked");
+        assert!(ro < masked, "the mask must come after the folder's read-only bind");
     }
 
     #[test]

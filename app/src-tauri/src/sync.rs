@@ -118,7 +118,8 @@ pub fn watch(app: AppHandle) {
             last_sync = Some(Instant::now());
             match sync::sync(&dev) {
                 Ok(report) => announce(&app, &report),
-                // Recorded as the last result; Settings → Sync shows it.
+                // Recorded as the last result; Settings → Sync shows it (and the diagnostic log has
+                // it: keylo_core::sync logs failures).
                 Err(_) => {
                     let _ = app.emit("keylo://synced", ());
                 }

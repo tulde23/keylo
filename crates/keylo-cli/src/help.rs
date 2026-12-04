@@ -46,9 +46,9 @@ const SECTIONS: &[Section] = &[
     Section {
         title: "RUN A COMMAND",
         entries: &[
-            e("run", "--env VAR=NAME [--file VAR=NAME]... -- CMD [ARGS]", "Run CMD with secrets as environment variables; --file writes one to a temp file and sets VAR to its path"),
+            e("run", "--env VAR=NAME [--file VAR=NAME]... [--reveal] -- CMD [ARGS] | --check", "Run CMD with secrets as environment variables; --file writes one to a temp file and sets VAR to its path. Secret values are redacted from the output; --reveal shows them (warned and audited; never for an access key). --check confirms each value arrives without running anything"),
             e("", "", "NAME:FIELD maps one field (prod-db:password); NAME@ENV picks a per-environment link"),
-            e("shell", "[--all | --secret S... --category C...] [--keep-env VAR...] [--no-scrub-env] [--no-shield-fs] [--isolate-fs] [--share PATH...] [--isolate-net] [--allow-host HOST...] [--profile NAME] [--save-profile NAME] [-- CMD [ARGS]]", "Run CMD (an agent, a build) as a sandboxed, use-only principal: a scoped ephemeral key in a sealed context that can't ride your unlock — use the listed secrets through the broker, never reveal/change them, can't lift the seal. Ambient credential env vars are stripped (--keep-env/--no-scrub-env); cloud CLIs see no ambient logins (--no-shield-fs); --isolate-fs hides your credential dirs via a kernel sandbox (bubblewrap on Linux, sandbox-exec on macOS), --share un-hides one; --isolate-net limits its network to the secrets' egress hosts plus --allow-host and a known agent's own API (a kernel boundary on Linux via bubblewrap and macOS via sandbox-exec, a cooperative proxy on Windows)."),
+            e("shell", "[--all | --secret S... --category C...] [--keep-env VAR...] [--no-scrub-env] [--no-shield-fs] [--no-isolate-fs] [--share PATH...] [--no-isolate-net] [--allow-host HOST...] [--profile NAME] [--save-profile NAME] [-- CMD [ARGS]]", "Run CMD (an agent, a build) as a sandboxed, use-only principal: a scoped ephemeral key in a sealed context that can't ride your unlock — use the listed secrets through the broker, never reveal/change them, can't lift the seal. Ambient credential env vars are stripped (--keep-env/--no-scrub-env); cloud CLIs see no ambient logins (--no-shield-fs); --isolate-fs hides your credential dirs via a kernel sandbox (bubblewrap on Linux, sandbox-exec on macOS), --share un-hides one; the network is limited to the secrets' egress hosts plus --allow-host and a known agent's own API (a kernel boundary on Linux via bubblewrap and macOS via sandbox-exec, a cooperative proxy on Windows). Both are ON by default: --no-isolate-fs / --no-isolate-net turn one off (reported in red and audited); --isolate-fs / --isolate-net make a missing backend an error."),
             e("", "", "--save-profile NAME keeps these settings; --profile NAME (or a plain `keylo shell` in that folder) starts them again, running claude unless a command was saved"),
         ],
     },
@@ -105,6 +105,16 @@ const SECTIONS: &[Section] = &[
         ],
     },
     Section {
+        title: "SIGNED POLICY",
+        entries: &[
+            e("policy", "[status] [--json]", "What protects Keylo's settings, and any changed outside Keylo (those have no effect until approved)"),
+            e("policy review", "DOCUMENT|SECRET", "Show an outside change: a diff for a settings file, the stored rules for a secret"),
+            e("policy accept", "DOCUMENT|SECRET", "Approve an outside change ({v}) so it takes effect"),
+            e("policy discard", "DOCUMENT", "Drop an outside change and go back to the last approved version"),
+            e("policy protect", "[--force]", "Sign Keylo's settings with your approval ({v})"),
+        ],
+    },
+    Section {
         title: "VAULT · SESSION",
         entries: &[
             e("unlock | lock | status | version", "", "Unlock or lock the vault, show status, print the version"),
@@ -113,6 +123,7 @@ const SECTIONS: &[Section] = &[
             e("passphrase", "set | change | remove", "Master passphrase for the vault, on top of your OS account (needed on a copied disk)"),
             e("config", "hello session|always|never | session-minutes N | clipboard-seconds N | audit-days N|forever", "Change settings"),
             e("update", "[--check] [--yes]", "Check for a newer Keylo and install it"),
+            e("log", "[--lines N] [--level error|warn|info] [--follow] [--json] | --path | --clear", "Keylo's diagnostic log: recent errors and warnings from the app, this command and the MCP servers (never secret values). --follow keeps printing new entries"),
             e("mcp", "", "The MCP server for AI agents"),
         ],
     },

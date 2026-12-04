@@ -41,6 +41,11 @@ pub struct SecretInfo {
     /// unrestricted. See [`crate::command`].
     #[serde(default)]
     pub commands: Vec<String>,
+    /// The secret's egress/command rules were changed outside Keylo (they don't match what Keylo
+    /// signed). It fails closed: `egress` and `commands` hold [`crate::categories::DENY_ALL`] until
+    /// the rules are set again through Keylo.
+    #[serde(default)]
+    pub policy_tampered: bool,
 }
 
 /// A secret together with its value (wiped when dropped).

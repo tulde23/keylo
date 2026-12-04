@@ -28,9 +28,11 @@ pub struct SandboxProfile {
     /// Every secret (rarely wise; the app doesn't offer it).
     #[serde(default)]
     pub all: bool,
-    #[serde(default)]
+    /// Isolation is the default: a profile saved without these fields is protected. `false` is a
+    /// deliberate, saved opt-out (`keylo shell` reports it in red and audits it).
+    #[serde(default = "on")]
     pub isolate_fs: bool,
-    #[serde(default)]
+    #[serde(default = "on")]
     pub isolate_net: bool,
     /// Hosts allowed beyond the secrets' own egress rules (the agent's API is added automatically).
     #[serde(default)]
@@ -75,9 +77,12 @@ pub fn load() -> Vec<SandboxProfile> {
 }
 
 pub fn load_from(dir: &Path) -> Vec<SandboxProfile> {
-    fs::read_to_string(path_in(dir))
+    // Verified: a profile changed outside Keylo (say, its protection turned off) gives way to the
+    // last good copy; with none, there are no profiles, so every sandbox gets the full defaults.
+    crate::policy::read(&path_in(dir))
         .ok()
-        .and_then(|t| serde_json::from_str::<ProfilesFile>(t.trim_start_matches('\u{feff}')).ok())
+        .and_then(|(b, _)| b)
+        .and_then(|b| serde_json::from_str::<ProfilesFile>(String::from_utf8_lossy(&b).trim_start_matches('\u{feff}')).ok())
         .map(|f| f.profiles)
         .unwrap_or_default()
 }
@@ -85,8 +90,7 @@ pub fn load_from(dir: &Path) -> Vec<SandboxProfile> {
 pub fn save_to(dir: &Path, profiles: &[SandboxProfile]) -> Result<()> {
     fs::create_dir_all(dir)?;
     let file = ProfilesFile { profiles: profiles.to_vec() };
-    fs::write(path_in(dir), serde_json::to_string_pretty(&file).unwrap())?;
-    Ok(())
+    crate::policy::write(&path_in(dir), serde_json::to_string_pretty(&file).unwrap().as_bytes())
 }
 
 /// Adds or replaces (by name, case-insensitively) a profile, keeping the list sorted by name.
@@ -118,6 +122,10 @@ pub fn for_folder<'a>(profiles: &'a [SandboxProfile], cwd: &Path) -> Option<&'a 
         .map(|(_, p)| p)
 }
 
+fn on() -> bool {
+    true
+}
+
 /// The hosts a known coding agent needs to reach its own model API, added to a network-limited
 /// sandbox automatically so `--allow-host` isn't needed for them. Keyed by the program's file stem.
 pub fn agent_hosts(program: &str) -> &'static [&'static str] {
@@ -137,6 +145,14 @@ mod tests {
 
     fn p(name: &str, folder: Option<&str>) -> SandboxProfile {
         SandboxProfile { name: name.into(), folder: folder.map(Into::into), ..Default::default() }
+    }
+
+    #[test]
+    fn a_profile_without_isolation_fields_is_protected() {
+        let p: SandboxProfile = serde_json::from_str(r#"{"name":"old"}"#).unwrap();
+        assert!(p.isolate_fs && p.isolate_net);
+        let off: SandboxProfile = serde_json::from_str(r#"{"name":"open","isolateFs":false}"#).unwrap();
+        assert!(!off.isolate_fs && off.isolate_net);
     }
 
     #[test]

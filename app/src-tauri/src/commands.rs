@@ -27,7 +27,10 @@ pub type Res<T> = Result<T, String>;
 
 const LOCKED: &str = "locked";
 
+/// An error for the window, logged to the diagnostic log on the way (refusals, cancellations and
+/// "locked" at INFO: they're normal).
 pub fn err(e: Error) -> String {
+    keylo_core::diag::log_error("command", &e);
     e.to_string()
 }
 
@@ -73,13 +76,18 @@ pub async fn ensure(window: &WebviewWindow, state: &State<'_, AppState>, message
 }
 
 /// Always prompts (ignoring any session) unless the check is off.
+/// The approval also starts the short signing session the change is written under (policy changes
+/// are signed: see keylo_core::policy).
 pub async fn confirm(window: &WebviewWindow, message: &str) -> Res<()> {
     let config = KeyloConfig::load().map_err(err)?;
-    if config.hello == HelloMode::Never {
-        return Ok(());
-    }
+    let off = config.hello == HelloMode::Never;
     let _turn = PROMPT.lock().await;
-    prompt(window, message).await
+    let hwnd = owner(window);
+    let message = message.to_string();
+    tauri::async_runtime::spawn_blocking(move || keylo_core::policy::authorize(hwnd, &message, off))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(err)
 }
 
 pub fn require_unlocked(state: &State<'_, AppState>) -> Res<()> {
@@ -802,8 +810,9 @@ pub fn suggest_services(hints: Vec<String>) -> Vec<keylo_core::services::Service
 /// Sets a folder's egress allowlist. It applies to every secret in the folder (and its subfolders,
 /// by inheritance) as a floor a secret can add to but not escape.
 #[tauri::command]
-pub async fn set_category_egress(state: State<'_, AppState>, name: String, rules: Vec<String>) -> Res<Vec<CategorySummary>> {
+pub async fn set_category_egress(window: WebviewWindow, state: State<'_, AppState>, name: String, rules: Vec<String>) -> Res<Vec<CategorySummary>> {
     require_unlocked(&state)?;
+    confirm(&window, &format!("Keylo: set where secrets in folder '{name}' may be sent")).await?;
     CategoryCatalog::default().set_egress(&name, &rules).map_err(err)?;
     categories(state).await
 }
@@ -811,8 +820,9 @@ pub async fn set_category_egress(state: State<'_, AppState>, name: String, rules
 /// Sets a folder's command allowlist. It applies to every secret in the folder (and its subfolders,
 /// by inheritance) as a floor a secret can add to but not escape.
 #[tauri::command]
-pub async fn set_category_commands(state: State<'_, AppState>, name: String, rules: Vec<String>) -> Res<Vec<CategorySummary>> {
+pub async fn set_category_commands(window: WebviewWindow, state: State<'_, AppState>, name: String, rules: Vec<String>) -> Res<Vec<CategorySummary>> {
     require_unlocked(&state)?;
+    confirm(&window, &format!("Keylo: set which commands may use secrets in folder '{name}'")).await?;
     CategoryCatalog::default().set_commands(&name, &rules).map_err(err)?;
     categories(state).await
 }
@@ -820,7 +830,12 @@ pub async fn set_category_commands(state: State<'_, AppState>, name: String, rul
 /// Renames a category on every secret in it; onto an existing name, merges the two.
 #[tauri::command]
 pub async fn rename_category(window: WebviewWindow, state: State<'_, AppState>, from: String, to: String) -> Res<Vec<CategorySummary>> {
-    ensure(&window, &state, "Unlock Keylo", false).await?;
+    // A folder with allowlists carries signed policy, so moving it needs an approval.
+    if CategoryCatalog::default().has_policy_under(&from) {
+        confirm(&window, &format!("Keylo: rename folder '{from}' (it has allowlists)")).await?;
+    } else {
+        ensure(&window, &state, "Unlock Keylo", false).await?;
+    }
     CategoryCatalog::default().rename(&SecretStore::default(), &from, &to).map_err(err)?;
     categories(state).await
 }
@@ -837,6 +852,8 @@ pub async fn delete_category(
 ) -> Res<Vec<CategorySummary>> {
     if delete_secrets {
         confirm(&window, &format!("Keylo: delete every secret in '{name}'")).await?;
+    } else if CategoryCatalog::default().has_policy_under(&name) {
+        confirm(&window, &format!("Keylo: delete folder '{name}' (it has allowlists)")).await?;
     } else {
         ensure(&window, &state, "Unlock Keylo", false).await?;
     }

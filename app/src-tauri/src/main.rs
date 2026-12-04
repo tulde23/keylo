@@ -5,8 +5,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+mod diag;
 mod headless;
 mod mfa;
+mod policy;
 mod sandboxes;
 mod security;
 mod sync;
@@ -35,6 +37,8 @@ pub struct AppState {
 }
 
 fn main() {
+    keylo_core::diag::init("app");
+    keylo_core::diag::install_panic_hook();
     keylo_platform::install();
     // Before the updater plugin's first request: it installs ring (no post-quantum key exchange)
     // as rustls' default when none is set, and Keylo wants aws-lc-rs's hybrid X25519MLKEM768.
@@ -184,6 +188,13 @@ fn main() {
             mfa::mfa_setup,
             security::security_posture,
             security::security_help,
+            policy::policy_status,
+            policy::policy_review,
+            policy::policy_accept,
+            policy::policy_discard,
+            policy::policy_protect,
+            policy::policy_secret_review,
+            policy::policy_secret_accept,
             sandboxes::sandbox_defaults,
             sandboxes::sandbox_pick_folder,
             sandboxes::sandbox_profiles,
@@ -196,6 +207,10 @@ fn main() {
             sandboxes::sandbox_resize,
             sandboxes::sandbox_stop,
             sandboxes::sandbox_dismiss,
+            diag::diag_read,
+            diag::diag_clear,
+            diag::diag_path,
+            diag::diag_open_folder,
         ])
         .setup(move |app| {
             // The main window only: an approval window runs beside it, and a second launch has
@@ -228,7 +243,7 @@ fn main() {
                     let store = keylo_core::store::SecretStore::default();
                     let _ = keylo_core::migrate::to_paths_if_needed(&store, &mut config, &keylo_core::paths::data_dir());
                 }
-                WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                let main = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                     .title("Keylo")
                     .inner_size(1120.0, 720.0)
                     .min_inner_size(760.0, 480.0)
@@ -238,6 +253,12 @@ fn main() {
                     // category manager. We don't accept dropped files here, so turn it off.
                     .disable_drag_drop_handler()
                     .build()?;
+                // A settings save that needs an approval nobody asked for yet (the first folder after
+                // protection is on) prompts over this window.
+                #[cfg(windows)]
+                if let Ok(h) = main.hwnd() {
+                    keylo_core::policy::set_prompt_owner(h.0 as isize);
+                }
                 watch_screen_lock(app.handle().clone());
                 watch_data_files(app.handle().clone());
                 updates::remove_old_programs();

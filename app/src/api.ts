@@ -65,7 +65,12 @@ export interface Secret {
   egress: string[];
   /** Command allowlist: programs run_with_secrets may hand this secret to. Empty = unrestricted. */
   commands: string[];
+  /** Its rules were changed outside Keylo: denied (egress/commands read as POLICY_DENY_ALL) until reviewed. */
+  policyTampered?: boolean;
 }
+
+/** The rule a secret whose rules were changed outside Keylo reads as: denies everything. Never shown. */
+export const POLICY_DENY_ALL = "policy-untrusted.invalid";
 
 export interface LinkedField {
   id: string;
@@ -598,6 +603,35 @@ export interface MfaReady {
   command: string | null;
 }
 
+/** A signed policy document's state (see docs/design/signed-policy.md). */
+export type PolicyDocStatus = "verified" | "unprotected" | "restored" | "untrusted";
+
+export interface PolicyStatus {
+  /** How Keylo's settings are protected, in words. */
+  protection: string;
+  strength: "basic" | "presence";
+  documents: { name: string; status: PolicyDocStatus }[];
+  /** Documents changed outside Keylo (status restored or untrusted). */
+  tampered: string[];
+  /** Secrets whose rules were changed outside Keylo (empty while locked). */
+  tamperedSecrets: string[];
+}
+
+/** A secret's rules as stored on disk, changed outside Keylo. */
+export interface SecretPolicyReview {
+  name: string;
+  egress: string[];
+  commands: string[];
+}
+
+export interface PolicyReview {
+  name: string;
+  /** What's on disk now: the outside change. */
+  onDisk: string | null;
+  /** The last approved copy, as it applies; null when none is left. */
+  good: string | null;
+}
+
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   checkUpdate: () => invoke<UpdateInfo>("check_update"),
@@ -723,7 +757,33 @@ export const api = {
   sandboxResize: (id: number, cols: number, rows: number) => invoke<void>("sandbox_resize", { id, cols, rows }),
   sandboxStop: (id: number) => invoke<void>("sandbox_stop", { id }),
   sandboxDismiss: (id: number) => invoke<void>("sandbox_dismiss", { id }),
+  policyStatus: () => invoke<PolicyStatus>("policy_status"),
+  policyReview: (name: string) => invoke<PolicyReview>("policy_review", { name }),
+  policyAccept: (name: string) => invoke<PolicyStatus>("policy_accept", { name }),
+  policyDiscard: (name: string) => invoke<PolicyStatus>("policy_discard", { name }),
+  policyProtect: () => invoke<PolicyStatus>("policy_protect"),
+  policySecretReview: (name: string) => invoke<SecretPolicyReview>("policy_secret_review", { name }),
+  policySecretAccept: (name: string) => invoke<PolicyStatus>("policy_secret_accept", { name }),
+  diagRead: (lines: number, level: DiagLevel) => invoke<DiagEntry[]>("diag_read", { lines, level }),
+  diagClear: () => invoke<number>("diag_clear"),
+  diagPath: () => invoke<string>("diag_path"),
+  diagOpenFolder: () => invoke<void>("diag_open_folder"),
 };
+
+/** The diagnostic log's levels, most severe first. */
+export type DiagLevel = "error" | "warn" | "info";
+
+/** One diagnostic log line (never holds secret values). */
+export interface DiagEntry {
+  /** Local time with offset, e.g. 2026-12-04T11:20:31.123-05:00. */
+  time: string;
+  level: DiagLevel;
+  /** Which process wrote it: "app", "cli" or "mcp". */
+  component: string;
+  pid: number;
+  target: string;
+  message: string;
+}
 
 export function message(e: unknown): string {
   return typeof e === "string" ? e : e instanceof Error ? e.message : String(e);

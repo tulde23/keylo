@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { Check, Copy, Eye, EyeOff, Globe, Link2, Lock, Pencil, Pin, PinOff, Plus, Send, Terminal, Trash2, X } from "lucide-react";
-import { api, timeAgo, type AppInfo, type CategorySummary, type PushPreview, type Secret, type SecretType, type VaultProvider } from "../api";
+import { Check, Copy, Eye, EyeOff, Globe, Link2, Lock, Pencil, Pin, PinOff, Plus, Send, ShieldAlert, Terminal, Trash2, X } from "lucide-react";
+import { api, POLICY_DENY_ALL, timeAgo, type AppInfo, type CategorySummary, type PushPreview, type Secret, type SecretType, type VaultProvider } from "../api";
 import type { Run } from "../App";
 import { Modal, SecretIcon, useToast, shortcut } from "./ui";
 import { leaf } from "../categoryTree";
 import EgressSuggest from "./EgressSuggest";
+import { openPolicyReview } from "./PolicyReview";
 
 interface Row {
   id: string;
@@ -331,8 +332,34 @@ export default function SecretDetail(props: {
  * and Command control (which commands run_with_secrets may hand it to). A dot marks a tab whose
  * policy is set, so a locked-down secret reads at a glance.
  */
-function AccessControl({ secret, inherited, inheritedCommands, run, onChanged }: { secret: Secret; inherited: string[]; inheritedCommands: string[]; run: Run; onChanged: (selectName?: string | null) => Promise<void> }) {
+function AccessControl({ secret: shown, inherited: inheritedAll, inheritedCommands: inheritedCommandsAll, run, onChanged }: { secret: Secret; inherited: string[]; inheritedCommands: string[]; run: Run; onChanged: (selectName?: string | null) => Promise<void> }) {
   const [tab, setTab] = useState<"api" | "command">("api");
+  // Rules changed outside Keylo read as a deny-all sentinel: never show it. Editing starts from the
+  // rules as stored, and saving them signs them (with the user's approval).
+  const [stored, setStored] = useState<{ egress: string[]; commands: string[] } | null>(null);
+  useEffect(() => { setStored(null); }, [shown.name, shown.policyTampered]);
+  const real = (rules: string[]) => rules.filter((r) => r !== POLICY_DENY_ALL);
+  const inherited = real(inheritedAll);
+  const inheritedCommands = real(inheritedCommandsAll);
+  if (shown.policyTampered && !stored) {
+    const edit = async () => {
+      const r = await run(() => api.policySecretReview(shown.name));
+      if (r) setStored({ egress: r.egress, commands: r.commands });
+    };
+    return (
+      <div className="policy-secret-tampered" role="alert">
+        <ShieldAlert size={16} />
+        <div>
+          <b>This secret's rules were changed outside Keylo.</b> It can't be used by agents or commands until you review the change.
+          <div className="policy-secret-actions">
+            <button className="button small" onClick={() => openPolicyReview({ secret: shown.name })}>Review</button>
+            <button className="button small ghost" onClick={edit}><Pencil size={14} /> Edit rules</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  const secret: Secret = stored ? { ...shown, egress: stored.egress, commands: stored.commands } : { ...shown, egress: real(shown.egress ?? []), commands: real(shown.commands ?? []) };
   const apiOn = (secret.egress?.length ?? 0) > 0 || inherited.length > 0;
   const cmdOn = (secret.commands?.length ?? 0) > 0 || inheritedCommands.length > 0;
   return (
@@ -650,9 +677,10 @@ function variableFor(secret: Secret) {
 }
 
 /**
- * Commands to copy and run as they are: a check that the value arrives (Node.js), and for a database
- * or a GitHub token, the real client, which reads its password or token from the environment.
- * No $ or ! in them, so PowerShell, cmd, bash and zsh all pass them through unchanged.
+ * Commands to copy and run as they are: a check that the value arrives (`keylo run --check`, which
+ * prints only its length), and for a database or a GitHub token, the real client, which reads its
+ * password or token from the environment. None of them prints the value (and `keylo run` redacts
+ * output anyway). No $ or ! in them, so PowerShell, cmd, bash and zsh all pass them through unchanged.
  */
 function commandsFor(secret: Secret, reference: string): { label: string; command: string }[] {
   const ref = arg(reference);
@@ -682,9 +710,7 @@ function commandsFor(secret: Secret, reference: string): { label: string; comman
     }
   }
   if (v === "GH_TOKEN") out.push({ label: "Check the token with GitHub's gh", command: `keylo run --env GH_TOKEN=${ref} -- gh auth status` });
-  out.push({
-    label: "Check it arrives (needs Node.js)",
-    command: `keylo run --env ${v}=${ref} -- node -e "console.log(process.env.${v} ? '${v} is set' : '${v} is missing')"`,
-  });
+  // Resolves the value exactly as a run would and reports only its length — never any of it.
+  out.push({ label: "Check it arrives", command: `keylo run --check --env ${v}=${ref}` });
   return out;
 }

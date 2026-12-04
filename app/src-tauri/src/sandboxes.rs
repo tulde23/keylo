@@ -220,11 +220,12 @@ pub async fn sandbox_profiles(state: State<'_, AppState>) -> Res<Vec<SandboxProf
 }
 
 #[tauri::command]
-pub async fn save_sandbox_profile(state: State<'_, AppState>, profile: SandboxProfile) -> Res<Vec<SandboxProfile>> {
+pub async fn save_sandbox_profile(window: WebviewWindow, state: State<'_, AppState>, profile: SandboxProfile) -> Res<Vec<SandboxProfile>> {
     require_unlocked(&state)?;
     if profile.name.trim().is_empty() {
         return Err("Give the profile a name.".into());
     }
+    confirm(&window, &format!("Keylo: save sandbox profile '{}'", profile.name.trim())).await?;
     let mut list = profiles::load();
     profiles::upsert(&mut list, SandboxProfile { name: profile.name.trim().to_string(), ..profile });
     profiles::save_to(&paths::data_dir(), &list).map_err(err)?;
@@ -232,8 +233,9 @@ pub async fn save_sandbox_profile(state: State<'_, AppState>, profile: SandboxPr
 }
 
 #[tauri::command]
-pub async fn delete_sandbox_profile(state: State<'_, AppState>, name: String) -> Res<Vec<SandboxProfile>> {
+pub async fn delete_sandbox_profile(window: WebviewWindow, state: State<'_, AppState>, name: String) -> Res<Vec<SandboxProfile>> {
     require_unlocked(&state)?;
+    confirm(&window, &format!("Keylo: delete sandbox profile '{name}'")).await?;
     let mut list = profiles::load();
     list.retain(|p| !eq_ic(&p.name, &name));
     profiles::save_to(&paths::data_dir(), &list).map_err(err)?;
@@ -276,7 +278,9 @@ pub async fn sandbox_start(window: WebviewWindow, app: AppHandle, state: State<'
     // that process). On macOS/Linux your terminal is started by the OS, so `keylo shell` asks for
     // Touch ID itself there and mints its own key.
     let premint = !input.in_terminal || cfg!(windows);
-    if premint {
+    // Profiles are signed policy, so saving one needs the approval too.
+    let saving = input.save_as.as_ref().is_some_and(|n| !n.trim().is_empty());
+    if premint || saving {
         confirm(&window, &format!("Keylo: start a sandbox for '{program}' that may use {}", scope.join(", "))).await?;
     }
 
@@ -334,11 +338,13 @@ pub async fn sandbox_start(window: WebviewWindow, app: AppHandle, state: State<'
     let events_path = std::env::temp_dir().join(format!("keylo-sandbox-{}-{id}.jsonl", std::process::id()));
     let _ = std::fs::remove_file(&events_path);
     let mut args: Vec<String> = vec!["shell".into(), "--events".into(), events_path.to_string_lossy().into_owned()];
-    if input.isolate_fs {
-        args.push("--isolate-fs".into());
+    // `keylo shell` isolates by default; only an opt-out is passed. Where file isolation can't run,
+    // unchecked isn't a choice, so it isn't reported as one (the shell warns it's not enforced here).
+    if !input.isolate_fs && (cfg!(target_os = "macos") || (cfg!(target_os = "linux") && which("bwrap"))) {
+        args.push("--no-isolate-fs".into());
     }
-    if input.isolate_net {
-        args.push("--isolate-net".into());
+    if !input.isolate_net {
+        args.push("--no-isolate-net".into());
     }
     for h in &input.allow_hosts {
         args.extend(["--allow-host".into(), h.clone()]);
@@ -690,8 +696,7 @@ fn wait_for_exit(app: AppHandle, id: u32, mut child: Box<dyn portable_pty::Child
 fn revoke(key_id: &str) {
     if let Ok(mut c) = KeyloConfig::load() {
         if c.access_keys.iter().any(|k| k.id == key_id) {
-            c.access_keys.retain(|k| k.id != key_id);
-            let _ = c.save();
+            let _ = c.revoke_key(key_id);
         }
     }
 }
@@ -776,10 +781,10 @@ pub async fn sandbox_dismiss(id: u32) -> Res<()> {
 /// the app, so no sandbox is still using one of these.
 pub fn revoke_orphaned_keys() {
     let Ok(mut c) = KeyloConfig::load() else { return };
-    let before = c.access_keys.len();
-    c.access_keys.retain(|k| !(k.sandboxed && k.name.starts_with("keylo sandbox ")));
-    if c.access_keys.len() != before {
-        let _ = c.save();
+    let orphans: Vec<String> =
+        c.access_keys.iter().filter(|k| k.sandboxed && k.name.starts_with("keylo sandbox ")).map(|k| k.id.clone()).collect();
+    for id in orphans {
+        let _ = c.revoke_key(&id);
     }
 }
 

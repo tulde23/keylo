@@ -599,6 +599,7 @@ mod tests {
             fields: draft.fields.clone(),
             egress: Vec::new(),
             commands: Vec::new(),
+            policy_tampered: false,
         };
         let used = read_fields(&login, &info, &draft.value, true);
         assert_eq!(used["totp"], crate::totp::Totp::parse(key).unwrap().now().code);

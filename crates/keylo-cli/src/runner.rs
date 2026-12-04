@@ -102,66 +102,178 @@ fn write_private_file(path: &Path, value: &[u8]) -> std::io::Result<()> {
     f.flush()
 }
 
-/// Runs `command` with `env` added. When this process's output is an interactive terminal, the child
-/// inherits it directly (live, for a human watching their own screen). When it is captured — a pipe,
-/// a file, an agent harness — the child's stdout/stderr are instead buffered and run through a
-/// redactor that replaces each `secrets` value with `[keylo:name]` before relaying them, so a
-/// captured value can't echo straight back to whatever is reading this process. `secrets` is
-/// `(name, value)` pairs for the actual secret values in play (never the paths of file-delivered
-/// secrets, which aren't themselves sensitive).
+/// Runs `command` with `env` added. Output is redacted by default: when `secrets` is non-empty, the
+/// child's stdout/stderr are piped through a [`StreamRedactor`] that replaces each secret value with
+/// `[keylo:name]` and relays the rest **as it arrives** (partial lines included — progress bars and
+/// prompts aren't held for a newline), holding back only a tail that could be the start of a secret.
+/// stdin stays inherited, so interactive input still works. Because stdout/stderr are pipes, the child
+/// no longer sees a terminal there (some programs then drop colour or line-buffering). `secrets` is
+/// `(name, value)` pairs for the actual values in play (never the paths of file-delivered secrets). An
+/// empty `secrets` (`keylo run --reveal`) runs the child on this process's own stdio, unmodified.
 pub fn run(command: &[String], env: &BTreeMap<String, String>, secrets: &[(String, String)]) -> CliResult<i32> {
-    use std::io::IsTerminal;
     let Some(first) = command.first() else {
         usage!("Nothing to run. Usage: keylo run --env VAR=secret -- <command> [args]");
     };
     let Some(exe) = resolve(first) else { usage!("'{first}' wasn't found on PATH.") };
     ignore_ctrl_c();
 
-    // A human at a real terminal sees live, unmodified output (they already have their own secrets).
-    if secrets.is_empty() || (std::io::stdout().is_terminal() && std::io::stderr().is_terminal()) {
+    let redactor = StreamRedactor::new(secrets);
+    if redactor.is_empty() {
         let mut cmd = build(&exe, &command[1..]);
         cmd.envs(env);
         let status = cmd.status()?;
         return Ok(status.code().unwrap_or(1));
     }
 
-    // Captured output: buffer both streams (concurrently, so a full pipe can't deadlock), redact, relay.
-    use std::io::{Read, Write};
+    // Both streams are pumped concurrently (so a full pipe can't deadlock), each through its own
+    // redactor, and written out chunk by chunk.
     use std::process::Stdio;
-    let mut redactor = keylo_core::redactor::OutputRedactor::new();
-    for (name, value) in secrets {
-        redactor.add(name, value);
-    }
     let mut cmd = build(&exe, &command[1..]);
     cmd.envs(env).stdin(Stdio::inherit()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn()?;
-    let mut out = child.stdout.take().expect("piped stdout");
-    let mut err = child.stderr.take().expect("piped stderr");
-    let out_h = std::thread::spawn(move || {
-        let mut b = Vec::new();
-        let _ = out.read_to_end(&mut b);
-        b
-    });
-    let err_h = std::thread::spawn(move || {
-        let mut b = Vec::new();
-        let _ = err.read_to_end(&mut b);
-        b
-    });
+    let out = child.stdout.take().expect("piped stdout");
+    let err = child.stderr.take().expect("piped stderr");
+    let err_redactor = redactor.clone();
+    let out_h = std::thread::spawn(move || pump(out, std::io::stdout(), redactor));
+    let err_h = std::thread::spawn(move || pump(err, std::io::stderr(), err_redactor));
     let status = child.wait()?;
-    let out_b = out_h.join().unwrap_or_default();
-    let err_b = err_h.join().unwrap_or_default();
-    // Non-UTF-8 output can't be string-matched, so it passes through unchanged (a secret value is text).
-    let scrub = |b: Vec<u8>| -> Vec<u8> {
-        match String::from_utf8(b) {
-            Ok(s) => redactor.redact(&s).into_bytes(),
-            Err(e) => e.into_bytes(),
-        }
-    };
-    let _ = std::io::stdout().write_all(&scrub(out_b));
-    let _ = std::io::stdout().flush();
-    let _ = std::io::stderr().write_all(&scrub(err_b));
-    let _ = std::io::stderr().flush();
+    let _ = out_h.join();
+    let _ = err_h.join();
     Ok(status.code().unwrap_or(1))
+}
+
+/// Copies `from` to `to` through `r`, flushing after every chunk so output streams live.
+fn pump(mut from: impl std::io::Read, to: impl std::io::Write, mut r: StreamRedactor) {
+    use std::io::ErrorKind;
+    let mut to = to;
+    let mut buf = zeroize::Zeroizing::new(vec![0u8; 8192]);
+    loop {
+        match from.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                let chunk = r.feed(&buf[..n]);
+                if !chunk.is_empty() {
+                    let _ = to.write_all(&chunk);
+                    let _ = to.flush();
+                }
+            }
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
+    let rest = r.finish();
+    let _ = to.write_all(&rest);
+    let _ = to.flush();
+}
+
+/// A byte-level streaming redactor: replaces each secret value with `[keylo:name]` in a stream that
+/// arrives in arbitrary chunks. A value split across chunks is still caught — the redactor holds back
+/// only the tail that is a prefix of some secret (so at most `longest - 1` bytes), and releases
+/// everything else immediately. Overlapping matches are merged and replaced as one span, so no
+/// fragment of either value survives. Same matching rules as `keylo_core::redactor::OutputRedactor`:
+/// each value and its trimmed form, longest first, values under `MIN_LENGTH` characters ignored. It
+/// works on raw bytes, so non-UTF-8 output is redacted too.
+#[derive(Clone)]
+pub struct StreamRedactor {
+    /// (value bytes, label), longest value first.
+    patterns: Vec<(Vec<u8>, Vec<u8>)>,
+    /// Bytes received but not yet released (a possible secret prefix).
+    pending: Vec<u8>,
+}
+
+enum At {
+    /// A secret of this length starts here.
+    Match(usize, usize),
+    /// No secret starts here.
+    No,
+    /// Can't tell until more bytes arrive.
+    Wait,
+}
+
+impl StreamRedactor {
+    pub fn new(secrets: &[(String, String)]) -> Self {
+        let mut patterns: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+        for (name, value) in secrets {
+            for variant in [value.as_str(), value.trim()] {
+                if variant.chars().count() < keylo_core::redactor::MIN_LENGTH || patterns.iter().any(|(v, _)| v == variant.as_bytes()) {
+                    continue;
+                }
+                patterns.push((variant.as_bytes().to_vec(), format!("[keylo:{name}]").into_bytes()));
+            }
+        }
+        patterns.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+        StreamRedactor { patterns, pending: Vec::new() }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.patterns.is_empty()
+    }
+
+    /// Adds `chunk` and returns what can safely be released now.
+    pub fn feed(&mut self, chunk: &[u8]) -> Vec<u8> {
+        self.pending.extend_from_slice(chunk);
+        self.drain(false)
+    }
+
+    /// End of stream: releases everything still held, redacted.
+    pub fn finish(&mut self) -> Vec<u8> {
+        self.drain(true)
+    }
+
+    fn at(&self, i: usize, eof: bool) -> At {
+        let rest = &self.pending[i..];
+        for (idx, (p, _)) in self.patterns.iter().enumerate() {
+            if rest.starts_with(p) {
+                return At::Match(idx, p.len());
+            }
+            // Longest first: a longer value that might still complete here takes precedence.
+            if !eof && rest.len() < p.len() && p.starts_with(rest) {
+                return At::Wait;
+            }
+        }
+        At::No
+    }
+
+    fn drain(&mut self, eof: bool) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.pending.len());
+        let mut i = 0;
+        'scan: while i < self.pending.len() {
+            match self.at(i, eof) {
+                At::No => {
+                    out.push(self.pending[i]);
+                    i += 1;
+                }
+                At::Wait => break,
+                At::Match(idx, len) => {
+                    // Extend through any value overlapping this one, so the merged span goes whole.
+                    let mut end = i + len;
+                    let mut j = i + 1;
+                    while j < end {
+                        match self.at(j, eof) {
+                            At::Match(_, l) => end = end.max(j + l),
+                            At::Wait => break 'scan,
+                            At::No => {}
+                        }
+                        j += 1;
+                    }
+                    out.extend_from_slice(&self.patterns[idx].1);
+                    i = end;
+                }
+            }
+        }
+        // Wipe the released bytes as they leave the buffer.
+        drop(zeroize::Zeroizing::new(self.pending.drain(..i).collect::<Vec<u8>>()));
+        out
+    }
+}
+
+impl Drop for StreamRedactor {
+    fn drop(&mut self) {
+        for (v, _) in self.patterns.iter_mut() {
+            zeroize::Zeroize::zeroize(v);
+        }
+        zeroize::Zeroize::zeroize(&mut self.pending);
+    }
 }
 
 /// Launches `command` with extra environment variables added and `scrub` variables removed, inheriting
@@ -345,5 +457,83 @@ mod tests {
         assert_eq!(sanitize("..."), "secret");
         assert_eq!(sanitize("my.key_1-a"), "my.key_1-a");
         assert_eq!(sanitize("a/b\\c:d"), "a_b_c_d");
+    }
+
+    fn redactor(secrets: &[(&str, &str)]) -> StreamRedactor {
+        StreamRedactor::new(&secrets.iter().map(|(n, v)| (n.to_string(), v.to_string())).collect::<Vec<_>>())
+    }
+
+    /// Feeds `input` split at every `step` bytes and returns everything released.
+    fn stream(r: &mut StreamRedactor, input: &[u8], step: usize) -> Vec<u8> {
+        let mut out = Vec::new();
+        for c in input.chunks(step) {
+            out.extend(r.feed(c));
+        }
+        out.extend(r.finish());
+        out
+    }
+
+    #[test]
+    fn stream_redacts_a_secret_split_across_chunks() {
+        let input = b"token=SUPERSECRET123 done\n";
+        for step in 1..input.len() {
+            let mut r = redactor(&[("api", "SUPERSECRET123")]);
+            assert_eq!(stream(&mut r, input, step), b"token=[keylo:api] done\n", "step {step}");
+        }
+    }
+
+    #[test]
+    fn stream_releases_text_that_cannot_be_a_secret_immediately() {
+        let mut r = redactor(&[("api", "SUPERSECRET123")]);
+        // A prompt with no newline goes out at once.
+        assert_eq!(r.feed(b"Password: "), b"Password: ");
+        // A tail that might start the secret is held, then released once it diverges.
+        assert_eq!(r.feed(b"x SUP"), b"x ");
+        assert_eq!(r.feed(b"ERS"), b"");
+        assert_eq!(r.feed(b"!"), b"SUPERS!");
+        // Text that diverges from every secret isn't held at all.
+        assert_eq!(r.feed(b"SUPPER"), b"SUPPER");
+        // A held tail is released at end of stream.
+        assert_eq!(r.feed(b"SUPER"), b"");
+        assert_eq!(r.finish(), b"SUPER");
+    }
+
+    #[test]
+    fn stream_redacts_multiple_secrets_and_repeats() {
+        let mut r = redactor(&[("a", "alpha-value"), ("b", "bravo-value")]);
+        let out = stream(&mut r, b"alpha-value,bravo-value;alpha-value", 3);
+        assert_eq!(out, b"[keylo:a],[keylo:b];[keylo:a]");
+    }
+
+    #[test]
+    fn stream_merges_overlapping_secrets() {
+        // "xabc" overlaps the start of "abcdef": no fragment of either may survive.
+        let mut r = redactor(&[("short", "xabc"), ("long", "abcdef")]);
+        assert_eq!(stream(&mut r, b"<xabcdef>", 2), b"<[keylo:short]>");
+        // One value inside another: the longer one wins.
+        let mut r = redactor(&[("inner", "cret"), ("outer", "secret-key")]);
+        assert_eq!(stream(&mut r, b"secret-key cret", 4), b"[keylo:outer] [keylo:inner]");
+    }
+
+    #[test]
+    fn stream_without_secrets_is_a_passthrough() {
+        let mut r = redactor(&[("tiny", "abc")]); // under MIN_LENGTH: not redacted
+        assert!(r.is_empty());
+        let input = b"\x1b[32mgreen\x1b[0m abc\r50%\r100%\n";
+        assert_eq!(stream(&mut r, input, 5), input);
+    }
+
+    #[test]
+    fn stream_handles_binary_bytes_and_trimmed_values() {
+        let mut r = redactor(&[("k", "s3cr3t-v4lue\n")]);
+        let mut input = vec![0xff, 0x00, 0xfe];
+        input.extend_from_slice(b"s3cr3t-v4lue");
+        input.extend_from_slice(&[0x80, 0x1b]);
+        let mut want = vec![0xff, 0x00, 0xfe];
+        want.extend_from_slice(b"[keylo:k]");
+        want.extend_from_slice(&[0x80, 0x1b]);
+        assert_eq!(stream(&mut r, &input, 1), want);
+        let mut r = redactor(&[("k", "s3cr3t-v4lue\n")]);
+        assert_eq!(stream(&mut r, &input, 7), want);
     }
 }
