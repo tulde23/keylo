@@ -888,7 +888,9 @@ fn sync_locked(dev: &Device, config: &SyncConfig, opts: &SyncOptions, blocked: &
         }
     }
 
-    // 4. Merge.
+    // 4. Merge. What's applied here goes in the audit log as one "sync-apply" entry, from the
+    //    devices that made it (the store records each secret's change into it).
+    let audit = crate::changes::Batch::begin(&dev.data_dir, "sync-apply");
     let device_name = |id: &str| -> String {
         if id == config.device_id {
             config.device_name.clone()
@@ -950,7 +952,13 @@ fn sync_locked(dev: &Device, config: &SyncConfig, opts: &SyncOptions, blocked: &
         let mut applied = true;
         if differs {
             match apply(dev, &k, &winner, here) {
-                Ok(()) => report.received += 1,
+                Ok(()) => {
+                    report.received += 1;
+                    audit.source(&device_name(&winner.by));
+                    if !k.starts_with("secret:") {
+                        audit.note(crate::changes::Change::new(if winner.deleted { "delete" } else { "update" }).target(&display_key(&k)));
+                    }
+                }
                 Err(e) => {
                     applied = false;
                     report.errors.push(format!("{}: {e}", display_key(&k)));
@@ -1019,6 +1027,9 @@ fn sync_locked(dev: &Device, config: &SyncConfig, opts: &SyncOptions, blocked: &
         matches!(dev.store.find(old), Ok(None)) && matches!(dev.store.find(new), Ok(Some(_)))
     }).collect();
     if !arrived.is_empty() {
+        for (old, new) in &arrived {
+            audit.moved(old, new);
+        }
         report.errors.extend(crate::relocate::follow_synced_moves(&dev.data_dir, &arrived));
         report.moved = arrived;
     }

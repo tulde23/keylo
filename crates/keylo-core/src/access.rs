@@ -227,19 +227,6 @@ pub fn audit(operation: &str, secrets: &[String], key: Option<&AccessKey>, via: 
 
 /// [`audit`] into the log in `dir` (the data folder).
 pub fn audit_in(dir: &Path, operation: &str, secrets: &[String], key: Option<&AccessKey>, via: &str) -> Result<()> {
-    let dir = dir.to_path_buf();
-    fs::create_dir_all(&dir)?;
-    let chain = if platform::is_installed() {
-        platform::current()
-            .processes()
-            .current(12)
-            .into_iter()
-            .take(6)
-            .map(|p| format!("{}({})", p.executable_name, p.process_id))
-            .collect()
-    } else {
-        vec![]
-    };
     let entry = AuditEntry {
         time: now().to_rfc3339(),
         operation,
@@ -247,17 +234,49 @@ pub fn audit_in(dir: &Path, operation: &str, secrets: &[String], key: Option<&Ac
         key: key.map(|k| k.name.as_str()),
         key_id: key.map(|k| k.id.as_str()),
         via,
-        chain,
+        chain: chain(),
     };
-    let path = audit_path_in(&dir);
+    append_lines(dir, &[serde_json::to_string(&entry).unwrap()])
+}
+
+/// The chain of processes that started this one, for an audit entry ("name(pid)", parent first).
+pub(crate) fn chain() -> Vec<String> {
+    if !platform::is_installed() {
+        return vec![];
+    }
+    platform::current()
+        .processes()
+        .current(12)
+        .into_iter()
+        .take(6)
+        .map(|p| format!("{}({})", p.executable_name, p.process_id))
+        .collect()
+}
+
+/// Appends whole lines (JSON objects) to audit.log in `dir`, then prunes old entries. The one writer
+/// for every kind of entry: uses here, changes in [`crate::changes`].
+pub(crate) fn append_lines(dir: &Path, lines: &[String]) -> Result<()> {
+    // Tests that don't set KEYLO_HOME must never reach the real data folder's log.
+    #[cfg(test)]
+    if std::env::var_os("KEYLO_HOME").is_none() && dir == paths::data_dir() {
+        return Ok(());
+    }
+    fs::create_dir_all(dir)?;
+    let path = audit_path_in(dir);
 
     // The CLI, the app and MCP servers can all write at once; a prune must not drop an append.
     let lock = OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("audit.lock"))?;
     lock.lock()?;
     let mut file = OpenOptions::new().create(true).append(true).open(&path)?;
-    writeln!(file, "{}", serde_json::to_string(&entry).unwrap())?;
+    let mut body = String::new();
+    for line in lines {
+        body.push_str(line);
+        body.push('\n');
+    }
+    // One write, so a batch of lines lands together.
+    file.write_all(body.as_bytes())?;
     drop(file);
-    let days = KeyloConfig::load_from(&dir).map(|c| c.audit_retention_days).unwrap_or(90);
+    let days = KeyloConfig::load_from(dir).map(|c| c.audit_retention_days).unwrap_or(90);
     let result = prune(&path, days, now());
     let _ = lock.unlock();
     result.map(|_| ())

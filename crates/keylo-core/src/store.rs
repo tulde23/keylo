@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+use crate::changes::{self, Change};
 use crate::platform::{self, CredentialDetails, CredentialStore, RawCredential};
 use crate::secrets::{Secret, SecretDraft, SecretInfo, StorageKind};
 use crate::{bail, eq_ic, paths, policy, Error, Result};
@@ -88,6 +89,11 @@ impl SecretStore {
         }
     }
 
+    /// The data folder this store's policy and audit log live in.
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
     fn signed(&self) -> Signed {
         let protected = policy::enabled_in(&self.data_dir);
         let map = if protected { policy::secret_policies_in(&self.data_dir) } else { (BTreeMap::new(), true) };
@@ -160,7 +166,9 @@ impl SecretStore {
             return Err(Error::NotFound(name.to_string()));
         };
         policy::ensure_approved(&format!("the rules for '{name}'"))?;
-        policy::set_secret_policy_in(&self.data_dir, name.trim(), Some((&egress, &commands)))
+        policy::set_secret_policy_in(&self.data_dir, name.trim(), Some((&egress, &commands)))?;
+        changes::record(&self.data_dir, Change::new("policy-accept").secret(name.trim()).fields(&["egress", "commands"]));
+        Ok(())
     }
 
     pub fn exists(&self, name: &str) -> Result<bool> {
@@ -205,10 +213,17 @@ impl SecretStore {
             .to_info(&CredentialDetails::of(&raw), &self.signed())
             .ok_or_else(|| Error::msg(format!("'{name}' is not a Keylo secret or is corrupt.")))?;
 
-        if raw.blob[0] == KIND_INLINE {
-            return Ok(Secret { info, value: Zeroizing::new(raw.blob[1..].to_vec()) });
-        }
+        Ok(Secret { value: self.value_of(&raw, name)?, info })
+    }
 
+    /// A stored item's value: inline, or read from its encrypted file.
+    fn value_of(&self, raw: &RawCredential, name: &str) -> Result<Zeroizing<Vec<u8>>> {
+        if raw.blob.first() == Some(&KIND_INLINE) {
+            return Ok(Zeroizing::new(raw.blob[1..].to_vec()));
+        }
+        if raw.blob.first() != Some(&KIND_FILE) || raw.blob.len() != 21 {
+            bail!("'{name}' is not a Keylo secret or is corrupt.");
+        }
         let (id, length) = read_file_reference(&raw.blob);
         let path = self.blob_path(id);
         if !path.exists() {
@@ -218,7 +233,7 @@ impl SecretStore {
         if value.len() != length {
             bail!("The encrypted file for '{name}' does not match its entry.");
         }
-        Ok(Secret { info, value })
+        Ok(value)
     }
 
     /// The raw stored record for a secret, for copying it into another store (e.g. the headless
@@ -339,6 +354,13 @@ impl SecretStore {
             attributes.insert(BINARY_ATTRIBUTE.to_string(), kind.to_string());
         }
 
+        // What this changes, by field name, for the audit log: worked out now, while a replaced
+        // value's encrypted file still exists. Compared in memory; nothing about a value is kept.
+        let changed = {
+            let old_value = previous.as_ref().and_then(|p| self.value_of(p, &name).ok());
+            changed_fields(previous.as_ref().map(|p| (p, old_value.as_deref().map(|v| &v[..]))), &draft.value, username.as_deref(), notes.as_deref(), &attributes)
+        };
+
         let write = (|| -> Result<()> {
             // Credential Manager names are case-insensitive, so a case-only rename has to remove the
             // old entry first or the write lands on it and keeps the old spelling.
@@ -367,6 +389,7 @@ impl SecretStore {
             }
             return Err(e);
         }
+        record_save(&self.data_dir, &name, original_name, previous.is_none(), changed);
 
         if let (true, Some(original)) = (renaming, original_name) {
             if !eq_ic(original, &name) {
@@ -435,6 +458,10 @@ impl SecretStore {
         // Changes details only: the value isn't read or rewritten.
         if !creds().update_details(&details.target, details.user_name.as_deref(), details.comment.as_deref(), &attributes)? {
             return Err(Error::NotFound(name.to_string()));
+        }
+        let fields = attribute_changes(&details.attributes, &attributes);
+        if !fields.is_empty() {
+            changes::record(&self.data_dir, Change::new("update").secret(&info.name).fields(&fields));
         }
         self.find(name)?.ok_or_else(|| Error::NotFound(name.to_string()))
     }
@@ -593,6 +620,8 @@ impl SecretStore {
     pub fn delete(&self, name: &str) -> Result<bool> {
         let Some(details) = creds().read_details(&self.target(name))? else { return Ok(false) };
         creds().delete(&details.target)?;
+        let path = details.target.get(self.prefix.len()..).unwrap_or(name).to_string();
+        changes::record(&self.data_dir, Change::new("delete").secret(&path));
         if details.summary.first() == Some(&KIND_FILE) && details.summary.len() == 21 {
             let _ = fs::remove_file(self.blob_path(read_file_reference(&details.summary).0));
         }
@@ -710,7 +739,13 @@ impl SecretStore {
                 attributes.insert(attr.to_string(), rules);
             }
         }
-        creds().write(&raw.target, &raw.blob, raw.user_name.as_deref(), raw.comment.as_deref(), &attributes)
+        creds().write(&raw.target, &raw.blob, raw.user_name.as_deref(), raw.comment.as_deref(), &attributes)?;
+        let fields = attribute_changes(&raw.attributes, &attributes);
+        if !fields.is_empty() {
+            let path = raw.target.get(self.prefix.len()..).unwrap_or(name).to_string();
+            changes::record(&self.data_dir, Change::new("policy-update").secret(&path).fields(&fields));
+        }
+        Ok(())
     }
 }
 
@@ -827,6 +862,144 @@ fn base_attributes(category: Option<&str>, icon: Option<String>, color: Option<S
         a.insert(COLOR_ATTRIBUTE.to_string(), c);
     }
     a
+}
+
+// ---------------------------------------------------------------------------- audit
+
+/// Records a save in the audit log: an addition, an edit (by field name), a policy-only edit, or a
+/// rename with nothing else changed (a move).
+fn record_save(dir: &Path, name: &str, original: Option<&str>, added: bool, mut fields: Vec<String>) {
+    let renamed_from = original.map(str::trim).filter(|o| *o != name);
+    let change = if added {
+        Change::new("add").secret(name).fields(&fields)
+    } else if fields.is_empty() {
+        match renamed_from {
+            Some(old) => Change::new("move").secrets(&[old.to_string(), name.to_string()]).moved(old, name),
+            None => return,
+        }
+    } else {
+        let op = if fields.iter().all(|f| f == "egress" || f == "commands") { "policy-update" } else { "update" };
+        let mut c = Change::new(op).secret(name);
+        if let Some(old) = renamed_from {
+            fields.push("path".into());
+            c = c.moved(old, name);
+        }
+        c.fields(&fields)
+    };
+    changes::record(dir, change);
+}
+
+/// The field an item attribute holds, by the name people know it by (None: not a field of its own;
+/// the category is the path, the binary mark follows the value).
+fn attribute_field(attribute: &str) -> Option<String> {
+    if let Some(id) = attribute.strip_prefix(FIELD_ATTRIBUTE_PREFIX) {
+        return Some(id.to_string());
+    }
+    Some(
+        match attribute {
+            ICON_ATTRIBUTE => "icon",
+            COLOR_ATTRIBUTE => "color",
+            TYPE_ATTRIBUTE => "type",
+            EGRESS_ATTRIBUTE => "egress",
+            COMMAND_ATTRIBUTE => "commands",
+            _ => return None,
+        }
+        .to_string(),
+    )
+}
+
+/// The fields whose attributes differ between `before` and `after`.
+fn attribute_changes(before: &BTreeMap<String, String>, after: &BTreeMap<String, String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for k in before.keys().chain(after.keys()) {
+        if before.get(k) != after.get(k) {
+            if let Some(f) = attribute_field(k) {
+                if !out.contains(&f) {
+                    out.push(f);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A typed secret's value: its secret fields, `{ "password": "…" }`. Values are wiped on drop.
+struct ValueFields(BTreeMap<String, String>);
+
+impl ValueFields {
+    fn parse(value: &[u8]) -> Option<ValueFields> {
+        serde_json::from_slice::<BTreeMap<String, String>>(value).ok().map(ValueFields)
+    }
+}
+
+impl Drop for ValueFields {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        for v in self.0.values_mut() {
+            v.zeroize();
+        }
+    }
+}
+
+/// The names of the value's fields that differ: a typed secret's secret fields by id, else "value".
+/// `old` is None for a new item, or when the old value couldn't be read (then it counts as changed).
+fn value_changes(old: Option<Option<&[u8]>>, new: &[u8], typed: bool) -> Vec<String> {
+    let parsed_new = typed.then(|| ValueFields::parse(new)).flatten();
+    match old {
+        None => match parsed_new {
+            Some(n) => n.0.iter().filter(|(_, v)| !v.is_empty()).map(|(k, _)| k.clone()).collect(),
+            None if new.is_empty() => vec![],
+            None => vec!["value".into()],
+        },
+        Some(None) => vec!["value".into()],
+        Some(Some(old)) => {
+            if old == new {
+                return vec![];
+            }
+            match (typed.then(|| ValueFields::parse(old)).flatten(), parsed_new) {
+                (Some(o), Some(n)) => {
+                    let mut out: Vec<String> = Vec::new();
+                    for k in o.0.keys().chain(n.0.keys()) {
+                        if o.0.get(k) != n.0.get(k) && !out.contains(k) {
+                            out.push(k.clone());
+                        }
+                    }
+                    out
+                }
+                _ => vec!["value".into()],
+            }
+        }
+    }
+}
+
+/// What a save changes, by field name: everything a new item has, or what differs from the stored
+/// item (`before`: it and its value, if that could be read).
+fn changed_fields(
+    before: Option<(&RawCredential, Option<&[u8]>)>,
+    value: &[u8],
+    username: Option<&str>,
+    notes: Option<&str>,
+    attributes: &BTreeMap<String, String>,
+) -> Vec<String> {
+    let typed = attributes.contains_key(TYPE_ATTRIBUTE);
+    let empty = BTreeMap::new();
+    let (old_attributes, old_user, old_notes) = match before {
+        Some((raw, _)) => (&raw.attributes, raw.user_name.as_deref().filter(|u| !u.is_empty()), raw.comment.as_deref().filter(|c| !c.is_empty())),
+        None => (&empty, None, None),
+    };
+    let mut out = value_changes(before.map(|(_, v)| v), value, typed);
+    if old_user != username.filter(|u| !u.is_empty()) {
+        out.push("username".into());
+    }
+    if old_notes != notes.filter(|n| !n.is_empty()) {
+        out.push("notes".into());
+    }
+    for f in attribute_changes(old_attributes, attributes) {
+        if !out.contains(&f) {
+            out.push(f);
+        }
+    }
+    out
 }
 
 /// Type id and non-secret fields as attributes.

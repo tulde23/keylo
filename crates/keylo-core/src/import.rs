@@ -149,6 +149,8 @@ pub fn plan(paths: &[String], category: Option<&str>, subfolder_categories: bool
 /// colour are kept).
 pub fn import(store: &SecretStore, types: &SecretTypeCatalog, paths: &[String], options: &ImportOptions) -> Result<ImportResult> {
     let planned = plan(paths, options.category.as_deref(), options.subfolder_categories, None)?;
+    // One audit entry for the whole import.
+    let _audit = crate::changes::Batch::begin(store.data_dir(), "import");
     let mut result = ImportResult { imported: vec![], skipped: planned.skipped };
 
     for mut item in planned.imported {

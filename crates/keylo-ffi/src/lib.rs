@@ -304,6 +304,8 @@ impl Vault {
                 // Everything in keylo-core finds its files through KEYLO_HOME. Set once, before any
                 // other thread is started by Keylo.
                 std::env::set_var("KEYLO_HOME", &dir);
+                // Changes made here are the phone's in the audit log.
+                keylo_core::changes::set_actor("phone");
                 let app_keys = Arc::new(AppKeys(RwLock::new(keys)));
                 let vault = mobile::install(dir.clone(), app_keys.clone());
                 let _ = INSTALLED.set(Installed { vault, keys: app_keys, dir: dir.clone() });
@@ -467,8 +469,19 @@ impl Vault {
     }
 
     pub fn set_settings(&self, settings: MobileSettings) -> Result<()> {
+        let before = serde_json::to_value(self.settings()).unwrap_or_default();
+        let after = serde_json::to_value(&settings).unwrap_or_default();
         let bytes = serde_json::to_vec_pretty(&settings).map_err(|e| KeyloError::Failed { message: e.to_string() })?;
-        std::fs::write(self.settings_path(), bytes).map_err(|e| KeyloError::Failed { message: format!("Couldn't save settings: {e}") })
+        std::fs::write(self.settings_path(), bytes).map_err(|e| KeyloError::Failed { message: format!("Couldn't save settings: {e}") })?;
+        // The audit log names the settings that changed (never their values).
+        let changed: Vec<String> = after
+            .as_object()
+            .map(|o| o.keys().filter(|k| before.get(k.as_str()) != after.get(k.as_str())).cloned().collect())
+            .unwrap_or_default();
+        if !changed.is_empty() {
+            keylo_core::changes::record(&self.dir, keylo_core::changes::Change::new("settings").fields(&changed));
+        }
+        Ok(())
     }
 }
 

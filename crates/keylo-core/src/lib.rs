@@ -7,6 +7,7 @@ pub mod approval;
 pub mod backup;
 pub mod binary;
 pub mod categories;
+pub mod changes;
 pub mod category;
 pub mod claude_code;
 pub mod mcp_clients;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Activity, Ban, Bot, ChevronDown, ChevronRight, KeyRound, MinusCircle, Search, ShieldCheck, Terminal, User, X } from "lucide-react";
+import { Activity, Ban, Bot, ChevronDown, ChevronRight, KeyRound, MinusCircle, RefreshCw, Search, ShieldCheck, Terminal, User, X } from "lucide-react";
 import { api, type AccessKey, type AuditRow, type McpClient } from "../api";
 import type { Run } from "../App";
 import UsesChart from "./UsesChart";
@@ -14,6 +14,7 @@ interface Actions {
 }
 
 type Who = "all" | "you" | "agents" | "approved";
+type What = "all" | "uses" | "changes";
 type Range = "1" | "7" | "30" | "all";
 type Group = "day" | "secret" | "who" | "program";
 
@@ -22,8 +23,11 @@ interface Entry {
   i: number;
   row: AuditRow;
   t: number;
-  /** "you", "agent" (its access key) or "approved" (an agent, with your approval). */
-  kind: "you" | "agent" | "approved";
+  /** "you", "agent" (its access key), "approved" (an agent, with your approval), or "other" (a
+   *  change from a sync, the phone, Keylo itself). */
+  kind: "you" | "agent" | "approved" | "other";
+  /** A change to the vault rather than a use of a secret. */
+  change: boolean;
   /** Who, for people: "You · Keylo app", the key's name, "A tool". */
   actor: string;
   /** The program that asked: the first process in the chain, without its pid. */
@@ -31,15 +35,39 @@ interface Entry {
   verb: string;
 }
 
-const VERBS: Record<string, string> = { get: "Used", run: "Ran a command with", call: "Called an API with" };
+const VERBS: Record<string, string> = {
+  get: "Used", run: "Ran a command with", call: "Called an API with",
+  add: "Added", update: "Edited", delete: "Deleted", move: "Moved", import: "Imported", restore: "Restored",
+  "sync-apply": "Synced", "policy-update": "Changed the rules of", "policy-accept": "Accepted the rules of",
+  "policy-discard": "Discarded an outside change to", "policy-sandbox": "Changed sandbox profiles",
+  "folder-create": "Created folder", "folder-delete": "Deleted folder", "folder-rename": "Renamed folder",
+  "folder-style": "Restyled folder", "folder-pin": "Pinned or unpinned folder", "folder-description": "Described folder",
+  "folder-policy": "Changed the rules of folder", "key-create": "Created access key", "key-update": "Changed access key",
+  "key-grant": "Granted access key", "key-revoke": "Revoked access key", settings: "Changed settings", types: "Changed types",
+  "headless-add": "Added to the headless set", "headless-remove": "Removed from the headless set",
+};
+
+/** What a change touched, for chips: secrets (or a move's new path), folders, then anything else. */
+function subjectsOf(row: AuditRow): string[] {
+  const moved = new Set(row.moves.flat());
+  return [
+    ...row.secrets.filter((s) => !moved.has(s)),
+    ...row.moves.map(([a, b]) => `${a} → ${b}`),
+    ...row.folders.map((f) => `${f}/`),
+    ...(row.target ? [row.target] : []),
+  ];
+}
 
 function toEntry(row: AuditRow, i: number): Entry {
   const via = row.via.toLowerCase();
-  const kind: Entry["kind"] = via.startsWith("you") ? "you" : via.startsWith("approved") ? "approved" : "agent";
-  const actor = kind === "you" ? (via.includes("app") ? "You · Keylo app" : "You · command line") : row.key ?? "A tool";
+  const change = row.kind === "change";
+  const kind: Entry["kind"] = via.startsWith("you") ? "you" : via.startsWith("approved") ? "approved" : change && !row.key ? "other" : "agent";
+  const actor = kind === "you" ? (via.includes("app") ? "You · Keylo app" : via.includes("cli") ? "You · command line" : "You")
+    : kind === "other" ? (via === "phone" ? "Phone" : row.via || "Keylo")
+    : row.key ?? "A tool";
   const program = (row.chain[0] ?? "").replace(/\(\d+\)$/, "").trim();
   const verb = VERBS[row.operation] ?? row.operation;
-  return { i, row, t: new Date(row.time).getTime(), kind, actor, program, verb };
+  return { i, row, t: new Date(row.time).getTime(), kind, change, actor, program, verb };
 }
 
 /**
@@ -54,6 +82,7 @@ export default function ActivityView({ run, version }: { run: Run; version: numb
   const [clients, setClients] = useState<McpClient[]>([]);
   const [q, setQ] = useState("");
   const [who, setWho] = useState<Who>("all");
+  const [what, setWhat] = useState<What>("all");
   const [actor, setActor] = useState("");
   const [op, setOp] = useState("");
   const [range, setRange] = useState<Range>("all");
@@ -111,19 +140,20 @@ export default function ActivityView({ run, version }: { run: Run; version: numb
     const needle = q.trim().toLowerCase();
     return entries.filter((e) =>
       e.t >= since
-      && (who === "all" || (who === "you" ? e.kind === "you" : who === "agents" ? e.kind !== "you" : e.kind === "approved"))
+      && (what === "all" || (what === "changes") === e.change)
+      && (who === "all" || (who === "you" ? e.kind === "you" : who === "agents" ? e.kind === "agent" || e.kind === "approved" : e.kind === "approved"))
       && (!actor || e.actor === actor)
       && (!op || e.row.operation === op)
-      && (!needle || [e.actor, e.program, e.verb, e.row.operation, e.row.via, ...e.row.secrets, ...e.row.chain].some((s) => s.toLowerCase().includes(needle))));
-  }, [entries, q, who, actor, op, range]);
+      && (!needle || [e.actor, e.program, e.verb, e.row.operation, e.row.via, ...subjectsOf(e.row), ...e.row.fields, ...e.row.chain].some((s) => s.toLowerCase().includes(needle))));
+  }, [entries, q, what, who, actor, op, range]);
 
-  const filtered = q.trim() !== "" || who !== "all" || !!actor || !!op || range !== "all";
-  const clear = () => { setQ(""); setWho("all"); setActor(""); setOp(""); setRange("all"); };
+  const filtered = q.trim() !== "" || what !== "all" || who !== "all" || !!actor || !!op || range !== "all";
+  const clear = () => { setQ(""); setWhat("all"); setWho("all"); setActor(""); setOp(""); setRange("all"); };
 
   return (
     <main className="page wide activity-page">
       <h1 className="page-title"><Activity size={22} /> Activity</h1>
-      <p className="muted activity-lede">Every use of a secret: by you, by an agent through its access key, or with your approval.</p>
+      <p className="muted activity-lede">Every use of a secret (by you, by an agent through its access key, or with your approval) and every change to your vault.</p>
 
       {rows !== null && rows.length > 0 && (
         <>
@@ -133,6 +163,7 @@ export default function ActivityView({ run, version }: { run: Run; version: numb
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search secrets, apps, programs…" spellCheck={false} aria-label="Search activity" />
               {q && <button className="icon-button small" onClick={() => setQ("")} aria-label="Clear search"><X size={14} /></button>}
             </label>
+            <Segmented label="What" value={what} onChange={setWhat} options={[["all", "All"], ["uses", "Uses"], ["changes", "Changes"]]} />
             <Segmented label="Who" value={who} onChange={setWho} options={[["all", "Everyone"], ["you", "You"], ["agents", "Agents"], ["approved", "Approved"]]} />
             <select className="activity-select" value={actor} onChange={(e) => setActor(e.target.value)} aria-label="App or key">
               <option value="">Any app or key</option>
@@ -171,7 +202,7 @@ export default function ActivityView({ run, version }: { run: Run; version: numb
 
           {filtered && (
             <div className="activity-filtered small-text">
-              <span>{shown.length} of {entries.length} uses match.</span>
+              <span>{shown.length} of {entries.length} entries match.</span>
               <button className="link-button" onClick={clear}>Clear filters</button>
             </div>
           )}
@@ -179,9 +210,9 @@ export default function ActivityView({ run, version }: { run: Run; version: numb
       )}
 
       {rows === null ? null : rows.length === 0 ? (
-        <div className="card"><p className="muted">Nothing yet. Uses of your secrets show up here as they happen.</p></div>
+        <div className="card"><p className="muted">Nothing yet. Uses of your secrets and changes to your vault show up here as they happen.</p></div>
       ) : shown.length === 0 ? (
-        <div className="card"><p className="muted">No uses match these filters.</p></div>
+        <div className="card"><p className="muted">Nothing matches these filters.</p></div>
       ) : (
         <Timeline entries={shown} group={group} actions={actions} onSecret={(s) => setQ(s)} onActor={(a) => setActor(a)} />
       )}
@@ -201,21 +232,23 @@ function Segmented<T extends string>({ label, value, onChange, options }: { labe
 
 /** Totals for what's shown, and its uses per day. */
 function Summary({ entries, range }: { entries: Entry[]; range: Range }) {
+  const uses = useMemo(() => entries.filter((e) => !e.change), [entries]);
   const s = useMemo(() => {
-    const secrets = new Set(entries.flatMap((e) => e.row.secrets));
-    const agents = new Set(entries.filter((e) => e.kind !== "you").map((e) => e.actor));
-    const byYou = entries.filter((e) => e.kind === "you").length;
-    return { secrets: secrets.size, agents: agents.size, byYou, byAgents: entries.length - byYou };
-  }, [entries]);
+    const secrets = new Set(uses.flatMap((e) => e.row.secrets));
+    const agents = new Set(uses.filter((e) => e.kind !== "you").map((e) => e.actor));
+    const byYou = uses.filter((e) => e.kind === "you").length;
+    return { secrets: secrets.size, agents: agents.size, byYou, byAgents: uses.length - byYou, changes: entries.length - uses.length };
+  }, [entries, uses]);
   const days = range === "all" ? 30 : Number(range);
-  const times = useMemo(() => entries.map((e) => e.t), [entries]);
+  const times = useMemo(() => uses.map((e) => e.t), [uses]);
   return (
     <div className="activity-summary">
       <div className="activity-stats">
-      <div className="activity-stat"><span className="activity-stat-value">{entries.length}</span><span className="muted small-text">uses</span></div>
+      <div className="activity-stat"><span className="activity-stat-value">{uses.length}</span><span className="muted small-text">uses</span></div>
       <div className="activity-stat"><span className="activity-stat-value">{s.secrets}</span><span className="muted small-text">secrets</span></div>
       <div className="activity-stat"><span className="activity-stat-value">{s.byAgents}</span><span className="muted small-text">by {s.agents} agent{s.agents === 1 ? "" : "s"}</span></div>
       <div className="activity-stat"><span className="activity-stat-value">{s.byYou}</span><span className="muted small-text">by you</span></div>
+      <div className="activity-stat"><span className="activity-stat-value">{s.changes}</span><span className="muted small-text">change{s.changes === 1 ? "" : "s"}</span></div>
       </div>
       <UsesChart times={times} days={days} title={days === 1 ? "Uses per hour · last 24 hours" : `Uses per day · last ${days} days`} />
     </div>
@@ -244,7 +277,7 @@ function bucketsOf(entries: Entry[], group: Group): Bucket[] {
     if (group === "day") { const l = dayLabel(e.t); add(l, l, e); }
     else if (group === "who") add(e.actor, e.actor, e);
     else if (group === "program") add(e.program || "-", e.program || "Unknown program", e);
-    else for (const s of new Set(e.row.secrets)) add(s, s, e); // a use of several secrets counts in each
+    else for (const s of new Set(e.change ? [...e.row.secrets, ...e.row.folders.map((f) => `${f}/`)] : e.row.secrets)) add(s, s, e); // one touching several counts in each
   }
   const list = [...m.values()];
   // Days stay in time order; the rest go busiest first.
@@ -264,7 +297,7 @@ function Timeline({ entries, group, actions, onSecret, onActor }: { entries: Ent
       <div className="card activity-list">
         {buckets.map((b) => (
           <section key={b.key} className="activity-day">
-            <h2 className="activity-day-head"><span>{b.label}</span><span className="muted small-text">{b.entries.length} use{b.entries.length === 1 ? "" : "s"}</span></h2>
+            <h2 className="activity-day-head"><span>{b.label}</span><span className="muted small-text">{b.entries.length} entr{b.entries.length === 1 ? "y" : "ies"}</span></h2>
             {b.entries.map((e) => <Row key={e.i} e={e} actions={actions} onSecret={onSecret} onActor={onActor} />)}
           </section>
         ))}
@@ -292,7 +325,7 @@ function Timeline({ entries, group, actions, onSecret, onActor }: { entries: Ent
               <span className={`activity-bucket-name${group === "secret" ? " mono" : ""}`} title={b.label}>{b.label}</span>
               <span className="activity-bucket-bar" aria-hidden="true"><span style={{ width: `${Math.max(3, (b.entries.length / max) * 100)}%` }} /></span>
               <span className="muted small-text activity-bucket-meta">
-                {b.entries.length} use{b.entries.length === 1 ? "" : "s"}
+                {b.entries.length} entr{b.entries.length === 1 ? "y" : "ies"}
                 {group !== "who" && ` · ${actors} ${actors === 1 ? "user" : "users"}`} · last {ago(b.entries[0].t)}
               </span>
             </button>
@@ -314,7 +347,9 @@ function Row({ e, actions, onSecret, onActor, showDate }: { e: Entry; actions: A
   const key = actions.keyOf(e);
   const d = new Date(e.t);
   const when = showDate ? d.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  const icon = e.kind === "you" ? (e.actor.includes("app") ? <User size={14} /> : <Terminal size={14} />) : e.kind === "approved" ? <ShieldCheck size={14} /> : <Bot size={14} />;
+  const icon = e.kind === "you" ? (e.actor.includes("app") ? <User size={14} /> : <Terminal size={14} />) : e.kind === "approved" ? <ShieldCheck size={14} /> : e.kind === "other" ? <RefreshCw size={14} /> : <Bot size={14} />;
+  const subjects = e.change ? subjectsOf(e.row) : e.row.secrets;
+  const more = (e.row.count ?? subjects.length) - Math.min(3, subjects.length);
   return (
     <div className={`activity-row${open ? " open" : ""}`}>
       <button className="activity-row-main" onClick={() => setOpen(!open)} aria-expanded={open}>
@@ -323,11 +358,13 @@ function Row({ e, actions, onSecret, onActor, showDate }: { e: Entry; actions: A
           {icon}<span>{e.actor}</span>
         </span>
         <span className="activity-what">
-          <span className="muted">{e.verb}</span>
-          {e.row.secrets.slice(0, 3).map((s) => (
+          {e.change && <span className="activity-change small-text">change</span>}
+          <span className="muted">{e.verb}{e.row.count != null ? ` ${e.row.count}` : ""}</span>
+          {subjects.slice(0, 3).map((s) => (
             <span key={s} className="activity-secret mono" onClick={(ev) => { ev.stopPropagation(); onSecret(s); }} title={`Search for ${s}`}><KeyRound size={12} />{s}</span>
           ))}
-          {e.row.secrets.length > 3 && <span className="muted small-text">+{e.row.secrets.length - 3} more</span>}
+          {more > 0 && <span className="muted small-text">+{more} more</span>}
+          {e.change && e.row.fields.length > 0 && <span className="muted small-text">({e.row.fields.slice(0, 4).join(", ")}{e.row.fields.length > 4 ? "…" : ""})</span>}
         </span>
         <span className="activity-program muted small-text" title={e.row.chain.join(" ← ")}>
           {key === "revoked" && <span className="activity-revoked" title="This key has since been revoked">revoked</span>}
@@ -338,8 +375,12 @@ function Row({ e, actions, onSecret, onActor, showDate }: { e: Entry; actions: A
       {open && (
         <dl className="activity-detail small-text">
           <dt>When</dt><dd>{d.toLocaleString([], { dateStyle: "full", timeStyle: "medium" })}</dd>
-          <dt>Allowed by</dt><dd>{e.row.via}{e.row.key ? ` (key '${e.row.key}')` : ""}</dd>
-          <dt>Secrets</dt><dd className="mono">{e.row.secrets.join(", ")}</dd>
+          <dt>{e.change ? "By" : "Allowed by"}</dt><dd>{e.row.via}{e.row.key ? ` (key '${e.row.key}')` : ""}</dd>
+          {e.change && e.row.count != null && (
+            <><dt>How many</dt><dd>{e.row.count}{Object.keys(e.row.counts).length > 0 && ` (${Object.entries(e.row.counts).map(([o, n]) => `${n} ${VERBS[o]?.toLowerCase() ?? o}`).join(", ")})`}{e.row.topFolders.length > 0 && ` in ${e.row.topFolders.join(", ")}`}</dd></>
+          )}
+          {e.change && e.row.fields.length > 0 && <><dt>Fields</dt><dd className="mono">{e.row.fields.join(", ")}</dd></>}
+          {subjects.length > 0 && <><dt>{e.change ? "What" : "Secrets"}</dt><dd className="mono">{subjects.join(", ")}{e.row.truncated ? ` and ${e.row.truncated} more` : ""}</dd></>}
           <dt>Started from</dt><dd className="mono">{e.row.chain.length ? e.row.chain.join("  ←  ") : "Not recorded"}</dd>
           {key && (
             <>

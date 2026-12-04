@@ -317,7 +317,27 @@ impl SecretTypeCatalog {
         if let Some(dir) = self.path.parent() {
             fs::create_dir_all(dir)?;
         }
+        let before = self.read().unwrap_or_default();
         fs::write(&self.path, serde_json::to_string_pretty(file).unwrap())?;
+        // Audit which types changed (by id): definitions, or a built-in's style.
+        let mut changed: Vec<String> = Vec::new();
+        let custom = |f: &TypesFile, id: &str| f.custom.iter().find(|t| t.id == id).and_then(|t| serde_json::to_value(t).ok());
+        for id in before.custom.iter().chain(file.custom.iter()).map(|t| t.id.clone()) {
+            if custom(&before, &id) != custom(file, &id) && !changed.contains(&id) {
+                changed.push(id);
+            }
+        }
+        let style = |f: &TypesFile, id: &str| f.built_in_styles.get(id).and_then(|s| serde_json::to_value(s).ok());
+        for id in before.built_in_styles.keys().chain(file.built_in_styles.keys()) {
+            if style(&before, id) != style(file, id) && !changed.contains(id) {
+                changed.push(id.clone());
+            }
+        }
+        if let (false, Some(dir)) = (changed.is_empty(), self.path.parent()) {
+            let mut c = crate::changes::Change::new("types");
+            c.targets = changed;
+            crate::changes::record(dir, c);
+        }
         Ok(())
     }
 

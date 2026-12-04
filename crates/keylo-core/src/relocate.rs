@@ -194,14 +194,18 @@ pub struct Relocator<'a> {
     store: &'a SecretStore,
     dir: PathBuf,
     via: Option<String>,
+    /// Whether moves are audited (all but references rewritten after an edit, which the store
+    /// already recorded).
+    audit: bool,
 }
 
 impl<'a> Relocator<'a> {
     pub fn new(store: &'a SecretStore, dir: &Path) -> Self {
-        Relocator { store, dir: dir.to_path_buf(), via: None }
+        Relocator { store, dir: dir.to_path_buf(), via: None, audit: true }
     }
 
-    /// Records each move in the audit log as done by `via` ("you (cli)", "you (app)").
+    /// Records each move in the audit log as done by `via` ("you (cli)", "you (app)"); without it,
+    /// by whoever is acting ([`crate::changes::actor`]).
     pub fn audited(mut self, via: &str) -> Self {
         self.via = Some(via.to_string());
         self
@@ -459,9 +463,12 @@ impl<'a> Relocator<'a> {
             warn("the sync journal", e);
         }
 
-        if let Some(via) = &self.via {
+        // One audit line per moved secret (a change entry), by `via` or whoever is acting now.
+        if self.audit {
+            let _acting = self.via.as_deref().map(crate::changes::acting_as);
             for (old, new) in moved {
-                let _ = crate::access::audit_in(&self.dir, AUDIT_OPERATION, &[old.clone(), new.clone()], None, via);
+                let change = crate::changes::Change::new(AUDIT_OPERATION).secrets(&[old.clone(), new.clone()]).moved(old, new);
+                crate::changes::record(&self.dir, change);
             }
         }
         r
@@ -469,14 +476,15 @@ impl<'a> Relocator<'a> {
 }
 
 /// After a secret was renamed some other way (saved under a new name by an edit): rewrites its
-/// references, as a move does. `via` audits it. Returns what changed and any warnings.
-pub fn after_rename(dir: &Path, old: &str, new: &str, via: Option<&str>) -> (References, Vec<String>) {
+/// references, as a move does. The rename itself is already in the audit log (the store records
+/// the edit). Returns what changed and any warnings.
+pub fn after_rename(dir: &Path, old: &str, new: &str) -> (References, Vec<String>) {
     if old == new {
         return (References::default(), Vec::new());
     }
     let store = SecretStore::default();
     let mut relocator = Relocator::new(&store, dir);
-    relocator.via = via.map(str::to_string);
+    relocator.audit = false;
     let mut warnings = Vec::new();
     let refs = relocator.rewrite(&[(old.to_string(), new.to_string())], &[], &[], &mut warnings);
     (refs, warnings)

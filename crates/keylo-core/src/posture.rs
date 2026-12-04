@@ -393,7 +393,7 @@ fn clipboard(config: &KeyloConfig) -> (PostureCheck, f64) {
 
 fn audit_retention(config: &KeyloConfig) -> (PostureCheck, f64) {
     let d = config.audit_retention_days;
-    let tradeoff = "The audit log records access that skipped the presence check (access-key and approval use); it isn't a full keystroke trail.";
+    let tradeoff = "The audit log records every use of a secret and every change to the vault (names only, never values); it isn't a full keystroke trail.";
     let (level, finding, suggestion) = if d == 0 {
         (PostureLevel::Strong, "Audit log kept forever.".to_string(), None)
     } else if d >= 90 {
