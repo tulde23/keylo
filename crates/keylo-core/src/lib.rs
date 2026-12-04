@@ -20,6 +20,7 @@ pub mod import;
 pub mod inference;
 pub mod links;
 pub mod mfa;
+pub mod net;
 pub mod migrate;
 pub mod password;
 pub mod paths;

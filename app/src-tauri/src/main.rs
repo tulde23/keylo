@@ -36,6 +36,9 @@ pub struct AppState {
 
 fn main() {
     keylo_platform::install();
+    // Before the updater plugin's first request: it installs ring (no post-quantum key exchange)
+    // as rustls' default when none is set, and Keylo wants aws-lc-rs's hybrid X25519MLKEM768.
+    keylo_core::net::install_default_provider();
 
     let args: Vec<String> = std::env::args().collect();
     let approval = args

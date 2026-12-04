@@ -714,11 +714,7 @@ pub async fn fetch_image(url: String) -> Res<String> {
         return Err("Paste an image address starting with https://.".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .timeout_global(Some(std::time::Duration::from_secs(15)))
-            .user_agent("Keylo")
-            .build()
-            .into();
+        let agent = keylo_core::net::agent(std::time::Duration::from_secs(15));
         let mut response = agent.get(&url).call().map_err(|e| format!("Couldn't download it: {e}"))?;
         let mime = response
             .headers()
