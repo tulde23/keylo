@@ -1,9 +1,11 @@
 # Design: the sandboxed agent shell
 
-Status: **Phases 1–3 shipped** (software boundary + environment isolation + filesystem shielding;
-Phase 3 is partial — a cross-platform credential-store shield plus opt-in Linux bubblewrap isolation;
-kernel isolation on Windows/macOS is still open). Phase 4 (network isolation) proposed. Builds on the
-broker model (`docs/security/agent-access.md`, `docs/security/attack-vectors.md`).
+Status: **Phases 1–4 shipped.** Software boundary + environment isolation + filesystem shielding +
+network isolation. Phase 3 (filesystem) kernel isolation runs on **Linux** (bubblewrap) and **macOS**
+(`sandbox-exec`); **Windows** kernel FS isolation is still open (see the Phase 3 note for why). Phase 4
+(network) is a **cooperative** egress proxy; a *kernel*-level egress boundary that nothing can route
+around is per-OS and still open. Builds on the broker model (`docs/security/agent-access.md`,
+`docs/security/attack-vectors.md`).
 
 ## The gap this closes
 
@@ -32,8 +34,8 @@ A first-class way to run an agent (or any untrusted command) such that:
    on-disk secrets or exfiltrate off the egress allowlist. *(Phases 3–4)*
 
 Shape: `keylo shell [--all | --secret S… | --category C…] [--keep-env VAR…] [--no-scrub-env]
-[--no-shield-fs] [--isolate-fs] [--share PATH…] -- <command>`, and the MCP launcher that confines an
-agent's `keylo mcp` server to the same scoped, sealed key.
+[--no-shield-fs] [--isolate-fs] [--share PATH…] [--isolate-net] [--allow-host HOST…] -- <command>`, and
+the MCP launcher that confines an agent's `keylo mcp` server to the same scoped, sealed key.
 
 ## Design
 
@@ -87,7 +89,7 @@ one; `--no-scrub-env` keeps all. (Verified: launching a child with `AWS_SECRET_A
 This covers secrets carried in the *environment*. Secrets on disk (`~/.ssh`, `~/.aws`) and the network
 are Phases 3–4; they need OS-level isolation and are per-platform.
 
-### Phase 3 — filesystem isolation — **PARTIAL**
+### Phase 3 — filesystem isolation — **SHIPPED (Linux + macOS); Windows open**
 
 Stop the agent reading your *other* on-disk secrets. Two mechanisms, shipped in order of tractability:
 
@@ -99,25 +101,54 @@ then find *no* ambient login instead of your real `~/.aws`, `~/.config/gcloud`, 
 disables it. This is **cooperative, not a kernel boundary**: a tool that reads an absolute path anyway,
 or the agent reading a credential file directly, is not stopped — that's 3b.
 
-**3b. Kernel isolation via bubblewrap (Linux, opt-in `--isolate-fs`).** On Linux with `bwrap` present,
-the command runs under bubblewrap (`keylo_core::sandbox::bwrap_command`): the system read-only, `$HOME`
-and the working directory read-write, and each well-known credential directory (`~/.ssh`, `~/.aws`,
-`~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.azure`, `~/.gnupg`, `~/.config/gh`, `~/.netrc`,
-`~/.npmrc`) overlaid with an empty tmpfs — a *real* kernel boundary. The rest of `$HOME` stays visible
-so the agent's own config still works (a denylist, so an unusual credential path could still leak).
-`--share PATH` un-hides one. On a non-Linux host `--isolate-fs` is a clear error, never a silent no-op.
+**3b. Kernel isolation (opt-in `--isolate-fs`), on Linux and macOS.** A *real* kernel boundary that
+hides the credential directories while leaving the rest of `$HOME` so the agent's own config still
+works (a denylist, so an unusual credential path could still leak). `--share PATH` un-hides one. On a
+host without a backend, `--isolate-fs` is a clear error, never a silent no-op.
 
-**Still open:** macOS `sandbox-exec` and Windows AppContainer/restricted-token isolation. Both are
-materially harder (AppContainer tends to break general agents, which need network, their install dir,
-temp and node), so the Unix path landed first; the Windows kernel boundary remains future work.
+- **Linux — bubblewrap** (`keylo_core::sandbox::bwrap_command`): the system read-only, `$HOME` and the
+  working directory read-write, and each well-known credential directory (`~/.ssh`, `~/.aws`,
+  `~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.azure`, `~/.gnupg`, `~/.config/gh`, `~/.netrc`,
+  `~/.npmrc`) overlaid with an empty tmpfs.
+- **macOS — `sandbox-exec`** (`keylo_core::sandbox::macos_credential_profile`): an SBPL profile that
+  allows everything by default but `(deny file-read* (subpath …))` on the same credential directories.
+  `sandbox-exec` ships with macOS, so there's no install step.
 
-### Phase 4 — network isolation
+**Why Windows is still open.** Windows has no clean user-space, per-process "hide these directories,
+keep the rest" primitive. The two candidates both fail the bar:
 
-Make the egress allowlist a *kernel* boundary, not just Keylo's own check.
+- **AppContainer** is *deny-by-default* — the inverse of the Unix model — so it breaks general agents
+  (node, git, the agent's own tool tree) unless each path is granted back, and it **blocks loopback**,
+  so a child in an AppContainer can't even reach the Phase-4 egress proxy without an admin loopback
+  exemption (`CheckNetIsolation`). Granting the container access to real directories (CWD, `%APPDATA%`)
+  also means merging into their live DACLs — a sharp operation to run on a user's own profile dirs.
+- **Restricted tokens** can drop privileges but can't name filesystem paths, so they can't carve out
+  just the credential dirs without also cutting the agent off from its own files.
 
-- Route the child's traffic through a local proxy that enforces the union of its secrets' egress
-  allowlists, or use per-platform firewall/namespace rules. Then even a value the agent extracted
-  (Phase 2 can't stop a program *using* a value it was legitimately handed) can't be POSTed off-list.
+A correct Windows backend (a filesystem filter, or a managed container / WSL2) is a separate initiative.
+Until then, on Windows the credential-store shield (3a), the env scrub (Phase 2), and the Phase-4 egress
+proxy are the active layers; for a hard filesystem boundary, run the agent in **WSL2** (with
+`--isolate-fs`), a container, or a separate Windows account.
+
+### Phase 4 — network isolation — **SHIPPED (cooperative); kernel enforcement open**
+
+Make the egress allowlist bound the child's *network*, not just Keylo's own broker check. Opt-in with
+`--isolate-net`.
+
+- `keylo shell … --isolate-net` starts a **local enforcing egress proxy** (`crate::proxy`, loopback,
+  no new dependencies) and points the child at it via `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY` (plus
+  `NO_PROXY=localhost,127.0.0.1,::1`). The proxy allows a `CONNECT`/HTTP target only if its host is on
+  the sandbox's allowlist: the **union of the in-scope secrets' effective egress rules** (own rules +
+  folder floor), plus any `--allow-host HOST` you add for the agent's *own* control-plane (e.g.
+  `api.anthropic.com`), which the secrets' allowlists don't name. So a value the agent holds can't be
+  POSTed to an off-list host by a proxy-respecting client, and the agent still reaches what it needs.
+- If a covered secret has **no** egress allowlist, the union would allow everything, so the proxy is
+  **not started** and `keylo shell` says so (tighten the scope or give the secrets an allowlist).
+- **Cooperative, not yet a kernel boundary.** It binds the proxy environment variables, which
+  well-behaved HTTP clients (curl, most SDKs and agents) honor — but a program can open a raw socket
+  and ignore them. Making egress a boundary nothing can route around is per-OS and pairs with
+  `--isolate-fs`: Linux network namespaces (`--unshare-net` + a filtering relay), platform firewall
+  rules. That kernel-level enforcement is the remaining open work here.
 
 ## What each phase closes
 
@@ -129,23 +160,29 @@ Make the egress allowlist a *kernel* boundary, not just Keylo's own check.
 | Agent reads a credential you exported (`$GITHUB_TOKEN`) | **open** | open | **scrubbed** | scrubbed | scrubbed |
 | Agent feeds a secret to an arbitrary program | command allowlist | command allowlist | command allowlist | command allowlist | — |
 | Agent reuses your cloud login via a CLI (`aws`, `gcloud`…) | **open** | open | open | **shielded** (CLIs see no creds) | shielded |
-| Agent reads `~/.ssh`, `~/.aws` files directly | **open** (it's you) | open | open | **hidden on Linux** (`--isolate-fs`); open elsewhere | hidden |
-| Agent POSTs an extracted value off-allowlist | redaction (shallow) | redaction | redaction | redaction | **denied** |
+| Agent reads `~/.ssh`, `~/.aws` files directly | **open** (it's you) | open | open | **hidden on Linux/macOS** (`--isolate-fs`); open on Windows | hidden |
+| Agent POSTs an extracted value off-allowlist | redaction (shallow) | redaction | redaction | redaction | **blocked for proxy-respecting clients** (`--isolate-net`); raw sockets still open until kernel enforcement |
 
 ## Residual / open questions
 
 - A secret with **no** command allowlist is still usable by any command *inside* the key's scope — the
   sandbox narrows the blast radius, not the posture nudge's job (command-lock agent-reachable secrets).
-- **Direct file tampering is the irreducible escape off Linux:** a process running as you can still edit
-  `config.json` to add its own (non-sandboxed) key, or read `~/.ssh`/`~/.aws` directly. On Linux
-  `--isolate-fs` (bubblewrap) closes the file-read half with a kernel boundary; on Windows/macOS it's
-  still open until their kernel-isolation backends land. It's the boundary that finally makes the agent
-  "not you."
+- **Direct file tampering is the irreducible escape off Linux/macOS:** a process running as you can
+  still edit `config.json` to add its own (non-sandboxed) key, or read `~/.ssh`/`~/.aws` directly.
+  `--isolate-fs` closes the file-read half with a kernel boundary on **Linux** (bubblewrap) and
+  **macOS** (`sandbox-exec`); on **Windows** it's still open until a filesystem-filter/container
+  backend lands. It's the boundary that finally makes the agent "not you."
+- **Network isolation is cooperative until kernel enforcement lands.** `--isolate-net` bounds a
+  proxy-respecting client to the allowlist, but a program that opens a raw socket ignores the proxy.
+  Pair it with `--isolate-fs` (which also shrinks what can be run), and treat the proxy as defense in
+  depth over redaction, not a hard exfiltration boundary. A covered secret with no egress allowlist
+  disables the proxy (nothing to enforce) — command/egress-lock agent-reachable secrets.
 - Env scrubbing is a denylist; an unusually-named credential variable (no telltale suffix, not a known
   name) would slip through. `--keep-env`/`--no-scrub-env` tune it; a stricter allowlist mode is
   possible but risks breaking tools that need ordinary variables.
-- Phases 1–2 ship everywhere; Phases 3–4 are per-OS, and Windows isolation is materially harder than
-  Unix (bubblewrap/sandbox-exec vs. AppContainer), so the Unix variants will likely land first.
+- Phases 1–2 and the Phase-3a shield ship everywhere; Phase-3b kernel FS isolation runs on Linux and
+  macOS (Windows open, above); Phase 4's proxy ships everywhere but is cooperative until a per-OS
+  kernel egress boundary lands.
 
 ## Relationship to the current work
 

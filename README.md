@@ -642,12 +642,16 @@ It also shrinks the agent's reach beyond Keylo:
   (`--keep-env VAR` keeps one, `--no-scrub-env` keeps all);
 - the common cloud CLIs are pointed at an empty sandbox dir, so they find **no ambient login** instead
   of your real `~/.aws`, `~/.config/gcloud`, … (`--no-shield-fs` to allow them);
-- on Linux, `--isolate-fs` runs the command under **bubblewrap** with your credential directories
-  (`~/.ssh`, `~/.aws`, …) hidden behind empty tmpfs — a real kernel boundary (`--share PATH` un-hides one);
+- `--isolate-fs` runs the command under a **kernel sandbox** — bubblewrap on Linux, `sandbox-exec` on
+  macOS — with your credential directories (`~/.ssh`, `~/.aws`, …) hidden (`--share PATH` un-hides one);
+- `--isolate-net` routes its HTTP(S) through a local proxy that only allows the secrets' egress hosts,
+  plus any `--allow-host HOST` (e.g. the agent's own API) — so a held value can't be POSTed off-list by
+  a proxy-respecting client;
 - for Claude Code it confines the agent's own MCP server to the same scoped key.
 
-It's still a software boundary off Linux — it doesn't stop an agent reading your *other* on-disk files or
-editing Keylo's config directly — so for untrusted code pair it with an OS sandbox or container.
+On **Windows** kernel file isolation isn't available yet (the env scrub and credential-store shield
+still apply); the network proxy is **cooperative** (a raw socket can ignore it). For untrusted code,
+pair `keylo shell` with WSL2 (`--isolate-fs`), a container, or a separate account.
 See [`docs/design/sandboxed-shell.md`](docs/design/sandboxed-shell.md).
 
 ### Linked secrets and vaults

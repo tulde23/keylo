@@ -7,6 +7,7 @@ mod help;
 mod logo;
 mod mcp;
 mod mfa_cmd;
+mod proxy;
 mod runner;
 mod sync_cmd;
 mod terminal;
@@ -34,7 +35,7 @@ use zeroize::Zeroizing;
 const FLAGS: &[&str] = &[
     "clip", "yes", "overwrite", "delete-originals", "flat", "plain", "all", "json", "force", "dry-run",
     "password-stdin", "both", "add-to-claude", "help", "stdio", "ask", "no-ask", "check", "set",
-    "sync", "off", "verbose", "allow-clear", "clear", "allow-command-clear", "no-scrub-env", "no-shield-fs", "isolate-fs",
+    "sync", "off", "verbose", "allow-clear", "clear", "allow-command-clear", "no-scrub-env", "no-shield-fs", "isolate-fs", "isolate-net",
 ];
 
 /// De-duplicates rules case-insensitively, keeping first-seen order.
@@ -1163,6 +1164,8 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     let no_scrub = args.flag("no-scrub-env");
     let no_shield = args.flag("no-shield-fs");
     let isolate_fs = args.flag("isolate-fs");
+    let isolate_net = args.flag("isolate-net");
+    let allow_host = args.options("allow-host");
     let shares = args.options("share");
     args.throw_on_unknown(None)?;
     if args.positional_count() > 0 {
@@ -1191,6 +1194,7 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     key.scope = if all { KeyScope::All } else { KeyScope::Selected };
     key.sandboxed = true; // the seal rides the key, so clearing KEYLO_NO_AMBIENT can't lift it
     let key_id = key.id.clone();
+    let coverage = key.clone(); // to compute the sandbox's egress union before the key moves into config
     c.config.access_keys.push(key);
     c.config.save()?;
 
@@ -1263,12 +1267,75 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     // Optional kernel filesystem isolation on Linux: run the command under bubblewrap so it genuinely
     // can't read ~/.ssh, ~/.aws, etc. Opt-in (--isolate-fs); requires `bwrap`. --share PATH un-hides one.
     if isolate_fs {
-        match bwrap_wrap(&command, &shares) {
+        match fs_isolate_wrap(&command, &shares) {
             Ok(wrapped) => {
                 command = wrapped;
-                info("Filesystem isolation on: the command runs under bubblewrap with your credential directories hidden.");
+                info("Filesystem isolation on: the command runs under a kernel sandbox with your credential directories hidden.");
             }
             Err(why) => usage!("{why}"),
+        }
+    }
+
+    // Network isolation (Phase 4, opt-in --isolate-net): route the child's HTTP(S) traffic through a
+    // local enforcing proxy that only allows the sandbox's egress allowlist — the union of its
+    // in-scope secrets' effective rules, plus any --allow-host you add (e.g. the agent's own API). So
+    // a value the agent holds can't be POSTed to an off-list host by a proxy-respecting client.
+    // Cooperative by default (a raw socket can ignore the proxy); pair with --isolate-fs for a kernel
+    // boundary. The proxy stays alive for the shell's lifetime (bound to `_proxy`).
+    let mut proxy_env: Vec<(String, String)> = Vec::new();
+    let mut _proxy: Option<proxy::EgressProxy> = None;
+    if isolate_net {
+        let cats = keylo_core::categories::CategoryCatalog::default();
+        let covered: Vec<SecretInfo> =
+            c.store.list().unwrap_or_default().into_iter().filter(|s| coverage.covers(s)).collect();
+        let mut rules: Vec<String> = Vec::new();
+        let mut unrestricted = false;
+        for s in &covered {
+            let mut eff = s.egress.clone();
+            if let Some(cat) = &s.category {
+                for r in cats.effective_egress(cat) {
+                    if !eff.iter().any(|e| eq_ic(e, &r)) {
+                        eff.push(r);
+                    }
+                }
+            }
+            if eff.is_empty() {
+                unrestricted = true; // a covered secret with no rules → the union bounds nothing
+                break;
+            }
+            for r in eff {
+                if !rules.iter().any(|x| eq_ic(x, &r)) {
+                    rules.push(r);
+                }
+            }
+        }
+        for h in &allow_host {
+            if !rules.iter().any(|x| eq_ic(x, h)) {
+                rules.push(h.clone());
+            }
+        }
+        if unrestricted {
+            info("Network isolation requested, but an in-scope secret has no egress allowlist, so every host would be allowed — proxy not started. Give the secrets an egress allowlist (keylo set NAME --allow HOST), or scope the shell more tightly.");
+        } else if rules.is_empty() {
+            info("Network isolation requested, but there are no egress rules to enforce — proxy not started.");
+        } else {
+            match proxy::EgressProxy::start(rules.clone()) {
+                Ok(p) => {
+                    let ep = format!("http://{}", p.endpoint());
+                    for v in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"] {
+                        proxy_env.push((v.to_string(), ep.clone()));
+                    }
+                    for v in ["NO_PROXY", "no_proxy"] {
+                        proxy_env.push((v.to_string(), "localhost,127.0.0.1,::1".to_string()));
+                    }
+                    info(&format!(
+                        "Network isolation on: the sandbox's HTTP(S) traffic may only reach {} (via a local egress proxy). A program that opens a raw socket and ignores the proxy isn't bounded — pair with --isolate-fs for a kernel boundary.",
+                        keylo_core::egress::describe(&rules)
+                    ));
+                    _proxy = Some(p);
+                }
+                Err(e) => usage!("Couldn't start the egress proxy: {e}."),
+            }
         }
     }
 
@@ -1281,7 +1348,16 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     for (k, v) in &cred_env {
         env.push((k.as_str(), v.as_str()));
     }
+    for (k, v) in &proxy_env {
+        env.push((k.as_str(), v.as_str()));
+    }
     let result = runner::run_with_env(&command, &env, &scrub);
+    if let Some(p) = &_proxy {
+        let n = p.denied_count();
+        if n > 0 {
+            info(&format!("Egress proxy blocked {n} off-allowlist connection(s) during this sandbox."));
+        }
+    }
     let _ = std::fs::remove_file(&cfg_path);
     let _ = std::fs::remove_dir_all(&shield_dir);
     c.config.access_keys.retain(|k| k.id != key_id);
@@ -1293,11 +1369,12 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     result
 }
 
-/// Wraps `command` to run under bubblewrap (Linux kernel filesystem isolation), or explains why it
-/// can't. Only Linux with `bwrap` installed; elsewhere `--isolate-fs` is an error, not a silent no-op,
-/// so you never think you're isolated when you aren't.
+/// Wraps `command` so it runs under this platform's **kernel filesystem isolation** — bubblewrap on
+/// Linux, `sandbox-exec` on macOS — with your credential directories hidden. Returns the wrapped argv,
+/// or explains why it can't; `--isolate-fs` is always an error, never a silent no-op, so you never
+/// think you're isolated when you aren't. `shares` un-hide a path.
 #[cfg(target_os = "linux")]
-fn bwrap_wrap(command: &[String], shares: &[String]) -> Result<Vec<String>, String> {
+fn fs_isolate_wrap(command: &[String], shares: &[String]) -> Result<Vec<String>, String> {
     let bwrap = keylo_core::links::process::which("bwrap").ok_or_else(|| {
         "Filesystem isolation needs 'bwrap' (bubblewrap) on PATH — install it (e.g. 'apt install bubblewrap'), or drop --isolate-fs.".to_string()
     })?;
@@ -1305,9 +1382,25 @@ fn bwrap_wrap(command: &[String], shares: &[String]) -> Result<Vec<String>, Stri
     Ok(keylo_core::sandbox::bwrap_command(&bwrap.to_string_lossy(), &home, command, shares))
 }
 
-#[cfg(not(target_os = "linux"))]
-fn bwrap_wrap(_command: &[String], _shares: &[String]) -> Result<Vec<String>, String> {
-    Err("Filesystem isolation (--isolate-fs) uses Linux bubblewrap and isn't available on this platform yet. Pair `keylo shell` with an OS sandbox, a container, or a separate user account instead.".to_string())
+#[cfg(target_os = "macos")]
+fn fs_isolate_wrap(command: &[String], shares: &[String]) -> Result<Vec<String>, String> {
+    // sandbox-exec ships with macOS; no install step. Default-allow profile that denies reading the
+    // credential dirs (the kernel enforces it), leaving the rest of $HOME so the agent still works.
+    if keylo_core::links::process::which("sandbox-exec").is_none() {
+        return Err("Filesystem isolation needs 'sandbox-exec' (part of macOS); it wasn't found on PATH.".to_string());
+    }
+    let home = std::env::var("HOME").map_err(|_| "Can't isolate the filesystem: HOME isn't set.".to_string())?;
+    let profile = keylo_core::sandbox::macos_credential_profile(&home, shares);
+    Ok(keylo_core::sandbox::sandbox_exec_command(&profile, command))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn fs_isolate_wrap(_command: &[String], _shares: &[String]) -> Result<Vec<String>, String> {
+    // Windows has no clean user-space per-process file-hiding: AppContainer is deny-by-default (it
+    // breaks general agents and can't reach the loopback egress proxy without an admin loopback
+    // exemption), and a restricted token can't name paths. Kernel FS isolation on Windows is a
+    // separate initiative; until then the credential-store shield + env scrub are the active layers.
+    Err("Filesystem isolation (--isolate-fs) uses a kernel sandbox (Linux bubblewrap, macOS sandbox-exec) and isn't available on Windows yet. The credential-store shield (on by default) and env scrub still apply; for a hard boundary run the agent in WSL2 (with --isolate-fs), a container, or a separate Windows account.".to_string())
 }
 
 fn keys(c: &mut Context, args: &Args) -> CliResult<i32> {
