@@ -21,6 +21,9 @@ use zeroize::Zeroizing;
 
 uniffi::setup_scaffolding!();
 
+mod sync;
+pub use sync::*;
+
 // ---------------------------------------------------------------------------------------------
 // Errors
 

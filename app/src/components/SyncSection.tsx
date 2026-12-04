@@ -235,6 +235,7 @@ function SetUpDialog({ mode, run, onClose, onDone }: {
             ? "Choose a folder that OneDrive, iCloud Drive, Dropbox or Syncthing keeps in sync on all your computers, such as a new \"Keylo\" folder inside it. Keylo puts an encrypted file per device there."
             : "Choose the same shared folder the other device syncs through, as it appears on this computer, and enter the code from Settings → Sync → Add a device on that device."}
         </p>
+        <p className="muted small-text">To sync with your phone too, choose a folder inside Google Drive or iCloud Drive: those are the ones Keylo's phone app can reach.</p>
         <div className="form-row">
           <span>Folder</span>
           <div className="form-actions start">
@@ -242,6 +243,9 @@ function SetUpDialog({ mode, run, onClose, onDone }: {
             {folder && <span className="mono small-text">{folder}</span>}
           </div>
         </div>
+        {folder && !phoneReachable(folder) && (
+          <p className="muted small-text">This folder doesn't look like it's in Google Drive or iCloud Drive, so Keylo on your phone won't be able to reach it. Your computers can still sync through it.</p>
+        )}
         <label className="form-row">
           <span>This device's name</span>
           <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} aria-label="Device name" />
@@ -263,6 +267,17 @@ function SetUpDialog({ mode, run, onClose, onDone }: {
       </form>
     </Modal>
   );
+}
+
+/**
+ * Whether a folder looks like it's in Google Drive or iCloud Drive, the folders Keylo's phone app
+ * can reach (a hint only: any folder works between computers).
+ */
+export function phoneReachable(folder: string): boolean {
+  const segs = folder.split(/[\\/]+/).map((s) => s.toLowerCase());
+  const has = (name: string) => segs.includes(name);
+  return has("my drive") || has("shared drives") || has("google drive") || has("icloud drive") || has("iclouddrive")
+    || /library\/mobile documents\/com~apple~clouddocs/i.test(folder.replace(/\\/g, "/"));
 }
 
 /** What the QR code holds: the join code as a link Keylo's phone app opens (its scheme is `keylo`). */

@@ -32,6 +32,15 @@
     "plugins": [
       "expo-dev-client",
       [
+        "expo-camera",
+        {
+          "cameraPermission": "Keylo uses the camera to scan the QR code that links this phone to Keylo on your computer.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": true
+        }
+      ],
+      [
         "expo-local-authentication",
         { "faceIDPermission": "Keylo uses Face ID to unlock your vault." }
       ],

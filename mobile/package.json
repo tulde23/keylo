@@ -9,6 +9,7 @@
     "@ubjs/react-native": "0.31.0-8",
     "expo": "~57.0.34",
     "expo-build-properties": "~57.0.24",
+    "expo-camera": "~57.0.6",
     "expo-dev-client": "~57.0.22",
     "expo-local-authentication": "~57.0.3",
     "expo-splash-screen": "~57.0.12",
