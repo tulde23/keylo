@@ -1,9 +1,11 @@
 import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import React from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { IntroProvider } from './src/brand/Intro';
 import type { Routes } from './src/navigation';
 import DetailScreen from './src/screens/DetailScreen';
 import EditScreen from './src/screens/EditScreen';
@@ -12,6 +14,11 @@ import LockScreen from './src/screens/LockScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
 import { SessionProvider, useSession } from './src/session';
 import { useTheme } from './src/theme';
+
+// The native splash stays up until the intro's first frame, which matches it, is on screen. Then it
+// goes at once: a fade (Android's default) would ghost the still mark over the moving key.
+void SplashScreen.preventAutoHideAsync().catch(() => {});
+SplashScreen.setOptions({ fade: false, duration: 0 });
 
 const Stack = createNativeStackNavigator<Routes>();
 
@@ -44,7 +51,9 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <SessionProvider>
-        <Main />
+        <IntroProvider>
+          <Main />
+        </IntroProvider>
       </SessionProvider>
     </SafeAreaProvider>
   );

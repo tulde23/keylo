@@ -12,13 +12,17 @@
       "supportsTablet": false,
       "infoPlist": {
         "NSFaceIDUsageDescription": "Keylo uses Face ID to unlock your vault."
+      },
+      "icon": {
+        "light": "./assets/icon.png",
+        "dark": "./assets/icon-ios-dark.png",
+        "tinted": "./assets/icon-ios-tinted.png"
       }
     },
     "android": {
       "package": "dev.keylo.app",
       "allowBackup": false,
       "adaptiveIcon": {
-        "backgroundColor": "#6D28D9",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -37,7 +41,38 @@
           "android": { "minSdkVersion": 26 },
           "ios": { "deploymentTarget": "16.4" }
         }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#14121B",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 120,
+          "resizeMode": "contain",
+          "dark": {
+            "backgroundColor": "#14121B",
+            "image": "./assets/splash-icon.png"
+          },
+          "android": {
+            "mdpi": "./assets/splash/splash-icon-mdpi.png",
+            "hdpi": "./assets/splash/splash-icon-hdpi.png",
+            "xhdpi": "./assets/splash/splash-icon-xhdpi.png",
+            "xxhdpi": "./assets/splash/splash-icon-xxhdpi.png",
+            "xxxhdpi": "./assets/splash/splash-icon-xxxhdpi.png",
+            "dark": {
+              "backgroundColor": "#14121B",
+              "mdpi": "./assets/splash/splash-icon-mdpi.png",
+              "hdpi": "./assets/splash/splash-icon-hdpi.png",
+              "xhdpi": "./assets/splash/splash-icon-xhdpi.png",
+              "xxhdpi": "./assets/splash/splash-icon-xxhdpi.png",
+              "xxxhdpi": "./assets/splash/splash-icon-xxxhdpi.png"
+            }
+          }
+        }
       ]
-    ]
+    ],
+    "web": {
+      "favicon": "./assets/favicon.png"
+    }
   }
 }
