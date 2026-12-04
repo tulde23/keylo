@@ -3,8 +3,8 @@
 Status: **Phases 1–4 shipped.** Software boundary + environment isolation + filesystem shielding +
 network isolation. Phase 3 (filesystem) kernel isolation runs on **Linux** (bubblewrap) and **macOS**
 (`sandbox-exec`); **Windows** kernel FS isolation is still open (see the Phase 3 note for why). Phase 4
-(network) is a **cooperative** egress proxy; a *kernel*-level egress boundary that nothing can route
-around is per-OS and still open. Builds on the broker model (`docs/security/agent-access.md`,
+(network) is **kernel-enforced on Linux** (`bwrap --unshare-net` + a bound-in proxy socket) and
+**cooperative** elsewhere. Builds on the broker model (`docs/security/agent-access.md`,
 `docs/security/attack-vectors.md`).
 
 ## The gap this closes
@@ -130,25 +130,35 @@ Until then, on Windows the credential-store shield (3a), the env scrub (Phase 2)
 proxy are the active layers; for a hard filesystem boundary, run the agent in **WSL2** (with
 `--isolate-fs`), a container, or a separate Windows account.
 
-### Phase 4 — network isolation — **SHIPPED (cooperative); kernel enforcement open**
+### Phase 4 — network isolation — **SHIPPED (kernel-enforced on Linux; cooperative elsewhere)**
 
 Make the egress allowlist bound the child's *network*, not just Keylo's own broker check. Opt-in with
-`--isolate-net`.
+`--isolate-net`. The allowlist is the **union of the in-scope secrets' effective egress rules** (own
+rules + folder floor), plus any `--allow-host HOST` for the agent's *own* control-plane (e.g.
+`api.anthropic.com`), which the secrets' allowlists don't name. If a covered secret has **no** egress
+allowlist the union would allow everything, so the proxy is **not started** and `keylo shell` says so.
 
-- `keylo shell … --isolate-net` starts a **local enforcing egress proxy** (`crate::proxy`, loopback,
-  no new dependencies) and points the child at it via `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY` (plus
-  `NO_PROXY=localhost,127.0.0.1,::1`). The proxy allows a `CONNECT`/HTTP target only if its host is on
-  the sandbox's allowlist: the **union of the in-scope secrets' effective egress rules** (own rules +
-  folder floor), plus any `--allow-host HOST` you add for the agent's *own* control-plane (e.g.
-  `api.anthropic.com`), which the secrets' allowlists don't name. So a value the agent holds can't be
-  POSTed to an off-list host by a proxy-respecting client, and the agent still reaches what it needs.
-- If a covered secret has **no** egress allowlist, the union would allow everything, so the proxy is
-  **not started** and `keylo shell` says so (tighten the scope or give the secrets an allowlist).
-- **Cooperative, not yet a kernel boundary.** It binds the proxy environment variables, which
-  well-behaved HTTP clients (curl, most SDKs and agents) honor — but a program can open a raw socket
-  and ignore them. Making egress a boundary nothing can route around is per-OS and pairs with
-  `--isolate-fs`: Linux network namespaces (`--unshare-net` + a filtering relay), platform firewall
-  rules. That kernel-level enforcement is the remaining open work here.
+The enforcing proxy itself is `crate::proxy::EgressProxy` (loopback/UNIX, std only, no new deps): it
+allows a `CONNECT`/HTTP target only if its host is on the allowlist (`egress::host_allowed`), and
+counts refusals. Two strengths:
+
+**Cooperative (every platform).** The proxy listens on loopback TCP and the child is pointed at it via
+`HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY` (plus `NO_PROXY=localhost,127.0.0.1,::1`). Well-behaved HTTP
+clients (curl, most SDKs and agents) honor it — but a program can open a raw socket and ignore it.
+
+**Kernel-enforced (Linux with `bwrap`).** `--isolate-net` runs the child under `bwrap --unshare-net`,
+so the kernel gives it a fresh network namespace with **no network but loopback** — a raw socket to the
+outside has *no route*. The only way out is restored narrowly: the proxy listens on a UNIX socket, that
+socket is **bind-mounted into the sandbox**, and an in-netns forwarder (`keylo __net-bridge`, started
+inside the namespace) presents it as a loopback proxy (`127.0.0.1:3128`) that the child's
+`HTTP(S)_PROXY` points at. So every byte out passes the allowlist, enforced by the kernel rather than by
+the child's cooperation — and it composes with `--isolate-fs` in the *same* `bwrap` invocation (one
+namespace, files hidden + network bounded). Rootless: it uses bubblewrap's user+network namespaces, no
+`iptables`/`nft`/root. UNIX-socket crossing and the forwarder are unit-tested; the full `bwrap` path
+should be validated on Linux before relying on it.
+
+Still open: a kernel egress boundary on **macOS** (`--isolate-net` there stays cooperative) and
+**Windows** (same, pending a kernel sandbox backend).
 
 ## What each phase closes
 
@@ -161,7 +171,7 @@ Make the egress allowlist bound the child's *network*, not just Keylo's own brok
 | Agent feeds a secret to an arbitrary program | command allowlist | command allowlist | command allowlist | command allowlist | — |
 | Agent reuses your cloud login via a CLI (`aws`, `gcloud`…) | **open** | open | open | **shielded** (CLIs see no creds) | shielded |
 | Agent reads `~/.ssh`, `~/.aws` files directly | **open** (it's you) | open | open | **hidden on Linux/macOS** (`--isolate-fs`); open on Windows | hidden |
-| Agent POSTs an extracted value off-allowlist | redaction (shallow) | redaction | redaction | redaction | **blocked for proxy-respecting clients** (`--isolate-net`); raw sockets still open until kernel enforcement |
+| Agent POSTs an extracted value off-allowlist | redaction (shallow) | redaction | redaction | redaction | **kernel-blocked on Linux** (`--isolate-net`: no route off-allowlist); cooperative (proxy env) on macOS/Windows |
 
 ## Residual / open questions
 

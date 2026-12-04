@@ -1,20 +1,24 @@
-//! Phase 4 — a local **enforcing egress proxy** for `keylo shell`.
+//! Phase 4 — the **enforcing egress proxy** for `keylo shell`, plus the pieces that make it a *kernel*
+//! boundary on Linux.
 //!
 //! The command and egress allowlists bound what a *keyed* broker call may do, but a sandboxed agent
 //! still has a general network stack: a value it was legitimately handed (or extracted) can be POSTed
 //! anywhere. This proxy turns the sandbox's egress allowlist — the union of its in-scope secrets'
-//! effective rules — into a boundary the child's HTTP(S) traffic must pass: `keylo shell` points the
-//! child at it via `HTTP_PROXY`/`HTTPS_PROXY`, and it allows a connection only to an allowlisted host.
+//! effective rules — into a boundary the child's HTTP(S) traffic must pass: it allows a connection
+//! only to an allowlisted host.
 //!
-//! Honest scope: this is **cooperative** by default — it binds the proxy environment variables, which
-//! well-behaved HTTP clients (curl, most SDKs, agents) honor, but a program can open a raw socket and
-//! ignore the proxy. Making egress a *kernel* boundary (so nothing can route around the proxy) is
-//! per-OS and pairs with filesystem isolation (`--isolate-fs`): Linux network namespaces, platform
-//! firewall rules. The proxy is the cross-platform, testable layer under that; see
-//! `docs/design/sandboxed-shell.md`.
+//! Two enforcement strengths:
 //!
-//! No new dependencies: a small blocking `CONNECT`/HTTP proxy on the standard library. It serves only
-//! loopback and lives for the shell's lifetime.
+//! - **Cooperative (every platform).** `keylo shell … --isolate-net` binds `HTTP_PROXY`/`HTTPS_PROXY`,
+//!   which well-behaved HTTP clients honor — but a program can open a raw socket and ignore them.
+//! - **Kernel-enforced (Linux, with `bwrap`).** The child runs under `bwrap --unshare-net`, so the
+//!   kernel gives it *no network except loopback*. The proxy listens on a UNIX socket bind-mounted
+//!   into the sandbox; an in-netns forwarder ([`run_bridge`]) presents it as `127.0.0.1:PORT`. Any
+//!   socket the child opens to anywhere else has no route — the allowlist is enforced by the kernel,
+//!   not by the child's cooperation. See `docs/design/sandboxed-shell.md`.
+//!
+//! No new dependencies: a small blocking `CONNECT`/HTTP proxy on the standard library, serving only
+//! loopback / a private UNIX socket for the shell's lifetime.
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
@@ -23,49 +27,81 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-/// A running loopback egress proxy. Dropping it (or calling [`stop`](EgressProxy::stop)) tells the
-/// accept loop to exit; in-flight tunnels end when their peers close.
+/// A read+write stream the proxy can relay (a TCP socket, or a UNIX socket on Linux). The relay needs
+/// to split a stream across two threads and half-close each direction, so the trait adds a clone and a
+/// write-shutdown over the std streams.
+pub trait Duplex: Read + Write + Send + 'static {
+    fn clone_box(&self) -> std::io::Result<Box<dyn Duplex>>;
+    fn shutdown_write(&self);
+}
+
+impl Duplex for TcpStream {
+    fn clone_box(&self) -> std::io::Result<Box<dyn Duplex>> {
+        Ok(Box::new(self.try_clone()?))
+    }
+    fn shutdown_write(&self) {
+        let _ = self.shutdown(Shutdown::Write);
+    }
+}
+
+#[cfg(unix)]
+impl Duplex for std::os::unix::net::UnixStream {
+    fn clone_box(&self) -> std::io::Result<Box<dyn Duplex>> {
+        Ok(Box::new(self.try_clone()?))
+    }
+    fn shutdown_write(&self) {
+        let _ = self.shutdown(Shutdown::Write);
+    }
+}
+
+/// A running egress proxy. Dropping it (or calling [`stop`](EgressProxy::stop)) tells the accept loop
+/// to exit; in-flight tunnels end when their peers close.
 pub struct EgressProxy {
-    addr: SocketAddr,
+    endpoint: String,
+    unix_path: Option<std::path::PathBuf>,
     stop: Arc<AtomicBool>,
     denied: Arc<AtomicU64>,
     handle: Option<JoinHandle<()>>,
 }
 
 impl EgressProxy {
-    /// Binds a loopback port and starts serving. `rules` is the sandbox's egress allowlist (empty
-    /// means unrestricted — but the caller should simply not start a proxy in that case). Allowed
-    /// hosts are matched by [`keylo_core::egress::host_allowed`].
+    /// Binds a loopback TCP port and starts serving. `rules` is the sandbox's egress allowlist (empty
+    /// means unrestricted — the caller should not start a proxy in that case).
     pub fn start(rules: Vec<String>) -> std::io::Result<Self> {
         let listener = TcpListener::bind(("127.0.0.1", 0))?;
-        let addr = listener.local_addr()?;
+        let addr: SocketAddr = listener.local_addr()?;
         listener.set_nonblocking(true)?;
-        let stop = Arc::new(AtomicBool::new(false));
-        let denied = Arc::new(AtomicU64::new(0));
+        let (stop, denied) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU64::new(0)));
         let rules = Arc::new(rules);
-        let (s2, d2) = (stop.clone(), denied.clone());
-        let handle = std::thread::spawn(move || {
-            while !s2.load(Ordering::Relaxed) {
-                match listener.accept() {
-                    Ok((client, _)) => {
-                        let (rules, denied) = (rules.clone(), d2.clone());
-                        std::thread::spawn(move || {
-                            let _ = handle_client(client, &rules, &denied);
-                        });
-                    }
-                    Err(e) if e.kind() == ErrorKind::WouldBlock => {
-                        std::thread::sleep(Duration::from_millis(40));
-                    }
-                    Err(_) => break,
-                }
-            }
-        });
-        Ok(EgressProxy { addr, stop, denied, handle: Some(handle) })
+        let (s2, d2, r2) = (stop.clone(), denied.clone(), rules.clone());
+        let handle = std::thread::spawn(move || loop_accept_tcp(listener, s2, d2, r2));
+        Ok(EgressProxy { endpoint: addr.to_string(), unix_path: None, stop, denied, handle: Some(handle) })
     }
 
-    /// The `host:port` to hand clients as their proxy (always loopback).
+    /// Binds a private UNIX socket at `path` and starts serving (Linux kernel-enforced mode). The
+    /// socket is bind-mounted into the sandbox; the in-netns [`run_bridge`] forwards loopback TCP to it.
+    #[cfg(unix)]
+    pub fn start_unix(rules: Vec<String>, path: std::path::PathBuf) -> std::io::Result<Self> {
+        use std::os::unix::net::UnixListener;
+        let _ = std::fs::remove_file(&path);
+        let listener = UnixListener::bind(&path)?;
+        listener.set_nonblocking(true)?;
+        let (stop, denied) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU64::new(0)));
+        let rules = Arc::new(rules);
+        let (s2, d2, r2) = (stop.clone(), denied.clone(), rules.clone());
+        let handle = std::thread::spawn(move || loop_accept_unix(listener, s2, d2, r2));
+        Ok(EgressProxy {
+            endpoint: path.to_string_lossy().into_owned(),
+            unix_path: Some(path),
+            stop,
+            denied,
+            handle: Some(handle),
+        })
+    }
+
+    /// The `host:port` (TCP mode) or socket path (UNIX mode) clients reach the proxy at.
     pub fn endpoint(&self) -> String {
-        self.addr.to_string()
+        self.endpoint.clone()
     }
 
     /// How many connections the proxy refused for being off the allowlist.
@@ -79,6 +115,9 @@ impl EgressProxy {
         if let Some(h) = self.handle.take() {
             let _ = h.join();
         }
+        if let Some(p) = &self.unix_path {
+            let _ = std::fs::remove_file(p);
+        }
     }
 }
 
@@ -88,25 +127,52 @@ impl Drop for EgressProxy {
     }
 }
 
-/// Reads the request head (up to the blank line) from `client`, keeping any bytes already past it.
-fn read_head(client: &mut TcpStream) -> std::io::Result<(String, Vec<u8>)> {
+fn loop_accept_tcp(listener: TcpListener, stop: Arc<AtomicBool>, denied: Arc<AtomicU64>, rules: Arc<Vec<String>>) {
+    while !stop.load(Ordering::Relaxed) {
+        match listener.accept() {
+            Ok((client, _)) => {
+                let (rules, denied) = (rules.clone(), denied.clone());
+                std::thread::spawn(move || handle_client(Box::new(client), &rules, &denied));
+            }
+            Err(e) if e.kind() == ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(40)),
+            Err(_) => break,
+        }
+    }
+}
+
+#[cfg(unix)]
+fn loop_accept_unix(
+    listener: std::os::unix::net::UnixListener,
+    stop: Arc<AtomicBool>,
+    denied: Arc<AtomicU64>,
+    rules: Arc<Vec<String>>,
+) {
+    while !stop.load(Ordering::Relaxed) {
+        match listener.accept() {
+            Ok((client, _)) => {
+                let (rules, denied) = (rules.clone(), denied.clone());
+                std::thread::spawn(move || handle_client(Box::new(client), &rules, &denied));
+            }
+            Err(e) if e.kind() == ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(40)),
+            Err(_) => break,
+        }
+    }
+}
+
+/// Reads the request head (up to the blank line) from `client`.
+fn read_head(client: &mut dyn Read) -> std::io::Result<String> {
     let mut buf = Vec::with_capacity(1024);
     let mut byte = [0u8; 1];
     loop {
-        let n = client.read(&mut byte)?;
-        if n == 0 {
+        if client.read(&mut byte)? == 0 {
             break;
         }
         buf.push(byte[0]);
-        if buf.ends_with(b"\r\n\r\n") {
+        if buf.ends_with(b"\r\n\r\n") || buf.len() > 64 * 1024 {
             break;
         }
-        if buf.len() > 64 * 1024 {
-            break; // a runaway head is not a real client
-        }
     }
-    let head = String::from_utf8_lossy(&buf).into_owned();
-    Ok((head, Vec::new()))
+    Ok(String::from_utf8_lossy(&buf).into_owned())
 }
 
 /// The CONNECT/absolute-URI target host (lowercased, no port) and the `host:port` to dial.
@@ -116,12 +182,10 @@ fn parse_target(head: &str) -> Option<(String, String)> {
     let method = parts.next()?;
     let target = parts.next()?;
     if method.eq_ignore_ascii_case("CONNECT") {
-        // authority-form: host:port
         let host = target.split(':').next()?.to_ascii_lowercase();
         let dial = if target.contains(':') { target.to_string() } else { format!("{target}:443") };
         return Some((host, dial));
     }
-    // Plain HTTP: absolute-form URI, else the Host header.
     if let Some(rest) = target.split("://").nth(1) {
         let authority = rest.split('/').next().unwrap_or("");
         if !authority.is_empty() {
@@ -137,8 +201,8 @@ fn parse_target(head: &str) -> Option<(String, String)> {
     Some((host, dial))
 }
 
-fn handle_client(mut client: TcpStream, rules: &[String], denied: &AtomicU64) -> std::io::Result<()> {
-    let (head, _) = read_head(&mut client)?;
+fn handle_client(mut client: Box<dyn Duplex>, rules: &[String], denied: &AtomicU64) -> std::io::Result<()> {
+    let head = read_head(&mut client)?;
     let is_connect = head.split_whitespace().next().is_some_and(|m| m.eq_ignore_ascii_case("CONNECT"));
     let Some((host, dial)) = parse_target(&head) else {
         let _ = client.write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n");
@@ -164,33 +228,33 @@ fn handle_client(mut client: TcpStream, rules: &[String], denied: &AtomicU64) ->
         }
     };
     if is_connect {
-        // Tunnel: acknowledge, then relay raw bytes both ways (TLS rides over this untouched).
         client.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")?;
     } else {
-        // Plain HTTP: replay the request head we already consumed, then relay.
         let mut up = upstream.try_clone()?;
         up.write_all(head.as_bytes())?;
     }
-    pump(client, upstream);
+    pump(client, Box::new(upstream));
     Ok(())
 }
 
-/// Relays bytes between the two sockets until either side closes: one thread copies client→upstream,
-/// this thread copies upstream→client.
-fn pump(client: TcpStream, upstream: TcpStream) {
-    let mut client_r = client;
-    let mut upstream_r = upstream;
-    let (Ok(mut client_w), Ok(mut upstream_w)) = (client_r.try_clone(), upstream_r.try_clone()) else { return };
+/// Relays bytes between two duplex streams until either side closes: one thread each direction. `a`
+/// and `b` each keep a read handle (the original) and a write clone, so the two directions are
+/// independent and each half-closes when its source ends.
+fn pump(a: Box<dyn Duplex>, b: Box<dyn Duplex>) {
+    let (Ok(a_w), Ok(b_w)) = (a.clone_box(), b.clone_box()) else { return };
+    let (mut a_r, mut b_w) = (a, b_w); // a_r reads a; b_w writes b
+    let (mut b_r, mut a_w) = (b, a_w); // b_r reads b; a_w writes a
     let t = std::thread::spawn(move || {
-        let _ = copy(&mut client_r, &mut upstream_w); // client → upstream
-        let _ = upstream_w.shutdown(Shutdown::Write);
+        let _ = copy(&mut *a_r, &mut *b_w); // a → b
+        b_w.shutdown_write();
     });
-    let _ = copy(&mut upstream_r, &mut client_w); // upstream → client
-    let _ = client_w.shutdown(Shutdown::Write);
+    let _ = copy(&mut *b_r, &mut *a_w); // b → a
+    a_w.shutdown_write();
     let _ = t.join();
 }
 
-fn copy(from: &mut TcpStream, to: &mut TcpStream) -> std::io::Result<()> {
+/// Copies `from` → `to` until EOF.
+fn copy<R: Read + ?Sized, W: Write + ?Sized>(from: &mut R, to: &mut W) -> std::io::Result<()> {
     let mut buf = [0u8; 16 * 1024];
     loop {
         let n = match from.read(&mut buf) {
@@ -201,6 +265,26 @@ fn copy(from: &mut TcpStream, to: &mut TcpStream) -> std::io::Result<()> {
         };
         to.write_all(&buf[..n])?;
     }
+}
+
+/// The in-netns forwarder (Linux kernel-enforced mode): serves `listener` (loopback TCP inside the
+/// sandbox's network namespace) and forwards each connection to the proxy's UNIX socket at `unix_path`
+/// (bind-mounted in). This is the *only* path out of the child's otherwise network-less namespace. The
+/// caller binds the listener first so a bind failure (e.g. loopback down) surfaces clearly.
+#[cfg(unix)]
+pub fn serve_bridge(listener: TcpListener, unix_path: &str) -> std::io::Result<()> {
+    use std::os::unix::net::UnixStream;
+    let unix_path = unix_path.to_string();
+    for client in listener.incoming() {
+        let Ok(client) = client else { continue };
+        let unix_path = unix_path.clone();
+        std::thread::spawn(move || {
+            if let Ok(up) = UnixStream::connect(&unix_path) {
+                pump(Box::new(client), Box::new(up));
+            }
+        });
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -233,7 +317,6 @@ mod tests {
 
     #[test]
     fn allowlisted_host_connects_and_offlist_is_refused() {
-        // A stand-in upstream the allowlist will name by its loopback host.
         let upstream = TcpListener::bind("127.0.0.1:0").unwrap();
         let up_addr = upstream.local_addr().unwrap();
         std::thread::spawn(move || {
@@ -242,18 +325,14 @@ mod tests {
                 let _ = s.read(&mut b);
                 let _ = s.write_all(b"pong");
                 let _ = s.flush();
-                // Keep the connection open until the client closes, so the reply isn't lost to an
-                // early FIN racing the proxy's relay.
                 let mut sink = [0u8; 64];
                 let _ = s.read(&mut sink);
             }
         });
-        // Allow only 127.0.0.1; the proxy should tunnel a CONNECT to it and 403 anything else.
         let proxy = EgressProxy::start(vec!["127.0.0.1".into()]).unwrap();
 
         let mut c = TcpStream::connect(proxy.endpoint()).unwrap();
         c.write_all(format!("CONNECT 127.0.0.1:{} HTTP/1.1\r\n\r\n", up_addr.port()).as_bytes()).unwrap();
-        // Drain the full "HTTP/1.1 200 …\r\n\r\n" ack before using the tunnel.
         let ack = read_until_blank(&mut c);
         assert!(ack.starts_with("HTTP/1.1 200"), "ack was: {ack:?}");
         c.write_all(b"ping").unwrap();
@@ -266,5 +345,44 @@ mod tests {
         let resp = read_until_blank(&mut c2);
         assert!(resp.starts_with("HTTP/1.1 403"), "resp was: {resp:?}");
         assert_eq!(proxy.denied_count(), 1);
+    }
+
+    // The UNIX-socket proxy + the in-netns forwarder, end to end (Linux/Unix only).
+    #[cfg(unix)]
+    #[test]
+    fn unix_proxy_through_the_loopback_bridge() {
+        let upstream = TcpListener::bind("127.0.0.1:0").unwrap();
+        let up_addr = upstream.local_addr().unwrap();
+        std::thread::spawn(move || {
+            if let Ok((mut s, _)) = upstream.accept() {
+                let mut b = [0u8; 16];
+                let _ = s.read(&mut b);
+                let _ = s.write_all(b"pong");
+                let _ = s.flush();
+                let mut sink = [0u8; 64];
+                let _ = s.read(&mut sink);
+            }
+        });
+        let sock = std::env::temp_dir().join(format!("keylo-proxy-test-{}.sock", std::process::id()));
+        let _proxy = EgressProxy::start_unix(vec!["127.0.0.1".into()], sock.clone()).unwrap();
+        // The forwarder the sandbox would run: loopback TCP → the proxy's UNIX socket.
+        let bridge = TcpListener::bind("127.0.0.1:0").unwrap();
+        let bridge_addr = bridge.local_addr().unwrap();
+        drop(bridge); // hand the port to run_bridge
+        let sock_s = sock.to_string_lossy().into_owned();
+        let bl = TcpListener::bind(bridge_addr).unwrap();
+        std::thread::spawn(move || {
+            let _ = serve_bridge(bl, &sock_s);
+        });
+        std::thread::sleep(Duration::from_millis(100));
+
+        let mut c = TcpStream::connect(bridge_addr).unwrap();
+        c.write_all(format!("CONNECT 127.0.0.1:{} HTTP/1.1\r\n\r\n", up_addr.port()).as_bytes()).unwrap();
+        let ack = read_until_blank(&mut c);
+        assert!(ack.starts_with("HTTP/1.1 200"), "ack was: {ack:?}");
+        c.write_all(b"ping").unwrap();
+        let mut pong = [0u8; 4];
+        c.read_exact(&mut pong).unwrap();
+        assert_eq!(&pong, b"pong");
     }
 }

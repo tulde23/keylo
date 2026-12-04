@@ -99,11 +99,23 @@ pub const SECRET_HOME_DIRS: &[&str] =
     &[".ssh", ".aws", ".config/gcloud", ".kube", ".docker", ".azure", ".gnupg", ".config/gh", ".netrc", ".npmrc"];
 
 /// Builds the argv that runs `inner` under **bubblewrap** (`bwrap`) on Linux: `$HOME` and the working
-/// directory stay read-write, the system is read-only, and each well-known credential directory is
-/// hidden behind an empty tmpfs — so the agent can't read `~/.ssh`, `~/.aws`, etc. `shares` are paths
-/// to leave visible (un-hide). Pure and unit-testable; the caller runs it only on Linux with `bwrap`
-/// present. This is opt-in (`--isolate-fs`) and should be validated on Linux before relying on it.
-pub fn bwrap_command(bwrap: &str, home: &str, inner: &[String], shares: &[String]) -> Vec<String> {
+/// directory stay read-write and the system is read-only. When `hide_secrets` is set (that's
+/// `--isolate-fs`), each well-known credential directory is hidden behind an empty tmpfs so the agent
+/// can't read `~/.ssh`, `~/.aws`, etc.; `shares` are paths to leave visible. When `unshare_net` is set
+/// (that's the Linux kernel-enforced `--isolate-net`), the child gets a fresh network namespace —
+/// *no* network but loopback, which bwrap configures — and `bind_socket` (the egress proxy's UNIX
+/// socket) is bind-mounted in so the in-netns forwarder can still reach the proxy. Pure and
+/// unit-testable; the caller runs it only on Linux with `bwrap` present, and should validate on Linux
+/// before relying on it.
+pub fn bwrap_command(
+    bwrap: &str,
+    home: &str,
+    inner: &[String],
+    shares: &[String],
+    hide_secrets: bool,
+    unshare_net: bool,
+    bind_socket: Option<&str>,
+) -> Vec<String> {
     let mut a: Vec<String> = vec![bwrap.to_string()];
     let mut push = |args: &[&str]| a.extend(args.iter().map(|s| s.to_string()));
     // Read-only system, a private /proc, /dev and /tmp, then $HOME and the CWD read-write.
@@ -114,14 +126,24 @@ pub fn bwrap_command(bwrap: &str, home: &str, inner: &[String], shares: &[String
     push(&["--bind", home, home]);
     push(&["--chdir", "."]);
     // Hide each credential directory behind an empty tmpfs, unless explicitly shared.
-    for rel in SECRET_HOME_DIRS {
-        let path = format!("{}/{}", home.trim_end_matches('/'), rel);
-        if shares.iter().any(|s| s == &path || s == rel) {
-            continue;
+    if hide_secrets {
+        for rel in SECRET_HOME_DIRS {
+            let path = format!("{}/{}", home.trim_end_matches('/'), rel);
+            if shares.iter().any(|s| s == &path || s == rel) {
+                continue;
+            }
+            push(&["--tmpfs", &path]);
         }
-        push(&["--tmpfs", &path]);
     }
-    push(&["--die-with-parent", "--unshare-ipc", "--unshare-uts", "--"]);
+    push(&["--die-with-parent", "--unshare-ipc", "--unshare-uts"]);
+    if unshare_net {
+        push(&["--unshare-net"]);
+    }
+    // Bind the proxy socket in AFTER the /tmp tmpfs so it isn't masked (bwrap creates parent dirs).
+    if let Some(sock) = bind_socket {
+        push(&["--bind", sock, sock]);
+    }
+    push(&["--"]);
     a.extend(inner.iter().cloned());
     a
 }
@@ -191,12 +213,40 @@ mod shield_tests {
 
     #[test]
     fn bwrap_hides_secret_dirs_but_keeps_home_and_can_share() {
-        let argv = bwrap_command("/usr/bin/bwrap", "/home/me", &["claude".into(), "-p".into()], &[".aws".into()]);
+        let argv = bwrap_command(
+            "/usr/bin/bwrap",
+            "/home/me",
+            &["claude".into(), "-p".into()],
+            &[".aws".into()],
+            true,  // hide_secrets
+            false, // unshare_net
+            None,
+        );
         assert_eq!(argv[0], "/usr/bin/bwrap");
         assert!(argv.windows(2).any(|w| w[0] == "--bind" && w[1] == "/home/me")); // HOME stays
         assert!(argv.windows(2).any(|w| w[0] == "--tmpfs" && w[1] == "/home/me/.ssh")); // .ssh hidden
         assert!(!argv.windows(2).any(|w| w[0] == "--tmpfs" && w[1] == "/home/me/.aws")); // .aws shared
+        assert!(!argv.iter().any(|s| s == "--unshare-net")); // no netns
         assert_eq!(&argv[argv.len() - 2..], &["claude".to_string(), "-p".to_string()]); // command last
+    }
+
+    #[test]
+    fn bwrap_netns_binds_the_socket_and_can_skip_secret_hiding() {
+        let argv = bwrap_command(
+            "/usr/bin/bwrap",
+            "/home/me",
+            &["sh".into()],
+            &[],
+            false, // hide_secrets off → net-only isolation
+            true,  // unshare_net
+            Some("/tmp/keylo/p.sock"),
+        );
+        assert!(argv.iter().any(|s| s == "--unshare-net")); // fresh netns, loopback only
+        assert!(!argv.windows(2).any(|w| w[0] == "--tmpfs" && w[1] == "/home/me/.ssh")); // not hidden
+        // The proxy socket is bound in, after the /tmp tmpfs so it isn't masked.
+        let tmpfs_tmp = argv.windows(2).position(|w| w[0] == "--tmpfs" && w[1] == "/tmp").unwrap();
+        let bind_sock = argv.windows(2).position(|w| w[0] == "--bind" && w[1] == "/tmp/keylo/p.sock").unwrap();
+        assert!(bind_sock > tmpfs_tmp, "socket bind must come after the /tmp tmpfs");
     }
 }
 
