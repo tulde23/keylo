@@ -1,4 +1,4 @@
-//! keylo policy: review Keylo's signed policy (docs/design/signed-policy.md). Shows what protects it,
+//! keylo policy: review Keylo's signed policy (ARCHITECTURE.md, "Signed policy"). Shows what protects it,
 //! which documents or secrets were changed outside Keylo, a diff of each outside change, and lets you
 //! accept or discard it with one approval. Also the one-line warning other commands print when the
 //! policy was tampered with.

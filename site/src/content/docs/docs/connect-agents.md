@@ -1,0 +1,61 @@
+---
+title: Connect your AI apps
+description: Connect Claude Code, Claude Desktop, Cursor, VS Code and other AI apps to Keylo.
+---
+
+Keylo works with any AI app that supports [MCP](https://modelcontextprotocol.io) (the Model Context
+Protocol). The app starts `keylo mcp`, which gives it Keylo's [tools](/docs/mcp-tools/). Each app
+gets its own [access key](/docs/access-keys/).
+
+## One click, in the app
+
+Open the **Agents** page and choose **Connect an app…**. Pick the app, choose what its key covers,
+and Keylo adds itself to that app's settings. Keylo can connect:
+
+- Claude Code
+- Claude Desktop
+- ChatGPT and Codex
+- VS Code (GitHub Copilot)
+- GitHub Copilot CLI
+- Cursor
+- Windsurf
+- Google Antigravity
+- Gemini CLI
+- Kiro
+- JetBrains Junie
+- LM Studio
+
+Restart the app (in Claude Code, run `/mcp`) to load Keylo's tools.
+
+## Claude Code, from a terminal
+
+```bash
+keylo keys create "Claude Code" --category dev --add-to-claude      # or --all
+```
+
+This makes a key covering the `dev` folder and registers Keylo in Claude Code's user settings. To do
+it by hand:
+
+```bash
+claude mcp add keylo --scope user --env KEYLO_ACCESS_KEY=kyl_… -- "/path/to/keylo" mcp
+```
+
+:::caution
+Keep the access key in your **user** settings. Never put it in a project's `.mcp.json`, where it
+could be committed.
+:::
+
+## Any other MCP app
+
+Choose **Another app** on the Agents page for the settings to copy, or set it up yourself: the
+command is `keylo mcp`, with your access key in the `KEYLO_ACCESS_KEY` environment variable.
+
+## Check the connection
+
+The **Agents** page shows which apps are connected and with which key. Running `keylo mcp` in a
+terminal explains itself and shows the same.
+
+## Run an agent in a sandbox
+
+For more isolation, choose **A coding agent, in a sandbox** on the Agents page, or use
+[Keylo shell](/docs/keylo-shell/) from a terminal.

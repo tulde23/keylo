@@ -1,0 +1,316 @@
+---
+// keylo.dev landing page. Matches the approved design (dark violet, aurora behind the hero).
+import '@fontsource/inter/400.css';
+import '@fontsource/inter/500.css';
+import '@fontsource/inter/600.css';
+import '@fontsource/space-grotesk/500.css';
+import '@fontsource/space-grotesk/600.css';
+import '@fontsource/space-grotesk/700.css';
+import '@fontsource/jetbrains-mono/400.css';
+import { Image } from 'astro:assets';
+import Mark from '../components/Mark.astro';
+import DownloadScript from '../components/DownloadScript.astro';
+import homeShot from '../assets/screens/desktop-home.png';
+
+// Phone screenshots are optional: until phone-list.png is added, a marked placeholder shows.
+const screens = import.meta.glob<{ default: ImageMetadata }>('../assets/screens/phone-*.png', { eager: true });
+const phoneList = screens['../assets/screens/phone-list.png']?.default;
+
+const GH = 'https://github.com/tulde23/keylo';
+const RELEASES = `${GH}/releases/latest`;
+const title = 'Keylo: your secrets, in hand. Your agents, hands off.';
+const description =
+  'Keylo keeps your passwords, API keys and one-time codes in an encrypted vault on your computer and your phone. AI agents can use those secrets to run commands and call APIs, without ever reading them.';
+---
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{title}</title>
+<meta name="description" content={description}>
+<link rel="canonical" href="https://keylo.dev/">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#14121B">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://keylo.dev/">
+<meta property="og:title" content={title}>
+<meta property="og:description" content={description}>
+<meta property="og:image" content="https://keylo.dev/og.png">
+<meta property="og:image:width" content="1024">
+<meta property="og:image:height" content="500">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap bar">
+    <a href="/" class="brand" aria-label="Keylo home"><Mark size={30} /><span>Keylo</span></a>
+    <nav class="navlinks" aria-label="Main">
+      <a href="#agents">For agents</a>
+      <a href="#you">For you</a>
+      <a href="#security">Security</a>
+      <a href="/docs/">Docs</a>
+      <a href={GH}>GitHub</a>
+    </nav>
+    <a href="#download" class="btn primary sm">Download</a>
+  </div>
+</header>
+
+<main id="main">
+<section id="top" class="hero-sec">
+  <div class="aurora" aria-hidden="true"></div>
+  <div class="wrap hero">
+    <div class="hero-copy">
+      <span class="pill">Desktop · Phone · Command line · MCP</span>
+      <h1>Your secrets, in hand.<br><span>Your agents, hands off.</span></h1>
+      <p class="lead">Keylo keeps your passwords, API keys and one-time codes in an encrypted vault on your computer and your phone. And it lets AI agents use those secrets to run commands and call APIs, without ever reading the values.</p>
+      <div class="ctas">
+        <a href={RELEASES} data-download="windows" class="btn primary lg">Download for Windows</a>
+        <a href="#download" class="btn ghost lg">macOS, Linux and phone</a>
+      </div>
+      <p class="fine">Free to use · Source available (<a href="/license/">BUSL-1.1</a>) · No account, no cloud of ours</p>
+    </div>
+    <div class="hero-art" aria-hidden="true">
+      <div class="term">
+        <div class="dots"><span></span><span></span><span></span></div>
+<pre><span class="c"># the agent asks Keylo to run it</span>
+<span class="k">run_with_secrets</span>(
+  command: "gh release list",
+  env: &#123; GH_TOKEN: "dev/github-token" &#125;
+)
+<span class="c"># the agent gets the output…</span>
+v2.5.0  Latest  2026-12-04
+<span class="c"># …and if the token shows up, it's redacted:</span>
+GH_TOKEN=<span class="r">[keylo:dev/github-token]</span></pre>
+      </div>
+      <div class="phone">
+        <Mark size={56} dark="#7C3AED" light="#DDD6FE" />
+        <p class="ph-title">Keylo is locked</p>
+        <p class="ph-sub">Unlock to see your secrets</p>
+        <div class="ph-finger"></div>
+        <span class="ph-btn">Unlock</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="agents" class="sec">
+  <div class="wrap stack">
+    <div class="intro">
+      <span class="eyebrow">FOR YOUR AGENTS</span>
+      <h2>Every usual way of giving an agent a secret leaks it. Keylo doesn't.</h2>
+      <p>A .env file, a pasted key, an environment variable: the value ends up in the agent's context, its logs and its provider's servers. Keylo hands the secret to the command or the HTTP request instead, and removes it from what comes back.</p>
+    </div>
+    <div class="g3">
+      <div class="card"><h3>Run a command</h3><p>The secret reaches the program as an environment variable or a temporary file, and is hidden in its output.</p></div>
+      <div class="card"><h3>Call an API</h3><p>Keylo makes the request with the key added, and only to the sites you allow.</p></div>
+      <div class="card"><h3>You approve the rest</h3><p>Each agent gets its own access key. Anything outside it asks you first, with Windows Hello, Touch ID or your system password.</p></div>
+    </div>
+    <a href="/docs/agents/" class="more">How agents use secrets →</a>
+  </div>
+</section>
+
+<section id="you" class="sec alt">
+  <div class="wrap g2 you">
+    <div class="stack-sm">
+      <span class="eyebrow">FOR YOU</span>
+      <h2>A vault on your desk and in your pocket.</h2>
+      <p class="body">Logins, API keys, SSH keys, cards, notes and one-time codes, in folders, with search. The phone app unlocks with your fingerprint or face, and keeps its key in the phone's secure hardware.</p>
+      <ul class="dots-list">
+        <li>Sync between your devices through a folder in Google Drive or iCloud Drive. Your data never touches a server of ours.</li>
+        <li>Every use and every change is in an activity log you can read.</li>
+        <li>Import from 1Password, Bitwarden or your browser, or link live to 1Password and AWS Secrets Manager.</li>
+      </ul>
+    </div>
+    <div class="shots">
+      <Image src={homeShot} alt="The Keylo desktop app's Home: a search box, pinned folders and secrets, and recent secrets" class="shot-desk" widths={[640, 1100]} sizes="(max-width: 860px) 100vw, 560px" />
+      {phoneList
+        ? <Image src={phoneList} alt="The Keylo phone app: a list of secrets in folders" class="shot-phone" widths={[240, 480]} sizes="200px" />
+        : <div class="shot-phone placeholder" role="img" aria-label="Phone app screenshot coming soon">[Phone screenshot: coming soon]</div>}
+    </div>
+  </div>
+</section>
+
+<section id="security" class="sec">
+  <div class="wrap stack">
+    <div class="intro">
+      <span class="eyebrow">SECURITY</span>
+      <h2>Encrypted on your device, unlocked by you, logged for you.</h2>
+    </div>
+    <div class="g3">
+      <div class="rule"><h3>Encrypted at rest</h3><p>AES-256-GCM, with the key held by your operating system: Windows, the macOS Keychain, your Linux keyring, or the phone's secure hardware.</p></div>
+      <div class="rule"><h3>You are the gate</h3><p>Showing a value, widening an agent's access or deleting asks for Windows Hello, Touch ID, your fingerprint or your password.</p></div>
+      <div class="rule"><h3>Rules that can't be quietly changed</h3><p>Where a secret may be sent and which commands may use it are signed, so a rule changed behind Keylo's back has no effect.</p></div>
+    </div>
+    <a href="/docs/security/" class="more">Read how Keylo protects your secrets →</a>
+  </div>
+</section>
+
+<section id="download" class="sec alt">
+  <div class="wrap g2 dl">
+    <div class="stack-sm">
+      <h2>Set up in three commands.</h2>
+      <p class="body">Install the desktop app or just the command line, add a secret, and give your agent a key of its own.</p>
+      <div class="dl-btns">
+        <a href={RELEASES} data-download="windows" class="btn primary">Windows</a>
+        <a href={RELEASES} data-download="macos" class="btn ghost">macOS</a>
+        <a href={RELEASES} data-download="linux" class="btn ghost">Linux</a>
+        <span class="btn ghost soon" aria-disabled="true">iPhone · Coming soon</span>
+        <span class="btn ghost soon" aria-disabled="true">Android · Coming soon</span>
+      </div>
+      <p class="fine">Windows 10 or 11 (x64) · macOS on Apple silicon · Linux x64 and ARM64. Other files, winget and Chocolatey: <a href="/docs/install/">Install</a>.</p>
+    </div>
+<pre class="code"><span class="c"># 1. add a secret (the value is asked for, never shown)</span>
+keylo set github-token --category dev
+<span class="c"># 2. use it in a command</span>
+keylo run --env GITHUB_TOKEN=github-token -- gh repo list
+<span class="c"># 3. give Claude Code its own key for the dev folder</span>
+keylo keys create "Claude Code" --category dev --add-to-claude</pre>
+  </div>
+</section>
+
+<section class="sec tight">
+  <div class="wrap stack-sm">
+    <h2 class="h2-sm">What Keylo doesn't do</h2>
+    <div class="g3 nots">
+      <p>It can't protect a secret from a program you hand it to: a command that prints or sends its token still can. Keylo limits which programs and sites get it.</p>
+      <p>It doesn't protect against malware already running as you while Keylo is unlocked.</p>
+      <p>It doesn't host your data. Sync goes through your own Google Drive or iCloud Drive folder, so if you lose every device and your backup, Keylo can't restore it.</p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-row">
+    <span>© 2026 Keylo · Free to use · Source available under BUSL-1.1</span>
+    <nav aria-label="Footer">
+      <a href="/docs/">Docs</a><a href="/docs/security/">Security</a><a href="/privacy/">Privacy</a><a href="/support/">Support</a><a href="/license/">License</a><a href={GH}>GitHub</a><a href={`${GH}/releases`}>Releases</a>
+    </nav>
+  </div>
+</footer>
+<DownloadScript />
+
+<style is:global>
+  *, *::before, *::after { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: #14121B; color: #F4F2FA; font-family: Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  a { color: #C4B5FD; text-decoration: none; }
+  a:hover { color: #DDD6FE; }
+  :focus-visible { outline: 2px solid #A78BFA; outline-offset: 3px; border-radius: 6px; }
+  .skip { position: absolute; left: -999px; top: 8px; background: #6D28D9; color: #fff; padding: 8px 12px; border-radius: 8px; z-index: 10; }
+  .skip:focus { left: 8px; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 0 32px; }
+  h1, h2, h3 { font-family: 'Space Grotesk', sans-serif; }
+
+  .top { border-bottom: 1px solid #2A2635; }
+  .bar { display: flex; align-items: center; justify-content: space-between; height: 68px; gap: 24px; }
+  .brand { display: flex; align-items: center; gap: 10px; color: #F4F2FA; }
+  .brand span { font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 21px; letter-spacing: .2px; }
+  .brand:hover { color: #F4F2FA; }
+  .navlinks { display: flex; gap: 28px; font-size: 15px; }
+  .navlinks a { color: #B8B2C8; }
+  .navlinks a:hover { color: #F4F2FA; }
+
+  .btn { display: inline-block; border-radius: 10px; font-weight: 500; font-size: 15px; padding: 11px 18px; border: 1px solid #3A3548; color: #F4F2FA; }
+  .btn.primary { background: #6D28D9; border-color: #6D28D9; color: #fff; font-weight: 600; }
+  .btn.primary:hover { background: #7C3AED; color: #fff; }
+  .btn.ghost:hover { border-color: #6D28D9; color: #fff; }
+  .btn.sm { padding: 10px 18px; }
+  .btn.lg { padding: 14px 24px; border-radius: 12px; font-size: 16px; }
+  .btn.soon { color: #8C869B; border-style: dashed; cursor: default; }
+  .btn.soon:hover { border-color: #3A3548; color: #8C869B; }
+
+  .hero-sec { position: relative; overflow: hidden; }
+  .aurora { position: absolute; inset: -120px -200px auto -200px; height: 760px; pointer-events: none;
+    background: radial-gradient(38% 42% at 70% 40%, rgba(147,51,234,.38), transparent 70%),
+                radial-gradient(30% 36% at 85% 70%, rgba(109,40,217,.32), transparent 70%),
+                radial-gradient(40% 40% at 20% 10%, rgba(167,139,250,.10), transparent 70%); }
+  .hero { position: relative; display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 48px; align-items: center; padding-top: 96px; padding-bottom: 104px; }
+  .hero-copy { display: flex; flex-direction: column; gap: 26px; }
+  .pill { align-self: flex-start; border: 1px solid #3A3548; background: #1D1A27; color: #C4B5FD; border-radius: 999px; padding: 6px 14px; font-size: 13px; font-weight: 500; }
+  h1 { margin: 0; font-weight: 700; font-size: 58px; line-height: 1.04; letter-spacing: -1px; }
+  h1 span { color: #C4B5FD; }
+  .lead { margin: 0; font-size: 19px; line-height: 1.6; color: #B8B2C8; max-width: 560px; }
+  .ctas { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .fine { margin: 0; font-size: 13.5px; color: #8C869B; line-height: 1.6; }
+  .fine a { color: #B8B2C8; text-decoration: underline; text-decoration-color: #3A3548; }
+
+  .hero-art { position: relative; height: 540px; }
+  .term { position: absolute; left: 0; top: 230px; width: 360px; max-width: 72%; z-index: 1; border-radius: 16px; background: #1B1A21; border: 1px solid #2E2A3B; box-shadow: 0 30px 80px rgba(0,0,0,.5); overflow: hidden; }
+  .dots { display: flex; gap: 7px; padding: 12px 14px; border-bottom: 1px solid #2A2635; }
+  .dots span { width: 10px; height: 10px; border-radius: 50%; background: #3A3548; }
+  .term pre { margin: 0; padding: 18px 18px 22px; font-family: 'JetBrains Mono', monospace; font-size: 12.5px; line-height: 1.75; color: #D8D3E6; white-space: pre-wrap; }
+  .c { color: #8C869B; } .k { color: #C4B5FD; } .r { color: #F0ABFC; }
+  .phone { position: absolute; right: 0; top: 0; width: 230px; height: 470px; border-radius: 38px; background: #1B1A21; border: 8px solid #22202B; box-shadow: 0 0 0 1px #3A3548, 0 30px 80px rgba(0,0,0,.6); display: flex; flex-direction: column; align-items: center; padding: 70px 18px 0; gap: 12px; }
+  .ph-title { margin: 6px 0 0; font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 19px; }
+  .ph-sub { margin: 0; font-size: 12.5px; color: #8C869B; text-align: center; }
+  .ph-finger { margin-top: 58px; width: 52px; height: 52px; border-radius: 14px; border: 2px solid #A78BFA; }
+  .ph-btn { margin-top: 18px; background: #6D28D9; color: #fff; border-radius: 12px; padding: 11px 22px; font-size: 13px; font-weight: 600; }
+
+  .sec { border-top: 1px solid #2A2635; padding: 96px 0; }
+  .sec.alt { background: #17151F; }
+  .sec.tight { padding: 80px 0; }
+  .stack { display: flex; flex-direction: column; gap: 44px; }
+  .stack-sm { display: flex; flex-direction: column; gap: 16px; }
+  .intro { max-width: 760px; display: flex; flex-direction: column; gap: 14px; }
+  .eyebrow { color: #A78BFA; font-weight: 600; font-size: 14px; letter-spacing: .6px; }
+  h2 { margin: 0; font-size: 42px; line-height: 1.1; letter-spacing: -.5px; }
+  .h2-sm { font-size: 32px; }
+  .intro p, .body { margin: 0; font-size: 17px; line-height: 1.65; color: #B8B2C8; }
+  .g2 { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 24px; }
+  .g3 { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 20px; }
+  .card { background: #1B1A21; border: 1px solid #2A2635; border-radius: 16px; padding: 26px; display: flex; flex-direction: column; gap: 10px; }
+  .card h3 { margin: 0; font-size: 18px; }
+  .card p, .rule p { margin: 0; font-size: 15px; line-height: 1.6; color: #B8B2C8; }
+  .rule { border-top: 2px solid #6D28D9; padding-top: 18px; display: flex; flex-direction: column; gap: 8px; }
+  .rule h3 { margin: 0; font-size: 17px; font-family: Inter, sans-serif; font-weight: 600; }
+  .more { font-weight: 600; font-size: 15.5px; align-self: flex-start; }
+
+  .you { align-items: center; gap: 64px; }
+  .dots-list { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; font-size: 15.5px; color: #D8D3E6; line-height: 1.55; }
+  .dots-list li { display: flex; gap: 10px; }
+  .dots-list li::before { content: '●'; color: #A78BFA; flex: none; }
+  .shots { position: relative; padding-bottom: 40px; padding-right: 60px; }
+  .shot-desk { width: 100%; height: auto; border-radius: 14px; border: 1px solid #2E2A3B; box-shadow: 0 30px 80px rgba(0,0,0,.5); display: block; }
+  .shot-phone { position: absolute; right: 0; bottom: 0; width: 34%; max-width: 200px; height: auto; border-radius: 22px; border: 6px solid #22202B; box-shadow: 0 0 0 1px #3A3548, 0 20px 60px rgba(0,0,0,.6); }
+
+  .shot-phone.placeholder { aspect-ratio: 9 / 19; display: flex; align-items: center; justify-content: center; text-align: center; padding: 12px; background: #1B1A21; color: #8C869B; font-size: 12px; }
+  .dl { gap: 56px; align-items: start; }
+  .dl-btns { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+  .code { margin: 0; background: #0F0E14; border: 1px solid #2A2635; border-radius: 16px; padding: 24px; font-family: 'JetBrains Mono', monospace; font-size: 13.5px; line-height: 1.9; color: #D8D3E6; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .nots { font-size: 15px; line-height: 1.6; color: #B8B2C8; }
+  .nots p { margin: 0; }
+
+  .foot { border-top: 1px solid #2A2635; padding: 40px 0 56px; }
+  .foot-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 24px; font-size: 14px; color: #8C869B; }
+  .foot nav { display: flex; flex-wrap: wrap; gap: 24px; }
+  .foot nav a { color: #B8B2C8; }
+
+  @media (max-width: 860px) {
+    .wrap { padding: 0 20px; }
+    .g2, .g3, .hero { grid-template-columns: minmax(0,1fr); }
+    .navlinks { display: none; }
+    .hero { padding-top: 56px; padding-bottom: 64px; gap: 40px; }
+    h1 { font-size: 42px; }
+    h2 { font-size: 32px; }
+    .sec { padding: 64px 0; }
+    .hero-art { height: 520px; }
+    .phone { width: 200px; height: 410px; padding-top: 56px; }
+    .term { max-width: 78%; top: 220px; }
+    .you { gap: 40px; }
+  }
+  @media (max-width: 600px) {
+    .hero-art { height: auto; }
+    .phone { display: none; }
+    .term { position: static; width: 100%; max-width: none; }
+  }
+  @media (max-width: 420px) {
+    h1 { font-size: 36px; }
+    .term pre { font-size: 11px; }
+  }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</body>
+</html>

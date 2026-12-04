@@ -704,7 +704,7 @@ export interface MfaReady {
   command: string | null;
 }
 
-/** A signed policy document's state (see docs/design/signed-policy.md). */
+/** A signed policy document's state (see ARCHITECTURE.md, "Signed policy"). */
 export type PolicyDocStatus = "verified" | "unprotected" | "restored" | "untrusted";
 
 export interface PolicyStatus {

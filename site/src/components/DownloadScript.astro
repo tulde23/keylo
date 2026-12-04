@@ -1,0 +1,37 @@
+---
+// Download buttons link to the latest GitHub release. Asset names carry the version
+// (keylo-<v>-windows-x64.zip…), so when a button is clicked we ask GitHub's API for the latest
+// release and go straight to the right file. If that fails, the release page opens instead.
+// Nothing is fetched until a button is clicked.
+---
+<script>
+  const RELEASES = 'https://github.com/tulde23/keylo/releases/latest';
+  const API = 'https://api.github.com/repos/tulde23/keylo/releases/latest';
+  const MATCH: Record<string, RegExp> = {
+    windows: /^Keylo_.*_x64-setup\.exe$/,
+    macos: /^keylo-.*-macos-arm64\.zip$/,
+    linux: /^Keylo_.*_amd64\.deb$/,
+  };
+  for (const a of document.querySelectorAll<HTMLAnchorElement>('a[data-download]')) {
+    a.addEventListener('click', async (ev) => {
+      const re = MATCH[a.dataset.download ?? ''];
+      if (!re) return;
+      ev.preventDefault();
+      let url = RELEASES;
+      try {
+        const ctl = new AbortController();
+        const t = setTimeout(() => ctl.abort(), 4000);
+        const res = await fetch(API, { signal: ctl.signal, headers: { Accept: 'application/vnd.github+json' } });
+        clearTimeout(t);
+        if (res.ok) {
+          const rel = await res.json();
+          const asset = (rel.assets ?? []).find((x: { name: string }) => re.test(x.name));
+          if (asset) url = asset.browser_download_url;
+        }
+      } catch {
+        /* fall back to the release page */
+      }
+      window.location.href = url;
+    });
+  }
+</script>

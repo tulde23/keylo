@@ -14,37 +14,83 @@ Don't open a public issue. Report them privately: see [SECURITY.md](SECURITY.md)
 - **Features:** describe the problem first, then the change you'd like. For anything large, open an
   issue before writing code, so we can agree on the approach.
 
+## Building from source
+
+**Requirements**
+- **Rust:** stable.
+- **Node.js:** 22 or later.
+- **Tauri's prerequisites** for your OS:
+  - **Windows:** the Microsoft C++ Build Tools (with the x64 libraries).
+  - **macOS:** the Xcode command-line tools.
+  - **Linux:** `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `librsvg2-dev` and `patchelf`.
+
+```bash
+cargo build --release -p keylo-cli          # target/release/keylo
+cd app && npm ci && npx tauri build         # the app, and an installer for your OS
+```
+
+`npx tauri dev` (in `app/`) runs the app with live reload. On macOS, build `keylo-mac` too:
+`swiftc -O packaging/macos/keylo-mac.swift -o target/release/keylo-mac`.
+
+The phone app is in `mobile/` (Expo). Its Rust core is built by `mobile/scripts/build-rust.mjs`.
+
+How the pieces fit together is in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+### Tests
+
+```bash
+cargo test -p keylo-core -p keylo-platform -p keylo-cli
+cd app && npx tsc --noEmit -p .
+```
+
+| Script | Checks |
+|---|---|
+| `tests/links.sh` | Linked secrets, push, environments and `--add-to-claude`, against fake `op`, `aws` and `claude` (build `tests/fakevault`) |
+| `tests/linux-compat.sh` | The Linux vault file and desktop keyring (in a container, or in CI) |
+| `tests/macos-ci.sh` | The macOS Keychain store, against a throwaway keychain |
+
+**Test against a throwaway store, never your real secrets.** Set `KEYLO_HOME` to an empty folder and
+`KEYLO_PREFIX` to something like `KeyloDev:`, so the CLI and the app (`npx tauri dev`) use their own
+data folder and OS-store entries:
+
+```bash
+KEYLO_HOME=/tmp/keylo-dev KEYLO_PREFIX=KeyloDev: cargo run -p keylo-cli -- list
+```
+
+### The website and docs
+
+keylo.dev, including all user documentation, is in `site/` (Astro + Starlight):
+
+```bash
+cd site && npm ci && npm run dev        # http://localhost:4321
+npm run build && npm run check:links    # build, then check every internal link
+```
+
+The command-line reference page is generated from `crates/keylo-cli/src/help.rs` on every build.
+Every docs page has an **Edit page** link.
+
 ## Pull requests
 
-1. Build and test as in the README's [Building from source](README.md#building-from-source):
+1. Keep each PR to one change, with a description of what it does and how you tested it.
+2. Update the docs in `site/` when behavior changes.
+3. Changes that touch how values are stored, shown, redacted or handed to agents get extra review.
+   Say what the change means for the [security model](https://keylo.dev/docs/security/).
 
-   ```bash
-   cargo test -p keylo-core -p keylo-platform -p keylo-cli
-   cd app && npx tsc --noEmit -p .
-   ```
+## Releases
 
-2. **Test against a throwaway store, never your real secrets.** Set `KEYLO_HOME` to an empty folder
-   and `KEYLO_PREFIX` to something like `KeyloDev:`, so the CLI and the app (`npx tauri dev`) use
-   their own data folder and OS-store entries:
-
-   ```bash
-   KEYLO_HOME=/tmp/keylo-dev KEYLO_PREFIX=KeyloDev: cargo run -p keylo-cli -- list
-   ```
-
-3. Keep each PR to one change, with a description of what it does and how you tested it.
-4. Update the README when behaviour changes: it's the user guide.
-5. Changes that touch how values are stored, shown, redacted or handed to agents get extra review.
-   Say what the change means for the [threat model](SECURITY.md#threat-model).
-
-Merges to `main` that change shipped code are released automatically (see
-[Releases](README.md#releases)), so `main` should always be releasable.
-
-## Layout
-
-The crates, the app and the tests are described in the README's
-[Layout](README.md#layout). In short: OS-neutral logic in `crates/keylo-core`, each operating system
-in `crates/keylo-platform`, the `keylo` command and MCP server in `crates/keylo-cli`, and the desktop
-app in `app/`.
+Every merge to `main` that changes shipped code (the crates, the app, packaging) builds, tests and
+publishes a release through `.github/workflows/release.yml`, so `main` should always be releasable:
+- **Platforms:** Windows, Linux (x64 and ARM64) and macOS (Apple silicon, Developer ID signed and notarized).
+- **Version and tag:** `<major>.<minor>.<build>`, with major and minor taken from `Cargo.toml` and the
+  build number from the workflow run.
+- **Updates:** the Windows zip and the macOS `.app.tar.gz` are signed with the
+  `TAURI_SIGNING_PRIVATE_KEY` secret (and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`), and `latest.json`
+  lists them. The matching public key is `plugins.updater.pubkey` in `app/src-tauri/tauri.conf.json`.
+  Losing the private key means installed copies can't update themselves any more.
+- **Package managers:** after each release, `.github/workflows/packages.yml` publishes to Chocolatey
+  (`CHOCO_API_KEY`) and submits to winget (`WINGET_TOKEN`). A missing secret skips that step.
+- **Not released:** changes to the site, docs, tests, the phone's Rust API (`crates/keylo-ffi`) or the
+  package manifests alone.
 
 ## License
 

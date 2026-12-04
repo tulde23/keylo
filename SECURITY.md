@@ -16,8 +16,7 @@ check now); on Windows, `keylo update` also installs them.
 ## Threat model
 
 Keylo keeps API keys, passwords and tokens out of AI agents' context: agents **use** secrets by
-having Keylo run commands with them, and never **read** them. This is a summary; the README's
-[Security model](README.md#security-model) has the details.
+having Keylo run commands with them, and never **read** them. This is a summary; [keylo.dev/docs/security](https://keylo.dev/docs/security/) has the details.
 
 ### What Keylo protects against
 
@@ -96,7 +95,7 @@ having Keylo run commands with them, and never **read** them. This is a summary;
   untrusted code also use WSL2, a container, or a separate user account.
   `keylo get` always asks for your
   identity check, so it can't be used silently, and a **master passphrase** keeps the vault — hence all
-  agent access — locked until you unlock it. See `docs/design/sandboxed-shell.md`.
+  agent access — locked until you unlock it. See [Command isolation](https://keylo.dev/docs/security/command-isolation/).
 - **A command you approve.** It receives the real value and can do anything with it, including sending
   it elsewhere or encoding it so the redactor doesn't recognise it. Redaction catches accidental
   leaks, not deliberate ones. Don't approve commands you don't understand.
@@ -108,6 +107,7 @@ having Keylo run commands with them, and never **read** them. This is a summary;
 ### What Keylo connects to
 
 Keylo has no server and no account. It goes online only to check for updates (GitHub releases), to
-download an icon from an address you paste, and through the `op` and `aws` command lines for linked
-secrets. Releases are signed: Windows and macOS updates carry a minisign signature that the updater
+download an icon from an address you paste, through the `op` and `aws` command lines for linked
+secrets, and, in the Android app, to Google Drive for sync. See [Privacy](https://keylo.dev/privacy/).
+Releases are signed: Windows and macOS updates carry a minisign signature that the updater
 checks, and the macOS app is signed with a Developer ID and notarized by Apple.

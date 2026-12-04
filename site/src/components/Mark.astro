@@ -1,0 +1,6 @@
+---
+// The Keylo mark (from app/public/keylo.svg), in two flat tones for small sizes.
+interface Props { size?: number; dark?: string; light?: string }
+const { size = 30, dark = '#8B5CF6', light = '#C4B5FD' } = Astro.props;
+---
+<svg width={size} height={size} viewBox="0 0 256 256" aria-hidden="true"><path fill={dark} d="M18.9,140.2 Q12.0,128.0 18.9,115.8 L55.1,52.2 Q62.0,40.0 76.0,40.0 L156.0,40.0 Q170.0,40.0 163.5,52.4 L130.5,115.6 Q124.0,128.0 130.5,140.4 L163.5,203.6 Q170.0,216.0 156.0,216.0 L76.0,216.0 Q62.0,216.0 55.1,203.8 Z"/><path fill={light} d="M150.5,136.7 Q146.0,128.0 150.5,119.3 L173.9,74.7 Q178.4,66.0 187.1,70.5 L227.3,91.5 Q236.0,96.0 236.0,105.8 L236.0,150.2 Q236.0,160.0 227.3,164.5 L187.1,185.5 Q178.4,190.0 173.9,181.3 Z"/></svg>

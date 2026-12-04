@@ -1,7 +1,7 @@
 //! Signed-policy commands: Keylo signs its policy documents (config.json, categories.json,
 //! sandboxes.json, secret-policy.json), and one changed outside Keylo is ignored until the user
 //! reviews it here. Accepting, discarding and turning protection on each need a live approval.
-//! See keylo_core::policy and docs/design/signed-policy.md.
+//! See keylo_core::policy and ARCHITECTURE.md, "Signed policy".
 
 use keylo_core::policy::{self, DocumentState, Strength};
 use keylo_core::store::SecretStore;

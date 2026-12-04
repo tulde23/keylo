@@ -15,7 +15,7 @@
 //!   kernel gives it *no network except loopback*. The proxy listens on a UNIX socket bind-mounted
 //!   into the sandbox; an in-netns forwarder ([`run_bridge`]) presents it as `127.0.0.1:PORT`. Any
 //!   socket the child opens to anywhere else has no route — the allowlist is enforced by the kernel,
-//!   not by the child's cooperation. See `docs/design/sandboxed-shell.md`.
+//!   not by the child's cooperation. See `ARCHITECTURE.md, "The sandbox"`.
 //!
 //! No new dependencies: a small blocking `CONNECT`/HTTP proxy on the standard library, serving only
 //! loopback / a private UNIX socket for the shell's lifetime.

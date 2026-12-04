@@ -1,4 +1,4 @@
-//! **Presence-signed policy** (docs/design/signed-policy.md): a change to Keylo's policy that wasn't
+//! **Presence-signed policy** (ARCHITECTURE.md, "Signed policy"): a change to Keylo's policy that wasn't
 //! made through Keylo, with you present, has no effect.
 //!
 //! The policy documents (`config.json`, `categories.json`, `sandboxes.json`) and each secret's own
