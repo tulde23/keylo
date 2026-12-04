@@ -12,9 +12,10 @@ apps:
     root: mobile
     android:
       id: dev.keylo.app
-      # The shared Play upload key (keystore, alias, storePassword, keyPassword under GooglePlay/).
-      signing: keylo:GooglePlay
-      # The Play Developer API service account's JSON key: add it to Keylo as GooglePlay/service-account.
+      # Keylo Vault's own Play upload key (keystore, alias, storePassword, keyPassword), never shared
+      # with another app. The Play service account below is the developer account's, shared.
+      signing: keylo:keylo/android-signing
+      # The Play Developer API service account's JSON key (the developer account's, shared).
       play: { key: keylo:GooglePlay/service-account, track: internal }
       hooks:
         # The Rust core for the emulator and phones (hooks run in mobile/android).
