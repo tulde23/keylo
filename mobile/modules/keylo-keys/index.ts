@@ -1,0 +1,28 @@
+import { requireNativeModule } from 'expo-modules-core';
+
+/**
+ * Keylo's native side: the phone's hardware key (Android Keystore / iOS Secure Enclave or Keychain)
+ * and a clipboard that keeps copied values local and short-lived. Byte strings are base64.
+ */
+interface KeyloKeysNative {
+  /** "android-keystore", "ios-secure-enclave" or "ios-keychain". */
+  kind(): string;
+  /** Keylo's private data folder (out of backups). */
+  dataDir(): string;
+  /** Whether the phone has a screen lock / passcode (the key needs one). */
+  isDeviceSecure(): boolean;
+  /** Encrypts with the hardware key, making it the first time. Throws E_KEY_UNAVAILABLE / E_KEY_FAILED. */
+  wrap(plainBase64: string): string;
+  /** Decrypts with the hardware key. Needs a recent authentication. */
+  unwrap(wrappedBase64: string): string;
+  /** iOS only: asks for Face ID / Touch ID / the passcode and keeps the session for the unwrap. */
+  authenticate?(reason: string): Promise<boolean>;
+  /** iOS only: drops the authenticated session. */
+  endSession?(): void;
+  /** Copies a secret: sensitive / local-only, cleared after `seconds` if unchanged. */
+  copySecret(text: string, seconds: number): boolean;
+  /** Clears the clipboard if it still holds Keylo's last copy. */
+  clearClipboardIfOurs(): boolean;
+}
+
+export default requireNativeModule<KeyloKeysNative>('KeyloKeys');

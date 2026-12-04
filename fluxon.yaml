@@ -1,0 +1,33 @@
+# What Fluxon knows about Keylo's phone app: an Expo (React Native) app in mobile/, with Keylo's
+# Rust core (crates/keylo-ffi) built into it before each build by the beforeBuild hooks.
+# "fluxon project" checks this file. Secrets are only ever referred to (keylo:, env:, file:),
+# never written here. What differs between developers, such as where the checkout is on the Mac,
+# is kept by Fluxon on each PC.
+fluxon: 1
+name: Keylo
+
+apps:
+  phone:
+    framework: expo
+    root: mobile
+    android:
+      id: dev.keylo.app
+      # TODO(release): the upload key and Play service account, once they're in Keylo, e.g.
+      #   signing: keylo:keylo/android-signing
+      #   play: { key: keylo:keylo/play, track: internal }
+      hooks:
+        # The Rust core for the emulator and phones (hooks run in mobile/android).
+        beforeBuild: node ../scripts/build-rust.mjs android --targets x86_64,arm64-v8a
+    ios:
+      scheme: Keylo
+      id: dev.keylo.app
+      team: 8R4JRSZ8KB
+      # TODO(release): the App Store Connect API key, once it's in Keylo, e.g.
+      #   appStore: keylo:keylo/app-store
+      hooks:
+        # The Rust core as an xcframework (hooks run in mobile/ios, on the Mac).
+        beforeBuild: node ../scripts/build-rust.mjs ios
+
+versions:
+  marketing: mobile/app.json#expo.version
+  numbers: file
