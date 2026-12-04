@@ -241,6 +241,23 @@ loopback is its own. Unit-tested; validate on a Mac before relying on it.
 Still open: a kernel egress boundary on **Windows** (`--isolate-net` there stays cooperative, pending
 a kernel sandbox backend).
 
+### Secure by default
+
+Phases 3 and 4 started as opt-in flags, which made the strong sandbox the one you had to remember.
+`keylo shell` now turns everything on unless told otherwise:
+
+- File isolation and network isolation are **on by default**. `--no-isolate-fs` / `--no-isolate-net`
+  (or a saved profile with them off) turn one off; that, `--no-scrub-env` and `--no-shield-fs` print a
+  red "Protection turned OFF" line and write an audit entry (`sandbox started with … off`).
+- **Network isolation fails closed.** A covered secret with no egress allowlist adds no hosts (the
+  sandbox can't send it anywhere) instead of switching the limit off, and an empty allowlist means the
+  egress proxy lets nothing out.
+- **What a machine can't enforce, it says.** On Windows (no kernel file sandbox; a cooperative proxy)
+  or Linux without bubblewrap, the sandbox starts with what can be enforced and prints a yellow
+  "Not enforced on this machine: …" line per gap. `--isolate-fs` / `--isolate-net` mean "required":
+  then a missing backend is an error.
+- Saved profiles without the isolation fields load as protected; the app passes only opt-outs.
+
 ## What each phase closes
 
 | Threat | Today | Phase 1 (key) | Phase 2 (env) | Phase 3 (fs) | Phase 4 (net) |

@@ -85,15 +85,15 @@ having Keylo run commands with them, and never **read** them. This is a summary;
   your unlock, can't reveal or mutate, denies anything outside its scope (on both the Bash `keylo`
   path and the agent's MCP server), can't lift the seal by clearing its environment, and has your
   exported credential variables (`$AWS_SECRET_ACCESS_KEY`, `$GITHUB_TOKEN`, …) stripped from it. On
-  Linux and macOS, `--isolate-fs` adds a **kernel** boundary (bubblewrap / `sandbox-exec`) that hides
+  Linux and macOS it adds, **by default**, a **kernel** boundary (bubblewrap / `sandbox-exec`) that hides
   your credential directories (`~/.ssh`, `~/.aws`, …) and makes Keylo's policy files, shell startup
   files and git hooks read-only (`.git/config` and `PATH` directories under `$HOME` stay writable; see
-  the design doc); `--isolate-net` limits its network to the
-  secrets' egress hosts (plus `--allow-host`) — on Linux and macOS a kernel boundary
+  the design doc), and limits its network to the secrets' egress hosts (plus `--allow-host`), failing
+  closed for a secret with no allowlist — on Linux and macOS a kernel boundary
   (`bwrap --unshare-net` / `sandbox-exec`), on Windows a cooperative proxy. On **Windows** kernel file
   isolation isn't available yet — the env scrub and credential-store shield still apply, but a program
   running as you can read your *other* on-disk credentials or edit Keylo's config directly, so for
-  untrusted code also use WSL2 (with `--isolate-fs`), a container, or a separate user account.
+  untrusted code also use WSL2, a container, or a separate user account.
   `keylo get` always asks for your
   identity check, so it can't be used silently, and a **master passphrase** keeps the vault — hence all
   agent access — locked until you unlock it. See `docs/design/sandboxed-shell.md`.
