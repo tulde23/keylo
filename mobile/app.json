@@ -27,7 +27,6 @@
     },
     "plugins": [
       "expo-dev-client",
-      "./plugins/with-simulator-arm64",
       [
         "expo-local-authentication",
         { "faceIDPermission": "Keylo uses Face ID to unlock your vault." }
