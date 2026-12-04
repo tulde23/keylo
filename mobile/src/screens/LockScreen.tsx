@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { AppState, Platform, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { getVault, unlockVault } from '../keylo';
+import { getVault, hasScreenLock, openScreenLockSettings, SCREEN_LOCK_HELP, unlockVault } from '../keylo';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
 import { Button, Icon } from '../ui';
@@ -19,7 +19,20 @@ export default function LockScreen() {
   const [status] = useState(() => getVault().status());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  // No screen lock: say so up front, with the way to set one, and look again on coming back.
+  const [locked, setLocked] = useState(hasScreenLock);
   const tried = useRef(false);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') {
+        const now = hasScreenLock();
+        setLocked(now);
+        if (now) setError(undefined);
+      }
+    });
+    return () => sub.remove();
+  }, []);
 
   const unlock = useCallback(async () => {
     setBusy(true);
@@ -27,16 +40,17 @@ export default function LockScreen() {
     const r = await unlockVault(status.exists ? 'Unlock Keylo' : 'Set up Keylo on this phone');
     setBusy(false);
     if (r.ok) session.markUnlocked();
+    else if (r.needsScreenLock) setLocked(false);
     else if (!r.canceled) setError(r.message);
   }, [session, status.exists]);
 
   // An existing vault asks at once, as a password manager should.
   useEffect(() => {
-    if (status.exists && !tried.current) {
+    if (status.exists && locked && !tried.current) {
       tried.current = true;
       void unlock();
     }
-  }, [status.exists, unlock]);
+  }, [status.exists, locked, unlock]);
 
   const how = Platform.OS === 'ios' ? 'Face ID or your passcode' : 'your fingerprint or screen lock';
   return (
@@ -51,14 +65,23 @@ export default function LockScreen() {
             ? `Locked. Unlock with ${how}.`
             : `Keep your passwords, keys and one-time codes on this phone, unlocked with ${how}.`}
         </Text>
-        {!!error && (
+        {!locked && (
+          <Text style={[styles.error, { color: t.danger }]} accessibilityLiveRegion="polite">
+            {SCREEN_LOCK_HELP}
+          </Text>
+        )}
+        {locked && !!error && (
           <Text style={[styles.error, { color: t.danger }]} accessibilityLiveRegion="polite">
             {error}
           </Text>
         )}
       </View>
       <View style={styles.bottom}>
-        <Button testID="unlock" title={status.exists ? 'Unlock' : 'Create my vault'} icon="fingerprint" onPress={unlock} busy={busy} />
+        {!locked && Platform.OS === 'android' ? (
+          <Button testID="screen-lock" title="Set a screen lock" icon="lock" onPress={() => void openScreenLockSettings()} />
+        ) : (
+          <Button testID="unlock" title={status.exists ? 'Unlock' : 'Create my vault'} icon="fingerprint" onPress={unlock} busy={busy} />
+        )}
         <Text style={[styles.note, { color: t.muted }]}>{PROTECTION[status.protection] ?? ''}</Text>
       </View>
     </SafeAreaView>

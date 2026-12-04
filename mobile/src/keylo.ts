@@ -3,7 +3,7 @@
  * key (modules/keylo-keys). One vault per app run.
  */
 import * as LocalAuthentication from 'expo-local-authentication';
-import { Platform } from 'react-native';
+import { Linking, Platform } from 'react-native';
 import { KeyError, KeyloError, KeyloError_Tags, Vault, type PlatformKeys } from 'keylo-rn';
 
 import KeyloKeys from '../modules/keylo-keys';
@@ -62,7 +62,36 @@ export function getVault(): Vault {
   return vault;
 }
 
-export type AuthResult = { ok: true } | { ok: false; canceled: boolean; message: string };
+/** `needsScreenLock`: the phone has no screen lock / passcode, which the key needs; offer the way to set one. */
+export type AuthResult = { ok: true } | { ok: false; canceled: boolean; message: string; needsScreenLock?: boolean };
+
+/** Whether the phone has the screen lock (Android) or passcode (iOS) Keylo's key needs. */
+export function hasScreenLock(): boolean {
+  return KeyloKeys.isDeviceSecure();
+}
+
+/** Where to set one, in words: the system's Settings, not Keylo's (which is behind the lock). */
+export const SCREEN_LOCK_HELP =
+  Platform.OS === 'ios'
+    ? "Keylo keeps its key behind your iPhone's passcode. Set one in the Settings app → Face ID & Passcode, then come back."
+    : "Keylo keeps its key behind your phone's screen lock. Set a PIN, pattern or password in Android's Settings, then come back.";
+
+/**
+ * Opens the system screen to set a screen lock (Android; true when it opened). iOS offers no
+ * public link to its passcode settings, so it has no button: SCREEN_LOCK_HELP says where.
+ */
+export async function openScreenLockSettings(): Promise<boolean> {
+  if (Platform.OS !== 'android') return false;
+  for (const action of ['android.app.action.SET_NEW_PASSWORD', 'android.settings.SECURITY_SETTINGS', 'android.settings.SETTINGS']) {
+    try {
+      await Linking.sendIntent(action);
+      return true;
+    } catch {
+      // Not on this phone (some makers rename their screens): try the next, more general one.
+    }
+  }
+  return false;
+}
 
 /**
  * Asks the person (fingerprint / face / screen lock), which is what lets the hardware key work for
@@ -70,15 +99,8 @@ export type AuthResult = { ok: true } | { ok: false; canceled: boolean; message:
  * LocalAuthentication in the native module, whose session the unwrap then uses.
  */
 export async function authenticate(reason: string): Promise<AuthResult> {
-  if (!KeyloKeys.isDeviceSecure()) {
-    return {
-      ok: false,
-      canceled: false,
-      message:
-        Platform.OS === 'ios'
-          ? 'Set a passcode in Settings first: Keylo keeps its key behind it.'
-          : 'Set a screen lock in Settings first: Keylo keeps its key behind it.',
-    };
+  if (!hasScreenLock()) {
+    return { ok: false, canceled: false, message: SCREEN_LOCK_HELP, needsScreenLock: true };
   }
   if (Platform.OS === 'ios') {
     try {
@@ -104,7 +126,7 @@ function describeAuthError(code: string): string {
   switch (code) {
     case 'not_enrolled':
     case 'passcode_not_set':
-      return 'Set a screen lock in Settings first.';
+      return SCREEN_LOCK_HELP;
     case 'lockout':
       return 'Too many attempts. Try again later.';
     default:
