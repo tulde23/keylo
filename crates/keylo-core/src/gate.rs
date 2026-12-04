@@ -32,7 +32,7 @@ fn env_sealed() -> bool {
 /// Surfaces that authorize without an [`AccessGate`] (the MCP server's approval path) check this to
 /// refuse interactive escalation: a sandboxed agent can only use what its key already covers.
 pub fn is_sealed_context() -> bool {
-    env_sealed()
+    env_sealed() || crate::sandbox_lock::current().is_some()
 }
 
 pub struct AccessGate {
@@ -54,7 +54,8 @@ impl AccessGate {
             browse_unlocked: false,
             // Sealed by the environment marker OR by a sandbox key — the latter can't be cleared by a
             // sandboxed process, so it can't lift its own seal by unsetting KEYLO_NO_AMBIENT.
-            sealed: env_sealed() || crate::access::env_key_is_sandboxed(config),
+            // Or by running inside a registered sandbox at all, which clearing both variables can't undo.
+            sealed: env_sealed() || crate::access::env_key_is_sandboxed(config) || crate::sandbox_lock::current().is_some(),
         }
     }
 

@@ -309,6 +309,8 @@ impl Context {
                 access::audit(op.as_str(), logged, Some(&key), "access key")?;
                 return Ok(());
             }
+        } else if access::refused_by_sandbox(&self.config) {
+            fail!("this runs inside a Keylo sandbox (keylo shell), where only the sandbox's own access key works; {} holds a different one.", access::ENVIRONMENT_VARIABLE);
         } else if access::is_present_in_environment() {
             info(&format!(
                 "keylo: {} isn't a valid, unexpired access key; asking {} instead.",
@@ -1361,6 +1363,17 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     };
     let key_id = key.id.clone();
     let key_name = key.name.clone();
+    // Register the sandbox, so every Keylo process inside it accepts only its key (an app's standing
+    // key read from its settings, or your unlock, doesn't widen it). Removed when this returns.
+    let expires = key.expires.map(|e| e.with_timezone(&chrono::Utc)).unwrap_or_else(|| chrono::Utc::now() + chrono::Duration::days(days.into()));
+    let lock = match keylo_core::sandbox_lock::register(&key_id, std::process::id(), expires) {
+        Ok(l) => l,
+        Err(e) => {
+            c.config.access_keys.retain(|k| k.id != key_id);
+            let _ = c.config.save();
+            fail!("couldn't register the sandbox ({e}), so it wasn't started.");
+        }
+    };
     let coverage = key; // to compute the sandbox's egress union
 
     info(&format!(
@@ -1516,7 +1529,7 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     // and a forwarder; the macOS one denies outbound but the proxy port. On a platform without a
     // backend, --isolate-fs is a clear error, not a no-op.
     if isolate_fs || kernel_net.is_some() || mac_net_port.is_some() {
-        match apply_isolation(&command, &shares, isolate_fs, kernel_net.as_ref(), mac_net_port) {
+        match apply_isolation(&command, &shares, isolate_fs, kernel_net.as_ref(), mac_net_port, &lock) {
             Ok(wrapped) => {
                 command = wrapped;
                 if isolate_fs {
@@ -1739,6 +1752,7 @@ fn apply_isolation(
     isolate_fs: bool,
     net: Option<&(String, String)>,
     _proxy_port: Option<u16>,
+    lock: &keylo_core::sandbox_lock::Registration,
 ) -> Result<Vec<String>, String> {
     let bwrap = keylo_core::links::process::which("bwrap").ok_or_else(|| {
         "Isolation needs 'bwrap' (bubblewrap) on PATH — install it (e.g. 'apt install bubblewrap'), or drop --isolate-fs/--isolate-net.".to_string()
@@ -1754,8 +1768,10 @@ fn apply_isolation(
         }
         None => (command.to_vec(), None),
     };
-    let (data_dir, protect) = write_protection(&home, shares, isolate_fs);
-    Ok(keylo_core::sandbox::bwrap_command(
+    let (data_dir, mut protect) = write_protection(&home, shares, isolate_fs);
+    // The sandbox key lock: its records read-only, and this sandbox's own probe masked.
+    protect.push(lock.dir().to_string_lossy().into_owned());
+    Ok(keylo_core::sandbox::bwrap_command_masked(
         &bwrap.to_string_lossy(),
         &home,
         &inner,
@@ -1766,6 +1782,7 @@ fn apply_isolation(
         &keylo_core::sandbox::probe_path,
         Some(&data_dir),
         &protect,
+        &[lock.probe_path().to_string_lossy().into_owned()],
     ))
 }
 
@@ -1789,6 +1806,7 @@ fn apply_isolation(
     isolate_fs: bool,
     _net: Option<&(String, String)>,
     proxy_port: Option<u16>,
+    lock: &keylo_core::sandbox_lock::Registration,
 ) -> Result<Vec<String>, String> {
     // macOS: one sandbox-exec profile carries both halves. --isolate-fs denies reading the credential
     // dirs; kernel-net (`proxy_port`) denies every outbound connection but the loopback egress proxy.
@@ -1801,10 +1819,12 @@ fn apply_isolation(
     }
     let home = std::env::var("HOME").map_err(|_| "Can't isolate: HOME isn't set.".to_string())?;
     let mut profile = keylo_core::sandbox::macos_sandbox_profile(&home, shares, isolate_fs, proxy_port, &keylo_core::sandbox::probe_path);
-    if isolate_fs {
-        let (data_dir, protect) = write_protection(&home, shares, isolate_fs);
-        profile.push_str(&keylo_core::sandbox::macos_write_protection(Some(&data_dir), &protect, &keylo_core::sandbox::probe_path));
-    }
+    let (data_dir, mut protect) = write_protection(&home, shares, isolate_fs);
+    // The sandbox key lock: its records read-only, and this sandbox's own probe unreadable.
+    protect.push(lock.dir().to_string_lossy().into_owned());
+    profile.push_str(&keylo_core::sandbox::macos_write_protection(isolate_fs.then_some(data_dir.as_str()), &protect, &keylo_core::sandbox::probe_path));
+    let probe = lock.probe_path().to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"");
+    profile.push_str(&format!("(deny file-read* (literal \"{probe}\"))\n"));
     Ok(keylo_core::sandbox::sandbox_exec_command(&profile, command))
 }
 
@@ -1815,6 +1835,7 @@ fn apply_isolation(
     _isolate_fs: bool,
     _net: Option<&(String, String)>,
     _proxy_port: Option<u16>,
+    _lock: &keylo_core::sandbox_lock::Registration,
 ) -> Result<Vec<String>, String> {
     // Windows has no clean user-space per-process file-hiding: AppContainer is deny-by-default (it
     // breaks general agents and can't reach a loopback proxy without an admin loopback exemption), and

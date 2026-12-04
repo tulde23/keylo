@@ -152,9 +152,22 @@ pub fn find<'a>(config: &'a KeyloConfig, token: Option<&str>) -> Option<&'a Acce
         .find(|k| !k.is_expired(now) && constant_time_eq(k.hash.as_bytes(), hash.as_bytes()))
 }
 
-/// The key this process was given through KEYLO_ACCESS_KEY, if valid.
+/// The key this process was given through KEYLO_ACCESS_KEY, if valid. Inside a `keylo shell` sandbox
+/// only that sandbox's key is: another key within the agent's reach (an app's standing one, read from
+/// its settings) doesn't widen what the sandbox may use. See [`crate::sandbox_lock`].
 pub fn from_environment(config: &KeyloConfig) -> Option<&AccessKey> {
-    find(config, std::env::var(ENVIRONMENT_VARIABLE).ok().as_deref())
+    let key = find(config, std::env::var(ENVIRONMENT_VARIABLE).ok().as_deref())?;
+    match crate::sandbox_lock::current() {
+        Some(locked) if locked != key.id => None,
+        _ => Some(key),
+    }
+}
+
+/// Whether the key in KEYLO_ACCESS_KEY is valid but refused because this process runs inside a sandbox
+/// with a different key, for clearer errors.
+pub fn refused_by_sandbox(config: &KeyloConfig) -> bool {
+    let key = find(config, std::env::var(ENVIRONMENT_VARIABLE).ok().as_deref());
+    key.is_some() && crate::sandbox_lock::current().is_some_and(|locked| key.is_some_and(|k| k.id != locked))
 }
 
 /// Whether this process was given a key at all (valid or not), for clearer errors.

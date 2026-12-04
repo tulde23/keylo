@@ -1129,6 +1129,9 @@ fn load_key() -> Result<(KeyloConfig, AccessKey), ToolError> {
     let config = KeyloConfig::load()?;
     let var = access::ENVIRONMENT_VARIABLE;
     let Some(key) = access::from_environment(&config).cloned() else {
+        if access::refused_by_sandbox(&config) {
+            tool_fail!("This runs inside a Keylo sandbox (keylo shell), where only the sandbox's own access key works; the key in {var} isn't it. Use what the sandbox was given, or ask the user to start the sandbox with the secrets you need.");
+        }
         if access::is_present_in_environment() {
             tool_fail!("The access key in {var} isn't valid: it was revoked, has expired, or was mistyped. Ask the user to create a new one in Keylo (keylo keys create).");
         }

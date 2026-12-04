@@ -75,6 +75,28 @@ no human in the box). The **standing** registration (`keys create --add-to-claud
 registered sealed + scoped, so even a directly-launched agent (no shell) is use-only, scoped, and
 can't escalate by dialog — the shell is the stronger per-task option on top.
 
+**The sandbox key lock** (`keylo_core::sandbox_lock`). Agents other than Claude Code (Codex, Gemini,
+Cursor…) load Keylo from their own settings file, where the connector put a *standing* key. Without
+`--strict-mcp-config` they'd pick that key up inside the shell and get its whole scope, and a process
+that cleared `KEYLO_ACCESS_KEY`/`KEYLO_NO_AMBIENT` would fall back to your unlock. So `keylo shell`
+registers each sandbox in `<data>/sandbox-locks/`: `<id>.json` (its key id, the shell's pid, the hash of
+a nonce, a stale-after time) and `<id>.probe` (the nonce). A Keylo process that finds a record works
+out whether it's inside that sandbox:
+
+- **Kernel sandbox** (`--isolate-fs`/kernel net on Linux, any `sandbox-exec` run on macOS): the lock
+  folder is read-only inside and the sandbox's own probe is masked (`--ro-bind /dev/null` under
+  bubblewrap; a `file-read*` deny on macOS). A process that can't read a probe back matching its hash
+  is inside that sandbox. The view is inherited by every descendant, detached (`setsid`, daemons) or not.
+- **Otherwise** (Windows; Linux without a kernel sandbox) the process tree decides: a process descended
+  from the shell is inside.
+
+Inside a sandbox, `access::from_environment` accepts **only** the sandbox's key (any other key, such as
+a connector's standing key, is refused with a message saying so), and the gate is sealed whatever the
+environment says. Records are removed when the shell exits; a crashed shell's record is pruned once
+its key has been expired for a day. Verified live under bubblewrap: the sandbox's key works; a standing
+key, a cleared environment and a `setsid`-detached process are all refused; outside, the standing key
+works as before.
+
 ### Phase 2 — environment isolation (cross-platform) — **SHIPPED**
 
 A sandboxed agent receives its secrets through the broker, so it has no reason to inherit the
@@ -226,6 +248,7 @@ a kernel sandbox backend).
 | Agent rides your unlock to `keylo get` | fresh-gate | **impossible in-shell** | — | — | — |
 | Agent clears a policy, then exfils | fresh-gate | **impossible in-shell** (no mutate) | — | — | — |
 | Agent lifts the seal by clearing `KEYLO_NO_AMBIENT` | n/a | **denied** (seal rides the key) | — | — | — |
+| Agent in the shell loads a standing key from its own settings (Codex, Gemini…) | n/a | **refused** (key lock; kernel-backed under `--isolate-fs`) | — | — | — |
 | Agent reads a credential you exported (`$GITHUB_TOKEN`) | **open** | open | **scrubbed** | scrubbed | scrubbed |
 | Agent feeds a secret to an arbitrary program | command allowlist | command allowlist | command allowlist | command allowlist | — |
 | Agent reuses your cloud login via a CLI (`aws`, `gcloud`…) | **open** | open | open | **shielded** (CLIs see no creds) | shielded |
@@ -248,6 +271,10 @@ a kernel sandbox backend).
   boundary (run the agent in WSL2 for the kernel one). Everywhere, the allowlist is host-level: an
   allowed host that also accepts arbitrary uploads is still a channel. A covered secret with no egress
   allowlist disables the proxy (nothing to enforce) — command/egress-lock agent-reachable secrets.
+- **The key lock is only as strong as the boundary under it.** Without a kernel sandbox the lock
+  folder is writable, so a process in the shell could delete its own record (as it could edit
+  `config.json`, above), and a process that escapes the shell's process tree (re-parented by a
+  service manager or scheduler) isn't recognized. Under `--isolate-fs` neither works.
 - Env scrubbing is a denylist; an unusually-named credential variable (no telltale suffix, not a known
   name) would slip through. `--keep-env`/`--no-scrub-env` tune it; a stricter allowlist mode is
   possible but risks breaking tools that need ordinary variables.
