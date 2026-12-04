@@ -478,7 +478,7 @@ function CommandBox({ secret, inherited, run, onChanged }: { secret: Secret; inh
           <p className="muted">
             {!limited
               ? <><b className="state-open">Any command.</b> An agent using <code>run_with_secrets</code> can hand this secret to any program. Limit it to the commands you trust and every other command is blocked before the value is read.</>
-              : <><b className="state-limited">Only the commands below</b>, each run on its own (no pipes or chaining). Every other command is blocked before the value is read.</>}
+              : <><b className="state-limited">Only the commands below</b>, each run on its own, directly rather than through a shell (no pipes or chaining). Every other command is blocked before the value is read.</>}
           </p>
         </div>
         <span className={`egress-state ${limited ? "limited" : "any"}`}>{limited ? "Limited" : "Any command"}</span>

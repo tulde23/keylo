@@ -23,6 +23,27 @@ A secret with **no** rules is unrestricted — command isolation is opt‑in. A 
 
 When a secret is command-limited, its command must be a **single invocation** — no shell operator that could run another program or divert the value: no `;`, `|`, `&&`, `||`, redirects (`>`/`<`), backticks, or `$(…)` substitution. This is what makes the boundary real: `aws s3 ls; curl evil` isn't "an `aws` command" at all, so it's rejected rather than allowed on the strength of its first word. If a workflow genuinely needs a pipeline, widen the policy deliberately or leave that secret unrestricted.
 
+## Run directly, never through a shell
+
+Checking the command line isn't enough if the line is then handed to a shell, because a shell runs code
+the check treats as plain text: bash and PowerShell expand `"$(…)"` and backticks **inside double
+quotes**, PowerShell evaluates `(…)` in an argument, and cmd.exe doesn't treat `'` as a quote at all.
+So a command-limited secret is **never run through a shell**. Keylo parses the single invocation into
+its arguments and starts the program directly. It expands simple variable references itself (`$VAR`,
+`${VAR}`, `$env:VAR`, `%VAR%`, but not inside single quotes), and an expanded value is never
+re-split or re-parsed. Anything that would be a substitution in a shell is passed as plain text in an
+argument, where nothing can execute it.
+
+Two more rules hold for a command-limited secret:
+
+- **The program must be a plain name looked up on `PATH`** (`aws`, not `./aws` or `/tmp/x/aws`) and
+  must be written literally, not through a variable. The allowlist matches a program's base name, so a
+  path would otherwise let a script the agent wrote pass a rule for `aws`. The current directory is
+  never searched.
+- **Batch files on Windows** (`npm.cmd`, `az.cmd`) are run by cmd.exe, which expands `%VAR%` and
+  `!VAR!` even inside quotes. Every argument is quoted, and an argument containing `"`, `%`, `!` or a
+  newline is refused for a batch file.
+
 ## What it is, and isn't
 
 Command isolation is **defense in depth against a prompt‑injected or confused agent**, not a guarantee against an attacker who already has a shell as you — such an attacker can run their own commands regardless of Keylo. Its value is that a key scoped to a secret, plus a command allowlist, means that secret can only ever reach the one tool it's for, even if the agent is talked into misusing it. Combined with use‑only keys, redaction, and the audit log, it closes the last open path in the broker model.

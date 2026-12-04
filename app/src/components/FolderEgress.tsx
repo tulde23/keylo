@@ -145,7 +145,7 @@ const commandText = {
   openTail: "Add a command to limit every secret in this folder at once.",
   openState: "Any command",
   limitedLead: "Only the commands below,",
-  limitedTail: "each run on its own (no pipes or chaining). Every other command is blocked before the value is read.",
+  limitedTail: "each run on its own, directly rather than through a shell (no pipes or chaining). Every other command is blocked before the value is read.",
   placeholder: "aws",
   limitLabel: "Limit to a command",
   addLabel: "Add a command",

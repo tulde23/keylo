@@ -1119,6 +1119,11 @@ fn run_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             d.secret
         );
     }
+    if infos.iter().any(|i| !categories.effective_commands_for(i).is_empty()) {
+        if let Err(why) = runner::locked_command_check(&args.rest) {
+            usage!("{why} Refused before the value was read.");
+        }
+    }
 
     // Secrets delivered as files live in a private directory that is wiped when `files` is dropped,
     // after the command exits.
