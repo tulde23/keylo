@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Blocks, Bot, Check, Code2, Copy, KeyRound, MessageSquare, Plug, Plus, SquareTerminal, Trash2, Unplug } from "lucide-react";
+import { AlertTriangle, Blocks, Bot, Check, Code2, Copy, Folder, KeyRound, MessageSquare, Plug, Plus, RefreshCw, SlidersHorizontal, SquareTerminal, Trash2, Unplug } from "lucide-react";
+import { isUnder } from "../categoryTree";
 import { api, timeAgo, type AccessKey, type AppInfo, type AuditRow, type CategorySummary, type ClaudeStatus, type SandboxDefaults, type SandboxProfile, type SandboxSummary, type Secret, type SecretType } from "../api";
 import type { Run } from "../App";
 import SandboxLauncher from "./SandboxLauncher";
@@ -85,6 +86,19 @@ export default function AgentsView(props: {
     setSelected(null);
     run(load);
   };
+  /** Points Claude Code / Desktop at this Keylo: a new key with the same scope, then the old one revoked. */
+  const reconnect = async (k: AccessKey) => {
+    const kind = kindOf(k);
+    const days = k.expires ? Math.max(1, Math.ceil((new Date(k.expires).getTime() - Date.now()) / 86_400_000)) : null;
+    const token = await run(() => api.createKey({ name: k.name, scope: k.scope, categories: k.categories, secrets: k.secrets, expiresDays: days }));
+    if (!token) return;
+    const ok = await run(async () => { if (kind === "desktop") await api.connectClaudeDesktop(token); else await api.addToClaude(token); return true; });
+    if (!ok) return;
+    await run(() => api.revokeKey(k.id));
+    toast(kind === "desktop" ? "Reconnected. Quit and reopen Claude Desktop to use it." : "Reconnected. Restart Claude Code (or run /mcp) to use it.");
+    setSelected(null);
+    run(load);
+  };
   const removeProfile = async (name: string) => {
     const p = await run(() => api.deleteSandboxProfile(name));
     if (p) { setProfiles(p); toast(`Deleted '${name}'.`); }
@@ -145,8 +159,10 @@ export default function AgentsView(props: {
           ) : currentKey ? (
             <AgentDetail k={currentKey} kind={kindOf(currentKey)} uses={usesOf(currentKey)}
               stale={kindOf(currentKey) === "desktop" ? desktop : kindOf(currentKey) === "code" ? code : null}
+              secrets={props.secrets}
               onChange={() => setEditing({ kind: "change", existing: currentKey })}
-              onRevoke={() => revoke(currentKey)} />
+              onRevoke={() => revoke(currentKey)}
+              onReconnect={() => reconnect(currentKey)} />
           ) : selected?.kind === "connect" ? (
             <div className="agents-connect">
               <h3>Connect an app</h3>
@@ -263,60 +279,145 @@ function AppRow({ k, kind, uses, active, onClick }: { k: AccessKey; kind: Kind; 
   );
 }
 
-function AgentDetail({ k, kind, uses, stale, onChange, onRevoke }: {
+function AgentDetail({ k, kind, uses, stale, secrets, onChange, onRevoke, onReconnect }: {
   k: AccessKey;
   kind: Kind;
   uses: AuditRow[];
   stale: ClaudeStatus | null;
+  secrets: Secret[];
   onChange: () => void;
   onRevoke: () => void;
+  onReconnect: () => void;
 }) {
   const recent = thisWeek(uses);
-  const label = kind === "desktop" ? "Claude Desktop" : kind === "code" ? "Claude Code" : "Access key";
-  const may = k.scope === "all" ? ["Every secret"] : [...k.categories.map((c) => `${c}/`), ...k.secrets];
+  const how = kind === "desktop" ? "Claude Desktop app" : kind === "code" ? "Claude Code, every project" : "MCP access key";
   const otherKeylo = stale && stale.registered && !stale.pointsAt;
+
+  // What the key reaches: a folder covers its whole subtree; a secret, itself.
+  const inFolder = (c: string) => secrets.filter((s) => !!s.category && isUnder(s.category, c)).length;
+  const reach = k.scope === "all" ? secrets.length
+    : secrets.filter((s) => (s.category && k.categories.some((c) => isUnder(s.category!, c))) || k.secrets.includes(s.name)).length;
+
+  // Uses grouped by secret (newest first), so one busy secret is one row, not fifteen.
+  const bySecret = useMemo(() => {
+    const m = new Map<string, { n: number; last: string; op: string }>();
+    for (const u of uses) for (const n of u.secrets) {
+      const x = m.get(n);
+      if (x) x.n += 1; else m.set(n, { n: 1, last: u.time, op: u.operation });
+    }
+    return [...m.entries()].sort((a, b) => b[1].n - a[1].n || b[1].last.localeCompare(a[1].last));
+  }, [uses]);
+
   return (
     <div className="agent-detail">
       <header className="agent-head">
         <span className="connect-icon">{iconOf(kind, 20)}</span>
         <div className="agent-title">
           <strong>{k.name}</strong>
-          <span className="muted small-text">
-            {label}{k.expired ? " · expired" : k.expires ? ` · until ${new Date(k.expires).toLocaleDateString()}` : ""}
-          </span>
+          <span className="muted small-text">{how} · connected {new Date(k.created).toLocaleDateString()}</span>
         </div>
         <div className="agent-actions">
-          <button className="button small" onClick={onChange}>Change what it can use</button>
+          <button className="button small" onClick={onChange}><SlidersHorizontal size={14} /> Change what it can use</button>
           <button className="button small" onClick={onRevoke} title={kind === "desktop" ? "Revoke its key and remove Keylo from Claude Desktop" : "Revoke its key"}>
             {kind === "desktop" ? <><Unplug size={14} /> Disconnect</> : <><Trash2 size={14} /> Revoke</>}
           </button>
         </div>
       </header>
-      {otherKeylo && <p className="warning small-text">It's set up with a different copy of Keylo ({stale.command}). Reconnect it to use this one.</p>}
-      <div className="agent-grid">
-        <div>
-          <div className="agent-label">Can use without asking</div>
-          {may.length ? (
-            <ul className={`agent-may${may.length > 5 ? " two" : ""}`}>
-              {may.map((m) => <li key={m} className="mono" title={m}><KeyRound size={13} /><span>{m}</span></li>)}
-            </ul>
-          ) : <span className="muted small-text">Nothing; it asks you each time.</span>}
+
+      {otherKeylo && (
+        <div className="agent-callout" role="status">
+          <AlertTriangle size={18} />
+          <div>
+            <strong>It's set up with a different copy of Keylo</strong>
+            <span className="muted small-text mono">{stale.command}</span>
+          </div>
+          <button className="button small primary" onClick={onReconnect}><RefreshCw size={14} /> Reconnect to this one</button>
         </div>
-        <div>
-          <div className="agent-label">Recently</div>
-          {uses.length === 0 ? <span className="muted small-text">Hasn't used anything yet.</span> : (
+      )}
+
+      <div className="agent-stats">
+        <Stat label="Uses this week" value={String(recent)} />
+        <Stat label="Last used" value={uses.length ? timeAgo(uses[0].time) : "Never"} />
+        <Stat label="Can reach" value={`${reach} secret${reach === 1 ? "" : "s"}`} />
+        <Stat label="Key expires" value={k.expired ? "Expired" : k.expires ? new Date(k.expires).toLocaleDateString() : "Never"} warn={k.expired} />
+      </div>
+
+      <div className="agent-panels">
+        <section className="agent-panel">
+          <h3 className="agent-label">Can use without asking</h3>
+          {k.scope === "all" ? (
+            <p className="small-text">Every secret in your vault ({secrets.length}).</p>
+          ) : k.categories.length + k.secrets.length === 0 ? (
+            <p className="muted small-text">Nothing; it asks you each time.</p>
+          ) : (
+            <ul className="agent-reach">
+              {k.categories.map((c) => {
+                const n = inFolder(c);
+                return <li key={`c:${c}`}><Folder size={14} /><span className="mono" title={c}>{c}/</span><span className="muted small-text">{n} secret{n === 1 ? "" : "s"}</span></li>;
+              })}
+              {k.secrets.map((n) => <li key={`s:${n}`}><KeyRound size={14} /><span className="mono" title={n}>{n}</span></li>)}
+            </ul>
+          )}
+        </section>
+
+        <section className="agent-panel">
+          <h3 className="agent-label">Activity · last 14 days</h3>
+          <DayBars uses={uses} />
+          {bySecret.length === 0 ? <p className="muted small-text">Hasn't used anything yet.</p> : (
             <>
-              <div className="small-text">{recent} use{recent === 1 ? "" : "s"} this week · last {timeAgo(uses[0].time)}</div>
-              <ul className="agent-uses">
-                {uses.slice(0, 15).map((u, i) => (
-                  <li key={i}><span className="mono">{u.secrets.join(", ")}</span><span className="muted">{timeAgo(u.time)}</span></li>
+              <h3 className="agent-label agent-label-gap">Most used</h3>
+              <ul className="agent-reach">
+                {bySecret.slice(0, 6).map(([n, x]) => (
+                  <li key={n}><KeyRound size={14} /><span className="mono" title={n}>{n}</span><span className="muted small-text">{x.n} use{x.n === 1 ? "" : "s"} · {timeAgo(x.last)}</span></li>
                 ))}
               </ul>
+              {bySecret.length > 6 && <p className="muted small-text">and {bySecret.length - 6} more in Activity.</p>}
             </>
           )}
-        </div>
+        </section>
       </div>
     </div>
+  );
+}
+
+function Stat({ label, value, warn }: { label: string; value: string; warn?: boolean }) {
+  return (
+    <div className={`agent-stat${warn ? " warn" : ""}`}>
+      <span className="agent-stat-value">{value}</span>
+      <span className="muted small-text">{label}</span>
+    </div>
+  );
+}
+
+/** Uses per day for the last 14 days: one series, so no legend; each bar names its day on hover. */
+function DayBars({ uses }: { uses: AuditRow[] }) {
+  const days = useMemo(() => {
+    const start = new Date(); start.setHours(0, 0, 0, 0);
+    const out = Array.from({ length: 14 }, (_, i) => {
+      const d = new Date(start); d.setDate(d.getDate() - (13 - i));
+      return { d, n: 0 };
+    });
+    for (const u of uses) {
+      const t = new Date(u.time); t.setHours(0, 0, 0, 0);
+      const i = Math.round((t.getTime() - out[0].d.getTime()) / 86_400_000);
+      if (i >= 0 && i < 14) out[i].n += 1;
+    }
+    return out;
+  }, [uses]);
+  const max = Math.max(1, ...days.map((d) => d.n));
+  const fmt = (d: Date) => d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return (
+    <figure className="day-bars" aria-label="Uses per day, last 14 days">
+      <div className="day-bars-plot">
+        {days.map(({ d, n }) => (
+          <div key={d.toISOString()} className="day-bar" tabIndex={0} aria-label={`${fmt(d)}: ${n} use${n === 1 ? "" : "s"}`}>
+            <span className={`day-bar-fill${n ? "" : " zero"}`} style={{ height: n ? `${Math.max(8, (n / max) * 100)}%` : undefined }} />
+            <span className="day-bar-tip">{fmt(d)} · {n} use{n === 1 ? "" : "s"}</span>
+          </div>
+        ))}
+      </div>
+      <figcaption className="day-bars-axis muted small-text"><span>{fmt(days[0].d)}</span><span>Today</span></figcaption>
+    </figure>
   );
 }
 
