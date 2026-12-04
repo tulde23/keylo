@@ -33,6 +33,9 @@ const TYPE_ATTRIBUTE: &str = "KeyloType";
 const FIELD_ATTRIBUTE_PREFIX: &str = "KeyloField:";
 const EGRESS_ATTRIBUTE: &str = "KeyloEgress";
 const COMMAND_ATTRIBUTE: &str = "KeyloCommand";
+/// Set on a secret whose value is bytes, not text: the kind ("PKCS#12", "Binary"…). A display hint
+/// only (lists show it without decrypting); see [`crate::binary`].
+const BINARY_ATTRIBUTE: &str = "KeyloBinary";
 
 /// Egress/command rules are stored newline-separated in one attribute.
 fn parse_egress(stored: &str) -> Vec<String> {
@@ -332,6 +335,9 @@ impl SecretStore {
         if !commands.is_empty() {
             attributes.insert(COMMAND_ATTRIBUTE.to_string(), commands.join("\n"));
         }
+        if let Some(kind) = crate::binary::describe(&draft.value) {
+            attributes.insert(BINARY_ATTRIBUTE.to_string(), kind.to_string());
+        }
 
         let write = (|| -> Result<()> {
             // Credential Manager names are case-insensitive, so a case-only rename has to remove the
@@ -419,8 +425,9 @@ impl SecretStore {
         };
         let mut attributes = base_attributes(category.as_deref(), icon, color);
         add_type_attributes(&mut attributes, info.type_id.as_deref(), &info.fields)?;
-        // The policy attributes carry over exactly as stored (a restyle mustn't change or sign them).
-        for attr in [EGRESS_ATTRIBUTE, COMMAND_ATTRIBUTE] {
+        // The policy attributes carry over exactly as stored (a restyle mustn't change or sign them),
+        // and so does the binary mark (the value isn't touched).
+        for attr in [EGRESS_ATTRIBUTE, COMMAND_ATTRIBUTE, BINARY_ATTRIBUTE] {
             if let Some(v) = details.attribute(attr).filter(|v| !v.is_empty()) {
                 attributes.insert(attr.to_string(), v.to_string());
             }
@@ -611,6 +618,7 @@ impl SecretStore {
             egress,
             commands,
             policy_tampered,
+            binary: non_empty(BINARY_ATTRIBUTE),
         })
     }
 
@@ -635,6 +643,21 @@ impl SecretStore {
         fs::write(&temp, platform::current().data_protector().protect(value, &entropy(id))?)?;
         fs::rename(&temp, &path)?;
         Ok(())
+    }
+
+    /// Records whether a secret's value is binary (`kind`) or text (None), for a secret saved before
+    /// the mark existed: found out when its value was read. Only the mark changes.
+    pub fn mark_binary(&self, name: &str, kind: Option<&str>) -> Result<()> {
+        let raw = creds().read(&self.target(name))?.ok_or_else(|| Error::NotFound(name.to_string()))?;
+        let mut attributes = raw.attributes.clone();
+        match kind {
+            Some(k) => drop(attributes.insert(BINARY_ATTRIBUTE.to_string(), k.to_string())),
+            None => drop(attributes.remove(BINARY_ATTRIBUTE)),
+        }
+        if attributes == raw.attributes {
+            return Ok(());
+        }
+        creds().write(&raw.target, &raw.blob, raw.user_name.as_deref(), raw.comment.as_deref(), &attributes)
     }
 
     /// Stores a secret's egress and command rules as given **without signing them** (the signed

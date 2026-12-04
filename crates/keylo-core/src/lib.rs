@@ -5,6 +5,7 @@ pub mod access;
 pub mod activity;
 pub mod approval;
 pub mod backup;
+pub mod binary;
 pub mod categories;
 pub mod category;
 pub mod claude_code;

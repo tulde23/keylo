@@ -599,6 +599,7 @@ mod tests {
             egress: Vec::new(),
             commands: commands.iter().map(|s| s.to_string()).collect(),
             policy_tampered: false,
+            binary: None,
         }
     }
 

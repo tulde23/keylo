@@ -617,6 +617,7 @@ mod tests {
             egress: draft.egress.clone().unwrap_or_default(),
             commands: draft.commands.clone().unwrap_or_default(),
             policy_tampered: false,
+            binary: None,
         }
     }
 
