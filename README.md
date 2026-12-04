@@ -644,9 +644,9 @@ It also shrinks the agent's reach beyond Keylo:
   of your real `~/.aws`, `~/.config/gcloud`, … (`--no-shield-fs` to allow them);
 - `--isolate-fs` runs the command under a **kernel sandbox** — bubblewrap on Linux, `sandbox-exec` on
   macOS — with your credential directories (`~/.ssh`, `~/.aws`, …) hidden (`--share PATH` un-hides one);
-- `--isolate-net` routes its HTTP(S) through a local proxy that only allows the secrets' egress hosts,
-  plus any `--allow-host HOST` (e.g. the agent's own API) — so a held value can't be POSTed off-list by
-  a proxy-respecting client;
+- `--isolate-net` bounds its network to the secrets' egress hosts, plus any `--allow-host HOST` (e.g.
+  the agent's own API) — on **Linux** a kernel boundary (`bwrap --unshare-net`: no route off-allowlist),
+  elsewhere a cooperative proxy — so a held value can't be POSTed off-list;
 - for Claude Code it confines the agent's own MCP server to the same scoped key.
 
 On **Windows** kernel file isolation isn't available yet (the env scrub and credential-store shield
