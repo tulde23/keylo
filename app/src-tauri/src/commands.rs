@@ -725,7 +725,7 @@ pub async fn save_secret(window: WebviewWindow, state: State<'_, AppState>, mut 
     }
     if let Some(original) = &input.original_name {
         if *original != saved.name {
-            let (_, warnings) = relocate::after_rename(&dir, original, &saved.name, Some("you (app)"));
+            let (_, warnings) = relocate::after_rename(&dir, original, &saved.name);
             for w in warnings {
                 keylo_core::diag::warn("move", w);
             }
@@ -1234,6 +1234,19 @@ pub struct AuditRow {
     key_id: Option<String>,
     via: String,
     chain: Vec<String>,
+    /// "change" for a change to the vault; "use" for a use of a secret.
+    kind: String,
+    /// A change's details (empty or absent for uses): changed field names, folders, other things
+    /// changed (an access key, a policy document), moves `[old, new]`, and for a bulk change its
+    /// size, per-operation counts, top-level folders and how many paths were left out.
+    fields: Vec<String>,
+    folders: Vec<String>,
+    target: Option<String>,
+    moves: Vec<[String; 2]>,
+    count: Option<u64>,
+    counts: std::collections::BTreeMap<String, u64>,
+    top_folders: Vec<String>,
+    truncated: Option<u64>,
 }
 
 #[tauri::command]
@@ -1256,6 +1269,18 @@ pub async fn audit_log(state: State<'_, AppState>, limit: usize) -> Res<Vec<Audi
             key_id: v["keyId"].as_str().map(str::to_string),
             via: v["via"].as_str().unwrap_or("").into(),
             chain: strs(&v["chain"]),
+            kind: if keylo_core::changes::is_change(&v) { "change" } else { "use" }.into(),
+            fields: strs(&v["fields"]),
+            folders: strs(&v["folders"]),
+            target: v["target"].as_str().map(str::to_string),
+            moves: v["moves"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|m| Some([m.get(0)?.as_str()?.to_string(), m.get(1)?.as_str()?.to_string()])).collect())
+                .unwrap_or_default(),
+            count: v["count"].as_u64(),
+            counts: v["counts"].as_object().map(|o| o.iter().filter_map(|(k, n)| Some((k.clone(), n.as_u64()?))).collect()).unwrap_or_default(),
+            top_folders: strs(&v["topFolders"]),
+            truncated: v["truncated"].as_u64(),
         })
         .collect())
 }

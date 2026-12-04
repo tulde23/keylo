@@ -399,6 +399,8 @@ impl CategoryCatalog {
     /// overwritten). Returns how many secrets moved.
     pub fn rename(&mut self, store: &SecretStore, from: &str, to: &str) -> Result<usize> {
         let dir = self.dir();
+        // One audit entry: the folder's settings and every secret that moved with it.
+        let _audit = crate::changes::Batch::begin(&dir, "folder-rename");
         let relocator = crate::relocate::Relocator::new(store, &dir);
         let plan = relocator.plan(&crate::relocate::Request::folder(from, to))?;
         let outcome = relocator.apply(&plan)?;
@@ -467,6 +469,8 @@ impl CategoryCatalog {
     /// Moving goes through [`crate::relocate`] (references follow; a taken name stops it). Returns
     /// how many secrets were affected.
     pub fn delete(&mut self, store: &SecretStore, name: &str, move_to: Option<&str>, delete_secrets: bool) -> Result<usize> {
+        // One audit entry for the folder and every secret deleted with it (moves are their own).
+        let audit = crate::changes::Batch::begin(&self.dir(), "folder-delete");
         let affected = if delete_secrets {
             let mut n = 0;
             for s in store.list()?.into_iter().filter(|s| s.category.as_deref().is_some_and(|c| crate::category::is_under(c, name))) {
@@ -516,6 +520,9 @@ impl CategoryCatalog {
             self.entries.remove(&k);
         }
         self.save()?;
+        // The folder itself, even when only its secrets defined it (no catalog entry).
+        audit.note(crate::changes::Change::new("folder-delete").folder(name));
+        audit.finish();
         Ok(affected)
     }
 
@@ -523,9 +530,64 @@ impl CategoryCatalog {
         if let Some(dir) = self.path.parent() {
             fs::create_dir_all(dir)?;
         }
+        // What's on disk now, to audit what this save changes.
+        let before: BTreeMap<String, CategoryMeta> = fs::read(&self.path)
+            .ok()
+            .and_then(|b| serde_json::from_str(String::from_utf8_lossy(&b).trim_start_matches('\u{feff}')).ok())
+            .unwrap_or_default();
         // Signed: a change to a folder's allowlists needs an approval moments ago; a style change
         // doesn't touch what's signed, so it doesn't.
-        crate::policy::write(&self.path, serde_json::to_string_pretty(&self.entries).unwrap().as_bytes())
+        crate::policy::write(&self.path, serde_json::to_string_pretty(&self.entries).unwrap().as_bytes())?;
+        audit_folder_changes(&self.dir(), &before, &self.entries);
+        Ok(())
+    }
+}
+
+/// Records what changed between two versions of the folder catalog: folders created or deleted,
+/// restyled, pinned, described, or given other allowlists (one audit entry per kind of change).
+fn audit_folder_changes(dir: &Path, before: &BTreeMap<String, CategoryMeta>, after: &BTreeMap<String, CategoryMeta>) {
+    use crate::changes::{record, Change};
+    let mut by_op: BTreeMap<&str, (Vec<String>, Vec<&str>)> = BTreeMap::new();
+    let mut note = |op: &'static str, folder: &str, field: Option<&'static str>| {
+        let e = by_op.entry(op).or_default();
+        if !e.0.iter().any(|f| f == folder) {
+            e.0.push(folder.to_string());
+        }
+        if let Some(f) = field.filter(|f| !e.1.contains(f)) {
+            e.1.push(f);
+        }
+    };
+    for (name, new) in after {
+        let Some(old) = before.get(name) else {
+            note("folder-create", name, None);
+            continue;
+        };
+        if old.style.icon != new.style.icon {
+            note("folder-style", name, Some("icon"));
+        }
+        if old.style.color != new.style.color {
+            note("folder-style", name, Some("color"));
+        }
+        if old.pinned != new.pinned {
+            note("folder-pin", name, Some("pinned"));
+        }
+        if old.description != new.description {
+            note("folder-description", name, Some("description"));
+        }
+        if old.egress != new.egress {
+            note("folder-policy", name, Some("egress"));
+        }
+        if old.commands != new.commands {
+            note("folder-policy", name, Some("commands"));
+        }
+    }
+    for name in before.keys().filter(|k| !after.contains_key(*k)) {
+        note("folder-delete", name, None);
+    }
+    for (op, (folders, fields)) in by_op {
+        let mut c = Change::new(op).fields(&fields);
+        c.folders = folders;
+        record(dir, c);
     }
 }
 

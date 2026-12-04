@@ -40,6 +40,8 @@ pub struct AppState {
 fn main() {
     keylo_core::diag::init("app");
     keylo_core::diag::install_panic_hook();
+    // Who the audit log says made this process's changes (a sync names its devices itself).
+    keylo_core::changes::set_actor("you (app)");
     keylo_platform::install();
     // Before the updater plugin's first request: it installs ring (no post-quantum key exchange)
     // as rustls' default when none is set, and Keylo wants aws-lc-rs's hybrid X25519MLKEM768.
@@ -179,6 +181,7 @@ fn main() {
             updates::install_update,
             updates::open_releases,
             sync::sync_status,
+            sync::sync_last,
             sync::sync_device_name,
             sync::pick_sync_folder,
             sync::sync_create,

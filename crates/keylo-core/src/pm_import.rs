@@ -74,6 +74,8 @@ pub fn plan(path: &Path, category: Option<&str>, store: &SecretStore) -> Result<
 
 /// Imports `path`. Existing secrets with the same name are skipped unless `overwrite`.
 pub fn import(path: &Path, category: Option<&str>, overwrite: bool, store: &SecretStore) -> Result<PasswordImport> {
+    // One audit entry for the whole import.
+    let _audit = crate::changes::Batch::begin(store.data_dir(), "import");
     run(path, category, overwrite, store, true)
 }
 

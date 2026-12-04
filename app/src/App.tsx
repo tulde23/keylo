@@ -91,7 +91,7 @@ function Shell() {
     setRecent(uses);
     setCategories(cats);
     const today = new Date().toDateString();
-    setTodayUses(audit.filter((r) => { const t = new Date(r.time); return !isNaN(t.getTime()) && t.toDateString() === today; }).length);
+    setTodayUses(audit.filter((r) => { if (r.kind === "change") return false; const t = new Date(r.time); return !isNaN(t.getTime()) && t.toDateString() === today; }).length);
   }, []);
 
   useEffect(() => {
@@ -470,7 +470,7 @@ function Shell() {
         secretCount={secrets.length} folderCount={categories.length} todayUses={todayUses}
         onSecrets={() => { setView("home"); setQuery(""); setSelected(null); }}
         onActivity={() => { setView("activity"); setQuery(""); setSelected(null); }}
-        onOpenSecurity={showSecurity} onOpenAbout={() => openSettings("about")} />
+        onOpenSecurity={showSecurity} onOpenAbout={() => openSettings("about")} onOpenSync={() => openSettings("sync")} />
       {editing && (
         <SecretEditor
           secret={editing.secret}

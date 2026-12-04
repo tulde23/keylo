@@ -89,8 +89,26 @@ pub fn load_from(dir: &Path) -> Vec<SandboxProfile> {
 
 pub fn save_to(dir: &Path, profiles: &[SandboxProfile]) -> Result<()> {
     fs::create_dir_all(dir)?;
+    let before = load_from(dir);
     let file = ProfilesFile { profiles: profiles.to_vec() };
-    crate::policy::write(&path_in(dir), serde_json::to_string_pretty(&file).unwrap().as_bytes())
+    crate::policy::write(&path_in(dir), serde_json::to_string_pretty(&file).unwrap().as_bytes())?;
+    // Audit which profiles were added, changed or removed (by name).
+    let json = |p: &SandboxProfile| serde_json::to_value(p).ok();
+    let mut changed: Vec<String> = Vec::new();
+    for p in profiles {
+        if before.iter().find(|b| eq_ic(&b.name, &p.name)).map(json) != Some(json(p)) {
+            changed.push(p.name.clone());
+        }
+    }
+    for b in before.iter().filter(|b| !profiles.iter().any(|p| eq_ic(&p.name, &b.name))) {
+        changed.push(format!("{} (removed)", b.name));
+    }
+    if !changed.is_empty() {
+        let mut c = crate::changes::Change::new("policy-sandbox");
+        c.targets = changed;
+        crate::changes::record(dir, c);
+    }
+    Ok(())
 }
 
 /// Adds or replaces (by name, case-insensitively) a profile, keeping the list sorted by name.

@@ -191,6 +191,12 @@ code, .mono { font-family: "Cascadia Mono", "SF Mono", Consolas, monospace; font
 }
 .footer-stat:hover { background: var(--row-hover); color: var(--text); }
 .footer-stat svg { color: var(--muted); }
+/* Sync in the footer: what a sync moved (briefly), and held back or failed, in colour. */
+.footer-sync.fresh, .footer-sync.fresh svg { color: var(--accent); }
+.footer-sync.warn, .footer-sync.warn svg { color: #c58a1a; }
+.footer-sync.bad, .footer-sync.bad svg { color: #d1453b; }
+.footer-sync .spinning { animation: approve-spin 1s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .footer-sync .spinning { animation: none; } }
 
 /* ------------------------------------------------------------------ list */
 .list-pane { display: flex; flex-direction: column; border-right: 1px solid var(--border); background: var(--surface); min-width: 0; }
@@ -668,6 +674,9 @@ select {
 .update-notice-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .update-notice-error { color: var(--danger); }
 .sync-code { font-size: 17px; letter-spacing: 0.04em; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); user-select: all; overflow-wrap: anywhere; }
+/* The join code as a QR code: dark on white in either theme, sized for a phone camera. */
+.sync-qr-wrap { display: flex; justify-content: center; padding: 6px 0; }
+.sync-qr { width: 220px; height: 220px; border-radius: 8px; border: 1px solid var(--border); }
 .about-updates { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
 .about-updates label { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 
@@ -1317,6 +1326,7 @@ select {
 .activity-actor:hover { outline: 1px solid var(--border); }
 .activity-actor.agent, .activity-actor.approved { background: var(--accent-soft); color: var(--accent); }
 .activity-actor svg { flex: none; }
+.activity-change { flex: none; padding: 0 6px; border: 1px solid var(--border); border-radius: 999px; text-transform: uppercase; letter-spacing: 0.04em; font-size: 10.5px; }
 .activity-what { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; font-size: 13px; }
 .activity-secret { display: inline-flex; align-items: center; gap: 4px; max-width: 280px; padding: 1px 7px; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .activity-secret:hover { border-color: var(--accent); }

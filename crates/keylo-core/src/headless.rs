@@ -113,6 +113,13 @@ impl HeadlessPlan {
         Ok(())
     }
 
+    /// Records a change to the set (what the headless vault may hold) in the audit log.
+    fn audit(&self, operation: &str, name: &str) {
+        if let Some(dir) = self.path.parent() {
+            crate::changes::record(dir, crate::changes::Change::new(operation).secret(name));
+        }
+    }
+
     fn index(&self, name: &str) -> Option<usize> {
         self.entries.iter().position(|e| eq_ic(&e.name, name))
     }
@@ -142,6 +149,7 @@ impl HeadlessPlan {
         }
         self.entries.push(HeadlessEntry { name: name.to_string(), published_hash: String::new(), keep_in_sync });
         self.save()?;
+        self.audit("headless-add", name);
         Ok(true)
     }
 
@@ -150,8 +158,9 @@ impl HeadlessPlan {
     pub fn remove(&mut self, name: &str) -> Result<bool> {
         match self.index(name) {
             Some(i) => {
-                self.entries.remove(i);
+                let gone = self.entries.remove(i);
                 self.save()?;
+                self.audit("headless-remove", &gone.name);
                 Ok(true)
             }
             None => Ok(false),

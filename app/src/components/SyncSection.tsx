@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { FolderSync, Laptop, LogOut, QrCode, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
+import { FolderSync, KeyRound, Laptop, LogOut, QrCode, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
+import qrcode from "qrcode-generator";
 import { api, message, timeAgo, type PendingDeletions, type SyncReport, type SyncStatus } from "../api";
 import type { Run } from "../App";
 import { Modal, useToast } from "./ui";
@@ -264,21 +265,59 @@ function SetUpDialog({ mode, run, onClose, onDone }: {
   );
 }
 
+/** What the QR code holds: the join code as a link Keylo's phone app opens (its scheme is `keylo`). */
+export const joinLink = (code: string) => `keylo://sync/join?code=${encodeURIComponent(code)}`;
+
+/** The join link as a QR code: an SVG path of its dark modules, drawn crisp at any size. */
+function JoinQr({ code }: { code: string }) {
+  const { size, path } = useMemo(() => {
+    const qr = qrcode(0, "M");
+    qr.addData(joinLink(code));
+    qr.make();
+    const n = qr.getModuleCount();
+    let d = "";
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`;
+    return { size: n, path: d };
+  }, [code]);
+  // Four modules of quiet zone, dark on white whatever the theme: scanners need the contrast.
+  return (
+    <svg className="sync-qr" viewBox={`-4 -4 ${size + 8} ${size + 8}`} role="img" aria-label="QR code of the join code" shapeRendering="crispEdges">
+      <rect x={-4} y={-4} width={size + 8} height={size + 8} fill="#fff" />
+      <path d={path} fill="#000" />
+    </svg>
+  );
+}
+
 function CodeDialog({ run, verifierName, onClose }: { run: Run; verifierName: string; onClose: () => void }) {
   const [code, setCode] = useState<string | null>(null);
+  const [tab, setTab] = useState<"code" | "qr">("code");
   return (
     <Modal title="Add a device" onClose={onClose}
       footer={<button className="button primary" onClick={onClose}>Done</button>}>
-      <p>
-        On the other computer, open Keylo, go to Settings → Sync → Join another device, choose the shared folder and enter this
-        code (or run <span className="mono">keylo sync join FOLDER</span>).
-      </p>
+      <div className="access-tabs" role="tablist" aria-label="How to add the device">
+        <button role="tab" aria-selected={tab === "code"} className={`access-tab${tab === "code" ? " active" : ""}`} onClick={() => setTab("code")}>
+          <KeyRound size={14} /> Linking code
+        </button>
+        <button role="tab" aria-selected={tab === "qr"} className={`access-tab${tab === "qr" ? " active" : ""}`} onClick={() => setTab("qr")}>
+          <QrCode size={14} /> QR code
+        </button>
+      </div>
+      {tab === "code" ? (
+        <p>
+          On the other computer, open Keylo, go to Settings → Sync → Join another device, choose the shared folder and enter this
+          code (or run <span className="mono">keylo sync join FOLDER</span>).
+        </p>
+      ) : (
+        <p>On the other device, scan this in Keylo to link it. It holds the same join code as the Linking code tab.</p>
+      )}
       {code ? (
-        <p className="mono sync-code" aria-label="Join code">{code}</p>
+        tab === "code"
+          ? <p className="mono sync-code" aria-label="Join code">{code}</p>
+          : <div className="sync-qr-wrap"><JoinQr code={code} /></div>
       ) : (
         <div className="form-actions start">
           <button className="button primary" onClick={async () => { const c = await run(() => api.syncCode()); if (c) setCode(c); }}>
-            Show the code ({verifierName})
+            {tab === "code" ? "Show the code" : "Show the QR code"} ({verifierName})
           </button>
         </div>
       )}

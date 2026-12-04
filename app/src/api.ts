@@ -342,6 +342,18 @@ export interface AuditRow {
   keyId: string | null;
   via: string;
   chain: string[];
+  /** "change": a change to the vault (an edit, a deletion, a sync…); "use": a use of a secret. */
+  kind: "change" | "use";
+  /** A change's details: field names (never values), folders, another thing changed, moves. */
+  fields: string[];
+  folders: string[];
+  target: string | null;
+  moves: [string, string][];
+  /** A bulk change: how many, per operation, under which top-level folders, and paths left out. */
+  count: number | null;
+  counts: Record<string, number>;
+  topFolders: string[];
+  truncated: number | null;
 }
 
 export interface Approval {
@@ -522,6 +534,11 @@ export interface SyncStatus {
   devices: SyncDevice[];
   /** Why the folder couldn't be read, if it couldn't. */
   problem: string | null;
+}
+
+/** This device syncs (null from syncLast when it doesn't); `last` is its most recent sync. */
+export interface SyncLast {
+  last: SyncStatus["last"];
 }
 
 export interface SyncReport {
@@ -731,6 +748,8 @@ export const api = {
   exportPasswords: (path: string, format: ExportFormat, category: string | null) =>
     invoke<PasswordExport>("export_passwords", { path, format, category }),
   syncStatus: () => invoke<SyncStatus | null>("sync_status"),
+  /** The last sync's result alone, cheap enough to ask after every sync (the footer does). */
+  syncLast: () => invoke<SyncLast | null>("sync_last"),
   syncDeviceName: () => invoke<string>("sync_device_name"),
   pickSyncFolder: () => invoke<string | null>("pick_sync_folder"),
   syncCreate: (folder: string, name: string) => invoke<SyncReport>("sync_create", { folder, name }),

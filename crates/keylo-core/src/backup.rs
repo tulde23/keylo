@@ -314,6 +314,8 @@ pub fn restore(
     contents: &BackupContents,
     overwrite: bool,
 ) -> Result<RestoreResult> {
+    // One audit entry for the whole restore (secrets, folders and types).
+    let _audit = crate::changes::Batch::begin(store.data_dir(), "restore");
     for (icon, png) in &contents.icons {
         let file = icon_file(data_dir, icon);
         if icons::is_image(icon) && !file.exists() {

@@ -651,13 +651,16 @@ fn document_path(name: &str) -> Result<PathBuf> {
 pub fn accept(name: &str) -> Result<()> {
     let path = document_path(name)?;
     let bytes = fs::read(&path).unwrap_or_default();
-    write(&path, &bytes)
+    write(&path, &bytes)?;
+    crate::changes::record(&paths::data_dir(), crate::changes::Change::new("policy-accept").target(name));
+    Ok(())
 }
 
 /// Discards an outside change: restores the last good copy (or removes the document, so its default
 /// applies). Needs a live approval when the copy must be re-signed.
 pub fn discard(name: &str) -> Result<()> {
     let path = document_path(name)?;
+    crate::changes::record(&paths::data_dir(), crate::changes::Change::new("policy-discard").target(name));
     match read_good(&path) {
         Some(good) => {
             let doc = restored(name, fs::read(&path).ok().as_deref(), good);
@@ -677,12 +680,15 @@ pub fn discard(name: &str) -> Result<()> {
 /// Needs a live approval. The caller shows the policy being approved first.
 pub fn protect_all() -> Result<()> {
     let dir = paths::data_dir();
+    let was_on = enabled_in(&dir);
     for d in DOCUMENTS {
         let path = dir.join(d);
         if let Ok(bytes) = fs::read(&path) {
             write(&path, &bytes)?;
         }
     }
+    let field = if was_on { "policySignatures" } else { "policyProtection" };
+    crate::changes::record(&dir, crate::changes::Change::new("settings").fields(&[field]));
     Ok(())
 }
 
