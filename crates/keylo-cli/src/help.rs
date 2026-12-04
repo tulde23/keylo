@@ -40,6 +40,8 @@ const SECTIONS: &[Section] = &[
             e("edit", "NAME [--rename NEW] [--category C] [--username U] [--notes N] [--field F=V]...", ""),
             e("set|edit", "NAME --allow RULE... | --allow-service ID... | --allow-clear", "Egress allowlist: limit where call_with_secrets may send the secret. RULE is host[/path] with optional methods, e.g. 'api.github.com', '*.github.com', 'GET,POST api.github.com/repos/'. --allow-service fills in a known service's hosts (see 'keylo services')"),
             e("set|edit", "NAME --allow-command RULE... | --command-service ID... | --allow-command-clear", "Command allowlist: limit which commands run_with_secrets may hand the secret to. RULE is a program name with optional leading args, e.g. 'aws', 'git push'. A limited secret only runs as a single command (no pipes or chaining), started directly rather than through a shell, by a program name on PATH. --command-service fills in a known service's CLI (see 'keylo services')"),
+            e("mv", "FROM TO [--overwrite] [--dry-run]", "Move or rename a secret to a new full path (TO ending in '/' or naming a folder keeps its name). A FROM ending in '/' (or that is a folder) moves the folder and everything under it. Access-key grants, pins, the headless set, sandbox profiles and folder rules follow; refs outside Keylo (keylo: refs, fluxon.yaml) don't"),
+            e("mv", "NAME... FOLDER/ [--overwrite] [--dry-run]", "Move several secrets into a folder. --dry-run lists the moves and the references they'd rewrite; --overwrite replaces a secret already at a new path"),
             e("rm", "NAME [--yes]", "Delete a secret"),
         ],
     },
