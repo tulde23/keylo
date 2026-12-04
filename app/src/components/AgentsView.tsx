@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Blocks, Bot, Check, Code2, Copy, Folder, KeyRound, MessageSquare, Plug, Plus, RefreshCw, SlidersHorizontal, SquareTerminal, Trash2, Unplug } from "lucide-react";
 import { isUnder } from "../categoryTree";
-import { api, timeAgo, type AccessKey, type AppInfo, type AuditRow, type CategorySummary, type ClaudeStatus, type SandboxDefaults, type SandboxProfile, type SandboxSummary, type Secret, type SecretType } from "../api";
+import { api, timeAgo, type AccessKey, type AppInfo, type AuditRow, type CategorySummary, type ClaudeStatus, type McpClient, type SandboxDefaults, type SandboxProfile, type SandboxSummary, type Secret, type SecretType } from "../api";
 import type { Run } from "../App";
 import SandboxLauncher from "./SandboxLauncher";
 import { ProfileDetail, SandboxDetail, SandboxItem, SandboxProfileRow, startProfile, useSandboxes, type LaunchRequest } from "./SandboxesView";
 import { KeyEditor } from "./SettingsView";
 import { Modal, useToast } from "./ui";
 
-type Connect = { kind: "desktop" | "code" | "other"; existing: AccessKey | null } | { kind: "change"; existing: AccessKey };
+type Connect = { kind: "code" | "other"; existing: null } | { kind: "client"; client: McpClient; existing: null } | { kind: "change"; existing: AccessKey };
 
 type Selection = { kind: "key"; id: string } | { kind: "sandbox"; id: number } | { kind: "profile"; id: string } | { kind: "connect" };
 
@@ -33,7 +33,7 @@ export default function AgentsView(props: {
   const [keys, setKeys] = useState<AccessKey[] | null>(null);
   const [audit, setAudit] = useState<AuditRow[]>([]);
   const [code, setCode] = useState<ClaudeStatus | null>(null);
-  const [desktop, setDesktop] = useState<ClaudeStatus | null>(null);
+  const [clients, setClients] = useState<McpClient[]>([]);
   const [defaults, setDefaults] = useState<SandboxDefaults | null>(null);
   const [profiles, setProfiles] = useState<SandboxProfile[]>([]);
   const [sandboxes, setSandboxes] = useSandboxes();
@@ -44,11 +44,27 @@ export default function AgentsView(props: {
 
   const load = useCallback(async () => {
     const [k, a, c, d] = await Promise.all([
-      api.keys(), api.audit(2000), api.claudeStatus().catch(() => null), api.claudeDesktopStatus().catch(() => null),
+      api.keys(), api.audit(2000), api.claudeStatus().catch(() => null), api.mcpClients().catch(() => [] as McpClient[]),
     ]);
-    setKeys(k); setAudit(a); setCode(c); setDesktop(d);
+    setKeys(k); setAudit(a); setCode(c); setClients(d);
   }, []);
   useEffect(() => { run(load); }, [run, load, props.version]);
+  // Apps use secrets through their own `keylo mcp` process, which only writes the audit log: nothing
+  // tells this window. So while the page is open, pick up new uses (and keys) every few seconds, and
+  // reload everything (connections included) when Keylo comes back to the front.
+  useEffect(() => {
+    const quick = () => {
+      if (document.visibilityState !== "visible") return;
+      Promise.all([api.keys(), api.audit(2000)]).then(([k, a]) => {
+        setKeys(k);
+        setAudit((prev) => (prev.length === a.length && prev[0]?.time === a[0]?.time ? prev : a));
+      }).catch(() => {});
+    };
+    const t = setInterval(quick, 4000);
+    const focus = () => { load().catch(() => {}); };
+    window.addEventListener("focus", focus);
+    return () => { clearInterval(t); window.removeEventListener("focus", focus); };
+  }, [load]);
   useEffect(() => {
     api.sandboxDefaults().then(setDefaults).catch(() => {});
     api.sandboxProfiles().then(setProfiles).catch(() => {});
@@ -60,7 +76,7 @@ export default function AgentsView(props: {
   // The apps: your access keys, but not sandboxes' short-lived ones (those are the sandboxes).
   const agents = useMemo(() => (keys ?? []).filter((k) => !k.sandboxed && !/^keylo (shell|sandbox) /.test(k.name)), [keys]);
   const kindOf = (k: AccessKey): Kind =>
-    desktop?.keyId === k.id ? "desktop" : code?.keyId === k.id ? "code" : "key";
+    clients.find((c) => c.registered && c.keyId === k.id) ?? (code?.keyId === k.id ? "code" : "key");
   const usesOf = (k: AccessKey) => audit.filter((r) => r.keyId === k.id);
   const canSandbox = !!defaults && defaults.agentsInstalled.length > 0;
   const showSandboxes = canSandbox || profiles.length > 0 || sandboxes.length > 0;
@@ -81,21 +97,21 @@ export default function AgentsView(props: {
     const kind = kindOf(k);
     const ok = await run(async () => { await api.revokeKey(k.id); return true; });
     if (!ok) return;
-    if (kind === "desktop") await run(() => api.disconnectClaudeDesktop());
-    toast(kind === "desktop" ? `Claude Desktop is disconnected. Quit and reopen it to drop Keylo's tools.` : `'${k.name}' can no longer use your secrets.`);
+    if (typeof kind === "object") await run(() => api.disconnectMcpClient(kind.id));
+    toast(typeof kind === "object" ? `${kind.name} is disconnected. Restart it to drop Keylo's tools.` : `'${k.name}' can no longer use your secrets.`);
     setSelected(null);
     run(load);
   };
-  /** Points Claude Code / Desktop at this Keylo: a new key with the same scope, then the old one revoked. */
+  /** Points a connected app at this Keylo: a new key with the same scope, then the old one revoked. */
   const reconnect = async (k: AccessKey) => {
     const kind = kindOf(k);
     const days = k.expires ? Math.max(1, Math.ceil((new Date(k.expires).getTime() - Date.now()) / 86_400_000)) : null;
     const token = await run(() => api.createKey({ name: k.name, scope: k.scope, categories: k.categories, secrets: k.secrets, expiresDays: days }));
     if (!token) return;
-    const ok = await run(async () => { if (kind === "desktop") await api.connectClaudeDesktop(token); else await api.addToClaude(token); return true; });
+    const ok = await run(async () => { if (typeof kind === "object") await api.connectMcpClient(kind.id, token); else await api.addToClaude(token); return true; });
     if (!ok) return;
     await run(() => api.revokeKey(k.id));
-    toast(kind === "desktop" ? "Reconnected. Quit and reopen Claude Desktop to use it." : "Reconnected. Restart Claude Code (or run /mcp) to use it.");
+    toast(typeof kind === "object" ? `Reconnected. ${kind.reload}` : "Reconnected. Restart Claude Code (or run /mcp) to use it.");
     setSelected(null);
     run(load);
   };
@@ -104,7 +120,6 @@ export default function AgentsView(props: {
     if (p) { setProfiles(p); toast(`Deleted '${name}'.`); }
   };
 
-  const desktopConnected = !!desktop?.registered && !!desktop.keyName;
   const codeConnected = !!code?.registered && !!code.keyName;
   const isSel = (s: Selection) => !!selected && selected.kind === s.kind && (s.kind === "connect" || (selected as { id: unknown }).id === (s as { id: unknown }).id);
   const currentKey = selected?.kind === "key" ? agents.find((k) => k.id === selected.id) ?? null : null;
@@ -158,7 +173,7 @@ export default function AgentsView(props: {
               onDelete={() => removeProfile(currentProfile.name)} />
           ) : currentKey ? (
             <AgentDetail k={currentKey} kind={kindOf(currentKey)} uses={usesOf(currentKey)}
-              stale={kindOf(currentKey) === "desktop" ? desktop : kindOf(currentKey) === "code" ? code : null}
+              stale={(() => { const w = kindOf(currentKey); return typeof w === "object" ? w : w === "code" ? code : null; })()}
               secrets={props.secrets}
               onChange={() => setEditing({ kind: "change", existing: currentKey })}
               onRevoke={() => revoke(currentKey)}
@@ -167,17 +182,23 @@ export default function AgentsView(props: {
             <div className="agents-connect">
               <h3>Connect an app</h3>
               <p className="muted small-text">Each app gets its own key: it can use only the secrets you choose, never sees their values, and can't change anything.</p>
-              <ConnectCard icon={<MessageSquare size={20} />} title="Claude Desktop" done={desktopConnected}
-                text={desktop?.cliInstalled === false ? "Install Claude Desktop, open it once, then connect it here." : "Let Claude in the desktop app use the secrets you choose."}
-                disabled={desktop?.cliInstalled === false}
-                onConnect={() => setEditing({ kind: "desktop", existing: null })} />
               <ConnectCard icon={<Code2 size={20} />} title="Claude Code" done={codeConnected}
                 text={code?.cliInstalled === false ? "Claude Code ('claude') isn't installed." : "Let Claude Code use the secrets you choose, in every project."}
                 disabled={code?.cliInstalled === false}
                 onConnect={() => setEditing({ kind: "code", existing: null })} />
+              {clients.filter((c) => c.installed).map((c) => (
+                <ConnectCard key={c.id} icon={groupIcon(c.group, 20)} title={c.name} done={c.registered && !!c.keyName}
+                  text={`Let ${c.name} use the secrets you choose.`}
+                  onConnect={() => setEditing({ kind: "client", client: c, existing: null })} />
+              ))}
               <ConnectCard icon={<Blocks size={20} />} title="Another app"
-                text="Cursor, VS Code, Gemini CLI or any app that runs MCP servers: get the settings to paste into it."
+                text="Zed, Goose, opencode, Cline or any other app that runs MCP servers: get the settings to paste into it."
                 onConnect={() => setEditing({ kind: "other", existing: null })} />
+              {clients.some((c) => !c.installed) && (
+                <p className="muted small-text agents-missing">
+                  Not found on this computer: {clients.filter((c) => !c.installed).map((c) => c.name).join(", ")}. Install one and open it once, and it shows up here.
+                </p>
+              )}
               {canSandbox && (
                 <ConnectCard icon={<SquareTerminal size={20} />} title="A coding agent, in a sandbox" action="New sandbox"
                   text="Run Claude Code (or another agent) from a terminal with only the secrets you pick, kept away from your other logins."
@@ -210,11 +231,10 @@ export default function AgentsView(props: {
       {editing && (
         <KeyEditor
           existing={editing.kind === "change" ? editing.existing : null}
-          defaultName={editing.kind === "desktop" ? "Claude Desktop" : editing.kind === "other" ? "" : "Claude Code"}
-          intro={editing.kind === "desktop"
-            ? "Choose what Claude Desktop may use. It can use these without asking you, never see their values, and can't change anything."
-            : editing.kind === "code" ? "Choose what Claude Code may use. It can use these without asking you, never see their values, and can't change anything."
-            : editing.kind === "other" ? "Name it after the app (e.g. Cursor) and choose what it may use. Next you'll get the settings to paste into the app." : undefined}
+          defaultName={editing.kind === "client" ? editing.client.name : editing.kind === "other" ? "" : "Claude Code"}
+          intro={editing.kind === "client" || editing.kind === "code"
+            ? `Choose what ${editing.kind === "client" ? editing.client.name : "Claude Code"} may use. It can use these without asking you, never see their values, and can't change anything.`
+            : editing.kind === "other" ? "Name it after the app (e.g. Zed) and choose what it may use. Next you'll get the settings to paste into the app." : undefined}
           categories={props.categories}
           secrets={props.secrets}
           types={props.types}
@@ -222,10 +242,11 @@ export default function AgentsView(props: {
           onClose={() => setEditing(null)}
           onSaved={async (created) => {
             const kind = editing.kind;
+            const client = editing.kind === "client" ? editing.client : null;
             setEditing(null);
-            if (created && kind === "desktop") {
-              const ok = await run(async () => { await api.connectClaudeDesktop(created.token); return true; });
-              if (ok) toast("Claude Desktop is connected. Quit and reopen it to load Keylo's tools.");
+            if (created && client) {
+              const ok = await run(async () => { await api.connectMcpClient(client.id, created.token); return true; });
+              if (ok) toast(`${client.name} is connected. ${client.reload}`);
             } else if (created && kind === "other") {
               setSnippet(created);
             } else if (created && kind === "code") {
@@ -259,8 +280,12 @@ function ConnectCard({ icon, title, text, disabled, done, action, onConnect }: {
   );
 }
 
-type Kind = "desktop" | "code" | "key";
-const iconOf = (kind: Kind, size: number) => kind === "desktop" ? <MessageSquare size={size} /> : kind === "code" ? <Code2 size={size} /> : <KeyRound size={size} />;
+/** What an access key belongs to: an app Keylo connected (by its settings file), Claude Code, or neither. */
+type Kind = McpClient | "code" | "key";
+const groupIcon = (group: McpClient["group"], size: number) =>
+  group === "chat" ? <MessageSquare size={size} /> : group === "editor" ? <Code2 size={size} /> : <SquareTerminal size={size} />;
+const iconOf = (kind: Kind, size: number) =>
+  typeof kind === "object" ? groupIcon(kind.group, size) : kind === "code" ? <Code2 size={size} /> : <KeyRound size={size} />;
 const thisWeek = (uses: AuditRow[]) => { const week = Date.now() - 7 * 86_400_000; return uses.filter((u) => new Date(u.time).getTime() >= week).length; };
 
 /** An app in the list: whether it's been busy this week, at a glance. */
@@ -283,14 +308,14 @@ function AgentDetail({ k, kind, uses, stale, secrets, onChange, onRevoke, onReco
   k: AccessKey;
   kind: Kind;
   uses: AuditRow[];
-  stale: ClaudeStatus | null;
+  stale: { registered: boolean; pointsAt: boolean; command: string | null } | null;
   secrets: Secret[];
   onChange: () => void;
   onRevoke: () => void;
   onReconnect: () => void;
 }) {
   const recent = thisWeek(uses);
-  const how = kind === "desktop" ? "Claude Desktop app" : kind === "code" ? "Claude Code, every project" : "MCP access key";
+  const how = typeof kind === "object" ? `${kind.name}, ${kind.group === "chat" ? "chat app" : kind.group === "editor" ? "editor" : "command line"}` : kind === "code" ? "Claude Code, every project" : "MCP access key";
   const otherKeylo = stale && stale.registered && !stale.pointsAt;
 
   // What the key reaches: a folder covers its whole subtree; a secret, itself.
@@ -318,8 +343,8 @@ function AgentDetail({ k, kind, uses, stale, secrets, onChange, onRevoke, onReco
         </div>
         <div className="agent-actions">
           <button className="button small" onClick={onChange}><SlidersHorizontal size={14} /> Change what it can use</button>
-          <button className="button small" onClick={onRevoke} title={kind === "desktop" ? "Revoke its key and remove Keylo from Claude Desktop" : "Revoke its key"}>
-            {kind === "desktop" ? <><Unplug size={14} /> Disconnect</> : <><Trash2 size={14} /> Revoke</>}
+          <button className="button small" onClick={onRevoke} title={typeof kind === "object" ? `Revoke its key and remove Keylo from ${kind.name}'s settings` : "Revoke its key"}>
+            {typeof kind === "object" ? <><Unplug size={14} /> Disconnect</> : <><Trash2 size={14} /> Revoke</>}
           </button>
         </div>
       </header>

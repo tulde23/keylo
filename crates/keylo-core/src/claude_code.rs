@@ -110,9 +110,14 @@ pub fn inspect(config: &KeyloConfig, keylo_exe: &str) -> Registration {
 }
 
 pub(crate) fn inspect_text(config: &KeyloConfig, keylo_exe: &str, text: &str) -> Registration {
+    let doc = serde_json::from_str::<Value>(text).unwrap_or(Value::Null);
+    inspect_server(config, keylo_exe, doc.get("mcpServers").and_then(|s| s.get(SERVER_NAME)))
+}
+
+/// Reads one `keylo` server entry (`command` + `env`, in any client's config) into a registration.
+pub(crate) fn inspect_server(config: &KeyloConfig, keylo_exe: &str, server: Option<&Value>) -> Registration {
     let none = Registration { registered: false, command: None, key_name: None, key_id: None, key_covers: None, has_token: false, points_at: false };
-    let Ok(doc) = serde_json::from_str::<Value>(text) else { return none };
-    let Some(server) = doc.get("mcpServers").and_then(|s| s.get(SERVER_NAME)) else { return none };
+    let Some(server) = server else { return none };
     let command = server.get("command").and_then(Value::as_str).map(str::to_string);
     let token = server.get("env").and_then(|e| e.get(access::ENVIRONMENT_VARIABLE)).and_then(Value::as_str).filter(|t| !t.is_empty());
     let key = access::find(config, token);

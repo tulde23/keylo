@@ -8,7 +8,7 @@ pub mod backup;
 pub mod categories;
 pub mod category;
 pub mod claude_code;
-pub mod claude_desktop;
+pub mod mcp_clients;
 pub mod command;
 pub mod config;
 pub mod egress;
