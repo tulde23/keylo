@@ -27,8 +27,9 @@ apps:
       # The team's App Store Connect API key (key, keyId, issuer under AppStore/).
       appStore: keylo:AppStore
       hooks:
-        # The Rust core as an xcframework (hooks run in mobile/ios, on the Mac).
-        beforeBuild: node ../scripts/build-rust.mjs ios
+        # The Rust core as an xcframework. iOS hooks run in the app's root (mobile/), on the Mac;
+        # Android's run in its native folder (mobile/android), hence the different paths.
+        beforeBuild: node scripts/build-rust.mjs ios
 
 versions:
   marketing: mobile/app.json#expo.version
