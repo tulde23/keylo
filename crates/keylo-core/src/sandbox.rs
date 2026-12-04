@@ -11,10 +11,12 @@
 /// sandboxed child. Matched by a well-known name or a telltale suffix, case-insensitively.
 ///
 /// Never scrubbed: Keylo's own variables (`KEYLO_*`), and the agent's own model auth (`ANTHROPIC_*`,
-/// `CLAUDE*`) — stripping those would stop the agent from running or authenticating.
+/// `CLAUDE_CODE_OAUTH_TOKEN`) — stripping those would stop the agent from authenticating. Other
+/// `CLAUDE*` variables get no pass: a token that isn't the agent's model auth (e.g. a parent Claude
+/// Code session's `CLAUDE_CODE_MESSAGING_TOKEN`) is stripped like any other.
 pub fn is_credential_env(name: &str) -> bool {
     let n = name.to_ascii_uppercase();
-    if n.starts_with("KEYLO_") || n.starts_with("ANTHROPIC_") || n.starts_with("CLAUDE") {
+    if n.starts_with("KEYLO_") || n.starts_with("ANTHROPIC_") || n == "CLAUDE_CODE_OAUTH_TOKEN" {
         return false;
     }
     const SUFFIXES: &[&str] = &[
@@ -27,6 +29,9 @@ pub fn is_credential_env(name: &str) -> bool {
         "_ACCESS_KEY_ID",
         "_PASSWORD",
         "_PASSWD",
+        "_PASSPHRASE",
+        "_PASS",
+        "_PWD",
         "_CREDENTIALS",
         "_PRIVATE_KEY",
     ];
@@ -105,7 +110,7 @@ pub const SECRET_HOME_DIRS: &[&str] =
 /// folder's policy for later. The rest of the folder (the vault, the audit log, lock files) stays
 /// writable, because the sandboxed `keylo` itself writes it.
 pub const PROTECTED_DATA_FILES: &[&str] =
-    &["config.json", "categories.json", "types.json", "store.txt", "session.bin", "touchid.bin", "sync.json", "headless.json"];
+    &["config.json", "categories.json", "types.json", "store.txt", "session.bin", "touchid.bin", "sync.json", "headless.json", "sandboxes.json"];
 
 /// Places under `$HOME` where an agent could plant code that **you** run later: shell startup files,
 /// the global git config and hooks, and login autostart. Under `--isolate-fs` they are read-only inside
@@ -609,14 +614,14 @@ mod tests {
 
     #[test]
     fn matches_credential_names_and_suffixes() {
-        for n in ["AWS_SECRET_ACCESS_KEY", "GITHUB_TOKEN", "MY_SERVICE_API_KEY", "DB_PASSWORD", "FOO_SECRET", "DATABASE_URL", "stripe_secret_key"] {
+        for n in ["AWS_SECRET_ACCESS_KEY", "GITHUB_TOKEN", "MY_SERVICE_API_KEY", "DB_PASSWORD", "FOO_SECRET", "DATABASE_URL", "stripe_secret_key", "PULUMI_CONFIG_PASSPHRASE", "SMTP_PASS", "CLAUDE_CODE_MESSAGING_TOKEN"] {
             assert!(is_credential_env(n), "should scrub {n}");
         }
     }
 
     #[test]
     fn never_scrubs_keylo_agent_or_ordinary_vars() {
-        for n in ["KEYLO_ACCESS_KEY", "KEYLO_NO_AMBIENT", "ANTHROPIC_API_KEY", "CLAUDE_CODE_FOO", "PATH", "HOME", "USERPROFILE", "LANG", "TERM"] {
+        for n in ["KEYLO_ACCESS_KEY", "KEYLO_NO_AMBIENT", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_FOO", "PATH", "HOME", "USERPROFILE", "LANG", "TERM", "OLDPWD", "PWD", "SSH_ASKPASS"] {
             assert!(!is_credential_env(n), "should keep {n}");
         }
     }

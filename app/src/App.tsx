@@ -15,6 +15,10 @@ import SecretDetail from "./components/SecretDetail";
 import SecretEditor from "./components/SecretEditor";
 import SettingsView from "./components/SettingsView";
 import ActivityView from "./components/ActivityView";
+import AgentsView from "./components/AgentsView";
+import type { LaunchRequest } from "./components/SandboxesView";
+import CommandPalette, { type PaletteActions } from "./components/CommandPalette";
+import type { SandboxProfile } from "./api";
 import SecuritySection from "./components/SecuritySection";
 import Footer from "./components/Footer";
 import TopBar from "./components/TopBar";
@@ -59,6 +63,8 @@ function Shell() {
   const openSettings = (tab: "general" | "about") => { setSettingsTab(tab); setView("settings"); setQuery(""); setSelected(null); };
   const showSecurity = () => { setView("security"); setQuery(""); setSelected(null); };
   const [dropping, setDropping] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [launch, setLaunch] = useState<LaunchRequest | null>(null);
   // False from unlock until the first load finishes, so a slow vault (e.g. just after a reinstall)
   // shows a splash instead of flashing an empty "no secrets" screen.
   const [loaded, setLoaded] = useState(false);
@@ -156,6 +162,17 @@ function Shell() {
       setLoaded(false);
     }
   }, [status]);
+
+  // Ctrl+K (⌘K) opens the command palette.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const mac = /mac/i.test(navigator.platform || navigator.userAgent);
+      const ctrl = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+      if (ctrl && e.key.toLowerCase() === "k") { e.preventDefault(); setPaletteOpen((o) => !o); }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
 
   // Esc clears the selection (back to "Select a secret"), unless something else wants it.
   useEffect(() => {
@@ -286,6 +303,28 @@ function Shell() {
     try { localStorage.setItem("keylo.folderRail", next ? "collapsed" : "open"); } catch { /* ignore */ }
     return next;
   });
+  const go = (v: string) => { setView(v); setQuery(""); setSelected(null); };
+  const paletteActions: PaletteActions = {
+    newSandbox: (names) => {
+      go("agents");
+      const initial: Partial<SandboxProfile> | null = names?.length ? { secrets: names } : null;
+      setLaunch({ nonce: Date.now(), initial });
+    },
+    showAgents: () => go("agents"),
+    newSecret,
+    openSecret: (name) => { if (!isSecretsView) setView("all"); setSelected(name); },
+    lock,
+    activity: () => go("activity"),
+    security: () => go("security"),
+    settings: () => openSettings("general"),
+    allow: async (name, host) => {
+      const s = secrets.find((x) => x.name === name);
+      if (!s) return;
+      const next = s.egress.some((r) => r.toLowerCase() === host.toLowerCase()) ? s.egress : [...s.egress, host];
+      const saved = await run(() => api.setEgress(name, next));
+      if (saved) { await run(refresh); toast(`'${name}' may now be sent to ${next.join(", ")}.`); }
+    },
+  };
   const lockTitle = status.mode !== "never" && status.sessionExpires
     ? `Unlocked until ${new Date(status.sessionExpires).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
     : "Lock";
@@ -304,6 +343,9 @@ function Shell() {
         onSettings={() => { if (view === "settings") { setView("home"); } else { openSettings("general"); } setQuery(""); setSelected(null); }}
         onActivity={() => { setView("activity"); setQuery(""); setSelected(null); }}
         activityActive={view === "activity"}
+        onSandboxes={() => { setView("agents"); setQuery(""); setSelected(null); }}
+        sandboxesActive={view === "agents"}
+        onPalette={() => setPaletteOpen(true)}
         onSecurity={showSecurity}
         securityActive={view === "security"}
         onLock={lock}
@@ -351,6 +393,8 @@ function Shell() {
             run={run}
             onCategoriesChanged={setCategories}
           />
+        ) : view === "agents" ? (
+          <AgentsView info={info} secrets={secrets} types={types} categories={categories} categoryOf={categoryOf} run={run} version={dataVersion} launch={launch} />
         ) : view === "activity" ? (
           <ActivityView run={run} version={dataVersion} />
         ) : view === "security" ? (
@@ -366,6 +410,7 @@ function Shell() {
             onSettingsSaved={async () => setStatus(await api.status())}
             onDataChanged={() => { run(refresh); api.types().then(setTypes).catch(() => {}); }}
             onClose={() => setView("home")}
+            onOpenAgents={() => setView("agents")}
             version={dataVersion}
             initialTab={settingsTab}
           />
@@ -446,6 +491,7 @@ function Shell() {
           onClose={() => setMergeOpen(false)}
         />
       )}
+      {paletteOpen && <CommandPalette secrets={secrets} actions={paletteActions} verifier={info.verifierName} onClose={() => setPaletteOpen(false)} />}
       {dropping && <div className="drop-overlay"><div>Drop files or folders to import them</div></div>}
       {managingCategories && (
         <CategoryManager

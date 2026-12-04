@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Bot, Folder, FolderSync, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Plus, Settings2, Shapes, ShieldCheck, TerminalSquare, Trash2, type LucideIcon } from "lucide-react";
+import { Folder, FolderSync, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Plus, Settings2, Shapes, ShieldCheck, SquareTerminal, TerminalSquare, Trash2, type LucideIcon } from "lucide-react";
 import { api, message, timeAgo, type CategorySummary, type ClaudeStatus, type AccessKey, type AppInfo, type KeyInput, type Secret, type SecretType, type Settings } from "../api";
 import { buildCategoryTree, isUnder, visibleNodes } from "../categoryTree";
 import TypesSection from "./TypesSection";
@@ -19,7 +19,7 @@ type Tab = "general" | "appearance" | "agents" | "types" | "vaults" | "sync" | "
 const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id: "general", label: "General", icon: Settings2 },
   { id: "appearance", label: "Appearance", icon: Palette },
-  { id: "agents", label: "Agents", icon: Bot },
+  { id: "agents", label: "Access keys", icon: KeyRound },
   { id: "types", label: "Secret types", icon: Shapes },
   { id: "vaults", label: "Vault providers", icon: Link2 },
   { id: "sync", label: "Sync", icon: FolderSync },
@@ -43,6 +43,8 @@ export default function SettingsView(props: {
   onSettingsSaved: () => Promise<void>;
   onDataChanged: () => void;
   onClose: () => void;
+  /** Opens the Agents page (linked from Access keys). */
+  onOpenAgents?: () => void;
   /** Bumped when Keylo's data changed outside the window: keys, settings and Claude Code's status reload. */
   version: number;
   /** Which section to open first (e.g. "about" when arriving from the version number). */
@@ -175,6 +177,9 @@ export default function SettingsView(props: {
               A key lets an agent (such as Claude Code, through <code>keylo mcp</code>) run commands with the secrets it covers, without asking.
               Agents never see the values. Anything else asks you first.
             </p>
+            {props.onOpenAgents && (
+              <p className="muted small-text">To connect Claude Desktop or Claude Code, or see what each app has used, go to <button className="linklike" onClick={props.onOpenAgents}>Agents</button>.</p>
+            )}
           </div>
           <button className="button primary" onClick={() => setKeyEditor("new")}><Plus size={16} /> New key</button>
         </div>
@@ -189,20 +194,31 @@ export default function SettingsView(props: {
           <p className="muted empty-inline">No access keys yet.</p>
         ) : (
           <ul className="key-list">
-            {keys.map((k) => (
-              <li key={k.id} className="key-row">
-                <KeyRound size={18} />
-                <div className="key-text">
-                  <strong>{k.name}</strong>
-                  <span className="muted">
-                    {k.scope === "all" ? "Every secret" : covers(k)} · created {timeAgo(k.created)}
-                    {k.expired ? " · expired" : k.expires ? ` · expires ${new Date(k.expires).toLocaleDateString()}` : ""}
-                  </span>
-                </div>
-                <button className="button small" onClick={() => setKeyEditor(k)}>Change</button>
-                <button className="icon-button danger" onClick={() => revoke(k)} aria-label={`Revoke ${k.name}`} title="Revoke"><Trash2 size={16} /></button>
-              </li>
-            ))}
+            {keys.map((k) => {
+              // A sandbox's key comes and goes with the sandbox. It isn't changed here (that would
+              // widen a running sandbox behind its back); revoking it is an emergency stop.
+              const temporary = k.sandboxed || /^keylo (shell|sandbox) /.test(k.name);
+              return (
+                <li key={k.id} className={`key-row${temporary ? " temporary" : ""}`}>
+                  {temporary ? <SquareTerminal size={18} /> : <KeyRound size={18} />}
+                  <div className="key-text">
+                    <strong>{k.name}</strong>
+                    {temporary && (
+                      <span className="key-temp">
+                        Temporary key for a sandbox. It's revoked when the sandbox ends; revoking it now cuts the sandbox off from your secrets.
+                        {props.onOpenAgents && <> <button className="linklike" onClick={props.onOpenAgents}>See sandboxes</button></>}
+                      </span>
+                    )}
+                    <span className="muted">
+                      {k.scope === "all" ? "Every secret" : covers(k)} · created {timeAgo(k.created)}
+                      {k.expired ? " · expired" : k.expires ? ` · expires ${new Date(k.expires).toLocaleDateString()}` : ""}
+                    </span>
+                  </div>
+                  {!temporary && <button className="button small" onClick={() => setKeyEditor(k)}>Change</button>}
+                  <button className="icon-button danger" onClick={() => revoke(k)} aria-label={`Revoke ${k.name}`} title={temporary ? "Revoke: cuts the sandbox off from your secrets" : "Revoke"}><Trash2 size={16} /></button>
+                </li>
+              );
+            })}
           </ul>
         )}
         <p className="notice small-text" style={{ marginTop: 14 }}>
@@ -309,8 +325,12 @@ function covers(k: AccessKey): string {
   return parts.length ? parts.join(", ") : "Nothing yet (asks each time)";
 }
 
-function KeyEditor(props: {
+export function KeyEditor(props: {
   existing: AccessKey | null;
+  /** The name a new key starts with. */
+  defaultName?: string;
+  /** The new key's purpose, shown at the top (e.g. connecting Claude Desktop). */
+  intro?: string;
   categories: CategorySummary[];
   secrets: Secret[];
   types: SecretType[];
@@ -319,7 +339,7 @@ function KeyEditor(props: {
   onSaved: (created: { name: string; token: string } | null) => void;
 }) {
   const e = props.existing;
-  const [name, setName] = useState(e?.name ?? "Claude Code");
+  const [name, setName] = useState(e?.name ?? props.defaultName ?? "Claude Code");
   const [scope, setScope] = useState(e?.scope ?? "selected");
   const [cats, setCats] = useState<string[]>(e?.categories ?? []);
   const [names, setNames] = useState<string[]>(e?.secrets ?? []);
@@ -360,6 +380,7 @@ function KeyEditor(props: {
         <button className="button primary" onClick={save} disabled={!name.trim()}>{e ? "Save" : "Create key"}</button>
       </>}>
       <div className="form">
+        {props.intro && <p className="notice small-text">{props.intro}</p>}
         {!e && (
           <label className="form-row">
             <span>Name</span>

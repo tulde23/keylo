@@ -154,7 +154,7 @@ pub async fn set_ui_theme(theme: String, mode: String) -> Res<UiTheme> {
 }
 
 /// The keylo command installed next to the app.
-fn keylo_path() -> String {
+pub fn keylo_path() -> String {
     std::env::current_exe()
         .ok()
         .as_ref()
@@ -909,6 +909,8 @@ pub struct KeyDto {
     created: String,
     expires: Option<String>,
     expired: bool,
+    /// A sandbox's temporary key (`keylo shell`): use-only, and revoked when the sandbox ends.
+    sandboxed: bool,
 }
 
 #[tauri::command]
@@ -928,6 +930,7 @@ pub async fn access_keys(state: State<'_, AppState>) -> Res<Vec<KeyDto>> {
             created: k.created.to_rfc3339(),
             expires: k.expires.map(|e| e.to_rfc3339()),
             expired: k.is_expired(now),
+            sandboxed: k.sandboxed,
         })
         .collect())
 }
@@ -1002,6 +1005,33 @@ pub async fn add_to_claude(state: State<'_, AppState>, token: String) -> Res<()>
         .map_err(|e| e.to_string())?
 }
 
+/// Whether Claude Desktop is installed and has Keylo's MCP server, with which key (never the key).
+#[tauri::command]
+pub async fn claude_desktop_status(state: State<'_, AppState>) -> Res<ClaudeStatus> {
+    require_unlocked(&state)?;
+    let registration = keylo_core::claude_desktop::inspect(&KeyloConfig::load().map_err(err)?, &keylo_path());
+    Ok(ClaudeStatus {
+        summary: registration.describe(),
+        registration,
+        cli_installed: keylo_core::claude_desktop::config_dir().is_some(),
+    })
+}
+
+/// Connects Claude Desktop to Keylo with a key just created (Claude Desktop needs a restart to load it).
+#[tauri::command]
+pub async fn connect_claude_desktop(state: State<'_, AppState>, token: String) -> Res<()> {
+    require_unlocked(&state)?;
+    let token = Zeroizing::new(token);
+    keylo_core::claude_desktop::register(&keylo_path(), &token).map_err(err)
+}
+
+/// Removes Keylo from Claude Desktop's config. (Revoking its key is separate, and asks first.)
+#[tauri::command]
+pub async fn disconnect_claude_desktop(state: State<'_, AppState>) -> Res<()> {
+    require_unlocked(&state)?;
+    keylo_core::claude_desktop::unregister().map_err(err)
+}
+
 #[tauri::command]
 pub async fn revoke_key(window: WebviewWindow, id: String) -> Res<()> {
     let mut c = KeyloConfig::load().map_err(err)?;
@@ -1021,6 +1051,7 @@ pub struct AuditRow {
     operation: String,
     secrets: Vec<String>,
     key: Option<String>,
+    key_id: Option<String>,
     via: String,
     chain: Vec<String>,
 }
@@ -1042,6 +1073,7 @@ pub async fn audit_log(state: State<'_, AppState>, limit: usize) -> Res<Vec<Audi
             operation: v["operation"].as_str().unwrap_or("").into(),
             secrets: strs(&v["secrets"]),
             key: v["key"].as_str().map(str::to_string),
+            key_id: v["keyId"].as_str().map(str::to_string),
             via: v["via"].as_str().unwrap_or("").into(),
             chain: strs(&v["chain"]),
         })

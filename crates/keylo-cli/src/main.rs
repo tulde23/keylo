@@ -110,20 +110,56 @@ fn usage_text() -> String {
 
 fn main() -> ExitCode {
     keylo_platform::install();
+    // Started by the app in a terminal window of its own (Windows): use that window's console, not
+    // the handles the app passed, and keep the window open after a failure so it can be read. Removed
+    // here so nothing the sandbox runs inherits it.
+    let own_console = std::env::var_os("KEYLO_SHELL_CONSOLE").is_some();
+    if own_console {
+        std::env::remove_var("KEYLO_SHELL_CONSOLE");
+        adopt_console();
+    }
+    let code = main_inner();
+    if own_console && code != 0 {
+        info("
+Press Enter to close this window.");
+        let _ = std::io::stdin().read_line(&mut String::new());
+    }
+    ExitCode::from(code)
+}
+
+/// Points stdin/stdout/stderr at this process's own console window (what a child inherits too).
+#[cfg(windows)]
+fn adopt_console() {
+    use std::os::windows::io::IntoRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::Console::{SetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE};
+    let open = |name: &str| std::fs::OpenOptions::new().read(true).write(true).open(name).ok().map(|f| HANDLE(f.into_raw_handle()));
+    if let (Some(input), Some(output)) = (open("CONIN$"), open("CONOUT$")) {
+        unsafe {
+            let _ = SetStdHandle(STD_INPUT_HANDLE, input);
+            let _ = SetStdHandle(STD_OUTPUT_HANDLE, output);
+            let _ = SetStdHandle(STD_ERROR_HANDLE, output);
+        }
+    }
+}
+#[cfg(not(windows))]
+fn adopt_console() {}
+
+fn main_inner() -> u8 {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     // A store that needs a passphrase (Linux's vault file) may ask on the terminal, except from the
     // MCP server (its stdin and stdout are the agent's) and the clipboard clearer.
     let command = argv.first().map(|a| a.to_lowercase()).unwrap_or_default();
     keylo_platform::set_terminal_prompts(!matches!(command.as_str(), "mcp" | "__clip-clear"));
     match run(&argv) {
-        Ok(code) => ExitCode::from(code as u8),
+        Ok(code) => code as u8,
         Err(CliError::Usage(m)) => {
             info(&format!("{} {m}", color::red("keylo:")));
-            ExitCode::from(2)
+            2
         }
         Err(CliError::Keylo(e)) => {
             info(&format!("{} {e}", color::red("keylo:")));
-            ExitCode::from(1)
+            1
         }
     }
 }
@@ -1167,48 +1203,105 @@ fn run_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
 /// the child is use-only and bounded. This is Phase 1 of the sandbox (docs/design/sandboxed-shell.md):
 /// the software boundary. Filesystem/network isolation come in later phases.
 fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
-    let all = args.flag("all");
-    let cats = args.options("category");
-    let secrets = args.options("secret");
-    let expires = args.option("expires-days");
+    use keylo_core::sandbox_profiles::{self as profiles, SandboxProfile};
+    let mut all = args.flag("all");
+    let mut cats = args.options("category");
+    let mut secrets = args.options("secret");
+    let mut expires = args.option("expires-days");
     let keep_env = args.options("keep-env");
     let no_scrub = args.flag("no-scrub-env");
     let no_shield = args.flag("no-shield-fs");
-    let isolate_fs = args.flag("isolate-fs");
-    let isolate_net = args.flag("isolate-net");
-    let allow_host = args.options("allow-host");
-    let shares = args.options("share");
+    let mut isolate_fs = args.flag("isolate-fs");
+    let mut isolate_net = args.flag("isolate-net");
+    let mut allow_host = args.options("allow-host");
+    let mut shares = args.options("share");
+    let profile_name = args.option("profile");
+    let save_as = args.option("save-profile");
+    let events = ShellEvents::open(args.option("events"));
     args.throw_on_unknown(None)?;
     if args.positional_count() > 0 {
         usage!("Put the command after '--': keylo shell --secret NAME -- <command>");
     }
-    if args.rest.is_empty() {
-        usage!("Give a command to run in the sandbox, after '--', e.g. keylo shell --secret github-token -- claude");
+    let mut rest = args.rest.clone();
+    let user_hosts = allow_host.clone(); // what --save-profile keeps (not the agent's own API host)
+
+    // A saved profile fills in what the command line doesn't say: by name (--profile), or — with no
+    // scope given — the profile saved for this folder (or the nearest folder above it).
+    let explicit_scope = all || !cats.is_empty() || !secrets.is_empty();
+    let saved = profiles::load();
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let chosen: Option<SandboxProfile> = match &profile_name {
+        Some(n) => match profiles::find(&saved, n) {
+            Some(p) => Some(p.clone()),
+            None => usage!("No sandbox profile named '{n}'. Save one with --save-profile NAME, or in the app's Sandboxes view."),
+        },
+        None if !explicit_scope => profiles::for_folder(&saved, &cwd).cloned(),
+        None => None,
+    };
+    if let Some(p) = &chosen {
+        if !explicit_scope {
+            secrets = p.secrets.clone();
+            cats = p.categories.clone();
+            all = p.all;
+        }
+        isolate_fs |= p.isolate_fs;
+        isolate_net |= p.isolate_net;
+        for h in &p.allow_hosts {
+            if !allow_host.iter().any(|x| eq_ic(x, h)) {
+                allow_host.push(h.clone());
+            }
+        }
+        for s in &p.shares {
+            if !shares.contains(s) {
+                shares.push(s.clone());
+            }
+        }
+        if rest.is_empty() {
+            rest = p.command_or_default();
+        }
+        if expires.is_none() {
+            expires = p.expires_days.map(|d| d.to_string());
+        }
+        info(&format!("Using sandbox profile '{}'.", p.name));
+    }
+    // Started by the app: it has already asked for your presence and minted the sandbox's key, and
+    // passes its token here. The key (which must be a live *sandboxed* key) then sets the scope, and no
+    // second prompt is needed — holding a sandboxed token grants nothing the token doesn't already.
+    let preminted: Option<(AccessKey, String)> = match std::env::var("KEYLO_SHELL_KEY") {
+        Err(_) => None,
+        Ok(t) => match access::find(&c.config, Some(&t)).filter(|k| k.sandboxed) {
+            Some(k) => Some((k.clone(), t)),
+            None => usage!("KEYLO_SHELL_KEY isn't a live sandbox key (it may have been revoked)."),
+        },
+    };
+    if let Some((k, _)) = &preminted {
+        all = k.scope == KeyScope::All;
+        secrets = k.secrets.clone();
+        cats = k.categories.clone();
+    }
+    if rest.is_empty() {
+        usage!("Give a command to run in the sandbox, after '--', e.g. keylo shell --secret github-token -- claude (or save a profile and use --profile NAME).");
     }
     if !all && cats.is_empty() && secrets.is_empty() {
-        usage!("Scope the sandbox: --secret NAME… and/or --category C…, or --all. The command can only use what you list.");
+        usage!("Scope the sandbox: --secret NAME… and/or --category C…, or --all (or --profile NAME). The command can only use what you list.");
+    }
+    // A known agent needs its own model API: add it, so a network-limited Claude Code just works.
+    if isolate_net {
+        for h in profiles::agent_hosts(&rest[0]) {
+            if !allow_host.iter().any(|x| eq_ic(x, h)) {
+                allow_host.push(h.to_string());
+            }
+        }
     }
     // A short expiry backstops cleanup: if this process is killed before it can revoke the key, the
     // key still lapses on its own.
-    let days = match expires {
+    let days = match &expires {
         None => 1,
         Some(d) => match d.parse::<i64>() {
             Ok(n) if n > 0 => n,
             _ => usage!("--expires-days must be a positive number."),
         },
     };
-    // Minting a key writes config and is privileged — a fresh presence check: you authorize the box.
-    c.mutate("create an ephemeral sandbox access key")?;
-    let (mut key, token) = access::create(&format!("keylo shell {}", std::process::id()), Some(days));
-    key.categories = dedup_ic(cats.clone());
-    key.secrets = dedup_ic(secrets.clone());
-    key.scope = if all { KeyScope::All } else { KeyScope::Selected };
-    key.sandboxed = true; // the seal rides the key, so clearing KEYLO_NO_AMBIENT can't lift it
-    let key_id = key.id.clone();
-    let coverage = key.clone(); // to compute the sandbox's egress union before the key moves into config
-    c.config.access_keys.push(key);
-    c.config.save()?;
-
     let scope = if all {
         "every secret".to_string()
     } else {
@@ -1221,10 +1314,59 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
         }
         parts.join("; ")
     };
+    let program = std::path::Path::new(&rest[0])
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| rest[0].clone());
+    // Minting a key writes config and is privileged — a fresh presence check: you authorize the box.
+    // The prompt names what you're authorizing, since a profile may have chosen it.
+    if preminted.is_none() {
+        c.mutate(&format!("start a sandbox for '{program}' that may use {scope}"))?;
+    }
+    if let Some(name) = &save_as {
+        let mut list = saved.clone();
+        profiles::upsert(
+            &mut list,
+            SandboxProfile {
+                name: name.clone(),
+                secrets: secrets.clone(),
+                categories: cats.clone(),
+                all,
+                isolate_fs,
+                isolate_net,
+                allow_hosts: user_hosts,
+                shares: shares.clone(),
+                folder: Some(cwd.to_string_lossy().into_owned()),
+                command: rest.clone(),
+                expires_days: expires.as_ref().and(Some(days)),
+            },
+        );
+        match profiles::save_to(&paths::data_dir(), &list) {
+            Ok(()) => info(&format!("Saved sandbox profile '{name}': start it again with 'keylo shell --profile {name}', or 'keylo shell' in this folder.")),
+            Err(e) => info(&format!("Couldn't save the profile: {e}.")),
+        }
+    }
+    let (key, token) = match preminted {
+        Some(pair) => pair,
+        None => {
+            let (mut key, token) = access::create(&format!("keylo shell {}", std::process::id()), Some(days));
+            key.categories = dedup_ic(cats.clone());
+            key.secrets = dedup_ic(secrets.clone());
+            key.scope = if all { KeyScope::All } else { KeyScope::Selected };
+            key.sandboxed = true; // the seal rides the key, so clearing KEYLO_NO_AMBIENT can't lift it
+            c.config.access_keys.push(key.clone());
+            c.config.save()?;
+            (key, token)
+        }
+    };
+    let key_id = key.id.clone();
+    let key_name = key.name.clone();
+    let coverage = key; // to compute the sandbox's egress union
+
     info(&format!(
-        "Sandbox: '{}' runs as a use-only key scoped to {scope}. It can use those secrets through the broker — not reveal or change them — and can't touch anything else, even though your vault is unlocked.",
-        args.rest.first().map(String::as_str).unwrap_or("")
+        "Sandbox: '{program}' runs as a use-only key scoped to {scope}. It can use those secrets through the broker — not reveal or change them — and can't touch anything else, even though your vault is unlocked."
     ));
+    let original_command = rest.clone();
 
     // So an MCP agent is confined to the sandbox too (not just its Bash `keylo` calls): write an
     // ephemeral MCP registration pointing at a `keylo mcp` server that inherits THIS child's scoped
@@ -1237,7 +1379,7 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     let wrote_cfg = std::fs::write(&cfg_path, serde_json::to_string(&mcp_json).unwrap_or_default()).is_ok();
     let cfg_str = cfg_path.to_string_lossy().into_owned();
 
-    let mut command = args.rest.clone();
+    let mut command = rest.clone();
     let is_claude = command
         .first()
         .and_then(|p| std::path::Path::new(p).file_stem().and_then(|s| s.to_str()))
@@ -1259,6 +1401,12 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     };
     if !scrub.is_empty() {
         info(&format!("Scrubbed {} ambient credential variable(s) from the sandbox: {}.", scrub.len(), scrub.join(", ")));
+    }
+    // The child gets the app's token as KEYLO_ACCESS_KEY only. Not reported as scrubbed: it's Keylo's
+    // own hand-off, not one of your credentials.
+    let mut env_remove = scrub.clone();
+    if std::env::var_os("KEYLO_SHELL_KEY").is_some() {
+        env_remove.push("KEYLO_SHELL_KEY".to_string());
     }
 
     // Credential-store shield: point the common credential-reading CLIs at an empty sandbox directory,
@@ -1289,8 +1437,20 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     // On macOS with sandbox-exec, the loopback proxy's port: the kernel profile denies every other
     // outbound connection, so the proxy is the only route out.
     let mut mac_net_port: Option<u16> = None;
+    // For the events log: how the network is bounded ("off", "unbounded", "kernel", "proxy") and to what.
+    let mut net_mode = "off";
+    let mut net_hosts: Vec<String> = Vec::new();
     if isolate_net {
         let rules = sandbox_egress_union(c, &coverage, &allow_host);
+        net_mode = "unbounded";
+        if let Some(r) = &rules {
+            if !r.is_empty() {
+                net_hosts = r.clone();
+                let kernel = (cfg!(target_os = "linux") && keylo_core::links::process::which("bwrap").is_some())
+                    || (cfg!(target_os = "macos") && keylo_core::links::process::which("sandbox-exec").is_some());
+                net_mode = if kernel { "kernel" } else { "proxy" };
+            }
+        }
         match rules {
             None => info("Network isolation requested, but an in-scope secret has no egress allowlist, so every host would be allowed — proxy not started. Give the secrets an egress allowlist (keylo set NAME --allow HOST), or scope the shell more tightly."),
             Some(rules) if rules.is_empty() => info("Network isolation requested, but there are no egress rules to enforce — proxy not started."),
@@ -1379,7 +1539,35 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     for (k, v) in &proxy_env {
         env.push((k.as_str(), v.as_str()));
     }
-    let result = runner::run_with_env(&command, &env, &scrub);
+    // The events log (for the app's Sandboxes view): what this sandbox is, then each refused
+    // connection as it happens, then how it ended. Secret uses are in the audit log, by key id.
+    if events.is_on() {
+        let (hidden, read_only) = isolation_summary(&shares, isolate_fs);
+        events.emit(serde_json::json!({
+            "event": "start",
+            "pid": std::process::id(),
+            "keyId": key_id,
+            "keyName": key_name,
+            "profile": chosen.as_ref().map(|p| p.name.clone()),
+            "command": original_command,
+            "secrets": secrets,
+            "categories": cats,
+            "all": all,
+            "isolateFs": isolate_fs,
+            "net": net_mode,
+            "hosts": net_hosts,
+            "scrubbed": scrub,
+            "shield": !cred_env.is_empty(),
+            "hidden": hidden,
+            "readOnly": read_only,
+        }));
+        if let Some(p) = &_proxy {
+            let ev = events.clone();
+            p.on_deny(Box::new(move |host| ev.emit(serde_json::json!({ "event": "blocked", "host": host }))));
+        }
+    }
+    let result = runner::run_with_env(&command, &env, &env_remove);
+    events.emit(serde_json::json!({ "event": "end", "code": result.as_ref().ok().copied() }));
     if let Some(p) = &_proxy {
         let n = p.denied_count();
         if n > 0 {
@@ -1399,6 +1587,64 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
         info(&format!("Sandbox closed. Couldn't auto-revoke its key; remove it with: keylo keys revoke 'keylo shell {}'.", std::process::id()));
     }
     result
+}
+
+/// `keylo shell --events FILE`: a JSON-lines log of the sandbox's life — a `start` event describing
+/// its boundary, a `blocked` event per refused connection, an `end` event — for the app's Sandboxes
+/// view, which runs the shell in a terminal and follows this file. Each line gets a `time`. Writing is
+/// best-effort: a sandbox never fails because its log can't be written.
+#[derive(Clone)]
+struct ShellEvents(Option<std::sync::Arc<std::sync::Mutex<std::fs::File>>>);
+
+impl ShellEvents {
+    fn open(path: Option<String>) -> Self {
+        let file = path.and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok());
+        ShellEvents(file.map(|f| std::sync::Arc::new(std::sync::Mutex::new(f))))
+    }
+
+    fn is_on(&self) -> bool {
+        self.0.is_some()
+    }
+
+    fn emit(&self, mut event: serde_json::Value) {
+        use std::io::Write;
+        let Some(file) = &self.0 else { return };
+        if let Some(o) = event.as_object_mut() {
+            o.insert("time".into(), serde_json::Value::String(chrono::Utc::now().to_rfc3339()));
+        }
+        if let Ok(mut f) = file.lock() {
+            let _ = writeln!(f, "{event}");
+            let _ = f.flush();
+        }
+    }
+}
+
+/// For the events log: the credential folders `--isolate-fs` hides, and the paths it makes read-only,
+/// written with `~` for the home folder.
+fn isolation_summary(shares: &[String], isolate_fs: bool) -> (Vec<String>, Vec<String>) {
+    if !isolate_fs {
+        return (Vec::new(), Vec::new());
+    }
+    let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default();
+    let tilde = |p: &str| -> String {
+        match p.strip_prefix(&home) {
+            Some(rest) if !home.is_empty() => format!("~{rest}"),
+            _ => p.to_string(),
+        }
+    };
+    let hidden = keylo_core::sandbox::SECRET_HOME_DIRS
+        .iter()
+        .filter(|d| !shares.iter().any(|s| s.trim_end_matches('/').ends_with(*d)))
+        .map(|d| format!("~/{d}"))
+        .collect();
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let read_only = write_protection(&home, shares, true).1.iter().map(|p| tilde(p)).collect();
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    let read_only = {
+        let _ = tilde;
+        Vec::new()
+    };
+    (hidden, read_only)
 }
 
 /// Starts the egress proxy on a UNIX socket (Linux kernel-enforced path). Cfg-dispatched so the call

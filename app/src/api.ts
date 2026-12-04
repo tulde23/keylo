@@ -255,6 +255,8 @@ export interface AccessKey {
   created: string;
   expires: string | null;
   expired: boolean;
+  /** A sandbox's temporary key: use-only, revoked when the sandbox ends. */
+  sandboxed: boolean;
 }
 
 export interface KeyInput {
@@ -270,6 +272,7 @@ export interface AuditRow {
   operation: string;
   secrets: string[];
   key: string | null;
+  keyId: string | null;
   via: string;
   chain: string[];
 }
@@ -372,6 +375,7 @@ export interface ClaudeStatus {
   registered: boolean;
   command: string | null;
   keyName: string | null;
+  keyId: string | null;
   keyCovers: string | null;
   hasToken: boolean;
   pointsAt: boolean;
@@ -447,6 +451,79 @@ export interface UpdateInfo {
 }
 
 /** The error the backend returns when the session has ended. */
+export interface SandboxProfile {
+  name: string;
+  secrets: string[];
+  categories: string[];
+  all: boolean;
+  isolateFs: boolean;
+  isolateNet: boolean;
+  allowHosts: string[];
+  shares: string[];
+  folder?: string | null;
+  command: string[];
+  expiresDays?: number | null;
+}
+
+export interface SandboxDefaults {
+  shell: string;
+  home: string;
+  filesSupported: boolean;
+  filesNote: string | null;
+  network: "kernel" | "proxy";
+  agentsInstalled: string[];
+  terminalName: string;
+}
+
+export interface SandboxInput {
+  secrets: string[];
+  categories: string[];
+  isolateFs: boolean;
+  isolateNet: boolean;
+  allowHosts: string[];
+  shares: string[];
+  folder: string;
+  command: string[];
+  title?: string | null;
+  saveAs?: string | null;
+  expiresDays?: number | null;
+  inTerminal?: boolean;
+  cols: number;
+  rows: number;
+}
+
+/** A line of `keylo shell --events`: "start" (the boundary), "blocked" (a refused connection), "end". */
+export interface SandboxEvent {
+  event: "start" | "blocked" | "end";
+  time: string;
+  host?: string;
+  code?: number | null;
+  keyId?: string;
+  command?: string[];
+  secrets?: string[];
+  categories?: string[];
+  isolateFs?: boolean;
+  net?: "off" | "unbounded" | "kernel" | "proxy";
+  hosts?: string[];
+  scrubbed?: string[];
+  shield?: boolean;
+  hidden?: string[];
+  readOnly?: string[];
+}
+
+export interface SandboxSummary {
+  id: number;
+  title: string;
+  folder: string;
+  command: string[];
+  started: string;
+  running: boolean;
+  exitCode: number | null;
+  keyId: string;
+  events: SandboxEvent[];
+  mode: "app" | "terminal";
+}
+
 export const LOCKED = "locked";
 
 export type HeadlessState = "pending" | "inSync" | "drifted" | "missing" | "fileBacked" | "unknown";
@@ -590,6 +667,9 @@ export const api = {
   cancelRestore: () => invoke<void>("cancel_restore"),
   claudeStatus: () => invoke<ClaudeStatus>("claude_status"),
   addToClaude: (token: string) => invoke<void>("add_to_claude", { token }),
+  claudeDesktopStatus: () => invoke<ClaudeStatus>("claude_desktop_status"),
+  connectClaudeDesktop: (token: string) => invoke<void>("connect_claude_desktop", { token }),
+  disconnectClaudeDesktop: () => invoke<void>("disconnect_claude_desktop"),
   vaultProviders: () => invoke<VaultProvider[]>("vault_providers"),
   saveVaultProvider: (id: string, input: ProviderInput) => invoke<VaultProvider[]>("save_vault_provider", { id, input }),
   vaultStatus: (id: string) => invoke<ProviderStatus>("vault_status", { id }),
@@ -613,6 +693,18 @@ export const api = {
   answerApproval: (choice: "deny" | "once" | "always") => invoke<void>("answer_approval", { choice }),
   securityPosture: () => invoke<PostureReport>("security_posture"),
   securityHelp: (topic: string) => invoke<string>("security_help", { topic }),
+  sandboxDefaults: () => invoke<SandboxDefaults>("sandbox_defaults"),
+  sandboxPickFolder: () => invoke<string | null>("sandbox_pick_folder"),
+  sandboxProfiles: () => invoke<SandboxProfile[]>("sandbox_profiles"),
+  saveSandboxProfile: (profile: SandboxProfile) => invoke<SandboxProfile[]>("save_sandbox_profile", { profile }),
+  deleteSandboxProfile: (name: string) => invoke<SandboxProfile[]>("delete_sandbox_profile", { name }),
+  sandboxes: () => invoke<SandboxSummary[]>("sandboxes"),
+  sandboxOutput: (id: number) => invoke<string>("sandbox_output", { id }),
+  sandboxStart: (input: SandboxInput) => invoke<SandboxSummary>("sandbox_start", { input }),
+  sandboxWrite: (id: number, data: string) => invoke<void>("sandbox_write", { id, data }),
+  sandboxResize: (id: number, cols: number, rows: number) => invoke<void>("sandbox_resize", { id, cols, rows }),
+  sandboxStop: (id: number) => invoke<void>("sandbox_stop", { id }),
+  sandboxDismiss: (id: number) => invoke<void>("sandbox_dismiss", { id }),
 };
 
 export function message(e: unknown): string {
