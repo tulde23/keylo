@@ -60,8 +60,9 @@ pub fn to_paths_if_needed(store: &SecretStore, config: &mut KeyloConfig, dir: &P
 
 /// Rewrites every access key's per-secret grant list, mapping an old name to its new path. Category
 /// grants are untouched: the migration re-keys secrets, not categories, so a category path still
-/// covers its subtree. Returns how many individual grant entries changed.
-fn rewrite_grants(config: &mut KeyloConfig, renames: &[(String, String)]) -> usize {
+/// covers its subtree. Returns how many individual grant entries changed. Also used by every move
+/// ([`crate::relocate`]).
+pub(crate) fn rewrite_grants(config: &mut KeyloConfig, renames: &[(String, String)]) -> usize {
     if renames.is_empty() {
         return 0;
     }
@@ -75,7 +76,56 @@ fn rewrite_grants(config: &mut KeyloConfig, renames: &[(String, String)]) -> usi
                 }
             }
         }
+        // A move onto a name the key already granted leaves one entry.
+        let mut seen: Vec<String> = Vec::new();
+        key.secrets.retain(|s| {
+            let fresh = !seen.iter().any(|x| eq_ic(x, s));
+            seen.push(s.clone());
+            fresh
+        });
     }
+    changed
+}
+
+/// Rewrites every access key's folder grants for folder moves `(from, to)`: a grant on `from` or a
+/// folder under it follows the folder to `to`. With `keep_old` (a folder only partly moved), the
+/// grant is added for the new path and kept for the old, so the key covers the same secrets as
+/// before wherever they are. Returns how many grant entries changed or were added.
+pub(crate) fn rewrite_folder_grants(config: &mut KeyloConfig, folders: &[(String, String)], keep_old: &[bool]) -> usize {
+    let mut changed = 0;
+    for key in &mut config.access_keys {
+        changed += rewrite_paths(&mut key.categories, folders, keep_old);
+    }
+    changed
+}
+
+/// Rewrites a list of folder paths for folder moves (see [`rewrite_folder_grants`]); returns how many
+/// entries changed or were added.
+pub(crate) fn rewrite_paths(list: &mut Vec<String>, folders: &[(String, String)], keep_old: &[bool]) -> usize {
+    let mut changed = 0;
+    let mut out: Vec<String> = Vec::new();
+    for entry in list.iter() {
+        let hit = folders.iter().enumerate().find_map(|(i, (from, to))| {
+            crate::category::rename_path(entry, from, to).map(|p| (p, keep_old.get(i).copied().unwrap_or(false)))
+        });
+        match hit {
+            Some((new, keep)) if new != *entry => {
+                if keep {
+                    out.push(entry.clone());
+                }
+                out.push(new);
+                changed += 1;
+            }
+            _ => out.push(entry.clone()),
+        }
+    }
+    let mut seen: Vec<String> = Vec::new();
+    out.retain(|s| {
+        let fresh = !seen.iter().any(|x| eq_ic(x, s));
+        seen.push(s.clone());
+        fresh
+    });
+    *list = out;
     changed
 }
 

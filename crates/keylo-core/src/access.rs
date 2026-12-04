@@ -222,7 +222,12 @@ struct AuditEntry<'a> {
 /// Appends one line to audit.log (one JSON object per line) and prunes old entries.
 /// `via`: the access key's name, or "approved" for a one-off approval.
 pub fn audit(operation: &str, secrets: &[String], key: Option<&AccessKey>, via: &str) -> Result<()> {
-    let dir = paths::data_dir();
+    audit_in(&paths::data_dir(), operation, secrets, key, via)
+}
+
+/// [`audit`] into the log in `dir` (the data folder).
+pub fn audit_in(dir: &Path, operation: &str, secrets: &[String], key: Option<&AccessKey>, via: &str) -> Result<()> {
+    let dir = dir.to_path_buf();
     fs::create_dir_all(&dir)?;
     let chain = if platform::is_installed() {
         platform::current()

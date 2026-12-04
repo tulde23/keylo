@@ -3,6 +3,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, Folder, Globe, PanelLeft, Searc
 import type { CategorySummary } from "../api";
 import { ancestors, buildCategoryTree, leaf, visibleNodes, type CatNode } from "../categoryTree";
 import { IconView } from "./ui";
+import { SECRETS_DRAG_TYPE } from "./HomeView";
 
 /**
  * The persistent folder tree beside the search view: filter folders, click one to scope the search to
@@ -16,6 +17,8 @@ export default function FolderRail(props: {
   onManage: () => void;
   collapsed: boolean;
   onToggleCollapse: () => void;
+  /** Secrets dragged from the list and dropped on a folder: move them there (after confirming). */
+  onDropSecrets: (names: string[], folder: string) => void;
 }) {
   const { categories, selected, collapsed } = props;
   const [filter, setFilter] = useState("");
@@ -53,7 +56,7 @@ export default function FolderRail(props: {
         <div className="rail-strip">
           {roots.map((n) => (
             <button key={n.path} className={`rail-icon${selected === n.path ? " active" : ""}${n.inheritedEgress.length ? " has-egress" : ""}`}
-              title={n.path} aria-label={n.path} onClick={() => props.onSelect(n.path)}>
+              title={n.description ? `${n.path}\n${n.description}` : n.path} aria-label={n.path} onClick={() => props.onSelect(n.path)}>
               <span className="frow-chip" style={tint(n.color).box}>
                 <IconView icon={n.icon} size={15} fallback={Folder} style={{ color: tint(n.color).fg }} />
               </span>
@@ -93,7 +96,7 @@ export default function FolderRail(props: {
         )}
         {nodes.length === 0 && q && <p className="rail-nohits muted small-text">No folders match “{filter}”.</p>}
         {nodes.map((n) => <RailRow key={n.path} node={n} selected={selected} expanded={expandedFn(n.path)}
-          filtering={!!q} onSelect={props.onSelect}
+          filtering={!!q} onSelect={props.onSelect} onDropSecrets={props.onDropSecrets}
           onToggle={() => setOpen((o) => ({ ...o, [n.path.toLowerCase()]: !o[n.path.toLowerCase()] }))} />)}
       </div>
     </aside>
@@ -108,14 +111,28 @@ function tint(color: string | null): { box: { background: string }; fg: string }
     : { box: { background: "var(--accent-soft)" }, fg: "var(--accent)" };
 }
 
-function RailRow({ node, selected, expanded, filtering, onSelect, onToggle }: {
+function RailRow({ node, selected, expanded, filtering, onSelect, onToggle, onDropSecrets }: {
   node: CatNode; selected: string | null; expanded: boolean; filtering: boolean;
-  onSelect: (p: string) => void; onToggle: () => void;
+  onSelect: (p: string) => void; onToggle: () => void; onDropSecrets: (names: string[], folder: string) => void;
 }) {
   const hasKids = node.children.length > 0;
+  const [over, setOver] = useState(false);
+  const carriesSecrets = (e: React.DragEvent) => e.dataTransfer.types.includes(SECRETS_DRAG_TYPE);
   return (
-    <div className={`frow depth${Math.min(node.depth, 3)}${selected === node.path ? " active" : ""}`}
-      role="button" tabIndex={0} onClick={() => onSelect(node.path)} title={node.path}
+    <div className={`frow depth${Math.min(node.depth, 3)}${selected === node.path ? " active" : ""}${over ? " drop-over" : ""}`}
+      role="button" tabIndex={0} onClick={() => onSelect(node.path)}
+      title={node.description ? `${node.path}\n${node.description}` : node.path}
+      onDragOver={(e) => { if (carriesSecrets(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; setOver(true); } }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        setOver(false);
+        if (!carriesSecrets(e)) return;
+        e.preventDefault();
+        try {
+          const names = JSON.parse(e.dataTransfer.getData(SECRETS_DRAG_TYPE));
+          if (Array.isArray(names) && names.length) onDropSecrets(names.map(String), node.path);
+        } catch { /* not ours */ }
+      }}
       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect(node.path); } }}>
       <button className="frow-tw" aria-label={expanded ? "Collapse" : "Expand"}
         onClick={(e) => { e.stopPropagation(); if (hasKids && !filtering) onToggle(); }}>

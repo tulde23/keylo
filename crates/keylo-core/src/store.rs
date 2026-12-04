@@ -33,6 +33,9 @@ const TYPE_ATTRIBUTE: &str = "KeyloType";
 const FIELD_ATTRIBUTE_PREFIX: &str = "KeyloField:";
 const EGRESS_ATTRIBUTE: &str = "KeyloEgress";
 const COMMAND_ATTRIBUTE: &str = "KeyloCommand";
+/// Set on a secret whose value is bytes, not text: the kind ("PKCS#12", "Binary"…). A display hint
+/// only (lists show it without decrypting); see [`crate::binary`].
+const BINARY_ATTRIBUTE: &str = "KeyloBinary";
 
 /// Egress/command rules are stored newline-separated in one attribute.
 fn parse_egress(stored: &str) -> Vec<String> {
@@ -332,6 +335,9 @@ impl SecretStore {
         if !commands.is_empty() {
             attributes.insert(COMMAND_ATTRIBUTE.to_string(), commands.join("\n"));
         }
+        if let Some(kind) = crate::binary::describe(&draft.value) {
+            attributes.insert(BINARY_ATTRIBUTE.to_string(), kind.to_string());
+        }
 
         let write = (|| -> Result<()> {
             // Credential Manager names are case-insensitive, so a case-only rename has to remove the
@@ -419,8 +425,9 @@ impl SecretStore {
         };
         let mut attributes = base_attributes(category.as_deref(), icon, color);
         add_type_attributes(&mut attributes, info.type_id.as_deref(), &info.fields)?;
-        // The policy attributes carry over exactly as stored (a restyle mustn't change or sign them).
-        for attr in [EGRESS_ATTRIBUTE, COMMAND_ATTRIBUTE] {
+        // The policy attributes carry over exactly as stored (a restyle mustn't change or sign them),
+        // and so does the binary mark (the value isn't touched).
+        for attr in [EGRESS_ATTRIBUTE, COMMAND_ATTRIBUTE, BINARY_ATTRIBUTE] {
             if let Some(v) = details.attribute(attr).filter(|v| !v.is_empty()) {
                 attributes.insert(attr.to_string(), v.to_string());
             }
@@ -449,7 +456,7 @@ impl SecretStore {
             if eq_ic(&new_name, &s.name) || self.exists(&new_name)? {
                 continue;
             }
-            self.rekey(&s.name, &new_name)?;
+            self.rekey(&s.name, &new_name, false)?;
             moved += 1;
         }
         Ok(moved)
@@ -477,7 +484,7 @@ impl SecretStore {
             if new_name.is_empty() || eq_ic(&new_name, &s.name) || self.exists(&new_name)? {
                 continue;
             }
-            self.rekey(&s.name, &new_name)?;
+            self.rekey(&s.name, &new_name, false)?;
             moved += 1;
         }
         Ok(moved)
@@ -486,15 +493,24 @@ impl SecretStore {
     /// Re-keys a secret from path `old` to path `new`. A secret's identity is its path, so this writes
     /// a new store item and removes the old one; the encrypted blob and any file reference carry over
     /// verbatim (no value is decrypted), and the stored category attribute is set to the new parent.
-    /// Errors if `new` already names a different secret.
-    fn rekey(&self, old: &str, new: &str) -> Result<()> {
-        let case_only = eq_ic(old, new) && old != new;
-        if !eq_ic(old, new) && self.exists(new)? {
+    /// Errors if `new` already names a different secret, unless `overwrite` (then that secret is
+    /// replaced). Never leaves two live copies: if the old item can't be removed, the new one is
+    /// undone (and a replaced secret put back).
+    pub(crate) fn rekey(&self, old: &str, new: &str, overwrite: bool) -> Result<()> {
+        if old == new {
+            return Ok(());
+        }
+        let case_only = eq_ic(old, new);
+        let replaced = if case_only { None } else { creds().read(&self.target(new))? };
+        if replaced.is_some() && !overwrite {
             return Err(Error::Exists(new.to_string()));
         }
         let raw = creds().read(&self.target(old))?.ok_or_else(|| Error::NotFound(old.to_string()))?;
         let signed = self.signed();
-        let move_policy = signed.protected && !eq_ic(old, new) && signed.map.0.contains_key(&old.to_lowercase());
+        let (map, _) = &signed.map;
+        let move_policy = signed.protected
+            && !case_only
+            && (map.contains_key(&old.to_lowercase()) || (replaced.is_some() && map.contains_key(&new.to_lowercase())));
         if move_policy {
             policy::ensure_approved(&format!("the rules for '{old}' (moving it)"))?;
         }
@@ -503,14 +519,40 @@ impl SecretStore {
             Some(c) => drop(attributes.insert(CATEGORY_ATTRIBUTE.to_string(), c.to_string())),
             None => drop(attributes.remove(CATEGORY_ATTRIBUTE)),
         }
+        let put_back = |c: &RawCredential| creds().write(&c.target, &c.blob, c.user_name.as_deref(), c.comment.as_deref(), &c.attributes);
         // On a case-insensitive store a case-only change must remove the old item first, or the write
-        // lands on it and keeps the old spelling.
+        // lands on it and keeps the old spelling. If the write then fails, the old item goes back.
         if case_only {
             creds().delete(&self.target(old))?;
+            if let Err(e) = creds().write(&self.target(new), &raw.blob, raw.user_name.as_deref(), raw.comment.as_deref(), &attributes) {
+                return Err(match put_back(&raw) {
+                    Ok(()) => e,
+                    Err(e2) => Error::msg(format!("Renaming '{old}' failed ({e}) and it couldn't be put back ({e2}).")),
+                });
+            }
+            return Ok(());
         }
         creds().write(&self.target(new), &raw.blob, raw.user_name.as_deref(), raw.comment.as_deref(), &attributes)?;
-        if !eq_ic(old, new) {
-            creds().delete(&self.target(old))?;
+        if let Err(e) = creds().delete(&self.target(old)) {
+            // Undo, so there's one live copy: the original under its old name.
+            let undo = match &replaced {
+                Some(r) => put_back(r),
+                None => creds().delete(&self.target(new)).map(|_| ()),
+            };
+            return Err(match undo {
+                Ok(()) => Error::msg(format!("Couldn't remove '{old}' after copying it to '{new}' ({e}); the move was undone.")),
+                Err(e2) => Error::msg(format!("Couldn't remove '{old}' after copying it to '{new}' ({e}), nor undo the copy ({e2}): both exist now. Delete one.")),
+            });
+        }
+        // A replaced secret's encrypted file is no longer referenced.
+        if let Some(r) = &replaced {
+            if r.blob.first() == Some(&KIND_FILE) && r.blob.len() == 21 {
+                let (id, _) = read_file_reference(&r.blob);
+                let keep = raw.blob.first() == Some(&KIND_FILE) && raw.blob.len() == 21 && read_file_reference(&raw.blob).0 == id;
+                if !keep {
+                    let _ = fs::remove_file(self.blob_path(id));
+                }
+            }
         }
         if move_policy {
             policy::rename_secret_policy_in(&self.data_dir, old, new)?;
@@ -542,7 +584,7 @@ impl SecretStore {
             if eq_ic(&new_name, &name) || self.exists(&new_name)? {
                 continue;
             }
-            self.rekey(&name, &new_name)?;
+            self.rekey(&name, &new_name, false)?;
             renames.push((name, new_name));
         }
         Ok(renames)
@@ -611,6 +653,7 @@ impl SecretStore {
             egress,
             commands,
             policy_tampered,
+            binary: non_empty(BINARY_ATTRIBUTE),
         })
     }
 
@@ -635,6 +678,21 @@ impl SecretStore {
         fs::write(&temp, platform::current().data_protector().protect(value, &entropy(id))?)?;
         fs::rename(&temp, &path)?;
         Ok(())
+    }
+
+    /// Records whether a secret's value is binary (`kind`) or text (None), for a secret saved before
+    /// the mark existed: found out when its value was read. Only the mark changes.
+    pub fn mark_binary(&self, name: &str, kind: Option<&str>) -> Result<()> {
+        let raw = creds().read(&self.target(name))?.ok_or_else(|| Error::NotFound(name.to_string()))?;
+        let mut attributes = raw.attributes.clone();
+        match kind {
+            Some(k) => drop(attributes.insert(BINARY_ATTRIBUTE.to_string(), k.to_string())),
+            None => drop(attributes.remove(BINARY_ATTRIBUTE)),
+        }
+        if attributes == raw.attributes {
+            return Ok(());
+        }
+        creds().write(&raw.target, &raw.blob, raw.user_name.as_deref(), raw.comment.as_deref(), &attributes)
     }
 
     /// Stores a secret's egress and command rules as given **without signing them** (the signed

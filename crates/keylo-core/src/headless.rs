@@ -176,6 +176,11 @@ impl HeadlessPlan {
         let mut changed = 0;
         for (old, new) in renames {
             if let Some(i) = self.index(old) {
+                // Moved onto a name that's already chosen (it replaced that secret): one entry stays.
+                if let Some(j) = self.index(new).filter(|j| *j != i) {
+                    self.entries.remove(j);
+                }
+                let i = self.index(old).unwrap_or(i);
                 self.entries[i].name = new.clone();
                 changed += 1;
             }

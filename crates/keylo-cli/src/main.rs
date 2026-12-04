@@ -216,6 +216,7 @@ fn run(argv: &[String]) -> CliResult<i32> {
         "set" | "add" => set(&mut c, &args),
         "edit" => edit(&mut c, &args),
         "rm" | "delete" | "remove" => remove(&mut c, &args),
+        "mv" | "move" | "rename" => move_cmd(&mut c, &args),
         "run" => run_cmd(&mut c, &args),
         "shell" | "sandbox" => shell_cmd(&mut c, &args),
         "keys" | "key" => keys(&mut c, &args),
@@ -510,7 +511,7 @@ fn services_cmd(_c: &Context, args: &Args) -> CliResult<i32> {
 /// applies to every secret in the folder (and its subfolders) as a floor they can add to but not
 /// escape. `keylo folder show <path>` prints the folder's own rules and what effectively applies.
 fn folder_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
-    let action = args.positional(0, "action ('allow' or 'show')")?;
+    let action = args.positional(0, "action ('allow', 'allow-command', 'describe' or 'show')")?;
     let path = args.positional(1, "folder path")?;
     // Changing a folder's egress/command policy (above all *clearing* it) weakens the floor every
     // secret inside relies on — an escalation, so it always takes a fresh presence check and never
@@ -577,9 +578,36 @@ fn folder_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             info(&format!("'{path}' now limits its secrets to the commands: {}.", keylo_core::command::describe(&rules)));
             Ok(0)
         }
+        "describe" => {
+            // Plain metadata, not policy: an unlock, not a presence check. Never from a sandbox or
+            // with an access key (agents read descriptions; they don't write them).
+            let clear = args.flag("clear");
+            let text = args.positionals_from(2).join(" ");
+            args.throw_on_unknown(None)?;
+            if keylo_core::gate::is_sealed_context() || access::is_present_in_environment() {
+                fail!("Folder descriptions are set by you, not by an agent or a sandbox.");
+            }
+            c.browse()?;
+            if clear {
+                catalog.set_description(&path, None)?;
+                info(&format!("Cleared the description of '{path}'."));
+            } else if text.trim().is_empty() {
+                match catalog.description_of(&path) {
+                    Some(d) => println!("{d}"),
+                    None => info(&format!("'{path}' has no description. Set one: keylo folder describe '{path}' TEXT")),
+                }
+            } else {
+                catalog.set_description(&path, Some(&text))?;
+                info(&format!("Described '{path}'. Agents see this text: don't put secrets in it."));
+            }
+            Ok(0)
+        }
         "show" => {
             args.throw_on_unknown(Some(2))?;
             let summary = catalog.all(&c.visible_secrets()?).into_iter().find(|s| eq_ic(&s.name, &path));
+            if let Some(d) = summary.as_ref().and_then(|s| s.description.as_deref()) {
+                info(&format!("'{path}': {d}"));
+            }
             match summary {
                 Some(s) => {
                     let mut any = false;
@@ -607,7 +635,7 @@ fn folder_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             }
             Ok(0)
         }
-        other => usage!("Unknown folder action '{other}'. Use 'allow', 'allow-command' or 'show'."),
+        other => usage!("Unknown folder action '{other}'. Use 'allow', 'allow-command', 'describe' or 'show'."),
     }
 }
 
@@ -908,7 +936,14 @@ fn edit(c: &mut Context, args: &Args) -> CliResult<i32> {
     if commands.is_some() {
         draft.commands = commands;
     }
-    let saved = c.store.save(&draft, Some(&i.name))?;
+    let original = i.name.clone();
+    let saved = c.store.save(&draft, Some(&original))?;
+    if saved.name != original {
+        let (_, warnings) = keylo_core::relocate::after_rename(&keylo_core::paths::data_dir(), &original, &saved.name, Some("you (cli)"));
+        for w in warnings {
+            info(&format!("{} {w}", color::red("warning:")));
+        }
+    }
     info(&format!("Updated '{}'.", saved.name));
     Ok(0)
 }
@@ -1007,6 +1042,114 @@ fn otp_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
         println!("{}", now.code);
     }
     info(&format!("Valid for {} more seconds.", now.seconds_left));
+    Ok(0)
+}
+
+/// keylo mv FROM TO | keylo mv NAME... FOLDER/: moves secrets and folders, rewriting what refers to
+/// them (see keylo_core::relocate). Not offered to agents: an access key can't run it.
+fn move_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
+    use keylo_core::relocate::{Relocator, Request};
+    let dry_run = args.flag("dry-run");
+    let overwrite = args.flag("overwrite");
+    let mut paths = args.positionals_from(0);
+    args.throw_on_unknown(None)?;
+    if paths.len() < 2 {
+        usage!("Use: keylo mv FROM TO, or keylo mv NAME... FOLDER/ (see keylo help).");
+    }
+    let dest = paths.pop().unwrap();
+    // Names and folders only; moving is a mutation, so it takes a fresh check (below) and never an
+    // access key.
+    c.browse()?;
+    let secrets = c.store.list()?;
+    let catalog = CategoryCatalog::default();
+    let is_folder = |p: &str| {
+        let p = p.trim().trim_end_matches('/');
+        !p.is_empty() && catalog.exists(p, &secrets)
+    };
+    let dest_is_folder = dest.trim().ends_with('/') || paths.len() > 1 || is_folder(&dest);
+    let dest_folder = dest.trim().trim_end_matches('/').trim().to_string();
+
+    let mut request = Request { overwrite, ..Default::default() };
+    for from in &paths {
+        let trimmed = from.trim();
+        // A secret (exact path, or a unique leaf) unless it's written as a folder ("x/") or only a
+        // folder has that path.
+        let secret = if trimmed.ends_with('/') { None } else { c.store.resolve(trimmed)? };
+        match secret {
+            Some(s) => {
+                let to = if dest_is_folder {
+                    let leaf = keylo_core::category::leaf(&s.name);
+                    if dest_folder.is_empty() { leaf.to_string() } else { format!("{dest_folder}/{leaf}") }
+                } else {
+                    dest.trim().to_string()
+                };
+                request.secrets.push((s.name, to));
+            }
+            None if is_folder(trimmed) => {
+                let folder = trimmed.trim_end_matches('/').to_string();
+                // Into an existing folder (or several things into one): keep the folder's own name.
+                let to = if paths.len() > 1 || (is_folder(&dest) && !eq_ic(&dest_folder, &folder)) {
+                    let leaf = keylo_core::category::leaf(&folder);
+                    if dest_folder.is_empty() { leaf.to_string() } else { format!("{dest_folder}/{leaf}") }
+                } else {
+                    dest_folder.clone()
+                };
+                if to.is_empty() {
+                    usage!("A folder needs a folder to move to.");
+                }
+                request.folders.push((folder, to));
+            }
+            None => return Err(Error::NotFound(trimmed.to_string()).into()),
+        }
+    }
+
+    let store = SecretStore::default();
+    let relocator = Relocator::new(&store, &keylo_core::paths::data_dir()).audited("you (cli)");
+    let plan = relocator.plan(&request)?;
+    if plan.is_empty() {
+        info("Nothing to move: those are already there.");
+        return Ok(0);
+    }
+    for r in &plan.renames {
+        let note = if r.replaces { color::red(" (replaces it)") } else { String::new() };
+        println!("{} -> {}{note}", r.from, r.to);
+    }
+    for (from, to) in plan.folders.iter().filter(|(f, t)| f != t) {
+        println!("folder {from}/ -> {to}/");
+    }
+    let refs = &plan.references;
+    let mut lines: Vec<String> = Vec::new();
+    let mut add = |n: usize, what: &str| {
+        if n > 0 {
+            lines.push(format!("{n} {what}"));
+        }
+    };
+    add(refs.grants, "access-key secret grant(s)");
+    add(refs.folder_grants, "access-key folder grant(s)");
+    add(refs.headless, "headless entr(ies)");
+    add(refs.pins, "pin(s)");
+    add(refs.sandbox_entries, "sandbox profile entr(ies)");
+    add(refs.folder_entries, "folder setting(s)");
+    add(refs.secret_rules, "signed secret allowlist(s)");
+    if !lines.is_empty() {
+        info(&format!("Will also update: {}.", lines.join(", ")));
+    }
+    if refs.floor_changes > 0 {
+        info(&format!("{} secret(s) move to a folder with different folder allowlists.", refs.floor_changes));
+    }
+    info("References outside Keylo (keylo: refs in projects, fluxon.yaml) keep the old paths: update them yourself.");
+    if dry_run {
+        info(&format!("Dry run: nothing moved ({} secret(s) would).", plan.renames.len()));
+        return Ok(0);
+    }
+    let n = plan.renames.len();
+    c.mutate(&format!("move {n} secret{}", if n == 1 { "" } else { "s" }))?;
+    let outcome = relocator.apply(&plan)?;
+    for w in &outcome.warnings {
+        info(&format!("{} {w}", color::red("warning:")));
+    }
+    let outcome = outcome.into_result()?;
+    info(&format!("Moved {} secret{}.", outcome.moved.len(), if outcome.moved.len() == 1 { "" } else { "s" }));
     Ok(0)
 }
 
