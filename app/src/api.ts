@@ -342,6 +342,18 @@ export interface AuditRow {
   keyId: string | null;
   via: string;
   chain: string[];
+  /** "change": a change to the vault (an edit, a deletion, a sync…); "use": a use of a secret. */
+  kind: "change" | "use";
+  /** A change's details: field names (never values), folders, another thing changed, moves. */
+  fields: string[];
+  folders: string[];
+  target: string | null;
+  moves: [string, string][];
+  /** A bulk change: how many, per operation, under which top-level folders, and paths left out. */
+  count: number | null;
+  counts: Record<string, number>;
+  topFolders: string[];
+  truncated: number | null;
 }
 
 export interface Approval {

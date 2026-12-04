@@ -122,6 +122,7 @@ const SECTIONS: &[Section] = &[
         entries: &[
             e("unlock | lock | status | version", "", "Unlock or lock the vault, show status, print the version"),
             e("audit", "[--verbose] [--json]", "Security posture: a 0-100 score and the tradeoffs behind it"),
+            e("audit", "--log [--changes | --uses] [--limit N] [--json]", "The audit log: every use of a secret and every change to the vault (add, edit, delete, import, folders, rules, access keys, settings, sync), newest last. Names only, never values"),
             e("audit", "--explain TOPIC", "Read a help topic (overview, at-rest, presence-gate, agent-access, command-isolation, exposure, attack-vectors)"),
             e("passphrase", "set | change | remove", "Master passphrase for the vault, on top of your OS account (needed on a copied disk)"),
             e("config", "hello session|always|never | session-minutes N | clipboard-seconds N | audit-days N|forever", "Change settings"),

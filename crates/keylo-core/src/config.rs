@@ -109,22 +109,109 @@ impl KeyloConfig {
     pub fn save_to(&mut self, dir: &Path) -> Result<()> {
         self.clamp();
         fs::create_dir_all(dir)?;
+        // What's in effect now, to audit what this save changes.
+        let before = Self::load_from(dir).unwrap_or_default();
         crate::policy::write(&Self::path_in(dir), serde_json::to_string_pretty(self).unwrap().as_bytes())?;
         let live: Vec<String> = self.access_keys.iter().map(|k| k.id.clone()).collect();
         crate::policy::prune_revocations_in(dir, &live);
+        audit_config_changes(dir, &before, self);
         Ok(())
     }
 
     /// Revokes an access key without an approval (it only takes access away): drops it here and
     /// records it in `revocations.json`, which every load applies.
     pub fn revoke_key(&mut self, key_id: &str) -> Result<()> {
+        let name = self.access_keys.iter().find(|k| k.id == key_id).map(|k| k.name.clone());
         self.access_keys.retain(|k| k.id != key_id);
-        crate::policy::revoke_in(&paths::data_dir(), key_id)
+        let dir = paths::data_dir();
+        crate::policy::revoke_in(&dir, key_id)?;
+        crate::changes::record(&dir, crate::changes::Change::new("key-revoke").target(&key_label(name.as_deref().unwrap_or(""), key_id)));
+        Ok(())
     }
 
     fn clamp(&mut self) {
         self.session_minutes = self.session_minutes.clamp(1, 24 * 60);
         self.clipboard_seconds = self.clipboard_seconds.clamp(5, 600);
         self.audit_retention_days = if self.audit_retention_days <= 0 { 0 } else { self.audit_retention_days.clamp(7, 3650) };
+    }
+}
+
+/// How an access key is named in the audit log: "name (id)".
+fn key_label(name: &str, id: &str) -> String {
+    if name.is_empty() { id.to_string() } else { format!("{name} ({id})") }
+}
+
+/// Records what a config save changed: settings by name, and access keys created, changed (which
+/// of their properties; secrets newly granted are listed) or removed.
+fn audit_config_changes(dir: &Path, before: &KeyloConfig, after: &KeyloConfig) {
+    use crate::changes::{record, Change};
+    let mut settings: Vec<String> = Vec::new();
+    if before.hello != after.hello {
+        settings.push("hello".into());
+    }
+    if before.session_minutes != after.session_minutes {
+        settings.push("sessionMinutes".into());
+    }
+    if before.clipboard_seconds != after.clipboard_seconds {
+        settings.push("clipboardSeconds".into());
+    }
+    if before.audit_retention_days != after.audit_retention_days {
+        settings.push("auditRetentionDays".into());
+    }
+    for p in before.providers.keys().chain(after.providers.keys()) {
+        let f = format!("providers.{p}");
+        if before.providers.get(p) != after.providers.get(p) && !settings.contains(&f) {
+            settings.push(f);
+        }
+    }
+    for k in before.other.keys().chain(after.other.keys()) {
+        if before.other.get(k) != after.other.get(k) && !settings.contains(k) {
+            settings.push(k.clone());
+        }
+    }
+    if !settings.is_empty() {
+        record(dir, Change::new("settings").fields(&settings));
+    }
+
+    for key in &after.access_keys {
+        let label = key_label(&key.name, &key.id);
+        let Some(old) = before.access_keys.iter().find(|k| k.id == key.id) else {
+            let mut c = Change::new("key-create").target(&label).secrets(&key.secrets);
+            c.folders = key.categories.clone();
+            record(dir, c);
+            continue;
+        };
+        let mut fields: Vec<&str> = Vec::new();
+        if old.name != key.name {
+            fields.push("name");
+        }
+        if old.scope != key.scope {
+            fields.push("scope");
+        }
+        if old.categories != key.categories {
+            fields.push("categories");
+        }
+        if old.secrets != key.secrets {
+            fields.push("secrets");
+        }
+        if old.expires != key.expires {
+            fields.push("expires");
+        }
+        if old.hash != key.hash {
+            fields.push("token");
+        }
+        if fields.is_empty() {
+            continue;
+        }
+        let added: Vec<String> = key.secrets.iter().filter(|s| !old.secrets.iter().any(|o| crate::eq_ic(o, s))).cloned().collect();
+        let added_folders: Vec<String> = key.categories.iter().filter(|s| !old.categories.iter().any(|o| crate::eq_ic(o, s))).cloned().collect();
+        // Only secrets added: an "Always allow" approval (or a grant by hand).
+        let grant = fields == ["secrets"] && old.secrets.iter().all(|o| key.secrets.iter().any(|s| crate::eq_ic(o, s)));
+        let mut c = Change::new(if grant { "key-grant" } else { "key-update" }).target(&label).secrets(&added).fields(&fields);
+        c.folders = added_folders;
+        record(dir, c);
+    }
+    for old in before.access_keys.iter().filter(|o| !after.access_keys.iter().any(|k| k.id == o.id)) {
+        record(dir, Change::new("key-revoke").target(&key_label(&old.name, &old.id)));
     }
 }

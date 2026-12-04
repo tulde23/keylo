@@ -1317,6 +1317,7 @@ select {
 .activity-actor:hover { outline: 1px solid var(--border); }
 .activity-actor.agent, .activity-actor.approved { background: var(--accent-soft); color: var(--accent); }
 .activity-actor svg { flex: none; }
+.activity-change { flex: none; padding: 0 6px; border: 1px solid var(--border); border-radius: 999px; text-transform: uppercase; letter-spacing: 0.04em; font-size: 10.5px; }
 .activity-what { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; font-size: 13px; }
 .activity-secret { display: inline-flex; align-items: center; gap: 4px; max-width: 280px; padding: 1px 7px; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .activity-secret:hover { border-color: var(--accent); }

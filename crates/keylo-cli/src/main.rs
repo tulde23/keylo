@@ -160,6 +160,8 @@ fn main_inner() -> u8 {
         keylo_core::diag::init(if command == "mcp" { "mcp" } else { "cli" });
         keylo_core::diag::install_panic_hook();
     }
+    // Who the audit log says made this process's changes (the MCP server names its key in `serve`).
+    keylo_core::changes::set_actor("you (cli)");
     match run(&argv) {
         Ok(code) => code as u8,
         Err(CliError::Usage(m)) => {
@@ -238,7 +240,7 @@ fn run(argv: &[String]) -> CliResult<i32> {
             Ok(0)
         }
         "status" => status(&c, &args),
-        "audit" | "security" => audit(&c, &args),
+        "audit" | "security" => audit(&mut c, &args),
         "update" => update_cmd(&args),
         "sync" => sync_cmd::sync_cmd(&mut c, &args),
         "headless" => headless_cmd::headless_cmd(&mut c, &args),
@@ -939,7 +941,7 @@ fn edit(c: &mut Context, args: &Args) -> CliResult<i32> {
     let original = i.name.clone();
     let saved = c.store.save(&draft, Some(&original))?;
     if saved.name != original {
-        let (_, warnings) = keylo_core::relocate::after_rename(&keylo_core::paths::data_dir(), &original, &saved.name, Some("you (cli)"));
+        let (_, warnings) = keylo_core::relocate::after_rename(&keylo_core::paths::data_dir(), &original, &saved.name);
         for w in warnings {
             info(&format!("{} {w}", color::red("warning:")));
         }
@@ -2427,11 +2429,56 @@ fn status(c: &Context, args: &Args) -> CliResult<i32> {
     Ok(0)
 }
 
-fn audit(c: &Context, args: &Args) -> CliResult<i32> {
+/// `keylo audit --log`: the latest audit log entries, uses and changes, newest last.
+fn audit_log(json: bool, only_changes: bool, only_uses: bool, limit: usize) -> CliResult<i32> {
+    let text = std::fs::read_to_string(access::audit_path_in(&paths::data_dir())).unwrap_or_default();
+    let mut lines: Vec<serde_json::Value> = text
+        .lines()
+        .rev()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|v| {
+            let change = keylo_core::changes::is_change(v);
+            (!only_changes || change) && (!only_uses || !change)
+        })
+        .take(limit.max(1))
+        .collect();
+    lines.reverse();
+    if lines.is_empty() {
+        info("The audit log has no entries yet.");
+        return Ok(0);
+    }
+    for v in &lines {
+        if json {
+            println!("{v}");
+        } else {
+            let time = v.get("time").and_then(|t| t.as_str()).and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok());
+            let when = time.map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S").to_string()).unwrap_or_else(|| "?".into());
+            println!("{when}  {}", keylo_core::changes::describe(v));
+        }
+    }
+    Ok(0)
+}
+
+fn audit(c: &mut Context, args: &Args) -> CliResult<i32> {
     let json = args.flag("json");
     let verbose = args.flag("verbose");
     let explain = args.option("explain").map(|s| s.to_string());
+    let log = args.flag("log");
+    let only_changes = args.flag("changes");
+    let only_uses = args.flag("uses");
+    let limit = args.option("limit");
     args.throw_on_unknown(Some(0))?;
+    if log || only_changes || only_uses {
+        if only_changes && only_uses {
+            usage!("Choose --changes or --uses, not both.");
+        }
+        let limit = match limit {
+            Some(n) => n.parse::<usize>().map_err(|_| CliError::Usage(format!("--limit needs a number, not '{n}'.")))?,
+            None => 50,
+        };
+        c.browse()?;
+        return audit_log(json, only_changes, only_uses, limit);
+    }
 
     let env = posture::PostureEnv::detect(
         &paths::data_dir(),

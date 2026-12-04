@@ -133,6 +133,10 @@ macro_rules! tool_fail {
 }
 
 pub fn serve(_c: Context) -> CliResult<i32> {
+    keylo_core::changes::set_actor(&match _c.key() {
+        Some(k) => format!("access key {}", k.name),
+        None => "mcp".to_string(),
+    });
     let server = Arc::new(Server {
         store: SecretStore::default(),
         types: SecretTypeCatalog::default(),
@@ -1041,6 +1045,8 @@ impl Server {
         }
         if choice == Approval::Always {
             let Ok(mut fresh) = KeyloConfig::load() else { return Approval::Once };
+            // You approved it (with the identity check just now); the audit log says so.
+            let _acting = keylo_core::changes::acting_as(&format!("you (approved for access key {})", key.name));
             if !access::grant(&mut fresh, &key.id, names) || fresh.save().is_err() {
                 return Approval::Once;
             }

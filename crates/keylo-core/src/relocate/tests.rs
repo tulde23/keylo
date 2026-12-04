@@ -101,9 +101,12 @@ fn moving_a_secret_rewrites_every_reference() {
     assert_eq!(out.references.headless, 1);
     assert_eq!(out.references.pins, 1);
     assert_eq!(out.references.sandbox_entries, 1);
-    // One audit line per moved secret: [old, new].
-    let log = audit_lines(&dir);
+    // One audit line per moved secret: [old, new]. (The log also has the changes the move made to
+    // references, and the setup's own changes.)
+    let log: Vec<serde_json::Value> = audit_lines(&dir).into_iter().filter(|v| v["operation"] == AUDIT_OPERATION).collect();
     assert_eq!(log.len(), 1);
+    assert_eq!(log[0]["kind"], "change");
+    assert_eq!(log[0]["via"], "you (test)");
     assert_eq!(log[0]["operation"], AUDIT_OPERATION);
     assert_eq!(log[0]["secrets"], serde_json::json!(["orbit/app-store", "AppStore/connect-key"]));
     // The grant still covers the secret at its new path.
@@ -371,7 +374,7 @@ fn a_rename_by_edit_rewrites_references() {
     assert!(rename_needs_approval(&dir, "a/key", "a/key2"));
     let draft = SecretDraft { name: "a/key2".into(), value: Zeroizing::new(b"v2".to_vec()), ..Default::default() };
     store.save(&draft, Some("a/key")).unwrap();
-    let (refs, warnings) = after_rename(&dir, "a/key", "a/key2", Some("you (test)"));
+    let (refs, warnings) = after_rename(&dir, "a/key", "a/key2");
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!((refs.grants, refs.headless), (1, 1));
     assert_eq!(grants(&dir).0, ["a/key2"]);
