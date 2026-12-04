@@ -100,7 +100,7 @@ export default function EditScreen() {
     nav.setOptions({
       title: editing ? 'Edit' : 'New secret',
       headerLeft: () => (
-        <Pressable accessibilityRole="button" onPress={() => nav.goBack()} hitSlop={10}>
+        <Pressable accessibilityRole="button" onPress={() => nav.goBack()} hitSlop={10} style={{ marginRight: Platform.OS === 'android' ? 20 : 0 }}>
           <Text style={{ color: t.accent, fontSize: 17 }}>Cancel</Text>
         </Pressable>
       ),

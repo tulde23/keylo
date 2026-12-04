@@ -66,8 +66,8 @@ export default function SettingsScreen() {
       </Group>
       <Group title="THIS PHONE">
         <View style={styles.row}>
-          <Text style={{ flex: 1, color: t.text, fontSize: 16 }}>Vault key</Text>
-          <Text style={{ color: t.muted, fontSize: 15 }}>{PROTECTION[status.protection] ?? status.protection}</Text>
+          <Text style={{ color: t.text, fontSize: 16, marginRight: 12 }}>Vault key</Text>
+          <Text style={{ flex: 1, textAlign: 'right', color: t.muted, fontSize: 15 }}>{PROTECTION[status.protection] ?? status.protection}</Text>
         </View>
       </Group>
       <Button title="Lock now" icon="lock" kind="secondary" onPress={session.lock} />

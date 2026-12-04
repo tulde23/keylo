@@ -212,5 +212,5 @@ const styles = StyleSheet.create({
   masked: { letterSpacing: 2 },
   mono: { fontFamily: 'monospace', fontSize: 14 },
   code: { fontSize: 28, fontWeight: '600', letterSpacing: 2, fontVariant: ['tabular-nums'] },
-  toast: { position: 'absolute', bottom: 40, alignSelf: 'center', paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20 },
+  toast: { position: 'absolute', bottom: 150, alignSelf: 'center', paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20 },
 });
