@@ -222,6 +222,8 @@ pub async fn lock(state: State<'_, AppState>) -> Res<()> {
     keylo_platform::lock_store();
     // Forget the headless passphrase: auto-sync pauses until the next manual publish.
     *state.headless_pass.lock().unwrap() = None;
+    // Files chosen in the editor but not saved are dropped (their bytes wiped).
+    crate::files::clear();
     Ok(())
 }
 
@@ -481,16 +483,24 @@ fn read_fields(name: &str, derive: bool, environment: Option<&str>) -> Res<BTree
     }
     let secret = store.get(name).map_err(err)?;
     let mut out = BTreeMap::new();
+    // A binary value (a keystore, a .p12) is never turned into text: its field is simply absent, and
+    // the window offers Save to file instead. A secret saved before binary values were marked gets
+    // its mark now, so lists show it from here on.
+    let binary = keylo_core::binary::describe(&secret.value);
+    if binary.is_some() && secret.info.binary.is_none() {
+        let _ = store.mark_binary(&secret.info.name, binary);
+    }
     match SecretTypeCatalog::default().find(secret.info.type_id.as_deref()).map_err(err)? {
         Some(t) => out = types::read_fields(&t, &secret.info, &secret.value, derive),
         None => {
             if let Some(u) = &secret.info.username {
                 out.insert("username".into(), u.clone());
             }
-            match types::decode_text(&secret.value) {
-                Some(v) => out.insert("value".into(), v),
-                None => return Err(format!("'{name}' is binary; it can't be shown as text.")),
-            };
+            if binary.is_none() {
+                if let Some(v) = types::decode_text(&secret.value) {
+                    out.insert("value".into(), v);
+                }
+            }
         }
     }
     Ok(out)
@@ -556,6 +566,9 @@ pub async fn copy_field(
     .await
     .map_err(|e| e.to_string())??;
     let Some(text) = fields.get(&field).map(|v| Zeroizing::new(v.clone())) else {
+        if link.is_none() && SecretStore::default().find(&name).ok().flatten().is_some_and(|i| i.binary.is_some()) {
+            return Err(format!("'{name}' is a file (binary), so it can't be copied as text. Use Save to file instead."));
+        }
         return Err(format!("'{name}' has no {field}."));
     };
     let token = platform::current().clipboard().set_text(&text).map_err(err)?;
@@ -590,6 +603,10 @@ pub struct SaveInput {
     /// Command allowlist: None keeps the stored policy, Some replaces it (empty clears).
     #[serde(default)]
     commands: Option<Vec<String>>,
+    /// A file staged by `pick_secret_file` / `stage_secret_bytes` (its token): the new main value,
+    /// stored as its exact bytes. None keeps or uses `fields` as before.
+    #[serde(default)]
+    value_file: Option<String>,
 }
 
 #[tauri::command]
@@ -602,6 +619,11 @@ pub async fn save_secret(window: WebviewWindow, state: State<'_, AppState>, inpu
     // A linked secret: only its name and details change; the link stays as it is.
     let original_link = match &input.original_name {
         Some(o) => store.find(o).map_err(err)?.and_then(|i| links::read(&i)),
+        None => None,
+    };
+    // A file chosen in the editor (From file… / dropped): its bytes are the new main value.
+    let file = match input.value_file.as_deref() {
+        Some(token) => Some(crate::files::get(token).ok_or("That file is no longer available. Choose it again.")?),
         None => None,
     };
     let mut draft = match input.type_id.as_deref().filter(|t| !t.is_empty()) {
@@ -618,21 +640,32 @@ pub async fn save_secret(window: WebviewWindow, state: State<'_, AppState>, inpu
         }
         Some(type_id) => {
             let t = catalog.find(Some(type_id)).map_err(err)?.ok_or_else(|| format!("No type '{type_id}'."))?;
-            let fields: BTreeMap<String, String> = input.fields.into_iter().filter(|(_, v)| !v.is_empty()).collect();
-            types::typed_draft(&t, &input.name, &fields, non_empty(&input.category), non_empty(&input.notes), non_empty(&input.icon), non_empty(&input.color))
-                .map_err(err)?
+            // A main value that is a file (raw bytes) is kept unless replaced: see keylo_core::binary.
+            let stored = match &input.original_name {
+                Some(original) => Some(store.get(original).map_err(err)?.value),
+                None => None,
+            };
+            keylo_core::binary::typed_draft(
+                &t,
+                &input.name,
+                &input.fields,
+                file,
+                stored.as_deref().map(|v| v.as_slice()),
+                non_empty(&input.category),
+                non_empty(&input.notes),
+                non_empty(&input.icon),
+                non_empty(&input.color),
+            )
+            .map_err(err)?
         }
         None => {
-            let value = match input.fields.get("value") {
-                Some(v) => Zeroizing::new(v.as_bytes().to_vec()),
-                None => match &input.original_name {
-                    Some(original) => store.get(original).map_err(err)?.value,
-                    None => return Err("A value is required.".into()),
-                },
+            // A chosen file, else the typed text, else (editing; the value left alone) the stored
+            // bytes exactly: a binary value is never sent to the window, so it comes back as nothing.
+            let stored = match (&input.original_name, &file, input.fields.get("value").filter(|v| !v.is_empty())) {
+                (Some(original), None, None) => Some(store.get(original).map_err(err)?.value),
+                _ => None,
             };
-            if value.is_empty() {
-                return Err("A value is required.".into());
-            }
+            let value = keylo_core::binary::plain_value(file, input.fields.get("value").map(String::as_str), stored).map_err(err)?;
             SecretDraft {
                 name: input.name.clone(),
                 value,
@@ -648,6 +681,9 @@ pub async fn save_secret(window: WebviewWindow, state: State<'_, AppState>, inpu
     draft.egress = input.egress.clone();
     draft.commands = input.commands.clone();
     let saved = store.save(&draft, input.original_name.as_deref()).map_err(err)?;
+    if let Some(token) = &input.value_file {
+        crate::files::forget(token);
+    }
     if let Some(original) = &input.original_name {
         let _ = Activity::default().renamed(original, &saved.name);
     }
