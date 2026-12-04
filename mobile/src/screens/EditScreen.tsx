@@ -1,6 +1,6 @@
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { FieldKind, type FieldDef, type SecretType } from 'keylo-rn';
+import { FieldKind, type FieldDef } from 'keylo-rn';
 import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -8,16 +8,7 @@ import { errorText, getVault, isLockedError } from '../keylo';
 import type { Routes } from '../navigation';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
-
-/** A plain secret: one value, no type. */
-const PLAIN: SecretType = {
-  id: '',
-  name: 'Secret',
-  fields: [{ id: 'value', label: 'Value', kind: FieldKind.Password, secret: true, options: [] }],
-};
-
-/** The types offered first; the rest follow. */
-const FIRST = ['login', 'api_key', 'note', 'password', 'database', 'ssh_key', 'credit_card'];
+import { PLAIN, TypeField, TypePicker } from '../TypePicker';
 
 export default function EditScreen() {
   const t = useTheme();
@@ -26,13 +17,12 @@ export default function EditScreen() {
   const editing = params.name;
   const session = useSession();
 
-  const types = useMemo(() => {
-    const all = getVault().types();
-    const order = (x: SecretType) => (FIRST.indexOf(x.id) + 1 || 99);
-    return [...all.sort((a, b) => order(a) - order(b)), PLAIN];
-  }, []);
+  /** Keylo's types and the user's own, from the core (the same catalog as the desktop app). */
+  const types = useMemo(() => getVault().types(), []);
 
-  const [typeId, setTypeId] = useState('login');
+  // New secrets start untyped (one value); choosing a type switches the form to its fields.
+  const [typeId, setTypeId] = useState('');
+  const [picking, setPicking] = useState(false);
   const [name, setName] = useState('');
   const [folder, setFolder] = useState(params.folder ?? '');
   const [notes, setNotes] = useState('');
@@ -62,7 +52,7 @@ export default function EditScreen() {
     }
   }, [editing]);
 
-  const type = types.find((x) => x.id === typeId) ?? PLAIN;
+  const type = (typeId && types.find((x) => x.id === typeId)) || PLAIN;
 
   const save = () => {
     const fields = new Map<string, string>();
@@ -118,28 +108,14 @@ export default function EditScreen() {
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         <Text style={[styles.section, { color: t.muted }]}>Type</Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-          {types.map((x) => {
-            const on = x.id === type.id;
-            return (
-              <Pressable
-                key={x.id || '(plain)'}
-                accessibilityRole="button"
-                accessibilityState={{ selected: on }}
-                onPress={() => setTypeId(x.id)}
-                style={[styles.chip, { backgroundColor: on ? t.accent : t.surface, borderColor: on ? t.accent : t.border }]}
-              >
-                <Text style={{ color: on ? t.onAccent : t.text }}>{x.name}</Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+        <TypeField value={type} onPress={() => setPicking(true)} />
 
         <Text style={[styles.section, { color: t.muted }]}>Name</Text>
         <TextInput testID="name" style={input} value={name} onChangeText={setName} placeholder="GitHub" placeholderTextColor={t.muted} autoCapitalize="words" />
         <Text style={[styles.section, { color: t.muted }]}>Folder</Text>
         <TextInput testID="folder" style={input} value={folder} onChangeText={setFolder} placeholder="work/dev (optional)" placeholderTextColor={t.muted} autoCapitalize="none" autoCorrect={false} />
 
+        {/* Values are kept by field id, so switching type keeps the ones the new type also has. */}
         {type.fields.map((f) => (
           <Field key={`${type.id}:${f.id}`} def={f} value={values[f.id] ?? ''} wasSet={!!editing && !!isSet[f.id]} onChange={(v) => setValues({ ...values, [f.id]: v })} />
         ))}
@@ -147,6 +123,16 @@ export default function EditScreen() {
         <Text style={[styles.section, { color: t.muted }]}>Notes</Text>
         <TextInput style={[input, { minHeight: 88, textAlignVertical: 'top' }]} value={notes} onChangeText={setNotes} multiline placeholder="Optional" placeholderTextColor={t.muted} />
       </ScrollView>
+      <TypePicker
+        visible={picking}
+        types={types}
+        selected={type.id}
+        onSelect={(x) => {
+          setTypeId(x.id);
+          setPicking(false);
+        }}
+        onClose={() => setPicking(false)}
+      />
     </KeyboardAvoidingView>
   );
 }
