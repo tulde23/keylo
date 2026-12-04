@@ -1277,7 +1277,7 @@ select {
 /* Activity: filter bar, summary, and a day-grouped timeline (or groups by secret / who / program). */
 .activity-page { gap: 14px; }
 .activity-lede { margin: 0; }
-.activity-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.activity-toolbar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .activity-toolbar .segmented button { font-size: 13px; padding: 5px 11px; color: var(--text); }
 .activity-toolbar .segmented button.active { color: #fff; }
 .activity-search { flex: 1 1 260px; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 6px 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
@@ -1286,7 +1286,7 @@ select {
 .activity-select { height: 32px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); padding: 0 8px; font: inherit; font-size: 13px; max-width: 200px; }
 .activity-toolbar-end { margin-left: auto; }
 .activity-group { display: flex; align-items: center; gap: 6px; }
-.activity-summary { display: flex; flex-direction: column; gap: 14px; padding: 16px 18px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.activity-summary { flex: none; display: flex; flex-direction: column; gap: 14px; padding: 16px 18px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 .activity-stats { display: flex; flex-wrap: wrap; gap: 10px 36px; }
 .activity-stat { display: flex; flex-direction: column; gap: 1px; }
 .activity-stat-value { font-size: 22px; font-weight: 600; line-height: 1.15; }
@@ -1295,7 +1295,7 @@ select {
 .link-button:hover { text-decoration: underline; }
 .activity-banner { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 10px; background: var(--accent-soft); }
 .activity-banner > span { flex: 1; min-width: 0; }
-.activity-list { padding: 0; overflow: hidden; }
+.activity-list { padding: 0; flex: none; overflow: clip; } /* full height: the page scrolls, and day headers stick to it */
 .activity-day + .activity-day { border-top: 1px solid var(--border); }
 .activity-day-head { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: baseline; margin: 0; padding: 10px 16px 6px; font-size: 13px; font-weight: 600; background: var(--surface); }
 .activity-row { border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
