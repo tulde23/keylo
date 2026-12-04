@@ -276,12 +276,18 @@ impl Drop for StreamRedactor {
     }
 }
 
+/// Code run in the child between `fork` and `exec` (Unix): it must be async-signal-safe.
+pub type PreExec = Box<dyn FnMut() -> std::io::Result<()> + Send + Sync>;
+
 /// Launches `command` with extra environment variables added and `scrub` variables removed, inheriting
 /// this process's stdio (the human started it). Used by `keylo shell` to run a child carrying
 /// `KEYLO_ACCESS_KEY` + `KEYLO_NO_AMBIENT`, with ambient credential variables stripped. Output is not
 /// redacted here: inside the shell the child uses secrets through the broker (which redacts), and its
 /// own output goes to the terminal the human is watching.
-pub fn run_with_env(command: &[String], extra_env: &[(&str, &str)], scrub: &[String]) -> CliResult<i32> {
+///
+/// `pre_exec` runs in the child just before it execs the command (Unix; `keylo shell` enforces its
+/// Landlock sandbox there). Never set on Windows.
+pub fn run_with_env_pre(command: &[String], extra_env: &[(&str, &str)], scrub: &[String], pre_exec: Option<PreExec>) -> CliResult<i32> {
     let Some(first) = command.first() else {
         usage!("Nothing to run. Put the command after '--': keylo shell --secret NAME -- <command>");
     };
@@ -293,6 +299,16 @@ pub fn run_with_env(command: &[String], extra_env: &[(&str, &str)], scrub: &[Str
     for (k, v) in extra_env {
         cmd.env(k, v);
     }
+    #[cfg(unix)]
+    if let Some(hook) = pre_exec {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: the hook only makes async-signal-safe syscalls (see sandbox_landlock::sys).
+        unsafe {
+            cmd.pre_exec(hook);
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = pre_exec;
     ignore_ctrl_c();
     let status = cmd.status()?;
     Ok(status.code().unwrap_or(1))

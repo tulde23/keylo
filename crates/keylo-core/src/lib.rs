@@ -30,6 +30,7 @@ pub mod posture;
 pub mod pm_export;
 pub mod sandbox;
 pub mod policy;
+pub mod sandbox_landlock;
 pub mod sandbox_lock;
 pub mod sandbox_profiles;
 pub mod pm_import;
