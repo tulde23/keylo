@@ -1997,6 +1997,7 @@ fn audit(c: &Context, args: &Args) -> CliResult<i32> {
     let env = posture::PostureEnv::detect(
         &paths::data_dir(),
         keylo_platform::vault_has_passphrase().unwrap_or(false),
+        keylo_platform::vault_has_hello().unwrap_or(false),
         keylo_platform::store_status(),
     );
 

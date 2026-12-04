@@ -22,5 +22,5 @@ serde_json.workspace = true
 chrono.workspace = true
 zeroize.workspace = true
 base64.workspace = true
-ureq = "3"
+ureq.workspace = true
 portable-pty = "0.9"

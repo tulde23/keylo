@@ -371,6 +371,24 @@ export interface RestoreResult {
   errors: string[];
 }
 
+/** An AI app Keylo can connect by writing its MCP settings (Claude Desktop, ChatGPT & Codex, VS Code…). */
+export interface McpClient {
+  id: string;
+  name: string;
+  group: "chat" | "editor" | "cli";
+  /** What to do after connecting it, for it to load Keylo's tools. */
+  reload: string;
+  installed: boolean;
+  configPath: string | null;
+  registered: boolean;
+  command: string | null;
+  keyName: string | null;
+  keyId: string | null;
+  keyCovers: string | null;
+  hasToken: boolean;
+  pointsAt: boolean;
+}
+
 export interface ClaudeStatus {
   registered: boolean;
   command: string | null;
@@ -667,9 +685,9 @@ export const api = {
   cancelRestore: () => invoke<void>("cancel_restore"),
   claudeStatus: () => invoke<ClaudeStatus>("claude_status"),
   addToClaude: (token: string) => invoke<void>("add_to_claude", { token }),
-  claudeDesktopStatus: () => invoke<ClaudeStatus>("claude_desktop_status"),
-  connectClaudeDesktop: (token: string) => invoke<void>("connect_claude_desktop", { token }),
-  disconnectClaudeDesktop: () => invoke<void>("disconnect_claude_desktop"),
+  mcpClients: () => invoke<McpClient[]>("mcp_clients"),
+  connectMcpClient: (id: string, token: string) => invoke<void>("connect_mcp_client", { id, token }),
+  disconnectMcpClient: (id: string) => invoke<void>("disconnect_mcp_client", { id }),
   vaultProviders: () => invoke<VaultProvider[]>("vault_providers"),
   saveVaultProvider: (id: string, input: ProviderInput) => invoke<VaultProvider[]>("save_vault_provider", { id, input }),
   vaultStatus: (id: string) => invoke<ProviderStatus>("vault_status", { id }),

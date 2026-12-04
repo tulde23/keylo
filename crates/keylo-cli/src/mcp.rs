@@ -769,10 +769,8 @@ impl Server {
         }
 
         // Send. 4xx/5xx come back as responses, not errors, so the agent can see them.
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(timeout)))
+        let agent: ureq::Agent = keylo_core::net::agent_config(Duration::from_secs(timeout))
             .http_status_as_error(false)
-            .user_agent("Keylo")
             .build()
             .into();
         let result = match method.as_str() {

@@ -714,11 +714,7 @@ pub async fn fetch_image(url: String) -> Res<String> {
         return Err("Paste an image address starting with https://.".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .timeout_global(Some(std::time::Duration::from_secs(15)))
-            .user_agent("Keylo")
-            .build()
-            .into();
+        let agent = keylo_core::net::agent(std::time::Duration::from_secs(15));
         let mut response = agent.get(&url).call().map_err(|e| format!("Couldn't download it: {e}"))?;
         let mime = response
             .headers()
@@ -1005,31 +1001,30 @@ pub async fn add_to_claude(state: State<'_, AppState>, token: String) -> Res<()>
         .map_err(|e| e.to_string())?
 }
 
-/// Whether Claude Desktop is installed and has Keylo's MCP server, with which key (never the key).
+/// The AI apps Keylo can connect by itself (Claude Desktop, ChatGPT & Codex, VS Code, Cursor…): which
+/// are installed, and which are connected with which key (never the key itself).
 #[tauri::command]
-pub async fn claude_desktop_status(state: State<'_, AppState>) -> Res<ClaudeStatus> {
+pub async fn mcp_clients(state: State<'_, AppState>) -> Res<Vec<keylo_core::mcp_clients::ClientStatus>> {
     require_unlocked(&state)?;
-    let registration = keylo_core::claude_desktop::inspect(&KeyloConfig::load().map_err(err)?, &keylo_path());
-    Ok(ClaudeStatus {
-        summary: registration.describe(),
-        registration,
-        cli_installed: keylo_core::claude_desktop::config_dir().is_some(),
-    })
+    let config = KeyloConfig::load().map_err(err)?;
+    tauri::async_runtime::spawn_blocking(move || keylo_core::mcp_clients::statuses(&config, &keylo_path()))
+        .await
+        .map_err(|e| e.to_string())
 }
 
-/// Connects Claude Desktop to Keylo with a key just created (Claude Desktop needs a restart to load it).
+/// Connects app `id` to Keylo with a key just created, by writing Keylo's server into its settings.
 #[tauri::command]
-pub async fn connect_claude_desktop(state: State<'_, AppState>, token: String) -> Res<()> {
+pub async fn connect_mcp_client(state: State<'_, AppState>, id: String, token: String) -> Res<()> {
     require_unlocked(&state)?;
     let token = Zeroizing::new(token);
-    keylo_core::claude_desktop::register(&keylo_path(), &token).map_err(err)
+    keylo_core::mcp_clients::register(&id, &keylo_path(), &token).map_err(err)
 }
 
-/// Removes Keylo from Claude Desktop's config. (Revoking its key is separate, and asks first.)
+/// Removes Keylo from app `id`'s settings. (Revoking its key is separate, and asks first.)
 #[tauri::command]
-pub async fn disconnect_claude_desktop(state: State<'_, AppState>) -> Res<()> {
+pub async fn disconnect_mcp_client(state: State<'_, AppState>, id: String) -> Res<()> {
     require_unlocked(&state)?;
-    keylo_core::claude_desktop::unregister().map_err(err)
+    keylo_core::mcp_clients::unregister(&id).map_err(err)
 }
 
 #[tauri::command]

@@ -76,11 +76,7 @@ pub fn platform_key() -> Option<&'static str> {
 }
 
 fn agent(seconds: u64) -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .timeout_global(Some(std::time::Duration::from_secs(seconds)))
-        .user_agent("Keylo")
-        .build()
-        .into()
+    crate::net::agent(std::time::Duration::from_secs(seconds))
 }
 
 /// Reads latest.json from the newest release.

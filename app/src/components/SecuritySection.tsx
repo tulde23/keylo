@@ -1,5 +1,5 @@
 import { createElement, Fragment, useEffect, useState, type ReactNode } from "react";
-import { Bot, BookOpen, ChevronLeft, Crosshair, Fingerprint, HardDrive, Share2, ShieldAlert, ShieldCheck, ShieldQuestion, type LucideIcon } from "lucide-react";
+import { Atom, Bot, BookOpen, ChevronLeft, Crosshair, Fingerprint, HardDrive, Share2, ShieldAlert, ShieldCheck, ShieldQuestion, type LucideIcon } from "lucide-react";
 import { api, bandClass, message, type PostureCheck, type PostureLevel, type PostureReport } from "../api";
 import type { Run } from "../App";
 
@@ -16,6 +16,7 @@ const TOPICS: { slug: string; label: string; desc: string; icon: LucideIcon }[] 
   { slug: "agent-access", label: "Agent access", desc: "Keys, scopes, approvals", icon: Bot },
   { slug: "exposure", label: "Where secrets travel", desc: "Sync, headless, env", icon: Share2 },
   { slug: "attack-vectors", label: "Attack vectors", desc: "Threats & what stops them", icon: Crosshair },
+  { slug: "quantum", label: "Quantum readiness", desc: "What a quantum computer could break", icon: Atom },
 ];
 
 /**
