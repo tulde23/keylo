@@ -38,6 +38,8 @@ on:
       - 'Cargo.lock'
       - 'build-version.rs'
       - 'crates/**'
+      # The phone app's Rust API (built by mobile/, not shipped in a desktop release).
+      - '!crates/keylo-ffi/**'
       - 'app/index.html'
       - 'app/package.json'
       - 'app/package-lock.json'

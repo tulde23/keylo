@@ -1,8 +1,8 @@
 [package]
 name = "keylo-ffi"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
+version = "2.5.0"
+edition = "2021"
+license = "BUSL-1.1"
 description = "Keylo's phone API: the vault, secrets and one-time codes over UniFFI, for the phone app (and later its autofill extensions)."
 
 [lib]
@@ -12,10 +12,29 @@ crate-type = ["lib", "cdylib"]
 name = "keylo_ffi"
 
 [dependencies]
-keylo-core.workspace = true
-keylo-platform.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-thiserror.workspace = true
-zeroize.workspace = true
+keylo-core = { path = "../keylo-core" }
+keylo-platform = { path = "../keylo-platform" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+thiserror = "2"
+zeroize = "1"
 uniffi = "0.31"
+
+# Its own workspace, apart from the desktop one (see the root Cargo.toml): builds go to
+# crates/keylo-ffi/target and its dependencies are locked in crates/keylo-ffi/Cargo.lock.
+[workspace]
+
+# Same profiles as the desktop workspace (profiles only apply from the workspace root).
+# The vault's key derivation (PBKDF2, 600k rounds) and the hashing under it take seconds per command
+# unoptimized; optimize just those in dev builds so a debug `keylo` responds like a release one.
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.hmac]
+opt-level = 3
+[profile.dev.package.pbkdf2]
+opt-level = 3
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

@@ -6,6 +6,7 @@ dist/
 TestResults/
 /target/
 tests/fakevault/target/
+crates/keylo-ffi/target/
 app/src-tauri/binaries/
 
 # Local test target dir (separate from tauri dev to avoid lock contention)
