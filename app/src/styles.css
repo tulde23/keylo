@@ -448,6 +448,10 @@ kbd { font-size: 11px; border: 1px solid var(--border); border-radius: 4px; padd
 .linklike:hover { color: var(--accent-hover); }
 .mfa-ok { color: var(--accent); display: inline-flex; align-items: center; gap: 5px; }
 .mfa-provider-select { max-width: 150px; }
+/* A hidden multi-line secret (a private key, a certificate): masked like a password box, line breaks kept. */
+textarea.masked { -webkit-text-security: disc; }
+.pem-note { display: inline-flex; align-items: flex-start; gap: 5px; }
+.pem-note svg { flex: none; margin-top: 2px; }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
 /* Keep inputs on one baseline even when a label wraps to two lines. */
 .form-grid.align-end { align-items: end; }

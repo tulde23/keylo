@@ -585,6 +585,27 @@ pub async fn copy_field(
     Ok(seconds)
 }
 
+/// What the editor should do with a field's text: "unchanged", "repaired" (use `value`: a PEM
+/// block that had lost its line breaks, re-wrapped) or "unrepairable" (PEM on one line that can't be
+/// re-wrapped safely: warn). Value-only and offline: no unlock needed.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PemCheck {
+    state: &'static str,
+    value: Option<String>,
+}
+
+#[tauri::command]
+pub fn check_pem(text: String) -> PemCheck {
+    use keylo_core::pem::{repair_flattened, PemRepair};
+    let text = Zeroizing::new(text);
+    match repair_flattened(&text) {
+        PemRepair::Unchanged => PemCheck { state: "unchanged", value: None },
+        PemRepair::Repaired(fixed) => PemCheck { state: "repaired", value: Some(fixed) },
+        PemRepair::Unrepairable => PemCheck { state: "unrepairable", value: None },
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveInput {
@@ -611,8 +632,16 @@ pub struct SaveInput {
 }
 
 #[tauri::command]
-pub async fn save_secret(window: WebviewWindow, state: State<'_, AppState>, input: SaveInput) -> Res<SecretInfo> {
+pub async fn save_secret(window: WebviewWindow, state: State<'_, AppState>, mut input: SaveInput) -> Res<SecretInfo> {
     ensure(&window, &state, "Unlock Keylo", false).await?;
+    // A PEM block (a key, a certificate, a .p8) typed or pasted into a one-line box loses its line
+    // breaks and tools reject it. The editor re-wraps it as it's entered (check_pem); this catches
+    // anything that got past it.
+    for value in input.fields.values_mut() {
+        if let keylo_core::pem::PemRepair::Repaired(fixed) = keylo_core::pem::repair_flattened(value) {
+            *value = fixed;
+        }
+    }
     let store = SecretStore::default();
     let catalog = SecretTypeCatalog::default();
     let non_empty = |v: &Option<String>| v.clone().filter(|s| !s.trim().is_empty());

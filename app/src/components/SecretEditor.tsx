@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Eye, EyeOff, FileUp, Plus, ShieldCheck, Wand2, X } from "lucide-react";
+import { AlertTriangle, Copy, Eye, EyeOff, FileUp, Plus, ShieldCheck, Wand2, X } from "lucide-react";
 import { api, formatBytes, message, type StagedFile, type CategorySummary, type Field, type MfaProvider, type MfaReady, type Secret, type SecretType } from "../api";
 import type { Run } from "../App";
 import CategoryDropdown from "./CategoryDropdown";
@@ -102,6 +102,46 @@ export default function SecretEditor(props: {
   const typeChanged = !!editing && typeId !== originalType;
 
   const set = (id: string, value: string) => setFields((f) => ({ ...f, [id]: value }));
+
+  // Multi-line secrets (a private key, a certificate, a .p8) keep their line breaks: a one-line
+  // <input> would flatten a paste into spaces. A single-line secret (Password) that is pasted or
+  // stored with line breaks switches to the masked multi-line box and stays there.
+  const [multi, setMulti] = useState<Record<string, boolean>>({});
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const isMultiline = (f: Field, value: string) => f.kind === "SecretText" || (f.secret && f.kind !== "Totp" && (!!multi[f.id] || value.includes("\n")));
+  const pasteMultiline = (f: Field, e: React.ClipboardEvent<HTMLInputElement>) => {
+    const text = e.clipboardData.getData("text/plain");
+    if (!f.secret || f.kind === "Totp" || !/[\r\n]/.test(text)) return;
+    e.preventDefault();
+    const el = e.currentTarget;
+    const cur = fields[f.id] ?? "";
+    const start = el.selectionStart ?? cur.length;
+    const end = el.selectionEnd ?? cur.length;
+    set(f.id, cur.slice(0, start) + text.replace(/\r\n?/g, "\n") + cur.slice(end));
+    setMulti((m) => ({ ...m, [f.id]: true }));
+    setFocusId(f.id);
+  };
+
+  // Safety net for PEM that already lost its line breaks (pasted elsewhere first, or typed into a
+  // one-line box): re-wrapped when that's unambiguous, otherwise flagged before it's saved. The
+  // re-wrap lives in keylo-core (keylo_core::pem), which save_secret also applies.
+  const [pemNotes, setPemNotes] = useState<Record<string, { state: "repaired" | "unrepairable"; value: string }>>({});
+  useEffect(() => {
+    for (const [id, text] of Object.entries(fields)) {
+      if (!text.includes("-----BEGIN") || /[\r\n]/.test(text.trim())) continue;
+      if (pemNotes[id]?.value === text) continue;
+      api.checkPem(text).then((r) => {
+        if (r.state === "repaired" && r.value) {
+          const fixed = r.value;
+          setFields((cur) => (cur[id] === text ? { ...cur, [id]: fixed } : cur));
+          setMulti((m) => ({ ...m, [id]: true }));
+          setPemNotes((n) => ({ ...n, [id]: { state: "repaired", value: fixed } }));
+        } else if (r.state === "unrepairable") {
+          setPemNotes((n) => ({ ...n, [id]: { state: "unrepairable", value: text } }));
+        }
+      }).catch(() => {});
+    }
+  }, [fields]); // eslint-disable-line react-hooks/exhaustive-deps
   const generate = async (id: string) => {
     const pw = await props.run(() => api.generatePassword(24, true));
     if (pw) {
@@ -264,14 +304,29 @@ export default function SecretEditor(props: {
               } : {})}>
               <span>{f.label}{f.main && <em className="muted"> · main value</em>}</span>
               <div className="input-group">
-                {f.kind === "SecretText" && (shown[f.id] || !f.secret) ? (
-                  <textarea value={value} onChange={(e) => set(f.id, e.target.value)} rows={4} spellCheck={false} className="mono" />
+                {isMultiline(f, value) ? (
+                  // Hidden, it's masked like a password box (-webkit-text-security) but keeps its
+                  // line breaks; copying it out is blocked until it's shown, as a password box does.
+                  <textarea
+                    value={value}
+                    onChange={(e) => set(f.id, e.target.value)}
+                    rows={4}
+                    spellCheck={false}
+                    autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="off"
+                    autoFocus={focusId === f.id}
+                    placeholder={editing && f.secret && !value ? "unchanged" : ""}
+                    className={`mono${f.secret && !shown[f.id] ? " masked" : ""}`}
+                    {...(f.secret && !shown[f.id] ? { onCopy: (e: React.ClipboardEvent) => e.preventDefault(), onCut: (e: React.ClipboardEvent) => e.preventDefault() } : {})}
+                  />
                 ) : (
                   <input
                     type={f.secret && !shown[f.id] ? "password" : f.kind === "Number" ? "number" : "text"}
                     value={value}
                     onChange={(e) => set(f.id, e.target.value)}
                     list={listId}
+                    onPaste={(e) => pasteMultiline(f, e)}
                     spellCheck={false}
                     autoComplete="off"
                     placeholder={editing && f.secret && !value ? "unchanged" : f.kind === "Url" ? "https://" : f.kind === "Totp" ? "Setup key or otpauth:// link" : ""}
@@ -299,6 +354,13 @@ export default function SecretEditor(props: {
                   </select>
                 )}
               </div>
+              {pemNotes[f.id]?.value === value && value !== "" && (
+                  pemNotes[f.id].state === "repaired" ? (
+                    <small className="muted pem-note"><ShieldCheck size={13} /> Line breaks restored: this PEM block arrived on one line, so it was re-wrapped the way OpenSSL expects.</small>
+                  ) : (
+                    <small className="warning pem-note"><AlertTriangle size={13} /> This looks like a PEM key or certificate with its line breaks missing, and it couldn't be repaired safely. Tools such as OpenSSL will reject it: paste it again from the original file, or use From file….</small>
+                  )
+              )}
               {f.kind === "Totp" && (
                 <small className="muted">
                   {mfaDone === f.id ? (

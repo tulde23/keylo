@@ -26,6 +26,7 @@ pub mod net;
 pub mod migrate;
 pub mod password;
 pub mod paths;
+pub mod pem;
 pub mod platform;
 pub mod posture;
 pub mod pm_export;

@@ -121,6 +121,7 @@ fn main() {
             commands::copy_field,
             commands::otp_code,
             commands::save_secret,
+            commands::check_pem,
             files::pick_secret_file,
             files::stage_secret_bytes,
             files::discard_staged_file,
