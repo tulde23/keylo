@@ -55,6 +55,9 @@ use crate::secrets::SecretDraft;
 use crate::store::{compose_path, normalize_name, SecretStore, MAX_NAME_LENGTH};
 use crate::{bail, paths, platform, policy, Error, Result};
 
+mod store;
+pub use store::{FsStore, MemoryStore, StoreChange, StoreFile, SyncStore};
+
 const FORMAT: u32 = 1;
 const VAULT_FILE: &str = "keylo-sync.json";
 const DEVICES_DIR: &str = "devices";
@@ -248,9 +251,25 @@ pub struct Status {
 /// Whether this device syncs, and with whom.
 pub fn status(dev: &Device) -> Result<Option<Status>> {
     let Some(config) = load_config(dev)? else { return Ok(None) };
+    let store = fs_store(&config);
+    Ok(Some(status_of(dev, config, Some(&store))))
+}
+
+/// [`status`] for a device whose folder is in `store` (`None`: it can't be reached now, which is
+/// the status's problem).
+pub fn status_in(dev: &Device, store: Option<&dyn SyncStore>) -> Result<Option<Status>> {
+    let Some(config) = load_config(dev)? else { return Ok(None) };
+    Ok(Some(status_of(dev, config, store)))
+}
+
+fn status_of(dev: &Device, config: SyncConfig, store: Option<&dyn SyncStore>) -> Status {
     let mut devices = Vec::new();
     let mut problem = None;
-    match load_key(dev).and_then(|key| read_device_files(&config, &key, true)) {
+    let files = match store {
+        Some(store) => load_key(dev).and_then(|key| read_device_files(store, &config, &key, true)),
+        None => Err(Error::msg("The sync folder isn't connected on this device.")),
+    };
+    match files {
         Ok(files) => {
             for (_, f) in files {
                 devices.push(DeviceSummary {
@@ -265,14 +284,7 @@ pub fn status(dev: &Device) -> Result<Option<Status>> {
         Err(e) => problem = Some(e.to_string()),
     }
     devices.sort_by(|a, b| b.this_device.cmp(&a.this_device).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
-    Ok(Some(Status {
-        folder: config.folder,
-        device_id: config.device_id,
-        device_name: config.device_name,
-        last: config.last,
-        devices,
-        problem,
-    }))
+    Status { folder: config.folder, device_id: config.device_id, device_name: config.device_name, last: config.last, devices, problem }
 }
 
 /// Starts a new sync vault in `folder` (an empty folder, or one without a vault) and syncs this
@@ -280,17 +292,27 @@ pub fn status(dev: &Device) -> Result<Option<Status>> {
 pub fn create(dev: &Device, folder: &Path, device_name: &str) -> Result<Report> {
     ensure_not_set_up(dev)?;
     let folder = check_folder(folder)?;
-    if folder.join(VAULT_FILE).exists() {
-        bail!("{} already holds a Keylo sync vault. Join it with the code from one of its devices.", folder.display());
+    create_at(dev, &FsStore::new(folder.clone()), &folder, device_name)
+}
+
+/// [`create`] in a folder kept by `store`.
+pub fn create_in(dev: &Device, store: &dyn SyncStore, device_name: &str) -> Result<Report> {
+    ensure_not_set_up(dev)?;
+    create_at(dev, store, &PathBuf::from(store.location()), device_name)
+}
+
+fn create_at(dev: &Device, store: &dyn SyncStore, folder: &Path, device_name: &str) -> Result<Report> {
+    if store.read(VAULT_FILE)?.is_some() {
+        bail!("{} already holds a Keylo sync vault. Join it with the code from one of its devices.", store.location());
     }
     let mut key = Zeroizing::new([0u8; 32]);
     rand::thread_rng().fill_bytes(&mut key[..]);
     let vault = uuid::Uuid::new_v4().simple().to_string();
     let header = VaultFile { format: FORMAT, vault: vault.clone(), check: key_check(&key[..], &vault) };
-    fs::create_dir_all(folder.join(DEVICES_DIR))?;
-    write_atomic(&folder.join(VAULT_FILE), serde_json::to_string_pretty(&header).unwrap().as_bytes())?;
-    set_up(dev, &folder, &vault, &key[..], device_name)?;
-    sync(dev)
+    store.create_dir(DEVICES_DIR)?;
+    store.write(VAULT_FILE, serde_json::to_string_pretty(&header).unwrap().as_bytes())?;
+    set_up(dev, folder, &vault, &key[..], device_name)?;
+    sync_with_in(dev, store, &SyncOptions::default())
 }
 
 /// Joins the vault in `folder` with a code shown on one of its devices, then syncs. Secrets this
@@ -299,13 +321,24 @@ pub fn create(dev: &Device, folder: &Path, device_name: &str) -> Result<Report> 
 pub fn join(dev: &Device, folder: &Path, device_name: &str, code: &str) -> Result<Report> {
     ensure_not_set_up(dev)?;
     let folder = check_folder(folder)?;
-    let header = read_vault_file(&folder)?;
+    join_at(dev, &FsStore::new(folder.clone()), &folder, device_name, code)
+}
+
+/// [`join`] the vault in a folder kept by `store`. This device becomes a new device in the folder;
+/// its secrets merge in as in any sync (see [`join`]).
+pub fn join_in(dev: &Device, store: &dyn SyncStore, device_name: &str, code: &str) -> Result<Report> {
+    ensure_not_set_up(dev)?;
+    join_at(dev, store, &PathBuf::from(store.location()), device_name, code)
+}
+
+fn join_at(dev: &Device, store: &dyn SyncStore, folder: &Path, device_name: &str, code: &str) -> Result<Report> {
+    let header = read_vault_file(store)?;
     let key = decode_code(code)?;
     if !constant_time_eq(key_check(&key[..], &header.vault).as_bytes(), header.check.as_bytes()) {
-        bail!("That code doesn't match the vault in {}. Check it, or show it again on a device that syncs.", folder.display());
+        bail!("That code doesn't match the vault in {}. Check it, or show it again on a device that syncs.", store.location());
     }
-    set_up(dev, &folder, &header.vault, &key[..], device_name)?;
-    sync(dev)
+    set_up(dev, folder, &header.vault, &key[..], device_name)?;
+    sync_with_in(dev, store, &SyncOptions::default())
 }
 
 /// The code another device needs to join (the vault key). Show it only after an identity check.
@@ -317,8 +350,15 @@ pub fn join_code(dev: &Device) -> Result<String> {
 /// Stops syncing on this device: forgets the folder and key and removes this device's file. The
 /// secrets stay, here and on the other devices.
 pub fn leave(dev: &Device) -> Result<()> {
-    if let Some(config) = load_config(dev)? {
-        let _ = fs::remove_file(device_path(&config.folder, &config.device_id));
+    let store = load_config(dev)?.map(|c| fs_store(&c));
+    leave_in(dev, store.as_ref().map(|s| s as &dyn SyncStore))
+}
+
+/// [`leave`], removing this device's file from `store` (`None`: the folder can't be reached now;
+/// the file stays there, and other devices still list this one until they forget it).
+pub fn leave_in(dev: &Device, store: Option<&dyn SyncStore>) -> Result<()> {
+    if let (Some(config), Some(store)) = (load_config(dev)?, store) {
+        let _ = store.delete(&device_rel(&config.device_id));
     }
     for p in [dev.config_path(), dev.key_path(), dev.state_path()] {
         let _ = fs::remove_file(p);
@@ -330,17 +370,21 @@ pub fn leave(dev: &Device) -> Result<()> {
 /// it writes its file again, and it already knows the vault key and every secret.
 pub fn forget(dev: &Device, device_id: &str) -> Result<()> {
     let config = load_config(dev)?.ok_or_else(not_set_up)?;
+    forget_in(dev, &fs_store(&config), device_id)
+}
+
+/// [`forget`] in a folder kept by `store`.
+pub fn forget_in(dev: &Device, store: &dyn SyncStore, device_id: &str) -> Result<()> {
+    let config = load_config(dev)?.ok_or_else(not_set_up)?;
     if device_id == config.device_id {
         bail!("That's this device; use leave to stop syncing here.");
     }
     if device_id.is_empty() || !device_id.chars().all(|c| c.is_ascii_hexdigit()) {
         bail!("'{device_id}' isn't a device id.");
     }
-    let path = device_path(&config.folder, device_id);
-    if !path.exists() {
+    if !store.delete(&device_rel(device_id))? {
         bail!("No device '{device_id}' in the sync folder.");
     }
-    fs::remove_file(path)?;
     Ok(())
 }
 
@@ -364,6 +408,21 @@ pub fn folder_stamp(config: &SyncConfig) -> Option<Vec<(String, std::time::Syste
             let m = e.metadata().ok()?;
             Some((name, m.modified().ok()?, m.len()))
         })
+        .collect();
+    stamp.sort();
+    Some(stamp)
+}
+
+/// [`folder_stamp`] for a folder kept by `store`: the other devices' files by name, version and
+/// size. None when the folder can't be read.
+pub fn store_stamp(store: &dyn SyncStore, config: &SyncConfig) -> Option<Vec<(String, String, u64)>> {
+    let own = format!("{}.{DEVICE_EXT}", config.device_id);
+    let mut stamp: Vec<_> = store
+        .list(DEVICES_DIR)
+        .ok()?
+        .into_iter()
+        .filter(|f| f.name != own && f.name.ends_with(DEVICE_EXT))
+        .map(|f| (f.name, f.version, f.size))
         .collect();
     stamp.sort();
     Some(stamp)
@@ -466,9 +525,10 @@ struct VaultFile {
     check: String,
 }
 
-fn read_vault_file(folder: &Path) -> Result<VaultFile> {
-    let text = fs::read_to_string(folder.join(VAULT_FILE))
-        .map_err(|_| Error::msg(format!("{} has no Keylo sync vault ({VAULT_FILE}). Pick the folder another device syncs with.", folder.display())))?;
+fn read_vault_file(store: &dyn SyncStore) -> Result<VaultFile> {
+    let no_vault = || Error::msg(format!("{} has no Keylo sync vault ({VAULT_FILE}). Pick the folder another device syncs with.", store.location()));
+    let bytes = store.read(VAULT_FILE).ok().flatten().ok_or_else(no_vault)?;
+    let text = String::from_utf8(bytes).map_err(|_| no_vault())?;
     let header: VaultFile = serde_json::from_str(&text).map_err(|e| Error::msg(format!("{VAULT_FILE} is invalid: {e}")))?;
     if header.format > FORMAT {
         bail!("The sync vault was made by a newer Keylo. Update Keylo on this device.");
@@ -558,8 +618,18 @@ impl Drop for SecretPayload {
     }
 }
 
+#[cfg(test)]
 fn device_path(folder: &Path, id: &str) -> PathBuf {
     folder.join(DEVICES_DIR).join(format!("{id}.{DEVICE_EXT}"))
+}
+
+/// A device's file, relative to the sync folder.
+fn device_rel(id: &str) -> String {
+    format!("{DEVICES_DIR}/{id}.{DEVICE_EXT}")
+}
+
+fn fs_store(config: &SyncConfig) -> FsStore {
+    FsStore::new(config.folder.clone())
 }
 
 fn seal(key: &[u8], device_id: &str, plain: &[u8]) -> Result<Vec<u8>> {
@@ -609,24 +679,16 @@ fn device_aad(device_id: &str) -> Vec<u8> {
 
 /// Every device file in the folder that decrypts, by device id. Unreadable ones are skipped: a sync
 /// tool may be halfway through writing one, or it belongs to another vault.
-fn read_device_files(config: &SyncConfig, key: &[u8], include_own: bool) -> Result<Vec<(String, DeviceFile)>> {
-    let dir = config.folder.join(DEVICES_DIR);
-    let entries = fs::read_dir(&dir).map_err(|e| Error::msg(format!("Couldn't read the sync folder {}: {e}", dir.display())))?;
+fn read_device_files(store: &dyn SyncStore, config: &SyncConfig, key: &[u8], include_own: bool) -> Result<Vec<(String, DeviceFile)>> {
     let mut out = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let Some(id) = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .and_then(|n| n.strip_suffix(&format!(".{DEVICE_EXT}")))
-            .map(str::to_string)
-        else {
+    for entry in store.list(DEVICES_DIR)? {
+        let Some(id) = entry.name.strip_suffix(&format!(".{DEVICE_EXT}")).map(str::to_string) else {
             continue;
         };
         if id.is_empty() || !id.chars().all(|c| c.is_ascii_hexdigit()) || (!include_own && id == config.device_id) {
             continue;
         }
-        let Ok(data) = fs::read(&path) else { continue };
+        let Ok(Some(data)) = store.read(&device_rel(&id)) else { continue };
         let Ok(plain) = open(key, &id, &data) else { continue };
         let Ok(file) = serde_json::from_slice::<DeviceFile>(&plain) else { continue };
         if file.vault != config.vault || file.device.id != id {
@@ -706,10 +768,16 @@ pub fn sync(dev: &Device) -> Result<Report> {
 /// `sync-backups/` in the data folder (a regular Keylo backup whose password is the sync join
 /// code), and records one audit entry.
 pub fn sync_with(dev: &Device, opts: &SyncOptions) -> Result<Report> {
+    let config = load_config(dev)?.ok_or_else(not_set_up)?;
+    sync_with_in(dev, &fs_store(&config), opts)
+}
+
+/// [`sync_with`] through a folder kept by `store`.
+pub fn sync_with_in(dev: &Device, store: &dyn SyncStore, opts: &SyncOptions) -> Result<Report> {
     let mut config = load_config(dev)?.ok_or_else(not_set_up)?;
     let _lock = SyncLock::take(&dev.data_dir)?;
     let mut blocked = None;
-    let result = sync_locked(dev, &config, opts, &mut blocked);
+    let result = sync_locked(dev, store, &config, opts, &mut blocked);
     let was_blocked = config.last.as_ref().and_then(|l| l.pending_deletions);
     config.last = Some(LastSync {
         at: Utc::now(),
@@ -741,6 +809,12 @@ pub fn sync_with(dev: &Device, opts: &SyncOptions) -> Result<Report> {
 /// Reads only: nothing is synced or written.
 pub fn pending_deletions(dev: &Device) -> Result<PendingDeletions> {
     let config = load_config(dev)?.ok_or_else(not_set_up)?;
+    pending_deletions_in(dev, &fs_store(&config))
+}
+
+/// [`pending_deletions`] with the last synced copies read from `store`.
+pub fn pending_deletions_in(dev: &Device, store: &dyn SyncStore) -> Result<PendingDeletions> {
+    let config = load_config(dev)?.ok_or_else(not_set_up)?;
     let key = load_key(dev)?;
     let mut state = State::load(dev)?;
     let local = read_local(dev, &key)?;
@@ -748,7 +822,7 @@ pub fn pending_deletions(dev: &Device) -> Result<PendingDeletions> {
     let mine = local_records(&config, &key, &mut state, &local, &notes);
     let gone = deleted_here(&mine);
     let synced = synced_count(&state);
-    let copies = last_copies(&config, &key, &gone).unwrap_or_default();
+    let copies = last_copies(store, &config, &key, &gone).unwrap_or_default();
     Ok(PendingDeletions {
         count: gone.len(),
         synced,
@@ -763,6 +837,12 @@ pub fn pending_deletions(dev: &Device) -> Result<PendingDeletions> {
 /// how many came back; the next sync then has nothing to delete.
 pub fn restore_missing(dev: &Device) -> Result<usize> {
     let config = load_config(dev)?.ok_or_else(not_set_up)?;
+    restore_missing_in(dev, &fs_store(&config))
+}
+
+/// [`restore_missing`] from the copies in `store`.
+pub fn restore_missing_in(dev: &Device, store: &dyn SyncStore) -> Result<usize> {
+    let config = load_config(dev)?.ok_or_else(not_set_up)?;
     let _lock = SyncLock::take(&dev.data_dir)?;
     let key = load_key(dev)?;
     let mut state = State::load(dev)?;
@@ -770,7 +850,7 @@ pub fn restore_missing(dev: &Device) -> Result<usize> {
     let notes = load_move_notes(&dev.data_dir);
     let mine = local_records(&config, &key, &mut state, &local, &notes);
     let gone = deleted_here(&mine);
-    let copies = last_copies(&config, &key, &gone)?;
+    let copies = last_copies(store, &config, &key, &gone)?;
     let mut restored = 0;
     for record in copies.values() {
         let Some(p) = &record.secret else { continue };
@@ -780,11 +860,11 @@ pub fn restore_missing(dev: &Device) -> Result<usize> {
     Ok(restored)
 }
 
-fn sync_locked(dev: &Device, config: &SyncConfig, opts: &SyncOptions, blocked: &mut Option<usize>) -> Result<Report> {
+fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &SyncOptions, blocked: &mut Option<usize>) -> Result<Report> {
     let key = load_key(dev)?;
-    let header = read_vault_file(&config.folder)?;
+    let header = read_vault_file(store)?;
     if header.vault != config.vault {
-        bail!("The folder {} now holds a different sync vault. Stop syncing and join it again.", config.folder.display());
+        bail!("The folder {} now holds a different sync vault. Stop syncing and join it again.", store.location());
     }
     let mut state = State::load(dev)?;
     let mut report = Report::default();
@@ -824,7 +904,7 @@ fn sync_locked(dev: &Device, config: &SyncConfig, opts: &SyncOptions, blocked: &
     }
     let confirmed = opts.allow_deletions.is_some() && gone_here > 0;
     // The last copies of these secrets are about to leave every device: keep a backup here first.
-    let copies = if confirmed { last_copies(config, &key, &gone)? } else { BTreeMap::new() };
+    let copies = if confirmed { last_copies(store, config, &key, &gone)? } else { BTreeMap::new() };
     if confirmed {
         report.backup = backup_copies(dev, &key, &copies)?;
         for k in &gone {
@@ -835,7 +915,7 @@ fn sync_locked(dev: &Device, config: &SyncConfig, opts: &SyncOptions, blocked: &
     }
 
     // 3. Every other device's newest record per key.
-    let others = read_device_files(config, &key, false)?;
+    let others = read_device_files(store, config, &key, false)?;
     report.devices = others.len();
     let names: HashMap<String, String> = others.iter().map(|(id, f)| (id.clone(), f.device.name.clone())).collect();
     let mut theirs: BTreeMap<String, Record> = BTreeMap::new();
@@ -1002,8 +1082,7 @@ fn sync_locked(dev: &Device, config: &SyncConfig, opts: &SyncOptions, blocked: &
         records: merged.into_values().collect(),
     };
     let plain = Zeroizing::new(serde_json::to_vec(&file).unwrap());
-    fs::create_dir_all(config.folder.join(DEVICES_DIR))?;
-    write_atomic(&device_path(&config.folder, &config.device_id), &seal(&key, &config.device_id, &plain)?)?;
+    store.write(&device_rel(&config.device_id), &seal(&key, &config.device_id, &plain)?)?;
 
     state.base = new_base;
     state.save(dev)?;
@@ -1091,13 +1170,13 @@ fn deleted_here(mine: &BTreeMap<String, (Record, bool)>) -> Vec<String> {
 
 /// The newest copy (not a deletion) of each of `keys` in the sync folder's device files, this
 /// device's own included: what those secrets were when they last synced.
-fn last_copies(config: &SyncConfig, key: &[u8], keys: &[String]) -> Result<BTreeMap<String, Record>> {
+fn last_copies(store: &dyn SyncStore, config: &SyncConfig, key: &[u8], keys: &[String]) -> Result<BTreeMap<String, Record>> {
     let mut out: BTreeMap<String, Record> = BTreeMap::new();
     if keys.is_empty() {
         return Ok(out);
     }
     let wanted: std::collections::HashSet<&String> = keys.iter().collect();
-    for (_, file) in read_device_files(config, key, true)? {
+    for (_, file) in read_device_files(store, config, key, true)? {
         for r in file.records {
             if r.deleted || r.secret.is_none() || !wanted.contains(&r.key) {
                 continue;
@@ -1500,6 +1579,52 @@ fn decode_code(code: &str) -> Result<Zeroizing<Vec<u8>>> {
         bail!("A join code has 52 characters (13 groups of 4).");
     }
     Ok(out)
+}
+
+/// The join code in `text`: a code as shown ("ABCD-EFGH-…", any case and spacing), or the link the
+/// Add a device QR code holds (`keylo://sync/join?code=…`). Returns it in its usual form.
+pub fn code_from_text(text: &str) -> Result<String> {
+    let text = text.trim();
+    let code = match text.split_once("://") {
+        Some((scheme, rest)) => {
+            let rest = rest.trim_start_matches('/');
+            let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
+            if !scheme.eq_ignore_ascii_case("keylo") || !path.trim_end_matches('/').eq_ignore_ascii_case("sync/join") {
+                bail!("That isn't a Keylo join link. Scan the QR code in Keylo on your computer: Settings → Sync → Add a device.");
+            }
+            let value = query
+                .split('&')
+                .find_map(|kv| kv.strip_prefix("code="))
+                .ok_or_else(|| Error::msg("That join link has no code in it."))?;
+            percent_decode(value)?
+        }
+        None => text.to_string(),
+    };
+    Ok(encode_code(&decode_code(&code)?))
+}
+
+fn percent_decode(s: &str) -> Result<String> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' => {
+                let hex = bytes.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
+                out.push(hex.ok_or_else(|| Error::msg("That join link is damaged."))?);
+                i += 3;
+            }
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).map_err(|_| Error::msg("That join link is damaged."))
 }
 
 // ---------------------------------------------------------------------------- helpers
@@ -2096,5 +2221,162 @@ mod tests {
         assert_eq!(categories_status(&b), policy::Status::Unprotected);
         let catalog = crate::categories::CategoryCatalog::in_dir(&b.data_dir);
         assert_eq!(catalog.effective_egress("dev"), vec!["other.example".to_string()]);
+    }
+
+
+    // ------------------------------------------------------------------ through a SyncStore
+
+    fn mem_pair() -> (Device, Device, MemoryStore) {
+        let (a, b, store) = (device(), device(), MemoryStore::new("Test Drive › Keylo"));
+        create_in(&a, &store, "Desktop").unwrap();
+        join_in(&b, &store, "Phone", &join_code(&a).unwrap()).unwrap();
+        (a, b, store)
+    }
+
+    #[test]
+    fn a_memory_store_syncs_like_a_folder() {
+        let (a, b, store) = mem_pair();
+        put(&a, "github-token", "gh1");
+        sync_with_in(&a, &store, &SyncOptions::default()).unwrap();
+        let r = sync_with_in(&b, &store, &SyncOptions::default()).unwrap();
+        assert_eq!(r.received, 1);
+        assert_eq!(value(&b, "github-token").as_deref(), Some("gh1"));
+
+        // Concurrent edits keep the loser as a copy, as on disk.
+        put(&a, "github-token", "from-desktop");
+        sync_with_in(&a, &store, &SyncOptions::default()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        put(&b, "github-token", "from-phone");
+        let r = sync_with_in(&b, &store, &SyncOptions::default()).unwrap();
+        assert_eq!(r.conflicts.len(), 1);
+        sync_with_in(&a, &store, &SyncOptions::default()).unwrap();
+        assert_eq!(names(&a), names(&b));
+
+        // Deletions flow; the status lists both devices with the store's location.
+        b.store.delete(&path("github-token")).unwrap();
+        sync_with_in(&b, &store, &SyncOptions::default()).unwrap();
+        sync_with_in(&a, &store, &SyncOptions::default()).unwrap();
+        assert_eq!(value(&a, "github-token"), None);
+        let st = status_in(&a, Some(&store)).unwrap().unwrap();
+        assert_eq!(st.devices.len(), 2);
+        assert_eq!(st.folder, PathBuf::from("Test Drive › Keylo"));
+        assert!(status_in(&a, None).unwrap().unwrap().problem.is_some());
+
+        // Leaving removes this device's file from the store.
+        let id = status_in(&b, Some(&store)).unwrap().unwrap().device_id;
+        leave_in(&b, Some(&store)).unwrap();
+        assert!(store.read(&device_rel(&id)).unwrap().is_none());
+        assert_eq!(status_in(&a, Some(&store)).unwrap().unwrap().devices.len(), 1);
+    }
+
+    #[test]
+    fn the_mass_deletion_guard_holds_in_a_memory_store() {
+        let (a, b, store) = mem_pair();
+        for i in 0..8 {
+            put(&a, &format!("s{i}"), &format!("v{i}"));
+        }
+        put(&a, "work/keep", "k");
+        sync_with_in(&a, &store, &SyncOptions::default()).unwrap();
+        sync_with_in(&b, &store, &SyncOptions::default()).unwrap();
+        for i in 0..8 {
+            b.store.delete(&path(&format!("s{i}"))).unwrap();
+        }
+        let e = sync_with_in(&b, &store, &SyncOptions::default()).unwrap_err().to_string();
+        assert!(e.contains("missing on this device"), "{e}");
+        let p = pending_deletions_in(&b, &store).unwrap();
+        assert_eq!((p.count, p.blocked, p.recoverable), (8, true, 8));
+        assert_eq!(restore_missing_in(&b, &store).unwrap(), 8);
+        assert_eq!(sync_with_in(&b, &store, &SyncOptions::default()).unwrap().sent, 0);
+
+        // Confirmed with the exact count, they go everywhere.
+        for i in 0..8 {
+            b.store.delete(&path(&format!("s{i}"))).unwrap();
+        }
+        let opts = SyncOptions { allow_deletions: Some(8), via: Some("test".into()) };
+        assert_eq!(sync_with_in(&b, &store, &opts).unwrap().deleted_everywhere, 8);
+        sync_with_in(&a, &store, &SyncOptions::default()).unwrap();
+        assert_eq!(names(&a), ["work/keep"]);
+    }
+
+    /// A folder on disk as a snapshot, the way the phone reads a cloud drive before a sync.
+    fn snapshot(folder: &Path) -> MemoryStore {
+        let store = MemoryStore::new(folder.display().to_string());
+        let disk = FsStore::new(folder);
+        for f in disk.list("").unwrap() {
+            store.load(&f.name, disk.read(&f.name).unwrap().unwrap(), &f.version);
+        }
+        store.create_dir(DEVICES_DIR).unwrap();
+        for f in disk.list(DEVICES_DIR).unwrap() {
+            let p = format!("{DEVICES_DIR}/{}", f.name);
+            store.load(&p, disk.read(&p).unwrap().unwrap(), &f.version);
+        }
+        store
+    }
+
+    /// Writes a snapshot's changes back, as the phone uploads them after a sync.
+    fn write_back(store: &MemoryStore, folder: &Path) -> usize {
+        let disk = FsStore::new(folder);
+        let changes = store.take_changes();
+        for (p, data) in &changes {
+            match data {
+                Some(d) => disk.write(p, d).unwrap(),
+                None => {
+                    disk.delete(p).unwrap();
+                }
+            }
+        }
+        changes.len()
+    }
+
+    #[test]
+    fn a_phone_joins_a_desktop_folder_through_a_snapshot() {
+        let (desktop, f) = (device(), folder());
+        put(&desktop, "prod-db", "pg1");
+        put(&desktop, "shared", "desktop's");
+        create(&desktop, &f, "Desktop").unwrap();
+
+        // The phone has secrets of its own: they merge in, and it's a new device in the folder.
+        let phone = device();
+        put(&phone, "phone-only", "p1");
+        put(&phone, "shared", "phone's");
+        let snap = snapshot(&f);
+        let link = format!("keylo://sync/join?code={}", join_code(&desktop).unwrap().replace('-', "%2D"));
+        let r = join_in(&phone, &snap, "Pixel", &code_from_text(&link).unwrap()).unwrap();
+        assert_eq!(r.conflicts.len(), 1, "the phone's own 'shared' is kept as a copy");
+        assert_eq!(value(&phone, "shared").as_deref(), Some("desktop's"));
+        assert_eq!(value(&phone, "prod-db").as_deref(), Some("pg1"));
+        assert_eq!(write_back(&snap, &f), 1, "only the phone's own file is written");
+
+        sync(&desktop).unwrap();
+        assert_eq!(value(&desktop, "phone-only").as_deref(), Some("p1"));
+        let copy = names(&desktop).into_iter().find(|n| n.contains("(conflict Pixel ")).expect("the phone's copy");
+        assert_eq!(value(&desktop, &copy).as_deref(), Some("phone's"));
+        assert_eq!(value(&desktop, "shared").as_deref(), Some("desktop's"));
+        assert_eq!(status(&desktop).unwrap().unwrap().devices.len(), 2);
+
+        // The phone's stamp sees the desktop's change; a desktop edit reaches the phone next time.
+        let config = config(&phone).unwrap().unwrap();
+        let before = store_stamp(&snapshot(&f), &config);
+        put(&desktop, "prod-db", "pg2");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        sync(&desktop).unwrap();
+        let snap = snapshot(&f);
+        assert_ne!(store_stamp(&snap, &config), before);
+        sync_with_in(&phone, &snap, &SyncOptions::default()).unwrap();
+        write_back(&snap, &f);
+        assert_eq!(value(&phone, "prod-db").as_deref(), Some("pg2"));
+    }
+
+    #[test]
+    fn join_codes_come_from_links_or_text() {
+        let key: Vec<u8> = (0u8..32).collect();
+        let code = encode_code(&key);
+        assert_eq!(code_from_text(&code.to_lowercase()).unwrap(), code);
+        assert_eq!(code_from_text(&format!("  keylo://sync/join?code={}  ", code.replace('-', "%2D"))).unwrap(), code);
+        assert_eq!(code_from_text(&format!("keylo://sync/join/?x=1&code={code}")).unwrap(), code);
+        assert!(code_from_text("https://example.com/sync/join?code=ABCD").is_err());
+        assert!(code_from_text("keylo://sync/join?nocode=1").is_err());
+        assert!(code_from_text("keylo://sync/join?code=%ZZ").is_err());
+        assert!(code_from_text("ABCD").is_err());
     }
 }

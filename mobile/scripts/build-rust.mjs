@@ -3,32 +3,49 @@
  * Builds Keylo's Rust core (crates/keylo-ffi) for the phone and regenerates its TypeScript bindings,
  * with uniffi-bindgen-react-native's jsi2 flavour (see keylo-rn/ubrn.config.yaml).
  *
- *   node scripts/build-rust.mjs android [--release] [--targets x86_64,arm64-v8a]
+ *   node scripts/build-rust.mjs android [--release] [--targets x86_64,arm64-v8a] [--release-targets arm64-v8a]
  *   node scripts/build-rust.mjs ios     [--release] [--sim]   (on a Mac; --sim: simulator only; the
  *     simulator slice is arm64 + x86_64, so the Mac needs rustup's x86_64-apple-ios target too)
+ *
+ * Release or debug: --release, or Fluxon's FLUXON_RELEASE=1 (a release APK or bundle, an iOS Release
+ * build), so one hook line builds an optimized core for a release and a quick one for a debug build.
+ * A release builds --release-targets when given (a phone needs only arm64-v8a; the emulator's x86_64
+ * is for debug builds), else --targets.
+ *
+ * uniffi-bindgen-react-native's own CLI is compiled from source on first use. Its npm launcher keeps
+ * that build inside node_modules, which `npm ci` deletes, so every fresh install rebuilt it (minutes).
+ * This runs it with cargo directly, its build kept outside node_modules (KEYLO_UBRN_TARGET, default
+ * ~/.cache/keylo-build/ubrn), shared by every checkout.
  *
  * Android needs cargo-ndk and ANDROID_NDK_HOME (defaults to the newest NDK under ANDROID_HOME). On
  * Windows the MSVC environment (vcvars64) is loaded for the host build scripts if it isn't already.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const lib = join(here, '..', 'keylo-rn');
-const cli = join(here, '..', 'node_modules', 'uniffi-bindgen-react-native', 'bin', 'cli.cjs');
+const ubrn = join(here, '..', 'node_modules', 'uniffi-bindgen-react-native');
 
 const [platform, ...rest] = process.argv.slice(2);
 if (platform !== 'android' && platform !== 'ios') {
-  console.error('usage: build-rust.mjs android|ios [--release] [--targets …] [--sim]');
+  console.error('usage: build-rust.mjs android|ios [--release] [--targets …] [--release-targets …] [--sim]');
   process.exit(2);
 }
 
+const option = (name) => {
+  const i = rest.indexOf(name);
+  return i >= 0 && rest[i + 1] ? rest[i + 1] : undefined;
+};
+const release = rest.includes('--release') || process.env.FLUXON_RELEASE === '1';
+const targets = (release && option('--release-targets')) || option('--targets');
+
 const args = ['build', 'jsi2', platform, '--config', 'ubrn.config.yaml', '--and-generate'];
-if (rest.includes('--release')) args.push('--release');
-const t = rest.indexOf('--targets');
-if (t >= 0 && rest[t + 1]) args.push('--targets', rest[t + 1]);
+if (release) args.push('--release');
+if (targets) args.push('--targets', targets);
 // iOS: both simulator architectures, lipo'd into one slice. ubrn's default is only the Mac's own,
 // and Xcode's generic-simulator builds (and CocoaPods' "Copy XCFrameworks" step, which picks a slice
 // for every architecture it builds) need arm64 and x86_64.
@@ -42,9 +59,20 @@ if (platform === 'android' && !env.ANDROID_NDK_HOME) {
   if (ndks.length) env.ANDROID_NDK_HOME = join(sdk, 'ndk', ndks[ndks.length - 1]);
 }
 
-let command = process.execPath;
-let commandArgs = [cli, ...args];
-let shell = false;
+const manifest = join(ubrn, 'crates', 'ubrn_cli', 'Cargo.toml');
+if (!existsSync(manifest)) {
+  console.error(`No uniffi-bindgen-react-native in ${ubrn}: run npm ci in mobile/ first.`);
+  process.exit(1);
+}
+
+// ubrn's CLI, run as its npm launcher would (cargo run, from keylo-rn/), but built outside node_modules.
+const ubrnTarget = env.KEYLO_UBRN_TARGET || join(homedir(), '.cache', 'keylo-build', 'ubrn');
+console.log(`build-rust: ${platform}, ${release ? 'release (optimized)' : 'debug'}${targets ? `, ${targets}` : ''}`);
+if (!existsSync(join(ubrnTarget, 'debug'))) console.log(`build-rust: compiling uniffi-bindgen-react-native once, kept in ${ubrnTarget}`);
+const cargoArgs = ['run', '--quiet', '--manifest-path', manifest, '--target-dir', ubrnTarget, '--', ...args];
+
+let command = 'cargo';
+let commandArgs = cargoArgs;
 if (process.platform === 'win32' && !env.VCINSTALLDIR) {
   const vswhere = 'C:\\Program Files (x86)\\Microsoft Visual Studio\\Installer\\vswhere.exe';
   const found = existsSync(vswhere)
@@ -52,13 +80,23 @@ if (process.platform === 'win32' && !env.VCINSTALLDIR) {
     : '';
   const vcvars = found && join(found, 'VC', 'Auxiliary', 'Build', 'vcvars64.bat');
   if (vcvars && existsSync(vcvars)) {
+    const quoted = cargoArgs.map((a) => (/[\s"]/.test(a) ? `"${a}"` : a)).join(' ');
     command = 'cmd.exe';
-    commandArgs = ['/d', '/s', '/c', `""${vcvars}" >nul && "${process.execPath}" "${cli}" ${args.join(' ')}"`];
-    shell = false;
+    commandArgs = ['/d', '/s', '/c', `""${vcvars}" >nul && cargo ${quoted}"`];
   } else {
     console.warn('No Visual Studio 2022 C++ tools found; run from a VS developer prompt if the build fails to link.');
   }
 }
 
-const r = spawnSync(command, commandArgs, { cwd: lib, env, stdio: 'inherit', shell, windowsVerbatimArguments: command === 'cmd.exe' });
+// The libraries go to keylo-rn/android/src/main/jniLibs/<abi>, and Gradle packages every ABI there: a
+// release for arm64-v8a alone would otherwise also ship the x86_64 library a debug build left behind.
+if (platform === 'android' && targets) {
+  const jniLibs = join(lib, 'android', 'src', 'main', 'jniLibs');
+  const wanted = new Set(targets.split(','));
+  for (const abi of existsSync(jniLibs) ? readdirSync(jniLibs) : []) {
+    if (!wanted.has(abi)) rmSync(join(jniLibs, abi), { recursive: true, force: true });
+  }
+}
+
+const r = spawnSync(command, commandArgs, { cwd: lib, env, stdio: 'inherit', windowsVerbatimArguments: command === 'cmd.exe' });
 process.exit(r.status ?? 1);

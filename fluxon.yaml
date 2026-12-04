@@ -18,8 +18,9 @@ apps:
       # The Play Developer API service account's JSON key (the developer account's, shared).
       play: { key: keylo:GooglePlay/service-account, track: internal }
       hooks:
-        # The Rust core for the emulator and phones. Hooks run in the app's root (mobile/).
-        beforeBuild: node scripts/build-rust.mjs android --targets x86_64,arm64-v8a
+        # The Rust core: debug builds for the emulator and phones (x86_64 + arm64), release builds
+        # optimized for phones only (Fluxon sets FLUXON_RELEASE). Hooks run in the app's root (mobile/).
+        beforeBuild: node scripts/build-rust.mjs android --targets x86_64,arm64-v8a --release-targets arm64-v8a
     ios:
       scheme: Keylo
       id: dev.keylo.app

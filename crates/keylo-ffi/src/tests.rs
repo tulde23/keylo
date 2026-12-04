@@ -171,5 +171,125 @@ fn a_phone_vault_end_to_end() {
     // Another folder is refused once installed.
     assert!(Vault::new(dir.join("other").to_string_lossy().into(), keys()).is_err());
 
+    phone_sync(&vault, &dir);
+
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The app's sync folder, as a foreign implementation: here a folder on disk, read and written
+/// through the callback interface the way the app's Drive and iCloud snapshots are.
+struct TestFolder(keylo_core::sync::FsStore);
+
+impl SyncFolder for TestFolder {
+    fn location(&self) -> String {
+        "Test Drive › Keylo".into()
+    }
+    fn list(&self, dir: String) -> std::result::Result<Vec<SyncFileInfo>, SyncFolderError> {
+        use keylo_core::sync::SyncStore;
+        self.0
+            .list(&dir)
+            .map(|v| v.into_iter().map(|f| SyncFileInfo { name: f.name, version: f.version, size: f.size }).collect())
+            .map_err(|e| SyncFolderError::Failed { message: e.to_string() })
+    }
+    fn read(&self, path: String) -> std::result::Result<Option<Vec<u8>>, SyncFolderError> {
+        use keylo_core::sync::SyncStore;
+        self.0.read(&path).map_err(|e| SyncFolderError::Failed { message: e.to_string() })
+    }
+    fn write(&self, path: String, data: Vec<u8>) -> std::result::Result<(), SyncFolderError> {
+        use keylo_core::sync::SyncStore;
+        self.0.write(&path, &data).map_err(|e| SyncFolderError::Failed { message: e.to_string() })
+    }
+    fn delete(&self, path: String) -> std::result::Result<bool, SyncFolderError> {
+        use keylo_core::sync::SyncStore;
+        self.0.delete(&path).map_err(|e| SyncFolderError::Failed { message: e.to_string() })
+    }
+    fn create_dir(&self, dir: String) -> std::result::Result<(), SyncFolderError> {
+        use keylo_core::sync::SyncStore;
+        self.0.create_dir(&dir).map_err(|e| SyncFolderError::Failed { message: e.to_string() })
+    }
+}
+
+fn base32_bytes(code: &str) -> Vec<u8> {
+    let (mut bits, mut count, mut out) = (0u32, 0, Vec::new());
+    for c in code.chars().filter(|c| *c != '-') {
+        bits = (bits << 5) | b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".iter().position(|&x| x as char == c).unwrap() as u32;
+        count += 5;
+        if count >= 8 {
+            count -= 8;
+            out.push((bits >> count) as u8);
+        }
+    }
+    out
+}
+
+/// The phone joins a desktop's sync folder, syncs both ways, and leaves.
+fn phone_sync(vault: &Vault, dir: &std::path::Path) {
+    use keylo_core::sync::{self as core, Device};
+    let folder = dir.join("sync-folder");
+    std::fs::create_dir_all(&folder).unwrap();
+
+    // Not syncing yet; and nothing works without a folder or while locked.
+    assert!(vault.sync_status().unwrap().is_none());
+    assert!(matches!(vault.sync_now(), Err(KeyloError::Locked)));
+    vault.unlock().unwrap();
+    assert!(vault.sync_join("x".into(), "Pixel".into()).is_err());
+
+    // A "desktop" (another data folder in this process) starts a vault in the folder.
+    let desk_dir = dir.join("desktop");
+    let desktop = Device { store: SecretStore::new(Some(&desk_dir), Some("keylo-ffi-desktop")), data_dir: desk_dir };
+    let draft = keylo_core::secrets::SecretDraft { name: "db".into(), value: Zeroizing::new(b"pg1".to_vec()), category: Some("work".into()), ..Default::default() };
+    desktop.store.save(&draft, None).unwrap();
+    core::create(&desktop, &folder, "Desktop").unwrap();
+    let code = core::join_code(&desktop).unwrap();
+
+    // The phone joins from the QR code's link, through the app's folder.
+    let link = format!("keylo://sync/join?code={}", code.replace('-', "%2D"));
+    assert_eq!(sync_code_from_text(link.clone()).unwrap(), code);
+    assert!(sync_code_from_text("hello".into()).is_err());
+    vault.sync_use_folder(Arc::new(TestFolder(keylo_core::sync::FsStore::new(&folder))));
+    assert!(vault.sync_connected());
+    let r = vault.sync_join(link, "Pixel".into()).unwrap();
+    assert_eq!(r.received, 1);
+    assert_eq!(vault.field_value("work/db".into(), PLAIN_FIELD.into()).unwrap(), "pg1");
+    // Its secrets merged in: the desktop gets the phone's.
+    core::sync(&desktop).unwrap();
+    assert!(desktop.store.find("work/GitHub (work)").unwrap().is_some());
+
+    // The vault key from the code is stored sealed under the hardware-wrapped files key, never in
+    // the clear.
+    let raw = base32_bytes(&code);
+    assert_eq!(raw.len(), 32);
+    let stored = std::fs::read(dir.join("sync.key")).unwrap();
+    assert!(!stored.windows(raw.len()).any(|w| w == &raw[..]));
+
+    let st = vault.sync_status().unwrap().unwrap();
+    assert_eq!((st.location.as_str(), st.device_name.as_str()), ("Test Drive › Keylo", "Pixel"));
+    assert_eq!(st.devices.len(), 2);
+    assert!(st.last.unwrap().ok);
+
+    // Changes flow back to the phone.
+    let draft = keylo_core::secrets::SecretDraft { name: "db".into(), value: Zeroizing::new(b"pg2".to_vec()), category: Some("work".into()), ..Default::default() };
+    desktop.store.save(&draft, Some("work/db")).unwrap();
+    core::sync(&desktop).unwrap();
+    assert_eq!(vault.sync_now().unwrap().received, 1);
+    assert_eq!(vault.field_value("work/db".into(), PLAIN_FIELD.into()).unwrap(), "pg2");
+    assert_eq!(vault.sync_pending_deletions().unwrap().count, 0);
+
+    // Locked: the status is readable (no devices), syncing isn't.
+    vault.lock();
+    assert!(matches!(vault.sync_now(), Err(KeyloError::Locked)));
+    let st = vault.sync_status().unwrap().unwrap();
+    assert!(st.devices.is_empty() && st.device_name == "Pixel");
+    vault.unlock().unwrap();
+
+    // Rename, remember the location, leave.
+    vault.sync_rename_device("Jo's Pixel".into()).unwrap();
+    vault.set_sync_location(Some("{\"kind\":\"test\"}".into())).unwrap();
+    assert!(vault.sync_location().is_some());
+    let id = vault.sync_status().unwrap().unwrap().device_id;
+    vault.sync_leave().unwrap();
+    assert!(vault.sync_status().unwrap().is_none());
+    assert!(vault.sync_location().is_none() && !vault.sync_connected());
+    assert!(!folder.join("devices").join(format!("{id}.keylo-sync")).exists());
+    assert_eq!(core::status(&desktop).unwrap().unwrap().devices.len(), 1);
 }

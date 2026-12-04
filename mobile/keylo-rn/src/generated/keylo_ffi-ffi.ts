@@ -272,6 +272,16 @@ const DEFINITIONS = {
       ret: FfiType.Void,
       hasRustCallStatus: true,
     },
+    "uniffi_keylo_ffi_fn_clone_syncfolder": {
+      args: [FfiType.Handle],
+      ret: FfiType.Handle,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_free_syncfolder": {
+      args: [FfiType.Handle],
+      ret: FfiType.Void,
+      hasRustCallStatus: true,
+    },
     "uniffi_keylo_ffi_fn_clone_vault": {
       args: [FfiType.Handle],
       ret: FfiType.Handle,
@@ -287,6 +297,16 @@ const DEFINITIONS = {
       ret: FfiType.Void,
       hasRustCallStatus: false,
     },
+    "uniffi_keylo_ffi_fn_init_callback_vtable_syncfolder": {
+      args: [FfiType.Reference(FfiType.Struct("VTableCallbackInterfaceKeyloFfiSyncFolder"))],
+      ret: FfiType.Void,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_fn_func_sync_code_from_text": {
+      args: [FfiType.RustBuffer],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
     "uniffi_keylo_ffi_fn_method_platformkeys_kind": {
       args: [FfiType.Handle],
       ret: FfiType.RustBuffer,
@@ -300,6 +320,36 @@ const DEFINITIONS = {
     "uniffi_keylo_ffi_fn_method_platformkeys_unwrap": {
       args: [FfiType.Handle, FfiType.RustBuffer],
       ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_syncfolder_location": {
+      args: [FfiType.Handle],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_syncfolder_list": {
+      args: [FfiType.Handle, FfiType.RustBuffer],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_syncfolder_read": {
+      args: [FfiType.Handle, FfiType.RustBuffer],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_syncfolder_write": {
+      args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer],
+      ret: FfiType.Void,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_syncfolder_delete": {
+      args: [FfiType.Handle, FfiType.RustBuffer],
+      ret: FfiType.Int8,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_syncfolder_create_dir": {
+      args: [FfiType.Handle, FfiType.RustBuffer],
+      ret: FfiType.Void,
       hasRustCallStatus: true,
     },
     "uniffi_keylo_ffi_fn_constructor_vault_new": {
@@ -352,6 +402,11 @@ const DEFINITIONS = {
       ret: FfiType.Void,
       hasRustCallStatus: true,
     },
+    "uniffi_keylo_ffi_fn_method_vault_set_sync_location": {
+      args: [FfiType.Handle, FfiType.RustBuffer],
+      ret: FfiType.Void,
+      hasRustCallStatus: true,
+    },
     "uniffi_keylo_ffi_fn_method_vault_settings": {
       args: [FfiType.Handle],
       ret: FfiType.RustBuffer,
@@ -360,6 +415,71 @@ const DEFINITIONS = {
     "uniffi_keylo_ffi_fn_method_vault_status": {
       args: [FfiType.Handle],
       ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_sync_connected": {
+      args: [FfiType.Handle],
+      ret: FfiType.Int8,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_sync_delete_missing": {
+      args: [FfiType.Handle, FfiType.UInt32],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_sync_disconnect": {
+      args: [FfiType.Handle],
+      ret: FfiType.Void,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_sync_join": {
+      args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_sync_leave": {
+      args: [FfiType.Handle],
+      ret: FfiType.Void,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_sync_location": {
+      args: [FfiType.Handle],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_sync_now": {
+      args: [FfiType.Handle],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_sync_pending_deletions": {
+      args: [FfiType.Handle],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_sync_rename_device": {
+      args: [FfiType.Handle, FfiType.RustBuffer],
+      ret: FfiType.Void,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_sync_restore_missing": {
+      args: [FfiType.Handle],
+      ret: FfiType.UInt32,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_sync_status": {
+      args: [FfiType.Handle],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_sync_use_folder": {
+      args: [FfiType.Handle, FfiType.Handle],
+      ret: FfiType.Void,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_sync_use_path": {
+      args: [FfiType.Handle, FfiType.RustBuffer],
+      ret: FfiType.Void,
       hasRustCallStatus: true,
     },
     "uniffi_keylo_ffi_fn_method_vault_totp": {
@@ -387,6 +507,11 @@ const DEFINITIONS = {
       ret: FfiType.UInt32,
       hasRustCallStatus: false,
     },
+    "uniffi_keylo_ffi_checksum_func_sync_code_from_text": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
     "uniffi_keylo_ffi_checksum_method_platformkeys_kind": {
       args: [],
       ret: FfiType.UInt16,
@@ -398,6 +523,36 @@ const DEFINITIONS = {
       hasRustCallStatus: false,
     },
     "uniffi_keylo_ffi_checksum_method_platformkeys_unwrap": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_syncfolder_location": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_syncfolder_list": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_syncfolder_read": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_syncfolder_write": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_syncfolder_delete": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_syncfolder_create_dir": {
       args: [],
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
@@ -452,12 +607,82 @@ const DEFINITIONS = {
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
     },
+    "uniffi_keylo_ffi_checksum_method_vault_set_sync_location": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
     "uniffi_keylo_ffi_checksum_method_vault_settings": {
       args: [],
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
     },
     "uniffi_keylo_ffi_checksum_method_vault_status": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_sync_connected": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_sync_delete_missing": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_sync_disconnect": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_sync_join": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_sync_leave": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_sync_location": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_sync_now": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_sync_pending_deletions": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_sync_rename_device": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_sync_restore_missing": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_sync_status": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_sync_use_folder": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_sync_use_path": {
       args: [],
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
@@ -522,6 +747,52 @@ const DEFINITIONS = {
       ret: FfiType.Void,
       hasRustCallStatus: false,
     },
+    "CallbackInterfaceKeyloFfiSyncFolderMethod0": {
+      args: [FfiType.Handle],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+      outReturn: true,
+    },
+    "CallbackInterfaceKeyloFfiSyncFolderMethod1": {
+      args: [FfiType.Handle, FfiType.RustBuffer],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+      outReturn: true,
+    },
+    "CallbackInterfaceKeyloFfiSyncFolderMethod2": {
+      args: [FfiType.Handle, FfiType.RustBuffer],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+      outReturn: true,
+    },
+    "CallbackInterfaceKeyloFfiSyncFolderMethod3": {
+      args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer],
+      ret: FfiType.Void,
+      hasRustCallStatus: true,
+      outReturn: true,
+    },
+    "CallbackInterfaceKeyloFfiSyncFolderMethod4": {
+      args: [FfiType.Handle, FfiType.RustBuffer],
+      ret: FfiType.Int8,
+      hasRustCallStatus: true,
+      outReturn: true,
+    },
+    "CallbackInterfaceKeyloFfiSyncFolderMethod5": {
+      args: [FfiType.Handle, FfiType.RustBuffer],
+      ret: FfiType.Void,
+      hasRustCallStatus: true,
+      outReturn: true,
+    },
+    "CallbackInterfaceCloneKeyloFfi_SyncFolder": {
+      args: [FfiType.Handle],
+      ret: FfiType.Handle,
+      hasRustCallStatus: false,
+    },
+    "CallbackInterfaceFreeKeyloFfi_SyncFolder": {
+      args: [FfiType.Handle],
+      ret: FfiType.Void,
+      hasRustCallStatus: false,
+    },
   },
   structs: {
     "ForeignFutureDroppedCallbackStruct": [
@@ -534,6 +805,16 @@ const DEFINITIONS = {
       { name: "kind", type: FfiType.Callback("CallbackInterfaceKeyloFfiPlatformKeysMethod0") },
       { name: "wrap", type: FfiType.Callback("CallbackInterfaceKeyloFfiPlatformKeysMethod1") },
       { name: "unwrap", type: FfiType.Callback("CallbackInterfaceKeyloFfiPlatformKeysMethod2") },
+    ],
+    "VTableCallbackInterfaceKeyloFfiSyncFolder": [
+      { name: "uniffi_free", type: FfiType.Callback("CallbackInterfaceFreeKeyloFfi_SyncFolder") },
+      { name: "uniffi_clone", type: FfiType.Callback("CallbackInterfaceCloneKeyloFfi_SyncFolder") },
+      { name: "location", type: FfiType.Callback("CallbackInterfaceKeyloFfiSyncFolderMethod0") },
+      { name: "list", type: FfiType.Callback("CallbackInterfaceKeyloFfiSyncFolderMethod1") },
+      { name: "read", type: FfiType.Callback("CallbackInterfaceKeyloFfiSyncFolderMethod2") },
+      { name: "write", type: FfiType.Callback("CallbackInterfaceKeyloFfiSyncFolderMethod3") },
+      { name: "delete", type: FfiType.Callback("CallbackInterfaceKeyloFfiSyncFolderMethod4") },
+      { name: "create_dir", type: FfiType.Callback("CallbackInterfaceKeyloFfiSyncFolderMethod5") },
     ],
   },
 };
@@ -593,12 +874,22 @@ interface NativeModuleInterface {
     ffi_keylo_ffi_rust_future_free_void(handle: bigint): void;
     uniffi_keylo_ffi_fn_clone_platformkeys(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): bigint;
     uniffi_keylo_ffi_fn_free_platformkeys(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): void;
+    uniffi_keylo_ffi_fn_clone_syncfolder(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): bigint;
+    uniffi_keylo_ffi_fn_free_syncfolder(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_keylo_ffi_fn_clone_vault(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): bigint;
     uniffi_keylo_ffi_fn_free_vault(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_keylo_ffi_fn_init_callback_vtable_platformkeys(vtable: UniffiVTableCallbackInterfaceKeyloFfiPlatformKeys): void;
+    uniffi_keylo_ffi_fn_init_callback_vtable_syncfolder(vtable: UniffiVTableCallbackInterfaceKeyloFfiSyncFolder): void;
+    uniffi_keylo_ffi_fn_func_sync_code_from_text(text: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_platformkeys_kind(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_platformkeys_wrap(uniffiSelf: bigint, plain: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_platformkeys_unwrap(uniffiSelf: bigint, wrapped: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_syncfolder_location(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_syncfolder_list(uniffiSelf: bigint, dir: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_syncfolder_read(uniffiSelf: bigint, path: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_syncfolder_write(uniffiSelf: bigint, path: Uint8Array, data: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
+    uniffi_keylo_ffi_fn_method_syncfolder_delete(uniffiSelf: bigint, path: Uint8Array, uniffi_out_err: UniffiRustCallStatus): number;
+    uniffi_keylo_ffi_fn_method_syncfolder_create_dir(uniffiSelf: bigint, dir: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_keylo_ffi_fn_constructor_vault_new(dataDir: Uint8Array, keys: bigint, uniffi_out_err: UniffiRustCallStatus): bigint;
     uniffi_keylo_ffi_fn_method_vault_add(uniffiSelf: bigint, input: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_delete(uniffiSelf: bigint, name: Uint8Array, uniffi_out_err: UniffiRustCallStatus): number;
@@ -609,16 +900,37 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_fn_method_vault_search(uniffiSelf: bigint, query: Uint8Array, folder: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_secret(uniffiSelf: bigint, name: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_set_settings(uniffiSelf: bigint, settings: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
+    uniffi_keylo_ffi_fn_method_vault_set_sync_location(uniffiSelf: bigint, location: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_keylo_ffi_fn_method_vault_settings(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_status(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_sync_connected(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): number;
+    uniffi_keylo_ffi_fn_method_vault_sync_delete_missing(uniffiSelf: bigint, count: number, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_sync_disconnect(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): void;
+    uniffi_keylo_ffi_fn_method_vault_sync_join(uniffiSelf: bigint, code: Uint8Array, deviceName: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_sync_leave(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): void;
+    uniffi_keylo_ffi_fn_method_vault_sync_location(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_sync_now(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_sync_pending_deletions(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_sync_rename_device(uniffiSelf: bigint, name: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
+    uniffi_keylo_ffi_fn_method_vault_sync_restore_missing(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): number;
+    uniffi_keylo_ffi_fn_method_vault_sync_status(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_sync_use_folder(uniffiSelf: bigint, folder: bigint, uniffi_out_err: UniffiRustCallStatus): void;
+    uniffi_keylo_ffi_fn_method_vault_sync_use_path(uniffiSelf: bigint, path: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_keylo_ffi_fn_method_vault_totp(uniffiSelf: bigint, name: Uint8Array, fieldId: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_types(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_unlock(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_keylo_ffi_fn_method_vault_update(uniffiSelf: bigint, originalName: Uint8Array, input: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     ffi_keylo_ffi_uniffi_contract_version(): number;
+    uniffi_keylo_ffi_checksum_func_sync_code_from_text(): number;
     uniffi_keylo_ffi_checksum_method_platformkeys_kind(): number;
     uniffi_keylo_ffi_checksum_method_platformkeys_wrap(): number;
     uniffi_keylo_ffi_checksum_method_platformkeys_unwrap(): number;
+    uniffi_keylo_ffi_checksum_method_syncfolder_location(): number;
+    uniffi_keylo_ffi_checksum_method_syncfolder_list(): number;
+    uniffi_keylo_ffi_checksum_method_syncfolder_read(): number;
+    uniffi_keylo_ffi_checksum_method_syncfolder_write(): number;
+    uniffi_keylo_ffi_checksum_method_syncfolder_delete(): number;
+    uniffi_keylo_ffi_checksum_method_syncfolder_create_dir(): number;
     uniffi_keylo_ffi_checksum_constructor_vault_new(): number;
     uniffi_keylo_ffi_checksum_method_vault_add(): number;
     uniffi_keylo_ffi_checksum_method_vault_delete(): number;
@@ -629,8 +941,22 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_checksum_method_vault_search(): number;
     uniffi_keylo_ffi_checksum_method_vault_secret(): number;
     uniffi_keylo_ffi_checksum_method_vault_set_settings(): number;
+    uniffi_keylo_ffi_checksum_method_vault_set_sync_location(): number;
     uniffi_keylo_ffi_checksum_method_vault_settings(): number;
     uniffi_keylo_ffi_checksum_method_vault_status(): number;
+    uniffi_keylo_ffi_checksum_method_vault_sync_connected(): number;
+    uniffi_keylo_ffi_checksum_method_vault_sync_delete_missing(): number;
+    uniffi_keylo_ffi_checksum_method_vault_sync_disconnect(): number;
+    uniffi_keylo_ffi_checksum_method_vault_sync_join(): number;
+    uniffi_keylo_ffi_checksum_method_vault_sync_leave(): number;
+    uniffi_keylo_ffi_checksum_method_vault_sync_location(): number;
+    uniffi_keylo_ffi_checksum_method_vault_sync_now(): number;
+    uniffi_keylo_ffi_checksum_method_vault_sync_pending_deletions(): number;
+    uniffi_keylo_ffi_checksum_method_vault_sync_rename_device(): number;
+    uniffi_keylo_ffi_checksum_method_vault_sync_restore_missing(): number;
+    uniffi_keylo_ffi_checksum_method_vault_sync_status(): number;
+    uniffi_keylo_ffi_checksum_method_vault_sync_use_folder(): number;
+    uniffi_keylo_ffi_checksum_method_vault_sync_use_path(): number;
     uniffi_keylo_ffi_checksum_method_vault_totp(): number;
     uniffi_keylo_ffi_checksum_method_vault_types(): number;
     uniffi_keylo_ffi_checksum_method_vault_unlock(): number;
@@ -713,4 +1039,22 @@ export type UniffiVTableCallbackInterfaceKeyloFfiPlatformKeys = {
   kind: UniffiCallbackInterfaceKeyloFfiPlatformKeysMethod0;
   wrap: UniffiCallbackInterfaceKeyloFfiPlatformKeysMethod1;
   unwrap: UniffiCallbackInterfaceKeyloFfiPlatformKeysMethod2;
+};
+type UniffiCallbackInterfaceKeyloFfiSyncFolderMethod0 = (uniffiHandle: bigint) => Uint8Array;
+type UniffiCallbackInterfaceKeyloFfiSyncFolderMethod1 = (uniffiHandle: bigint, dir: Uint8Array) => Uint8Array;
+type UniffiCallbackInterfaceKeyloFfiSyncFolderMethod2 = (uniffiHandle: bigint, path: Uint8Array) => Uint8Array;
+type UniffiCallbackInterfaceKeyloFfiSyncFolderMethod3 = (uniffiHandle: bigint, path: Uint8Array, data: Uint8Array) => UniffiResult<void>;
+type UniffiCallbackInterfaceKeyloFfiSyncFolderMethod4 = (uniffiHandle: bigint, path: Uint8Array) => number;
+type UniffiCallbackInterfaceKeyloFfiSyncFolderMethod5 = (uniffiHandle: bigint, dir: Uint8Array) => UniffiResult<void>;
+type UniffiCallbackInterfaceCloneKeyloFfiSyncFolder = (handle: bigint) => UniffiResult<void>;
+type UniffiCallbackInterfaceFreeKeyloFfiSyncFolder = (handle: bigint) => void;
+export type UniffiVTableCallbackInterfaceKeyloFfiSyncFolder = {
+  uniffi_free: UniffiCallbackInterfaceFreeKeyloFfiSyncFolder;
+  uniffi_clone: UniffiCallbackInterfaceCloneKeyloFfiSyncFolder;
+  location: UniffiCallbackInterfaceKeyloFfiSyncFolderMethod0;
+  list: UniffiCallbackInterfaceKeyloFfiSyncFolderMethod1;
+  read: UniffiCallbackInterfaceKeyloFfiSyncFolderMethod2;
+  write: UniffiCallbackInterfaceKeyloFfiSyncFolderMethod3;
+  delete: UniffiCallbackInterfaceKeyloFfiSyncFolderMethod4;
+  create_dir: UniffiCallbackInterfaceKeyloFfiSyncFolderMethod5;
 };

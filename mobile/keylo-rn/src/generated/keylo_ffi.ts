@@ -4,9 +4,9 @@
 /* eslint-disable */
 // @ts-nocheck
 import nativeModule from "./keylo_ffi-ffi";
-import { type UniffiRustFutureContinuationCallback, type UniffiForeignFutureDroppedCallback, type UniffiForeignFutureDroppedCallbackStruct, type UniffiVTableCallbackInterfaceKeyloFfiPlatformKeys, uniffiFinalizationRegistry,
+import { type UniffiRustFutureContinuationCallback, type UniffiForeignFutureDroppedCallback, type UniffiForeignFutureDroppedCallbackStruct, type UniffiVTableCallbackInterfaceKeyloFfiPlatformKeys, type UniffiVTableCallbackInterfaceKeyloFfiSyncFolder, uniffiFinalizationRegistry,
 } from "./keylo_ffi-ffi";
-import { type Cursor as UniffiCursor, type FfiConverter, type UniffiByteArray, type UniffiGcObject, type UniffiHandle, type UniffiObjectFactory, type UniffiReferenceHolder, type UniffiRustCallStatus, AbstractFfiConverterByteArray, FfiConverterArray, FfiConverterArrayBuffer, FfiConverterBool, FfiConverterInt64, FfiConverterMap, FfiConverterObject, FfiConverterObjectWithCallbacks, FfiConverterOptional, FfiConverterUInt32, FfiConverterUInt8, RustBuffer, UniffiAbstractObject, UniffiEnum, UniffiError, UniffiInternalError, UniffiResult, UniffiRustCaller, destructorGuardSymbol, pointerLiteralSymbol, uniffiCreateFfiConverterString, uniffiCreateRecord, uniffiTraitInterfaceCall, uniffiTraitInterfaceCallWithError, uniffiTypeNameSymbol, variantOrdinalSymbol,
+import { type Cursor as UniffiCursor, type FfiConverter, type UniffiByteArray, type UniffiGcObject, type UniffiHandle, type UniffiObjectFactory, type UniffiReferenceHolder, type UniffiRustCallStatus, AbstractFfiConverterByteArray, FfiConverterArray, FfiConverterArrayBuffer, FfiConverterBool, FfiConverterInt64, FfiConverterMap, FfiConverterObject, FfiConverterObjectWithCallbacks, FfiConverterOptional, FfiConverterUInt32, FfiConverterUInt64, FfiConverterUInt8, RustBuffer, UniffiAbstractObject, UniffiEnum, UniffiError, UniffiInternalError, UniffiResult, UniffiRustCaller, destructorGuardSymbol, pointerLiteralSymbol, uniffiCreateFfiConverterString, uniffiCreateRecord, uniffiTraitInterfaceCall, uniffiTraitInterfaceCallWithError, uniffiTypeNameSymbol, variantOrdinalSymbol,
 } from "@ubjs/core";
 const uniffiCaller = new UniffiRustCaller(() => ({ code: 0 }));
 
@@ -18,6 +18,27 @@ const uniffiIsDebug =
   false;
 
 // Public interface members begin here.
+
+/**
+ * The join code in what was scanned or pasted: the code itself, or the `keylo://sync/join?code=…`
+ * link from a desktop's Add a device QR code. Fails with words to show when it's neither.
+ */
+export function syncCodeFromText(text: string): string /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_func_sync_code_from_text(
+        FfiConverterString.lower(text, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterString.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
 
 // Hermes (React Native ≥ 0.74) ships TextEncoder and encodeInto, but not
 // TextDecoder. For single-string decode (bytesToString), we polyfill via the
@@ -547,6 +568,493 @@ const FfiConverterTypeSecretType = (() => {
              FfiConverterString.allocationSize(value.name) +
              FfiConverterSequenceTypeFieldDef.allocationSize(value.fields) +
              FfiConverterBool.allocationSize(value.custom);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+export type SyncDevice = {
+    id: string,
+    name: string,
+    platform: string,
+    syncedAtMs: bigint,
+    thisDevice: boolean
+}
+
+/**
+ * Generated factory for {@link SyncDevice} record objects.
+ */
+export const SyncDevice = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<SyncDevice, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<SyncDevice>,
+    });
+})();
+
+const FfiConverterTypeSyncDevice = (() => {
+    type TypeName = SyncDevice;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                id: FfiConverterString.readFromCursor(c), 
+                name: FfiConverterString.readFromCursor(c), 
+                platform: FfiConverterString.readFromCursor(c), 
+                syncedAtMs: FfiConverterInt64.readFromCursor(c), 
+                thisDevice: FfiConverterBool.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.id, c);
+            FfiConverterString.writeIntoCursor(value.name, c);
+            FfiConverterString.writeIntoCursor(value.platform, c);
+            FfiConverterInt64.writeIntoCursor(value.syncedAtMs, c);
+            FfiConverterBool.writeIntoCursor(value.thisDevice, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.id) +
+             FfiConverterString.allocationSize(value.name) +
+             FfiConverterString.allocationSize(value.platform) +
+             FfiConverterInt64.allocationSize(value.syncedAtMs) +
+             FfiConverterBool.allocationSize(value.thisDevice);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * A file in the sync folder, as the app's [`SyncFolder`] lists it.
+ */
+export type SyncFileInfo = {
+    name: string,
+    /**
+     * Changes whenever the file does (an etag, a revision, a modification time).
+     */
+    version: string,
+    size: bigint
+}
+
+/**
+ * Generated factory for {@link SyncFileInfo} record objects.
+ */
+export const SyncFileInfo = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<SyncFileInfo, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<SyncFileInfo>,
+    });
+})();
+
+const FfiConverterTypeSyncFileInfo = (() => {
+    type TypeName = SyncFileInfo;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                name: FfiConverterString.readFromCursor(c), 
+                version: FfiConverterString.readFromCursor(c), 
+                size: FfiConverterUInt64.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.name, c);
+            FfiConverterString.writeIntoCursor(value.version, c);
+            FfiConverterUInt64.writeIntoCursor(value.size, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.name) +
+             FfiConverterString.allocationSize(value.version) +
+             FfiConverterUInt64.allocationSize(value.size);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+export type SyncFolderDeletions = {
+    /**
+     * The top-level folder ("" for secrets outside any).
+     */
+    folder: string,
+    count: number,
+    names: Array<string>
+}
+
+/**
+ * Generated factory for {@link SyncFolderDeletions} record objects.
+ */
+export const SyncFolderDeletions = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<SyncFolderDeletions, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<SyncFolderDeletions>,
+    });
+})();
+
+const FfiConverterTypeSyncFolderDeletions = (() => {
+    type TypeName = SyncFolderDeletions;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                folder: FfiConverterString.readFromCursor(c), 
+                count: FfiConverterUInt32.readFromCursor(c), 
+                names: FfiConverterSequenceString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.folder, c);
+            FfiConverterUInt32.writeIntoCursor(value.count, c);
+            FfiConverterSequenceString.writeIntoCursor(value.names, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.folder) +
+             FfiConverterUInt32.allocationSize(value.count) +
+             FfiConverterSequenceString.allocationSize(value.names);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+export type SyncLast = {
+    /**
+     * Milliseconds since 1970.
+     */
+    atMs: bigint,
+    ok: boolean,
+    /**
+     * What it did, or why it failed.
+     */
+    summary: string,
+    /**
+     * Held back by the mass-deletion guard: how many secrets deleted here aren't synced.
+     */
+    pendingDeletions?: number
+}
+
+/**
+ * Generated factory for {@link SyncLast} record objects.
+ */
+export const SyncLast = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<SyncLast, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<SyncLast>,
+    });
+})();
+
+const FfiConverterTypeSyncLast = (() => {
+    type TypeName = SyncLast;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                atMs: FfiConverterInt64.readFromCursor(c), 
+                ok: FfiConverterBool.readFromCursor(c), 
+                summary: FfiConverterString.readFromCursor(c), 
+                pendingDeletions: FfiConverterOptionalUInt32.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterInt64.writeIntoCursor(value.atMs, c);
+            FfiConverterBool.writeIntoCursor(value.ok, c);
+            FfiConverterString.writeIntoCursor(value.summary, c);
+            FfiConverterOptionalUInt32.writeIntoCursor(value.pendingDeletions, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterInt64.allocationSize(value.atMs) +
+             FfiConverterBool.allocationSize(value.ok) +
+             FfiConverterString.allocationSize(value.summary) +
+             FfiConverterOptionalUInt32.allocationSize(value.pendingDeletions);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+export type SyncMove = {
+    from: string,
+    to: string
+}
+
+/**
+ * Generated factory for {@link SyncMove} record objects.
+ */
+export const SyncMove = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<SyncMove, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<SyncMove>,
+    });
+})();
+
+const FfiConverterTypeSyncMove = (() => {
+    type TypeName = SyncMove;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                from: FfiConverterString.readFromCursor(c), 
+                to: FfiConverterString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.from, c);
+            FfiConverterString.writeIntoCursor(value.to, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.from) +
+             FfiConverterString.allocationSize(value.to);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * Secrets deleted here whose deletion isn't synced yet.
+ */
+export type SyncPendingDeletions = {
+    count: number,
+    /**
+     * Secrets the last sync had.
+     */
+    synced: number,
+    /**
+     * Whether the mass-deletion guard holds them back.
+     */
+    blocked: boolean,
+    folders: Array<SyncFolderDeletions>,
+    /**
+     * How many can come back with [`Vault::sync_restore_missing`].
+     */
+    recoverable: number
+}
+
+/**
+ * Generated factory for {@link SyncPendingDeletions} record objects.
+ */
+export const SyncPendingDeletions = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<SyncPendingDeletions, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<SyncPendingDeletions>,
+    });
+})();
+
+const FfiConverterTypeSyncPendingDeletions = (() => {
+    type TypeName = SyncPendingDeletions;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                count: FfiConverterUInt32.readFromCursor(c), 
+                synced: FfiConverterUInt32.readFromCursor(c), 
+                blocked: FfiConverterBool.readFromCursor(c), 
+                folders: FfiConverterSequenceTypeSyncFolderDeletions.readFromCursor(c), 
+                recoverable: FfiConverterUInt32.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterUInt32.writeIntoCursor(value.count, c);
+            FfiConverterUInt32.writeIntoCursor(value.synced, c);
+            FfiConverterBool.writeIntoCursor(value.blocked, c);
+            FfiConverterSequenceTypeSyncFolderDeletions.writeIntoCursor(value.folders, c);
+            FfiConverterUInt32.writeIntoCursor(value.recoverable, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterUInt32.allocationSize(value.count) +
+             FfiConverterUInt32.allocationSize(value.synced) +
+             FfiConverterBool.allocationSize(value.blocked) +
+             FfiConverterSequenceTypeSyncFolderDeletions.allocationSize(value.folders) +
+             FfiConverterUInt32.allocationSize(value.recoverable);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * What a sync did.
+ */
+export type SyncReport = {
+    /**
+     * Changes from other devices applied here (added, updated or deleted).
+     */
+    received: number,
+    /**
+     * Changes made here, now in this phone's file.
+     */
+    sent: number,
+    /**
+     * Conflict copies made, by name.
+     */
+    conflicts: Array<string>,
+    /**
+     * What couldn't be applied (retried next time).
+     */
+    errors: Array<string>,
+    /**
+     * Other devices whose files were read.
+     */
+    devices: number,
+    moved: Array<SyncMove>,
+    /**
+     * Secrets deleted here and, as confirmed, on every device.
+     */
+    deletedEverywhere: number,
+    /**
+     * In words: "3 changes received, 1 change sent."
+     */
+    summary: string
+}
+
+/**
+ * Generated factory for {@link SyncReport} record objects.
+ */
+export const SyncReport = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<SyncReport, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<SyncReport>,
+    });
+})();
+
+const FfiConverterTypeSyncReport = (() => {
+    type TypeName = SyncReport;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                received: FfiConverterUInt32.readFromCursor(c), 
+                sent: FfiConverterUInt32.readFromCursor(c), 
+                conflicts: FfiConverterSequenceString.readFromCursor(c), 
+                errors: FfiConverterSequenceString.readFromCursor(c), 
+                devices: FfiConverterUInt32.readFromCursor(c), 
+                moved: FfiConverterSequenceTypeSyncMove.readFromCursor(c), 
+                deletedEverywhere: FfiConverterUInt32.readFromCursor(c), 
+                summary: FfiConverterString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterUInt32.writeIntoCursor(value.received, c);
+            FfiConverterUInt32.writeIntoCursor(value.sent, c);
+            FfiConverterSequenceString.writeIntoCursor(value.conflicts, c);
+            FfiConverterSequenceString.writeIntoCursor(value.errors, c);
+            FfiConverterUInt32.writeIntoCursor(value.devices, c);
+            FfiConverterSequenceTypeSyncMove.writeIntoCursor(value.moved, c);
+            FfiConverterUInt32.writeIntoCursor(value.deletedEverywhere, c);
+            FfiConverterString.writeIntoCursor(value.summary, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterUInt32.allocationSize(value.received) +
+             FfiConverterUInt32.allocationSize(value.sent) +
+             FfiConverterSequenceString.allocationSize(value.conflicts) +
+             FfiConverterSequenceString.allocationSize(value.errors) +
+             FfiConverterUInt32.allocationSize(value.devices) +
+             FfiConverterSequenceTypeSyncMove.allocationSize(value.moved) +
+             FfiConverterUInt32.allocationSize(value.deletedEverywhere) +
+             FfiConverterString.allocationSize(value.summary);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+export type SyncStatus = {
+    /**
+     * Where the folder is, in words.
+     */
+    location: string,
+    deviceId: string,
+    deviceName: string,
+    last?: SyncLast,
+    /**
+     * Every device in the folder (only while unlocked and connected).
+     */
+    devices: Array<SyncDevice>,
+    /**
+     * Why the folder couldn't be read, if it couldn't.
+     */
+    problem?: string
+}
+
+/**
+ * Generated factory for {@link SyncStatus} record objects.
+ */
+export const SyncStatus = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<SyncStatus, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<SyncStatus>,
+    });
+})();
+
+const FfiConverterTypeSyncStatus = (() => {
+    type TypeName = SyncStatus;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                location: FfiConverterString.readFromCursor(c), 
+                deviceId: FfiConverterString.readFromCursor(c), 
+                deviceName: FfiConverterString.readFromCursor(c), 
+                last: FfiConverterOptionalTypeSyncLast.readFromCursor(c), 
+                devices: FfiConverterSequenceTypeSyncDevice.readFromCursor(c), 
+                problem: FfiConverterOptionalString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.location, c);
+            FfiConverterString.writeIntoCursor(value.deviceId, c);
+            FfiConverterString.writeIntoCursor(value.deviceName, c);
+            FfiConverterOptionalTypeSyncLast.writeIntoCursor(value.last, c);
+            FfiConverterSequenceTypeSyncDevice.writeIntoCursor(value.devices, c);
+            FfiConverterOptionalString.writeIntoCursor(value.problem, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.location) +
+             FfiConverterString.allocationSize(value.deviceId) +
+             FfiConverterString.allocationSize(value.deviceName) +
+             FfiConverterOptionalTypeSyncLast.allocationSize(value.last) +
+             FfiConverterSequenceTypeSyncDevice.allocationSize(value.devices) +
+             FfiConverterOptionalString.allocationSize(value.problem);
             
         }
     };
@@ -1166,6 +1674,110 @@ const FfiConverterTypeKeyloError = (() => {
     return new FFIConverter();
 })();
 
+
+// Error type: SyncFolderError
+export enum SyncFolderError_Tags {
+    Failed = "Failed"
+}
+/**
+ * Why the app's [`SyncFolder`] couldn't do what was asked.
+ */
+export const SyncFolderError = (() => {
+
+    type Failed__interface = {
+        tag: SyncFolderError_Tags.Failed;
+        inner: 
+Readonly<{message: string}>
+    };
+    class Failed_ extends UniffiError implements Failed__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "SyncFolderError";
+        readonly tag = SyncFolderError_Tags.Failed;
+        readonly inner: 
+Readonly<{message: string}>;
+        constructor(
+inner: {message: string }) {
+            super("SyncFolderError", "Failed");
+
+            this.inner = Object.freeze(inner);
+        }
+        static new(
+inner: {message: string }): Failed_ {
+            return new Failed_(inner);
+        }
+
+        static instanceOf(obj: any): obj is Failed_ {
+            return obj.tag === SyncFolderError_Tags.Failed;
+        }
+        static hasInner(obj: any): obj is Failed_ {
+            return Failed_.instanceOf(obj);
+        }
+
+        static getInner(obj: Failed_): 
+Readonly<{message: string}> {
+            return obj.inner;
+        }
+
+    }
+
+    function instanceOf(obj: any): obj is SyncFolderError {
+        return obj[uniffiTypeNameSymbol] === "SyncFolderError";
+    }
+
+    return Object.freeze({
+        instanceOf,
+  Failed: Failed_
+    });
+
+})();
+/**
+ * Why the app's [`SyncFolder`] couldn't do what was asked.
+ */
+export type SyncFolderError = InstanceType<
+    typeof SyncFolderError['Failed']
+>;
+
+// FfiConverter for enum SyncFolderError
+const FfiConverterTypeSyncFolderError = (() => {
+    type TypeName = SyncFolderError;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            switch (c.readI32()) {
+                case 1: return new SyncFolderError.Failed({message: FfiConverterString.readFromCursor(c) });
+                default: throw new UniffiInternalError.UnexpectedEnumCase();
+            }
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            switch (value.tag) {
+                case SyncFolderError_Tags.Failed: {
+                    c.writeI32(1);
+                    const inner = value.inner;
+                    FfiConverterString.writeIntoCursor(inner.message, c);
+                    return;
+                }
+                default:
+                    // Throwing from here means that SyncFolderError_Tags hasn't matched an ordinal.
+                    throw new UniffiInternalError.UnexpectedEnumCase();
+            }
+        }
+        allocationSize(value: TypeName): number {
+            switch (value.tag) {
+                case SyncFolderError_Tags.Failed: {
+                    const inner = value.inner;
+                    let size = 4;
+                    size += FfiConverterString.allocationSize(inner.message);
+                    return size;
+                }
+                default: throw new UniffiInternalError.UnexpectedEnumCase();
+            }
+        }
+    }
+    return new FFIConverter();
+})();
+
 /**
  * The phone's hardware-held key, implemented by the app: an Android Keystore AES-GCM key usable only
  * just after the person authenticated, or an iOS Secure Enclave key (a Keychain key behind Face ID or
@@ -1456,6 +2068,437 @@ const uniffiCallbackInterfacePlatformKeys: { vtable: any; register: () => void; 
 };
 
 /**
+ * The sync folder as the app reaches it. Paths are relative to the folder, `/`-separated, at most
+ * one folder deep ("keylo-sync.json", "devices/{id}.keylo-sync"). Called synchronously, on the
+ * thread that called the sync: an implementation in JavaScript answers from a snapshot it read
+ * beforehand and writes the changes back afterwards.
+ */
+export interface SyncFolder {
+    
+/**
+ * Where it is, for people ("Google Drive › Keylo").
+ */
+    location(): string;
+/**
+ * The files directly in `dir` ("" for the folder itself). An error if it can't be read.
+ */
+    list(dir: string) /*throws*/: Array<SyncFileInfo>;
+/**
+ * A file's content, or none when there's no such file.
+ */
+    read(path: string) /*throws*/: ArrayBuffer | undefined;
+/**
+ * Replaces a file whole (making its folder).
+ */
+    write(path: string, data: ArrayBuffer) /*throws*/: void;
+/**
+ * Removes a file; false when there was none.
+ */
+    delete_(path: string) /*throws*/: boolean;
+/**
+ * Makes a folder; fine when it's there.
+ */
+    createDir(dir: string) /*throws*/: void;
+}
+
+
+/**
+ * The sync folder as the app reaches it. Paths are relative to the folder, `/`-separated, at most
+ * one folder deep ("keylo-sync.json", "devices/{id}.keylo-sync"). Called synchronously, on the
+ * thread that called the sync: an implementation in JavaScript answers from a snapshot it read
+ * beforehand and writes the changes back afterwards.
+ */
+export class SyncFolderImpl extends UniffiAbstractObject implements SyncFolder {
+
+    readonly [uniffiTypeNameSymbol] = "SyncFolderImpl";
+    readonly [destructorGuardSymbol]: UniffiGcObject;
+    readonly [pointerLiteralSymbol]: UniffiHandle;
+    // No primary constructor declared for this class.
+private constructor(pointer: UniffiHandle) {
+    super();
+    this[pointerLiteralSymbol] = pointer;
+    this[destructorGuardSymbol] = uniffiTypeSyncFolderImplObjectFactory.bless(pointer);
+}
+
+    
+
+    
+/**
+ * Where it is, for people ("Google Drive › Keylo").
+ */
+    location(): string {
+    const __rb: Uint8Array = uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_syncfolder_location(
+                uniffiTypeSyncFolderImplObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterString.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * The files directly in `dir` ("" for the folder itself). An error if it can't be read.
+ */
+    list(dir: string): Array<SyncFileInfo> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeSyncFolderError.lift.bind(FfiConverterTypeSyncFolderError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_syncfolder_list(
+                uniffiTypeSyncFolderImplObjectFactory.clonePointer(this),
+        FfiConverterString.lower(dir, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterSequenceTypeSyncFileInfo.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * A file's content, or none when there's no such file.
+ */
+    read(path: string): ArrayBuffer | undefined /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeSyncFolderError.lift.bind(FfiConverterTypeSyncFolderError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_syncfolder_read(
+                uniffiTypeSyncFolderImplObjectFactory.clonePointer(this),
+        FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterOptionalBytes.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Replaces a file whole (making its folder).
+ */
+    write(path: string, data: ArrayBuffer): void /*throws*/ {uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeSyncFolderError.lift.bind(FfiConverterTypeSyncFolderError),
+            /*caller:*/ (callStatus) => { nativeModule().uniffi_keylo_ffi_fn_method_syncfolder_write(
+                uniffiTypeSyncFolderImplObjectFactory.clonePointer(this),
+        FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
+        FfiConverterArrayBuffer.lower(data, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    }
+    
+/**
+ * Removes a file; false when there was none.
+ */
+    delete_(path: string): boolean /*throws*/ {
+    return FfiConverterBool.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeSyncFolderError.lift.bind(FfiConverterTypeSyncFolderError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_syncfolder_delete(
+                uniffiTypeSyncFolderImplObjectFactory.clonePointer(this),
+        FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+/**
+ * Makes a folder; fine when it's there.
+ */
+    createDir(dir: string): void /*throws*/ {uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeSyncFolderError.lift.bind(FfiConverterTypeSyncFolderError),
+            /*caller:*/ (callStatus) => { nativeModule().uniffi_keylo_ffi_fn_method_syncfolder_create_dir(
+                uniffiTypeSyncFolderImplObjectFactory.clonePointer(this),
+        FfiConverterString.lower(dir, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    }
+    
+
+    uniffiDestroy(): void {
+        const ptr = (this as any)[destructorGuardSymbol];
+        if (ptr !== undefined) {
+            const pointer = uniffiTypeSyncFolderImplObjectFactory.pointer(this);
+            uniffiTypeSyncFolderImplObjectFactory.freePointer(pointer);
+            uniffiTypeSyncFolderImplObjectFactory.unbless(ptr);
+            delete (this as any)[destructorGuardSymbol];
+        }
+    }
+
+    static instanceOf(obj_: any): obj_ is SyncFolderImpl {
+        return uniffiTypeSyncFolderImplObjectFactory.isConcreteType(obj_);
+    }
+
+    
+}
+
+const uniffiTypeSyncFolderImplObjectFactory: UniffiObjectFactory<SyncFolder> = (() => {
+    
+    /// <reference lib="es2021" />
+    const registry = uniffiFinalizationRegistry<UniffiHandle>((heldValue: UniffiHandle) => {
+        uniffiTypeSyncFolderImplObjectFactory.freePointer(heldValue);
+    });
+    
+    return {
+    create(pointer: UniffiHandle): SyncFolder {
+        const instance = Object.create(SyncFolderImpl.prototype);
+        instance[pointerLiteralSymbol] = pointer;
+        instance[destructorGuardSymbol] = this.bless(pointer);
+        instance[uniffiTypeNameSymbol] = "SyncFolderImpl";
+        return instance;
+    },
+
+    
+    bless(p: UniffiHandle): UniffiGcObject {
+        const ptr = {
+            p, // make sure this object doesn't get optimized away.
+            markDestroyed: () => undefined,
+        };
+        if (registry) {
+            registry.register(ptr, p, ptr);
+        }
+        return ptr;
+    },
+
+    unbless(ptr_: UniffiGcObject) {
+        if (registry) {
+            registry.unregister(ptr_);
+        }
+    },
+
+    pointer(obj_: SyncFolder): UniffiHandle {
+        if ((obj_ as any)[destructorGuardSymbol] === undefined) {
+            throw new UniffiInternalError.UnexpectedNullPointer();
+        }
+        return (obj_ as any)[pointerLiteralSymbol];
+    },
+
+    clonePointer(obj_: SyncFolder): UniffiHandle {
+        const pointer = this.pointer(obj_);
+        return uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => nativeModule().uniffi_keylo_ffi_fn_clone_syncfolder(pointer, callStatus),
+            /*liftString:*/ FfiConverterString.lift
+        );
+    },
+
+    freePointer(pointer: UniffiHandle): void {
+        uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => nativeModule().uniffi_keylo_ffi_fn_free_syncfolder(pointer, callStatus),
+            /*liftString:*/ FfiConverterString.lift
+        );
+    },
+
+    isConcreteType(obj_: any): obj_ is SyncFolder {
+        return obj_[destructorGuardSymbol] && obj_[uniffiTypeNameSymbol] === "SyncFolderImpl";
+    },
+}})();
+const FfiConverterTypeSyncFolder = new FfiConverterObjectWithCallbacks(uniffiTypeSyncFolderImplObjectFactory);
+
+// Add a vtable for the callbacks that go in SyncFolder.
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+const uniffiCallbackInterfaceSyncFolder: { vtable: any; register: () => void; } = {
+    // Create the VTable using a series of closures.
+    // ts automatically converts these into C callback functions.
+    vtable: {
+        location: (
+            uniffiHandle: bigint,) => {
+            const uniffiMakeCall = 
+            ()
+            : string => {
+                const jsCallback = FfiConverterTypeSyncFolder.lift(uniffiHandle);
+                return jsCallback.location(
+                )
+            };
+            const uniffiResult = UniffiResult.ready<Uint8Array>();
+            const uniffiHandleSuccess = (obj: any) => {
+                UniffiResult.writeSuccess(uniffiResult, FfiConverterString.lower(obj, nativeModule().rustbuffer_alloc));
+            };
+            const uniffiHandleError = (code: number, errBuf: UniffiByteArray) => {
+                UniffiResult.writeError(uniffiResult, code, errBuf);
+            };
+            uniffiTraitInterfaceCall(
+                /*makeCall:*/ uniffiMakeCall,
+                /*handleSuccess:*/ uniffiHandleSuccess,
+                /*handleError:*/ uniffiHandleError,
+                /*lowerString:*/ FfiConverterString.lower.bind(FfiConverterString),
+                /*alloc:*/ nativeModule().rustbuffer_alloc,
+            )
+            return uniffiResult;
+        },
+        list: (
+            uniffiHandle: bigint,
+            dir: Uint8Array,) => {
+            const uniffiMakeCall = 
+            ()
+            : Array<SyncFileInfo> => {
+                const jsCallback = FfiConverterTypeSyncFolder.lift(uniffiHandle);
+                return jsCallback.list(
+                    FfiConverterString.lift(dir)
+                )
+            };
+            const uniffiResult = UniffiResult.ready<Uint8Array>();
+            const uniffiHandleSuccess = (obj: any) => {
+                UniffiResult.writeSuccess(uniffiResult, FfiConverterSequenceTypeSyncFileInfo.lower(obj, nativeModule().rustbuffer_alloc));
+            };
+            const uniffiHandleError = (code: number, errBuf: UniffiByteArray) => {
+                UniffiResult.writeError(uniffiResult, code, errBuf);
+            };
+            uniffiTraitInterfaceCallWithError(
+                /*makeCall:*/ uniffiMakeCall,
+                /*handleSuccess:*/ uniffiHandleSuccess,
+                /*handleError:*/ uniffiHandleError,
+                /*isErrorType:*/ SyncFolderError.instanceOf,
+                /*lowerError:*/ FfiConverterTypeSyncFolderError.lower.bind(FfiConverterTypeSyncFolderError),
+                /*lowerString:*/ FfiConverterString.lower.bind(FfiConverterString),
+                /*alloc:*/ nativeModule().rustbuffer_alloc,
+            );
+            return uniffiResult;
+        },
+        read: (
+            uniffiHandle: bigint,
+            path: Uint8Array,) => {
+            const uniffiMakeCall = 
+            ()
+            : ArrayBuffer | undefined => {
+                const jsCallback = FfiConverterTypeSyncFolder.lift(uniffiHandle);
+                return jsCallback.read(
+                    FfiConverterString.lift(path)
+                )
+            };
+            const uniffiResult = UniffiResult.ready<Uint8Array>();
+            const uniffiHandleSuccess = (obj: any) => {
+                UniffiResult.writeSuccess(uniffiResult, FfiConverterOptionalBytes.lower(obj, nativeModule().rustbuffer_alloc));
+            };
+            const uniffiHandleError = (code: number, errBuf: UniffiByteArray) => {
+                UniffiResult.writeError(uniffiResult, code, errBuf);
+            };
+            uniffiTraitInterfaceCallWithError(
+                /*makeCall:*/ uniffiMakeCall,
+                /*handleSuccess:*/ uniffiHandleSuccess,
+                /*handleError:*/ uniffiHandleError,
+                /*isErrorType:*/ SyncFolderError.instanceOf,
+                /*lowerError:*/ FfiConverterTypeSyncFolderError.lower.bind(FfiConverterTypeSyncFolderError),
+                /*lowerString:*/ FfiConverterString.lower.bind(FfiConverterString),
+                /*alloc:*/ nativeModule().rustbuffer_alloc,
+            );
+            return uniffiResult;
+        },
+        write: (
+            uniffiHandle: bigint,
+            path: Uint8Array,
+            data: Uint8Array,) => {
+            const uniffiMakeCall = 
+            ()
+            : void => {
+                const jsCallback = FfiConverterTypeSyncFolder.lift(uniffiHandle);
+                return jsCallback.write(
+                    FfiConverterString.lift(path), 
+                    FfiConverterArrayBuffer.lift(data)
+                )
+            };
+            const uniffiResult = UniffiResult.ready<void>();
+            const uniffiHandleSuccess = (obj: any) => {};
+            const uniffiHandleError = (code: number, errBuf: UniffiByteArray) => {
+                UniffiResult.writeError(uniffiResult, code, errBuf);
+            };
+            uniffiTraitInterfaceCallWithError(
+                /*makeCall:*/ uniffiMakeCall,
+                /*handleSuccess:*/ uniffiHandleSuccess,
+                /*handleError:*/ uniffiHandleError,
+                /*isErrorType:*/ SyncFolderError.instanceOf,
+                /*lowerError:*/ FfiConverterTypeSyncFolderError.lower.bind(FfiConverterTypeSyncFolderError),
+                /*lowerString:*/ FfiConverterString.lower.bind(FfiConverterString),
+                /*alloc:*/ nativeModule().rustbuffer_alloc,
+            );
+            return uniffiResult;
+        },
+        delete: (
+            uniffiHandle: bigint,
+            path: Uint8Array,) => {
+            const uniffiMakeCall = 
+            ()
+            : boolean => {
+                const jsCallback = FfiConverterTypeSyncFolder.lift(uniffiHandle);
+                return jsCallback.delete_(
+                    FfiConverterString.lift(path)
+                )
+            };
+            const uniffiResult = UniffiResult.ready<number>();
+            const uniffiHandleSuccess = (obj: any) => {
+                UniffiResult.writeSuccess(uniffiResult, FfiConverterBool.lower(obj, nativeModule().rustbuffer_alloc));
+            };
+            const uniffiHandleError = (code: number, errBuf: UniffiByteArray) => {
+                UniffiResult.writeError(uniffiResult, code, errBuf);
+            };
+            uniffiTraitInterfaceCallWithError(
+                /*makeCall:*/ uniffiMakeCall,
+                /*handleSuccess:*/ uniffiHandleSuccess,
+                /*handleError:*/ uniffiHandleError,
+                /*isErrorType:*/ SyncFolderError.instanceOf,
+                /*lowerError:*/ FfiConverterTypeSyncFolderError.lower.bind(FfiConverterTypeSyncFolderError),
+                /*lowerString:*/ FfiConverterString.lower.bind(FfiConverterString),
+                /*alloc:*/ nativeModule().rustbuffer_alloc,
+            );
+            return uniffiResult;
+        },
+        create_dir: (
+            uniffiHandle: bigint,
+            dir: Uint8Array,) => {
+            const uniffiMakeCall = 
+            ()
+            : void => {
+                const jsCallback = FfiConverterTypeSyncFolder.lift(uniffiHandle);
+                return jsCallback.createDir(
+                    FfiConverterString.lift(dir)
+                )
+            };
+            const uniffiResult = UniffiResult.ready<void>();
+            const uniffiHandleSuccess = (obj: any) => {};
+            const uniffiHandleError = (code: number, errBuf: UniffiByteArray) => {
+                UniffiResult.writeError(uniffiResult, code, errBuf);
+            };
+            uniffiTraitInterfaceCallWithError(
+                /*makeCall:*/ uniffiMakeCall,
+                /*handleSuccess:*/ uniffiHandleSuccess,
+                /*handleError:*/ uniffiHandleError,
+                /*isErrorType:*/ SyncFolderError.instanceOf,
+                /*lowerError:*/ FfiConverterTypeSyncFolderError.lower.bind(FfiConverterTypeSyncFolderError),
+                /*lowerString:*/ FfiConverterString.lower.bind(FfiConverterString),
+                /*alloc:*/ nativeModule().rustbuffer_alloc,
+            );
+            return uniffiResult;
+        },
+        uniffi_free: (uniffiHandle: UniffiHandle): void => {
+            // this will throw a stale handle error if the handle isn't found.
+            FfiConverterTypeSyncFolder.drop(uniffiHandle);
+        },
+        uniffi_clone: (uniffiHandle: UniffiHandle): UniffiHandle => {
+            return FfiConverterTypeSyncFolder.clone(uniffiHandle);
+        }
+    },
+    register: () => {nativeModule().uniffi_keylo_ffi_fn_init_callback_vtable_syncfolder(
+            uniffiCallbackInterfaceSyncFolder.vtable
+        );
+    },
+};
+
+/**
  * Keylo's vault on this phone.
  */
 export interface VaultLike {
@@ -1495,8 +2538,64 @@ export interface VaultLike {
  */
     secret(name: string) /*throws*/: SecretDetail;
     setSettings(settings: MobileSettings) /*throws*/: void;
+    setSyncLocation(location: string | undefined) /*throws*/: void;
     settings(): MobileSettings;
     status(): VaultStatus;
+/**
+ * Whether a store is set.
+ */
+    syncConnected(): boolean;
+/**
+ * Publishes the deletions reviewed: exactly `count` of them (a different count now refuses and
+ * syncs nothing). The app confirms with the person first.
+ */
+    syncDeleteMissing(count: number) /*throws*/: SyncReport;
+/**
+ * Forgets the store (the folder is no longer reachable).
+ */
+    syncDisconnect(): void;
+/**
+ * Joins the vault in the connected folder with a join code (or its link), as a new device named
+ * `device_name`, then syncs: this phone's secrets merge in as in any sync (where another device
+ * has a different secret with the same name, theirs wins and the phone's is kept as a copy).
+ */
+    syncJoin(code: string, deviceName: string) /*throws*/: SyncReport;
+/**
+ * Stops syncing on this phone: forgets the folder and the key, and removes this phone's file
+ * from the folder when it's connected. The secrets stay, here and on the other devices.
+ */
+    syncLeave() /*throws*/: void;
+/**
+ * Where the app said the folder is (its own description: a Drive folder's id, an iOS bookmark…).
+ * Not secret; readable while locked.
+ */
+    syncLocation(): string | undefined;
+/**
+ * Syncs once.
+ */
+    syncNow() /*throws*/: SyncReport;
+/**
+ * The secrets deleted here that a sync would delete everywhere, for review. Reads only.
+ */
+    syncPendingDeletions() /*throws*/: SyncPendingDeletions;
+    syncRenameDevice(name: string) /*throws*/: void;
+/**
+ * Brings back the secrets deleted here that aren't synced, from their copies in the folder.
+ */
+    syncRestoreMissing() /*throws*/: number;
+/**
+ * Whether this phone syncs, how the last sync went, and (while unlocked and connected) the
+ * devices in the folder. Readable while locked, without the devices.
+ */
+    syncStatus() /*throws*/: SyncStatus | undefined;
+/**
+ * Syncs through the app's [`SyncFolder`] from now on (in this process).
+ */
+    syncUseFolder(folder: SyncFolder): void;
+/**
+ * Syncs through a folder on the phone (a path the app can read and write).
+ */
+    syncUsePath(path: string) /*throws*/: void;
 /**
  * The current one-time code from a TOTP field, and how long it lasts.
  */
@@ -1721,6 +2820,17 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     );
     }
     
+    setSyncLocation(location: string | undefined): void /*throws*/ {uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => { nativeModule().uniffi_keylo_ffi_fn_method_vault_set_sync_location(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterOptionalString.lower(location, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    }
+    
     settings(): MobileSettings {
     const __rb: Uint8Array = uniffiCaller.rustCall(
             /*caller:*/ (callStatus) => {
@@ -1751,6 +2861,226 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     } finally {
         nativeModule().rustbuffer_free(__rb);
     }
+    }
+    
+/**
+ * Whether a store is set.
+ */
+    syncConnected(): boolean {
+    return FfiConverterBool.lift(uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_sync_connected(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+/**
+ * Publishes the deletions reviewed: exactly `count` of them (a different count now refuses and
+ * syncs nothing). The app confirms with the person first.
+ */
+    syncDeleteMissing(count: number): SyncReport /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_sync_delete_missing(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterUInt32.lower(count, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeSyncReport.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Forgets the store (the folder is no longer reachable).
+ */
+    syncDisconnect(): void {uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => { nativeModule().uniffi_keylo_ffi_fn_method_vault_sync_disconnect(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    }
+    
+/**
+ * Joins the vault in the connected folder with a join code (or its link), as a new device named
+ * `device_name`, then syncs: this phone's secrets merge in as in any sync (where another device
+ * has a different secret with the same name, theirs wins and the phone's is kept as a copy).
+ */
+    syncJoin(code: string, deviceName: string): SyncReport /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_sync_join(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(code, nativeModule().rustbuffer_alloc),
+        FfiConverterString.lower(deviceName, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeSyncReport.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Stops syncing on this phone: forgets the folder and the key, and removes this phone's file
+ * from the folder when it's connected. The secrets stay, here and on the other devices.
+ */
+    syncLeave(): void /*throws*/ {uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => { nativeModule().uniffi_keylo_ffi_fn_method_vault_sync_leave(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    }
+    
+/**
+ * Where the app said the folder is (its own description: a Drive folder's id, an iOS bookmark…).
+ * Not secret; readable while locked.
+ */
+    syncLocation(): string | undefined {
+    const __rb: Uint8Array = uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_sync_location(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterOptionalString.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Syncs once.
+ */
+    syncNow(): SyncReport /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_sync_now(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeSyncReport.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * The secrets deleted here that a sync would delete everywhere, for review. Reads only.
+ */
+    syncPendingDeletions(): SyncPendingDeletions /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_sync_pending_deletions(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeSyncPendingDeletions.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+    syncRenameDevice(name: string): void /*throws*/ {uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => { nativeModule().uniffi_keylo_ffi_fn_method_vault_sync_rename_device(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(name, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    }
+    
+/**
+ * Brings back the secrets deleted here that aren't synced, from their copies in the folder.
+ */
+    syncRestoreMissing(): number /*throws*/ {
+    return FfiConverterUInt32.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_sync_restore_missing(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+/**
+ * Whether this phone syncs, how the last sync went, and (while unlocked and connected) the
+ * devices in the folder. Readable while locked, without the devices.
+ */
+    syncStatus(): SyncStatus | undefined /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_sync_status(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterOptionalTypeSyncStatus.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Syncs through the app's [`SyncFolder`] from now on (in this process).
+ */
+    syncUseFolder(folder: SyncFolder): void {uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => { nativeModule().uniffi_keylo_ffi_fn_method_vault_sync_use_folder(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterTypeSyncFolder.lower(folder, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    }
+    
+/**
+ * Syncs through a folder on the phone (a path the app can read and write).
+ */
+    syncUsePath(path: string): void /*throws*/ {uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => { nativeModule().uniffi_keylo_ffi_fn_method_vault_sync_use_path(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
     }
     
 /**
@@ -1927,8 +3257,32 @@ const FfiConverterMapStringString = new FfiConverterMap(FfiConverterString, FfiC
 // FfiConverter for Array<FieldDef>
 const FfiConverterSequenceTypeFieldDef = new FfiConverterArray(FfiConverterTypeFieldDef);
 
+// FfiConverter for number | undefined
+const FfiConverterOptionalUInt32 = new FfiConverterOptional(FfiConverterUInt32);
+
+// FfiConverter for Array<SyncFolderDeletions>
+const FfiConverterSequenceTypeSyncFolderDeletions = new FfiConverterArray(FfiConverterTypeSyncFolderDeletions);
+
+// FfiConverter for Array<SyncMove>
+const FfiConverterSequenceTypeSyncMove = new FfiConverterArray(FfiConverterTypeSyncMove);
+
+// FfiConverter for SyncLast | undefined
+const FfiConverterOptionalTypeSyncLast = new FfiConverterOptional(FfiConverterTypeSyncLast);
+
+// FfiConverter for Array<SyncDevice>
+const FfiConverterSequenceTypeSyncDevice = new FfiConverterArray(FfiConverterTypeSyncDevice);
+
+// FfiConverter for Array<SyncFileInfo>
+const FfiConverterSequenceTypeSyncFileInfo = new FfiConverterArray(FfiConverterTypeSyncFileInfo);
+
+// FfiConverter for ArrayBuffer | undefined
+const FfiConverterOptionalBytes = new FfiConverterOptional(FfiConverterArrayBuffer);
+
 // FfiConverter for Array<SecretSummary>
 const FfiConverterSequenceTypeSecretSummary = new FfiConverterArray(FfiConverterTypeSecretSummary);
+
+// FfiConverter for SyncStatus | undefined
+const FfiConverterOptionalTypeSyncStatus = new FfiConverterOptional(FfiConverterTypeSyncStatus);
 
 // FfiConverter for Array<SecretType>
 const FfiConverterSequenceTypeSecretType = new FfiConverterArray(FfiConverterTypeSecretType);
@@ -1952,6 +3306,9 @@ function uniffiEnsureInitialized() {
     if (bindingsContractVersion !== scaffoldingContractVersion) {
         throw new UniffiInternalError.ContractVersionMismatch(scaffoldingContractVersion, bindingsContractVersion);
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_func_sync_code_from_text() !== 3167) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_func_sync_code_from_text");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_platformkeys_kind() !== 4415) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_platformkeys_kind");
     }
@@ -1960,6 +3317,24 @@ function uniffiEnsureInitialized() {
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_platformkeys_unwrap() !== 64404) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_platformkeys_unwrap");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_syncfolder_location() !== 31822) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_syncfolder_location");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_syncfolder_list() !== 44858) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_syncfolder_list");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_syncfolder_read() !== 59492) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_syncfolder_read");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_syncfolder_write() !== 45724) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_syncfolder_write");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_syncfolder_delete() !== 56004) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_syncfolder_delete");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_syncfolder_create_dir() !== 7608) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_syncfolder_create_dir");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_constructor_vault_new() !== 1174) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_constructor_vault_new");
@@ -1991,11 +3366,53 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_set_settings() !== 36646) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_set_settings");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_set_sync_location() !== 32517) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_set_sync_location");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_settings() !== 29417) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_settings");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_status() !== 24797) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_status");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_connected() !== 2182) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_connected");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_delete_missing() !== 63339) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_delete_missing");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_disconnect() !== 29988) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_disconnect");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_join() !== 50350) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_join");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_leave() !== 60224) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_leave");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_location() !== 62976) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_location");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_now() !== 4221) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_now");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_pending_deletions() !== 2022) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_pending_deletions");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_rename_device() !== 20676) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_rename_device");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_restore_missing() !== 36636) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_restore_missing");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_status() !== 31856) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_status");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_use_folder() !== 46740) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_use_folder");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_use_path() !== 25239) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_use_path");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_totp() !== 63687) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_totp");
@@ -2011,6 +3428,7 @@ function uniffiEnsureInitialized() {
     }
 
     uniffiCallbackInterfacePlatformKeys.register();
+    uniffiCallbackInterfaceSyncFolder.register();
     }
 
 export default Object.freeze({
@@ -2027,6 +3445,16 @@ export default Object.freeze({
     FfiConverterTypeSecretInput,
     FfiConverterTypeSecretSummary,
     FfiConverterTypeSecretType,
+    FfiConverterTypeSyncDevice,
+    FfiConverterTypeSyncFileInfo,
+    FfiConverterTypeSyncFolder,
+    FfiConverterTypeSyncFolderDeletions,
+    FfiConverterTypeSyncFolderError,
+    FfiConverterTypeSyncLast,
+    FfiConverterTypeSyncMove,
+    FfiConverterTypeSyncPendingDeletions,
+    FfiConverterTypeSyncReport,
+    FfiConverterTypeSyncStatus,
     FfiConverterTypeTotpCode,
     FfiConverterTypeVault,
     FfiConverterTypeVaultStatus,

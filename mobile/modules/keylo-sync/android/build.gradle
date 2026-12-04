@@ -1,0 +1,23 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'dev.keylo.sync'
+version = '0.1.0'
+
+android {
+  namespace "dev.keylo.sync"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+  lintOptions {
+    abortOnError false
+  }
+}
+
+dependencies {
+  // Google Identity's AuthorizationClient: a Drive access token for the signed-in Google account.
+  implementation 'com.google.android.gms:play-services-auth:21.3.0'
+}

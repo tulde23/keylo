@@ -1,7 +1,10 @@
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { getVault } from '../keylo';
+import type { Routes } from '../navigation';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
 import { Button } from '../ui';
@@ -31,6 +34,9 @@ export default function SettingsScreen() {
   const session = useSession();
   const s = session.settings;
   const status = getVault().status();
+  const navigation = useNavigation<NativeStackNavigationProp<Routes>>();
+  const sync = getVault().syncStatus();
+  const syncLine = !sync ? 'Off' : !sync.last ? 'On' : sync.last.ok ? 'On' : 'Needs attention';
 
   const Group = ({ title, footer, children }: { title: string; footer?: string; children: React.ReactNode }) => (
     <View style={{ gap: 6 }}>
@@ -63,6 +69,18 @@ export default function SettingsScreen() {
         {CLIP_CHOICES.map((c, i) => (
           <Choice key={c.seconds} first={i === 0} label={c.label} on={s.clipboardClearSeconds === c.seconds} onPress={() => session.saveSettings({ ...s, clipboardClearSeconds: c.seconds })} />
         ))}
+      </Group>
+      <Group title="SYNC" footer={sync ? undefined : 'Optional: share secrets with Keylo on your computer, through Google Drive or iCloud Drive.'}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => navigation.navigate('Sync')}
+          style={({ pressed }) => [styles.row, pressed && { backgroundColor: t.accentSoft }]}
+          testID="settings-sync"
+        >
+          <Text style={{ flex: 1, color: t.text, fontSize: 16 }}>Sync with your computer</Text>
+          <Text style={{ color: t.muted, fontSize: 15, marginRight: 8 }}>{syncLine}</Text>
+          <Text style={{ color: t.muted, fontSize: 18 }}>›</Text>
+        </Pressable>
       </Group>
       <Group title="THIS PHONE">
         <View style={styles.row}>

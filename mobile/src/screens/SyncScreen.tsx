@@ -1,0 +1,631 @@
+/**
+ * Settings → Sync: syncing this phone with your computer, through the folder Keylo on the computer
+ * already syncs with (in Google Drive or iCloud Drive). Optional: Keylo works without it.
+ *
+ * Not set up: three short steps, then join (scan the computer's QR code or paste its code, choose
+ * the same folder). Set up: how the last sync went, Sync now, the mass-deletion guard's review,
+ * and stopping.
+ */
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import { useRoute, type RouteProp } from '@react-navigation/native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { syncCodeFromText, type SyncPendingDeletions, type SyncReport } from 'keylo-rn';
+
+import { authenticate, errorText, getVault } from '../keylo';
+import type { Routes } from '../navigation';
+import { useSession } from '../session';
+import { DRIVE_NOT_CONFIGURED, driveConfigured } from '../sync/config';
+import { browseDrive, DriveApi, DriveError, type DriveLocation } from '../sync/drive';
+import * as engine from '../sync/engine';
+import { pickFilesFolder } from '../sync/files';
+import { useTheme, type Theme } from '../theme';
+import { Button, Icon } from '../ui';
+
+// --------------------------------------------------------------------------- small pieces
+
+function Card({ title, footer, children }: { title?: string; footer?: string; children: React.ReactNode }) {
+  const t = useTheme();
+  return (
+    <View style={{ gap: 6 }}>
+      {title && <Text style={[styles.groupTitle, { color: t.muted }]}>{title}</Text>}
+      <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border }]}>{children}</View>
+      {footer && <Text style={[styles.footer, { color: t.muted }]}>{footer}</Text>}
+    </View>
+  );
+}
+
+function Row({ label, value, first, onPress }: { label: string; value?: string; first?: boolean; onPress?: () => void }) {
+  const t = useTheme();
+  return (
+    <Pressable
+      disabled={!onPress}
+      onPress={onPress}
+      style={({ pressed }) => [styles.row, !first && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border }, pressed && { backgroundColor: t.accentSoft }]}
+    >
+      <Text style={{ color: t.text, fontSize: 16, marginRight: 12 }}>{label}</Text>
+      <Text style={{ flex: 1, textAlign: 'right', color: onPress ? t.accent : t.muted, fontSize: 15 }} numberOfLines={2}>
+        {value}
+      </Text>
+    </Pressable>
+  );
+}
+
+function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
+  const t = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', gap: 12, padding: 14 }}>
+      <View style={[styles.stepDot, { backgroundColor: t.accentSoft }]}>
+        <Text style={{ color: t.accent, fontWeight: '700' }}>{n}</Text>
+      </View>
+      <View style={{ flex: 1, gap: 4 }}>
+        <Text style={{ color: t.text, fontSize: 16, fontWeight: '600' }}>{title}</Text>
+        {children}
+      </View>
+    </View>
+  );
+}
+
+function Para({ children, t, small }: { children: React.ReactNode; t: Theme; small?: boolean }) {
+  return <Text style={{ color: t.muted, fontSize: small ? 13 : 15, lineHeight: small ? 18 : 21 }}>{children}</Text>;
+}
+
+function Notice({ text, kind = 'info' }: { text: string; kind?: 'info' | 'danger' }) {
+  const t = useTheme();
+  const color = kind === 'danger' ? t.danger : t.muted;
+  return <Text style={{ color, fontSize: 14, lineHeight: 20, marginHorizontal: 4 }}>{text}</Text>;
+}
+
+function ago(ms: number): string {
+  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  if (s < 45) return 'just now';
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} hour${h === 1 ? '' : 's'} ago`;
+  const d = Math.round(h / 24);
+  return `${d} day${d === 1 ? '' : 's'} ago`;
+}
+
+const DEFAULT_NAME = Platform.OS === 'ios' ? 'iPhone' : 'Android phone';
+
+// --------------------------------------------------------------------------- the screen
+
+export default function SyncScreen() {
+  const t = useTheme();
+  const session = useSession();
+  const route = useRoute<RouteProp<Routes, 'Sync'>>();
+  const [state, setState] = useState(() => engine.syncState());
+  const [, tickClock] = useState(0);
+
+  const reload = useCallback(() => setState(engine.syncState()), []);
+  useEffect(() => engine.onSynced(() => reload()), [reload]);
+  useEffect(() => {
+    const i = setInterval(() => tickClock((n) => n + 1), 30_000);
+    return () => clearInterval(i);
+  }, []);
+
+  return (
+    <ScrollView style={{ backgroundColor: t.bg }} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      {state.status ? (
+        <Synced state={state} reload={reload} changed={session.changed} />
+      ) : (
+        <SetUp initialCode={route.params?.code} onJoined={() => { reload(); session.changed(); }} />
+      )}
+    </ScrollView>
+  );
+}
+
+// --------------------------------------------------------------------------- not set up
+
+function SetUp({ initialCode, onJoined }: { initialCode?: string; onJoined: () => void }) {
+  const t = useTheme();
+  const [code, setCode] = useState(initialCode ?? '');
+  const [codeError, setCodeError] = useState<string>();
+  const [loc, setLoc] = useState<engine.SyncLocation>();
+  const [name, setName] = useState(DEFAULT_NAME);
+  const [scanning, setScanning] = useState(false);
+  const [browsing, setBrowsing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const [folderNote, setFolderNote] = useState<string>();
+
+  useEffect(() => {
+    if (initialCode) setCode(initialCode);
+  }, [initialCode]);
+
+  const validCode = (() => {
+    try {
+      return code.trim() ? syncCodeFromText(code) : undefined;
+    } catch {
+      return undefined;
+    }
+  })();
+
+  const checkCode = () => {
+    if (!code.trim()) return setCodeError(undefined);
+    try {
+      syncCodeFromText(code);
+      setCodeError(undefined);
+    } catch (e) {
+      setCodeError(errorText(e));
+    }
+  };
+
+  const chooseFolder = async () => {
+    setError(undefined);
+    setFolderNote(undefined);
+    if (Platform.OS === 'ios') {
+      try {
+        setLoc(await pickFilesFolder());
+      } catch (e) {
+        if ((e as { code?: string }).code !== 'E_SYNC_CANCELED') setError(errorText(e));
+      }
+      return;
+    }
+    if (!driveConfigured()) {
+      setFolderNote(DRIVE_NOT_CONFIGURED);
+      return;
+    }
+    setBrowsing(true);
+  };
+
+  const go = async () => {
+    if (!validCode || !loc) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await engine.join(loc, validCode, name.trim() || DEFAULT_NAME);
+      onJoined();
+    } catch (e) {
+      setError(errorText(e));
+    }
+    setBusy(false);
+  };
+
+  const where = Platform.OS === 'ios' ? 'in the Files app' : 'in Google Drive';
+
+  return (
+    <>
+      <View style={{ gap: 6 }}>
+        <Text style={{ color: t.text, fontSize: 22, fontWeight: '700' }}>Sync with your computer</Text>
+        <Para t={t}>
+          Optional: Keylo works on its own. If you use Keylo on a computer, this phone can share its secrets, through the same folder in Google Drive or iCloud
+          Drive. Everything in it is encrypted; only your devices can read it.
+        </Para>
+      </View>
+
+      <Card>
+        <Step n={1} title="On your computer: turn sync on">
+          <Para t={t} small>
+            In Keylo, Settings → Sync → Start syncing, with a folder inside Google Drive (Google Drive for desktop, e.g. "G:\My Drive\Keylo") or iCloud Drive (iCloud for
+            Windows, or a Mac's iCloud Drive).
+          </Para>
+          <Para t={t} small>
+            Already syncing through a folder somewhere else? This phone can only reach a folder in Google Drive or iCloud Drive.
+          </Para>
+        </Step>
+        <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: t.border }} />
+        <Step n={2} title="On your computer: show the QR code">
+          <Para t={t} small>Settings → Sync → Add a device → the QR code tab.</Para>
+        </Step>
+        <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: t.border }} />
+        <Step n={3} title="On this phone: scan it, then choose the folder">
+          <Para t={t} small>
+            {Platform.OS === 'ios'
+              ? 'Scan the code (or paste the linking code), then pick the same folder in the Files picker. If it\'s in Google Drive, install the Google Drive app first so the folder shows up in Files.'
+              : 'Scan the code (or paste the linking code), then sign in with Google and pick the same folder.'}
+          </Para>
+        </Step>
+      </Card>
+
+      <Card title="LINKING CODE">
+        <View style={{ padding: 14, gap: 10 }}>
+          <Button title={validCode ? 'Scan again' : 'Scan the QR code'} icon="qr" onPress={() => setScanning(true)} kind={validCode ? 'secondary' : 'primary'} />
+          <TextInput
+            value={code}
+            onChangeText={(v) => {
+              setCode(v);
+              setCodeError(undefined);
+            }}
+            onBlur={checkCode}
+            placeholder="Or paste the code: ABCD-EFGH-…"
+            placeholderTextColor={t.muted}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            style={[styles.input, { color: t.text, borderColor: t.border, backgroundColor: t.bg }]}
+            accessibilityLabel="Linking code"
+            testID="sync-code"
+          />
+          {validCode && <Text style={{ color: t.accent, fontSize: 14 }}>✓ Code accepted</Text>}
+          {codeError && <Notice text={codeError} kind="danger" />}
+        </View>
+      </Card>
+
+      <Card title="THE FOLDER" footer={`The folder Keylo on your computer syncs through, ${where}.`}>
+        <Row first label="Folder" value={loc ? engine.locationLabel(loc) : Platform.OS === 'ios' ? 'Choose in Files…' : 'Choose in Google Drive…'} onPress={chooseFolder} />
+        {__DEV__ && Platform.OS === 'android' && (
+          <Row label="Debug: folder on this phone" value="sync-test" onPress={() => setLoc(engine.phoneTestFolder())} />
+        )}
+      </Card>
+      {folderNote && <Notice text={folderNote} />}
+
+      <Card title="THIS PHONE'S NAME" footer="How your other devices list this phone.">
+        <TextInput
+          value={name}
+          onChangeText={setName}
+          maxLength={40}
+          style={[styles.row, { color: t.text, fontSize: 16 }]}
+          accessibilityLabel="This phone's name"
+        />
+      </Card>
+
+      <Para t={t} small>
+        Secrets already on this phone are kept and sent to your other devices. If your computer has a different secret with the same name, the computer's is used and
+        this phone's is kept as "… (conflict …)".
+      </Para>
+      {error && <Notice text={error} kind="danger" />}
+      <Button title="Join" icon="sync" onPress={go} busy={busy} testID="sync-join" style={!validCode || !loc ? { opacity: 0.5 } : undefined} />
+
+      <Scanner
+        visible={scanning}
+        onClose={() => setScanning(false)}
+        onCode={(c) => {
+          setCode(c);
+          setCodeError(undefined);
+          setScanning(false);
+        }}
+      />
+      {browsing && (
+        <DriveBrowser
+          onClose={() => setBrowsing(false)}
+          onPick={(l) => {
+            setLoc(l);
+            setBrowsing(false);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+// --------------------------------------------------------------------------- set up
+
+function Synced({ state, reload, changed }: { state: engine.PhoneSyncState; reload: () => void; changed: () => void }) {
+  const t = useTheme();
+  const status = state.status!;
+  const [busy, setBusy] = useState<string>();
+  const [error, setError] = useState<string>();
+  const [report, setReport] = useState<SyncReport>();
+  const [review, setReview] = useState<SyncPendingDeletions>();
+  const [name, setName] = useState(status.deviceName);
+  const [browsing, setBrowsing] = useState(false);
+
+  useEffect(() => engine.onSynced((r) => r && setReport(r)), []);
+  useEffect(() => setName(status.deviceName), [status.deviceName]);
+
+  const act = async (what: string, f: () => Promise<unknown>) => {
+    setBusy(what);
+    setError(undefined);
+    try {
+      await f();
+    } catch (e) {
+      setError(errorText(e));
+    }
+    setBusy(undefined);
+    reload();
+    changed();
+  };
+
+  const last = status.last;
+  const blocked = last && !last.ok && last.pendingDeletions != null ? last.pendingDeletions : undefined;
+  const lastLine = !last ? 'Not synced yet' : `${last.ok ? 'Synced' : 'Last try failed'} ${ago(Number(last.atMs))}`;
+
+  const reconnect = async () => {
+    const loc = state.location;
+    if (Platform.OS === 'ios') {
+      return act('reconnect', async () => {
+        const fresh = await pickFilesFolder();
+        engine.reconnect(fresh);
+        await engine.syncNow();
+      });
+    }
+    if (loc?.kind === 'google-drive') {
+      if (!driveConfigured()) return setError(DRIVE_NOT_CONFIGURED);
+      return act('reconnect', async () => {
+        await new DriveApi(true).sharedDrives().catch((e) => {
+          if (e instanceof DriveError && e.code !== 'E_DRIVE_FAILED') throw e;
+        });
+        engine.reconnect();
+        await engine.syncNow();
+      });
+    }
+    setBrowsing(true);
+  };
+
+  const confirmDelete = async (count: number) => {
+    const auth = await authenticate(`Delete ${count} secret${count === 1 ? '' : 's'} on every device`);
+    if (!auth.ok) {
+      if (!auth.canceled) setError(auth.message);
+      return;
+    }
+    await act('delete', async () => {
+      await engine.deleteMissing(count);
+      setReview(undefined);
+    });
+  };
+
+  const stop = () =>
+    Alert.alert('Stop syncing on this phone?', "This phone's secrets stay here, and stay on your other devices. Changes stop going between them.", [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Stop syncing', style: 'destructive', onPress: () => void act('leave', engine.leave) },
+    ]);
+
+  return (
+    <>
+      <Card title="SYNC">
+        <Row first label="Folder" value={state.location ? engine.locationLabel(state.location) : status.location} />
+        <Row label="Status" value={lastLine} />
+        {last && <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}><Para t={t} small>{last.summary}</Para></View>}
+      </Card>
+
+      {report && report.moved.length > 0 && (
+        <Card title="MOVED ON ANOTHER DEVICE">
+          {report.moved.slice(0, 8).map((m, i) => (
+            <Row key={m.from} first={i === 0} label={m.from} value={`→ ${m.to}`} />
+          ))}
+        </Card>
+      )}
+      {report && report.conflicts.length > 0 && <Notice text={`Kept as copies: ${report.conflicts.join(', ')}`} />}
+
+      {state.problem && (
+        <View style={{ gap: 8 }}>
+          <Notice text={state.problem.message} kind="danger" />
+          {(state.problem.signIn || !state.location) && <Button title="Reconnect" kind="secondary" onPress={reconnect} busy={busy === 'reconnect'} />}
+        </View>
+      )}
+      {!state.location && !state.problem && (
+        <View style={{ gap: 8 }}>
+          <Notice text="Choose the sync folder again to carry on syncing." kind="danger" />
+          <Button title="Choose the folder" kind="secondary" onPress={reconnect} busy={busy === 'reconnect'} />
+        </View>
+      )}
+
+      {blocked != null && (
+        <Card title="NOT SYNCED: MANY SECRETS MISSING">
+          <View style={{ padding: 14, gap: 10 }}>
+            <Para t={t}>
+              {blocked} secrets that were synced are missing on this phone, so Keylo didn't sync (that would delete them on every device). If you deleted them, review and
+              confirm. If they went missing by mistake, bring them back.
+            </Para>
+            {review ? (
+              <>
+                {review.folders.map((f) => (
+                  <Text key={f.folder} style={{ color: t.text, fontSize: 14 }}>
+                    {f.folder || '(no folder)'}: {f.count} — {f.names.slice(0, 5).join(', ')}
+                    {f.names.length > 5 ? '…' : ''}
+                  </Text>
+                ))}
+                <Button title={`Delete ${review.count} on every device`} kind="danger" onPress={() => void confirmDelete(review.count)} busy={busy === 'delete'} />
+              </>
+            ) : (
+              <Button title="Review" kind="secondary" onPress={() => void act('review', async () => setReview(await engine.pendingDeletions()))} busy={busy === 'review'} />
+            )}
+            <Button title="Restore them" onPress={() => void act('restore', engine.restoreMissing)} busy={busy === 'restore'} />
+          </View>
+        </Card>
+      )}
+
+      {error && <Notice text={error} kind="danger" />}
+      <Button title="Sync now" icon="sync" onPress={() => void act('sync', engine.syncNow)} busy={busy === 'sync'} testID="sync-now" />
+
+      {status.devices.length > 0 && (
+        <Card title="DEVICES">
+          {status.devices.map((d, i) => (
+            <Row key={d.id} first={i === 0} label={d.thisDevice ? `${d.name} (this phone)` : d.name} value={`${d.platform}, ${ago(Number(d.syncedAtMs))}`} />
+          ))}
+        </Card>
+      )}
+
+      <Card title="THIS PHONE'S NAME">
+        <View style={[styles.row, { gap: 8 }]}>
+          <TextInput value={name} onChangeText={setName} maxLength={40} style={{ flex: 1, color: t.text, fontSize: 16 }} accessibilityLabel="This phone's name" />
+          {name.trim() !== status.deviceName && (
+            <Pressable onPress={() => void act('rename', async () => getVault().syncRenameDevice(name.trim()))}>
+              <Text style={{ color: t.accent, fontSize: 16, fontWeight: '600' }}>Save</Text>
+            </Pressable>
+          )}
+        </View>
+      </Card>
+
+      <Button title="Stop syncing on this phone" kind="danger" onPress={stop} busy={busy === 'leave'} />
+
+      {browsing && (
+        <DriveBrowser
+          onClose={() => setBrowsing(false)}
+          onPick={(l) => {
+            setBrowsing(false);
+            void act('reconnect', async () => {
+              engine.reconnect(l);
+              await engine.syncNow();
+            });
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+// --------------------------------------------------------------------------- scanning the QR code
+
+function Scanner({ visible, onClose, onCode }: { visible: boolean; onClose: () => void; onCode: (code: string) => void }) {
+  const t = useTheme();
+  const insets = useSafeAreaInsets();
+  const [permission, requestPermission] = useCameraPermissions();
+  const [problem, setProblem] = useState<string>();
+  const [done, setDone] = useState(false);
+
+  useEffect(() => {
+    if (visible) {
+      setDone(false);
+      setProblem(undefined);
+      if (permission && !permission.granted && permission.canAskAgain) void requestPermission();
+    }
+  }, [visible, permission, requestPermission]);
+
+  return (
+    <Modal visible={visible} animationType="slide" onRequestClose={onClose} presentationStyle="fullScreen">
+      <View style={{ flex: 1, backgroundColor: '#000' }}>
+        {permission?.granted ? (
+          <CameraView
+            style={StyleSheet.absoluteFill}
+            facing="back"
+            barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+            onBarcodeScanned={
+              done
+                ? undefined
+                : ({ data }) => {
+                    try {
+                      const code = syncCodeFromText(data);
+                      setDone(true);
+                      onCode(code);
+                    } catch (e) {
+                      setProblem(errorText(e));
+                    }
+                  }
+            }
+          />
+        ) : (
+          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 16 }}>
+            <Text style={{ color: '#fff', fontSize: 16, textAlign: 'center' }}>
+              {permission && !permission.canAskAgain
+                ? "Keylo can't use the camera. Allow it in the phone's Settings, or paste the code instead."
+                : 'Keylo needs the camera to scan the QR code. It reads only the code.'}
+            </Text>
+            {permission && permission.canAskAgain && <Button title="Allow the camera" onPress={() => void requestPermission()} />}
+          </View>
+        )}
+        <View style={{ position: 'absolute', left: 16, right: 16, bottom: insets.bottom + 24, gap: 12 }}>
+          <Text style={{ color: '#fff', fontSize: 15, textAlign: 'center' }}>
+            {problem ?? 'Point the camera at the QR code in Keylo on your computer: Settings → Sync → Add a device.'}
+          </Text>
+          <Button title="Cancel" kind="secondary" onPress={onClose} style={{ backgroundColor: t.surface }} />
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+// --------------------------------------------------------------------------- choosing a Drive folder
+
+interface Level {
+  id: string;
+  name: string;
+  driveId?: string;
+}
+
+function DriveBrowser({ onClose, onPick }: { onClose: () => void; onPick: (loc: DriveLocation) => void }) {
+  const t = useTheme();
+  const insets = useSafeAreaInsets();
+  const [api] = useState(() => new DriveApi(true));
+  const [path, setPath] = useState<Level[]>([]);
+  const [items, setItems] = useState<Level[]>();
+  const [isSyncFolder, setIsSyncFolder] = useState(false);
+  const [error, setError] = useState<string>();
+
+  const here = path[path.length - 1];
+
+  useEffect(() => {
+    let live = true;
+    setItems(undefined);
+    setError(undefined);
+    (async () => {
+      if (!here) {
+        // The top: My Drive and the shared drives.
+        const drives = await api.sharedDrives().catch(() => []);
+        return { folders: [{ id: 'root', name: 'My Drive' }, ...drives.map((d) => ({ id: d.id, name: d.name, driveId: d.id }))], isSyncFolder: false };
+      }
+      const r = await browseDrive(api, here.id, here.driveId);
+      return { folders: r.folders.map((f) => ({ ...f, driveId: here.driveId })), isSyncFolder: r.isSyncFolder };
+    })()
+      .then((r) => {
+        if (!live) return;
+        setItems(r.folders);
+        setIsSyncFolder(r.isSyncFolder);
+      })
+      .catch((e) => {
+        if (!live) return;
+        if (e instanceof DriveError && e.code === 'E_DRIVE_CANCELED') return onClose();
+        setError(errorText(e));
+        setItems([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [api, here, onClose]);
+
+  return (
+    <Modal visible animationType="slide" onRequestClose={() => (path.length ? setPath(path.slice(0, -1)) : onClose())} presentationStyle="pageSheet">
+      <View style={{ flex: 1, backgroundColor: t.bg, paddingTop: Platform.OS === 'android' ? insets.top + 8 : 16 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 12, marginBottom: 8 }}>
+          <Pressable onPress={() => (path.length ? setPath(path.slice(0, -1)) : onClose())} hitSlop={10}>
+            <Text style={{ color: t.accent, fontSize: 16 }}>{path.length ? '‹ Back' : 'Cancel'}</Text>
+          </Pressable>
+          <Text style={{ flex: 1, color: t.text, fontSize: 17, fontWeight: '600' }} numberOfLines={1}>
+            {here ? here.name : 'Google Drive'}
+          </Text>
+        </View>
+        <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: insets.bottom + 24 }}>
+          {error && <Notice text={error} kind="danger" />}
+          {!items && !error && <ActivityIndicator color={t.accent} style={{ marginTop: 24 }} />}
+          {here && items && (
+            <View style={{ gap: 8 }}>
+              <Notice
+                text={
+                  isSyncFolder
+                    ? '✓ This folder holds Keylo\'s sync files.'
+                    : "This folder has no Keylo sync files. Pick the folder you chose on your computer (it holds a file named keylo-sync.json)."
+                }
+              />
+              <Button
+                title="Use this folder"
+                kind={isSyncFolder ? 'primary' : 'secondary'}
+                onPress={() => onPick({ kind: 'google-drive', folderId: here.id, name: here.name, driveId: here.driveId })}
+                testID="drive-use-folder"
+              />
+            </View>
+          )}
+          {items && items.length > 0 && (
+            <Card>
+              {items.map((f, i) => (
+                <Pressable
+                  key={f.id}
+                  onPress={() => setPath([...path, f])}
+                  style={({ pressed }) => [styles.row, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border }, pressed && { backgroundColor: t.accentSoft }, { gap: 12 }]}
+                >
+                  <Icon name="folder" color={t.muted} />
+                  <Text style={{ flex: 1, color: t.text, fontSize: 16 }} numberOfLines={1}>
+                    {f.name}
+                  </Text>
+                  <Text style={{ color: t.muted, fontSize: 18 }}>›</Text>
+                </Pressable>
+              ))}
+            </Card>
+          )}
+          {here && items && items.length === 0 && !error && <Notice text="No folders in here." />}
+        </ScrollView>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { padding: 16, gap: 20, paddingBottom: 48 },
+  groupTitle: { fontSize: 13, marginLeft: 16 },
+  footer: { fontSize: 13, marginHorizontal: 16, lineHeight: 18 },
+  card: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, minHeight: 50 },
+  stepDot: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  input: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, paddingHorizontal: 12, minHeight: 46, fontSize: 15, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' },
+});

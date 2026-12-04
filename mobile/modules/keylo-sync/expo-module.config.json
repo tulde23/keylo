@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["KeyloSyncModule"]
+  },
+  "android": {
+    "modules": ["dev.keylo.sync.KeyloSyncModule"]
+  }
+}
