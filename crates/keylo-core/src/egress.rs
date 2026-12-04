@@ -90,6 +90,34 @@ pub fn allows(rules: &[String], method: &str, url: &str) -> bool {
     rules.iter().filter_map(|r| parse(r)).any(|r| r.matches(method, &host, &path))
 }
 
+impl Rule {
+    /// Host-only match, ignoring method and path. Used by the sandbox egress **proxy** (Phase 4): a
+    /// `CONNECT host:port` tunnel is opaque — no method or path is visible — so the proxy can only
+    /// decide by host. It allows the tunnel if some rule would permit *any* request to that host; the
+    /// per-method/per-path narrowing still applies to `call_with_secrets` on the broker surface.
+    fn host_matches(&self, host: &str) -> bool {
+        if self.wildcard {
+            host == self.host || host.ends_with(&format!(".{}", self.host))
+        } else {
+            host == self.host
+        }
+    }
+}
+
+/// Whether a bare `host` is reachable under `rules` (host-level, for the egress proxy's `CONNECT`
+/// decision). Empty rules mean unrestricted, matching [`allows`]. A placeholder left in the host
+/// can't match a rule, so it fails closed.
+pub fn host_allowed(rules: &[String], host: &str) -> bool {
+    if rules.is_empty() {
+        return true;
+    }
+    let host = host.split(':').next().unwrap_or(host).trim().to_ascii_lowercase();
+    if host.is_empty() {
+        return false;
+    }
+    rules.iter().filter_map(|r| parse(r)).any(|r| r.host_matches(&host))
+}
+
 /// Whether a rule string is well-formed (for validation at set-time).
 pub fn valid(rule: &str) -> bool {
     parse(rule).is_some()
@@ -106,6 +134,24 @@ mod tests {
 
     fn p(rules: &[&str]) -> Vec<String> {
         rules.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn host_allowed_decides_by_host_for_the_proxy() {
+        // Empty policy: anything.
+        assert!(host_allowed(&[], "api.github.com"));
+        // A method/path rule still permits the host at the tunnel level.
+        let r = p(&["GET,POST api.github.com/repos/"]);
+        assert!(host_allowed(&r, "api.github.com"));
+        assert!(host_allowed(&r, "api.github.com:443"));
+        assert!(!host_allowed(&r, "evil.example"));
+        // Wildcards match host and subdomains only.
+        let w = p(&["*.github.com"]);
+        assert!(host_allowed(&w, "api.github.com"));
+        assert!(host_allowed(&w, "github.com"));
+        assert!(!host_allowed(&w, "github.com.evil.com"));
+        // A placeholder left in the host fails closed.
+        assert!(!host_allowed(&p(&["api.github.com"]), "{{host}}"));
     }
 
     #[test]

@@ -126,6 +126,56 @@ pub fn bwrap_command(bwrap: &str, home: &str, inner: &[String], shares: &[String
     a
 }
 
+// ---------------------------------------------------------------------------- macOS sandbox-exec (opt-in)
+
+/// A macOS `sandbox-exec` profile (SBPL) that allows everything by default but **denies reading** each
+/// well-known credential directory under `home` — the macOS analogue of [`bwrap_command`]'s tmpfs
+/// overlay, enforced by the kernel's sandbox. `shares` (absolute paths or `SECRET_HOME_DIRS`-relative
+/// names) are left readable. Default-allow keeps general agents working; only the credential dirs are
+/// carved out. Pure and unit-testable; the caller runs it only on macOS.
+pub fn macos_credential_profile(home: &str, shares: &[String]) -> String {
+    let home = home.trim_end_matches('/');
+    let mut p = String::from("(version 1)\n(allow default)\n");
+    for rel in SECRET_HOME_DIRS {
+        let path = format!("{home}/{rel}");
+        if shares.iter().any(|s| s == &path || s == rel) {
+            continue;
+        }
+        // Escape the path for an SBPL string literal (backslash and quote).
+        let esc = path.replace('\\', "\\\\").replace('"', "\\\"");
+        p.push_str(&format!("(deny file-read* (subpath \"{esc}\"))\n"));
+    }
+    p
+}
+
+/// The argv that runs `inner` under macOS `sandbox-exec` with `profile` applied inline (`-p`). Pure;
+/// the caller runs it only on macOS with the profile from [`macos_credential_profile`].
+pub fn sandbox_exec_command(profile: &str, inner: &[String]) -> Vec<String> {
+    let mut a = vec!["sandbox-exec".to_string(), "-p".to_string(), profile.to_string()];
+    a.extend(inner.iter().cloned());
+    a
+}
+
+#[cfg(test)]
+mod macos_tests {
+    use super::*;
+
+    #[test]
+    fn profile_denies_secret_dirs_but_allows_default_and_shares() {
+        let prof = macos_credential_profile("/Users/me/", &[".aws".into()]);
+        assert!(prof.contains("(allow default)"));
+        assert!(prof.contains("(deny file-read* (subpath \"/Users/me/.ssh\"))"));
+        assert!(!prof.contains("/Users/me/.aws")); // shared → not denied
+    }
+
+    #[test]
+    fn sandbox_exec_wraps_inner_after_the_profile() {
+        let argv = sandbox_exec_command("(version 1)", &["claude".into(), "-p".into()]);
+        assert_eq!(&argv[..3], &["sandbox-exec", "-p", "(version 1)"]);
+        assert_eq!(&argv[3..], &["claude".to_string(), "-p".to_string()]);
+    }
+}
+
 #[cfg(test)]
 mod shield_tests {
     use super::*;
