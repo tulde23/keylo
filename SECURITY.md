@@ -86,7 +86,9 @@ having Keylo run commands with them, and never **read** them. This is a summary;
   path and the agent's MCP server), can't lift the seal by clearing its environment, and has your
   exported credential variables (`$AWS_SECRET_ACCESS_KEY`, `$GITHUB_TOKEN`, …) stripped from it. On
   Linux and macOS, `--isolate-fs` adds a **kernel** boundary (bubblewrap / `sandbox-exec`) that hides
-  your credential directories (`~/.ssh`, `~/.aws`, …); `--isolate-net` limits its network to the
+  your credential directories (`~/.ssh`, `~/.aws`, …) and makes Keylo's policy files, shell startup
+  files and git hooks read-only (`.git/config` and `PATH` directories under `$HOME` stay writable; see
+  the design doc); `--isolate-net` limits its network to the
   secrets' egress hosts (plus `--allow-host`) — on Linux and macOS a kernel boundary
   (`bwrap --unshare-net` / `sandbox-exec`), on Windows a cooperative proxy. On **Windows** kernel file
   isolation isn't available yet — the env scrub and credential-store shield still apply, but a program

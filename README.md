@@ -643,7 +643,9 @@ It also shrinks the agent's reach beyond Keylo:
 - the common cloud CLIs are pointed at an empty sandbox dir, so they find **no ambient login** instead
   of your real `~/.aws`, `~/.config/gcloud`, … (`--no-shield-fs` to allow them);
 - `--isolate-fs` runs the command under a **kernel sandbox** — bubblewrap on Linux, `sandbox-exec` on
-  macOS — with your credential directories (`~/.ssh`, `~/.aws`, …) hidden (`--share PATH` un-hides one);
+  macOS — with your credential directories (`~/.ssh`, `~/.aws`, …) hidden, and Keylo's policy files,
+  your shell startup files and the repository's git hooks read-only, so the agent can't grant itself a
+  key or plant something you'll run later (`--share PATH` exempts one);
 - `--isolate-net` bounds its network to the secrets' egress hosts, plus any `--allow-host HOST` (e.g.
   the agent's own API) — on **Linux** and **macOS** a kernel boundary (`bwrap --unshare-net` /
   `sandbox-exec`: no route off-allowlist), on Windows a cooperative proxy — so a held value can't be

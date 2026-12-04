@@ -118,6 +118,48 @@ host without a backend, `--isolate-fs` is a clear error, never a silent no-op.
   (and, for a symlinked one, its resolved location too — the sandbox matches real paths).
   `sandbox-exec` ships with macOS, so there's no install step.
 
+**3c. Write protection (with `--isolate-fs`, Linux and macOS).** Hiding credentials covers *reading*.
+An agent running as you could still *write* things that pay off later, outside the sandbox. So
+`--isolate-fs` also makes these read-only inside it (`keylo_core::sandbox::protected_paths`):
+
+- **Keylo's policy files** (`PROTECTED_DATA_FILES`): `config.json` (access keys, the identity-check
+  mode), `categories.json` (folder command/egress floors), `types.json`, `store.txt`, `session.bin`,
+  `touchid.bin`, `sync.json`, `headless.json`. Without this, a sandboxed agent could mint itself a key,
+  set `hello` to `never`, or loosen a folder's policy for the next session. The data folder itself is
+  pinned: on Linux it is bound onto itself, making it a mount point that can't be renamed or replaced
+  (`EBUSY`); on macOS a `literal` write deny covers the folder node. The rest of the folder (the
+  vault, `audit.log`, lock files) stays writable, because the sandboxed `keylo` writes it. The audit
+  log keeps working from inside the sandbox.
+- **Persistence spots** under `$HOME` (`PERSISTENCE_HOME_PATHS`): shell startup files (`.bashrc`,
+  `.profile`, `.zshrc`, `.zshenv`, …, fish's config), `.gitconfig` and `.config/git`, and login
+  autostart (`.config/autostart`, `.config/systemd`, `~/Library/LaunchAgents`).
+- **The repository's hooks**: `.git/hooks` of the repository containing the working directory, so a
+  planted `pre-commit` doesn't run on your next commit.
+
+On Linux each existing path (symlinks resolved) is bound read-only, a mount of its own that can be
+neither written, deleted nor replaced by a rename. On macOS each is a `deny file-write*` rule
+(`macos_write_protection`); missing paths are denied too, so a `~/.zshrc` you never had can't be
+created. `--share PATH` leaves one writable. Validated live on both: writing, replacing or deleting
+`config.json`, renaming the data folder and planting a hook are refused, dotfiles are read-only, work
+files in the repository stay writable, and a sandboxed `keylo run` works and is audited.
+
+Still writable, and therefore residual:
+- **`.git/config`.** `core.hooksPath` or `core.fsmonitor` there can point git at a writable script, so
+  the hooks protection stops a naive drop-in, not a determined agent. Making it read-only would break
+  `git push -u` and `git remote add`; `--share` would then be needed for those.
+- **On Linux, startup files you don't have** (bwrap can't mount over a missing path, and creating an
+  empty `.bash_login` would change which file bash reads), and the *link* of a symlinked dotfile (its
+  target is protected). macOS covers both.
+- **`PATH` directories under `$HOME`** (`~/.local/bin`, `~/.cargo/bin`): a binary planted there runs
+  when you next type its name. Agents legitimately install tools there.
+- **The agent's own configuration**, such as `~/.claude.json` with its MCP registrations. The agent
+  rewrites it constantly.
+- **The vault and the audit log** can be deleted or truncated: a denial of service, not an escalation.
+
+The complete answer is a read-only `$HOME` with only the workspace and the agent's own state
+writable (Landlock on Linux would make that an unprivileged allowlist). It needs a per-agent list of
+writable paths, so it's future work.
+
 **Why Windows is still open.** Windows has no clean user-space, per-process "hide these directories,
 keep the rest" primitive. The two candidates both fail the bar:
 
@@ -196,9 +238,10 @@ a kernel sandbox backend).
   sandbox narrows the blast radius, not the posture nudge's job (command-lock agent-reachable secrets).
 - **Direct file tampering is the irreducible escape off Linux/macOS:** a process running as you can
   still edit `config.json` to add its own (non-sandboxed) key, or read `~/.ssh`/`~/.aws` directly.
-  `--isolate-fs` closes the file-read half with a kernel boundary on **Linux** (bubblewrap) and
-  **macOS** (`sandbox-exec`); on **Windows** it's still open until a filesystem-filter/container
-  backend lands. It's the boundary that finally makes the agent "not you."
+  `--isolate-fs` closes the file-read half and the policy and persistence part of the write half
+  (3c) with a kernel boundary on **Linux** (bubblewrap) and **macOS** (`sandbox-exec`); on
+  **Windows** it's still open until a filesystem-filter/container backend lands. 3c lists what's still
+  writable.
 - **Network isolation is a kernel boundary on Linux and macOS, cooperative on Windows.** There,
   `--isolate-net` bounds a proxy-respecting client to the allowlist, but a program that opens a raw
   socket ignores the proxy — treat it as defense in depth over redaction, not a hard exfiltration

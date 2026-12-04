@@ -98,6 +98,79 @@ pub fn credential_store_env(dir: &std::path::Path) -> Vec<(String, String)> {
 pub const SECRET_HOME_DIRS: &[&str] =
     &[".ssh", ".aws", ".config/gcloud", ".kube", ".docker", ".azure", ".gnupg", ".config/gh", ".netrc", ".npmrc"];
 
+/// The files in Keylo's data folder that carry **policy**: access keys and the identity-check mode
+/// (`config.json`), folder command/egress floors (`categories.json`), custom types, the store choice,
+/// the presence session, sync and headless settings. Under `--isolate-fs` these are read-only inside
+/// the sandbox, so a sandboxed agent can't mint itself a key, turn off the identity check or loosen a
+/// folder's policy for later. The rest of the folder (the vault, the audit log, lock files) stays
+/// writable, because the sandboxed `keylo` itself writes it.
+pub const PROTECTED_DATA_FILES: &[&str] =
+    &["config.json", "categories.json", "types.json", "store.txt", "session.bin", "touchid.bin", "sync.json", "headless.json"];
+
+/// Places under `$HOME` where an agent could plant code that **you** run later: shell startup files,
+/// the global git config and hooks, and login autostart. Under `--isolate-fs` they are read-only inside
+/// the sandbox. A denylist of the known persistence spots, like [`SECRET_HOME_DIRS`].
+pub const PERSISTENCE_HOME_PATHS: &[&str] = &[
+    ".bashrc",
+    ".bash_profile",
+    ".bash_login",
+    ".bash_logout",
+    ".profile",
+    ".zshrc",
+    ".zprofile",
+    ".zshenv",
+    ".zlogin",
+    ".zlogout",
+    ".config/fish",
+    ".gitconfig",
+    ".config/git",
+    ".config/autostart",
+    ".config/systemd",
+    "Library/LaunchAgents",
+];
+
+/// The paths `--isolate-fs` makes read-only: Keylo's policy files in `data_dir`, the persistence spots
+/// under `home`, and the hooks of the git repository containing `cwd` (a planted `pre-commit` runs
+/// the next time you commit). Absolute, unresolved; a path in `shares` (absolute or relative to
+/// `home`) is left writable. `probe` finds the repository (a `.git` directory) by walking up from `cwd`.
+pub fn protected_paths(
+    home: &str,
+    data_dir: &str,
+    cwd: &str,
+    shares: &[String],
+    probe: &dyn Fn(&str) -> Option<(String, bool)>,
+) -> Vec<String> {
+    let home = home.trim_end_matches('/');
+    let data_dir = data_dir.trim_end_matches(['/', '\\']);
+    let shared = |path: &str, rel: &str| shares.iter().any(|s| s == path || s == rel);
+    let mut out: Vec<String> = Vec::new();
+    for f in PROTECTED_DATA_FILES {
+        out.push(format!("{data_dir}/{f}"));
+    }
+    for rel in PERSISTENCE_HOME_PATHS {
+        let path = format!("{home}/{rel}");
+        if !shared(&path, rel) {
+            out.push(path);
+        }
+    }
+    // The enclosing repository's hooks: walk up from the working directory to the first `.git` dir.
+    let mut dir = cwd.trim_end_matches('/').to_string();
+    while !dir.is_empty() {
+        if matches!(probe(&format!("{dir}/.git")), Some((_, true))) {
+            let hooks = format!("{dir}/.git/hooks");
+            if !shared(&hooks, &hooks) {
+                out.push(hooks);
+            }
+            break;
+        }
+        match dir.rfind('/') {
+            Some(i) => dir.truncate(i),
+            None => break,
+        }
+    }
+    out
+}
+
 /// Builds the argv that runs `inner` under **bubblewrap** (`bwrap`) on Linux: `$HOME` and the working
 /// directory stay read-write and the system is read-only. When `hide_secrets` is set (that's
 /// `--isolate-fs`), each well-known credential directory is hidden behind an empty tmpfs so the agent
@@ -123,11 +196,17 @@ pub fn bwrap_command(
     unshare_net: bool,
     bind_socket: Option<&str>,
     probe: &dyn Fn(&str) -> Option<(String, bool)>,
+    pin_dir: Option<&str>,
+    protect: &[String],
 ) -> Vec<String> {
     const SYSTEM_DIRS: [&str; 8] = ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/opt", "/var"];
     let home_t = home.trim_end_matches('/');
+    // Keylo's data folder, resolved, when it exists (it's bound in even if outside $HOME, e.g. /tmp).
+    let pin_real = pin_dir.and_then(probe).filter(|(_, is_dir)| *is_dir).map(|(p, _)| p);
     let under = |p: &str, root: &str| p == root || p.starts_with(&format!("{root}/"));
-    let visible = |p: &str| under(p, home_t) || SYSTEM_DIRS.iter().any(|d| under(p, d));
+    let visible = |p: &str| {
+        under(p, home_t) || SYSTEM_DIRS.iter().any(|d| under(p, d)) || pin_real.as_deref().is_some_and(|d| under(p, d))
+    };
     let mut a: Vec<String> = vec![bwrap.to_string()];
     let mut push = |args: &[&str]| a.extend(args.iter().map(|s| s.to_string()));
     // Read-only system, a private /proc, /dev and /tmp, then $HOME and the CWD read-write.
@@ -137,6 +216,18 @@ pub fn bwrap_command(
     push(&["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]);
     push(&["--bind", home, home]);
     push(&["--chdir", "."]);
+    // Keylo's data folder is bound onto itself: that makes it a mount point, which can't be renamed or
+    // replaced from inside (EBUSY), so an agent can't swap in a folder with its own config.json.
+    if let Some(d) = &pin_real {
+        push(&["--bind", d, d]);
+    }
+    // Policy and persistence paths read-only. Each is its own mount, so it can be neither written nor
+    // deleted nor replaced by a rename.
+    for p in protect {
+        if let Some((real, _)) = probe(p).filter(|(real, _)| visible(real)) {
+            push(&["--ro-bind", &real, &real]);
+        }
+    }
     // Hide each credential directory behind an empty tmpfs (a file behind /dev/null), unless shared.
     if hide_secrets {
         for rel in SECRET_HOME_DIRS {
@@ -229,6 +320,40 @@ pub fn macos_sandbox_profile(
         p.push_str(&format!("(deny network-outbound (remote unix-socket (path-literal \"{MACOS_DNS_SOCKET}\")))\n"));
         // The single route out: the egress proxy on loopback.
         p.push_str(&format!("(allow network-outbound (remote ip \"localhost:{port}\"))\n"));
+    }
+    p
+}
+
+/// SBPL rules to append to a [`macos_sandbox_profile`] for `--isolate-fs`'s write protection: each of
+/// `protect` (see [`protected_paths`]) becomes `(deny file-write* …)`, a directory by `subpath`, a file
+/// or a missing path by `literal`. Missing paths are denied too, so an agent can't *create* a
+/// `~/.zshrc` you never had. A symlink is denied at both its path and its target. `pin_dir` (Keylo's
+/// data folder) gets a `literal` deny on the folder itself, so it can't be renamed or replaced, while
+/// files inside it stay writable for the sandboxed `keylo`.
+pub fn macos_write_protection(pin_dir: Option<&str>, protect: &[String], resolve: &dyn Fn(&str) -> Option<(String, bool)>) -> String {
+    let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+    let mut p = String::new();
+    if let Some(d) = pin_dir {
+        let d = d.trim_end_matches('/');
+        p.push_str(&format!("(deny file-write* (literal \"{}\"))\n", esc(d)));
+        if let Some((real, true)) = resolve(d) {
+            if real != d {
+                p.push_str(&format!("(deny file-write* (literal \"{}\"))\n", esc(&real)));
+            }
+        }
+    }
+    for path in protect {
+        let mut targets = vec![(path.clone(), None)];
+        if let Some((real, is_dir)) = resolve(path) {
+            targets[0].1 = Some(is_dir && real == *path);
+            if real != *path {
+                targets.push((real, Some(is_dir)));
+            }
+        }
+        for (t, is_dir) in targets {
+            let filter = if is_dir == Some(true) { "subpath" } else { "literal" };
+            p.push_str(&format!("(deny file-write* ({filter} \"{}\"))\n", esc(&t)));
+        }
     }
     p
 }
@@ -338,6 +463,8 @@ mod shield_tests {
             false, // unshare_net
             None,
             &all_dirs,
+            None,
+            &[],
         );
         assert_eq!(argv[0], "/usr/bin/bwrap");
         assert!(argv.windows(2).any(|w| w[0] == "--bind" && w[1] == "/home/me")); // HOME stays
@@ -358,6 +485,8 @@ mod shield_tests {
             true,  // unshare_net
             Some("/tmp/keylo/p.sock"),
             &all_dirs,
+            None,
+            &[],
         );
         assert!(argv.iter().any(|s| s == "--unshare-net")); // fresh netns, loopback only
         assert!(!argv.windows(2).any(|w| w[0] == "--tmpfs" && w[1] == "/home/me/.ssh")); // not hidden
@@ -375,7 +504,7 @@ mod shield_tests {
             "/home/me/.netrc" => Some((p.to_string(), false)),
             _ => None,
         };
-        let argv = bwrap_command("/usr/bin/bwrap", "/home/me", &["sh".into()], &[], true, false, None, &probe);
+        let argv = bwrap_command("/usr/bin/bwrap", "/home/me", &["sh".into()], &[], true, false, None, &probe, None, &[]);
         assert!(argv.windows(2).any(|w| w[0] == "--tmpfs" && w[1] == "/home/me/.ssh"));
         assert!(argv.windows(3).any(|w| w[0] == "--ro-bind" && w[1] == "/dev/null" && w[2] == "/home/me/.netrc"));
         // A missing path is never a mount target (bwrap would fail to mount over it).
@@ -391,10 +520,86 @@ mod shield_tests {
             "/home/me/.azure" => Some(("/mnt/c/Users/me/.azure".to_string(), true)),
             _ => None,
         };
-        let argv = bwrap_command("/usr/bin/bwrap", "/home/me", &["sh".into()], &[], true, false, None, &probe);
+        let argv = bwrap_command("/usr/bin/bwrap", "/home/me", &["sh".into()], &[], true, false, None, &probe, None, &[]);
         assert!(argv.windows(2).any(|w| w[0] == "--tmpfs" && w[1] == "/home/me/dotfiles/ssh")); // the real dir
         assert!(!argv.iter().any(|s| s.starts_with("/mnt/c"))); // invisible inside → no mount
         assert!(!argv.iter().any(|s| s == "/home/me/.azure"));
+    }
+
+    #[test]
+    fn protected_paths_cover_policy_persistence_and_the_repos_hooks() {
+        // cwd is /home/me/src/app/sub; the repository root is /home/me/src/app.
+        let probe = |p: &str| (p == "/home/me/src/app/.git").then(|| (p.to_string(), true));
+        let shares = vec![".gitconfig".to_string()];
+        let p = protected_paths("/home/me", "/home/me/.local/share/Keylo", "/home/me/src/app/sub", &shares, &probe);
+        assert!(p.contains(&"/home/me/.local/share/Keylo/config.json".to_string()));
+        assert!(p.contains(&"/home/me/.local/share/Keylo/categories.json".to_string()));
+        assert!(!p.iter().any(|x| x.ends_with("audit.log") || x.ends_with("vault.json") || x.ends_with("keylo.db")));
+        assert!(p.contains(&"/home/me/.bashrc".to_string()));
+        assert!(p.contains(&"/home/me/.config/systemd".to_string()));
+        assert!(!p.contains(&"/home/me/.gitconfig".to_string())); // shared → stays writable
+        assert!(p.contains(&"/home/me/src/app/.git/hooks".to_string()));
+    }
+
+    #[test]
+    fn bwrap_pins_the_data_dir_and_mounts_protected_paths_read_only() {
+        let probe = |p: &str| match p {
+            "/home/me/.local/share/Keylo" => Some((p.to_string(), true)),
+            "/home/me/.local/share/Keylo/config.json" | "/home/me/.bashrc" => Some((p.to_string(), false)),
+            "/home/me/.zshrc" => Some(("/home/me/dotfiles/zshrc".to_string(), false)), // stow-managed
+            _ => None,
+        };
+        let protect: Vec<String> =
+            ["/home/me/.local/share/Keylo/config.json", "/home/me/.bashrc", "/home/me/.zshrc", "/home/me/.profile"]
+                .map(String::from)
+                .to_vec();
+        let argv = bwrap_command(
+            "/usr/bin/bwrap",
+            "/home/me",
+            &["sh".into()],
+            &[],
+            true,
+            false,
+            None,
+            &probe,
+            Some("/home/me/.local/share/Keylo"),
+            &protect,
+        );
+        let has3 = |a: &str, b: &str, c: &str| argv.windows(3).any(|w| w[0] == a && w[1] == b && w[2] == c);
+        // The data dir becomes its own mount point (can't be renamed or replaced from inside)...
+        assert!(has3("--bind", "/home/me/.local/share/Keylo", "/home/me/.local/share/Keylo"));
+        // ...and its policy file, a dotfile, and a symlinked dotfile's target are read-only.
+        assert!(has3("--ro-bind", "/home/me/.local/share/Keylo/config.json", "/home/me/.local/share/Keylo/config.json"));
+        assert!(has3("--ro-bind", "/home/me/.bashrc", "/home/me/.bashrc"));
+        assert!(has3("--ro-bind", "/home/me/dotfiles/zshrc", "/home/me/dotfiles/zshrc"));
+        // A missing file isn't mounted (bwrap can't, and creating it would change shell behavior).
+        assert!(!argv.iter().any(|s| s == "/home/me/.profile"));
+        // Order: the pin comes after $HOME's bind, and the read-only file after the pin.
+        let pos = |a: &str, b: &str| argv.windows(2).position(|w| w[0] == a && w[1] == b).unwrap();
+        assert!(pos("--bind", "/home/me") < pos("--bind", "/home/me/.local/share/Keylo"));
+        assert!(pos("--bind", "/home/me/.local/share/Keylo") < pos("--ro-bind", "/home/me/.local/share/Keylo/config.json"));
+    }
+
+    #[test]
+    fn macos_write_protection_denies_writes_and_pins_the_data_dir() {
+        let resolve = |p: &str| match p {
+            "/Users/me/.config/git" => Some((p.to_string(), true)),
+            "/Users/me/.bashrc" => Some((p.to_string(), false)),
+            "/Users/me/.zshrc" => Some(("/Users/me/dotfiles/zshrc".to_string(), false)),
+            _ => None,
+        };
+        let protect: Vec<String> = ["/Users/me/.config/git", "/Users/me/.bashrc", "/Users/me/.zshrc", "/Users/me/.zprofile"]
+            .map(String::from)
+            .to_vec();
+        let frag = macos_write_protection(Some("/Users/me/Library/Application Support/Keylo/"), &protect, &resolve);
+        assert!(frag.contains("(deny file-write* (literal \"/Users/me/Library/Application Support/Keylo\"))"));
+        assert!(frag.contains("(deny file-write* (subpath \"/Users/me/.config/git\"))"));
+        assert!(frag.contains("(deny file-write* (literal \"/Users/me/.bashrc\"))"));
+        // A symlink: the link and its target.
+        assert!(frag.contains("(deny file-write* (literal \"/Users/me/.zshrc\"))"));
+        assert!(frag.contains("(deny file-write* (literal \"/Users/me/dotfiles/zshrc\"))"));
+        // A missing file is denied too, so it can't be created.
+        assert!(frag.contains("(deny file-write* (literal \"/Users/me/.zprofile\"))"));
     }
 }
 
