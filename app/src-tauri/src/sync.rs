@@ -1,11 +1,12 @@
 //! The app's side of syncing (see keylo_core::sync): Settings → Sync, and syncing in the background
 //! while Keylo is unlocked: every 30 seconds, and within a few seconds of another device's file
-//! changing in the folder.
+//! changing in the folder. While the mass-deletion guard holds a sync back, the background sync
+//! backs off to every few minutes until you act (review and delete everywhere, or restore).
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use keylo_core::sync::{self, Device, Report, Status};
+use keylo_core::sync::{self, Device, PendingDeletions, Report, Status, SyncOptions};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
@@ -77,6 +78,43 @@ pub async fn sync_now(app: AppHandle, state: State<'_, AppState>) -> Res<Report>
     Ok(report)
 }
 
+/// The secrets deleted here that a sync would delete everywhere (names only), for review.
+#[tauri::command]
+pub async fn sync_pending_deletions(state: State<'_, AppState>) -> Res<PendingDeletions> {
+    require_unlocked(&state)?;
+    blocking(|| sync::pending_deletions(&Device::local())).await
+}
+
+/// Publishes the deletions you reviewed: exactly `count` of them (a different count now refuses),
+/// after the identity check, every time.
+#[tauri::command]
+pub async fn sync_delete_missing(window: WebviewWindow, app: AppHandle, state: State<'_, AppState>, count: usize) -> Res<Report> {
+    require_unlocked(&state)?;
+    let what = if count == 1 { "1 secret".to_string() } else { format!("{count} secrets") };
+    confirm(&window, &format!("Keylo: delete {what} on every device")).await?;
+    let opts = SyncOptions { allow_deletions: Some(count), via: Some("you (app)".into()) };
+    let report = blocking(move || sync::sync_with(&Device::local(), &opts)).await?;
+    announce(&app, &report);
+    let _ = app.emit("keylo://data-changed", ());
+    Ok(report)
+}
+
+/// Brings back the secrets deleted here that aren't synced, from the sync folder, then syncs.
+/// Returns how many came back.
+#[tauri::command]
+pub async fn sync_restore_missing(window: WebviewWindow, app: AppHandle, state: State<'_, AppState>) -> Res<usize> {
+    ensure(&window, &state, "Unlock Keylo", false).await?;
+    let restored = blocking(|| sync::restore_missing(&Device::local())).await?;
+    let _ = app.emit("keylo://data-changed", ());
+    match blocking(|| sync::sync(&Device::local())).await {
+        Ok(report) => announce(&app, &report),
+        Err(_) => {
+            let _ = app.emit("keylo://synced", ());
+        }
+    }
+    Ok(restored)
+}
+
 #[tauri::command]
 pub async fn sync_rename(name: String) -> Res<()> {
     blocking(move || sync::rename_device(&Device::local(), &name)).await
@@ -92,8 +130,14 @@ pub async fn sync_leave() -> Res<()> {
     blocking(|| sync::leave(&Device::local())).await
 }
 
+/// How often the background sync retries while the mass-deletion guard holds it back. Acting on it
+/// (Sync now, Review and delete everywhere, Restore them) clears the hold and the usual cadence resumes.
+const BLOCKED_RETRY: Duration = Duration::from_secs(5 * 60);
+
 /// Syncs in the background while Keylo is unlocked (a sync reads every value, so never while it's
-/// locked): every 30 seconds, and soon after another device's file changes in the folder.
+/// locked): every 30 seconds, and soon after another device's file changes in the folder. While
+/// the mass-deletion guard holds it back, only every few minutes (a retry can't succeed until you
+/// act, and each one would read every value); keylo_core::sync logs the hold once per count.
 pub fn watch(app: AppHandle) {
     std::thread::spawn(move || {
         let mut last_sync: Option<Instant> = None;
@@ -110,8 +154,10 @@ pub fn watch(app: AppHandle) {
                 continue;
             }
             let stamp = sync::folder_stamp(&config);
-            let due = last_sync.is_none_or(|t| t.elapsed() >= Duration::from_secs(30));
-            if !due && stamp == last_stamp {
+            let blocked = config.last.as_ref().is_some_and(|l| !l.ok && l.pending_deletions.is_some());
+            let every = if blocked { BLOCKED_RETRY } else { Duration::from_secs(30) };
+            let due = last_sync.is_none_or(|t| t.elapsed() >= every);
+            if !due && (blocked || stamp == last_stamp) {
                 continue;
             }
             last_stamp = stamp;

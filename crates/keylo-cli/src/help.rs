@@ -95,6 +95,8 @@ const SECTIONS: &[Section] = &[
             e("sync create", "FOLDER [--name N]", "Start syncing: a new vault in a folder your devices share"),
             e("sync join", "FOLDER [--name N]", "Join from another device (asks for the code)"),
             e("sync", "rename NAME | forget DEVICE | leave", "Manage the sync set"),
+            e("sync", "--delete-missing [--yes N]", "Review secrets deleted here that sync holds back, then delete them everywhere"),
+            e("sync", "--restore-missing", "Bring back secrets deleted here that aren't synced, from the sync folder"),
         ],
     },
     Section {

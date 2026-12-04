@@ -67,6 +67,8 @@ const SYNCED_FILES: &[&str] = &["types.json", "categories.json"];
 /// Moves made here since the last sync (see the module docs).
 const MOVES_FILE: &str = "sync-moves.json";
 const MAX_MOVE_NOTES: usize = 5000;
+/// Backups made before a confirmed mass deletion is published (see [`sync_with`]).
+pub const BACKUP_DIR: &str = "sync-backups";
 
 // ---------------------------------------------------------------------------- the device
 
@@ -114,6 +116,10 @@ pub struct LastSync {
     pub at: DateTime<Utc>,
     pub ok: bool,
     pub summary: String,
+    /// Set when the sync was held back by the mass-deletion guard: how many secrets deleted here
+    /// aren't synced (see [`pending_deletions`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_deletions: Option<usize>,
 }
 
 /// What a sync did.
@@ -132,6 +138,50 @@ pub struct Report {
     pub devices: usize,
     /// Secrets another device moved, `(old, new)`, whose references here followed them.
     pub moved: Vec<(String, String)>,
+    /// Secrets deleted here that this sync published as deletions past the mass-deletion guard,
+    /// because you confirmed them ([`SyncOptions::allow_deletions`]).
+    pub deleted_everywhere: usize,
+    /// The backup made of those secrets before their deletion was published (see [`sync_with`]).
+    pub backup: Option<PathBuf>,
+}
+
+/// Options for [`sync_with`].
+#[derive(Debug, Default, Clone)]
+pub struct SyncOptions {
+    /// Publish this device's pending deletions even past the mass-deletion guard. The number is
+    /// the count you reviewed ([`pending_deletions`]): if it differs when the sync runs, nothing is
+    /// synced, so a confirmation never covers more (or other) deletions than you saw.
+    pub allow_deletions: Option<usize>,
+    /// Who confirmed, for the audit log ("you (cli)", "you (app)").
+    pub via: Option<String>,
+}
+
+/// Secrets deleted on this device whose deletion isn't synced yet, for review before
+/// [`SyncOptions::allow_deletions`] publishes them.
+#[derive(Debug, Default, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingDeletions {
+    /// Secrets deleted here since the last sync (moves don't count).
+    pub count: usize,
+    /// Secrets the last sync had.
+    pub synced: usize,
+    /// Whether the mass-deletion guard holds them back (a plain sync refuses).
+    pub blocked: bool,
+    /// By top-level folder, largest first.
+    pub folders: Vec<FolderDeletions>,
+    /// How many still have their last synced copy in the sync folder: those are backed up before
+    /// a confirmed deletion is published, and come back with [`restore_missing`].
+    pub recoverable: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderDeletions {
+    /// The top-level folder ("" for secrets outside any folder).
+    pub folder: String,
+    pub count: usize,
+    /// The secrets' full names, sorted.
+    pub names: Vec<String>,
 }
 
 impl Report {
@@ -146,6 +196,11 @@ impl Report {
             0 => {}
             1 => parts.push("1 change sent".into()),
             n => parts.push(format!("{n} changes sent")),
+        }
+        match self.deleted_everywhere {
+            0 => {}
+            1 => parts.push("1 secret deleted on every device".into()),
+            n => parts.push(format!("{n} secrets deleted on every device")),
         }
         match self.moved.len() {
             0 => {}
@@ -451,6 +506,10 @@ struct Record {
     /// A deletion that is a move: the record key the secret moved to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     moved_to: Option<String>,
+    /// A deletion you confirmed as part of a mass deletion (`keylo sync --delete-missing`): other
+    /// devices apply it without their own mass-deletion guard. Older Keylo ignores it (and guards).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    confirmed: bool,
     /// HMAC of the content under the vault key: equal digests, equal content.
     digest: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -597,6 +656,8 @@ struct Meta {
     digest: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     moved_to: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    confirmed: bool,
 }
 
 impl State {
@@ -637,9 +698,19 @@ struct LocalItem {
 /// Syncs once: reads the other devices' files, applies their changes here, and writes this device's
 /// file. Only one sync runs at a time per data folder.
 pub fn sync(dev: &Device) -> Result<Report> {
+    sync_with(dev, &SyncOptions::default())
+}
+
+/// [`sync`] with options. With [`SyncOptions::allow_deletions`] it publishes this device's pending
+/// deletions past the mass-deletion guard, after backing up their last synced copies to
+/// `sync-backups/` in the data folder (a regular Keylo backup whose password is the sync join
+/// code), and records one audit entry.
+pub fn sync_with(dev: &Device, opts: &SyncOptions) -> Result<Report> {
     let mut config = load_config(dev)?.ok_or_else(not_set_up)?;
     let _lock = SyncLock::take(&dev.data_dir)?;
-    let result = sync_locked(dev, &config);
+    let mut blocked = None;
+    let result = sync_locked(dev, &config, opts, &mut blocked);
+    let was_blocked = config.last.as_ref().and_then(|l| l.pending_deletions);
     config.last = Some(LastSync {
         at: Utc::now(),
         ok: result.is_ok(),
@@ -647,6 +718,7 @@ pub fn sync(dev: &Device) -> Result<Report> {
             Ok(r) => r.summary(),
             Err(e) => e.to_string(),
         },
+        pending_deletions: blocked,
     });
     if let Err(e) = save_config(dev, &config) {
         crate::diag::warn("sync", format!("couldn't save the sync state: {e}"));
@@ -657,12 +729,58 @@ pub fn sync(dev: &Device) -> Result<Report> {
                 crate::diag::warn("sync", format!("couldn't apply {e}"));
             }
         }
+        // Held back by the mass-deletion guard: logged when that starts or its count changes, not on
+        // every retry.
+        Err(_) if blocked.is_some() && blocked == was_blocked => {}
         Err(e) => crate::diag::warn("sync", format!("sync failed: {e}")),
     }
     result
 }
 
-fn sync_locked(dev: &Device, config: &SyncConfig) -> Result<Report> {
+/// The secrets deleted on this device that the next sync would delete everywhere, by folder.
+/// Reads only: nothing is synced or written.
+pub fn pending_deletions(dev: &Device) -> Result<PendingDeletions> {
+    let config = load_config(dev)?.ok_or_else(not_set_up)?;
+    let key = load_key(dev)?;
+    let mut state = State::load(dev)?;
+    let local = read_local(dev, &key)?;
+    let notes = load_move_notes(&dev.data_dir);
+    let mine = local_records(&config, &key, &mut state, &local, &notes);
+    let gone = deleted_here(&mine);
+    let synced = synced_count(&state);
+    let copies = last_copies(&config, &key, &gone).unwrap_or_default();
+    Ok(PendingDeletions {
+        count: gone.len(),
+        synced,
+        blocked: too_many(gone.len(), synced),
+        folders: by_folder(&gone, &copies),
+        recoverable: copies.len(),
+    })
+}
+
+/// Brings back the secrets deleted here whose deletion isn't synced yet, from their last synced
+/// copies in the sync folder (the undo for a store that was reset or emptied by mistake). Returns
+/// how many came back; the next sync then has nothing to delete.
+pub fn restore_missing(dev: &Device) -> Result<usize> {
+    let config = load_config(dev)?.ok_or_else(not_set_up)?;
+    let _lock = SyncLock::take(&dev.data_dir)?;
+    let key = load_key(dev)?;
+    let mut state = State::load(dev)?;
+    let local = read_local(dev, &key)?;
+    let notes = load_move_notes(&dev.data_dir);
+    let mine = local_records(&config, &key, &mut state, &local, &notes);
+    let gone = deleted_here(&mine);
+    let copies = last_copies(&config, &key, &gone)?;
+    let mut restored = 0;
+    for record in copies.values() {
+        let Some(p) = &record.secret else { continue };
+        save_synced(dev, draft_of(p)?, None)?;
+        restored += 1;
+    }
+    Ok(restored)
+}
+
+fn sync_locked(dev: &Device, config: &SyncConfig, opts: &SyncOptions, blocked: &mut Option<usize>) -> Result<Report> {
     let key = load_key(dev)?;
     let header = read_vault_file(&config.folder)?;
     if header.vault != config.vault {
@@ -676,37 +794,44 @@ fn sync_locked(dev: &Device, config: &SyncConfig) -> Result<Report> {
     let notes = load_move_notes(&dev.data_dir);
 
     // 2. This device's records: unchanged since the last sync keep their version; changes get a new one.
-    let mut mine: BTreeMap<String, (Record, bool)> = BTreeMap::new(); // key → (record, changed here since last sync)
-    let keys: Vec<String> = local.keys().chain(state.base.keys()).cloned().collect::<std::collections::BTreeSet<_>>().into_iter().collect();
-    for k in &keys {
-        let base = state.base.get(k).cloned();
-        let record = match (local.get(k), &base) {
-            (Some(item), Some(b)) if !b.deleted && b.digest == item.digest => {
-                (record_of(k, b.version, &b.by, false, item), false)
-            }
-            (Some(item), _) => {
-                let v = state.tick();
-                (record_of(k, v, &config.device_id, false, item), true)
-            }
-            (None, Some(b)) if b.deleted => (tombstone(k, b.version, &b.by, &b.digest, b.moved_to.clone()), false),
-            (None, Some(_)) => {
-                let v = state.tick();
-                (tombstone(k, v, &config.device_id, &deletion_digest(&key, k), moved_to(&notes, k, &local)), true)
-            }
-            (None, None) => continue,
-        };
-        mine.insert(k.clone(), record);
-    }
+    let mut mine = local_records(config, &key, &mut state, &local, &notes);
     report.sent = mine.values().filter(|(_, changed)| *changed).count();
 
     // A store that was emptied (a reinstalled OS, a reset keychain) with this device's sync state
-    // still in place would look like you deleted everything. Refuse rather than delete it everywhere.
-    let synced = state.base.iter().filter(|(k, m)| k.starts_with("secret:") && !m.deleted).count();
-    let gone_here = mine.iter().filter(|(k, (r, changed))| *changed && r.deleted && r.moved_to.is_none() && k.starts_with("secret:")).count();
-    if too_many(gone_here, synced) {
-        bail!(
-            "{gone_here} of the {synced} synced secrets are missing on this device, so nothing was synced (that would delete them on every device).              If this device's store was reset, stop syncing here and join again: joining deletes nothing, and brings them back.              If you meant to delete them, delete a few at a time."
-        );
+    // still in place would look like you deleted everything. Refuse rather than delete it everywhere,
+    // unless you reviewed these deletions and confirmed exactly this many.
+    let synced = synced_count(&state);
+    let gone = deleted_here(&mine);
+    let gone_here = gone.len();
+    let guarded = too_many(gone_here, synced);
+    match opts.allow_deletions {
+        Some(confirmed) if confirmed != gone_here => {
+            if guarded {
+                *blocked = Some(gone_here);
+            }
+            bail!(
+                "{gone_here} secrets are deleted on this device now, not the {confirmed} you confirmed, so nothing was synced. Review them again."
+            );
+        }
+        Some(_) => {}
+        None if guarded => {
+            *blocked = Some(gone_here);
+            bail!(
+                "{gone_here} of the {synced} synced secrets are missing on this device, so nothing was synced (that would delete them on every device). If you deleted them, review and confirm: Settings → Sync → Review and delete everywhere, or 'keylo sync --delete-missing'. If they went missing (a reset store), bring them back: Settings → Sync → Restore them, or 'keylo sync --restore-missing'."
+            );
+        }
+        None => {}
+    }
+    let confirmed = opts.allow_deletions.is_some() && gone_here > 0;
+    // The last copies of these secrets are about to leave every device: keep a backup here first.
+    let copies = if confirmed { last_copies(config, &key, &gone)? } else { BTreeMap::new() };
+    if confirmed {
+        report.backup = backup_copies(dev, &key, &copies)?;
+        for k in &gone {
+            if let Some((r, _)) = mine.get_mut(k) {
+                r.confirmed = true;
+            }
+        }
     }
 
     // 3. Every other device's newest record per key.
@@ -734,7 +859,7 @@ fn sync_locked(dev: &Device, config: &SyncConfig) -> Result<Report> {
     let arrives = |to: &Option<String>| to.as_ref().is_some_and(|t| theirs.get(t).is_some_and(|r| !r.deleted) || local.contains_key(t));
     let incoming = theirs
         .iter()
-        .filter(|(k, r)| r.deleted && !arrives(&r.moved_to) && k.starts_with("secret:") && local.contains_key(*k) && mine.get(*k).is_none_or(|(l, _)| r.newer_than(l)))
+        .filter(|(k, r)| r.deleted && !r.confirmed && !arrives(&r.moved_to) && k.starts_with("secret:") && local.contains_key(*k) && mine.get(*k).is_none_or(|(l, _)| r.newer_than(l)))
         .count();
     let here = local.keys().filter(|k| k.starts_with("secret:")).count();
     if too_many(incoming, here) {
@@ -787,6 +912,7 @@ fn sync_locked(dev: &Device, config: &SyncConfig) -> Result<Report> {
                     // mark that a deletion was a move, whichever side has it).
                     let mut w = if r.newer_than(l) { r.clone() } else { l.clone() };
                     w.moved_to = w.moved_to.or_else(|| l.moved_to.clone()).or_else(|| r.moved_to.clone());
+                    w.confirmed = l.confirmed || r.confirmed;
                     (w, None)
                 } else if base.is_none() && !l.deleted && !r.deleted {
                     // Never synced here, and another device has something different under this
@@ -834,7 +960,7 @@ fn sync_locked(dev: &Device, config: &SyncConfig) -> Result<Report> {
         if applied {
             new_base.insert(
                 k.clone(),
-                Meta { version: winner.version, by: winner.by.clone(), deleted: winner.deleted, digest: winner.digest.clone(), moved_to: winner.moved_to.clone() },
+                Meta { version: winner.version, by: winner.by.clone(), deleted: winner.deleted, digest: winner.digest.clone(), moved_to: winner.moved_to.clone(), confirmed: winner.confirmed },
             );
         } else if let Some(b) = base {
             new_base.insert(k.clone(), b.clone());
@@ -848,7 +974,7 @@ fn sync_locked(dev: &Device, config: &SyncConfig) -> Result<Report> {
             let (k, item) = local_secret(dev, &key, info)?;
             let v = state.tick();
             let record = record_of(&k, v, &config.device_id, false, &item);
-            new_base.insert(k.clone(), Meta { version: v, by: config.device_id.clone(), deleted: false, digest: item.digest.clone(), moved_to: None });
+            new_base.insert(k.clone(), Meta { version: v, by: config.device_id.clone(), deleted: false, digest: item.digest.clone(), moved_to: None, confirmed: false });
             merged.insert(k, record);
         }
     }
@@ -876,6 +1002,18 @@ fn sync_locked(dev: &Device, config: &SyncConfig) -> Result<Report> {
     // The moves noted here are in this device's file now.
     forget_move_notes(&dev.data_dir, &notes);
 
+    if confirmed {
+        report.deleted_everywhere = gone_here;
+        let folders: Vec<String> = by_folder(&gone, &copies)
+            .into_iter()
+            .map(|f| format!("{} ({})", if f.folder.is_empty() { "(no folder)" } else { &f.folder }, f.count))
+            .collect();
+        let via = opts.via.as_deref().unwrap_or("you");
+        if let Err(e) = crate::access::audit_in(&dev.data_dir, &format!("sync: delete everywhere (confirmed, {gone_here} secrets)"), &folders, None, via) {
+            crate::diag::warn("sync", format!("couldn't record the deletion in the audit log: {e}"));
+        }
+    }
+
     // Moves that arrived: make this device's own references follow the secrets.
     let arrived: Vec<(String, String)> = moves_in.into_iter().filter(|(old, new)| {
         matches!(dev.store.find(old), Ok(None)) && matches!(dev.store.find(new), Ok(Some(_)))
@@ -892,12 +1030,153 @@ fn too_many(deleted: usize, total: usize) -> bool {
     deleted > 5 && deleted * 2 > total
 }
 
+/// This device's records for every key it has now or had at the last sync: unchanged ones keep
+/// their version; changes get a new one. Value: (record, changed here since the last sync).
+fn local_records(
+    config: &SyncConfig,
+    key: &[u8],
+    state: &mut State,
+    local: &BTreeMap<String, LocalItem>,
+    notes: &[MoveNote],
+) -> BTreeMap<String, (Record, bool)> {
+    let mut mine = BTreeMap::new();
+    let keys: std::collections::BTreeSet<String> = local.keys().chain(state.base.keys()).cloned().collect();
+    for k in &keys {
+        let base = state.base.get(k).cloned();
+        let record = match (local.get(k), &base) {
+            (Some(item), Some(b)) if !b.deleted && b.digest == item.digest => (record_of(k, b.version, &b.by, false, item), false),
+            (Some(item), _) => {
+                let v = state.tick();
+                (record_of(k, v, &config.device_id, false, item), true)
+            }
+            (None, Some(b)) if b.deleted => {
+                let mut t = tombstone(k, b.version, &b.by, &b.digest, b.moved_to.clone());
+                t.confirmed = b.confirmed;
+                (t, false)
+            }
+            (None, Some(_)) => {
+                let v = state.tick();
+                (tombstone(k, v, &config.device_id, &deletion_digest(key, k), moved_to(notes, k, local)), true)
+            }
+            (None, None) => continue,
+        };
+        mine.insert(k.clone(), record);
+    }
+    mine
+}
+
+/// Secrets the last sync had (not deleted).
+fn synced_count(state: &State) -> usize {
+    state.base.iter().filter(|(k, m)| k.starts_with("secret:") && !m.deleted).count()
+}
+
+/// Record keys of the secrets deleted here since the last sync (moves aren't deletions).
+fn deleted_here(mine: &BTreeMap<String, (Record, bool)>) -> Vec<String> {
+    mine.iter()
+        .filter(|(k, (r, changed))| *changed && r.deleted && r.moved_to.is_none() && k.starts_with("secret:"))
+        .map(|(k, _)| k.clone())
+        .collect()
+}
+
+/// The newest copy (not a deletion) of each of `keys` in the sync folder's device files, this
+/// device's own included: what those secrets were when they last synced.
+fn last_copies(config: &SyncConfig, key: &[u8], keys: &[String]) -> Result<BTreeMap<String, Record>> {
+    let mut out: BTreeMap<String, Record> = BTreeMap::new();
+    if keys.is_empty() {
+        return Ok(out);
+    }
+    let wanted: std::collections::HashSet<&String> = keys.iter().collect();
+    for (_, file) in read_device_files(config, key, true)? {
+        for r in file.records {
+            if r.deleted || r.secret.is_none() || !wanted.contains(&r.key) {
+                continue;
+            }
+            match out.get(&r.key) {
+                Some(have) if !r.newer_than(have) => {}
+                _ => {
+                    out.insert(r.key.clone(), r);
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Groups deleted secrets by top-level folder, largest first. Names come from their last synced
+/// copies when known (record keys are lower-cased).
+fn by_folder(keys: &[String], copies: &BTreeMap<String, Record>) -> Vec<FolderDeletions> {
+    let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for k in keys {
+        let name = copies
+            .get(k)
+            .and_then(|r| r.secret.as_ref())
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| k.strip_prefix("secret:").unwrap_or(k).to_string());
+        let folder = name.split_once('/').map(|(f, _)| f.to_string()).unwrap_or_default();
+        groups.entry(folder.to_lowercase()).or_default().push(name);
+    }
+    let mut out: Vec<FolderDeletions> = groups
+        .into_values()
+        .map(|mut names| {
+            names.sort_by_key(|n| n.to_lowercase());
+            let folder = names[0].split_once('/').map(|(f, _)| f.to_string()).unwrap_or_default();
+            FolderDeletions { folder, count: names.len(), names }
+        })
+        .collect();
+    out.sort_by(|a, b| b.count.cmp(&a.count).then(a.folder.to_lowercase().cmp(&b.folder.to_lowercase())));
+    out
+}
+
+/// Writes the last synced copies of secrets about to be deleted everywhere to
+/// `sync-backups/deleted-{time}.keylo` in the data folder: a regular Keylo backup (Settings →
+/// Backup → Restore, or `keylo restore`), whose password is this vault's sync join code. None when
+/// there was nothing to keep.
+fn backup_copies(dev: &Device, key: &[u8], copies: &BTreeMap<String, Record>) -> Result<Option<PathBuf>> {
+    let mut secrets = Vec::new();
+    for r in copies.values() {
+        let Some(p) = &r.secret else { continue };
+        let value = Zeroizing::new(
+            base64::engine::general_purpose::STANDARD.decode(&p.value).map_err(|_| Error::msg("a synced copy's value isn't valid"))?,
+        );
+        secrets.push(crate::backup::BackupSecret {
+            name: p.name.clone(),
+            category: p.category.clone(),
+            username: p.username.clone(),
+            notes: p.notes.clone(),
+            icon: p.icon.clone(),
+            color: p.color.clone(),
+            value,
+            type_id: p.type_id.clone(),
+            fields: (!p.fields.is_empty()).then(|| p.fields.clone()),
+            egress: p.egress.clone(),
+            commands: p.commands.clone(),
+        });
+    }
+    if secrets.is_empty() {
+        return Ok(None);
+    }
+    let contents = crate::backup::BackupContents {
+        created_at: chrono::Local::now().fixed_offset(),
+        secrets,
+        categories: BTreeMap::new(),
+        icons: BTreeMap::new(),
+        types: Vec::new(),
+    };
+    let dir = dev.data_dir.join(BACKUP_DIR);
+    fs::create_dir_all(&dir)?;
+    let path = dir.join(format!("deleted-{}.{}", chrono::Local::now().format("%Y%m%d-%H%M%S"), crate::backup::FILE_EXTENSION));
+    let password = Zeroizing::new(encode_code(key));
+    crate::backup::write(&contents, &path, &password, crate::backup::DEFAULT_ITERATIONS)
+        .map_err(|e| Error::msg(format!("Couldn't back up the secrets before deleting them, so nothing was synced: {e}")))?;
+    Ok(Some(path))
+}
+
 fn record_of(key: &str, version: u64, by: &str, deleted: bool, item: &LocalItem) -> Record {
-    Record { key: key.to_string(), version, by: by.to_string(), deleted, moved_to: None, digest: item.digest.clone(), secret: item.secret.clone(), file: item.file.clone() }
+    Record { key: key.to_string(), version, by: by.to_string(), deleted, moved_to: None, confirmed: false, digest: item.digest.clone(), secret: item.secret.clone(), file: item.file.clone() }
 }
 
 fn tombstone(key: &str, version: u64, by: &str, digest: &str, moved_to: Option<String>) -> Record {
-    Record { key: key.to_string(), version, by: by.to_string(), deleted: true, moved_to, digest: digest.to_string(), secret: None, file: None }
+    Record { key: key.to_string(), version, by: by.to_string(), deleted: true, moved_to, confirmed: false, digest: digest.to_string(), secret: None, file: None }
 }
 
 // ---------------------------------------------------------------------------- the move journal
@@ -1556,6 +1835,76 @@ mod tests {
         sync(&a).unwrap();
         sync(&b).unwrap();
         assert_eq!(names(&b).len(), 7);
+    }
+
+    fn mass_delete(a: &Device, b: &Device) {
+        for i in 0..8 {
+            put(a, &format!("s{i}"), &format!("v{i}"));
+        }
+        put(a, "work/keep", "k");
+        sync(a).unwrap();
+        sync(b).unwrap();
+        for i in 0..8 {
+            a.store.delete(&path(&format!("s{i}"))).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_mass_deletion_needs_a_confirmation_of_its_exact_count() {
+        let (a, b, _) = pair();
+        mass_delete(&a, &b);
+
+        // Without a confirmation the guard holds, as before, and says how to go on.
+        let e = sync(&a).unwrap_err().to_string();
+        assert!(e.contains("missing on this device") && e.contains("--delete-missing"), "{e}");
+        assert_eq!(status(&a).unwrap().unwrap().last.unwrap().pending_deletions, Some(8));
+
+        // The preview names them by folder, without syncing.
+        let p = pending_deletions(&a).unwrap();
+        assert_eq!((p.count, p.synced, p.blocked, p.recoverable), (8, 9, true, 8));
+        assert_eq!(p.folders.len(), 1);
+        assert_eq!(p.folders[0].folder, "dev");
+        assert_eq!(p.folders[0].names[0], "dev/s0");
+
+        // A confirmation of another count is refused with the count there is now.
+        let opts = |n| SyncOptions { allow_deletions: Some(n), via: Some("test".into()) };
+        let e = sync_with(&a, &opts(7)).unwrap_err().to_string();
+        assert!(e.contains("8 secrets are deleted") && e.contains("not the 7"), "{e}");
+        sync(&b).unwrap();
+        assert_eq!(names(&b).len(), 9, "nothing was deleted on the other device");
+
+        // The matching count publishes them, after a backup readable with the join code.
+        let r = sync_with(&a, &opts(8)).unwrap();
+        assert_eq!(r.deleted_everywhere, 8);
+        let backup = r.backup.expect("a backup");
+        let kept = crate::backup::read(&backup, &join_code(&a).unwrap()).unwrap();
+        assert_eq!(kept.secrets.len(), 8);
+        assert!(kept.secrets.iter().any(|s| s.name == "dev/s3" && &s.value[..] == b"v3"));
+        let last = status(&a).unwrap().unwrap().last.unwrap();
+        assert!(last.ok && last.pending_deletions.is_none());
+        let audit = fs::read_to_string(crate::access::audit_path_in(&a.data_dir)).unwrap();
+        assert!(audit.contains("delete everywhere (confirmed, 8 secrets)") && audit.contains("dev (8)"), "{audit}");
+
+        // The other device applies them, past its own guard, and keeps the rest.
+        sync(&b).unwrap();
+        assert_eq!(names(&b).len(), 1);
+        // Later syncs carry on as usual.
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        assert_eq!(pending_deletions(&a).unwrap().count, 0);
+    }
+
+    #[test]
+    fn missing_secrets_can_be_restored_from_the_sync_folder() {
+        let (a, b, _) = pair();
+        mass_delete(&a, &b);
+        assert!(sync(&a).is_err());
+        assert_eq!(restore_missing(&a).unwrap(), 8);
+        assert_eq!(value(&a, "s5").as_deref(), Some("v5"));
+        let r = sync(&a).unwrap();
+        assert_eq!(r.sent, 0, "nothing to send: they're as they were");
+        sync(&b).unwrap();
+        assert_eq!(names(&b).len(), 9);
     }
 
     #[test]

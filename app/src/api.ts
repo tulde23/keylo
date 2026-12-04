@@ -517,7 +517,8 @@ export interface SyncStatus {
   folder: string;
   deviceId: string;
   deviceName: string;
-  last: { at: string; ok: boolean; summary: string } | null;
+  /** `pendingDeletions`: the last sync was held back because this many secrets deleted here would be deleted everywhere. */
+  last: { at: string; ok: boolean; summary: string; pendingDeletions?: number | null } | null;
   devices: SyncDevice[];
   /** Why the folder couldn't be read, if it couldn't. */
   problem: string | null;
@@ -529,6 +530,20 @@ export interface SyncReport {
   conflicts: string[];
   errors: string[];
   devices: number;
+  /** Deletions confirmed and published past the mass-deletion guard. */
+  deletedEverywhere: number;
+  /** The backup made of those secrets first, if any. */
+  backup: string | null;
+}
+
+/** Secrets deleted on this device whose deletion isn't synced yet (syncPendingDeletions). */
+export interface PendingDeletions {
+  count: number;
+  synced: number;
+  blocked: boolean;
+  folders: { folder: string; count: number; names: string[] }[];
+  /** How many still have a synced copy: backed up before deleting, and restorable. */
+  recoverable: number;
 }
 
 /** latest.json from the newest release, compared with this build. */
@@ -722,6 +737,9 @@ export const api = {
   syncJoin: (folder: string, name: string, code: string) => invoke<SyncReport>("sync_join", { folder, name, code }),
   syncCode: () => invoke<string>("sync_code"),
   syncNow: () => invoke<SyncReport>("sync_now"),
+  syncPendingDeletions: () => invoke<PendingDeletions>("sync_pending_deletions"),
+  syncDeleteMissing: (count: number) => invoke<SyncReport>("sync_delete_missing", { count }),
+  syncRestoreMissing: () => invoke<number>("sync_restore_missing"),
   syncRename: (name: string) => invoke<void>("sync_rename", { name }),
   syncForget: (id: string) => invoke<void>("sync_forget", { id }),
   syncLeave: () => invoke<void>("sync_leave"),
