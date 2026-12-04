@@ -36,6 +36,7 @@ pub mod sandbox_profiles;
 pub mod pm_import;
 pub mod redactor;
 pub mod refs;
+pub mod relocate;
 pub mod search;
 pub mod secrets;
 pub mod services;

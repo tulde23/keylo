@@ -24,6 +24,17 @@
 //!
 //! What doesn't sync: access keys and agents' grants, the audit log, settings, pins and recent
 //! uses, the session. They belong to each device.
+//!
+//! **Moves.** Records are keyed by path, so a moved secret is a deletion of the old path and a new
+//! record at the new one: another device deletes the old copy and adds the new (no data is lost,
+//! and the old path doesn't come back, as the deletion is newer than its last version there). A
+//! move made with [`crate::relocate`] is also noted in a local journal (`sync-moves.json`); the
+//! next sync marks the old path's deletion with the path it moved to (`moved_to`). Marked
+//! deletions don't count towards the mass-deletion guard (a folder of many secrets can be moved),
+//! and a device that applies one makes its own references follow: pins, recent uses and the
+//! headless set always; access-key grants, sandbox profiles and the secret's signed rules only when
+//! it can sign without asking (otherwise they keep the old path and fail closed, as before). Devices
+//! running an older Keylo ignore the mark and see a deletion and an addition.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -53,6 +64,9 @@ const KEY_ENTROPY: &[u8] = b"keylo:sync:key:v1";
 const STATE_ENTROPY: &[u8] = b"keylo:sync:state:v1";
 /// Files in the data folder that sync whole (newest wins).
 const SYNCED_FILES: &[&str] = &["types.json", "categories.json"];
+/// Moves made here since the last sync (see the module docs).
+const MOVES_FILE: &str = "sync-moves.json";
+const MAX_MOVE_NOTES: usize = 5000;
 
 // ---------------------------------------------------------------------------- the device
 
@@ -116,6 +130,8 @@ pub struct Report {
     pub errors: Vec<String>,
     /// Other devices whose files were read.
     pub devices: usize,
+    /// Secrets another device moved, `(old, new)`, whose references here followed them.
+    pub moved: Vec<(String, String)>,
 }
 
 impl Report {
@@ -130,6 +146,11 @@ impl Report {
             0 => {}
             1 => parts.push("1 change sent".into()),
             n => parts.push(format!("{n} changes sent")),
+        }
+        match self.moved.len() {
+            0 => {}
+            1 => parts.push("1 secret moved".into()),
+            n => parts.push(format!("{n} secrets moved")),
         }
         if !self.conflicts.is_empty() {
             parts.push(format!("{} conflict copies kept", self.conflicts.len()));
@@ -427,6 +448,9 @@ struct Record {
     by: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     deleted: bool,
+    /// A deletion that is a move: the record key the secret moved to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    moved_to: Option<String>,
     /// HMAC of the content under the vault key: equal digests, equal content.
     digest: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -571,6 +595,8 @@ struct Meta {
     #[serde(default)]
     deleted: bool,
     digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    moved_to: Option<String>,
 }
 
 impl State {
@@ -645,8 +671,9 @@ fn sync_locked(dev: &Device, config: &SyncConfig) -> Result<Report> {
     let mut state = State::load(dev)?;
     let mut report = Report::default();
 
-    // 1. This device, now.
+    // 1. This device, now, and the moves made here since the last sync.
     let local = read_local(dev, &key)?;
+    let notes = load_move_notes(&dev.data_dir);
 
     // 2. This device's records: unchanged since the last sync keep their version; changes get a new one.
     let mut mine: BTreeMap<String, (Record, bool)> = BTreeMap::new(); // key → (record, changed here since last sync)
@@ -661,10 +688,10 @@ fn sync_locked(dev: &Device, config: &SyncConfig) -> Result<Report> {
                 let v = state.tick();
                 (record_of(k, v, &config.device_id, false, item), true)
             }
-            (None, Some(b)) if b.deleted => (tombstone(k, b.version, &b.by, &b.digest), false),
+            (None, Some(b)) if b.deleted => (tombstone(k, b.version, &b.by, &b.digest, b.moved_to.clone()), false),
             (None, Some(_)) => {
                 let v = state.tick();
-                (tombstone(k, v, &config.device_id, &deletion_digest(&key, k)), true)
+                (tombstone(k, v, &config.device_id, &deletion_digest(&key, k), moved_to(&notes, k, &local)), true)
             }
             (None, None) => continue,
         };
@@ -675,7 +702,7 @@ fn sync_locked(dev: &Device, config: &SyncConfig) -> Result<Report> {
     // A store that was emptied (a reinstalled OS, a reset keychain) with this device's sync state
     // still in place would look like you deleted everything. Refuse rather than delete it everywhere.
     let synced = state.base.iter().filter(|(k, m)| k.starts_with("secret:") && !m.deleted).count();
-    let gone_here = mine.iter().filter(|(k, (r, changed))| *changed && r.deleted && k.starts_with("secret:")).count();
+    let gone_here = mine.iter().filter(|(k, (r, changed))| *changed && r.deleted && r.moved_to.is_none() && k.starts_with("secret:")).count();
     if too_many(gone_here, synced) {
         bail!(
             "{gone_here} of the {synced} synced secrets are missing on this device, so nothing was synced (that would delete them on every device).              If this device's store was reset, stop syncing here and join again: joining deletes nothing, and brings them back.              If you meant to delete them, delete a few at a time."
@@ -703,15 +730,37 @@ fn sync_locked(dev: &Device, config: &SyncConfig) -> Result<Report> {
     }
 
     // The same check for deletions arriving from another device.
+    // A deletion that's a move whose secret arrives under its new path isn't a loss.
+    let arrives = |to: &Option<String>| to.as_ref().is_some_and(|t| theirs.get(t).is_some_and(|r| !r.deleted) || local.contains_key(t));
     let incoming = theirs
         .iter()
-        .filter(|(k, r)| r.deleted && k.starts_with("secret:") && local.contains_key(*k) && mine.get(*k).is_none_or(|(l, _)| r.newer_than(l)))
+        .filter(|(k, r)| r.deleted && !arrives(&r.moved_to) && k.starts_with("secret:") && local.contains_key(*k) && mine.get(*k).is_none_or(|(l, _)| r.newer_than(l)))
         .count();
     let here = local.keys().filter(|k| k.starts_with("secret:")).count();
     if too_many(incoming, here) {
         bail!(
             "Another device would delete {incoming} of this device's {here} secrets, so nothing was synced.              If that device's store was reset, stop syncing there and join again. To accept the deletions,              stop syncing here, delete them here, and join again."
         );
+    }
+
+    // Moves arriving from another device: carry this device's signed rules for the old path to the
+    // new one first (when it can sign without asking), so the moved secret's rules still verify.
+    let mut moves_in: Vec<(String, String)> = Vec::new();
+    for (k, r) in &theirs {
+        let Some(to) = r.moved_to.as_ref().filter(|_| r.deleted && k.starts_with("secret:")) else { continue };
+        let Some(old) = local.get(k).and_then(|l| l.name.clone()) else { continue };
+        if !mine.get(k).is_none_or(|(l, _)| r.newer_than(l)) || local.contains_key(to) {
+            continue;
+        }
+        let Some(new) = theirs.get(to).filter(|t| !t.deleted).and_then(|t| t.secret.as_ref()).map(|p| p.name.clone()) else { continue };
+        moves_in.push((old, new));
+    }
+    if !moves_in.is_empty() && policy::enabled_in(&dev.data_dir) && policy::can_sign() {
+        for (old, new) in &moves_in {
+            if let Err(e) = policy::rename_secret_policy_in(&dev.data_dir, old, new) {
+                report.errors.push(format!("the rules of '{old}' (moved to '{new}'): {e}"));
+            }
+        }
     }
 
     // 4. Merge.
@@ -734,8 +783,11 @@ fn sync_locked(dev: &Device, config: &SyncConfig) -> Result<Report> {
             (None, Some(r)) => (r.clone(), None),
             (Some((l, changed)), Some(r)) => {
                 if l.digest == r.digest && l.deleted == r.deleted {
-                    // Same content: keep the newer version so every device agrees on it.
-                    (if r.newer_than(l) { r.clone() } else { l.clone() }, None)
+                    // Same content: keep the newer version so every device agrees on it (and the
+                    // mark that a deletion was a move, whichever side has it).
+                    let mut w = if r.newer_than(l) { r.clone() } else { l.clone() };
+                    w.moved_to = w.moved_to.or_else(|| l.moved_to.clone()).or_else(|| r.moved_to.clone());
+                    (w, None)
                 } else if base.is_none() && !l.deleted && !r.deleted {
                     // Never synced here, and another device has something different under this
                     // name (a device joining with secrets of its own): theirs wins, ours is kept.
@@ -780,7 +832,10 @@ fn sync_locked(dev: &Device, config: &SyncConfig) -> Result<Report> {
             }
         }
         if applied {
-            new_base.insert(k.clone(), Meta { version: winner.version, by: winner.by.clone(), deleted: winner.deleted, digest: winner.digest.clone() });
+            new_base.insert(
+                k.clone(),
+                Meta { version: winner.version, by: winner.by.clone(), deleted: winner.deleted, digest: winner.digest.clone(), moved_to: winner.moved_to.clone() },
+            );
         } else if let Some(b) = base {
             new_base.insert(k.clone(), b.clone());
         }
@@ -793,7 +848,7 @@ fn sync_locked(dev: &Device, config: &SyncConfig) -> Result<Report> {
             let (k, item) = local_secret(dev, &key, info)?;
             let v = state.tick();
             let record = record_of(&k, v, &config.device_id, false, &item);
-            new_base.insert(k.clone(), Meta { version: v, by: config.device_id.clone(), deleted: false, digest: item.digest.clone() });
+            new_base.insert(k.clone(), Meta { version: v, by: config.device_id.clone(), deleted: false, digest: item.digest.clone(), moved_to: None });
             merged.insert(k, record);
         }
     }
@@ -818,6 +873,17 @@ fn sync_locked(dev: &Device, config: &SyncConfig) -> Result<Report> {
 
     state.base = new_base;
     state.save(dev)?;
+    // The moves noted here are in this device's file now.
+    forget_move_notes(&dev.data_dir, &notes);
+
+    // Moves that arrived: make this device's own references follow the secrets.
+    let arrived: Vec<(String, String)> = moves_in.into_iter().filter(|(old, new)| {
+        matches!(dev.store.find(old), Ok(None)) && matches!(dev.store.find(new), Ok(Some(_)))
+    }).collect();
+    if !arrived.is_empty() {
+        report.errors.extend(crate::relocate::follow_synced_moves(&dev.data_dir, &arrived));
+        report.moved = arrived;
+    }
     Ok(report)
 }
 
@@ -827,11 +893,74 @@ fn too_many(deleted: usize, total: usize) -> bool {
 }
 
 fn record_of(key: &str, version: u64, by: &str, deleted: bool, item: &LocalItem) -> Record {
-    Record { key: key.to_string(), version, by: by.to_string(), deleted, digest: item.digest.clone(), secret: item.secret.clone(), file: item.file.clone() }
+    Record { key: key.to_string(), version, by: by.to_string(), deleted, moved_to: None, digest: item.digest.clone(), secret: item.secret.clone(), file: item.file.clone() }
 }
 
-fn tombstone(key: &str, version: u64, by: &str, digest: &str) -> Record {
-    Record { key: key.to_string(), version, by: by.to_string(), deleted: true, digest: digest.to_string(), secret: None, file: None }
+fn tombstone(key: &str, version: u64, by: &str, digest: &str, moved_to: Option<String>) -> Record {
+    Record { key: key.to_string(), version, by: by.to_string(), deleted: true, moved_to, digest: digest.to_string(), secret: None, file: None }
+}
+
+// ---------------------------------------------------------------------------- the move journal
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+struct MoveNote {
+    from: String,
+    to: String,
+}
+
+/// Notes moves made here (by [`crate::relocate`]) for the next sync, so it can send each old path's
+/// deletion marked as a move. Only while this device syncs. Case-only renames keep their record key
+/// and need no note.
+pub fn note_moves(dir: &Path, moves: &[(String, String)]) -> Result<()> {
+    if moves.is_empty() || !dir.join("sync.json").exists() {
+        return Ok(());
+    }
+    let mut notes = load_move_notes(dir);
+    for (from, to) in moves {
+        let (from, to) = (secret_key(from), secret_key(to));
+        if from != to {
+            notes.push(MoveNote { from, to });
+        }
+    }
+    let skip = notes.len().saturating_sub(MAX_MOVE_NOTES);
+    write_atomic(&dir.join(MOVES_FILE), &serde_json::to_vec(&notes[skip..]).unwrap())
+}
+
+fn load_move_notes(dir: &Path) -> Vec<MoveNote> {
+    fs::read(dir.join(MOVES_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+/// Drops the notes a sync has sent (keeping any made while it ran).
+fn forget_move_notes(dir: &Path, sent: &[MoveNote]) {
+    if sent.is_empty() {
+        return;
+    }
+    let mut left = load_move_notes(dir);
+    for n in sent {
+        if let Some(i) = left.iter().position(|x| x == n) {
+            left.remove(i);
+        }
+    }
+    let path = dir.join(MOVES_FILE);
+    if left.is_empty() {
+        let _ = fs::remove_file(path);
+    } else {
+        let _ = write_atomic(&path, &serde_json::to_vec(&left).unwrap());
+    }
+}
+
+/// Where the secret at record key `from` went, following moves made one after another
+/// (`a` → `b` → `c`), if it's here under that key now.
+fn moved_to(notes: &[MoveNote], from: &str, local: &BTreeMap<String, LocalItem>) -> Option<String> {
+    let mut at = from.to_string();
+    for _ in 0..notes.len() {
+        let next = notes.iter().rev().find(|n| n.from == at)?.to.clone();
+        if local.contains_key(&next) {
+            return Some(next);
+        }
+        at = next;
+    }
+    None
 }
 
 fn valid_key(key: &str) -> bool {
@@ -1268,6 +1397,120 @@ mod tests {
         forget(&b, &status(&a).unwrap().unwrap().device_id).unwrap(); // the desktop's file is gone
         sync(&c).unwrap();
         assert_eq!(value(&c, "only-on-desktop").as_deref(), Some("x"));
+    }
+
+    fn relocate(dev: &Device, request: crate::relocate::Request) -> crate::relocate::Outcome {
+        let r = crate::relocate::Relocator::new(&dev.store, &dev.data_dir);
+        let plan = r.plan(&request).unwrap();
+        r.apply(&plan).unwrap().into_result().unwrap()
+    }
+
+    #[test]
+    fn a_move_syncs_as_a_move() {
+        let (a, b, _) = pair();
+        put(&a, "github-token", "gh1");
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        crate::activity::Activity::in_dir(&b.data_dir).set_pinned("dev/github-token", true).unwrap();
+        crate::headless::HeadlessPlan::in_dir(&b.data_dir).add("dev/github-token", true).unwrap();
+
+        relocate(&a, crate::relocate::Request::secret("dev/github-token", "work/github-token"));
+        assert!(dev_has_notes(&a), "the move is noted for the next sync");
+        let sent = sync(&a).unwrap();
+        assert_eq!(sent.sent, 2, "the old path's deletion and the new path");
+        assert!(!dev_has_notes(&a), "and the note is gone once sent");
+
+        let got = sync(&b).unwrap();
+        assert!(got.conflicts.is_empty() && got.errors.is_empty(), "{:?} {:?}", got.conflicts, got.errors);
+        assert_eq!(got.moved, vec![("dev/github-token".to_string(), "work/github-token".to_string())]);
+        assert_eq!(names(&b), ["work/github-token"]);
+        assert_eq!(value(&b, "work/github-token").as_deref(), Some("gh1"));
+        // The other device's own references followed.
+        assert_eq!(crate::activity::Activity::in_dir(&b.data_dir).pins(), ["work/github-token"]);
+        assert_eq!(crate::headless::HeadlessPlan::in_dir(&b.data_dir).names(), ["work/github-token"]);
+
+        // Settled: nothing more moves either way, and the old path doesn't come back.
+        sync(&a).unwrap();
+        let r = sync(&b).unwrap();
+        assert_eq!((r.received, r.sent), (0, 0));
+        assert_eq!(names(&a), ["work/github-token"]);
+        assert_eq!(names(&b), ["work/github-token"]);
+    }
+
+    fn dev_has_notes(dev: &Device) -> bool {
+        !load_move_notes(&dev.data_dir).is_empty()
+    }
+
+    #[test]
+    fn moving_a_big_folder_isnt_mistaken_for_a_wiped_store() {
+        let (a, b, f) = pair();
+        for i in 0..8 {
+            put(&a, &format!("s{i}"), &format!("v{i}"));
+        }
+        put(&a, "other/keep", "k");
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+
+        // 8 of 9 secrets leave their paths at once: a move, not a mass deletion.
+        relocate(&a, crate::relocate::Request::folder("dev", "Apps/dev"));
+        sync(&a).unwrap();
+        let r = sync(&b).unwrap();
+        assert_eq!(r.moved.len(), 8);
+        assert_eq!(names(&b).len(), 9);
+        assert_eq!(value(&b, "Apps/dev/s3").as_deref(), Some("v3"));
+        assert!(b.store.find("dev/s3").unwrap().is_none());
+
+        // A third device joining later sees the same, from either file.
+        let c = device();
+        join(&c, &f, "Tablet", &join_code(&a).unwrap()).unwrap();
+        assert_eq!(names(&c).len(), 9);
+        assert!(names(&c).iter().all(|n| !n.starts_with("dev/")));
+    }
+
+    #[test]
+    fn moves_made_one_after_another_sync_to_the_last_path() {
+        let (a, b, _) = pair();
+        put(&a, "token", "t1");
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        relocate(&a, crate::relocate::Request::secret("dev/token", "x/token"));
+        relocate(&a, crate::relocate::Request::secret("x/token", "y/token"));
+        sync(&a).unwrap();
+        let r = sync(&b).unwrap();
+        assert_eq!(r.moved, vec![("dev/token".to_string(), "y/token".to_string())]);
+        assert_eq!(names(&b), ["y/token"]);
+    }
+
+    #[test]
+    fn a_case_only_move_keeps_its_record() {
+        let (a, b, _) = pair();
+        put(&a, "token", "t1");
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        relocate(&a, crate::relocate::Request::secret("dev/token", "dev/Token"));
+        assert_eq!(sync(&a).unwrap().sent, 1, "one record changes: its name's spelling");
+        let r = sync(&b).unwrap();
+        assert!(r.conflicts.is_empty());
+        assert_eq!(names(&b), ["dev/Token"]);
+    }
+
+    #[test]
+    fn an_edit_on_another_device_racing_a_move_is_kept() {
+        let (a, b, _) = pair();
+        put(&a, "token", "t1");
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        relocate(&a, crate::relocate::Request::secret("dev/token", "x/token"));
+        sync(&a).unwrap();
+        // Meanwhile the laptop edits the old path.
+        put(&b, "token", "t2");
+        sync(&b).unwrap();
+        sync(&a).unwrap();
+        // Nothing is lost: the moved copy and the newer edit both survive on both devices.
+        for d in [&a, &b] {
+            assert_eq!(value(d, "x/token").as_deref(), Some("t1"));
+            assert_eq!(value(d, "dev/token").as_deref(), Some("t2"));
+        }
     }
 
     #[test]

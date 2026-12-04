@@ -352,32 +352,79 @@ impl CategoryCatalog {
 
     /// Renames a category and its whole subtree: `Product Development` → `Products` also moves
     /// `Product Development/AWS` → `Products/AWS`. Renaming onto an existing category merges the two
-    /// (the target keeps its own style). Returns how many secrets moved.
+    /// (the target keeps its own style). Goes through [`crate::relocate`], so access-key grants,
+    /// pins, the headless set and sandbox profiles follow the secrets, and the folder's style, pin and
+    /// allowlists move with it. A secret whose new path is taken stops the rename (nothing is
+    /// overwritten). Returns how many secrets moved.
     pub fn rename(&mut self, store: &SecretStore, from: &str, to: &str) -> Result<usize> {
-        let to = validate(to)?;
-        // Merging into an existing category keeps its spelling ("Production" onto "production").
-        let existing = store
-            .categories()?
-            .into_iter()
-            .chain(self.entries.keys().cloned())
-            .find(|c| eq_ic(c, &to) && !eq_ic(c, from));
-        let to = existing.unwrap_or(to);
-        let moved = store.recategorize_subtree(from, Some(&to))?;
-        // Move the style and pin of `from` and of every descendant category to the new prefix.
+        let dir = self.dir();
+        let relocator = crate::relocate::Relocator::new(store, &dir);
+        let plan = relocator.plan(&crate::relocate::Request::folder(from, to))?;
+        let outcome = relocator.apply(&plan)?;
+        self.reload();
+        outcome.into_result().map(|o| o.moved.len())
+    }
+
+    /// The folder this catalog lives in (the data folder).
+    pub(crate) fn dir(&self) -> PathBuf {
+        self.path.parent().map(Path::to_path_buf).unwrap_or_default()
+    }
+
+    fn reload(&mut self) {
+        let fresh = Self::in_dir(&self.dir());
+        self.entries = fresh.entries;
+        self.untrusted = fresh.untrusted;
+    }
+
+    /// Whether `name` is a folder: it has secrets under it (per `secrets`) or a catalog entry.
+    pub fn exists(&self, name: &str, secrets: &[SecretInfo]) -> bool {
+        self.entries.keys().any(|k| crate::category::is_under(k, name))
+            || secrets.iter().any(|s| s.category.as_deref().is_some_and(|c| crate::category::is_under(c, name)))
+    }
+
+    /// The catalog entries (style, pin, allowlists) at or under `from`, as `(key, has allowlists)`.
+    pub(crate) fn entries_under(&self, from: &str) -> Vec<(String, bool)> {
+        self.entries
+            .iter()
+            .filter(|(k, _)| crate::category::is_under(k, from))
+            .map(|(k, m)| (k.clone(), !m.egress.is_empty() || !m.commands.is_empty()))
+            .collect()
+    }
+
+    /// Moves the entries of `from` and every folder under it to `to` (keeping the path below `from`).
+    /// An entry that already exists at the target keeps its own settings (merging folders). With
+    /// `keep_source` (a folder only partly moved) the entries are copied instead, so the secrets left
+    /// behind keep their folder's rules too. Saves (signed when allowlists move). Returns how many
+    /// entries moved or were copied.
+    pub(crate) fn move_entries(&mut self, from: &str, to: &str, keep_source: bool) -> Result<usize> {
         let keys: Vec<String> = self.entries.keys().filter(|k| crate::category::is_under(k, from)).cloned().collect();
+        if keys.is_empty() {
+            return Ok(0);
+        }
+        let mut n = 0;
         for k in keys {
-            let Some(meta) = self.entries.remove(&k) else { continue };
-            if let Some(new_key) = crate::category::rename_path(&k, from, &to) {
-                self.entries.entry(new_key).or_insert(meta); // don't clobber the target's own style
+            let Some(new_key) = crate::category::rename_path(&k, from, to) else { continue };
+            if new_key == k {
+                continue;
             }
+            let meta = if keep_source { self.entries.get(&k).cloned() } else { self.entries.remove(&k) };
+            let Some(meta) = meta else { continue };
+            // A case-only rename: the old spelling's entry is already gone; any other entry that
+            // matches the new path case-insensitively is the merge target and keeps its settings.
+            match self.key(&new_key) {
+                Some(existing) if !eq_ic(&existing, &k) || keep_source => {}
+                _ => drop(self.entries.insert(new_key, meta)),
+            }
+            n += 1;
         }
         self.save()?;
-        Ok(moved)
+        Ok(n)
     }
 
     /// Removes a category and its whole subtree. The secrets in it (and under it) move to `move_to`
     /// keeping their path below `name` (None: uncategorized), or are deleted with `delete_secrets`.
-    /// Returns how many secrets were affected.
+    /// Moving goes through [`crate::relocate`] (references follow; a taken name stops it). Returns
+    /// how many secrets were affected.
     pub fn delete(&mut self, store: &SecretStore, name: &str, move_to: Option<&str>, delete_secrets: bool) -> Result<usize> {
         let affected = if delete_secrets {
             let mut n = 0;
@@ -393,12 +440,34 @@ impl CategoryCatalog {
                     let m = validate(m)?;
                     if self.key(&m).is_none() {
                         self.entries.insert(m.clone(), CategoryMeta::default());
+                        self.save()?;
                     }
                     Some(m)
                 }
                 None => None,
             };
-            store.recategorize_subtree(name, target.as_deref())?
+            let renames: Vec<(String, String)> = store
+                .list()?
+                .into_iter()
+                .filter(|s| crate::category::is_under(&s.name, name) && !eq_ic(&s.name, name))
+                .filter_map(|s| {
+                    let new_name = match target.as_deref() {
+                        Some(to) => crate::category::rename_path(&s.name, name, to)?,
+                        None => crate::category::segments(&s.name)
+                            .into_iter()
+                            .skip(crate::category::depth(name))
+                            .collect::<Vec<_>>()
+                            .join(&crate::category::SEPARATOR.to_string()),
+                    };
+                    (!new_name.is_empty()).then_some((s.name, new_name))
+                })
+                .collect();
+            let dir = self.dir();
+            let relocator = crate::relocate::Relocator::new(store, &dir);
+            let plan = relocator.plan(&crate::relocate::Request { secrets: renames, ..Default::default() })?;
+            let outcome = relocator.apply(&plan)?;
+            self.reload();
+            outcome.into_result()?.moved.len()
         };
         // Drop the style of this category and of every descendant.
         let keys: Vec<String> = self.entries.keys().filter(|k| crate::category::is_under(k, name)).cloned().collect();
@@ -419,7 +488,7 @@ impl CategoryCatalog {
     }
 }
 
-fn validate(name: &str) -> Result<String> {
+pub(crate) fn validate(name: &str) -> Result<String> {
     let name = name.trim();
     if name.is_empty() {
         bail!("Category name is required.");

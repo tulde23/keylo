@@ -286,12 +286,19 @@ pub fn set_secret_policy_in(dir: &Path, name: &str, policy: Option<(&[String], &
     write(&path, &serde_json::to_vec_pretty(&map).unwrap())
 }
 
-/// Moves a secret's entry to its new name (a rename).
+/// Moves a secret's entry to its new name (a rename or move). Whatever `to` had (a secret the move
+/// replaced) is dropped, so the moved secret is judged by its own policy alone.
 pub fn rename_secret_policy_in(dir: &Path, from: &str, to: &str) -> Result<()> {
     let path = dir.join(SECRET_POLICY_FILE);
     let (mut map, _) = secret_policies_in(dir);
-    let Some(d) = map.remove(&from.to_lowercase()) else { return Ok(()) };
-    map.insert(to.to_lowercase(), d);
+    let moved = map.remove(&from.to_lowercase());
+    let dropped = map.remove(&to.to_lowercase());
+    if moved.is_none() && dropped.is_none() {
+        return Ok(());
+    }
+    if let Some(d) = moved {
+        map.insert(to.to_lowercase(), d);
+    }
     write(&path, &serde_json::to_vec_pretty(&map).unwrap())
 }
 
