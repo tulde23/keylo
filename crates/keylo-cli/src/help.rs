@@ -39,7 +39,7 @@ const SECTIONS: &[Section] = &[
             e("set", "NAME --type T [--field F=V]... [--category C] [--notes N]", "Add a typed secret (the main secret field is prompted)"),
             e("edit", "NAME [--rename NEW] [--category C] [--username U] [--notes N] [--field F=V]...", ""),
             e("set|edit", "NAME --allow RULE... | --allow-service ID... | --allow-clear", "Egress allowlist: limit where call_with_secrets may send the secret. RULE is host[/path] with optional methods, e.g. 'api.github.com', '*.github.com', 'GET,POST api.github.com/repos/'. --allow-service fills in a known service's hosts (see 'keylo services')"),
-            e("set|edit", "NAME --allow-command RULE... | --command-service ID... | --allow-command-clear", "Command allowlist: limit which commands run_with_secrets may hand the secret to. RULE is a program name with optional leading args, e.g. 'aws', 'git push'. A limited secret only runs as a single command (no pipes or chaining). --command-service fills in a known service's CLI (see 'keylo services')"),
+            e("set|edit", "NAME --allow-command RULE... | --command-service ID... | --allow-command-clear", "Command allowlist: limit which commands run_with_secrets may hand the secret to. RULE is a program name with optional leading args, e.g. 'aws', 'git push'. A limited secret only runs as a single command (no pipes or chaining), started directly rather than through a shell, by a program name on PATH. --command-service fills in a known service's CLI (see 'keylo services')"),
             e("rm", "NAME [--yes]", "Delete a secret"),
         ],
     },

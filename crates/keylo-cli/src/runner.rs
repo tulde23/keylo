@@ -208,11 +208,38 @@ pub fn build(exe: &Path, args: &[String]) -> Command {
 
 #[cfg(windows)]
 fn quote(arg: &str) -> String {
-    if !arg.is_empty() && !arg.chars().any(|c| c.is_whitespace() || c == '"') {
+    // cmd.exe splits commands on & | < > (and ^ escapes) outside quotes, so any argument carrying one
+    // is quoted, not just ones with spaces: `npm.cmd x&calc` must not run calc.
+    let special = |c: char| c.is_whitespace() || matches!(c, '"' | '&' | '|' | '<' | '>' | '^' | '(' | ')' | ',' | ';' | '=');
+    if !arg.is_empty() && !arg.chars().any(special) {
         arg.to_string()
     } else {
         format!("\"{}\"", arg.replace('"', "\\\""))
     }
+}
+
+/// Extra checks before handing a **command-locked** secret to `argv` (run directly, never via a
+/// shell). The program must be a bare name found on `PATH` — the allowlist matches base names, so a
+/// path (`./aws`, a script the agent wrote) could otherwise pass a rule for `aws`. And on Windows a
+/// batch file (`npm.cmd`, `az.cmd`) is run by cmd.exe, which expands `%VAR%` and `!VAR!` even inside
+/// quotes and can't safely carry a `"`, so such arguments are refused for it. Returns why not, if not.
+pub fn locked_command_check(argv: &[String]) -> Result<(), String> {
+    let Some(program) = argv.first() else { return Err("Nothing to run.".into()) };
+    if !keylo_core::command::is_bare_program(program) {
+        return Err(format!(
+            "'{program}' is a path. A secret limited to specific commands is only run by a program name looked up on PATH (e.g. 'aws', not './aws')."
+        ));
+    }
+    let Some(exe) = resolve(program) else { return Err(format!("'{program}' wasn't found on PATH.")) };
+    let ext = exe.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    if ext == "cmd" || ext == "bat" {
+        if let Some(a) = argv[1..].iter().find(|a| a.contains(['"', '%', '!', '\n', '\r'])) {
+            return Err(format!(
+                "'{program}' is a batch file, which cmd.exe runs; its argument '{a}' contains a character cmd.exe would interpret (\", %, ! or a newline), so it can't be passed safely with a command-limited secret."
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Let Ctrl+C reach the child (which shares the console) without ending keylo first.

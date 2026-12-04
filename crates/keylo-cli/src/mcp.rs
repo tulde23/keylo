@@ -58,7 +58,7 @@ fn instructions() -> String {
 - For a credential a program reads as a file (service-account/OAuth JSON, kubeconfig, PEM): use run_with_secrets' \"files\" map instead of \"env\". Keylo writes it to a private temp file, sets the variable to its path, and deletes the file when the command finishes. Don't ask for the value to write the file yourself. Binary secrets (a .p12 certificate, a keystore) can only be used this way, never as env.
 - For a service reached over HTTP (an API) rather than a CLI, use call_with_secrets: Keylo makes the request with the secret injected (auth bearer/basic/header/query, or {{placeholder}} tokens), returns the response, and scrubs the secret from it. Prefer run_with_secrets when a CLI exists. If you omit auth.scheme for a secret Keylo recognises as a known service, Keylo uses that service's scheme (e.g. Anthropic's x-api-key header); otherwise it defaults to bearer.
 - Some secrets carry an \"egress\" allowlist in search_secrets: call_with_secrets will only send such a secret to a listed destination (host, optional path, optional methods) and denies any other — don't retry a denied call against a different URL; ask the user to widen the allowlist if needed.
-- Some secrets carry a \"commands\" allowlist in search_secrets: run_with_secrets will only hand such a secret to a listed program, and only as a single command (no pipes, ';', '&&', redirects or $(…)). Run the one allowed command on its own; don't wrap it or chain it. Ask the user to widen the command allowlist if needed.
+- Some secrets carry a \"commands\" allowlist in search_secrets: run_with_secrets will only hand such a secret to a listed program, and only as a single command (no pipes, ';', '&&', redirects or $(…)), which Keylo runs directly, not through a shell: name the program plainly (`aws`, not a path), reference variables as $VAR, ${{VAR}}, $env:VAR or %VAR%, and don't wrap or chain it. Anything else, such as \"$(…)\" inside quotes, is passed as plain text. Ask the user to widen the command allowlist if needed.
 - Keylo never returns secret values to agents. To use one, run a command with run_with_secrets or call an API with call_with_secrets.
 - Using a secret outside your key's scope asks the user to approve it (with {}); an approval
   lasts for their Keylo session (15 minutes by default). If they deny it, don't retry; ask them.
@@ -528,6 +528,13 @@ impl Server {
                     d.attempted
                 );
             }
+            // The program itself must be literal — not a variable that could expand to another path.
+            if argv[0].contains(['$', '%']) {
+                tool_fail!("A secret limited to specific commands needs the program named literally, not through a variable ('{}').", argv[0]);
+            }
+            if let Err(why) = runner::locked_command_check(&argv) {
+                tool_fail!("{why}");
+            }
         }
 
         // Secrets handed over as files live in a private directory, wiped when `files` is dropped
@@ -556,7 +563,25 @@ impl Server {
                 zeroize::Zeroize::zeroize(v);
             }
         }
-        let result = run_shell(&shell, &command, dir.as_deref(), &environment, timeout);
+        // A command-locked secret is NEVER run through a shell: a shell executes code even inside
+        // double quotes ("$(…)", a backtick) and cmd.exe doesn't treat ' as a quote, so a command that
+        // passed the single-invocation check could still start another program with the value in its
+        // environment. Instead Keylo runs the parsed argv directly, expanding simple variable
+        // references itself; anything that looks like a substitution is inert text in an argument.
+        let result = if locked {
+            let lookup = |n: &str| environment.get(n).cloned().or_else(|| std::env::var(n).ok());
+            let Some(argv) = keylo_core::command::direct_argv(&command, &lookup) else {
+                tool_fail!("Couldn't parse the command as a single invocation.");
+            };
+            // Re-check after expansion: a value cmd.exe would interpret can't go to a batch file.
+            if let Err(why) = runner::locked_command_check(&argv) {
+                tool_fail!("{why}");
+            }
+            let Some(exe) = runner::resolve(&argv[0]) else { tool_fail!("'{}' wasn't found on PATH.", argv[0]) };
+            run_child(runner::build(&exe, &argv[1..]), &argv[0], dir.as_deref(), &environment, timeout)
+        } else {
+            shell_command(&shell, &command).and_then(|cmd| run_child(cmd, &shell, dir.as_deref(), &environment, timeout))
+        };
         for v in environment.values_mut() {
             zeroize::Zeroize::zeroize(v);
         }
@@ -1375,14 +1400,15 @@ fn capture(mut reader: impl Read + Send + 'static) -> std::thread::JoinHandle<(V
     })
 }
 
-fn run_shell(
-    shell: &str,
-    command: &str,
+/// Runs `cmd` (a shell with a command line, or a program run directly) with `env`, capturing its
+/// output within the size cap and killing its process tree on `timeout`. `label` names it in errors.
+fn run_child(
+    mut cmd: Command,
+    label: &str,
     dir: Option<&str>,
     env: &BTreeMap<String, String>,
     timeout: Duration,
 ) -> Result<ShellResult, ToolError> {
-    let mut cmd = shell_command(shell, command)?;
     if let Some(d) = dir {
         if !std::path::Path::new(d).is_dir() {
             tool_fail!("working_directory '{d}' doesn't exist.");
@@ -1398,7 +1424,7 @@ fn run_shell(
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
-    let mut child = cmd.spawn().map_err(|e| ToolError(format!("Couldn't start {shell}: {e}")))?;
+    let mut child = cmd.spawn().map_err(|e| ToolError(format!("Couldn't start {label}: {e}")))?;
     let out = capture(child.stdout.take().unwrap());
     let err = capture(child.stderr.take().unwrap());
 
@@ -1606,7 +1632,7 @@ pub fn definitions() -> Value {
               "description": "For secrets a program reads as a FILE rather than a variable (a service-account or OAuth JSON, a kubeconfig, a PEM key or certificate), and the only way to use a binary secret (a .p12/PFX certificate, a keystore, a DER key): environment variable -> secret name. Keylo writes each value to a private temporary file only you can read, deleted when the command finishes, and sets the variable to that file's path. Same name grammar as env ('name', 'name:field', 'name@env:field'). Example: {\"GOOGLE_APPLICATION_CREDENTIALS\": \"google-oauth\"}.",
               "additionalProperties": { "type": "string" }
             },
-            "command": { "type": "string", "description": "The command line. Reference variables in the shell's syntax: $env:VAR (powershell), %VAR% (cmd), $VAR (bash, zsh, sh). A files entry's variable holds the path to the written file. Note: a secret may be limited to specific commands; if so it only runs as a single approved command (no pipes, ';', '&&', redirects or $(…)), and any other command is refused before the value is read." },
+            "command": { "type": "string", "description": "The command line. Reference variables in the shell's syntax: $env:VAR (powershell), %VAR% (cmd), $VAR (bash, zsh, sh). A files entry's variable holds the path to the written file. Note: a secret may be limited to specific commands; if so it only runs as a single approved command (no pipes, ';', '&&', redirects or $(…)), run directly rather than through the shell (variables $VAR, ${VAR}, $env:VAR and %VAR% are expanded by Keylo; the program must be a plain name on PATH), and any other command is refused before the value is read." },
             "shell": { "type": "string", "enum": ["powershell", "cmd", "bash", "zsh", "sh"], "description": "Windows: powershell (default; pwsh if installed), cmd, or bash (Git Bash). macOS: zsh (default), bash, sh, or powershell if installed. Linux: bash (default), zsh, sh, or powershell if installed." },
             "working_directory": { "type": "string", "description": "Defaults to the server's working directory (the project Claude Code was started in)." },
             "timeout_seconds": { "type": "integer", "description": "Default 120, max 600. The process tree is killed on timeout." },
