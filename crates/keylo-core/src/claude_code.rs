@@ -79,6 +79,8 @@ pub struct Registration {
     pub command: Option<String>,
     /// The access key it was given, if Keylo still knows it (not revoked or expired).
     pub key_name: Option<String>,
+    /// That key's id, to match its uses in the audit log.
+    pub key_id: Option<String>,
     /// What that key covers: "everything", its categories, or "asks each time".
     pub key_covers: Option<String>,
     pub has_token: bool,
@@ -108,7 +110,7 @@ pub fn inspect(config: &KeyloConfig, keylo_exe: &str) -> Registration {
 }
 
 pub(crate) fn inspect_text(config: &KeyloConfig, keylo_exe: &str, text: &str) -> Registration {
-    let none = Registration { registered: false, command: None, key_name: None, key_covers: None, has_token: false, points_at: false };
+    let none = Registration { registered: false, command: None, key_name: None, key_id: None, key_covers: None, has_token: false, points_at: false };
     let Ok(doc) = serde_json::from_str::<Value>(text) else { return none };
     let Some(server) = doc.get("mcpServers").and_then(|s| s.get(SERVER_NAME)) else { return none };
     let command = server.get("command").and_then(Value::as_str).map(str::to_string);
@@ -123,6 +125,7 @@ pub(crate) fn inspect_text(config: &KeyloConfig, keylo_exe: &str, text: &str) ->
         points_at: command.as_deref().is_some_and(|c| same(c, keylo_exe)),
         command,
         key_name: key.map(|k| k.name.clone()),
+        key_id: key.map(|k| k.id.clone()),
         key_covers: key.map(|k| match k.scope {
             KeyScope::All => "everything".to_string(),
             _ if !k.categories.is_empty() => k.categories.join(", "),

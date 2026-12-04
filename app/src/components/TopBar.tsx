@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Activity, ChevronDown, FileDown, FolderDown, Home, Link2, Lock, Plus, Settings, ShieldCheck } from "lucide-react";
+import { Activity, Bot, ChevronDown, Command, FileDown, FolderDown, Home, Link2, Lock, Plus, Settings, ShieldCheck } from "lucide-react";
 import { IS_MAC, shortcut } from "./ui";
 
 export const TAGLINE = "Agents use them. Never see them.";
@@ -19,6 +19,10 @@ export default function TopBar(props: {
   onSettings: () => void;
   onActivity: () => void;
   activityActive: boolean;
+  onSandboxes: () => void;
+  sandboxesActive: boolean;
+  /** Opens the command palette. */
+  onPalette: () => void;
   onSecurity: () => void;
   securityActive: boolean;
   onLock: () => void;
@@ -64,6 +68,10 @@ export default function TopBar(props: {
           aria-current={props.activityActive ? "page" : undefined} title="Every use of a secret by an agent or tool">
           <Activity size={16} /> Activity
         </button>
+        <button className={`topbar-tab${props.sandboxesActive ? " active" : ""}`} onClick={props.onSandboxes}
+          aria-current={props.sandboxesActive ? "page" : undefined} title="Apps and AI tools that can use your secrets">
+          <Bot size={16} /> Agents
+        </button>
         <button className={`topbar-tab${props.securityActive ? " active" : ""}`} onClick={props.onSecurity}
           aria-current={props.securityActive ? "page" : undefined} title="Posture score and the tradeoffs behind it">
           <ShieldCheck size={16} /> Security
@@ -71,6 +79,9 @@ export default function TopBar(props: {
       </nav>
 
       <div className="topbar-actions">
+        <button className="tile quiet" onClick={props.onPalette} title={`Command palette (${shortcut("K")})`} aria-label="Command palette">
+          <Command size={16} /><span className="tile-label">{shortcut("K")}</span>
+        </button>
         <button className="tile accent" onClick={props.onNew} title={`New secret (${shortcut("N")})`} aria-label="New secret">
           <Plus size={16} /><span className="tile-label">New</span>
         </button>

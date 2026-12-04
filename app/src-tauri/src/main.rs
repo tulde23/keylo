@@ -7,6 +7,7 @@
 mod commands;
 mod headless;
 mod mfa;
+mod sandboxes;
 mod security;
 mod sync;
 mod transfer;
@@ -130,6 +131,9 @@ fn main() {
             commands::ui_theme,
             commands::set_ui_theme,
             commands::add_to_claude,
+            commands::claude_desktop_status,
+            commands::connect_claude_desktop,
+            commands::disconnect_claude_desktop,
             vaults::vault_providers,
             vaults::save_vault_provider,
             vaults::vault_status,
@@ -177,8 +181,25 @@ fn main() {
             mfa::mfa_setup,
             security::security_posture,
             security::security_help,
+            sandboxes::sandbox_defaults,
+            sandboxes::sandbox_pick_folder,
+            sandboxes::sandbox_profiles,
+            sandboxes::save_sandbox_profile,
+            sandboxes::delete_sandbox_profile,
+            sandboxes::sandboxes,
+            sandboxes::sandbox_output,
+            sandboxes::sandbox_start,
+            sandboxes::sandbox_write,
+            sandboxes::sandbox_resize,
+            sandboxes::sandbox_stop,
+            sandboxes::sandbox_dismiss,
         ])
         .setup(move |app| {
+            // The main window only: an approval window runs beside it, and a second launch has
+            // already handed over to the running app (single-instance) before setup.
+            if !approving {
+                sandboxes::revoke_orphaned_keys();
+            }
             if approving {
                 WebviewWindowBuilder::new(app, "approve", WebviewUrl::App("index.html#approve".into()))
                     .title("Keylo: approve access")
@@ -228,8 +249,14 @@ fn main() {
                 window.app_handle().exit(approval::DENIED);
             }
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Keylo");
+        .build(tauri::generate_context!())
+        .expect("error while running Keylo")
+        .run(|_, event| {
+            // Quitting stops every sandbox and revokes its key.
+            if let tauri::RunEvent::Exit = event {
+                sandboxes::stop_all();
+            }
+        });
 }
 
 /// The paths after `--import` (up to the next option).

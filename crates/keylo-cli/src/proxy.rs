@@ -54,13 +54,32 @@ impl Duplex for std::os::unix::net::UnixStream {
     }
 }
 
+/// Connections the proxy refused: a count, and an optional hook told each refused host (the shell's
+/// `--events` log, so the app can show blocked attempts live).
+#[derive(Default)]
+pub struct Denials {
+    count: AtomicU64,
+    hook: std::sync::Mutex<Option<Box<dyn Fn(&str) + Send>>>,
+}
+
+impl Denials {
+    fn record(&self, host: &str) {
+        self.count.fetch_add(1, Ordering::Relaxed);
+        if let Ok(hook) = self.hook.lock() {
+            if let Some(f) = hook.as_ref() {
+                f(host);
+            }
+        }
+    }
+}
+
 /// A running egress proxy. Dropping it (or calling [`stop`](EgressProxy::stop)) tells the accept loop
 /// to exit; in-flight tunnels end when their peers close.
 pub struct EgressProxy {
     endpoint: String,
     unix_path: Option<std::path::PathBuf>,
     stop: Arc<AtomicBool>,
-    denied: Arc<AtomicU64>,
+    denied: Arc<Denials>,
     handle: Option<JoinHandle<()>>,
 }
 
@@ -71,7 +90,7 @@ impl EgressProxy {
         let listener = TcpListener::bind(("127.0.0.1", 0))?;
         let addr: SocketAddr = listener.local_addr()?;
         listener.set_nonblocking(true)?;
-        let (stop, denied) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU64::new(0)));
+        let (stop, denied) = (Arc::new(AtomicBool::new(false)), Arc::new(Denials::default()));
         let rules = Arc::new(rules);
         let (s2, d2, r2) = (stop.clone(), denied.clone(), rules.clone());
         let handle = std::thread::spawn(move || loop_accept_tcp(listener, s2, d2, r2));
@@ -86,7 +105,7 @@ impl EgressProxy {
         let _ = std::fs::remove_file(&path);
         let listener = UnixListener::bind(&path)?;
         listener.set_nonblocking(true)?;
-        let (stop, denied) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU64::new(0)));
+        let (stop, denied) = (Arc::new(AtomicBool::new(false)), Arc::new(Denials::default()));
         let rules = Arc::new(rules);
         let (s2, d2, r2) = (stop.clone(), denied.clone(), rules.clone());
         let handle = std::thread::spawn(move || loop_accept_unix(listener, s2, d2, r2));
@@ -106,7 +125,14 @@ impl EgressProxy {
 
     /// How many connections the proxy refused for being off the allowlist.
     pub fn denied_count(&self) -> u64 {
-        self.denied.load(Ordering::Relaxed)
+        self.denied.count.load(Ordering::Relaxed)
+    }
+
+    /// Calls `hook` with the host of each connection refused from now on.
+    pub fn on_deny(&self, hook: Box<dyn Fn(&str) + Send>) {
+        if let Ok(mut h) = self.denied.hook.lock() {
+            *h = Some(hook);
+        }
     }
 
     /// Stops the accept loop (idempotent).
@@ -127,7 +153,7 @@ impl Drop for EgressProxy {
     }
 }
 
-fn loop_accept_tcp(listener: TcpListener, stop: Arc<AtomicBool>, denied: Arc<AtomicU64>, rules: Arc<Vec<String>>) {
+fn loop_accept_tcp(listener: TcpListener, stop: Arc<AtomicBool>, denied: Arc<Denials>, rules: Arc<Vec<String>>) {
     while !stop.load(Ordering::Relaxed) {
         match listener.accept() {
             Ok((client, _)) => {
@@ -150,7 +176,7 @@ fn loop_accept_tcp(listener: TcpListener, stop: Arc<AtomicBool>, denied: Arc<Ato
 fn loop_accept_unix(
     listener: std::os::unix::net::UnixListener,
     stop: Arc<AtomicBool>,
-    denied: Arc<AtomicU64>,
+    denied: Arc<Denials>,
     rules: Arc<Vec<String>>,
 ) {
     while !stop.load(Ordering::Relaxed) {
@@ -213,7 +239,7 @@ fn parse_target(head: &str) -> Option<(String, String)> {
     Some((host, dial))
 }
 
-fn handle_client(mut client: Box<dyn Duplex>, rules: &[String], denied: &AtomicU64) -> std::io::Result<()> {
+fn handle_client(mut client: Box<dyn Duplex>, rules: &[String], denied: &Denials) -> std::io::Result<()> {
     let head = read_head(&mut client)?;
     let is_connect = head.split_whitespace().next().is_some_and(|m| m.eq_ignore_ascii_case("CONNECT"));
     let Some((host, dial)) = parse_target(&head) else {
@@ -221,7 +247,7 @@ fn handle_client(mut client: Box<dyn Duplex>, rules: &[String], denied: &AtomicU
         return Ok(());
     };
     if !keylo_core::egress::host_allowed(rules, &host) {
-        denied.fetch_add(1, Ordering::Relaxed);
+        denied.record(&host);
         let body = format!(
             "This sandbox may only reach: {}. '{}' is off the egress allowlist.",
             keylo_core::egress::describe(rules),
