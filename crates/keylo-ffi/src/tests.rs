@@ -145,6 +145,19 @@ fn a_phone_vault_end_to_end() {
     assert!(unwraps.load(Ordering::SeqCst) > before, "unlocking unwraps with the hardware key");
     assert_eq!(vault.list().unwrap().len(), 2);
 
+    // The types: Keylo's built-ins, then the user's own (made on another device and synced here).
+    let custom = keylo_core::types::SecretTypeDefinition {
+        name: "Door code".into(),
+        fields: vec![keylo_core::types::FieldDefinition { label: "Code".into(), kind: CoreKind::Password, ..Default::default() }],
+        ..Default::default()
+    };
+    SecretTypeCatalog::in_dir(&dir).save_custom(vec![custom]).unwrap();
+    let all = vault.types().unwrap();
+    let login = all.iter().find(|t| t.id == "login").unwrap();
+    assert!(!login.custom && login.name == "Login");
+    let door = all.iter().find(|t| t.name == "Door code").unwrap();
+    assert!(door.custom && door.fields[0].secret);
+
     // Delete.
     assert!(vault.delete("pin".into()).unwrap());
     assert!(!vault.delete("pin".into()).unwrap());

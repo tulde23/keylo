@@ -175,6 +175,8 @@ pub struct SecretType {
     pub id: String,
     pub name: String,
     pub fields: Vec<FieldDef>,
+    /// One the user made (on any of their devices), not one of Keylo's built-ins.
+    pub custom: bool,
 }
 
 /// A secret in a list: never its value.
@@ -502,7 +504,7 @@ fn field_def(f: &types::FieldDefinition) -> FieldDef {
 }
 
 fn secret_type(t: &SecretTypeDefinition) -> SecretType {
-    SecretType { id: t.id.clone(), name: t.name.clone(), fields: t.fields.iter().map(field_def).collect() }
+    SecretType { id: t.id.clone(), name: t.name.clone(), fields: t.fields.iter().map(field_def).collect(), custom: !t.is_built_in }
 }
 
 /// A plain secret's one field: several lines when its value has them.

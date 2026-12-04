@@ -502,7 +502,11 @@ const FfiConverterTypeSecretInput = (() => {
 export type SecretType = {
     id: string,
     name: string,
-    fields: Array<FieldDef>
+    fields: Array<FieldDef>,
+    /**
+     * One the user made (on any of their devices), not one of Keylo's built-ins.
+     */
+    custom: boolean
 }
 
 /**
@@ -528,18 +532,21 @@ const FfiConverterTypeSecretType = (() => {
             return {
                 id: FfiConverterString.readFromCursor(c), 
                 name: FfiConverterString.readFromCursor(c), 
-                fields: FfiConverterSequenceTypeFieldDef.readFromCursor(c)
+                fields: FfiConverterSequenceTypeFieldDef.readFromCursor(c), 
+                custom: FfiConverterBool.readFromCursor(c)
             };
         }
         writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             FfiConverterString.writeIntoCursor(value.id, c);
             FfiConverterString.writeIntoCursor(value.name, c);
             FfiConverterSequenceTypeFieldDef.writeIntoCursor(value.fields, c);
+            FfiConverterBool.writeIntoCursor(value.custom, c);
         }
         allocationSize(value: TypeName): number {
             return FfiConverterString.allocationSize(value.id) +
              FfiConverterString.allocationSize(value.name) +
-             FfiConverterSequenceTypeFieldDef.allocationSize(value.fields);
+             FfiConverterSequenceTypeFieldDef.allocationSize(value.fields) +
+             FfiConverterBool.allocationSize(value.custom);
             
         }
     };
