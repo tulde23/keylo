@@ -179,6 +179,7 @@ fn main() {
             updates::install_update,
             updates::open_releases,
             sync::sync_status,
+            sync::sync_last,
             sync::sync_device_name,
             sync::pick_sync_folder,
             sync::sync_create,

@@ -524,6 +524,11 @@ export interface SyncStatus {
   problem: string | null;
 }
 
+/** This device syncs (null from syncLast when it doesn't); `last` is its most recent sync. */
+export interface SyncLast {
+  last: SyncStatus["last"];
+}
+
 export interface SyncReport {
   received: number;
   sent: number;
@@ -731,6 +736,8 @@ export const api = {
   exportPasswords: (path: string, format: ExportFormat, category: string | null) =>
     invoke<PasswordExport>("export_passwords", { path, format, category }),
   syncStatus: () => invoke<SyncStatus | null>("sync_status"),
+  /** The last sync's result alone, cheap enough to ask after every sync (the footer does). */
+  syncLast: () => invoke<SyncLast | null>("sync_last"),
   syncDeviceName: () => invoke<string>("sync_device_name"),
   pickSyncFolder: () => invoke<string | null>("pick_sync_folder"),
   syncCreate: (folder: string, name: string) => invoke<SyncReport>("sync_create", { folder, name }),
