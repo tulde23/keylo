@@ -3,9 +3,9 @@
 //! once at startup.
 
 mod crypto;
-// The SQLite vault: Windows and macOS always, Linux for the desktop-keyring store (the headless file
-// vault stays in linux/vault.rs).
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+// The SQLite vault: Windows, macOS and phones always, Linux for the desktop-keyring store (the
+// headless file vault stays in linux/vault.rs).
+#[cfg(any(windows, target_os = "macos", target_os = "linux", target_os = "android", target_os = "ios"))]
 mod sqlite_vault;
 #[cfg(windows)]
 mod hello_key;
@@ -33,6 +33,11 @@ mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::MacPlatform;
 
+/// Phones (Android, iOS): the vault under a hardware-held key the app supplies. Built on every OS so
+/// the phone API (keylo-ffi) can be tested on a desktop.
+#[cfg(any(windows, target_os = "macos", target_os = "linux", target_os = "android", target_os = "ios"))]
+pub mod mobile;
+
 /// Installs this OS's platform as Keylo's.
 pub fn install() {
     #[cfg(windows)]
@@ -41,7 +46,9 @@ pub fn install() {
     linux::install();
     #[cfg(target_os = "macos")]
     macos::install();
-    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    panic!("On a phone, install Keylo's platform with keylo_platform::mobile::install and the device's hardware keys.");
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos", target_os = "android", target_os = "ios")))]
     panic!("Keylo doesn't support this OS.");
 }
 

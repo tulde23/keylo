@@ -21,7 +21,7 @@
 
 // On Linux the vault is used only as the keyring store (read/write); its passphrase/lock API is
 // wired on Windows and macOS, so several methods are legitimately unused here.
-#![cfg_attr(target_os = "linux", allow(dead_code))]
+#![cfg_attr(any(target_os = "linux", target_os = "android", target_os = "ios"), allow(dead_code))]
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
