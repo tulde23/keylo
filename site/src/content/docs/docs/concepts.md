@@ -1,0 +1,93 @@
+---
+title: Concepts
+description: Secrets, names, folders, types, the identity check and the activity log.
+---
+
+## Secrets and names
+
+A **secret** has a name, a value and optional details: a username, notes, an icon and a color.
+
+A secret lives in a **folder**, and its full name includes the folder path. `Billing/stripe-key` is
+the `stripe-key` secret in the `Billing` folder. Two folders can each have their own `api-key`.
+
+Commands and agents refer to secrets like this:
+
+| You write | It means |
+|---|---|
+| `Billing/stripe-key` | the secret's main value, by its full name |
+| `stripe-key` | the same, while no other folder has a `stripe-key` |
+| `prod-db:password` | one field of a secret |
+| `orders-db@uat` | a [linked secret](/docs/linked-vaults/), from its `uat` environment |
+| `orders-db@prod:password` | one field, from one environment |
+
+If a short name matches secrets in two folders, Keylo lists both so you can pick.
+
+Names can be up to 128 characters. Values can be up to 4 MB, and can be text or a file such as a
+certificate.
+
+:::note
+The command line calls folders **categories** in a few places (`--category`, `keylo categories`).
+They're the same thing.
+:::
+
+## Secret types
+
+A **type** gives a secret named fields. Fields marked secret are encrypted. The others are stored
+next to the secret so you can search them, and agents whose key covers the secret can see them. Don't
+put a secret in a non-secret field.
+
+| Type | Fields (secret ones in **bold**) |
+|---|---|
+| Login | username, **password**, url, **one-time code** |
+| API key | key_id, **secret**, endpoint |
+| Password | **password**, url |
+| Database | engine, host, port, database, username, **password**, **connection_string** |
+| SSH key | username, **private_key**, **passphrase**, host, public_key |
+| Secure note | **note** |
+| Server | url, username, **password**, admin_url |
+| Email account | email, **password**, imap_server, imap_port, smtp_server, smtp_port |
+| Software license | **license_key**, licensed_to, product, version, download_url |
+| Wireless router | network_name, **password**, security, admin_url, **admin_password** |
+| Crypto wallet | **recovery_phrase**, **password**, address, network |
+| Document | **contents**, file_name |
+| Credit card | **number**, cardholder, expiry, **cvv**, **pin**, brand |
+| Bank account | **account_number**, account_holder, bank, routing_number, **iban**, swift, **pin** |
+
+- The first secret field is the **main** one. `prod-db` on its own means that field.
+- A database secret without its own connection string gets one built from its fields (for
+  postgres, mysql, sqlserver, mongodb and redis).
+- A secret with no type has one value and an optional username.
+- You can make your own types in **Settings → Secret types**.
+
+## The identity check
+
+Before Keylo shows, copies or exports a value, it checks that it's you, using your operating
+system's own check:
+
+| Windows | macOS | Linux | Phone |
+|---|---|---|---|
+| Windows Hello (face, fingerprint or PIN) | Touch ID or your password | your password, through polkit | fingerprint, face or screen lock |
+
+On a computer, you choose how often it asks (**Settings → General**, or `keylo config hello`):
+
+- **Once per session** (the default): one check, then Keylo stays unlocked for 15 minutes. Using the
+  app extends it.
+- **Every time**: a check each time a value is shown, copied or used.
+- **Never**: rely on your computer's sign-in alone.
+
+Some things always ask, whatever you choose: showing a value with `keylo get`, and every change to
+your secrets, folders, rules or access keys.
+
+## Access keys
+
+An **access key** lets an AI agent or script use some secrets without asking you each time. It
+never lets them read a value. See [Access keys](/docs/access-keys/).
+
+## The activity log
+
+Keylo records every use of a secret and every change to your vault: who did it (you, the app, the
+command line, the phone, or an agent's key), what, and when. It records names, never values. See it
+on the app's **Activity** page or with `keylo audit --log`. Entries are kept for 90 days by default
+(`keylo config audit-days`).
+
+The log stays on each device and isn't synced.

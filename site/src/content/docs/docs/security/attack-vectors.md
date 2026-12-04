@@ -1,0 +1,80 @@
+---
+title: Attack vectors
+description: The realistic ways secrets get lost, and which of Keylo's layers stops each.
+---
+
+For each realistic way secrets get lost, which layer is the defense, where's the gap, and how do you
+harden it?
+
+## The disk or laptop is stolen (powered off)
+
+- **Defense:** encryption at rest. A vault sealed by your OS needs your account; a vault file needs
+  its passphrase; a phone vault needs the phone's secure hardware and your screen lock.
+- **Gap:** a weak passphrase on a vault file, or an attacker who can also sign in as you.
+- **Harden:** add a **master passphrase** (`keylo passphrase set`), so even a signed-in or cloned disk
+  needs it.
+
+## Someone grabs your unlocked computer
+
+- **Defense:** the identity check, a short session, and locking when the screen locks. In **Always**
+  mode, every use asks again.
+- **Gap:** `hello = never`, or a very long session.
+- **Harden:** `keylo config hello session` and a short `session-minutes`.
+
+## A program running in your unlocked session
+
+Any code running under your account, whether malware or an agent you started, shares your identity.
+The identity check proves "the person unlocked recently", not "this caller is the person". While the
+vault is unlocked, Keylo **can't tell your own process from one you started**. That's a ceiling for any
+local secrets manager, and Keylo is built around it:
+
+- **Reveal is never ambient.** Showing or copying a value needs a fresh check every time. Access keys
+  can never read a value.
+- **Bulk reveal isn't on the command line.** Plain-text export and bulk import are in the app only.
+- **Use is bounded.** Command allowlists apply to `keylo run` and `run_with_secrets` alike, before the
+  value is read; output is redacted when it's captured.
+- **Every change asks.** A process can't silently strip a rule and walk through it, and there's no MCP
+  tool that changes anything.
+- **Edits behind Keylo's back don't count.** Policy is [signed](/docs/security/signed-policy/).
+- **Run the agent sandboxed.** [`keylo shell`](/docs/security/command-isolation/#the-sandbox) makes it a
+  lesser principal that can't ride your unlock, without your exported credentials, with your credential
+  folders hidden and its network limited.
+- **Gap:** a secret with no command allowlist can still be fed to any program while the vault is
+  unlocked; that same process can read your other on-disk credentials with or without Keylo; on
+  Windows the sandbox has no file isolation yet and its network proxy is cooperative; with only
+  **basic** policy signing, malware aimed at Keylo could re-sign policy.
+- **Harden:** set command rules on every secret an agent can reach; prefer `hello = always` or a
+  short session; give agents their own scoped, expiring key; run them in `keylo shell`; set a master
+  passphrase so a locked vault is closed.
+
+## A compromised AI agent or tool
+
+An agent you gave a key misbehaves: prompt-injected, or buggy.
+
+- **Defense:** the key is use-only, scoped and expiring. Values are kept out of its view and redacted
+  from what comes back. Egress and command allowlists bound where a used value can go. "Always ask"
+  environments can't be released by a key.
+- **Gap:** scope **all**, no expiry, or a reachable secret with no allowlist. Redaction catches an
+  accidental echo, not a value a program is coaxed into writing to a file or a socket.
+- **Harden:** scope and expire the key; set allowlists on every secret it can reach. The security
+  score nudges you.
+
+## Shoulder-surfing and the clipboard
+
+- **Defense:** values stay hidden until you approve; copies clear themselves (30 seconds by default)
+  and skip clipboard history and cloud clipboards. On the phone, copies are marked sensitive and stay
+  on the device.
+- **Harden:** a shorter `clipboard-seconds`.
+
+## Copies elsewhere
+
+Sync folders and headless vaults hold copies off the machine.
+
+- **Defense:** both are encrypted: sync end to end, headless under its own passphrase.
+- **Gap:** the linking code leaking; a headless server's disk; the headless passphrase held for the
+  session while **keep in sync** is on.
+- **Harden:** never send the linking code over email or chat; publish only what a server needs; to
+  cut off a lost device, start a new sync folder.
+
+No layer covers every case. That's why the security score looks at the combination rather than any
+one setting.

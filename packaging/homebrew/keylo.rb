@@ -8,7 +8,7 @@ cask "keylo" do
   url "https://github.com/tulde23/keylo/releases/download/v#{version}/keylo-#{version}-macos-arm64.zip"
   name "Keylo"
   desc "Secrets manager that lets AI agents use credentials without seeing them"
-  homepage "https://github.com/tulde23/keylo"
+  homepage "https://keylo.dev"
 
   livecheck do
     url :url

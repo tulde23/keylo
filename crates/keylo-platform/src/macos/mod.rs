@@ -609,7 +609,7 @@ impl UserVerifier for TouchId {
 
 // ---------------------------------------------------------------------------- the policy key
 
-// Signs Keylo's policy (docs/design/signed-policy.md): a Secure Enclave P-256 key behind Touch ID /
+// Signs Keylo's policy (ARCHITECTURE.md, "Signed policy"): a Secure Enclave P-256 key behind Touch ID /
 // the login password, made and used through keylo-mac's policy-* commands. Like the unlock key it
 // isn't a keychain item (that needs an entitlement keylo-mac doesn't have): the Secure Enclave hands
 // back a wrapped blob, kept in `policy-key.se`. The file isn't trusted for the public key — anything

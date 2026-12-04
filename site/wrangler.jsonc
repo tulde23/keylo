@@ -1,13 +1,16 @@
 {
-  // Cloudflare Workers "static assets" config for the keylo.dev marketing site.
+  // Cloudflare Workers "static assets" config for keylo.dev.
   //
-  // The Cloudflare project's build "Root directory" is set to `site`, so `wrangler deploy`
-  // runs in this folder and serves it (assets.directory ".": this directory). No Worker
-  // script, no build step. `.assetsignore` keeps this config out of what gets served.
+  // The site is built with Astro (marketing pages + Starlight docs). The Cloudflare project's build
+  // "Root directory" is `site`; its build command runs `npm ci && npm run build`, which writes the
+  // static site to `dist/`, and `wrangler deploy` serves that folder. No Worker script.
+  // `public/.assetsignore` is copied into `dist/` and keeps anything listed there from being served.
   "name": "keylo",
   "compatibility_date": "2026-11-01",
   "assets": {
-    "directory": "."
+    "directory": "./dist",
+    // Serve Starlight's 404 page for unknown paths.
+    "not_found_handling": "404-page"
   },
   // Keep the *.workers.dev preview URL; the custom domain keylo.dev is attached in the
   // Cloudflare dashboard (Workers > keylo > Domains & Routes).

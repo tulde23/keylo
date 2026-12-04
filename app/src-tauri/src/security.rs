@@ -1,6 +1,6 @@
 //! Security-posture commands for the desktop Settings → Security panel: the score + advisory findings
 //! (`security_posture`) and the per-OS security help topics (`security_help`). Both read the live
-//! install through `keylo_core::posture`; the help markdown lives in `docs/security/*.md`.
+//! install through `keylo_core::posture`; the help markdown lives in `crates/keylo-core/src/help/*.md`.
 
 use keylo_core::config::KeyloConfig;
 use keylo_core::paths;

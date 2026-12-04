@@ -1,0 +1,154 @@
+/* Starlight theme for keylo.dev: the dark violet design, with a light mode that works.
+   Starlight's own variables live in a cascade layer, so these unlayered rules win. */
+
+:root {
+  --sl-font: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --sl-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --keylo-display: 'Space Grotesk', 'Inter', ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Dark (the default) */
+:root,
+::backdrop {
+  --sl-color-white: #f4f2fa;
+  --sl-color-gray-1: #e6e2f0;
+  --sl-color-gray-2: #d8d3e6;
+  --sl-color-gray-3: #b8b2c8;
+  --sl-color-gray-4: #8c869b;
+  --sl-color-gray-5: #2e2a3b;
+  --sl-color-gray-6: #1b1a21;
+  --sl-color-black: #14121b;
+
+  --sl-color-accent-low: #2a1f4a;
+  --sl-color-accent: #8b5cf6;
+  --sl-color-accent-high: #c4b5fd;
+
+  --sl-color-text: #d8d3e6;
+  --sl-color-text-accent: #c4b5fd;
+  --sl-color-bg: #14121b;
+  --sl-color-bg-nav: #14121b;
+  --sl-color-bg-sidebar: #14121b;
+  --sl-color-bg-inline-code: #1b1a21;
+  --sl-color-hairline-light: #2e2a3b;
+  --sl-color-hairline: #2a2635;
+  --sl-color-hairline-shade: #0f0e14;
+}
+
+/* Light */
+:root[data-theme='light'],
+[data-theme='light'] ::backdrop {
+  --sl-color-white: #1a1626;
+  --sl-color-gray-1: #2a2438;
+  --sl-color-gray-2: #3b3450;
+  --sl-color-gray-3: #5b5470;
+  --sl-color-gray-4: #7d7692;
+  --sl-color-gray-5: #d9d4e6;
+  --sl-color-gray-6: #eeebf6;
+  --sl-color-gray-7: #f7f5fc;
+  --sl-color-black: #ffffff;
+
+  --sl-color-accent-low: #ede9fe;
+  --sl-color-accent: #6d28d9;
+  --sl-color-accent-high: #4c1d95;
+
+  --sl-color-text: #2a2438;
+  --sl-color-text-accent: #6d28d9;
+  --sl-color-bg: #ffffff;
+  --sl-color-bg-nav: #ffffff;
+  --sl-color-bg-sidebar: #faf9fd;
+  --sl-color-bg-inline-code: #f1eef9;
+  --sl-color-hairline-light: #e7e2f4;
+  --sl-color-hairline: #e7e2f4;
+  --sl-color-hairline-shade: #e7e2f4;
+}
+
+/* Headings and the site title use the display face. */
+.sl-markdown-content :is(h1, h2, h3, h4),
+h1#_top,
+.site-title {
+  font-family: var(--keylo-display);
+  letter-spacing: -0.01em;
+}
+h1#_top {
+  font-weight: 700;
+}
+.site-title {
+  font-weight: 700;
+  color: var(--sl-color-white);
+}
+
+/* Links: violet, no underline until hover. */
+.sl-markdown-content a:not(:where(.not-content *)) {
+  color: var(--sl-color-text-accent);
+  text-decoration: none;
+}
+.sl-markdown-content a:not(:where(.not-content *)):hover {
+  text-decoration: underline;
+}
+
+/* The current sidebar page, as in the design. */
+:root:not([data-theme='light']) .sidebar-content a[aria-current='page'] {
+  background: #241f33;
+  color: #f4f2fa;
+}
+:root:not([data-theme='light']) .sidebar-content a[aria-current='page']:hover {
+  color: #f4f2fa;
+}
+.sidebar-content a {
+  border-radius: 8px;
+}
+
+/* Group labels in small caps-style uppercase. */
+.sidebar-content details > summary .group-label .large {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--sl-color-gray-4);
+}
+
+/* Inline code and code blocks. */
+.sl-markdown-content code:not(:where(.not-content *)) {
+  border: 1px solid var(--sl-color-hairline);
+  border-radius: 6px;
+  padding: 0.05em 0.35em;
+}
+
+/* Asides (Note, Tip…) follow the card look. */
+.starlight-aside {
+  border-radius: 12px;
+}
+
+/* Search box like the design's. */
+site-search button[data-open-modal] {
+  border-radius: 10px;
+}
+
+/* Screenshots. */
+.sl-markdown-content img.shot {
+  border: 1px solid var(--sl-color-hairline-light);
+  border-radius: 14px;
+}
+.sl-markdown-content .phone-shots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+}
+.sl-markdown-content .phone-shots > * {
+  width: min(260px, 45%);
+  margin: 0;
+}
+.sl-markdown-content .phone-shots img {
+  width: 100%;
+  height: auto;
+  border-radius: 22px;
+  border: 1px solid var(--sl-color-hairline-light);
+}
+.sl-markdown-content .placeholder {
+  border: 1px dashed var(--sl-color-gray-4);
+  border-radius: 14px;
+  padding: 2rem 1rem;
+  text-align: center;
+  color: var(--sl-color-gray-4);
+  font-size: 0.9rem;
+}

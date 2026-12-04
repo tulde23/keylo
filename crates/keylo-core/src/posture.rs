@@ -2,7 +2,7 @@
 //! in-repo security help topics. Advice, not a verdict — Keylo's choices (OS-key vs passphrase, the
 //! presence gate vs always-ask) are legitimate, so a lower score reflects a wider attack surface, not
 //! a mistake. `keylo audit` and the desktop Security panel both read this; the help topics live in
-//! `docs/security/*.md` and are rendered per-OS by substituting `{{verifier}}` / `{{store}}` / `{{os}}`.
+//! `src/help/*.md` and are rendered per-OS by substituting `{{verifier}}` / `{{store}}` / `{{os}}`.
 
 use std::path::Path;
 
@@ -28,7 +28,7 @@ pub enum PostureLevel {
     Consider,
 }
 
-/// One advisory finding. `help_topic` names the `docs/security` topic that goes deeper.
+/// One advisory finding. `help_topic` names the help topic (`src/help`) that goes deeper.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PostureCheck {
@@ -613,20 +613,20 @@ fn ambient_unlock(config: &KeyloConfig, env: &PostureEnv) -> Option<(PostureChec
 
 // ---------------------------------------------------------------------------- help topics
 
-/// The security help topics, authored in `docs/security/*.md` and rendered per-OS.
+/// The security help topics, authored in `src/help/*.md` and rendered per-OS.
 pub const HELP_TOPICS: &[&str] = &["overview", "at-rest", "presence-gate", "agent-access", "command-isolation", "exposure", "attack-vectors", "quantum"];
 
 /// The raw markdown of a help topic (tokens not yet substituted), or `None` for an unknown slug.
 pub fn help_topic(slug: &str) -> Option<&'static str> {
     Some(match slug {
-        "overview" => include_str!("../../../docs/security/overview.md"),
-        "at-rest" => include_str!("../../../docs/security/at-rest.md"),
-        "presence-gate" => include_str!("../../../docs/security/presence-gate.md"),
-        "agent-access" => include_str!("../../../docs/security/agent-access.md"),
-        "command-isolation" => include_str!("../../../docs/security/command-isolation.md"),
-        "exposure" => include_str!("../../../docs/security/exposure.md"),
-        "attack-vectors" => include_str!("../../../docs/security/attack-vectors.md"),
-        "quantum" => include_str!("../../../docs/security/quantum.md"),
+        "overview" => include_str!("help/overview.md"),
+        "at-rest" => include_str!("help/at-rest.md"),
+        "presence-gate" => include_str!("help/presence-gate.md"),
+        "agent-access" => include_str!("help/agent-access.md"),
+        "command-isolation" => include_str!("help/command-isolation.md"),
+        "exposure" => include_str!("help/exposure.md"),
+        "attack-vectors" => include_str!("help/attack-vectors.md"),
+        "quantum" => include_str!("help/quantum.md"),
         _ => return None,
     })
 }

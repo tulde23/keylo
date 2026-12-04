@@ -73,7 +73,7 @@ export default function HelpSection({ info }: { info: AppInfo }) {
       </div>
 
       <p className="muted small-text" style={{ marginTop: 18 }}>
-        More detail is in the project README and <code>SECURITY.md</code>.
+        More detail is in the docs at keylo.dev/docs.
       </p>
     </section>
   );

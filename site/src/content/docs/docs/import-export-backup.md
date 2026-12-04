@@ -1,0 +1,80 @@
+---
+title: Import, export and backup
+description: Bring your passwords in from another password manager, take them out again, and keep an encrypted backup.
+---
+
+Importing and exporting passwords happen in the desktop app, behind your identity check. They're not
+on the command line, so a script or agent can't quietly dump your vault. Backups work in both.
+
+## Import from another password manager
+
+1. Export your passwords as a CSV file from the other app.
+2. In Keylo, open **Settings → Backup & import → Import passwords…**, or drop the file on the window.
+3. Check the preview, then import.
+
+| From | Where to export (menus vary by version) |
+|---|---|
+| Chrome, Edge, Brave | the browser's password settings, "Export passwords" |
+| Firefox | `about:logins`, the ⋯ menu, export |
+| Bitwarden | Export vault, as `.csv` |
+| 1Password | the desktop app's Export, as CSV |
+| LastPass | Advanced options, Export |
+| KeePassXC | Database, Export to CSV |
+| Apple Passwords | the Passwords app's File menu, export |
+
+- Keylo recognizes the format from the file's columns. Any CSV with a password column works.
+- Each row becomes a login, or a secure note. Folders, groups and tags become folders.
+- One-time code setups come across where the other app exports them.
+- Cards, identities and rows without a password aren't imported. The preview lists them with the
+  reason.
+
+:::caution
+The export file holds every password in plain text. Delete it when you're done, and empty the
+recycle bin. Keylo can delete it for you after importing.
+:::
+
+## Import files
+
+Turn files into secrets, one per file, named after the file. Use **Import → Files…** or
+**Import → Folder…** in the top bar, or drop files on the window. Keylo spots SSH keys, database
+addresses, API tokens and passwords, and lets you change each name, type and folder before
+importing.
+
+## Export to another password manager
+
+**Settings → Backup & import → Export passwords…** writes a CSV in one of two formats:
+
+| Format | For |
+|---|---|
+| Bitwarden | Bitwarden, and other apps that import a Bitwarden CSV. Keeps folders, one-time codes, notes and other fields. |
+| Browser | Chrome, Edge, Firefox, Apple Passwords, KeePassXC and most other password managers. Name, website, username and password, with other details in the note. |
+
+Linked secrets and files aren't exported. The export holds every value in plain text, so save it
+somewhere that doesn't sync, and delete it after importing.
+
+## Backups
+
+A backup is one encrypted file with everything: every secret's value and details, folders, custom
+types and icons. It opens on any computer, on Windows, macOS or Linux.
+
+- **App:** **Settings → Backup & import → Back up…** and **Restore…**.
+- **Terminal:**
+
+  ```bash
+  keylo backup ~/keylo-2026-12-04.keylo             # asks for a password, twice
+  keylo restore ~/keylo-2026-12-04.keylo --dry-run  # see what it would do
+  keylo restore ~/keylo-2026-12-04.keylo
+  ```
+
+- The password needs at least 10 characters, and can't be an obvious one. The app can make a strong
+  one for you.
+- Restoring skips secrets you already have, unless you choose to replace them (`--overwrite`).
+- Making a backup always asks for your identity check.
+
+:::danger[There's no recovery]
+If you lose the backup's password, the backup can't be opened. Keep the password somewhere other
+than Keylo.
+:::
+
+A backup is your recovery kit if you forget your master passphrase or lose a computer. If you
+[sync](/docs/sync/), your other devices are a second copy.

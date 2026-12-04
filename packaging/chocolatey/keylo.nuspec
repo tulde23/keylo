@@ -10,7 +10,7 @@
     <projectUrl>https://github.com/tulde23/keylo</projectUrl>
     <projectSourceUrl>https://github.com/tulde23/keylo</projectSourceUrl>
     <packageSourceUrl>https://github.com/tulde23/keylo/tree/main/packaging/chocolatey</packageSourceUrl>
-    <docsUrl>https://github.com/tulde23/keylo#readme</docsUrl>
+    <docsUrl>https://keylo.dev/docs/</docsUrl>
     <bugTrackerUrl>https://github.com/tulde23/keylo/issues</bugTrackerUrl>
     <iconUrl>https://raw.githubusercontent.com/tulde23/keylo/main/app/src-tauri/icons/128x128.png</iconUrl>
     <licenseUrl>https://github.com/tulde23/keylo/blob/main/LICENSE</licenseUrl>

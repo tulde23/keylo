@@ -167,7 +167,7 @@ func bioDerive(_ blob: String) -> Int32 {
 // key above: no keychain item (so no entitlement), just the Secure Enclave's wrapped blob, which Keylo
 // keeps in a file. The blob only works on this Mac's Secure Enclave, and signing needs Touch ID or the
 // password. Keylo doesn't trust the file for the public key: it pins the public point when the key is
-// made and refuses a blob whose key doesn't match (see docs/design/signed-policy.md).
+// made and refuses a blob whose key doesn't match (see ARCHITECTURE.md, "Signed policy").
 
 func say(_ text: String) {
     FileHandle.standardOutput.write((text + "\n").data(using: .utf8)!)

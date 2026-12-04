@@ -1418,7 +1418,7 @@ fn human_size(n: usize) -> String {
 /// ephemeral access key, in a *sealed* context that can't ride your session unlock. Inside the shell a
 /// secret can be *used* through the broker (run_with_secrets / call_with_secrets) within the key's
 /// scope and allowlists, but never revealed or changed — so even though your own vault is unlocked,
-/// the child is use-only and bounded. This is Phase 1 of the sandbox (docs/design/sandboxed-shell.md):
+/// the child is use-only and bounded. This is Phase 1 of the sandbox (ARCHITECTURE.md, "The sandbox"):
 /// the software boundary. Filesystem/network isolation come in later phases.
 fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     use keylo_core::sandbox_profiles::{self as profiles, SandboxProfile};

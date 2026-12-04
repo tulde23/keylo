@@ -1,0 +1,83 @@
+// keylo.dev: the marketing pages (src/pages) and the docs (src/content/docs, built by Starlight).
+import { defineConfig } from 'astro/config';
+import starlight from '@astrojs/starlight';
+
+export default defineConfig({
+  site: 'https://keylo.dev',
+  trailingSlash: 'ignore',
+  integrations: [
+    starlight({
+      title: 'Keylo',
+      description:
+        'Keylo keeps your passwords, API keys and one-time codes in an encrypted vault on your computer and phone, and lets AI agents use them without reading them.',
+      logo: { src: './src/assets/keylo.svg', alt: 'Keylo' },
+      favicon: '/favicon.svg',
+      social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/tulde23/keylo' }],
+      editLink: { baseUrl: 'https://github.com/tulde23/keylo/edit/main/site/' },
+      customCss: [
+        '@fontsource/inter/400.css',
+        '@fontsource/inter/500.css',
+        '@fontsource/inter/600.css',
+        '@fontsource/space-grotesk/600.css',
+        '@fontsource/space-grotesk/700.css',
+        '@fontsource/jetbrains-mono/400.css',
+        './src/styles/docs.css',
+      ],
+      head: [
+        { tag: 'meta', attrs: { property: 'og:image', content: 'https://keylo.dev/og.png' } },
+        { tag: 'meta', attrs: { property: 'og:image:width', content: '1024' } },
+        { tag: 'meta', attrs: { property: 'og:image:height', content: '500' } },
+        { tag: 'meta', attrs: { name: 'twitter:card', content: 'summary_large_image' } },
+      ],
+      lastUpdated: false,
+      sidebar: [
+        { label: 'Start', items: ['docs', 'docs/install', 'docs/quick-start', 'docs/concepts'] },
+        {
+          label: 'Use Keylo',
+          items: [
+            'docs/desktop-app',
+            'docs/phone-app',
+            'docs/sync',
+            'docs/organize',
+            'docs/one-time-codes',
+            'docs/import-export-backup',
+            'docs/linked-vaults',
+          ],
+        },
+        {
+          label: 'AI agents',
+          items: [
+            'docs/agents',
+            'docs/connect-agents',
+            'docs/access-keys',
+            'docs/egress-and-command-rules',
+            'docs/mcp-tools',
+            'docs/keylo-shell',
+          ],
+        },
+        {
+          label: 'Reference',
+          items: [
+            'docs/reference/cli',
+            'docs/reference/configuration',
+            'docs/reference/troubleshooting',
+            'docs/reference/faq',
+          ],
+        },
+        {
+          label: 'Security',
+          items: [
+            'docs/security',
+            'docs/security/encryption',
+            'docs/security/unlocking',
+            'docs/security/agent-access',
+            'docs/security/command-isolation',
+            'docs/security/signed-policy',
+            'docs/security/attack-vectors',
+            'docs/security/post-quantum',
+          ],
+        },
+      ],
+    }),
+  ],
+});
