@@ -215,12 +215,17 @@ impl Server {
             "list_aws_profiles" => self.list_aws_profiles(),
             "list_aws_secrets" => self.list_aws_secrets(args),
             "check_for_updates" => self.check_for_updates(),
+            "read_diagnostics" => self.read_diagnostics(args),
             _ => return Err((-32602, format!("Unknown tool: {name}"))),
         };
         // Tool failures go back to the agent as results it can act on.
         let (text, is_error) = match result {
             Ok(t) => (t, false),
-            Err(ToolError(m)) => (m, true),
+            Err(ToolError(m)) => {
+                // The tool and the error only: arguments may carry values (a body, headers).
+                keylo_core::diag::warn("tool", format!("{name} failed: {m}"));
+                (m, true)
+            }
         };
         Ok(json!({ "content": [{ "type": "text", "text": text }], "isError": is_error }))
     }
@@ -302,6 +307,37 @@ impl Server {
             format!("{} match(es).\n", results.len())
         };
         Ok(header + &serde_json::to_string(&results).unwrap())
+    }
+
+    /// Keylo's diagnostic log, newest first. Names of secrets the key doesn't cover are masked, so
+    /// the log doesn't tell an agent about secrets outside its scope.
+    fn read_diagnostics(&self, args: &Map<String, Value>) -> ToolResult {
+        use keylo_core::diag::{self, Level};
+        // Works without a valid key too (a missing or revoked key is a common thing to troubleshoot);
+        // then no secret counts as covered, so every name is masked.
+        let key = load_key().ok().map(|(_, k)| k);
+        let lines = opt_int(args, "lines").unwrap_or(50).clamp(1, 200) as usize;
+        let level = match opt_str(args, "level") {
+            Some(l) => match Level::parse(&l) {
+                Some(l) => l,
+                None => tool_fail!("level is \"error\", \"warn\" or \"info\"."),
+            },
+            None => Level::Warn,
+        };
+        let entries = diag::read(lines, level);
+        if entries.is_empty() {
+            return Ok(match level {
+                Level::Error => "No errors in Keylo's diagnostic log.".into(),
+                Level::Warn => "No errors or warnings in Keylo's diagnostic log.".into(),
+                Level::Info => "Keylo's diagnostic log is empty.".into(),
+            });
+        }
+        let all = self.store.list()?;
+        let (covered, hidden): (Vec<&SecretInfo>, Vec<&SecretInfo>) = all.iter().partition(|s| key.as_ref().is_some_and(|k| k.covers(s)));
+        let covered: Vec<String> = covered.iter().map(|s| s.name.clone()).collect();
+        let hidden: Vec<String> = hidden.iter().map(|s| s.name.clone()).collect();
+        let text: Vec<String> = entries.iter().map(|e| mask_names(&e.line(), &hidden, &covered)).collect();
+        Ok(format!("{} entries, newest first:\n{}", entries.len(), text.join("\n")))
     }
 
     /// A secret's type: its catalog type, a schema built from a link's fields, or None for plain.
@@ -1221,6 +1257,46 @@ fn details(t: Option<&SecretTypeDefinition>, s: &SecretInfo) -> Option<Value> {
     (!d.is_empty()).then_some(Value::Object(d))
 }
 
+/// Replaces each `hidden` secret name in `text` with "[another secret]", case-insensitively: the full
+/// path, and its leaf (the last path part) unless a `visible` secret has the same leaf. Longest
+/// first, so a name containing another goes whole.
+fn mask_names(text: &str, hidden: &[String], visible: &[String]) -> String {
+    let leaf = |n: &str| n.rsplit('/').next().unwrap_or(n).to_string();
+    let visible_leaves: Vec<String> = visible.iter().map(|v| leaf(v)).collect();
+    let mut needles: Vec<String> = Vec::new();
+    // Very short names would mask ordinary words and say next to nothing.
+    for h in hidden.iter().filter(|h| h.len() >= 3) {
+        needles.push(h.clone());
+        let l = leaf(h);
+        if l.len() >= 3 && l != *h && !visible_leaves.iter().any(|v| eq_ic(v, &l)) && !visible.iter().any(|v| eq_ic(v, &l)) {
+            needles.push(l);
+        }
+    }
+    needles.sort_by_key(|n| std::cmp::Reverse(n.len()));
+    let mut out = text.to_string();
+    for n in needles.iter().filter(|n| !n.is_empty()) {
+        out = replace_ic(&out, n, "[another secret]");
+    }
+    out
+}
+
+/// `text` with every case-insensitive (ASCII) occurrence of `needle` replaced.
+fn replace_ic(text: &str, needle: &str, with: &str) -> String {
+    let (lower, n) = (text.to_ascii_lowercase(), needle.to_ascii_lowercase());
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0;
+    for (i, _) in lower.match_indices(&n) {
+        if i < last {
+            continue;
+        }
+        out.push_str(&text[last..i]);
+        out.push_str(with);
+        last = i + n.len();
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
 fn opt_str(args: &Map<String, Value>, name: &str) -> Option<String> {
     args.get(name).and_then(Value::as_str).map(str::to_string)
 }
@@ -1690,6 +1766,19 @@ pub fn definitions() -> Value {
           "required": ["names", "reason"]
         },
         "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
+      },
+      {
+        "name": "read_diagnostics",
+        "title": "Read Keylo's diagnostic log",
+        "description": "Keylo's own diagnostic log: recent errors and warnings, to troubleshoot a failing Keylo call. Never contains secret values. Newest first; names of secrets your access key doesn't cover appear as [another secret].",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "lines": { "type": "integer", "description": "How many entries (default 50, max 200)." },
+            "level": { "type": "string", "enum": ["error", "warn", "info"], "description": "The least severe level to include (default warn: errors and warnings)." }
+          }
+        },
+        "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
       }
     ])
 }
@@ -1711,6 +1800,7 @@ mod tests {
         "run_with_secrets",
         "call_with_secrets",
         "request_access",
+        "read_diagnostics",
     ];
 
     const HINTS: &[&str] = &[
@@ -1860,5 +1950,23 @@ mod tests {
     fn urlencode_keeps_unreserved_and_escapes_the_rest() {
         assert_eq!(super::urlencode("aZ9-_.~"), "aZ9-_.~");
         assert_eq!(super::urlencode("a b&c=d/e"), "a%20b%26c%3Dd%2Fe");
+    }
+
+    #[test]
+    fn read_diagnostics_is_read_only() {
+        let a = &tool("read_diagnostics")["annotations"];
+        assert_eq!(a["readOnlyHint"], true);
+        assert_eq!(a["destructiveHint"], false);
+    }
+
+    #[test]
+    fn mask_names_hides_uncovered_secrets_only() {
+        let hidden = vec!["prod/Stripe-Live".to_string(), "aws/api-key".to_string(), "x".to_string()];
+        let visible = vec!["dev/api-key".to_string(), "github".to_string()];
+        let text = "run failed for 'PROD/stripe-live' and 'stripe-live'; aws/api-key, dev/api-key, github, x";
+        assert_eq!(
+            super::mask_names(text, &hidden, &visible),
+            "run failed for '[another secret]' and '[another secret]'; [another secret], dev/api-key, github, x"
+        );
     }
 }

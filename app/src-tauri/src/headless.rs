@@ -220,6 +220,8 @@ fn auto_sync_once(passphrase: &str) -> keylo_core::Result<usize> {
 /// every few seconds; only reads values when they're readable without a prompt, and only writes when
 /// something actually drifted. Pauses the moment the session locks or ends.
 pub fn watch(app: AppHandle) {
+    // The last failure logged, so one that persists is logged once, not every few seconds.
+    let mut last_error: Option<String> = None;
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(6));
         let state = app.state::<AppState>();
@@ -229,12 +231,20 @@ pub fn watch(app: AppHandle) {
             continue;
         }
         match auto_sync_once(&pass) {
-            Ok(0) => {}
             Ok(n) => {
-                let _ = app.emit("keylo://headless-synced", n);
-                let _ = app.emit("keylo://data-changed", ());
+                last_error = None;
+                if n > 0 {
+                    let _ = app.emit("keylo://headless-synced", n);
+                    let _ = app.emit("keylo://data-changed", ());
+                }
             }
-            Err(_) => {}
+            Err(e) => {
+                let text = e.to_string();
+                if last_error.as_deref() != Some(text.as_str()) {
+                    keylo_core::diag::warn("headless", format!("keeping the headless vault in sync failed: {text}"));
+                    last_error = Some(text);
+                }
+            }
         }
     });
 }

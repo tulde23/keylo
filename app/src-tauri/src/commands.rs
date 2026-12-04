@@ -27,7 +27,10 @@ pub type Res<T> = Result<T, String>;
 
 const LOCKED: &str = "locked";
 
+/// An error for the window, logged to the diagnostic log on the way (refusals, cancellations and
+/// "locked" at INFO: they're normal).
 pub fn err(e: Error) -> String {
+    keylo_core::diag::log_error("command", &e);
     e.to_string()
 }
 

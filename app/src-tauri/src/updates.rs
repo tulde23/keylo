@@ -68,7 +68,10 @@ pub async fn install_update(app: AppHandle) -> Res<()> {
     #[cfg(not(windows))]
     {
         use tauri_plugin_updater::UpdaterExt;
-        let fail = |e: tauri_plugin_updater::Error| format!("Couldn't update: {e}");
+        let fail = |e: tauri_plugin_updater::Error| {
+            keylo_core::diag::warn("update", format!("couldn't update: {e}"));
+            format!("Couldn't update: {e}")
+        };
         let update = app.updater().map_err(fail)?.check().await.map_err(fail)?.ok_or("Keylo is up to date.")?;
         update.download_and_install(|_, _| {}, || {}).await.map_err(fail)?;
     }
@@ -78,26 +81,35 @@ pub async fn install_update(app: AppHandle) -> Res<()> {
 
 #[tauri::command]
 pub async fn open_releases() -> Res<()> {
-    let url = updates::RELEASES_PAGE;
+    open_with_shell(updates::RELEASES_PAGE)
+}
+
+/// Opens a web address or a folder with the system's default handler.
+pub fn open_with_shell(target: &str) -> Res<()> {
     #[cfg(windows)]
     let mut command = {
-        let mut c = std::process::Command::new("rundll32");
-        c.args(["url.dll,FileProtocolHandler", url]);
+        // Explorer opens folders; url.dll hands a web address to the default browser.
+        let mut c = std::process::Command::new(if target.contains("://") { "rundll32" } else { "explorer" });
+        if target.contains("://") {
+            c.args(["url.dll,FileProtocolHandler", target]);
+        } else {
+            c.arg(target);
+        }
         c
     };
     #[cfg(target_os = "macos")]
     let mut command = {
         let mut c = std::process::Command::new("open");
-        c.arg(url);
+        c.arg(target);
         c
     };
     #[cfg(all(unix, not(target_os = "macos")))]
     let mut command = {
         let mut c = std::process::Command::new("xdg-open");
-        c.arg(url);
+        c.arg(target);
         c
     };
-    command.spawn().map(|_| ()).map_err(|e| format!("Couldn't open {url}: {e}"))
+    command.spawn().map(|_| ()).map_err(|e| format!("Couldn't open {target}: {e}"))
 }
 
 /// Deletes programs an earlier Windows update set aside (in the background; ones still running stay).

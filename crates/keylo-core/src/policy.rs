@@ -24,6 +24,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::Mutex;
 
 use aws_lc_rs::rand::SystemRandom;
@@ -186,6 +187,33 @@ pub fn authorize(owner: isize, message: &str, prompt_off: bool) -> Result<()> {
     }
     *SESSION.lock().unwrap() = Some(Session { strength: Strength::Basic, expires, key_id: "basic".into(), eph: None });
     Ok(())
+}
+
+/// The window an implicit approval's prompt belongs to (the app sets its main window; 0 = none).
+static PROMPT_OWNER: AtomicIsize = AtomicIsize::new(0);
+
+pub fn set_prompt_owner(owner: isize) {
+    PROMPT_OWNER.store(owner, Ordering::Relaxed);
+}
+
+/// Makes sure a signed write can happen: under presence strength with no live approval, asks for one
+/// now (`what` names the change in the prompt). Commands that change policy usually approved
+/// moments ago; this covers the rest, such as the first save of a file after protection is on.
+pub fn ensure_approved(what: &str) -> Result<()> {
+    if can_sign() {
+        return Ok(());
+    }
+    authorize(PROMPT_OWNER.load(Ordering::Relaxed), &format!("Keylo: approve a change to {what}"), false)
+}
+
+fn describe(label: &str) -> &str {
+    match label {
+        "config.json" => "Keylo's settings",
+        "categories.json" => "folder rules",
+        "sandboxes.json" => "sandbox profiles",
+        SECRET_POLICY_FILE => "secret rules",
+        other => other,
+    }
 }
 
 /// Whether a signed write would succeed now (Basic, or a live Presence approval), so a caller can
@@ -449,6 +477,7 @@ fn write_one(path: &Path, bytes: &[u8]) -> Result<()> {
     if read_sig(path).is_some_and(|s| verify(dir, &label, &part, &s)) && enabled_in(dir) {
         return write_atomic(path, bytes);
     }
+    ensure_approved(describe(&label))?;
     let s = sign(dir, &label, &part)?;
     let envelope = serde_json::to_vec_pretty(&s).unwrap();
     write_atomic(path, bytes)?;
@@ -565,6 +594,8 @@ fn report(label: &str) {
         // Release the lock before auditing: the audit reads config.json, which, when it's the
         // tampered document, comes back here (and returns at once, as it's now listed).
         drop(r);
+        // No lock held here: the diagnostic log takes none of policy's (a no-op in tests).
+        crate::diag::warn("policy", format!("{label} was changed outside Keylo; the change has no effect until it's approved (keylo policy review {label})"));
         // Tests check tampering in their own folders; the audit log is the real one.
         #[cfg(not(test))]
         let _ = crate::access::audit(&format!("policy tampered: {label}"), &[], None, "keylo");

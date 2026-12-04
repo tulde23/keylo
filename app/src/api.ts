@@ -764,7 +764,26 @@ export const api = {
   policyProtect: () => invoke<PolicyStatus>("policy_protect"),
   policySecretReview: (name: string) => invoke<SecretPolicyReview>("policy_secret_review", { name }),
   policySecretAccept: (name: string) => invoke<PolicyStatus>("policy_secret_accept", { name }),
+  diagRead: (lines: number, level: DiagLevel) => invoke<DiagEntry[]>("diag_read", { lines, level }),
+  diagClear: () => invoke<number>("diag_clear"),
+  diagPath: () => invoke<string>("diag_path"),
+  diagOpenFolder: () => invoke<void>("diag_open_folder"),
 };
+
+/** The diagnostic log's levels, most severe first. */
+export type DiagLevel = "error" | "warn" | "info";
+
+/** One diagnostic log line (never holds secret values). */
+export interface DiagEntry {
+  /** Local time with offset, e.g. 2026-12-04T11:20:31.123-05:00. */
+  time: string;
+  level: DiagLevel;
+  /** Which process wrote it: "app", "cli" or "mcp". */
+  component: string;
+  pid: number;
+  target: string;
+  message: string;
+}
 
 export function message(e: unknown): string {
   return typeof e === "string" ? e : e instanceof Error ? e.message : String(e);

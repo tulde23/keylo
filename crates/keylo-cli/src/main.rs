@@ -4,6 +4,7 @@ mod args;
 mod color;
 mod headless_cmd;
 mod help;
+mod log_cmd;
 mod logo;
 mod mcp;
 mod mfa_cmd;
@@ -37,6 +38,7 @@ const FLAGS: &[&str] = &[
     "clip", "yes", "overwrite", "delete-originals", "flat", "plain", "all", "json", "force", "dry-run",
     "password-stdin", "both", "add-to-claude", "help", "stdio", "ask", "no-ask", "check", "set",
     "sync", "off", "verbose", "allow-clear", "clear", "allow-command-clear", "no-scrub-env", "no-shield-fs", "isolate-fs", "isolate-net", "no-isolate-fs", "no-isolate-net", "reveal",
+    "follow", "path",
 ];
 
 /// De-duplicates rules case-insensitively, keeping first-seen order.
@@ -152,6 +154,12 @@ fn main_inner() -> u8 {
     // MCP server (its stdin and stdout are the agent's) and the clipboard clearer.
     let command = argv.first().map(|a| a.to_lowercase()).unwrap_or_default();
     keylo_platform::set_terminal_prompts(!matches!(command.as_str(), "mcp" | "__clip-clear"));
+    // The diagnostic log names the process "mcp" for the MCP server, "cli" otherwise. (Not the
+    // in-sandbox network bridge: it runs inside a namespace without the data folder.)
+    if command != "__net-bridge" {
+        keylo_core::diag::init(if command == "mcp" { "mcp" } else { "cli" });
+        keylo_core::diag::install_panic_hook();
+    }
     match run(&argv) {
         Ok(code) => code as u8,
         Err(CliError::Usage(m)) => {
@@ -159,6 +167,7 @@ fn main_inner() -> u8 {
             2
         }
         Err(CliError::Keylo(e)) => {
+            keylo_core::diag::log_error(if command.is_empty() { "keylo" } else { &command }, &e);
             info(&format!("{} {e}", color::red("keylo:")));
             1
         }
@@ -183,6 +192,10 @@ fn run(argv: &[String]) -> CliResult<i32> {
     // bwrap's network namespace (no vault access needed), so handle it before Context init.
     if command == "__net-bridge" {
         return net_bridge_cmd(&args);
+    }
+    // The diagnostic log needs no vault, so it works even when the rest of Keylo can't start.
+    if matches!(command.as_str(), "log" | "logs") {
+        return log_cmd::log_cmd(&args);
     }
 
     let mut c = Context::new()?;

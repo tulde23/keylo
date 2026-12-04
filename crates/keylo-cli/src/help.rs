@@ -123,6 +123,7 @@ const SECTIONS: &[Section] = &[
             e("passphrase", "set | change | remove", "Master passphrase for the vault, on top of your OS account (needed on a copied disk)"),
             e("config", "hello session|always|never | session-minutes N | clipboard-seconds N | audit-days N|forever", "Change settings"),
             e("update", "[--check] [--yes]", "Check for a newer Keylo and install it"),
+            e("log", "[--lines N] [--level error|warn|info] [--follow] [--json] | --path | --clear", "Keylo's diagnostic log: recent errors and warnings from the app, this command and the MCP servers (never secret values). --follow keeps printing new entries"),
             e("mcp", "", "The MCP server for AI agents"),
         ],
     },

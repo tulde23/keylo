@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Folder, FolderSync, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Plus, Settings2, Shapes, ShieldCheck, SquareTerminal, TerminalSquare, Trash2, type LucideIcon } from "lucide-react";
+import { Folder, FolderSync, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Plus, Settings2, Shapes, ShieldCheck, SquareTerminal, Stethoscope, TerminalSquare, Trash2, type LucideIcon } from "lucide-react";
 import { api, message, timeAgo, type CategorySummary, type ClaudeStatus, type AccessKey, type AppInfo, type KeyInput, type Secret, type SecretType, type Settings } from "../api";
 import { buildCategoryTree, isUnder, visibleNodes } from "../categoryTree";
 import TypesSection from "./TypesSection";
@@ -10,11 +10,12 @@ import VaultsSection from "./VaultsSection";
 import VaultSecuritySection from "./VaultSecuritySection";
 import HelpSection from "./HelpSection";
 import AppearanceSection from "./AppearanceSection";
+import DiagnosticsSection from "./DiagnosticsSection";
 import { autoCheck, setAutoCheck, SHOW_UPDATE } from "./UpdateNotice";
 import type { Run } from "../App";
 import { Drawer, IconTile, Modal, SecretIcon, useToast } from "./ui";
 
-type Tab = "general" | "appearance" | "agents" | "types" | "vaults" | "sync" | "headless" | "backup" | "help" | "about";
+type Tab = "general" | "appearance" | "agents" | "types" | "vaults" | "sync" | "headless" | "backup" | "diagnostics" | "help" | "about";
 
 const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id: "general", label: "General", icon: Settings2 },
@@ -25,6 +26,7 @@ const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id: "sync", label: "Sync", icon: FolderSync },
   { id: "headless", label: "Headless access", icon: TerminalSquare },
   { id: "backup", label: "Backup & import", icon: ShieldCheck },
+  { id: "diagnostics", label: "Diagnostics", icon: Stethoscope },
   { id: "help", label: "Help", icon: HelpCircle },
   { id: "about", label: "About", icon: Info },
 ];
@@ -240,6 +242,8 @@ export default function SettingsView(props: {
       {tab === "headless" && <HeadlessSection run={run} secrets={props.secrets} verifierName={info.verifierName} />}
 
       {tab === "backup" && <BackupSection run={run} verifierName={info.verifierName} categories={props.categories} onRestored={props.onDataChanged} />}
+
+      {tab === "diagnostics" && <DiagnosticsSection run={run} />}
 
       {tab === "help" && <HelpSection info={info} />}
 

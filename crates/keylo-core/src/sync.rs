@@ -622,7 +622,17 @@ pub fn sync(dev: &Device) -> Result<Report> {
             Err(e) => e.to_string(),
         },
     });
-    let _ = save_config(dev, &config);
+    if let Err(e) = save_config(dev, &config) {
+        crate::diag::warn("sync", format!("couldn't save the sync state: {e}"));
+    }
+    match &result {
+        Ok(r) => {
+            for e in &r.errors {
+                crate::diag::warn("sync", format!("couldn't apply {e}"));
+            }
+        }
+        Err(e) => crate::diag::warn("sync", format!("sync failed: {e}")),
+    }
     result
 }
 

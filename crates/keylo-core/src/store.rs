@@ -61,11 +61,6 @@ impl Signed {
     }
 }
 
-fn denied(name: &str) -> Error {
-    Error::AccessDenied(format!(
-        "Changing where '{name}' may be sent or which commands may use it needs your approval first."
-    ))
-}
 
 pub struct SecretStore {
     prefix: String,
@@ -161,9 +156,7 @@ impl SecretStore {
         let Some((egress, commands)) = self.stored_policy(name)? else {
             return Err(Error::NotFound(name.to_string()));
         };
-        if !policy::can_sign() {
-            return Err(Error::AccessDenied(format!("Accepting the rules for '{name}' needs your approval first.")));
-        }
+        policy::ensure_approved(&format!("the rules for '{name}'"))?;
         policy::set_secret_policy_in(&self.data_dir, name.trim(), Some((&egress, &commands)))
     }
 
@@ -306,8 +299,8 @@ impl SecretStore {
             }
         }
         let update_map = signed.protected && (after != *signed_map || !signed.map.1);
-        if update_map && !policy::can_sign() {
-            return Err(denied(&name));
+        if update_map {
+            policy::ensure_approved(&format!("where '{name}' may be sent and which commands may use it"))?;
         }
 
         let mut new_file_id: Option<Uuid> = None;
@@ -502,8 +495,8 @@ impl SecretStore {
         let raw = creds().read(&self.target(old))?.ok_or_else(|| Error::NotFound(old.to_string()))?;
         let signed = self.signed();
         let move_policy = signed.protected && !eq_ic(old, new) && signed.map.0.contains_key(&old.to_lowercase());
-        if move_policy && !policy::can_sign() {
-            return Err(denied(old));
+        if move_policy {
+            policy::ensure_approved(&format!("the rules for '{old}' (moving it)"))?;
         }
         let mut attributes = raw.attributes.clone();
         match crate::category::parent(new) {
