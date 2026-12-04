@@ -1,17 +1,23 @@
 import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { FolderSync, Laptop, LogOut, QrCode, RefreshCw, Trash2 } from "lucide-react";
-import { api, message, timeAgo, type SyncReport, type SyncStatus } from "../api";
+import { FolderSync, Laptop, LogOut, QrCode, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
+import { api, message, timeAgo, type PendingDeletions, type SyncReport, type SyncStatus } from "../api";
 import type { Run } from "../App";
 import { Modal, useToast } from "./ui";
 
 export function reportText(r: SyncReport): string {
   const parts = [r.received === 0 ? "nothing new from other devices" : `${r.received} change${r.received === 1 ? "" : "s"} received`];
   if (r.sent) parts.push(`${r.sent} change${r.sent === 1 ? "" : "s"} sent`);
+  if (r.deletedEverywhere) parts.push(`${r.deletedEverywhere} secret${r.deletedEverywhere === 1 ? "" : "s"} deleted on every device`);
   if (r.conflicts.length) parts.push(`${r.conflicts.length} conflict cop${r.conflicts.length === 1 ? "y" : "ies"} kept`);
   if (r.errors.length) parts.push(`${r.errors.length} couldn't be applied`);
   const s = parts.join(", ");
   return s[0].toUpperCase() + s.slice(1) + ".";
+}
+
+/** "N secrets deleted on this device aren't synced": a sync held back by the mass-deletion guard. */
+export function pendingText(n: number): string {
+  return `${n} secret${n === 1 ? "" : "s"} deleted on this device ${n === 1 ? "isn't" : "aren't"} synced`;
 }
 
 /**
@@ -21,7 +27,7 @@ export function reportText(r: SyncReport): string {
 export default function SyncSection({ run, verifierName }: { run: Run; verifierName: string }) {
   const toast = useToast();
   const [status, setStatus] = useState<SyncStatus | null | undefined>(undefined);
-  const [dialog, setDialog] = useState<"create" | "join" | "code" | "leave" | null>(null);
+  const [dialog, setDialog] = useState<"create" | "join" | "code" | "leave" | "delete" | "restore" | null>(null);
   const [syncing, setSyncing] = useState(false);
 
   const load = useCallback(() => {
@@ -79,6 +85,7 @@ export default function SyncSection({ run, verifierName }: { run: Run; verifierN
   }
 
   const others = status.devices.filter((d) => !d.thisDevice);
+  const pending = status.last && !status.last.ok ? status.last.pendingDeletions ?? null : null;
   return (
     <section className="card">
       <div className="card-header">
@@ -94,9 +101,19 @@ export default function SyncSection({ run, verifierName }: { run: Run; verifierN
         <dt>Folder</dt><dd className="mono">{status.folder}</dd>
         <dt>This device</dt><dd>{status.deviceName}</dd>
         <dt>Last sync</dt>
-        <dd className={status.last && !status.last.ok ? "update-notice-error" : undefined}>
-          {status.last ? `${timeAgo(status.last.at)} · ${status.last.summary}` : "Not yet"}
-        </dd>
+        {pending ? (
+          <dd>
+            <span className="update-notice-error">{timeAgo(status.last!.at)} · {pendingText(pending)}</span>
+            <div className="form-actions start" style={{ marginTop: 8 }}>
+              <button className="button" onClick={() => setDialog("delete")}><Trash2 size={16} /> Review and delete everywhere…</button>
+              <button className="button" onClick={() => setDialog("restore")}><RotateCcw size={16} /> Restore them</button>
+            </div>
+          </dd>
+        ) : (
+          <dd className={status.last && !status.last.ok ? "update-notice-error" : undefined}>
+            {status.last ? `${timeAgo(status.last.at)} · ${status.last.summary}` : "Not yet"}
+          </dd>
+        )}
         {status.problem && <><dt>Problem</dt><dd className="update-notice-error">{status.problem}</dd></>}
       </dl>
       <div className="form-actions start" style={{ marginTop: 14 }}>
@@ -126,6 +143,32 @@ export default function SyncSection({ run, verifierName }: { run: Run; verifierN
         </ul>
       )}
 
+      {dialog === "delete" && (
+        <DeleteMissingDialog verifierName={verifierName} onClose={() => setDialog(null)} onDone={(r) => {
+          setDialog(null);
+          toast(reportText(r) + (r.backup ? ` A backup of them is in ${r.backup}.` : ""));
+          load();
+        }} />
+      )}
+      {dialog === "restore" && (
+        <Modal title="Restore the deleted secrets?" onClose={() => setDialog(null)}
+          footer={<>
+            <button className="button" onClick={() => setDialog(null)}>Cancel</button>
+            <button className="button primary" onClick={async () => {
+              const n = await run(() => api.syncRestoreMissing());
+              if (n !== undefined) {
+                setDialog(null);
+                toast(n === 1 ? "Restored 1 secret." : `Restored ${n} secrets.`);
+                load();
+              }
+            }}><RotateCcw size={16} /> Restore them</button>
+          </>}>
+          <p>Keylo brings back the {pending ?? ""} secrets deleted on this device from their last synced copies in the sync folder,
+            then syncs again. Nothing is deleted on any device.</p>
+          <p className="muted">It's what stopping syncing here and joining again would do, without needing the code. Use it if
+            this device's store was reset, or the secrets were deleted by mistake.</p>
+        </Modal>
+      )}
       {dialog === "code" && <CodeDialog run={run} verifierName={verifierName} onClose={() => setDialog(null)} />}
       {dialog === "leave" && (
         <Modal title="Stop syncing on this device?" onClose={() => setDialog(null)}
@@ -242,6 +285,81 @@ function CodeDialog({ run, verifierName, onClose }: { run: Run; verifierName: st
       <p className="muted small-text">
         The code unlocks everything in the sync folder: don't send it by email or chat, and don't store it in the shared folder.
       </p>
+    </Modal>
+  );
+}
+
+/** Review the secrets deleted on this device, by folder, then delete them on every device. */
+function DeleteMissingDialog({ verifierName, onClose, onDone }: {
+  verifierName: string;
+  onClose: () => void;
+  onDone: (r: SyncReport) => void;
+}) {
+  const [pending, setPending] = useState<PendingDeletions | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api.syncPendingDeletions().then(setPending).catch((e) => setError(message(e)));
+  }, []);
+
+  const go = async () => {
+    if (!pending) return;
+    setBusy(true);
+    setError(null);
+    try {
+      onDone(await api.syncDeleteMissing(pending.count));
+    } catch (e) {
+      setError(message(e));
+      // The count may have changed: show what's pending now.
+      api.syncPendingDeletions().then(setPending).catch(() => {});
+    }
+    setBusy(false);
+  };
+  const n = pending?.count ?? 0;
+  const missingCopies = pending ? pending.count - pending.recoverable : 0;
+
+  return (
+    <Modal title="Delete these secrets on every device?" onClose={onClose} wide
+      footer={<>
+        <button className="button" onClick={onClose}>Cancel</button>
+        <button className="button danger-fill" disabled={!pending || n === 0 || busy} onClick={go}>
+          {busy ? "Deleting…" : `Delete ${n} everywhere (${verifierName})`}
+        </button>
+      </>}>
+      {!pending && !error && <p className="muted">Reading…</p>}
+      {pending && n === 0 && <p>No secrets deleted on this device are waiting to sync.</p>}
+      {pending && n > 0 && <>
+        <p>
+          {n} of the {pending.synced} synced secrets were deleted on this device. Sync is holding the deletion back, as it would
+          also delete them on your other devices.
+        </p>
+        <ul className="key-list">
+          {pending.folders.map((f) => (
+            <li key={f.folder} className="key-row" style={{ alignItems: "flex-start", cursor: "pointer" }}
+              onClick={() => setOpen(open === f.folder ? null : f.folder)}>
+              <FolderSync size={18} />
+              <div className="key-text">
+                <strong>{f.folder || "(no folder)"}</strong>
+                <span className="muted">
+                  {f.count} secret{f.count === 1 ? "" : "s"}
+                  {open === f.folder ? "" : ` · ${f.names.slice(0, 3).join(", ")}${f.names.length > 3 ? ", …" : ""}`}
+                </span>
+                {open === f.folder && (
+                  <span className="mono small-text">{f.names.map((name) => <div key={name}>{name}</div>)}</span>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+        <p className="muted small-text" style={{ marginTop: 12 }}>
+          {pending.recoverable > 0 && <>Before deleting, Keylo backs up the last synced copies of {pending.recoverable === n ? "them" : `${pending.recoverable} of them`} to
+            the sync-backups folder in its data folder (restore it from Settings → Backup; its password is the sync join code). </>}
+          {missingCopies > 0 && <>{missingCopies} have no synced copy left and can't be backed up. </>}
+          Your other devices delete them too; this can't be undone except from a backup.
+        </p>
+      </>}
+      {error && <p className="update-notice-error">{error}</p>}
     </Modal>
   );
 }

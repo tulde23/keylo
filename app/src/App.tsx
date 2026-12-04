@@ -15,6 +15,7 @@ import HomeView, { type View } from "./components/HomeView";
 import SecretDetail from "./components/SecretDetail";
 import SecretEditor from "./components/SecretEditor";
 import SettingsView from "./components/SettingsView";
+import { pendingText } from "./components/SyncSection";
 import ActivityView from "./components/ActivityView";
 import AgentsView from "./components/AgentsView";
 import type { LaunchRequest } from "./components/SandboxesView";
@@ -62,8 +63,8 @@ function Shell() {
   const [linking, setLinking] = useState(false);
   const [posture, setPosture] = useState<PostureReport | null>(null);
   // Which settings section to open on. The gear opens "general"; the footer version opens "about".
-  const [settingsTab, setSettingsTab] = useState<"general" | "about">("general");
-  const openSettings = (tab: "general" | "about") => { setSettingsTab(tab); setView("settings"); setQuery(""); setSelected(null); };
+  const [settingsTab, setSettingsTab] = useState<"general" | "about" | "sync">("general");
+  const openSettings = (tab: "general" | "about" | "sync") => { setSettingsTab(tab); setView("settings"); setQuery(""); setSelected(null); };
   const showSecurity = () => { setView("security"); setQuery(""); setSelected(null); };
   const [dropping, setDropping] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -124,6 +125,19 @@ function Shell() {
     const synced = listen("keylo://synced", reloadFromOutside);
     return () => { focus.then((f) => f()); files.then((f) => f()); synced.then((f) => f()); };
   }, [reloadFromOutside]);
+
+  // A sync held back by the mass-deletion guard: a banner until you review the deletions or restore
+  // them (Settings → Sync).
+  const [pendingDeletions, setPendingDeletions] = useState<number | null>(null);
+  useEffect(() => {
+    if (!status?.unlocked) { setPendingDeletions(null); return; }
+    const check = () => api.syncStatus()
+      .then((s) => setPendingDeletions(s?.last && !s.last.ok ? s.last.pendingDeletions ?? null : null))
+      .catch(() => {});
+    check();
+    const synced = listen("keylo://synced", check);
+    return () => { synced.then((f) => f()); };
+  }, [status?.unlocked]);
 
   // Sync conflicts waiting to be resolved (secrets Keylo saved as "… (conflict …)"). The dialog
   // opens itself when new ones appear; a banner stays until they're all handled.
@@ -356,6 +370,13 @@ function Shell() {
         lockTitle={lockTitle}
       />
       <PolicyBanner run={run} onOpenSecret={paletteActions.openSecret} />
+      {pendingDeletions !== null && view !== "settings" && (
+        <button className="conflict-banner" onClick={() => openSettings("sync")}>
+          <AlertTriangle size={16} />
+          {pendingText(pendingDeletions)}
+          <span className="conflict-banner-cta">Review</span>
+        </button>
+      )}
       {conflicts.length > 0 && !mergeOpen && (
         <button className="conflict-banner" onClick={() => setMergeOpen(true)}>
           <AlertTriangle size={16} />

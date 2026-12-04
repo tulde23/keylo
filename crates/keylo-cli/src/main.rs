@@ -38,7 +38,7 @@ const FLAGS: &[&str] = &[
     "clip", "yes", "overwrite", "delete-originals", "flat", "plain", "all", "json", "force", "dry-run",
     "password-stdin", "both", "add-to-claude", "help", "stdio", "ask", "no-ask", "check", "set",
     "sync", "off", "verbose", "allow-clear", "clear", "allow-command-clear", "no-scrub-env", "no-shield-fs", "isolate-fs", "isolate-net", "no-isolate-fs", "no-isolate-net", "reveal",
-    "follow", "path",
+    "follow", "path", "delete-missing", "restore-missing",
 ];
 
 /// De-duplicates rules case-insensitively, keeping first-seen order.
