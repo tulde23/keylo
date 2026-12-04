@@ -1,3 +1,6 @@
 *.sh text eol=lf
 *.swift text eol=lf
 crates/keylo-core/testdata/* -text
+# uniffi-bindgen-react-native regenerates mobile/keylo-rn on every phone build and writes LF. Checked
+# out as LF too, so a build doesn't leave its files looking changed (and blocking pulls) on Windows.
+mobile/keylo-rn/** text=auto eol=lf
