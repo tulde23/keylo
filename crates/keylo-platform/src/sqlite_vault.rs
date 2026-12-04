@@ -21,7 +21,7 @@
 
 // On Linux the vault is used only as the keyring store (read/write); its passphrase/lock API is
 // wired on Windows and macOS, so several methods are legitimately unused here.
-#![cfg_attr(target_os = "linux", allow(dead_code))]
+#![cfg_attr(any(target_os = "linux", target_os = "android", target_os = "ios"), allow(dead_code))]
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -285,6 +285,10 @@ impl SqliteVault {
         }
         let conn = Connection::open_with_flags(&self.path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
             .map_err(|e| Error::msg(format!("Couldn't open Keylo's vault ({}): {e}", self.path.display())))?;
+        // A file without the meta table was never set up (its first open didn't finish): nothing guards it.
+        if !has_meta_table(&conn)? {
+            return Ok("none".into());
+        }
         let g = conn.query_row("SELECT value FROM meta WHERE key = 'guard'", [], |r| r.get::<_, Vec<u8>>(0)).optional().map_err(db_err)?;
         Ok(g.map(|v| String::from_utf8_lossy(&v).to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "none".into()))
     }
@@ -573,6 +577,25 @@ fn verify(mac_key: &[u8], r: &Row) -> Result<()> {
 
 fn constant_eq(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+fn has_meta_table(conn: &Connection) -> Result<bool> {
+    conn.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'meta'", [], |r| r.get::<_, i64>(0))
+        .map(|n| n > 0)
+        .map_err(db_err)
+}
+
+/// Whether the vault at `path` has been set up: it holds a wrapped key. A missing file, or one left
+/// empty by a first open that didn't finish (the key couldn't be made, say), hasn't.
+pub(crate) fn is_set_up(path: &std::path::Path) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    let Ok(conn) = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX) else {
+        return false;
+    };
+    matches!(has_meta_table(&conn), Ok(true))
+        && conn.query_row("SELECT count(*) FROM meta WHERE key = 'key'", [], |r| r.get::<_, i64>(0)).map(|n| n > 0).unwrap_or(false)
 }
 
 fn meta_value(conn: &Connection, key: &str) -> Result<Vec<u8>> {

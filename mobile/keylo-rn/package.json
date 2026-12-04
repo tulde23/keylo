@@ -1,0 +1,32 @@
+{
+  "name": "keylo-rn",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Keylo's Rust core (crates/keylo-ffi) for the phone app, through uniffi-bindgen-react-native.",
+  "homepage": "https://github.com/tulde23/keylo",
+  "license": "BUSL-1.1",
+  "author": "Keylo",
+  "main": "src/index.tsx",
+  "react-native": "src/index.tsx",
+  "types": "src/index.tsx",
+  "files": [
+    "src/",
+    "android/",
+    "ios/",
+    "*.podspec"
+  ],
+  "repository": {
+    "directory": "mobile/keylo-rn",
+    "type": "git",
+    "url": "https://github.com/tulde23/keylo.git"
+  },
+  "peerDependencies": {
+    "@ubjs/react-native": "^0.31.0-8"
+  },
+  "devDependencies": {
+    "@ubjs/react-native": "^0.31.0-8"
+  },
+  "dependencies": {
+    "@ubjs/core": "^0.31.0-8"
+  }
+}

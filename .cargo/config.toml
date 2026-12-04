@@ -1,0 +1,4 @@
+# The phone app (keylo-ffi): the NDK's x86_64 <asm/swab.h> (pulled in by aws-lc's bio code) uses GNU
+# `asm`, which aws-lc-sys's `-std=c11` turns off. Spell it `__asm__` for the Android emulator target.
+[env]
+CFLAGS_x86_64_linux_android = "-Dasm=__asm__"

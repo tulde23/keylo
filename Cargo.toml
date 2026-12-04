@@ -1,6 +1,9 @@
 [workspace]
 resolver = "2"
 members = ["crates/keylo-core", "crates/keylo-platform", "crates/keylo-cli", "app/src-tauri"]
+# The phone crate is its own workspace (own Cargo.lock), so mobile-only dependencies never touch
+# the desktop lockfile or start a desktop release.
+exclude = ["crates/keylo-ffi"]
 
 [workspace.package]
 version = "2.5.0"

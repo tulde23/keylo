@@ -1,0 +1,84 @@
+import React from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+
+import { getVault } from '../keylo';
+import { useSession } from '../session';
+import { useTheme } from '../theme';
+import { Button } from '../ui';
+
+const LOCK_CHOICES = [
+  { seconds: 0, label: 'Immediately' },
+  { seconds: 60, label: 'After 1 minute' },
+  { seconds: 300, label: 'After 5 minutes' },
+  { seconds: 900, label: 'After 15 minutes' },
+];
+
+const CLIP_CHOICES = [
+  { seconds: 15, label: '15 seconds' },
+  { seconds: 30, label: '30 seconds' },
+  { seconds: 60, label: '1 minute' },
+  { seconds: 120, label: '2 minutes' },
+];
+
+const PROTECTION: Record<string, string> = {
+  'android-keystore': 'Android Keystore (hardware-backed)',
+  'ios-secure-enclave': 'Secure Enclave',
+  'ios-keychain': 'Keychain, behind your passcode',
+};
+
+export default function SettingsScreen() {
+  const t = useTheme();
+  const session = useSession();
+  const s = session.settings;
+  const status = getVault().status();
+
+  const Group = ({ title, footer, children }: { title: string; footer?: string; children: React.ReactNode }) => (
+    <View style={{ gap: 6 }}>
+      <Text style={[styles.groupTitle, { color: t.muted }]}>{title}</Text>
+      <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border }]}>{children}</View>
+      {footer && <Text style={[styles.footer, { color: t.muted }]}>{footer}</Text>}
+    </View>
+  );
+
+  const Choice = ({ label, on, first, onPress }: { label: string; on: boolean; first: boolean; onPress: () => void }) => (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ checked: on }}
+      onPress={onPress}
+      style={({ pressed }) => [styles.row, !first && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border }, pressed && { backgroundColor: t.accentSoft }]}
+    >
+      <Text style={{ flex: 1, color: t.text, fontSize: 16 }}>{label}</Text>
+      {on && <Text style={{ color: t.accent, fontSize: 18, fontWeight: '700' }}>✓</Text>}
+    </Pressable>
+  );
+
+  return (
+    <ScrollView style={{ backgroundColor: t.bg }} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
+      <Group title="LOCK KEYLO" footer="When Keylo leaves the screen for this long, it locks. You unlock again with your fingerprint, face or screen lock.">
+        {LOCK_CHOICES.map((c, i) => (
+          <Choice key={c.seconds} first={i === 0} label={c.label} on={s.lockAfterSeconds === c.seconds} onPress={() => session.saveSettings({ ...s, lockAfterSeconds: c.seconds })} />
+        ))}
+      </Group>
+      <Group title="CLEAR COPIED VALUES" footer="A copied password or code is removed from the clipboard after this long, if it's still there. Copies never go to your other devices.">
+        {CLIP_CHOICES.map((c, i) => (
+          <Choice key={c.seconds} first={i === 0} label={c.label} on={s.clipboardClearSeconds === c.seconds} onPress={() => session.saveSettings({ ...s, clipboardClearSeconds: c.seconds })} />
+        ))}
+      </Group>
+      <Group title="THIS PHONE">
+        <View style={styles.row}>
+          <Text style={{ color: t.text, fontSize: 16, marginRight: 12 }}>Vault key</Text>
+          <Text style={{ flex: 1, textAlign: 'right', color: t.muted, fontSize: 15 }}>{PROTECTION[status.protection] ?? status.protection}</Text>
+        </View>
+      </Group>
+      <Button title="Lock now" icon="lock" kind="secondary" onPress={session.lock} />
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { padding: 16, gap: 24, paddingBottom: 48 },
+  groupTitle: { fontSize: 13, marginLeft: 16 },
+  footer: { fontSize: 13, marginHorizontal: 16, lineHeight: 18 },
+  card: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, minHeight: 50 },
+});

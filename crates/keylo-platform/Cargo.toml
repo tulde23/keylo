@@ -30,8 +30,8 @@ hex.workspace = true
 core-foundation = "0.10"
 core-foundation-sys = "0.8"
 
-# The SQLite vault and its crypto, shared by Windows, macOS and (for the keyring store) Linux.
-[target.'cfg(any(windows, target_os = "macos", target_os = "linux"))'.dependencies]
+# The SQLite vault and its crypto, shared by Windows, macOS, phones and (for the keyring store) Linux.
+[target.'cfg(any(windows, target_os = "macos", target_os = "linux", target_os = "android", target_os = "ios"))'.dependencies]
 rusqlite = { version = "0.37", features = ["bundled"] }
 argon2.workspace = true
 hkdf = "0.12"

@@ -1,0 +1,172 @@
+/**
+ * Keylo's Rust core (keylo-ffi, through uniffi-bindgen-react-native) wired to this phone's hardware
+ * key (modules/keylo-keys). One vault per app run.
+ */
+import * as LocalAuthentication from 'expo-local-authentication';
+import { Platform } from 'react-native';
+import { KeyError, KeyloError, KeyloError_Tags, Vault, type PlatformKeys } from 'keylo-rn';
+
+import KeyloKeys from '../modules/keylo-keys';
+
+// --- base64 <-> ArrayBuffer (Hermes has atob/btoa)
+
+function toBase64(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf);
+  let s = '';
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+  return btoa(s);
+}
+
+function fromBase64(b64: string): ArrayBuffer {
+  const s = atob(b64);
+  const bytes = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
+  return bytes.buffer;
+}
+
+/** A native error as the KeyError Rust expects. */
+function keyError(e: unknown): Error {
+  const code = (e as { code?: string })?.code;
+  const message = nativeReason(e);
+  if (code === 'E_KEY_CANCELED') return new KeyError.Canceled();
+  if (code === 'E_KEY_UNAVAILABLE') return new KeyError.Unavailable({ message });
+  return new KeyError.Failed({ message });
+}
+
+/** The hardware key, as keylo-ffi's PlatformKeys. Called by Rust, synchronously, while unlocking. */
+class HardwareKeys implements PlatformKeys {
+  kind(): string {
+    return KeyloKeys.kind();
+  }
+  wrap(plain: ArrayBuffer): ArrayBuffer {
+    try {
+      return fromBase64(KeyloKeys.wrap(toBase64(plain)));
+    } catch (e) {
+      throw keyError(e);
+    }
+  }
+  unwrap(wrapped: ArrayBuffer): ArrayBuffer {
+    try {
+      return fromBase64(KeyloKeys.unwrap(toBase64(wrapped)));
+    } catch (e) {
+      throw keyError(e);
+    }
+  }
+}
+
+let vault: Vault | undefined;
+
+/** The vault (opened locked on first use). */
+export function getVault(): Vault {
+  if (!vault) vault = new Vault(KeyloKeys.dataDir(), new HardwareKeys());
+  return vault;
+}
+
+export type AuthResult = { ok: true } | { ok: false; canceled: boolean; message: string };
+
+/**
+ * Asks the person (fingerprint / face / screen lock), which is what lets the hardware key work for
+ * the next few seconds. Android: BiometricPrompt, strong biometrics or the device credential. iOS:
+ * LocalAuthentication in the native module, whose session the unwrap then uses.
+ */
+export async function authenticate(reason: string): Promise<AuthResult> {
+  if (!KeyloKeys.isDeviceSecure()) {
+    return {
+      ok: false,
+      canceled: false,
+      message:
+        Platform.OS === 'ios'
+          ? 'Set a passcode in Settings first: Keylo keeps its key behind it.'
+          : 'Set a screen lock in Settings first: Keylo keeps its key behind it.',
+    };
+  }
+  if (Platform.OS === 'ios') {
+    try {
+      await KeyloKeys.authenticate!(reason);
+      return { ok: true };
+    } catch (e) {
+      const canceled = (e as { code?: string }).code === 'E_KEY_CANCELED';
+      return { ok: false, canceled, message: (e as Error).message };
+    }
+  }
+  const r = await LocalAuthentication.authenticateAsync({
+    promptMessage: reason,
+    cancelLabel: 'Cancel',
+    biometricsSecurityLevel: 'strong',
+    disableDeviceFallback: false,
+  });
+  if (r.success) return { ok: true };
+  const canceled = r.error === 'user_cancel' || r.error === 'system_cancel' || r.error === 'app_cancel';
+  return { ok: false, canceled, message: r.warning ?? describeAuthError(r.error) };
+}
+
+function describeAuthError(code: string): string {
+  switch (code) {
+    case 'not_enrolled':
+    case 'passcode_not_set':
+      return 'Set a screen lock in Settings first.';
+    case 'lockout':
+      return 'Too many attempts. Try again later.';
+    default:
+      return "Couldn't confirm it's you.";
+  }
+}
+
+/** Authenticates, then unlocks (making the vault the first time). */
+export async function unlockVault(reason: string): Promise<AuthResult> {
+  const auth = await authenticate(reason);
+  if (!auth.ok) return auth;
+  try {
+    getVault().unlock();
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, canceled: false, message: errorText(e) };
+  } finally {
+    KeyloKeys.endSession?.();
+  }
+}
+
+export function lockVault(): void {
+  getVault().lock();
+  KeyloKeys.endSession?.();
+}
+
+/** Words for any error from the vault. */
+/**
+ * The reason a native call gave, without Expo's wrapping: on iOS a sync function's error reads
+ * "FunctionCallException: Calling the 'wrap' function has failed (at …) → Caused by: KeyUnavailableException: <reason> (at …)".
+ */
+function nativeReason(e: unknown): string {
+  const raw = (e as Error)?.message ?? String(e);
+  const caused = raw.split('Caused by: ').pop() ?? raw;
+  return caused.replace(/^\w+Exception: /, '').replace(/ \(at [^)]*\)\s*$/, '').trim() || raw;
+}
+
+export function errorText(e: unknown): string {
+  if (KeyloError.instanceOf(e)) {
+    const err = e as KeyloError;
+    if (err.tag === KeyloError_Tags.Locked) return 'Keylo is locked.';
+    return (err as unknown as { inner: { message: string } }).inner.message;
+  }
+  return (e as Error)?.message ?? String(e);
+}
+
+export function isLockedError(e: unknown): boolean {
+  return KeyloError.instanceOf(e) && (e as KeyloError).tag === KeyloError_Tags.Locked;
+}
+
+/** Copies a value marked sensitive / local-only; cleared after `seconds` if it's still Keylo's. */
+let clearDueAt = 0;
+
+export function copySecret(text: string, seconds: number): void {
+  KeyloKeys.copySecret(text, seconds);
+  clearDueAt = seconds > 0 ? Date.now() + seconds * 1000 : 0;
+}
+
+/** For when the app returns: clear Keylo's copy if its timer ran out while in the background. */
+export function clearClipboardIfDue(): void {
+  if (clearDueAt && Date.now() >= clearDueAt) {
+    KeyloKeys.clearClipboardIfOurs();
+    clearDueAt = 0;
+  }
+}

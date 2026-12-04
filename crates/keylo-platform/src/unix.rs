@@ -1,4 +1,6 @@
 #![cfg_attr(target_os = "macos", allow(dead_code))]
+// On phones only the sealing helpers are used (the mobile platform has its own key handling).
+#![cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code, unused_imports))]
 //! Pieces macOS and Linux share: sealing local files under a key from the store, running helper
 //! programs, and asking for a passphrase on the terminal.
 

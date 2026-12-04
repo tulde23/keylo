@@ -1,0 +1,16 @@
+# uniffi-bindgen-react-native (jsi2 flavour): builds crates/keylo-ffi for Android and iOS and
+# generates the TypeScript bindings. Run through ../scripts/build-rust.mjs.
+rust:
+  directory: ../..
+  manifestPath: crates/keylo-ffi/Cargo.toml
+bindings:
+  ts: src/generated
+android:
+  directory: ./android
+  apiLevel: 24
+  packageName: dev.keylo.rn
+jsi2:
+  ts: src/generated
+  androidTargets: [arm64-v8a, x86_64]
+  minIosVersion: "15.1"
+  bundleIdPrefix: dev.keylo

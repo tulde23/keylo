@@ -1,0 +1,585 @@
+//! Keylo's phone API, over UniFFI: what the phone app (and later its autofill extensions) calls.
+//!
+//! One [`Vault`] per process, in the app's own data folder. Its key is held by the phone's hardware
+//! through [`PlatformKeys`], which the app implements (Android Keystore, iOS Secure Enclave or
+//! Keychain); unlocking unwraps it, right after the app has authenticated the person.
+//!
+//! Listing, searching and a secret's details never carry a secret value. A value leaves Rust only
+//! through [`Vault::field_value`] (an explicit reveal or copy) or as a one-time code ([`Vault::totp`]).
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
+
+use keylo_core::secrets::{SecretDraft, SecretInfo};
+use keylo_core::store::SecretStore;
+use keylo_core::types::{self, FieldKind as CoreKind, SecretTypeCatalog, SecretTypeDefinition};
+use keylo_core::{category, search, Error as CoreError};
+use keylo_platform::mobile::{self, HardwareKeys, MobileVault};
+use zeroize::Zeroizing;
+
+uniffi::setup_scaffolding!();
+
+// ---------------------------------------------------------------------------------------------
+// Errors
+
+/// What went wrong, for the app to show (each carries words fit for a person).
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+pub enum KeyloError {
+    /// The vault is locked: unlock it first.
+    #[error("Keylo is locked.")]
+    Locked,
+    /// The device's key refused: the person canceled, or hasn't authenticated just now.
+    #[error("{message}")]
+    KeyUnavailable { message: String },
+    #[error("{message}")]
+    NotFound { message: String },
+    #[error("{message}")]
+    Exists { message: String },
+    /// Anything else (a bad name or setup key, a damaged vault…).
+    #[error("{message}")]
+    Failed { message: String },
+}
+
+impl From<CoreError> for KeyloError {
+    fn from(e: CoreError) -> Self {
+        let message = e.to_string();
+        match e {
+            CoreError::NotFound(_) => KeyloError::NotFound { message },
+            CoreError::Exists(_) => KeyloError::Exists { message },
+            _ => KeyloError::Failed { message },
+        }
+    }
+}
+
+type Result<T> = std::result::Result<T, KeyloError>;
+
+/// What the app's [`PlatformKeys`] reports when the hardware key won't do it.
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+pub enum KeyError {
+    /// The person canceled the prompt.
+    #[error("Canceled.")]
+    Canceled,
+    /// The key can't be used now: no screen lock, not authenticated recently, invalidated…
+    #[error("{message}")]
+    Unavailable { message: String },
+    #[error("{message}")]
+    Failed { message: String },
+}
+
+impl From<uniffi::UnexpectedUniFFICallbackError> for KeyError {
+    fn from(e: uniffi::UnexpectedUniFFICallbackError) -> Self {
+        KeyError::Failed { message: e.reason }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The hardware key, implemented by the app
+
+/// The phone's hardware-held key, implemented by the app: an Android Keystore AES-GCM key usable only
+/// just after the person authenticated, or an iOS Secure Enclave key (a Keychain key behind Face ID or
+/// the passcode where there's none). Keylo wraps its vault key with it and never stores that key
+/// unwrapped.
+#[uniffi::export(with_foreign)]
+pub trait PlatformKeys: Send + Sync {
+    /// "android-keystore", "ios-secure-enclave", "ios-keychain". Recorded in the vault.
+    fn kind(&self) -> String;
+    /// Encrypts with the hardware key (made the first time).
+    fn wrap(&self, plain: Vec<u8>) -> std::result::Result<Vec<u8>, KeyError>;
+    /// Decrypts what `wrap` returned.
+    fn unwrap(&self, wrapped: Vec<u8>) -> std::result::Result<Vec<u8>, KeyError>;
+}
+
+/// The app's keys as the platform layer sees them. Swappable: a reloaded JavaScript runtime (in
+/// development) hands in a new implementation, and the old one must not be called again.
+struct AppKeys(RwLock<Arc<dyn PlatformKeys>>);
+
+/// The last refusal from the app's keys, so `unlock` can say so plainly (the vault wraps errors from
+/// its key in its own words).
+static KEY_REFUSAL: Mutex<Option<String>> = Mutex::new(None);
+
+fn key_error(e: KeyError) -> CoreError {
+    match e {
+        KeyError::Canceled => CoreError::AccessDenied("Canceled.".into()),
+        KeyError::Unavailable { message } => CoreError::AccessDenied(message),
+        KeyError::Failed { message } => CoreError::msg(format!("The phone's key failed: {message}")),
+    }
+}
+
+impl HardwareKeys for AppKeys {
+    fn kind(&self) -> String {
+        self.0.read().unwrap().kind()
+    }
+    fn wrap(&self, plain: &[u8]) -> keylo_core::Result<Vec<u8>> {
+        let keys = self.0.read().unwrap().clone();
+        keys.wrap(plain.to_vec()).map_err(key_error)
+    }
+    fn unwrap(&self, wrapped: &[u8]) -> keylo_core::Result<Zeroizing<Vec<u8>>> {
+        let keys = self.0.read().unwrap().clone();
+        keys.unwrap(wrapped.to_vec()).map(Zeroizing::new).map_err(|e| {
+            if !matches!(e, KeyError::Failed { .. }) {
+                *KEY_REFUSAL.lock().unwrap() = Some(e.to_string());
+            }
+            key_error(e)
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Records
+
+/// How a field is entered and shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FieldKind {
+    Text,
+    /// The account name; stored as the secret's username.
+    Username,
+    Url,
+    Number,
+    /// Secret, one line.
+    Password,
+    /// Secret, several lines (keys, notes).
+    SecretText,
+    /// A two-factor setup key (otpauth:// link or base32); shown as its current code.
+    Totp,
+}
+
+impl From<CoreKind> for FieldKind {
+    fn from(k: CoreKind) -> Self {
+        match k {
+            CoreKind::Text => FieldKind::Text,
+            CoreKind::Username => FieldKind::Username,
+            CoreKind::Url => FieldKind::Url,
+            CoreKind::Number => FieldKind::Number,
+            CoreKind::Password => FieldKind::Password,
+            CoreKind::SecretText => FieldKind::SecretText,
+            CoreKind::Totp => FieldKind::Totp,
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FieldDef {
+    pub id: String,
+    pub label: String,
+    pub kind: FieldKind,
+    /// A secret field: kept encrypted, masked until revealed.
+    pub secret: bool,
+    /// Choices, for a field that has them (a database engine, a card brand).
+    pub options: Vec<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SecretType {
+    pub id: String,
+    pub name: String,
+    pub fields: Vec<FieldDef>,
+    /// One the user made (on any of their devices), not one of Keylo's built-ins.
+    pub custom: bool,
+}
+
+/// A secret in a list: never its value.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SecretSummary {
+    /// Its full path ("work/aws/console"): its identity.
+    pub name: String,
+    /// The last part of the path, how it reads in a list.
+    pub title: String,
+    pub folder: Option<String>,
+    pub type_id: Option<String>,
+    /// "Login", "API key"…; "Secret" for one without a type.
+    pub type_name: String,
+    pub username: Option<String>,
+    /// A website or host to show under the title, where the type has one.
+    pub subtitle: Option<String>,
+    pub has_totp: bool,
+    pub color: Option<String>,
+    /// Milliseconds since 1970.
+    pub updated_ms: i64,
+}
+
+/// One field of a secret. Non-secret fields carry their value; secret fields only whether they're set.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FieldInfo {
+    pub def: FieldDef,
+    pub value: Option<String>,
+    pub is_set: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SecretDetail {
+    pub summary: SecretSummary,
+    pub notes: Option<String>,
+    pub fields: Vec<FieldInfo>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct TotpCode {
+    pub code: String,
+    pub seconds_left: u32,
+    pub period: u32,
+}
+
+/// A secret to add, or the new state of one being edited.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SecretInput {
+    /// The name, or a path ("aws/console"); joined to `folder`.
+    pub name: String,
+    pub folder: Option<String>,
+    /// A type id ("login"); none for a plain secret, whose one field is "value".
+    pub type_id: Option<String>,
+    /// Field values by id. When editing, a field left out keeps its value and an empty one clears it.
+    pub fields: HashMap<String, String>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct VaultStatus {
+    /// A vault has been made on this phone.
+    pub exists: bool,
+    pub unlocked: bool,
+    /// How its key is held ("android-keystore", "ios-secure-enclave", "ios-keychain").
+    pub protection: String,
+}
+
+/// The phone app's own settings (not secret; readable while locked).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MobileSettings {
+    /// Lock this long after the app leaves the screen (0: at once).
+    pub lock_after_seconds: u32,
+    /// Clear a copied value from the clipboard after this long, if it's still there.
+    pub clipboard_clear_seconds: u32,
+}
+
+impl Default for MobileSettings {
+    fn default() -> Self {
+        MobileSettings { lock_after_seconds: 60, clipboard_clear_seconds: 30 }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The vault
+
+/// The id a plain (untyped) secret's single field goes by.
+pub const PLAIN_FIELD: &str = "value";
+
+struct Installed {
+    vault: MobileVault,
+    keys: Arc<AppKeys>,
+    dir: PathBuf,
+}
+
+static INSTALLED: OnceLock<Installed> = OnceLock::new();
+static UNLOCKED: AtomicBool = AtomicBool::new(false);
+/// Serializes opening and locking (the app calls on one thread, but extensions may not).
+static GATE: Mutex<()> = Mutex::new(());
+
+/// Keylo's vault on this phone.
+#[derive(uniffi::Object)]
+pub struct Vault {
+    store: SecretStore,
+    dir: PathBuf,
+}
+
+#[uniffi::export]
+impl Vault {
+    /// Opens Keylo in `data_dir` (the app's private data folder), with the phone's hardware key. Starts
+    /// locked. Once per process; a second call (a reloaded app) gets the same vault with the new keys.
+    #[uniffi::constructor]
+    pub fn new(data_dir: String, keys: Arc<dyn PlatformKeys>) -> Result<Arc<Self>> {
+        let _g = GATE.lock().unwrap();
+        let dir = PathBuf::from(&data_dir);
+        let installed = match INSTALLED.get() {
+            Some(i) => {
+                if i.dir != dir {
+                    return Err(KeyloError::Failed { message: format!("Keylo is already open in {}.", i.dir.display()) });
+                }
+                *i.keys.0.write().unwrap() = keys;
+                i
+            }
+            None => {
+                std::fs::create_dir_all(&dir).map_err(|e| KeyloError::Failed { message: format!("Couldn't make Keylo's folder: {e}") })?;
+                // Everything in keylo-core finds its files through KEYLO_HOME. Set once, before any
+                // other thread is started by Keylo.
+                std::env::set_var("KEYLO_HOME", &dir);
+                let app_keys = Arc::new(AppKeys(RwLock::new(keys)));
+                let vault = mobile::install(dir.clone(), app_keys.clone());
+                let _ = INSTALLED.set(Installed { vault, keys: app_keys, dir: dir.clone() });
+                INSTALLED.get().unwrap()
+            }
+        };
+        // A new app session starts locked.
+        installed.vault.lock();
+        UNLOCKED.store(false, Ordering::SeqCst);
+        Ok(Arc::new(Vault { store: SecretStore::new(Some(&dir), None), dir }))
+    }
+
+    pub fn status(&self) -> VaultStatus {
+        let i = installed();
+        VaultStatus { exists: i.vault.exists(), unlocked: UNLOCKED.load(Ordering::SeqCst), protection: i.vault.protection().to_string() }
+    }
+
+    /// Unlocks with the hardware key, making the vault the first time. Call right after the app has
+    /// authenticated the person (the key works only then).
+    pub fn unlock(&self) -> Result<()> {
+        let _g = GATE.lock().unwrap();
+        let i = installed();
+        *KEY_REFUSAL.lock().unwrap() = None;
+        i.vault.unlock().map_err(|e| match (KEY_REFUSAL.lock().unwrap().take(), e) {
+            (Some(message), _) | (None, CoreError::AccessDenied(message)) => KeyloError::KeyUnavailable { message },
+            (None, other) => other.into(),
+        })?;
+        UNLOCKED.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+
+    /// Forgets the keys; nothing can be read until the next unlock.
+    pub fn lock(&self) {
+        let _g = GATE.lock().unwrap();
+        installed().vault.lock();
+        UNLOCKED.store(false, Ordering::SeqCst);
+    }
+
+    /// Every secret, sorted by path. No values.
+    pub fn list(&self) -> Result<Vec<SecretSummary>> {
+        self.search(None, None)
+    }
+
+    /// Secrets matching every word of `query` (name, folder, username, type, non-secret fields; never
+    /// values; "type:login" and "cat:work" narrow), in `folder` or any folder under it.
+    pub fn search(&self, query: Option<String>, folder: Option<String>) -> Result<Vec<SecretSummary>> {
+        ensure_unlocked()?;
+        let catalog = self.catalog();
+        let types = catalog.all()?;
+        Ok(self
+            .store
+            .list()?
+            .iter()
+            .filter(|s| folder.as_deref().is_none_or(|f| s.category.as_deref().is_some_and(|c| category::is_under(c, f))))
+            .filter(|s| search::matches(s, query.as_deref()))
+            .map(|s| summary(s, &types))
+            .collect())
+    }
+
+    /// Every folder path in use, with the folders above them ("work", "work/aws"), sorted.
+    pub fn folders(&self) -> Result<Vec<String>> {
+        ensure_unlocked()?;
+        let mut out: Vec<String> = Vec::new();
+        for c in self.store.categories()? {
+            let segs = category::segments(&c);
+            for n in 1..=segs.len() {
+                let path = segs[..n].join("/");
+                if !out.iter().any(|x| keylo_core::eq_ic(x, &path)) {
+                    out.push(path);
+                }
+            }
+        }
+        out.sort_by_key(|p| p.to_lowercase());
+        Ok(out)
+    }
+
+    /// The secret types to choose from when adding one (built in, then the user's own).
+    pub fn types(&self) -> Result<Vec<SecretType>> {
+        Ok(self.catalog().all()?.iter().map(secret_type).collect())
+    }
+
+    /// A secret's details and fields. Secret fields say only whether they're set.
+    pub fn secret(&self, name: String) -> Result<SecretDetail> {
+        ensure_unlocked()?;
+        let secret = self.store.get(&name)?;
+        let types = self.catalog().all()?;
+        let t = find_type(&types, secret.info.type_id.as_deref());
+        let fields = match &t {
+            Some(t) => {
+                let values = types::read_fields(t, &secret.info, &secret.value, false);
+                t.fields
+                    .iter()
+                    .map(|f| {
+                        let v = values.get(&f.id).filter(|v| !v.is_empty());
+                        FieldInfo { def: field_def(f), is_set: v.is_some(), value: if f.is_secret() { None } else { v.cloned() } }
+                    })
+                    .collect()
+            }
+            None => vec![FieldInfo { def: plain_def(&secret.value), is_set: !secret.value.is_empty(), value: None }],
+        };
+        Ok(SecretDetail { summary: summary(&secret.info, &types), notes: secret.info.notes.clone(), fields })
+    }
+
+    /// One field's value: the explicit reveal (or copy). A one-time code field gives its setup key;
+    /// use [`Vault::totp`] for the code.
+    pub fn field_value(&self, name: String, field_id: String) -> Result<String> {
+        ensure_unlocked()?;
+        let secret = self.store.get(&name)?;
+        let types = self.catalog().all()?;
+        let value = match find_type(&types, secret.info.type_id.as_deref()) {
+            Some(t) => types::read_fields(&t, &secret.info, &secret.value, false).remove(&field_id),
+            None if field_id == PLAIN_FIELD => types::decode_text(&secret.value),
+            None => None,
+        };
+        value.ok_or_else(|| KeyloError::NotFound { message: format!("'{name}' has no value for '{field_id}'.") })
+    }
+
+    /// The current one-time code from a TOTP field, and how long it lasts.
+    pub fn totp(&self, name: String, field_id: String) -> Result<TotpCode> {
+        let key = Zeroizing::new(self.field_value(name, field_id)?);
+        let code = keylo_core::totp::Totp::parse(&key)?.now();
+        Ok(TotpCode { code: code.code, seconds_left: code.seconds_left as u32, period: code.period as u32 })
+    }
+
+    /// Adds a secret. Fails if its path is taken.
+    pub fn add(&self, input: SecretInput) -> Result<SecretSummary> {
+        ensure_unlocked()?;
+        let types = self.catalog().all()?;
+        let draft = draft(&input, &types, None, (None, None))?;
+        let info = self.store.save(&draft, None)?;
+        Ok(summary(&info, &types))
+    }
+
+    /// Replaces a secret's details and fields (renaming or moving it when the path changes). Fields
+    /// left out of `input.fields` keep their values; an empty value clears one.
+    pub fn update(&self, original_name: String, input: SecretInput) -> Result<SecretSummary> {
+        ensure_unlocked()?;
+        let types = self.catalog().all()?;
+        let existing = self.store.get(&original_name)?;
+        let mut current: HashMap<String, String> = match find_type(&types, existing.info.type_id.as_deref()) {
+            Some(t) => types::read_fields(&t, &existing.info, &existing.value, false).into_iter().collect(),
+            None => types::decode_text(&existing.value).map(|v| HashMap::from([(PLAIN_FIELD.to_string(), v)])).unwrap_or_default(),
+        };
+        for (k, v) in &input.fields {
+            current.insert(k.clone(), v.clone());
+        }
+        let merged = SecretInput { fields: current, ..input };
+        let draft = draft(&merged, &types, Some(&existing.info), (existing.info.icon.clone(), existing.info.color.clone()))?;
+        let info = self.store.save(&draft, Some(&original_name))?;
+        Ok(summary(&info, &types))
+    }
+
+    /// Deletes a secret. False when there was none.
+    pub fn delete(&self, name: String) -> Result<bool> {
+        ensure_unlocked()?;
+        Ok(self.store.delete(&name)?)
+    }
+
+    pub fn settings(&self) -> MobileSettings {
+        std::fs::read(self.settings_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    }
+
+    pub fn set_settings(&self, settings: MobileSettings) -> Result<()> {
+        let bytes = serde_json::to_vec_pretty(&settings).map_err(|e| KeyloError::Failed { message: e.to_string() })?;
+        std::fs::write(self.settings_path(), bytes).map_err(|e| KeyloError::Failed { message: format!("Couldn't save settings: {e}") })
+    }
+}
+
+impl Vault {
+    fn catalog(&self) -> SecretTypeCatalog {
+        SecretTypeCatalog::in_dir(&self.dir)
+    }
+
+    fn settings_path(&self) -> PathBuf {
+        self.dir.join("mobile-settings.json")
+    }
+}
+
+fn installed() -> &'static Installed {
+    INSTALLED.get().expect("Vault::new runs first")
+}
+
+fn ensure_unlocked() -> Result<()> {
+    if UNLOCKED.load(Ordering::SeqCst) {
+        Ok(())
+    } else {
+        Err(KeyloError::Locked)
+    }
+}
+
+fn find_type(types: &[SecretTypeDefinition], id: Option<&str>) -> Option<SecretTypeDefinition> {
+    let id = id?;
+    types.iter().find(|t| keylo_core::eq_ic(&t.id, id)).cloned()
+}
+
+fn field_def(f: &types::FieldDefinition) -> FieldDef {
+    FieldDef { id: f.id.clone(), label: f.label.clone(), kind: f.kind.into(), secret: f.is_secret(), options: f.options.clone().unwrap_or_default() }
+}
+
+fn secret_type(t: &SecretTypeDefinition) -> SecretType {
+    SecretType { id: t.id.clone(), name: t.name.clone(), fields: t.fields.iter().map(field_def).collect(), custom: !t.is_built_in }
+}
+
+/// A plain secret's one field: several lines when its value has them.
+fn plain_def(value: &[u8]) -> FieldDef {
+    let multi = value.contains(&b'\n');
+    FieldDef {
+        id: PLAIN_FIELD.into(),
+        label: "Value".into(),
+        kind: if multi { FieldKind::SecretText } else { FieldKind::Password },
+        secret: true,
+        options: vec![],
+    }
+}
+
+fn summary(s: &SecretInfo, types: &[SecretTypeDefinition]) -> SecretSummary {
+    let t = find_type(types, s.type_id.as_deref());
+    let has_totp = t.as_ref().is_some_and(|t| t.fields.iter().any(|f| f.kind == CoreKind::Totp && s.fields.contains_key(&f.id)));
+    let subtitle = ["url", "host", "endpoint", "imap_server", "address"].iter().find_map(|k| s.fields.get(*k).cloned());
+    SecretSummary {
+        name: s.name.clone(),
+        title: category::leaf(&s.name).to_string(),
+        folder: s.category.clone(),
+        type_id: s.type_id.clone(),
+        type_name: t.map(|t| t.name).unwrap_or_else(|| "Secret".into()),
+        username: s.username.clone(),
+        subtitle,
+        has_totp,
+        color: s.color.clone(),
+        updated_ms: s.updated_at.timestamp_millis(),
+    }
+}
+
+/// The draft to save for `input`. `existing` is the secret being edited: a plain secret keeps its
+/// username (typed ones carry it as a field); egress and command rules are always kept.
+fn draft(
+    input: &SecretInput,
+    types: &[SecretTypeDefinition],
+    existing: Option<&SecretInfo>,
+    style: (Option<String>, Option<String>),
+) -> Result<SecretDraft> {
+    let folder = input.folder.as_deref().map(str::trim).filter(|f| !f.is_empty()).map(str::to_string);
+    let notes = input.notes.as_deref().map(str::trim).filter(|n| !n.is_empty()).map(str::to_string);
+    match input.type_id.as_deref().filter(|t| !t.is_empty()) {
+        Some(id) => {
+            let t = find_type(types, Some(id)).ok_or_else(|| KeyloError::Failed { message: format!("There's no secret type '{id}'.") })?;
+            // Only this type's fields (a type change drops the old type's other fields).
+            let fields = input
+                .fields
+                .iter()
+                .filter(|(k, v)| t.field(k).is_some() && !v.is_empty())
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
+            if !t.fields.iter().any(|f| f.is_secret() && input.fields.get(&f.id).is_some_and(|v| !v.is_empty())) {
+                return Err(KeyloError::Failed { message: format!("Enter at least one secret field for this {}.", t.name.to_lowercase()) });
+            }
+            Ok(types::typed_draft(&t, &input.name, &fields, folder, notes, style.0, style.1)?)
+        }
+        None => {
+            let value = input.fields.get(PLAIN_FIELD).cloned().unwrap_or_default();
+            if value.is_empty() {
+                return Err(KeyloError::Failed { message: "Enter the secret's value.".into() });
+            }
+            Ok(SecretDraft {
+                name: input.name.clone(),
+                value: Zeroizing::new(value.into_bytes()),
+                category: folder,
+                username: existing.and_then(|e| e.username.clone()),
+                notes,
+                icon: style.0,
+                color: style.1,
+                ..Default::default()
+            })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
