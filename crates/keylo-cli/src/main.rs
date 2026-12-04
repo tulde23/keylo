@@ -1503,6 +1503,7 @@ fn apply_isolation(
         }
         None => (command.to_vec(), None),
     };
+    let (data_dir, protect) = write_protection(&home, shares, isolate_fs);
     Ok(keylo_core::sandbox::bwrap_command(
         &bwrap.to_string_lossy(),
         &home,
@@ -1512,7 +1513,22 @@ fn apply_isolation(
         net.is_some(),  // unshare_net
         bind_socket,
         &keylo_core::sandbox::probe_path,
+        Some(&data_dir),
+        &protect,
     ))
+}
+
+/// Keylo's data folder and, for `--isolate-fs`, the paths to make read-only inside the sandbox
+/// (Keylo's policy files, shell startup files and other persistence spots, the repository's hooks).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn write_protection(home: &str, shares: &[String], isolate_fs: bool) -> (String, Vec<String>) {
+    let data_dir = keylo_core::paths::data_dir().to_string_lossy().into_owned();
+    if !isolate_fs {
+        return (data_dir, Vec::new());
+    }
+    let cwd = std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    let protect = keylo_core::sandbox::protected_paths(home, &data_dir, &cwd, shares, &keylo_core::sandbox::probe_path);
+    (data_dir, protect)
 }
 
 #[cfg(target_os = "macos")]
@@ -1533,7 +1549,11 @@ fn apply_isolation(
         return Err("Isolation needs 'sandbox-exec' (part of macOS); it wasn't found on PATH.".to_string());
     }
     let home = std::env::var("HOME").map_err(|_| "Can't isolate: HOME isn't set.".to_string())?;
-    let profile = keylo_core::sandbox::macos_sandbox_profile(&home, shares, isolate_fs, proxy_port, &keylo_core::sandbox::probe_path);
+    let mut profile = keylo_core::sandbox::macos_sandbox_profile(&home, shares, isolate_fs, proxy_port, &keylo_core::sandbox::probe_path);
+    if isolate_fs {
+        let (data_dir, protect) = write_protection(&home, shares, isolate_fs);
+        profile.push_str(&keylo_core::sandbox::macos_write_protection(Some(&data_dir), &protect, &keylo_core::sandbox::probe_path));
+    }
     Ok(keylo_core::sandbox::sandbox_exec_command(&profile, command))
 }
 
