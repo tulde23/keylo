@@ -144,6 +144,7 @@ fn moving_a_folder_moves_its_subtree_settings_and_folder_grants() {
     catalog.create("orbit/app-store", Some("Cloud24"), Some("#112233")).unwrap();
     catalog.set_pinned("orbit/app-store", true).unwrap();
     catalog.set_egress("orbit/app-store", &["api.appstoreconnect.apple.com".into()]).unwrap();
+    catalog.set_description("orbit/app-store", Some("App Store Connect API key")).unwrap();
     save_key(&dir, key(&["orbit/app-store/key"], &["orbit/app-store", "orbit"]));
     let profile = sandbox_profiles::SandboxProfile { name: "ios".into(), categories: vec!["orbit/app-store".into()], ..Default::default() };
     sandbox_profiles::save_to(&dir, &[profile]).unwrap();
@@ -161,6 +162,7 @@ fn moving_a_folder_moves_its_subtree_settings_and_folder_grants() {
     let moved = all.iter().find(|c| c.name == "AppStore").unwrap();
     assert_eq!((moved.own_icon.as_deref(), moved.pinned), (Some("Cloud24"), true));
     assert_eq!(moved.own_egress, ["api.appstoreconnect.apple.com"]);
+    assert_eq!(moved.description.as_deref(), Some("App Store Connect API key"));
     assert!(!all.iter().any(|c| c.name == "orbit/app-store"));
     assert_eq!(CategoryCatalog::in_dir(&dir).effective_egress("AppStore"), ["api.appstoreconnect.apple.com"]);
     // Grants: the secret grant and the folder grant follow; the parent's stays.

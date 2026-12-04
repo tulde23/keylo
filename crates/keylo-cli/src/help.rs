@@ -32,6 +32,7 @@ const SECTIONS: &[Section] = &[
             e("services", "[filter]", "List known services and their egress hosts (GitHub, Stripe, AWS…), for use with --service / --allow-service."),
             e("folder allow", "PATH RULE... | --service ID... | --clear", "Egress allowlist for a whole folder: limits every secret in it (and its subfolders) to the listed sites. --service fills in a known service's hosts. 'keylo folder show PATH' prints what applies."),
             e("folder allow-command", "PATH RULE... | --command-service ID... | --clear", "Command allowlist for a whole folder: limits every secret in it (and its subfolders) to the listed commands (run_with_secrets). --command-service fills in a known service's CLI. A floor its secrets can add to but not escape."),
+            e("folder describe", "PATH [TEXT] | --clear", "A short description of a folder (up to 280 characters), shown in the app and to agents: don't put secrets in it. Without TEXT, prints it"),
             e("types", "", "List secret types and their fields"),
             e("get", "NAME [--clip] [--out FILE] [--field F] [--both]", "Print the value (a typed secret's main field, or --field F)"),
             e("otp", "NAME [--clip] | NAME --set", "A login's current two-factor code; --set stores its setup key"),

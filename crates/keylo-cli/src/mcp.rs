@@ -256,6 +256,10 @@ impl Server {
                 r.insert("type".into(), json!(t.as_ref().map(|t| t.id.clone()).unwrap_or_else(|| "plain".into())));
                 if let Some(c) = &s.category {
                     r.insert("category".into(), json!(c));
+                    // The folder's description (written by the user; plain text, read-only here).
+                    if let Some(d) = categories.description_of(c) {
+                        r.insert("categoryDescription".into(), json!(d));
+                    }
                 }
                 r.insert("fields".into(), schema(t.as_ref(), s));
                 if covered {
@@ -500,9 +504,16 @@ impl Server {
             }
         }
         groups.sort_by_key(|g| g.0.to_lowercase());
+        let catalog = keylo_core::categories::CategoryCatalog::default();
         let list: Vec<Value> = groups
             .into_iter()
-            .map(|(c, n, u)| json!({ "category": c, "secrets": n, "usableWithoutApproval": u }))
+            .map(|(c, n, u)| {
+                let mut v = json!({ "category": c, "secrets": n, "usableWithoutApproval": u });
+                if let Some(d) = catalog.description_of(&c) {
+                    v["description"] = json!(d);
+                }
+                v
+            })
             .collect();
         Ok(serde_json::to_string(&list).unwrap())
     }
@@ -1652,7 +1663,7 @@ pub fn definitions() -> Value {
       {
         "name": "list_categories",
         "title": "List secret categories",
-        "description": "Categories with how many secrets each has, and how many your access key can use without approval.",
+        "description": "Categories with how many secrets each has, how many your access key can use without approval, and the user's description of the folder when it has one.",
         "inputSchema": { "type": "object", "properties": {} },
         "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
       },

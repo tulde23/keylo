@@ -1406,6 +1406,22 @@ mod tests {
     }
 
     #[test]
+    fn folder_descriptions_sync_and_follow_a_folder_move() {
+        let (a, b, _) = pair();
+        put(&a, "token", "t");
+        crate::categories::CategoryCatalog::in_dir(&a.data_dir).set_description("dev", Some("Local development only")).unwrap();
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        assert_eq!(crate::categories::CategoryCatalog::in_dir(&b.data_dir).description_of("dev"), Some("Local development only"));
+        relocate(&a, crate::relocate::Request::folder("dev", "Development"));
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        let catalog = crate::categories::CategoryCatalog::in_dir(&b.data_dir);
+        assert_eq!(catalog.description_of("Development"), Some("Local development only"));
+        assert_eq!(catalog.description_of("dev"), None);
+    }
+
+    #[test]
     fn a_move_syncs_as_a_move() {
         let (a, b, _) = pair();
         put(&a, "github-token", "gh1");

@@ -511,7 +511,7 @@ fn services_cmd(_c: &Context, args: &Args) -> CliResult<i32> {
 /// applies to every secret in the folder (and its subfolders) as a floor they can add to but not
 /// escape. `keylo folder show <path>` prints the folder's own rules and what effectively applies.
 fn folder_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
-    let action = args.positional(0, "action ('allow' or 'show')")?;
+    let action = args.positional(0, "action ('allow', 'allow-command', 'describe' or 'show')")?;
     let path = args.positional(1, "folder path")?;
     // Changing a folder's egress/command policy (above all *clearing* it) weakens the floor every
     // secret inside relies on — an escalation, so it always takes a fresh presence check and never
@@ -578,9 +578,36 @@ fn folder_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             info(&format!("'{path}' now limits its secrets to the commands: {}.", keylo_core::command::describe(&rules)));
             Ok(0)
         }
+        "describe" => {
+            // Plain metadata, not policy: an unlock, not a presence check. Never from a sandbox or
+            // with an access key (agents read descriptions; they don't write them).
+            let clear = args.flag("clear");
+            let text = args.positionals_from(2).join(" ");
+            args.throw_on_unknown(None)?;
+            if keylo_core::gate::is_sealed_context() || access::is_present_in_environment() {
+                fail!("Folder descriptions are set by you, not by an agent or a sandbox.");
+            }
+            c.browse()?;
+            if clear {
+                catalog.set_description(&path, None)?;
+                info(&format!("Cleared the description of '{path}'."));
+            } else if text.trim().is_empty() {
+                match catalog.description_of(&path) {
+                    Some(d) => println!("{d}"),
+                    None => info(&format!("'{path}' has no description. Set one: keylo folder describe '{path}' TEXT")),
+                }
+            } else {
+                catalog.set_description(&path, Some(&text))?;
+                info(&format!("Described '{path}'. Agents see this text: don't put secrets in it."));
+            }
+            Ok(0)
+        }
         "show" => {
             args.throw_on_unknown(Some(2))?;
             let summary = catalog.all(&c.visible_secrets()?).into_iter().find(|s| eq_ic(&s.name, &path));
+            if let Some(d) = summary.as_ref().and_then(|s| s.description.as_deref()) {
+                info(&format!("'{path}': {d}"));
+            }
             match summary {
                 Some(s) => {
                     let mut any = false;
@@ -608,7 +635,7 @@ fn folder_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             }
             Ok(0)
         }
-        other => usage!("Unknown folder action '{other}'. Use 'allow', 'allow-command' or 'show'."),
+        other => usage!("Unknown folder action '{other}'. Use 'allow', 'allow-command', 'describe' or 'show'."),
     }
 }
 
