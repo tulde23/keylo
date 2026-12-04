@@ -1,0 +1,21 @@
+[package]
+name = "keylo-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Keylo's phone API: the vault, secrets and one-time codes over UniFFI, for the phone app (and later its autofill extensions)."
+
+[lib]
+# cdylib: what the phone app loads (uniffi-bindgen-react-native's jsi2 player, or Kotlin/Swift
+# bindings for an extension). lib: for the tests.
+crate-type = ["lib", "cdylib"]
+name = "keylo_ffi"
+
+[dependencies]
+keylo-core.workspace = true
+keylo-platform.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true
+uniffi = "0.31"

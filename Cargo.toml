@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/keylo-core", "crates/keylo-platform", "crates/keylo-cli", "app/src-tauri"]
+members = ["crates/keylo-core", "crates/keylo-platform", "crates/keylo-cli", "crates/keylo-ffi", "app/src-tauri"]
 
 [workspace.package]
 version = "2.5.0"
