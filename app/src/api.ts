@@ -214,6 +214,44 @@ export interface Service {
   docs?: string | null;
 }
 
+/** What to move: secrets to new full paths, secrets into a folder ("" = top level), folders. */
+export interface MoveInput {
+  secrets?: [string, string][];
+  names?: string[];
+  intoFolder?: string | null;
+  folders?: [string, string][];
+  overwrite?: boolean;
+}
+
+export interface MoveReferences {
+  grants: number;
+  folderGrants: number;
+  headless: number;
+  pins: number;
+  sandboxEntries: number;
+  folderEntries: number;
+  folderRules: number;
+  secretRules: number;
+  floorChanges: number;
+}
+
+export interface MovePlan {
+  renames: { from: string; to: string; replaces: boolean }[];
+  folders: [string, string][];
+  references: MoveReferences;
+  needsApproval: boolean;
+  overwrite: boolean;
+}
+
+export interface MoveResult {
+  moved: [string, string][];
+  references: MoveReferences;
+  warnings: string[];
+}
+
+/** The longest folder description, in characters (matches the core). */
+export const MAX_FOLDER_DESCRIPTION = 280;
+
 export interface CategorySummary {
   name: string;
   count: number;
@@ -225,6 +263,8 @@ export interface CategorySummary {
   ownColor: string | null;
   /** Pinned to the top of the folder list. */
   pinned: boolean;
+  /** A short note about the folder (visible to agents). */
+  description: string | null;
   /** Egress allowlist set on this folder itself, for editing. */
   ownEgress: string[];
   /** What actually applies to secrets here: this folder's rules plus every ancestor's (the floor). */
@@ -695,6 +735,10 @@ export const api = {
   knownServices: () => invoke<Service[]>("known_services"),
   suggestServices: (hints: string[]) => invoke<Service[]>("suggest_services", { hints }),
   renameCategory: (from: string, to: string) => invoke<CategorySummary[]>("rename_category", { from, to }),
+  setCategoryDescription: (name: string, description: string | null) =>
+    invoke<CategorySummary[]>("set_category_description", { name, description }),
+  planMove: (input: MoveInput) => invoke<MovePlan>("plan_move", { input }),
+  moveSecrets: (input: MoveInput) => invoke<MoveResult>("move_secrets", { input }),
   deleteCategory: (name: string, moveTo: string | null, deleteSecrets: boolean) =>
     invoke<CategorySummary[]>("delete_category", { name, moveTo, deleteSecrets }),
   settings: () => invoke<Settings>("settings"),

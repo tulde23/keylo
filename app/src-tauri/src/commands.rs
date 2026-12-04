@@ -11,6 +11,7 @@ use keylo_core::claude_code;
 use keylo_core::config::{HelloMode, KeyloConfig};
 use keylo_core::gate::AccessGate;
 use keylo_core::links;
+use keylo_core::relocate;
 use keylo_core::secrets::{SecretDraft, SecretInfo, StorageKind};
 use keylo_core::store::SecretStore;
 use keylo_core::types::{self, FieldKind, SecretTypeCatalog, SecretTypeDefinition};
@@ -647,9 +648,23 @@ pub async fn save_secret(window: WebviewWindow, state: State<'_, AppState>, inpu
     };
     draft.egress = input.egress.clone();
     draft.commands = input.commands.clone();
+    // A rename moves the secret: what refers to it follows (grants, headless, pins, profiles).
+    // Rewriting signed ones (grants, profiles) or leaving a folder's allowlists needs an approval.
+    let dir = paths::data_dir();
+    if let Some(original) = &input.original_name {
+        let target = keylo_core::store::compose_path(draft.category.as_deref(), &draft.name).map_err(err)?;
+        if target != *original && relocate::rename_needs_approval(&dir, original, &target) {
+            confirm(&window, &format!("Keylo: move '{original}' to '{target}'")).await?;
+        }
+    }
     let saved = store.save(&draft, input.original_name.as_deref()).map_err(err)?;
     if let Some(original) = &input.original_name {
-        let _ = Activity::default().renamed(original, &saved.name);
+        if *original != saved.name {
+            let (_, warnings) = relocate::after_rename(&dir, original, &saved.name, Some("you (app)"));
+            for w in warnings {
+                keylo_core::diag::warn("move", w);
+            }
+        }
     }
     Ok(saved)
 }
@@ -827,17 +842,105 @@ pub async fn set_category_commands(window: WebviewWindow, state: State<'_, AppSt
     categories(state).await
 }
 
-/// Renames a category on every secret in it; onto an existing name, merges the two.
+/// Renames (or moves) a folder and everything under it; onto an existing name, merges the two.
+/// Goes through the same move as secrets, so grants, pins, the headless set and sandbox profiles
+/// follow, and the folder's settings move with it.
 #[tauri::command]
 pub async fn rename_category(window: WebviewWindow, state: State<'_, AppState>, from: String, to: String) -> Res<Vec<CategorySummary>> {
-    // A folder with allowlists carries signed policy, so moving it needs an approval.
-    if CategoryCatalog::default().has_policy_under(&from) {
-        confirm(&window, &format!("Keylo: rename folder '{from}' (it has allowlists)")).await?;
+    require_unlocked(&state)?;
+    let store = SecretStore::default();
+    let dir = paths::data_dir();
+    let relocator = relocate::Relocator::new(&store, &dir).audited("you (app)");
+    let plan = relocator.plan(&relocate::Request::folder(&from, &to)).map_err(err)?;
+    // Allowlists, grants or profiles are signed policy, so moving them needs an approval.
+    if plan.needs_approval {
+        confirm(&window, &format!("Keylo: move folder '{from}' to '{to}'")).await?;
     } else {
         ensure(&window, &state, "Unlock Keylo", false).await?;
     }
-    CategoryCatalog::default().rename(&SecretStore::default(), &from, &to).map_err(err)?;
+    let outcome = relocator.apply(&plan).map_err(err)?;
+    for w in &outcome.warnings {
+        keylo_core::diag::warn("move", w.clone());
+    }
+    outcome.into_result().map_err(err)?;
     categories(state).await
+}
+
+/// Sets or clears (empty) a folder's description. Plain metadata, outside the signed allowlists, so
+/// it needs the vault unlocked but no approval.
+#[tauri::command]
+pub async fn set_category_description(state: State<'_, AppState>, name: String, description: Option<String>) -> Res<Vec<CategorySummary>> {
+    require_unlocked(&state)?;
+    CategoryCatalog::default().set_description(&name, description.as_deref()).map_err(err)?;
+    categories(state).await
+}
+
+/// What to move: secrets by full path to new full paths, secrets into a folder (keeping their names;
+/// "" is the top level), and/or folders to new folder paths.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveInput {
+    #[serde(default)]
+    secrets: Vec<(String, String)>,
+    #[serde(default)]
+    names: Vec<String>,
+    #[serde(default)]
+    into_folder: Option<String>,
+    #[serde(default)]
+    folders: Vec<(String, String)>,
+    #[serde(default)]
+    overwrite: bool,
+}
+
+fn move_request(input: &MoveInput) -> relocate::Request {
+    let mut request = match &input.into_folder {
+        Some(folder) => relocate::Request::into_folder(&input.names, folder),
+        None => relocate::Request::default(),
+    };
+    request.secrets.extend(input.secrets.iter().cloned());
+    request.folders = input.folders.clone();
+    request.overwrite = input.overwrite;
+    request
+}
+
+/// What a move would do, for the confirmation: the renames and the references it rewrites. Changes
+/// nothing. Errors as the move would (a taken name, a folder into itself…).
+#[tauri::command]
+pub async fn plan_move(state: State<'_, AppState>, input: MoveInput) -> Res<relocate::Plan> {
+    require_unlocked(&state)?;
+    let store = SecretStore::default();
+    relocate::Relocator::new(&store, &paths::data_dir()).plan(&move_request(&input)).map_err(err)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveResultDto {
+    moved: Vec<(String, String)>,
+    references: relocate::References,
+    warnings: Vec<String>,
+}
+
+/// Moves secrets and/or folders (see [`plan_move`]). One approval for the whole move when it changes
+/// signed policy; otherwise the unlock. If it stops part-way, the error says what moved.
+#[tauri::command]
+pub async fn move_secrets(window: WebviewWindow, state: State<'_, AppState>, input: MoveInput) -> Res<MoveResultDto> {
+    require_unlocked(&state)?;
+    let store = SecretStore::default();
+    let dir = paths::data_dir();
+    let relocator = relocate::Relocator::new(&store, &dir).audited("you (app)");
+    let plan = relocator.plan(&move_request(&input)).map_err(err)?;
+    let n = plan.renames.len();
+    if plan.needs_approval {
+        confirm(&window, &format!("Keylo: move {n} secret{}", if n == 1 { "" } else { "s" })).await?;
+    } else {
+        ensure(&window, &state, "Unlock Keylo", false).await?;
+    }
+    let outcome = relocator.apply(&plan).map_err(err)?;
+    for w in &outcome.warnings {
+        keylo_core::diag::warn("move", w.clone());
+    }
+    let outcome = outcome.into_result().map_err(err)?;
+    Ok(MoveResultDto { moved: outcome.moved, references: outcome.references, warnings: outcome.warnings })
 }
 
 /// Deletes a category: its secrets move to `move_to` (None: uncategorized) or, with

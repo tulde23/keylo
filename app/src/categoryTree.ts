@@ -44,6 +44,7 @@ export interface CatNode {
   ownIcon: string | null;   // this category's own explicit icon (null where it only inherits)
   ownColor: string | null;  // this category's own explicit color
   pinned: boolean;     // pinned to the top of its sibling group
+  description: string | null; // the folder's own description (shown as its tooltip)
   ownEgress: string[];        // egress allowlist set on this folder itself
   inheritedEgress: string[];  // what applies to its secrets: own plus every ancestor's (the floor)
   real: boolean;       // a real category (vs a parent implied only by a child's path)
@@ -60,7 +61,7 @@ export function buildCategoryTree(categories: CategorySummary[]): CatNode[] {
     if (existing) return existing;
     const node: CatNode = {
       path, name: leaf(path), depth: segments(path).length,
-      count: 0, total: 0, icon: null, color: null, ownIcon: null, ownColor: null, pinned: false, ownEgress: [], inheritedEgress: [], real: false, children: [],
+      count: 0, total: 0, icon: null, color: null, ownIcon: null, ownColor: null, pinned: false, description: null, ownEgress: [], inheritedEgress: [], real: false, children: [],
     };
     nodes.set(key, node);
     const p = parentPath(path);
@@ -76,6 +77,7 @@ export function buildCategoryTree(categories: CategorySummary[]): CatNode[] {
     node.ownIcon = c.ownIcon;
     node.ownColor = c.ownColor;
     node.pinned = c.pinned;
+    node.description = c.description ?? null;
     node.ownEgress = c.ownEgress ?? [];
     node.inheritedEgress = c.inheritedEgress ?? [];
     node.real = true;

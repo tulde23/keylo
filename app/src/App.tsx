@@ -8,6 +8,7 @@ import FolderRail from "./components/FolderRail";
 import ImportPanel from "./components/ImportPanel";
 import LinkPanel from "./components/LinkPanel";
 import LockScreen from "./components/LockScreen";
+import MoveDialog, { type MoveSubject } from "./components/MoveDialog";
 import VaultUnlock from "./components/VaultUnlock";
 import VaultLoading from "./components/VaultLoading";
 import HomeView, { type View } from "./components/HomeView";
@@ -53,6 +54,7 @@ function Shell() {
   const [editing, setEditing] = useState<Editing>(null);
   const [categories, setCategories] = useState<CategorySummary[]>([]);
   const [managingCategories, setManagingCategories] = useState(false);
+  const [moving, setMoving] = useState<MoveSubject | null>(null);
   const [railCollapsed, setRailCollapsed] = useState(() => {
     try { return localStorage.getItem("keylo.folderRail") === "collapsed"; } catch { return false; }
   });
@@ -373,6 +375,7 @@ function Shell() {
             onManage={() => setManagingCategories(true)}
             collapsed={railCollapsed}
             onToggleCollapse={toggleRail}
+            onDropSecrets={(names, folder) => setMoving({ kind: "secrets", names, target: folder })}
           />
         )}
         {isSecretsView ? (
@@ -394,6 +397,7 @@ function Shell() {
             onNew={newSecret}
             run={run}
             onCategoriesChanged={setCategories}
+            onMoveSecrets={(names) => setMoving({ kind: "secrets", names })}
           />
         ) : view === "agents" ? (
           <AgentsView info={info} secrets={secrets} types={types} categories={categories} categoryOf={categoryOf} run={run} version={dataVersion} launch={launch} />
@@ -432,6 +436,7 @@ function Shell() {
               run={run}
               autoRefreshCodes={status.mode !== "always"}
               onEdit={(values) => setEditing({ secret: current, values })}
+              onMove={() => setMoving({ kind: "secrets", names: [current.name] })}
               onChanged={async (name) => {
                 await run(refresh);
                 setSelected(name === undefined ? current.name : name);
@@ -491,6 +496,21 @@ function Shell() {
           run={run}
           onResolved={() => run(refresh).then(() => {})}
           onClose={() => setMergeOpen(false)}
+        />
+      )}
+      {moving && (
+        <MoveDialog
+          subject={moving}
+          categories={categories}
+          run={run}
+          onClose={() => setMoving(null)}
+          onMoved={async (moved) => {
+            setMoving(null);
+            await run(refresh);
+            // The open secret moved: keep it open at its new path.
+            const now = moved.find(([from]) => from === selected);
+            if (now) setSelected(now[1]);
+          }}
         />
       )}
       {paletteOpen && <CommandPalette secrets={secrets} actions={paletteActions} verifier={info.verifierName} onClose={() => setPaletteOpen(false)} />}

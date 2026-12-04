@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, Copy, Eye, EyeOff, Globe, Link2, Lock, Pencil, Pin, PinOff, Plus, Send, ShieldAlert, Terminal, Trash2, X } from "lucide-react";
+import { Check, Copy, Eye, EyeOff, FolderInput, Globe, Link2, Lock, Pencil, Pin, PinOff, Plus, Send, ShieldAlert, Terminal, Trash2, X } from "lucide-react";
 import { api, POLICY_DENY_ALL, timeAgo, type AppInfo, type CategorySummary, type PushPreview, type Secret, type SecretType, type VaultProvider } from "../api";
 import type { Run } from "../App";
 import { Modal, SecretIcon, useToast, shortcut } from "./ui";
@@ -54,6 +54,8 @@ export default function SecretDetail(props: {
   run: Run;
   onEdit: (values: Record<string, string>) => void;
   onChanged: (selectName?: string | null) => Promise<void>;
+  /** "Move to folder…": opens the folder picker for this secret. */
+  onMove: () => void;
   /** Keep a shown one-time code current (not when every use asks for the identity check). */
   autoRefreshCodes: boolean;
 }) {
@@ -176,6 +178,9 @@ export default function SecretDetail(props: {
           {revealed ? <EyeOff size={16} /> : <Eye size={16} />} {revealed ? "Hide" : "Show"}
         </button>
         <button className="button" onClick={edit}><Pencil size={16} /> Edit</button>
+        <button className="button" onClick={props.onMove} title="Move it to another folder (grants and other references follow)">
+          <FolderInput size={16} /> Move to folder…
+        </button>
         {providers.length > 0 && (
           providers.length === 1 ? (
             <button className="button" onClick={() => setPushing(providers[0])} title={`Copy it into ${providers[0].name}`}>
