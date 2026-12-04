@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Activity, Ban, Bot, ChevronDown, ChevronRight, KeyRound, MinusCircle, Search, ShieldCheck, Terminal, User, X } from "lucide-react";
 import { api, type AccessKey, type AuditRow, type McpClient } from "../api";
 import type { Run } from "../App";
+import UsesChart from "./UsesChart";
 import { useToast } from "./ui";
 
 /** Cutting an agent off from the log: revoke its key, or take one secret out of it. */
@@ -206,44 +207,18 @@ function Summary({ entries, range }: { entries: Entry[]; range: Range }) {
     const byYou = entries.filter((e) => e.kind === "you").length;
     return { secrets: secrets.size, agents: agents.size, byYou, byAgents: entries.length - byYou };
   }, [entries]);
-  const days = range === "all" || range === "30" ? 30 : Number(range) === 7 ? 7 : 1;
+  const days = range === "all" ? 30 : Number(range);
+  const times = useMemo(() => entries.map((e) => e.t), [entries]);
   return (
     <div className="activity-summary">
+      <div className="activity-stats">
       <div className="activity-stat"><span className="activity-stat-value">{entries.length}</span><span className="muted small-text">uses</span></div>
       <div className="activity-stat"><span className="activity-stat-value">{s.secrets}</span><span className="muted small-text">secrets</span></div>
       <div className="activity-stat"><span className="activity-stat-value">{s.byAgents}</span><span className="muted small-text">by {s.agents} agent{s.agents === 1 ? "" : "s"}</span></div>
       <div className="activity-stat"><span className="activity-stat-value">{s.byYou}</span><span className="muted small-text">by you</span></div>
-      {days > 1 && <PerDay entries={entries} days={days} />}
-    </div>
-  );
-}
-
-/** One series (uses per day): no legend; each bar names its day and count on hover or focus. */
-function PerDay({ entries, days }: { entries: Entry[]; days: number }) {
-  const bars = useMemo(() => {
-    const start = new Date(); start.setHours(0, 0, 0, 0);
-    const out = Array.from({ length: days }, (_, i) => { const d = new Date(start); d.setDate(d.getDate() - (days - 1 - i)); return { d, n: 0 }; });
-    for (const e of entries) {
-      const t = new Date(e.t); t.setHours(0, 0, 0, 0);
-      const i = Math.round((t.getTime() - out[0].d.getTime()) / 86_400_000);
-      if (i >= 0 && i < days) out[i].n += 1;
-    }
-    return out;
-  }, [entries, days]);
-  const max = Math.max(1, ...bars.map((b) => b.n));
-  const fmt = (d: Date) => d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-  return (
-    <figure className="day-bars activity-chart" aria-label={`Uses per day, last ${days} days`}>
-      <div className="day-bars-plot" style={{ gridTemplateColumns: `repeat(${days}, minmax(0, 1fr))` }}>
-        {bars.map(({ d, n }) => (
-          <div key={d.toISOString()} className="day-bar" tabIndex={0} aria-label={`${fmt(d)}: ${n} use${n === 1 ? "" : "s"}`}>
-            <span className={`day-bar-fill${n ? "" : " zero"}`} style={{ height: n ? `${Math.max(8, (n / max) * 100)}%` : undefined }} />
-            <span className="day-bar-tip">{fmt(d)} · {n} use{n === 1 ? "" : "s"}</span>
-          </div>
-        ))}
       </div>
-      <figcaption className="day-bars-axis muted small-text"><span>{fmt(bars[0].d)}</span><span>Today</span></figcaption>
-    </figure>
+      <UsesChart times={times} days={days} title={days === 1 ? "Uses per hour · last 24 hours" : `Uses per day · last ${days} days`} />
+    </div>
   );
 }
 

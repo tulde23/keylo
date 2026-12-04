@@ -6,6 +6,7 @@ import type { Run } from "../App";
 import SandboxLauncher from "./SandboxLauncher";
 import { ProfileDetail, SandboxDetail, SandboxItem, SandboxProfileRow, startProfile, useSandboxes, type LaunchRequest } from "./SandboxesView";
 import { KeyEditor } from "./SettingsView";
+import UsesChart from "./UsesChart";
 import { Modal, useToast } from "./ui";
 
 type Connect = { kind: "code" | "other"; existing: null } | { kind: "client"; client: McpClient; existing: null } | { kind: "change"; existing: AccessKey };
@@ -387,7 +388,7 @@ function AgentDetail({ k, kind, uses, stale, secrets, onChange, onRevoke, onReco
 
         <section className="agent-panel">
           <h3 className="agent-label">Activity · last 14 days</h3>
-          <DayBars uses={uses} />
+          <UsesChart times={uses.map((u) => new Date(u.time).getTime())} days={14} />
           {bySecret.length === 0 ? <p className="muted small-text">Hasn't used anything yet.</p> : (
             <>
               <h3 className="agent-label agent-label-gap">Most used</h3>
@@ -411,38 +412,6 @@ function Stat({ label, value, warn }: { label: string; value: string; warn?: boo
       <span className="agent-stat-value">{value}</span>
       <span className="muted small-text">{label}</span>
     </div>
-  );
-}
-
-/** Uses per day for the last 14 days: one series, so no legend; each bar names its day on hover. */
-function DayBars({ uses }: { uses: AuditRow[] }) {
-  const days = useMemo(() => {
-    const start = new Date(); start.setHours(0, 0, 0, 0);
-    const out = Array.from({ length: 14 }, (_, i) => {
-      const d = new Date(start); d.setDate(d.getDate() - (13 - i));
-      return { d, n: 0 };
-    });
-    for (const u of uses) {
-      const t = new Date(u.time); t.setHours(0, 0, 0, 0);
-      const i = Math.round((t.getTime() - out[0].d.getTime()) / 86_400_000);
-      if (i >= 0 && i < 14) out[i].n += 1;
-    }
-    return out;
-  }, [uses]);
-  const max = Math.max(1, ...days.map((d) => d.n));
-  const fmt = (d: Date) => d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-  return (
-    <figure className="day-bars" aria-label="Uses per day, last 14 days">
-      <div className="day-bars-plot">
-        {days.map(({ d, n }) => (
-          <div key={d.toISOString()} className="day-bar" tabIndex={0} aria-label={`${fmt(d)}: ${n} use${n === 1 ? "" : "s"}`}>
-            <span className={`day-bar-fill${n ? "" : " zero"}`} style={{ height: n ? `${Math.max(8, (n / max) * 100)}%` : undefined }} />
-            <span className="day-bar-tip">{fmt(d)} · {n} use{n === 1 ? "" : "s"}</span>
-          </div>
-        ))}
-      </div>
-      <figcaption className="day-bars-axis muted small-text"><span>{fmt(days[0].d)}</span><span>Today</span></figcaption>
-    </figure>
   );
 }
 
