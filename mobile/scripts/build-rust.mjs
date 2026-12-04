@@ -4,7 +4,8 @@
  * with uniffi-bindgen-react-native's jsi2 flavour (see keylo-rn/ubrn.config.yaml).
  *
  *   node scripts/build-rust.mjs android [--release] [--targets x86_64,arm64-v8a]
- *   node scripts/build-rust.mjs ios     [--release] [--sim]   (on a Mac; --sim: simulator only)
+ *   node scripts/build-rust.mjs ios     [--release] [--sim]   (on a Mac; --sim: simulator only; the
+ *     simulator slice is arm64 + x86_64, so the Mac needs rustup's x86_64-apple-ios target too)
  *
  * Android needs cargo-ndk and ANDROID_NDK_HOME (defaults to the newest NDK under ANDROID_HOME). On
  * Windows the MSVC environment (vcvars64) is loaded for the host build scripts if it isn't already.
@@ -28,6 +29,10 @@ const args = ['build', 'jsi2', platform, '--config', 'ubrn.config.yaml', '--and-
 if (rest.includes('--release')) args.push('--release');
 const t = rest.indexOf('--targets');
 if (t >= 0 && rest[t + 1]) args.push('--targets', rest[t + 1]);
+// iOS: both simulator architectures, lipo'd into one slice. ubrn's default is only the Mac's own,
+// and Xcode's generic-simulator builds (and CocoaPods' "Copy XCFrameworks" step, which picks a slice
+// for every architecture it builds) need arm64 and x86_64.
+else if (platform === 'ios') args.push('--targets', 'aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios');
 if (platform === 'ios' && rest.includes('--sim')) args.push('--sim-only');
 
 const env = { ...process.env };
