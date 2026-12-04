@@ -59,6 +59,7 @@ features = [
   "Win32_UI_WindowsAndMessaging",
   "Security_Credentials",
   "Security_Credentials_UI",
+  "Security_Cryptography_Core",
   "Storage_Streams",
   "Foundation",
 ]

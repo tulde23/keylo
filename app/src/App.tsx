@@ -23,6 +23,7 @@ import SecuritySection from "./components/SecuritySection";
 import Footer from "./components/Footer";
 import TopBar from "./components/TopBar";
 import MergeConflicts, { conflictPairs } from "./components/MergeConflicts";
+import { PolicyBanner } from "./components/PolicyReview";
 import { AlertTriangle, X } from "lucide-react";
 import UpdateNotice from "./components/UpdateNotice";
 import { ToastProvider, useToast } from "./components/ui";
@@ -352,6 +353,7 @@ function Shell() {
         settingsActive={view === "settings"}
         lockTitle={lockTitle}
       />
+      <PolicyBanner run={run} onOpenSecret={paletteActions.openSecret} />
       {conflicts.length > 0 && !mergeOpen && (
         <button className="conflict-banner" onClick={() => setMergeOpen(true)}>
           <AlertTriangle size={16} />

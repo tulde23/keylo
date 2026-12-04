@@ -2458,6 +2458,7 @@ version = "2.5.0"
 dependencies = [
  "aes-gcm",
  "argon2",
+ "aws-lc-rs",
  "base64 0.22.1",
  "chrono",
  "csv",

@@ -283,6 +283,7 @@ mod tests {
             fields: fields.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
             egress: Vec::new(),
             commands: Vec::new(),
+            policy_tampered: false,
         }
     }
 

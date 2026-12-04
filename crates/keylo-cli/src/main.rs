@@ -7,6 +7,7 @@ mod help;
 mod logo;
 mod mcp;
 mod mfa_cmd;
+mod policy_cmd;
 mod proxy;
 mod runner;
 mod sync_cmd;
@@ -35,7 +36,7 @@ use zeroize::Zeroizing;
 const FLAGS: &[&str] = &[
     "clip", "yes", "overwrite", "delete-originals", "flat", "plain", "all", "json", "force", "dry-run",
     "password-stdin", "both", "add-to-claude", "help", "stdio", "ask", "no-ask", "check", "set",
-    "sync", "off", "verbose", "allow-clear", "clear", "allow-command-clear", "no-scrub-env", "no-shield-fs", "isolate-fs", "isolate-net", "no-isolate-fs", "no-isolate-net",
+    "sync", "off", "verbose", "allow-clear", "clear", "allow-command-clear", "no-scrub-env", "no-shield-fs", "isolate-fs", "isolate-net", "no-isolate-fs", "no-isolate-net", "reveal",
 ];
 
 /// De-duplicates rules case-insensitively, keeping first-seen order.
@@ -185,6 +186,7 @@ fn run(argv: &[String]) -> CliResult<i32> {
     }
 
     let mut c = Context::new()?;
+    policy_cmd::warn_if_tampered(&command, &args);
     match command.as_str() {
         "version" | "--version" | "-v" => {
             println!("keylo {}", keylo_core::build_version!());
@@ -226,6 +228,7 @@ fn run(argv: &[String]) -> CliResult<i32> {
         "update" => update_cmd(&args),
         "sync" => sync_cmd::sync_cmd(&mut c, &args),
         "headless" => headless_cmd::headless_cmd(&mut c, &args),
+        "policy" => policy_cmd::policy_cmd(&mut c, &args),
         "config" => config_cmd(&mut c, &args),
         "__clip-clear" => clip_clear(&args),
         "__hello-selftest" => {
@@ -1103,9 +1106,18 @@ fn restore_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     Ok(if r.errors.is_empty() { 0 } else { 1 })
 }
 
+/// `keylo run --env VAR=NAME [--file VAR=NAME]... [--reveal] -- CMD [ARGS]` — run CMD with secrets in
+/// its environment. Its output is **redacted by default**, for everyone: a secret printed to the
+/// console is a leak even on your own unlocked machine, so each value is replaced with `[keylo:name]`
+/// as the output streams by. `--reveal` turns that off for your own run (loudly, and audited); an
+/// access key (an agent) can never use it. `keylo run --check --env ...` resolves the mappings exactly
+/// as a run would — same access checks, prompts and audit — but runs nothing and prints only what
+/// would be delivered (a length or size, never any part of the value).
 fn run_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     let env_maps = args.options("env");
     let file_maps = args.options("file");
+    let reveal = args.flag("reveal");
+    let check = args.flag("check");
     args.throw_on_unknown(None)?;
     if env_maps.is_empty() && file_maps.is_empty() {
         usage!("Map at least one secret: --env VAR=NAME (or --file VAR=NAME to hand it over as a temporary file).");
@@ -1113,8 +1125,22 @@ fn run_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     if args.positional_count() > 0 {
         usage!("Put the command after '--': keylo run --env VAR=NAME -- CMD");
     }
+    if check {
+        if !args.rest.is_empty() {
+            usage!("--check runs no command; drop everything after '--' (or drop --check to run it).");
+        }
+        if reveal {
+            usage!("--check never shows a value; --reveal doesn't apply to it.");
+        }
+    } else if args.rest.is_empty() {
+        usage!("Nothing to run. Put the command after '--': keylo run --env VAR=NAME -- CMD (or use --check to just test the mappings).");
+    }
     if args.rest.first().map(String::as_str) == Some("YOUR-COMMAND") {
         usage!("Replace YOUR-COMMAND with the program that needs the secret, e.g. ... -- node deploy.js (it reads the variables from its environment).");
+    }
+    let keyed = c.key().is_some();
+    if reveal && keyed {
+        usage!("--reveal isn't available with an access key: output of a run an agent starts is always redacted.");
     }
 
     // (var, info, field, environment, as_file)
@@ -1140,7 +1166,28 @@ fn run_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
         }
     }
     let always_ask = pairs.iter().any(|(_, _, _, e, _)| e.as_ref().is_some_and(|e| e.always_ask));
-    c.authorize_uses(SecretOperation::Run, &infos, &format!("run with {}", labels.join(", ")), always_ask, &labels)?;
+    let what = if check { format!("check delivery of {}", labels.join(", ")) } else { format!("run with {}", labels.join(", ")) };
+    c.authorize_uses(SecretOperation::Run, &infos, &what, always_ask, &labels)?;
+
+    if check {
+        // Read each value exactly as a run would, report only its size, and wipe it.
+        for (var, info, field, environment, as_file) in &pairs {
+            let env_name = environment.as_ref().map(|e| e.name.as_str());
+            if *as_file {
+                let bytes = c.field_bytes(info, field.as_deref(), env_name)?;
+                println!("{var}: file ({})", human_size(bytes.len()));
+            } else {
+                let value = c.field_value(info, field.as_deref(), env_name)?;
+                let n = value.chars().count();
+                if n == 0 {
+                    println!("{var}: {}", color::yellow("delivered, but empty (0 chars)"));
+                } else {
+                    println!("{var}: delivered ({n} char{})", if n == 1 { "" } else { "s" });
+                }
+            }
+        }
+        return Ok(0);
+    }
 
     // Command allowlist — the same gate run_with_secrets uses, enforced here for EVERY principal (you
     // or an access key), before any value is read. A command-locked secret can't be fed to a program
@@ -1163,16 +1210,18 @@ fn run_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
         }
     }
 
+    // Opting out of redaction is explicit and loud, like turning off a sandbox protection.
+    if reveal {
+        info(&color::red("⚠ --reveal: secret values will appear in this command's output."));
+        let _ = access::audit("run with output redaction off (--reveal)", &labels, None, "you (cli)");
+    }
+
     // Secrets delivered as files live in a private directory that is wiped when `files` is dropped,
     // after the command exits.
     let mut files = if pairs.iter().any(|p| p.4) { Some(runner::SecretFiles::new()?) } else { None };
     let mut env = BTreeMap::new();
-    // The actual secret values in play, for redacting captured output. Redaction applies to an
-    // AGENT run — one authorized by an access key — matching run_with_secrets. Your own run at the
-    // terminal is never redacted: you own the secrets, and a script that captures `keylo run` output
-    // expects the real value (revealing a value is gated separately, through `keylo get`).
+    // The actual secret values in play, redacted from the command's output (unless --reveal).
     // File-delivered secrets contribute only a temp path, which isn't sensitive.
-    let keyed = c.key().is_some();
     let mut redact: Vec<(String, String)> = Vec::new();
     for (var, info, field, environment, as_file) in &pairs {
         let env_name = environment.as_ref().map(|e| e.name.as_str());
@@ -1186,7 +1235,7 @@ fn run_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             env.insert(var.clone(), value);
         }
     }
-    let code = runner::run(&args.rest, &env, if keyed { &redact } else { &[] });
+    let code = runner::run(&args.rest, &env, if reveal { &[] } else { &redact });
     for v in env.values_mut() {
         zeroize::Zeroize::zeroize(v);
     }
@@ -1195,6 +1244,15 @@ fn run_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     }
     drop(files); // wipe and remove the temporary files
     code
+}
+
+/// A byte count for people: "812 B", "1.2 KB", "3.4 MB".
+fn human_size(n: usize) -> String {
+    match n {
+        0..=1023 => format!("{n} B"),
+        1024..=1_048_575 => format!("{:.1} KB", n as f64 / 1024.0),
+        _ => format!("{:.1} MB", n as f64 / 1_048_576.0),
+    }
 }
 
 /// `keylo shell [--all | --secret S... --category C...] [--expires-days N] -- <command>` — run a
@@ -1416,8 +1474,7 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     let lock = match keylo_core::sandbox_lock::register(&key_id, std::process::id(), expires) {
         Ok(l) => l,
         Err(e) => {
-            c.config.access_keys.retain(|k| k.id != key_id);
-            let _ = c.config.save();
+            let _ = c.config.revoke_key(&key_id);
             fail!("couldn't register the sandbox ({e}), so it wasn't started.");
         }
     };
@@ -1650,8 +1707,8 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     }
     let _ = std::fs::remove_file(&cfg_path);
     let _ = std::fs::remove_dir_all(&shield_dir);
-    c.config.access_keys.retain(|k| k.id != key_id);
-    if c.config.save().is_ok() {
+    // Revoking needs no approval (it only takes access away): revocations.json, applied on every load.
+    if c.config.revoke_key(&key_id).is_ok() {
         info("Sandbox closed; its ephemeral key is revoked.");
     } else {
         info(&format!("Sandbox closed. Couldn't auto-revoke its key; remove it with: keylo keys revoke 'keylo shell {}'.", std::process::id()));

@@ -11,8 +11,8 @@ use std::sync::{Mutex, OnceLock};
 
 use hkdf::Hkdf;
 use keylo_core::platform::{
-    AncestorProcess, CredentialDetails, CredentialStore, DataProtector, Platform, ProcessAncestry, RawCredential,
-    SecureClipboard, UserVerifier, VerificationResult,
+    AncestorProcess, CredentialDetails, CredentialStore, DataProtector, Platform, PresenceAlg, PresenceKey, ProcessAncestry,
+    RawCredential, SecureClipboard, UserVerifier, VerificationResult,
 };
 use keylo_core::{bail, paths, Error, Result};
 use sha2::Sha256;
@@ -241,6 +241,9 @@ impl Platform for MacPlatform {
     }
     fn processes(&self) -> &dyn ProcessAncestry {
         &PsAncestry
+    }
+    fn presence_key(&self) -> Option<&dyn PresenceKey> {
+        Some(&POLICY_KEY)
     }
 }
 
@@ -602,6 +605,216 @@ impl UserVerifier for TouchId {
             Ok((_, out)) => (VerificationResult::Failed, (!out.is_empty()).then_some(out)),
         }
     }
+}
+
+// ---------------------------------------------------------------------------- the policy key
+
+// Signs Keylo's policy (docs/design/signed-policy.md): a Secure Enclave P-256 key behind Touch ID /
+// the login password, made and used through keylo-mac's policy-* commands. Like the unlock key it
+// isn't a keychain item (that needs an entitlement keylo-mac doesn't have): the Secure Enclave hands
+// back a wrapped blob, kept in `policy-key.se`. The file isn't trusted for the public key — anything
+// running as you could swap in a blob of its own — so the public point is pinned when the key is made,
+// in Keylo's internal login-Keychain items beside its master key. Verification uses the pin; a blob
+// whose key doesn't match it is refused, never re-pinned.
+
+/// The Secure Enclave blob of the policy key. Not secret: useless without this Mac's Secure Enclave
+/// and a Touch ID / password gesture.
+fn policy_blob_path() -> PathBuf {
+    paths::data_dir().join("policy-key.se")
+}
+
+/// The pin's account in the internal Keychain service. A throwaway KEYLO_HOME gets its own, so a test
+/// vault never meets the real pin.
+fn policy_pin_account() -> String {
+    use sha2::Digest;
+    const ACCOUNT: &str = "keylo-policy-key-pin";
+    if std::env::var("KEYLO_HOME").is_ok_and(|h| !h.is_empty()) {
+        let digest = Sha256::digest(paths::data_dir().to_string_lossy().as_bytes());
+        format!("{ACCOUNT}:{}", hex::encode(&digest[..8]))
+    } else {
+        ACCOUNT.into()
+    }
+}
+
+fn internal_keychain() -> KeychainStore {
+    KeychainStore::new(&format!("{}.Internal", keychain::DEFAULT_SERVICE), keychain_path().as_deref())
+}
+
+/// An uncompressed P-256 point (0x04 || X || Y).
+fn is_point(bytes: &[u8]) -> bool {
+    bytes.len() == 65 && bytes[0] == 0x04
+}
+
+fn decode_point(b64: &str) -> Option<Vec<u8>> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(b64.trim()).ok()?;
+    is_point(&bytes).then_some(bytes)
+}
+
+/// The pinned public point: Ok(None) when no key has been made, Err when the Keychain can't be read.
+fn read_pin() -> Result<Option<Vec<u8>>> {
+    match internal_keychain().read(&policy_pin_account())? {
+        None => Ok(None),
+        Some(c) if is_point(&c.blob) => Ok(Some(c.blob.to_vec())),
+        Some(_) => bail!("Keylo's pinned policy key is unreadable."),
+    }
+}
+
+fn write_pin(point: &[u8]) -> Result<()> {
+    internal_keychain().write(
+        &policy_pin_account(),
+        point,
+        None,
+        Some("The public key of Keylo's Touch ID policy key. Deleting it turns policy protection back to basic."),
+        &BTreeMap::new(),
+    )
+}
+
+pub struct PolicyKey {
+    /// The pinned public point, once read (it can't change while the key exists).
+    public: Mutex<Option<Vec<u8>>>,
+    /// Whether a key could be made here, asked once (a helper run).
+    can_create: OnceLock<bool>,
+}
+
+pub static POLICY_KEY: PolicyKey = PolicyKey { public: Mutex::new(None), can_create: OnceLock::new() };
+
+impl PolicyKey {
+    fn pinned(&self) -> Result<Option<Vec<u8>>> {
+        let mut cached = self.public.lock().unwrap();
+        if cached.is_none() {
+            *cached = read_pin()?;
+        }
+        Ok(cached.clone())
+    }
+}
+
+impl PresenceKey for PolicyKey {
+    /// Not with the headless passphrase vault (no one can answer Touch ID there). A pinned key is
+    /// always usable for verifying, even over SSH; making one needs Touch ID (or the password) in a
+    /// desktop session.
+    fn available(&self) -> bool {
+        if matches!(kind(), Some(StoreKind::File)) {
+            return false;
+        }
+        match self.pinned() {
+            Ok(Some(_)) => true,
+            Ok(None) => *self.can_create.get_or_init(|| has_graphic_access() && hello_available()),
+            // Can't read the pin right now: assume the key may exist, so protection isn't weakened.
+            Err(_) => true,
+        }
+    }
+
+    fn exists(&self) -> bool {
+        if matches!(kind(), Some(StoreKind::File)) {
+            return false;
+        }
+        // A missing pin is "no key" only when it was read; an unreadable pin counts as present.
+        !matches!(self.pinned(), Ok(None))
+    }
+
+    fn algorithm(&self) -> PresenceAlg {
+        PresenceAlg::EcdsaP256Sha256
+    }
+
+    /// The pinned point, never the blob's.
+    fn public_key(&self) -> Option<Vec<u8>> {
+        self.pinned().ok().flatten()
+    }
+
+    fn sign(&self, _owner: isize, message: &str, data: &[u8]) -> std::result::Result<Vec<u8>, (VerificationResult, Option<String>)> {
+        use base64::Engine;
+        let b64 = base64::engine::general_purpose::STANDARD;
+        let fail = |text: String| (VerificationResult::Failed, Some(text));
+        // The system prompt reads "<app> is trying to <reason>", so drop Keylo's "Keylo: " prefix.
+        let reason = message.strip_prefix("Keylo: ").unwrap_or(message);
+        let reason = if reason.is_empty() { "approve a change to Keylo's settings" } else { reason };
+
+        let pin = self.pinned().map_err(|e| (VerificationResult::Unavailable, Some(e.to_string())))?;
+        let blob = match &pin {
+            // No key yet: make one. A blob already on disk without a pin isn't Keylo's; it's replaced.
+            None => String::new(),
+            Some(pin) => {
+                let blob = std::fs::read_to_string(policy_blob_path()).map(|b| b.trim().to_string()).unwrap_or_default();
+                if blob.is_empty() {
+                    return Err(fail(format!(
+                        "Keylo's Touch ID policy key is missing ({} is gone). Reset policy protection to make a new one.",
+                        policy_blob_path().display()
+                    )));
+                }
+                // Check the blob against the pin before asking for a gesture.
+                match run_helper(&["policy-pubkey", &blob], None) {
+                    Ok((0, out)) if decode_point(out.lines().next().unwrap_or("")).as_deref() == Some(pin.as_slice()) => {}
+                    Ok((2, _)) => return Err((VerificationResult::Unavailable, Some("this Mac's Secure Enclave isn't available".into()))),
+                    Ok((0, _)) => return Err(fail(policy_mismatch())),
+                    Ok((_, out)) => return Err(fail(format!("Couldn't open Keylo's Touch ID policy key{}", if out.is_empty() { String::new() } else { format!(": {out}") }))),
+                    Err(e) => return Err((VerificationResult::Unavailable, Some(e.to_string()))),
+                }
+                blob
+            }
+        };
+
+        let mut args = vec!["policy-sign", reason];
+        if !blob.is_empty() {
+            args.push(&blob);
+        }
+        let out = match run_helper(&args, Some(&b64.encode(data))) {
+            Err(e) => return Err((VerificationResult::Unavailable, Some(e.to_string()))),
+            Ok((0, out)) => out,
+            Ok((1, _)) => return Err((VerificationResult::Canceled, None)),
+            Ok((2, out)) => {
+                return Err((
+                    VerificationResult::Unavailable,
+                    Some(if out.is_empty() { "the Secure Enclave or Touch ID isn't available".into() } else { out }),
+                ))
+            }
+            Ok((_, out)) => return Err((VerificationResult::Failed, (!out.is_empty()).then_some(out))),
+        };
+        let mut lines = out.lines();
+        let sig = lines.next().and_then(|l| b64.decode(l.trim()).ok()).filter(|s| !s.is_empty());
+        let point = lines.next().and_then(decode_point);
+        let (Some(sig), Some(point)) = (sig, point) else {
+            return Err(fail("Touch ID signed, but the helper's answer was unreadable.".into()));
+        };
+        match pin {
+            Some(pin) if pin != point => Err(fail(policy_mismatch())),
+            Some(_) => Ok(sig),
+            None => {
+                // A new key: keep its blob, then pin its public point (undo the blob if pinning fails).
+                let made = lines.next().map(str::trim).filter(|b| !b.is_empty());
+                let Some(made) = made else { return Err(fail("Touch ID made a key but returned no key blob.".into())) };
+                let path = policy_blob_path();
+                if let Some(dir) = path.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                std::fs::write(&path, made.as_bytes()).map_err(|e| fail(format!("Couldn't save the policy key: {e}")))?;
+                if let Err(e) = write_pin(&point) {
+                    let _ = std::fs::remove_file(&path);
+                    return Err(fail(format!("Couldn't pin the policy key: {e}")));
+                }
+                *self.public.lock().unwrap() = Some(point);
+                Ok(sig)
+            }
+        }
+    }
+
+    fn remove(&self) -> Result<()> {
+        *self.public.lock().unwrap() = None;
+        match std::fs::remove_file(policy_blob_path()) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
+        internal_keychain().delete(&policy_pin_account())?;
+        Ok(())
+    }
+}
+
+fn policy_mismatch() -> String {
+    format!(
+        "Keylo's Touch ID policy key ({}) isn't the key Keylo pinned: the file was replaced or restored from \
+         elsewhere. Policy can't be signed with it; reset policy protection to make a new key.",
+        policy_blob_path().display()
+    )
 }
 
 /// The general pasteboard, marked concealed and transient so clipboard managers and Universal

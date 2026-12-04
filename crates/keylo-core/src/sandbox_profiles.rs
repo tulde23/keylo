@@ -77,9 +77,12 @@ pub fn load() -> Vec<SandboxProfile> {
 }
 
 pub fn load_from(dir: &Path) -> Vec<SandboxProfile> {
-    fs::read_to_string(path_in(dir))
+    // Verified: a profile changed outside Keylo (say, its protection turned off) gives way to the
+    // last good copy; with none, there are no profiles, so every sandbox gets the full defaults.
+    crate::policy::read(&path_in(dir))
         .ok()
-        .and_then(|t| serde_json::from_str::<ProfilesFile>(t.trim_start_matches('\u{feff}')).ok())
+        .and_then(|(b, _)| b)
+        .and_then(|b| serde_json::from_str::<ProfilesFile>(String::from_utf8_lossy(&b).trim_start_matches('\u{feff}')).ok())
         .map(|f| f.profiles)
         .unwrap_or_default()
 }
@@ -87,8 +90,7 @@ pub fn load_from(dir: &Path) -> Vec<SandboxProfile> {
 pub fn save_to(dir: &Path, profiles: &[SandboxProfile]) -> Result<()> {
     fs::create_dir_all(dir)?;
     let file = ProfilesFile { profiles: profiles.to_vec() };
-    fs::write(path_in(dir), serde_json::to_string_pretty(&file).unwrap())?;
-    Ok(())
+    crate::policy::write(&path_in(dir), serde_json::to_string_pretty(&file).unwrap().as_bytes())
 }
 
 /// Adds or replaces (by name, case-insensitively) a profile, keeping the list sorted by name.

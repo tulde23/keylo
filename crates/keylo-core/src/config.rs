@@ -58,6 +58,9 @@ pub struct KeyloConfig {
     /// Anything else in the file, written back unchanged.
     #[serde(flatten)]
     pub other: BTreeMap<String, Value>,
+    /// Whether config.json verified (see [`crate::policy`]). Not stored.
+    #[serde(skip)]
+    pub policy_status: Option<crate::policy::Status>,
 }
 
 impl Default for KeyloConfig {
@@ -75,14 +78,24 @@ impl KeyloConfig {
         Self::load_from(&paths::data_dir())
     }
 
+    /// Loads the config, verified: a version changed outside Keylo is replaced by the last good copy,
+    /// or (with none) by the defaults, which grant no access keys. Revoked keys are dropped.
     pub fn load_from(dir: &Path) -> Result<Self> {
         let path = Self::path_in(dir);
-        if !path.exists() {
-            return Ok(Self::default());
+        let (bytes, status) = crate::policy::read(&path)?;
+        let mut config: KeyloConfig = match bytes {
+            None => Self::default(),
+            Some(b) => {
+                let text = String::from_utf8_lossy(&b);
+                serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| Error::msg(format!("config.json is invalid: {e}")))?
+            }
+        };
+        let revoked = crate::policy::revoked_in(dir);
+        config.access_keys.retain(|k| !revoked.contains(&k.id));
+        if crate::policy::state_in(dir).get("pathsMigrated").and_then(Value::as_bool) == Some(true) {
+            config.paths_migrated = true;
         }
-        let text = fs::read_to_string(&path)?;
-        let mut config: KeyloConfig = serde_json::from_str(text.trim_start_matches('\u{feff}'))
-            .map_err(|e| Error::msg(format!("config.json is invalid: {e}")))?;
+        config.policy_status = Some(status);
         config.clamp();
         Ok(config)
     }
@@ -91,11 +104,22 @@ impl KeyloConfig {
         self.save_to(&paths::data_dir())
     }
 
+    /// Saves the config, signed. Needs an approval in this process moments ago (a policy change always
+    /// has one); see [`crate::policy::sign`].
     pub fn save_to(&mut self, dir: &Path) -> Result<()> {
         self.clamp();
         fs::create_dir_all(dir)?;
-        fs::write(Self::path_in(dir), serde_json::to_string_pretty(self).unwrap())?;
+        crate::policy::write(&Self::path_in(dir), serde_json::to_string_pretty(self).unwrap().as_bytes())?;
+        let live: Vec<String> = self.access_keys.iter().map(|k| k.id.clone()).collect();
+        crate::policy::prune_revocations_in(dir, &live);
         Ok(())
+    }
+
+    /// Revokes an access key without an approval (it only takes access away): drops it here and
+    /// records it in `revocations.json`, which every load applies.
+    pub fn revoke_key(&mut self, key_id: &str) -> Result<()> {
+        self.access_keys.retain(|k| k.id != key_id);
+        crate::policy::revoke_in(&paths::data_dir(), key_id)
     }
 
     fn clamp(&mut self) {

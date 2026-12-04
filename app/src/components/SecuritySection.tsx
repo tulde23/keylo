@@ -1,7 +1,29 @@
 import { createElement, Fragment, useEffect, useState, type ReactNode } from "react";
 import { Atom, Bot, BookOpen, ChevronLeft, Crosshair, Fingerprint, HardDrive, Share2, ShieldAlert, ShieldCheck, ShieldQuestion, type LucideIcon } from "lucide-react";
-import { api, bandClass, message, type PostureCheck, type PostureLevel, type PostureReport } from "../api";
+import { api, bandClass, message, type PolicyStatus, type PostureCheck, type PostureLevel, type PostureReport } from "../api";
 import type { Run } from "../App";
+import { openPolicyReview } from "./PolicyReview";
+
+/** The "Settings protection" row: whether Keylo's signed policy is on, how strong, and any outside change. */
+function protectionCheck(p: PolicyStatus): PostureCheck {
+  const changed = p.tampered.length + p.tamperedSecrets.length > 0;
+  const off = p.documents.length > 0 && p.documents.every((d) => d.status === "unprotected");
+  const base = { id: "settings-protection", title: "Settings protection", helpTopic: "attack-vectors", suggestion: null };
+  if (changed) {
+    return { ...base, level: "consider", finding: "Changed outside Keylo — review",
+      tradeoff: `Keylo is ignoring the change to ${[...p.tampered, ...p.tamperedSecrets.map((s) => `'${s}'`)].join(", ")} until you review it.` };
+  }
+  if (off) {
+    return { ...base, level: "consider", finding: "Off",
+      tradeoff: "Folder rules, access keys and sandbox profiles aren't signed, so a program running as you could change them unnoticed." };
+  }
+  if (p.strength === "presence") {
+    return { ...base, level: "strong", finding: `${p.protection} (presence)`,
+      tradeoff: "Changes to Keylo's settings are signed only after you approve them in person." };
+  }
+  return { ...base, level: "reasonable", finding: "Basic",
+    tradeoff: `Settings are signed with a key on this device: ${p.protection}.` };
+}
 
 const LEVEL: Record<PostureLevel, { label: string; icon: LucideIcon }> = {
   strong: { label: "Strong", icon: ShieldCheck },
@@ -27,9 +49,11 @@ const TOPICS: { slug: string; label: string; desc: string; icon: LucideIcon }[] 
 export default function SecuritySection({ run }: { run: Run }) {
   const [report, setReport] = useState<PostureReport | null>(null);
   const [topic, setTopic] = useState<string | null>(null);
+  const [policy, setPolicy] = useState<PolicyStatus | null>(null);
 
   useEffect(() => {
     run(api.securityPosture).then((r) => r && setReport(r));
+    api.policyStatus().then(setPolicy).catch(() => { /* row left out */ });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (topic) return <HelpReader topic={topic} onTopic={setTopic} onBack={() => setTopic(null)} />;
@@ -62,6 +86,11 @@ export default function SecuritySection({ run }: { run: Run }) {
           </div>
 
           <ul className="posture-list">
+            {policy && (() => {
+              const c = protectionCheck(policy);
+              const review = policy.tampered.length + policy.tamperedSecrets.length > 0;
+              return <CheckRow key={c.id} check={c} onLearn={review ? () => openPolicyReview() : () => setTopic(c.helpTopic)} action={review ? "Review" : undefined} />;
+            })()}
             {report.checks.map((c) => <CheckRow key={c.id} check={c} onLearn={() => setTopic(c.helpTopic)} />)}
           </ul>
         </>
@@ -72,7 +101,7 @@ export default function SecuritySection({ run }: { run: Run }) {
   );
 }
 
-function CheckRow({ check, onLearn }: { check: PostureCheck; onLearn: () => void }) {
+function CheckRow({ check, onLearn, action }: { check: PostureCheck; onLearn: () => void; action?: string }) {
   const { label, icon: Icon } = LEVEL[check.level];
   return (
     <li className={`posture-check ${check.level}`}>
@@ -86,7 +115,7 @@ function CheckRow({ check, onLearn }: { check: PostureCheck; onLearn: () => void
         <small className="muted posture-tradeoff">{check.tradeoff}</small>
         {check.suggestion && <code className="posture-suggestion">{check.suggestion}</code>}
       </div>
-      <button className="button small posture-why" onClick={onLearn}>Learn more</button>
+      <button className="button small posture-why" onClick={onLearn}>{action ?? "Learn more"}</button>
     </li>
   );
 }

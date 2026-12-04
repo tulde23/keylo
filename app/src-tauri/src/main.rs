@@ -7,6 +7,7 @@
 mod commands;
 mod headless;
 mod mfa;
+mod policy;
 mod sandboxes;
 mod security;
 mod sync;
@@ -184,6 +185,13 @@ fn main() {
             mfa::mfa_setup,
             security::security_posture,
             security::security_help,
+            policy::policy_status,
+            policy::policy_review,
+            policy::policy_accept,
+            policy::policy_discard,
+            policy::policy_protect,
+            policy::policy_secret_review,
+            policy::policy_secret_accept,
             sandboxes::sandbox_defaults,
             sandboxes::sandbox_pick_folder,
             sandboxes::sandbox_profiles,

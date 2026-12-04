@@ -48,7 +48,12 @@ pub fn to_paths_if_needed(store: &SecretStore, config: &mut KeyloConfig, dir: &P
     let headless_rewritten = HeadlessPlan::in_dir(dir).rename_many(&renames)?;
 
     config.paths_migrated = true;
-    config.save_to(dir)?;
+    // Grants are policy (signed); the "done" mark is bookkeeping (state.json), so a vault with nothing
+    // to rewrite needs no approval at launch.
+    if grants_rewritten > 0 {
+        config.save_to(dir)?;
+    }
+    crate::policy::set_state_in(dir, "pathsMigrated", serde_json::Value::Bool(true))?;
 
     Ok(Migration { renames, grants_rewritten, headless_rewritten })
 }
