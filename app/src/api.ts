@@ -370,6 +370,11 @@ export interface TypeInput {
   fields: FieldInput[];
 }
 
+export interface PemCheck {
+  state: "unchanged" | "repaired" | "unrepairable";
+  value: string | null;
+}
+
 export interface SaveInput {
   originalName: string | null;
   name: string;
@@ -740,6 +745,8 @@ export const api = {
   copy: (name: string, field?: string, environment: string | null = null) =>
     invoke<number>("copy_field", { name, field: field ?? null, environment }),
   save: (input: SaveInput) => invoke<Secret>("save_secret", { input }),
+  /** A PEM block that lost its line breaks (pasted into a one-line box): re-wrapped, or flagged. */
+  checkPem: (text: string) => invoke<PemCheck>("check_pem", { text }),
   pickSecretFile: () => invoke<StagedFile | null>("pick_secret_file"),
   /** A dropped file: its bytes go as the raw request body, not JSON. */
   stageSecretBytes: async (file: File) =>

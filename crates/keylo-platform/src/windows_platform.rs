@@ -502,6 +502,8 @@ fn hello(owner: isize, message: &str) -> windows::core::Result<(VerificationResu
         }
     }
     let interop = windows::core::factory::<UserConsentVerifier, IUserConsentVerifierInterop>()?;
+    // Owned by `hwnd`, so it opens over it; this also makes sure it has the keyboard.
+    let _front = crate::hello_key::HelloInFront::start();
     let op: windows_future::IAsyncOperation<UserConsentVerificationResult> =
         unsafe { interop.RequestVerificationForWindowAsync(hwnd, &HSTRING::from(message))? };
     let result = op.join()?;
