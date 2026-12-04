@@ -67,6 +67,28 @@ export interface Secret {
   commands: string[];
   /** Its rules were changed outside Keylo: denied (egress/commands read as POLICY_DENY_ALL) until reviewed. */
   policyTampered?: boolean;
+  /** The value is a file's bytes, not text: its kind ("PKCS#12", "Java keystore", "Binary"). Never shown as text. */
+  binary?: string | null;
+}
+
+/** A file chosen for a secret's value, held by the app (only its description crosses into the window). */
+export interface StagedFile {
+  token: string;
+  fileName: string;
+  /** The file name without its extension, for the secret's name. */
+  suggestedName: string;
+  size: number;
+  /** Its kind when binary; null for text. */
+  binary: string | null;
+  /** A small text file's contents, edited as text like a typed value. */
+  text: string | null;
+}
+
+/** "1.4 KB". */
+export function formatBytes(n: number): string {
+  if (n < 1024) return `${n} byte${n === 1 ? "" : "s"}`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10 * 1024 ? 1 : 0)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 /** The rule a secret whose rules were changed outside Keylo reads as: denies everything. Never shown. */
@@ -319,6 +341,8 @@ export interface SaveInput {
   color: string | null;
   /** Egress allowlist to store: omitted/null keeps the current policy, an array replaces it (empty clears). */
   egress?: string[] | null;
+  /** A staged file's token: its exact bytes become the main value. */
+  valueFile?: string | null;
 }
 
 export interface ImportItem {
@@ -676,6 +700,14 @@ export const api = {
   copy: (name: string, field?: string, environment: string | null = null) =>
     invoke<number>("copy_field", { name, field: field ?? null, environment }),
   save: (input: SaveInput) => invoke<Secret>("save_secret", { input }),
+  pickSecretFile: () => invoke<StagedFile | null>("pick_secret_file"),
+  /** A dropped file: its bytes go as the raw request body, not JSON. */
+  stageSecretBytes: async (file: File) =>
+    invoke<StagedFile>("stage_secret_bytes", new Uint8Array(await file.arrayBuffer()), { headers: { "x-file-name": encodeURIComponent(file.name) } }),
+  discardStagedFile: (token: string) => invoke<void>("discard_staged_file", { token }),
+  /** Save to file…: the path written, or null when canceled. Asks for the identity check; audited. */
+  exportSecretToFile: (name: string) => invoke<string | null>("export_secret_to_file", { name }),
+  replaceSecretFromFile: (name: string) => invoke<Secret | null>("replace_secret_from_file", { name }),
   setEgress: (name: string, rules: string[]) => invoke<Secret>("set_egress", { name, rules }),
   setCommands: (name: string, rules: string[]) => invoke<Secret>("set_commands", { name, rules }),
   remove: (name: string) => invoke<void>("delete_secret", { name }),

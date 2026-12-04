@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { Check, Copy, Eye, EyeOff, Globe, Link2, Lock, Pencil, Pin, PinOff, Plus, Send, ShieldAlert, Terminal, Trash2, X } from "lucide-react";
-import { api, POLICY_DENY_ALL, timeAgo, type AppInfo, type CategorySummary, type PushPreview, type Secret, type SecretType, type VaultProvider } from "../api";
+import { Check, Copy, Download, Eye, EyeOff, FileUp, Globe, Link2, Lock, Pencil, Pin, PinOff, Plus, Send, ShieldAlert, Terminal, Trash2, X } from "lucide-react";
+import { api, formatBytes, POLICY_DENY_ALL, timeAgo, type AppInfo, type CategorySummary, type PushPreview, type Secret, type SecretType, type VaultProvider } from "../api";
 import type { Run } from "../App";
 import { Modal, SecretIcon, useToast, shortcut } from "./ui";
 import { leaf } from "../categoryTree";
@@ -87,10 +87,14 @@ export default function SecretDetail(props: {
     );
   }
 
-  const rows = rowsFor(secret, type);
+  // A binary value (a keystore, a .p12) is never shown as text: its main row becomes a file panel.
+  // An older binary secret not yet marked shows up when revealed (its value comes back absent).
+  const mainId = link ? null : type ? type.fields.find((f) => f.main)?.id ?? null : "value";
+  const binaryKind = link ? null : secret.binary ?? (revealed && !type && !("value" in revealed) ? "Binary" : null);
+  const rows = rowsFor(secret, type).filter((r) => !(binaryKind && r.id === mainId));
   const env = link?.perEnvironment ? environment : null;
   const reference = `${secret.name}${env && env !== link?.defaultEnvironment ? `@${env}` : ""}`;
-  const commands = commandsFor(secret, reference);
+  const commands = binaryKind ? fileCommandsFor(secret, reference) : commandsFor(secret, reference);
   const mainLabel = link
     ? link.fields.find((f) => f.id === link.mainField)?.label.toLowerCase() ?? "value"
     : type?.fields.find((f) => f.main)?.label.toLowerCase() ?? "value";
@@ -125,6 +129,22 @@ export default function SecretDetail(props: {
     const values = await run(() => api.reveal(secret.name, false, env));
     setReading(false);
     if (values) setRevealed(values);
+    // It turned out to be binary (saved before that was recorded): it's marked now; pick that up.
+    if (values && !link && !type && !secret.binary && !("value" in values)) await props.onChanged();
+  };
+
+  const saveToFile = async () => {
+    const path = await run(() => api.exportSecretToFile(secret.name));
+    if (path) toast(`Saved to ${path}.`);
+  };
+
+  const replaceFromFile = async () => {
+    const saved = await run(() => api.replaceSecretFromFile(secret.name));
+    if (saved) {
+      setRevealed(null);
+      toast(`Replaced the value of '${secret.name}'.`);
+      await props.onChanged(saved.name);
+    }
   };
 
   const edit = async () => {
@@ -169,12 +189,20 @@ export default function SecretDetail(props: {
       </header>
 
       <div className="toolbar">
-        <button className="button primary" onClick={() => copy()} disabled={reading}>
-          {copied === "main" ? <Check size={16} /> : <Copy size={16} />} Copy {mainLabel}
-        </button>
-        <button className="button" onClick={reveal} disabled={reading}>
-          {revealed ? <EyeOff size={16} /> : <Eye size={16} />} {revealed ? "Hide" : "Show"}
-        </button>
+        {binaryKind ? (
+          <button className="button primary" onClick={saveToFile} title="Write its exact bytes to a file (asks for the identity check)">
+            <Download size={16} /> Save to file…
+          </button>
+        ) : (
+          <button className="button primary" onClick={() => copy()} disabled={reading}>
+            {copied === "main" ? <Check size={16} /> : <Copy size={16} />} Copy {mainLabel}
+          </button>
+        )}
+        {rows.some((r) => r.secret) && (
+          <button className="button" onClick={reveal} disabled={reading}>
+            {revealed ? <EyeOff size={16} /> : <Eye size={16} />} {revealed ? "Hide" : "Show"}
+          </button>
+        )}
         <button className="button" onClick={edit}><Pencil size={16} /> Edit</button>
         {providers.length > 0 && (
           providers.length === 1 ? (
@@ -234,6 +262,26 @@ export default function SecretDetail(props: {
       {reading && <p className="muted small-text">Waiting for {link?.providerName ?? "the vault"}… approve it if it asks.</p>}
 
       <dl className="fields">
+        {binaryKind && (
+          <div className="field-row">
+            <dt>{type?.fields.find((f) => f.main)?.label ?? "Value"}</dt>
+            <dd className="binary-value">
+              <span className="binary-summary">
+                <span className="chip">Binary</span>
+                <span>{formatBytes(secret.size)}</span>
+                {binaryKind !== "Binary" && <span className="muted">· {binaryKind}</span>}
+              </span>
+              <span className="binary-actions">
+                <button className="button small" onClick={saveToFile} title="Write its exact bytes to a file (asks for the identity check)">
+                  <Download size={14} /> Save to file…
+                </button>
+                <button className="button small" onClick={replaceFromFile} title="Replace the value with a file's bytes; everything else stays">
+                  <FileUp size={14} /> Replace from file…
+                </button>
+              </span>
+            </dd>
+          </div>
+        )}
         {rows.map((r) => {
           if (r.otp) return <OtpRow key={r.id} name={secret.name} field={r.id} label={r.label} run={run}
             copied={copied === r.id} onCopy={() => copy(r.id)} autoRefresh={props.autoRefreshCodes} />;
@@ -273,11 +321,18 @@ export default function SecretDetail(props: {
 
       <div className="use-box">
         <h3><Terminal size={15} /> Use it in a command</h3>
-        <p className="muted">
-          Keylo starts the program after <code>--</code> with the value in an environment variable; it never
-          appears on screen. These work the same in PowerShell, Command Prompt, bash and zsh.
-          {link?.perEnvironment && " Add @ENV to the name for another environment."}
-        </p>
+        {binaryKind ? (
+          <p className="muted">
+            A binary value can't be an environment variable. Keylo writes it to a private temporary file, sets the
+            variable to that file's path, and deletes the file when the program after <code>--</code> exits.
+          </p>
+        ) : (
+          <p className="muted">
+            Keylo starts the program after <code>--</code> with the value in an environment variable; it never
+            appears on screen. These work the same in PowerShell, Command Prompt, bash and zsh.
+            {link?.perEnvironment && " Add @ENV to the name for another environment."}
+          </p>
+        )}
         {commands.map((c) => (
           <div className="use-command" key={c.label}>
             <div className="use-label">{c.label}</div>
@@ -682,6 +737,16 @@ function variableFor(secret: Secret) {
  * password or token from the environment. None of them prints the value (and `keylo run` redacts
  * output anyway). No $ or ! in them, so PowerShell, cmd, bash and zsh all pass them through unchanged.
  */
+/** For a binary secret: delivered as a file, never a variable. */
+function fileCommandsFor(secret: Secret, reference: string): { label: string; command: string }[] {
+  const ref = arg(reference);
+  const v = `${variableFor(secret)}_FILE`;
+  return [
+    { label: "Give it to a program as a file", command: `keylo run --file ${v}=${ref} -- your-program` },
+    { label: "Write it to a file", command: `keylo get ${ref} --out ${arg(leaf(secret.name))}` },
+  ];
+}
+
 function commandsFor(secret: Secret, reference: string): { label: string; command: string }[] {
   const ref = arg(reference);
   const v = variableFor(secret);
