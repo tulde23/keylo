@@ -2,10 +2,15 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { KeyloMark, SPLASH_MARK_SIZE } from '../brand/KeyloMark';
+import { useIntro } from '../brand/Intro';
 import { getVault, unlockVault } from '../keylo';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
-import { Button, Icon } from '../ui';
+import { Button } from '../ui';
+
+/** The cold-start intro's mark lifts and shrinks onto this one: 0.55 of its 120 pt. */
+const MARK_SIZE = SPLASH_MARK_SIZE * 0.55;
 
 const PROTECTION: Record<string, string> = {
   'android-keystore': "Its key is held in this phone's secure hardware (Android Keystore).",
@@ -20,6 +25,8 @@ export default function LockScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const tried = useRef(false);
+  const intro = useIntro();
+  const mark = useRef<View>(null);
 
   const unlock = useCallback(async () => {
     setBusy(true);
@@ -30,20 +37,28 @@ export default function LockScreen() {
     else if (!r.canceled) setError(r.message);
   }, [session, status.exists]);
 
-  // An existing vault asks at once, as a password manager should.
+  // An existing vault asks at once, as a password manager should: as soon as the cold-start intro
+  // has finished or been skipped, never during it.
   useEffect(() => {
-    if (status.exists && !tried.current) {
+    if (status.exists && intro.done && !tried.current) {
       tried.current = true;
       void unlock();
     }
-  }, [status.exists, unlock]);
+  }, [status.exists, intro.done, unlock]);
+
+  // Tell the intro where this mark is, so its lift lands on it.
+  const { setLandingMark } = intro;
+  const onMarkLayout = useCallback(() => {
+    mark.current?.measureInWindow((x, y, width, height) => setLandingMark({ x, y, width, height }));
+  }, [setLandingMark]);
+  useEffect(() => () => setLandingMark(undefined), [setLandingMark]);
 
   const how = Platform.OS === 'ios' ? 'Face ID or your passcode' : 'your fingerprint or screen lock';
   return (
     <SafeAreaView style={[styles.root, { backgroundColor: t.bg }]}>
       <View style={styles.center}>
-        <View style={[styles.logo, { backgroundColor: t.accentSoft }]}>
-          <Icon name="lock" size={44} color={t.accent} />
+        <View ref={mark} style={styles.logo} onLayout={onMarkLayout} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <KeyloMark size={MARK_SIZE} />
         </View>
         <Text style={[styles.title, { color: t.text }]}>Keylo</Text>
         <Text style={[styles.body, { color: t.muted }]}>
@@ -68,7 +83,7 @@ export default function LockScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1, paddingHorizontal: 24 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
-  logo: { width: 88, height: 88, borderRadius: 26, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
+  logo: { width: MARK_SIZE, height: MARK_SIZE, marginBottom: 8 },
   title: { fontSize: 32, fontWeight: '700' },
   body: { fontSize: 16, textAlign: 'center', lineHeight: 22, maxWidth: 320 },
   error: { fontSize: 15, textAlign: 'center', marginTop: 8, maxWidth: 320 },
