@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, Folder, FolderInput, Pin, Plus, Search, SquareCheck, Tag, X } from "lucide-react";
+import { ChevronRight, FileBox, Folder, FolderInput, Pin, Plus, Search, SquareCheck, Tag, X } from "lucide-react";
 import { type CategorySummary, type RecentUse, type Secret, type SecretType } from "../api";
 import { isUnder, leaf } from "../categoryTree";
 import { IconView, IS_MAC, SecretIcon, shortcut } from "./ui";
@@ -19,7 +19,9 @@ function matches(s: Secret, query: string, typeName: string | undefined): boolea
     if (term.startsWith("cat:")) return has(s.category, term.slice(4));
     if (term.startsWith("type:")) { const t = term.slice(5); return has(s.type, t) || has(typeName, t); }
     return has(s.name, term) || has(s.category, term) || has(s.username, term) || has(s.notes, term) ||
-      has(s.type, term) || has(typeName, term) || Object.values(s.fields).some((v) => has(v, term));
+      has(s.type, term) || has(typeName, term) || Object.values(s.fields).some((v) => has(v, term)) ||
+      // "binary", "file" or the kind ("pkcs#12", "keystore") finds secrets holding a file's bytes.
+      (!!s.binary && (has(`binary file ${s.binary}`, term)));
   });
 }
 function folderMatches(path: string, query: string): boolean {
@@ -177,7 +179,10 @@ export default function HomeView(props: {
       <SecretIcon secret={s} type={props.typeOf(s)} category={props.categoryOf(s)} size={22} />
       <span className="res-text">
         <span className="res-name">{leaf(s.name)}</span>
-        <span className="res-sub">{[s.category, props.typeOf(s)?.name].filter(Boolean).join(" · ") || "Secret"}</span>
+        <span className="res-sub">
+          {s.binary && <span className="res-binary" title={`A file's bytes (${s.binary}), not text`}><FileBox size={11} /> {s.binary === "Binary" ? "binary" : s.binary} · </span>}
+          {[s.category, props.typeOf(s)?.name].filter(Boolean).join(" · ") || "Secret"}
+        </span>
       </span>
       <span className="res-trail">
         <button className={`res-pin${s.pinned ? " on" : ""}`} onClick={(e) => { e.stopPropagation(); props.onTogglePin(s.name, !s.pinned); }}
@@ -205,7 +210,10 @@ export default function HomeView(props: {
         <SecretIcon secret={s} type={props.typeOf(s)} category={props.categoryOf(s)} size={34} />
         <span className="home-tile-text">
           <span className="home-tile-name">{leaf(s.name)}</span>
-          <span className="home-tile-sub">{[s.category, props.typeOf(s)?.name].filter(Boolean).join(" · ") || "Secret"}</span>
+          <span className="home-tile-sub">
+            {s.binary && <span className="res-binary" title={`A file's bytes (${s.binary}), not text`}><FileBox size={11} /> </span>}
+            {[s.category, props.typeOf(s)?.name].filter(Boolean).join(" · ") || "Secret"}
+          </span>
         </span>
       </button>
       <button className="home-tile-pin" onClick={() => props.onTogglePin(s.name, false)}

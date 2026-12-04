@@ -284,6 +284,7 @@ mod tests {
             egress: Vec::new(),
             commands: Vec::new(),
             policy_tampered: false,
+            binary: None,
         }
     }
 

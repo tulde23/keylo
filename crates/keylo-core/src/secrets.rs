@@ -46,6 +46,11 @@ pub struct SecretInfo {
     /// the rules are set again through Keylo.
     #[serde(default)]
     pub policy_tampered: bool,
+    /// The value is bytes, not text (a keystore, a .p12, a DER certificate): what kind, e.g.
+    /// "PKCS#12", or "Binary". Recorded when it's saved, so lists can tell without decrypting; None for
+    /// text, and for a binary secret saved before this was recorded. See [`crate::binary`].
+    #[serde(default)]
+    pub binary: Option<String>,
 }
 
 /// A secret together with its value (wiped when dropped).

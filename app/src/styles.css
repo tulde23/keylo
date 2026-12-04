@@ -1470,3 +1470,15 @@ select {
 .category-desc .hint { display: flex; justify-content: space-between; gap: 8px; font-weight: 400; }
 .res-group:has(.button) { display: flex; align-items: center; justify-content: space-between; }
 .res-group .button { text-transform: none; letter-spacing: 0; font-weight: 500; height: 24px; }
+
+/* Binary values (keystores, .p12, DER certificates): a file panel instead of text. */
+.binary-value { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; flex: 1; min-width: 0; }
+.binary-summary { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; font-size: 13px; }
+.binary-summary .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+.binary-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.binary-actions .button svg { margin-right: 2px; }
+.file-drop-active { outline: 2px dashed var(--accent); outline-offset: 4px; border-radius: 8px; }
+.file-hint { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.link-button { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
+.link-button:hover { text-decoration: underline; }
+.res-binary { display: inline-flex; align-items: center; gap: 3px; vertical-align: -1px; }

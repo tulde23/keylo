@@ -600,6 +600,7 @@ mod tests {
             egress: Vec::new(),
             commands: Vec::new(),
             policy_tampered: false,
+            binary: None,
         };
         let used = read_fields(&login, &info, &draft.value, true);
         assert_eq!(used["totp"], crate::totp::Totp::parse(key).unwrap().now().code);
