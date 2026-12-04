@@ -1377,20 +1377,28 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     let (saved_fs, saved_net) = (isolate_fs, isolate_net);
     // What this machine can enforce. A default protection it can't is reported loudly and the sandbox
     // runs with the rest; one you required (--isolate-fs) is an error instead (apply_isolation says why).
+    // On Linux without bubblewrap, Landlock takes over when the kernel has it (see
+    // keylo_core::sandbox_landlock): files always, the network from Landlock ABI 4 (Linux 6.7).
+    let landlock_abi = landlock_engine_abi();
     let kernel = kernel_sandbox_available();
+    let kernel_fs = kernel || landlock_abi.is_some();
+    let kernel_net_ok = kernel || landlock_abi.is_some_and(keylo_core::sandbox_landlock::can_limit_network);
     let mut not_enforced: Vec<String> = Vec::new();
-    if isolate_fs && !kernel && !require_fs {
+    if isolate_fs && !kernel_fs && !require_fs {
         isolate_fs = false;
         not_enforced.push(if cfg!(windows) {
             "file isolation (Windows has no kernel sandbox for it yet; run the agent in WSL2 for one)".to_string()
         } else if cfg!(target_os = "linux") {
-            "file isolation (install bubblewrap: e.g. 'sudo apt install bubblewrap')".to_string()
+            "file isolation (install bubblewrap: e.g. 'sudo apt install bubblewrap'; Landlock isn't enabled in this kernel either)".to_string()
         } else {
             "file isolation (no kernel sandbox found)".to_string()
         });
     }
-    if isolate_net && !kernel {
-        not_enforced.push("a kernel network boundary (the egress proxy still limits HTTP(S) clients, but a raw socket can go around it)".to_string());
+    if isolate_net && !kernel_net_ok {
+        not_enforced.push(match landlock_abi {
+            Some(abi) => format!("a kernel network boundary (Landlock on this kernel, ABI {abi}, can't limit the network: that needs Linux 6.7+, or install bubblewrap. The egress proxy still limits HTTP(S) clients, but a raw socket can go around it)"),
+            None => "a kernel network boundary (the egress proxy still limits HTTP(S) clients, but a raw socket can go around it)".to_string(),
+        });
     }
     let mut opted_out: Vec<&str> = Vec::new();
     if !saved_fs {
@@ -1579,6 +1587,9 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     // On macOS with sandbox-exec, the loopback proxy's port: the kernel profile denies every other
     // outbound connection, so the proxy is the only route out.
     let mut mac_net_port: Option<u16> = None;
+    // On Linux with Landlock (no bubblewrap) and ABI 4+, the loopback proxy's port: the only TCP port
+    // the sandbox may connect to.
+    let mut landlock_port: Option<u16> = None;
     // For the events log: how the network is bounded ("off", "unbounded", "kernel", "proxy") and to what.
     let mut net_mode = "off";
     let mut net_hosts: Vec<String> = Vec::new();
@@ -1587,7 +1598,7 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
         // in here), and with no hosts at all nothing gets out.
         let (rules, unlisted) = sandbox_egress_union(c, &coverage, &allow_host);
         net_hosts = rules.clone();
-        net_mode = if kernel { "kernel" } else { "proxy" };
+        net_mode = if kernel_net_ok { "kernel" } else { "proxy" };
         if !unlisted.is_empty() {
             info(&color::yellow(&format!(
                 "{} {} no egress allowlist, so the sandbox can't send {} anywhere. Allow a site with 'keylo set NAME --allow HOST' (or --allow-host HOST for this run).",
@@ -1632,7 +1643,14 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
                         proxy_env.push((v.to_string(), "localhost,127.0.0.1,::1".to_string()));
                     }
                     let port = p.endpoint().rsplit(':').next().and_then(|s| s.parse::<u16>().ok());
-                    if mac_kernel && port.is_some() {
+                    let landlock_net = landlock_abi.and_then(|abi| keylo_core::sandbox_landlock::connect_port(abi, true, port));
+                    if landlock_net.is_some() {
+                        landlock_port = landlock_net;
+                        info(&format!(
+                            "Network isolation on (kernel-enforced via Landlock): TCP connections may only go to the egress proxy, limited to {} — a raw TCP connection anywhere else is refused (Landlock doesn't cover UDP).",
+                            allowed
+                        ));
+                    } else if mac_kernel && port.is_some() {
                         mac_net_port = port;
                         info(&format!(
                             "Network isolation on (kernel-enforced via sandbox-exec): the sandbox may only connect out through a proxy limited to {} — a raw socket to anywhere else is refused.",
@@ -1655,7 +1673,27 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     // hides your credential dirs (bubblewrap/sandbox-exec); the Linux kernel-net path adds --unshare-net
     // and a forwarder; the macOS one denies outbound but the proxy port. On a platform without a
     // backend, --isolate-fs is a clear error, not a no-op.
-    if isolate_fs || kernel_net.is_some() || mac_net_port.is_some() {
+    let mut pre_exec: Option<runner::PreExec> = None;
+    let mut private_tmp: Option<std::path::PathBuf> = None;
+    if let Some(abi) = landlock_abi.filter(|_| isolate_fs || landlock_port.is_some()) {
+        let tmp = std::env::temp_dir().join(format!("keylo-shell-tmp-{}", std::process::id()));
+        let extra_read: Vec<String> = if wrote_cfg { vec![cfg_str.clone()] } else { Vec::new() };
+        let extra_rw: Vec<String> = if cred_env.is_empty() { Vec::new() } else { vec![shield_dir.to_string_lossy().into_owned()] };
+        match landlock_isolation(abi, &command, &shares, isolate_fs, landlock_port, &lock, &tmp, &extra_read, &extra_rw) {
+            Ok((hook, skipped)) => {
+                pre_exec = Some(hook);
+                if isolate_fs {
+                    private_tmp = Some(tmp);
+                    info("Filesystem isolation on (Landlock; bubblewrap isn't installed): the command may write only its working folder, its own settings and a private temp folder; the rest of your home folder, credential directories included, is off limits (access is refused). --share PATH opens another path.");
+                }
+                for s in skipped {
+                    info(&color::yellow(&format!("⚠ {s}.")));
+                }
+            }
+            Err(why) if require_fs => usage!("{why}"),
+            Err(why) => info(&color::yellow(&format!("⚠ Not enforced on this machine: Landlock isolation ({why})."))),
+        }
+    } else if isolate_fs || kernel_net.is_some() || mac_net_port.is_some() {
         match apply_isolation(&command, &shares, isolate_fs, kernel_net.as_ref(), mac_net_port, &lock) {
             Ok(wrapped) => {
                 command = wrapped;
@@ -1672,6 +1710,10 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     let mut env: Vec<(&str, &str)> = vec![("KEYLO_ACCESS_KEY", token.as_str()), (keylo_core::gate::SEALED_ENV, "1")];
     if wrote_cfg {
         env.push(("KEYLO_MCP_CONFIG", cfg_str.as_str()));
+    }
+    let tmp_str = private_tmp.as_ref().map(|p| p.to_string_lossy().into_owned());
+    if let Some(t) = &tmp_str {
+        env.push(("TMPDIR", t.as_str()));
     }
     for (k, v) in &cred_env {
         env.push((k.as_str(), v.as_str()));
@@ -1694,6 +1736,7 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             "categories": cats,
             "all": all,
             "isolateFs": isolate_fs,
+            "fsEngine": if !isolate_fs { None } else if landlock_abi.is_some() { Some("landlock") } else if kernel { Some(if cfg!(target_os = "macos") { "sandbox-exec" } else { "bubblewrap" }) } else { None },
             "net": net_mode,
             "hosts": net_hosts,
             "scrubbed": scrub,
@@ -1706,7 +1749,7 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             p.on_deny(Box::new(move |host| ev.emit(serde_json::json!({ "event": "blocked", "host": host }))));
         }
     }
-    let result = runner::run_with_env(&command, &env, &env_remove);
+    let result = runner::run_with_env_pre(&command, &env, &env_remove, pre_exec);
     events.emit(serde_json::json!({ "event": "end", "code": result.as_ref().ok().copied() }));
     if let Some(p) = &_proxy {
         let n = p.denied_count();
@@ -1720,6 +1763,9 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     }
     let _ = std::fs::remove_file(&cfg_path);
     let _ = std::fs::remove_dir_all(&shield_dir);
+    if let Some(t) = &private_tmp {
+        let _ = std::fs::remove_dir_all(t);
+    }
     // Revoking needs no approval (it only takes access away): revocations.json, applied on every load.
     if c.config.revoke_key(&key_id).is_ok() {
         info("Sandbox closed; its ephemeral key is revoked.");
@@ -1827,7 +1873,7 @@ fn net_bridge_cmd(args: &Args) -> CliResult<i32> {
     for v in ["NO_PROXY", "no_proxy"] {
         env.push((v, "localhost,127.0.0.1,::1"));
     }
-    runner::run_with_env(&args.rest, &env, &[])
+    runner::run_with_env_pre(&args.rest, &env, &[], None)
 }
 
 #[cfg(not(unix))]
@@ -1840,6 +1886,99 @@ fn net_bridge_cmd(_args: &Args) -> CliResult<i32> {
 fn kernel_sandbox_available() -> bool {
     (cfg!(target_os = "linux") && keylo_core::links::process::which("bwrap").is_some())
         || (cfg!(target_os = "macos") && keylo_core::links::process::which("sandbox-exec").is_some())
+}
+
+/// On Linux without bubblewrap: the kernel's Landlock ABI, when Landlock is enabled (the fallback
+/// engine). `None` elsewhere, or when bubblewrap is installed (it's preferred).
+fn landlock_engine_abi() -> Option<i32> {
+    #[cfg(target_os = "linux")]
+    {
+        use keylo_core::sandbox_landlock::{choose_engine, sys, Engine};
+        match choose_engine(keylo_core::links::process::which("bwrap").is_some(), sys::abi()) {
+            Engine::Landlock { abi } => Some(abi),
+            _ => None,
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    None
+}
+
+/// Builds the Landlock ruleset for this sandbox (files with `isolate_fs`; TCP to `connect_port` only,
+/// when set) and returns the `pre_exec` hook that enforces it in the child, plus the grants left out as
+/// too broad. Creates the private temp folder `tmp`. The ruleset is built here, before `fork`; the hook
+/// only makes two async-signal-safe syscalls.
+#[cfg(target_os = "linux")]
+#[allow(clippy::too_many_arguments)]
+fn landlock_isolation(
+    abi: i32,
+    command: &[String],
+    shares: &[String],
+    isolate_fs: bool,
+    connect_port: Option<u16>,
+    lock: &keylo_core::sandbox_lock::Registration,
+    tmp: &std::path::Path,
+    read_files: &[String],
+    rw_dirs: &[String],
+) -> Result<(runner::PreExec, Vec<String>), String> {
+    use keylo_core::sandbox_landlock as ll;
+    let mut policy = ll::Policy::default();
+    if isolate_fs {
+        use std::os::unix::fs::DirBuilderExt;
+        let home = std::env::var("HOME").map_err(|_| "Can't isolate: HOME isn't set.".to_string())?;
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(tmp).map_err(|e| format!("couldn't create the sandbox's temp folder: {e}"))?;
+        let data_dir = keylo_core::paths::data_dir();
+        ll::prepare_data_dir(&data_dir);
+        let cwd = std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+        let mut exec_paths: Vec<String> = Vec::new();
+        if let Some(p) = command.first().and_then(|c| runner::resolve(c)) {
+            exec_paths.push(p.to_string_lossy().into_owned());
+        }
+        exec_paths.push(self_path());
+        let path_dirs: Vec<String> = std::env::var("PATH").unwrap_or_default().split(':').filter(|d| !d.is_empty()).map(str::to_string).collect();
+        let (data_s, tmp_s) = (data_dir.to_string_lossy().into_owned(), tmp.to_string_lossy().into_owned());
+        let (lock_s, probe_s) = (lock.dir().to_string_lossy().into_owned(), lock.probe_path().to_string_lossy().into_owned());
+        let inputs = ll::Inputs {
+            home: &home,
+            data_dir: &data_s,
+            cwd: &cwd,
+            tmp_dir: &tmp_s,
+            program: command.first().map(String::as_str).unwrap_or(""),
+            exec_paths: &exec_paths,
+            path_dirs: &path_dirs,
+            read_files,
+            rw_dirs,
+            shares,
+            lock_dir: &lock_s,
+            own_probe: &probe_s,
+        };
+        let list = |dir: &str| -> Vec<String> {
+            std::fs::read_dir(dir).map(|it| it.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default()
+        };
+        policy = ll::policy(&inputs, &keylo_core::sandbox::probe_path, &list);
+    }
+    // Without --isolate-fs only the network is restricted; the key lock then falls back to the
+    // process tree (Landlock can't hide the probe without restricting file reads).
+    policy.restrict_fs = isolate_fs;
+    policy.connect_port = connect_port;
+    let prepared = ll::sys::prepare(&policy, abi)?;
+    let skipped = policy.skipped.clone();
+    Ok((Box::new(move || prepared.restrict_self()), skipped))
+}
+
+#[cfg(not(target_os = "linux"))]
+#[allow(clippy::too_many_arguments)]
+fn landlock_isolation(
+    _abi: i32,
+    _command: &[String],
+    _shares: &[String],
+    _isolate_fs: bool,
+    _connect_port: Option<u16>,
+    _lock: &keylo_core::sandbox_lock::Registration,
+    _tmp: &std::path::Path,
+    _read_files: &[String],
+    _rw_dirs: &[String],
+) -> Result<(runner::PreExec, Vec<String>), String> {
+    Err("Landlock is Linux-only.".to_string())
 }
 
 /// The sandbox's egress allowlist: the union of the covered secrets' effective egress rules (own rules

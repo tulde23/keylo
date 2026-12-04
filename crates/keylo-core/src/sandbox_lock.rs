@@ -9,7 +9,8 @@
 //! `keylo shell` registers each sandbox in `sandbox-locks/` in Keylo's data folder: a record naming its
 //! key, and a **probe** file holding a random nonce (the record keeps only its hash). Inside the
 //! sandbox the folder is read-only and the sandbox's own probe is masked (`/dev/null` under bubblewrap;
-//! a read deny under `sandbox-exec`), so a process is inside sandbox S exactly when it can't read S's
+//! a read deny under `sandbox-exec`; under Landlock, every file in the folder is granted but the
+//! probe, see [`crate::sandbox_landlock`]), so a process is inside sandbox S exactly when it can't read S's
 //! probe back. That view is inherited by every descendant, detached or not, so it can't be escaped by
 //! daemonizing. Where there's no kernel sandbox (Windows, or no `--isolate-fs`/kernel network), the
 //! fallback is the process tree: a process descended from the shell is inside.
