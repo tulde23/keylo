@@ -15,8 +15,10 @@ import SettingsScreen from './src/screens/SettingsScreen';
 import { SessionProvider, useSession } from './src/session';
 import { useTheme } from './src/theme';
 
-// The native splash stays up until the intro's first frame, which matches it, is on screen.
+// The native splash stays up until the intro's first frame, which matches it, is on screen. Then it
+// goes at once: a fade (Android's default) would ghost the still mark over the moving key.
 void SplashScreen.preventAutoHideAsync().catch(() => {});
+SplashScreen.setOptions({ fade: false, duration: 0 });
 
 const Stack = createNativeStackNavigator<Routes>();
 
