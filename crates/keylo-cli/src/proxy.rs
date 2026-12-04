@@ -131,6 +131,12 @@ fn loop_accept_tcp(listener: TcpListener, stop: Arc<AtomicBool>, denied: Arc<Ato
     while !stop.load(Ordering::Relaxed) {
         match listener.accept() {
             Ok((client, _)) => {
+                // The listener is non-blocking (so `stop` is polled); on macOS/BSD and Windows an
+                // accepted socket INHERITS that, and the relay would then fail on its first empty read
+                // (WouldBlock) and reset the tunnel. Each connection is served blocking on its own thread.
+                if client.set_nonblocking(false).is_err() {
+                    continue;
+                }
                 let (rules, denied) = (rules.clone(), denied.clone());
                 std::thread::spawn(move || handle_client(Box::new(client), &rules, &denied));
             }
@@ -150,6 +156,12 @@ fn loop_accept_unix(
     while !stop.load(Ordering::Relaxed) {
         match listener.accept() {
             Ok((client, _)) => {
+                // The listener is non-blocking (so `stop` is polled); on macOS/BSD and Windows an
+                // accepted socket INHERITS that, and the relay would then fail on its first empty read
+                // (WouldBlock) and reset the tunnel. Each connection is served blocking on its own thread.
+                if client.set_nonblocking(false).is_err() {
+                    continue;
+                }
                 let (rules, denied) = (rules.clone(), denied.clone());
                 std::thread::spawn(move || handle_client(Box::new(client), &rules, &denied));
             }
@@ -345,6 +357,38 @@ mod tests {
         let resp = read_until_blank(&mut c2);
         assert!(resp.starts_with("HTTP/1.1 403"), "resp was: {resp:?}");
         assert_eq!(proxy.denied_count(), 1);
+    }
+
+    // A real client pauses: between connecting and sending CONNECT, and between the 200 and its first
+    // TLS bytes. On macOS/Windows the accepted socket inherits the listener's non-blocking mode, so
+    // without forcing it blocking the relay's first empty read (WouldBlock) tore the tunnel down.
+    #[test]
+    fn tunnel_survives_a_slow_client() {
+        let upstream = TcpListener::bind("127.0.0.1:0").unwrap();
+        let up_addr = upstream.local_addr().unwrap();
+        std::thread::spawn(move || {
+            if let Ok((mut s, _)) = upstream.accept() {
+                let mut b = [0u8; 4];
+                if s.read_exact(&mut b).is_ok() {
+                    let _ = s.write_all(b"pong");
+                }
+                let mut sink = [0u8; 64];
+                let _ = s.read(&mut sink);
+            }
+        });
+        let proxy = EgressProxy::start(vec!["127.0.0.1".into()]).unwrap();
+
+        let mut c = TcpStream::connect(proxy.endpoint()).unwrap();
+        std::thread::sleep(Duration::from_millis(150)); // slow to send the request
+        c.write_all(format!("CONNECT 127.0.0.1:{} HTTP/1.1\r\n\r\n", up_addr.port()).as_bytes()).unwrap();
+        let ack = read_until_blank(&mut c);
+        assert!(ack.starts_with("HTTP/1.1 200"), "ack was: {ack:?}");
+        std::thread::sleep(Duration::from_millis(150)); // slow to start the tunneled protocol
+        c.write_all(b"ping").unwrap();
+        c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut pong = [0u8; 4];
+        c.read_exact(&mut pong).expect("the tunnel must still be up");
+        assert_eq!(&pong, b"pong");
     }
 
     // The UNIX-socket proxy + the in-netns forwarder, end to end (Linux/Unix only).
