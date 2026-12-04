@@ -87,8 +87,8 @@ having Keylo run commands with them, and never **read** them. This is a summary;
   exported credential variables (`$AWS_SECRET_ACCESS_KEY`, `$GITHUB_TOKEN`, …) stripped from it. On
   Linux and macOS, `--isolate-fs` adds a **kernel** boundary (bubblewrap / `sandbox-exec`) that hides
   your credential directories (`~/.ssh`, `~/.aws`, …); `--isolate-net` limits its network to the
-  secrets' egress hosts (plus `--allow-host`) — on Linux a kernel boundary (`bwrap --unshare-net`),
-  elsewhere a cooperative proxy. On **Windows** kernel file
+  secrets' egress hosts (plus `--allow-host`) — on Linux and macOS a kernel boundary
+  (`bwrap --unshare-net` / `sandbox-exec`), on Windows a cooperative proxy. On **Windows** kernel file
   isolation isn't available yet — the env scrub and credential-store shield still apply, but a program
   running as you can read your *other* on-disk credentials or edit Keylo's config directly, so for
   untrusted code also use WSL2 (with `--isolate-fs`), a container, or a separate user account.

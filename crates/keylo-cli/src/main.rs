@@ -1281,6 +1281,9 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     let mut net_shim_dir: Option<std::path::PathBuf> = None;
     // On Linux with bwrap, (proxy UNIX socket, in-netns bridge address) for the kernel-enforced path.
     let mut kernel_net: Option<(String, String)> = None;
+    // On macOS with sandbox-exec, the loopback proxy's port: the kernel profile denies every other
+    // outbound connection, so the proxy is the only route out.
+    let mut mac_net_port: Option<u16> = None;
     if isolate_net {
         let rules = sandbox_egress_union(c, &coverage, &allow_host);
         match rules {
@@ -1308,7 +1311,10 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
                         Err(e) => usage!("Couldn't start the egress proxy: {e}."),
                     }
                 } else {
-                    // Cooperative: bind the proxy env vars for well-behaved HTTP clients.
+                    // Loopback TCP proxy + the proxy env vars for HTTP clients. On macOS with
+                    // sandbox-exec the kernel profile then denies every other outbound connection
+                    // (kernel-enforced); elsewhere it's cooperative.
+                    let mac_kernel = cfg!(target_os = "macos") && keylo_core::links::process::which("sandbox-exec").is_some();
                     match proxy::EgressProxy::start(rules.clone()) {
                         Ok(p) => {
                             let ep = format!("http://{}", p.endpoint());
@@ -1318,10 +1324,19 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
                             for v in ["NO_PROXY", "no_proxy"] {
                                 proxy_env.push((v.to_string(), "localhost,127.0.0.1,::1".to_string()));
                             }
-                            info(&format!(
-                                "Network isolation on: the sandbox's HTTP(S) traffic may only reach {} (via a local egress proxy). A program that opens a raw socket and ignores the proxy isn't bounded — on Linux with bwrap this becomes a kernel boundary.",
-                                keylo_core::egress::describe(&rules)
-                            ));
+                            let port = p.endpoint().rsplit(':').next().and_then(|s| s.parse::<u16>().ok());
+                            if mac_kernel && port.is_some() {
+                                mac_net_port = port;
+                                info(&format!(
+                                    "Network isolation on (kernel-enforced via sandbox-exec): the sandbox may only connect out through a proxy limited to {} — a raw socket to anywhere else is refused.",
+                                    keylo_core::egress::describe(&rules)
+                                ));
+                            } else {
+                                info(&format!(
+                                    "Network isolation on: the sandbox's HTTP(S) traffic may only reach {} (via a local egress proxy). A program that opens a raw socket and ignores the proxy isn't bounded — on Linux (bwrap) and macOS (sandbox-exec) this is a kernel boundary.",
+                                    keylo_core::egress::describe(&rules)
+                                ));
+                            }
                             _proxy = Some(p);
                         }
                         Err(e) => usage!("Couldn't start the egress proxy: {e}."),
@@ -1333,9 +1348,10 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
 
     // Kernel isolation (filesystem and/or network) wraps the command under the OS sandbox. `--isolate-fs`
     // hides your credential dirs (bubblewrap/sandbox-exec); the Linux kernel-net path adds --unshare-net
-    // and a forwarder. On a platform without a backend, --isolate-fs is a clear error, not a no-op.
-    if isolate_fs || kernel_net.is_some() {
-        match apply_isolation(&command, &shares, isolate_fs, kernel_net.as_ref()) {
+    // and a forwarder; the macOS one denies outbound but the proxy port. On a platform without a
+    // backend, --isolate-fs is a clear error, not a no-op.
+    if isolate_fs || kernel_net.is_some() || mac_net_port.is_some() {
+        match apply_isolation(&command, &shares, isolate_fs, kernel_net.as_ref(), mac_net_port) {
             Ok(wrapped) => {
                 command = wrapped;
                 if isolate_fs {
@@ -1466,7 +1482,13 @@ fn sandbox_egress_union(c: &mut Context, coverage: &AccessKey, allow_host: &[Str
 /// and/or the Linux kernel-net path (`net` = the proxy UNIX socket + in-netns bridge address). Returns
 /// the wrapped argv, or explains why it can't — never a silent no-op. `shares` un-hide a path.
 #[cfg(target_os = "linux")]
-fn apply_isolation(command: &[String], shares: &[String], isolate_fs: bool, net: Option<&(String, String)>) -> Result<Vec<String>, String> {
+fn apply_isolation(
+    command: &[String],
+    shares: &[String],
+    isolate_fs: bool,
+    net: Option<&(String, String)>,
+    _proxy_port: Option<u16>,
+) -> Result<Vec<String>, String> {
     let bwrap = keylo_core::links::process::which("bwrap").ok_or_else(|| {
         "Isolation needs 'bwrap' (bubblewrap) on PATH — install it (e.g. 'apt install bubblewrap'), or drop --isolate-fs/--isolate-net.".to_string()
     })?;
@@ -1489,26 +1511,40 @@ fn apply_isolation(command: &[String], shares: &[String], isolate_fs: bool, net:
         isolate_fs,     // hide_secrets
         net.is_some(),  // unshare_net
         bind_socket,
+        &keylo_core::sandbox::probe_path,
     ))
 }
 
 #[cfg(target_os = "macos")]
-fn apply_isolation(command: &[String], shares: &[String], isolate_fs: bool, _net: Option<&(String, String)>) -> Result<Vec<String>, String> {
-    // macOS has the filesystem backend (sandbox-exec) but not the kernel-net path (that's Linux's
-    // --unshare-net); --isolate-net there stays the cooperative proxy, so `_net` is always None here.
-    if !isolate_fs {
+fn apply_isolation(
+    command: &[String],
+    shares: &[String],
+    isolate_fs: bool,
+    _net: Option<&(String, String)>,
+    proxy_port: Option<u16>,
+) -> Result<Vec<String>, String> {
+    // macOS: one sandbox-exec profile carries both halves. --isolate-fs denies reading the credential
+    // dirs; kernel-net (`proxy_port`) denies every outbound connection but the loopback egress proxy.
+    // `_net` (Linux's UNIX-socket bridge) is always None here.
+    if !isolate_fs && proxy_port.is_none() {
         return Ok(command.to_vec());
     }
     if keylo_core::links::process::which("sandbox-exec").is_none() {
-        return Err("Filesystem isolation needs 'sandbox-exec' (part of macOS); it wasn't found on PATH.".to_string());
+        return Err("Isolation needs 'sandbox-exec' (part of macOS); it wasn't found on PATH.".to_string());
     }
-    let home = std::env::var("HOME").map_err(|_| "Can't isolate the filesystem: HOME isn't set.".to_string())?;
-    let profile = keylo_core::sandbox::macos_credential_profile(&home, shares);
+    let home = std::env::var("HOME").map_err(|_| "Can't isolate: HOME isn't set.".to_string())?;
+    let profile = keylo_core::sandbox::macos_sandbox_profile(&home, shares, isolate_fs, proxy_port, &keylo_core::sandbox::probe_path);
     Ok(keylo_core::sandbox::sandbox_exec_command(&profile, command))
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn apply_isolation(_command: &[String], _shares: &[String], _isolate_fs: bool, _net: Option<&(String, String)>) -> Result<Vec<String>, String> {
+fn apply_isolation(
+    _command: &[String],
+    _shares: &[String],
+    _isolate_fs: bool,
+    _net: Option<&(String, String)>,
+    _proxy_port: Option<u16>,
+) -> Result<Vec<String>, String> {
     // Windows has no clean user-space per-process file-hiding: AppContainer is deny-by-default (it
     // breaks general agents and can't reach a loopback proxy without an admin loopback exemption), and
     // a restricted token can't name paths. Kernel isolation on Windows is a separate initiative; until

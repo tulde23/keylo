@@ -4,7 +4,7 @@ Status: **Phases 1–4 shipped.** Software boundary + environment isolation + fi
 network isolation. Phase 3 (filesystem) kernel isolation runs on **Linux** (bubblewrap) and **macOS**
 (`sandbox-exec`); **Windows** kernel FS isolation is still open (see the Phase 3 note for why). Phase 4
 (network) is **kernel-enforced on Linux** (`bwrap --unshare-net` + a bound-in proxy socket) and
-**cooperative** elsewhere. Builds on the broker model (`docs/security/agent-access.md`,
+**macOS** (`sandbox-exec` denying all outbound but the proxy port), and **cooperative** on Windows. Builds on the broker model (`docs/security/agent-access.md`,
 `docs/security/attack-vectors.md`).
 
 ## The gap this closes
@@ -108,10 +108,14 @@ host without a backend, `--isolate-fs` is a clear error, never a silent no-op.
 
 - **Linux — bubblewrap** (`keylo_core::sandbox::bwrap_command`): the system read-only, `$HOME` and the
   working directory read-write, and each well-known credential directory (`~/.ssh`, `~/.aws`,
-  `~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.azure`, `~/.gnupg`, `~/.config/gh`, `~/.netrc`,
-  `~/.npmrc`) overlaid with an empty tmpfs.
-- **macOS — `sandbox-exec`** (`keylo_core::sandbox::macos_credential_profile`): an SBPL profile that
-  allows everything by default but `(deny file-read* (subpath …))` on the same credential directories.
+  `~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.azure`, `~/.gnupg`, `~/.config/gh`) overlaid with an
+  empty tmpfs; credential *files* (`~/.netrc`, `~/.npmrc`) are masked by binding `/dev/null` over them.
+  Paths are resolved first, so a dotfile-managed `~/.ssh -> ~/dotfiles/ssh` hides the real directory;
+  a missing path, or a link that resolves outside everything the sandbox mounts (e.g. into `/mnt/c` on
+  WSL), is skipped — it isn't visible inside, and bwrap can't mount over it.
+- **macOS — `sandbox-exec`** (`keylo_core::sandbox::macos_sandbox_profile`): an SBPL profile that
+  allows everything by default but `(deny file-read* (subpath …))` on the same credential directories
+  (and, for a symlinked one, its resolved location too — the sandbox matches real paths).
   `sandbox-exec` ships with macOS, so there's no install step.
 
 **Why Windows is still open.** Windows has no clean user-space, per-process "hide these directories,
@@ -130,7 +134,7 @@ Until then, on Windows the credential-store shield (3a), the env scrub (Phase 2)
 proxy are the active layers; for a hard filesystem boundary, run the agent in **WSL2** (with
 `--isolate-fs`), a container, or a separate Windows account.
 
-### Phase 4 — network isolation — **SHIPPED (kernel-enforced on Linux; cooperative elsewhere)**
+### Phase 4 — network isolation — **SHIPPED (kernel-enforced on Linux and macOS; cooperative on Windows)**
 
 Make the egress allowlist bound the child's *network*, not just Keylo's own broker check. Opt-in with
 `--isolate-net`. The allowlist is the **union of the in-scope secrets' effective egress rules** (own
@@ -154,11 +158,24 @@ inside the namespace) presents it as a loopback proxy (`127.0.0.1:3128`) that th
 `HTTP(S)_PROXY` points at. So every byte out passes the allowlist, enforced by the kernel rather than by
 the child's cooperation — and it composes with `--isolate-fs` in the *same* `bwrap` invocation (one
 namespace, files hidden + network bounded). Rootless: it uses bubblewrap's user+network namespaces, no
-`iptables`/`nft`/root. UNIX-socket crossing and the forwarder are unit-tested; the full `bwrap` path
-should be validated on Linux before relying on it.
+`iptables`/`nft`/root. Validated live (rootless bwrap 0.6.1 on Ubuntu/WSL2): inside, only `lo`
+exists; an allowlisted host through the proxy returns 200; an off-allowlist host gets a 403 from the
+proxy (and is counted); `curl --noproxy '*'` can't even resolve, and a raw connection to an IP has no
+route; with `--isolate-fs` in the same invocation, `~/.ssh` is empty.
 
-Still open: a kernel egress boundary on **macOS** (`--isolate-net` there stays cooperative) and
-**Windows** (same, pending a kernel sandbox backend).
+**Kernel-enforced (macOS with `sandbox-exec`).** `--isolate-net` keeps the loopback TCP proxy (and its
+`HTTP(S)_PROXY` env) and runs the child under a `sandbox-exec` profile
+(`keylo_core::sandbox::macos_sandbox_profile`) that adds `(deny network-outbound)`, then carves back
+exactly one route: `(remote ip "localhost:<proxy port>")`. Local UNIX sockets stay allowed (agents,
+git, language servers use them) **except** the DNS resolver's (`/private/var/run/mDNSResponder`), so
+DNS can't be used to tunnel around the proxy — the proxy resolves allowed hosts itself, as on Linux.
+SBPL is last-match-wins, so each allow follows the deny it narrows. It composes with `--isolate-fs`
+in the same profile. Note the loopback carve-out is the proxy's port only: the agent can't reach
+*other* local services (a dev server, a local SOCKS proxy) — matching Linux, where the sandbox's
+loopback is its own. Unit-tested; validate on a Mac before relying on it.
+
+Still open: a kernel egress boundary on **Windows** (`--isolate-net` there stays cooperative, pending
+a kernel sandbox backend).
 
 ## What each phase closes
 
@@ -171,7 +188,7 @@ Still open: a kernel egress boundary on **macOS** (`--isolate-net` there stays c
 | Agent feeds a secret to an arbitrary program | command allowlist | command allowlist | command allowlist | command allowlist | — |
 | Agent reuses your cloud login via a CLI (`aws`, `gcloud`…) | **open** | open | open | **shielded** (CLIs see no creds) | shielded |
 | Agent reads `~/.ssh`, `~/.aws` files directly | **open** (it's you) | open | open | **hidden on Linux/macOS** (`--isolate-fs`); open on Windows | hidden |
-| Agent POSTs an extracted value off-allowlist | redaction (shallow) | redaction | redaction | redaction | **kernel-blocked on Linux** (`--isolate-net`: no route off-allowlist); cooperative (proxy env) on macOS/Windows |
+| Agent POSTs an extracted value off-allowlist | redaction (shallow) | redaction | redaction | redaction | **kernel-blocked on Linux and macOS** (`--isolate-net`: no route off-allowlist); cooperative (proxy env) on Windows |
 
 ## Residual / open questions
 
@@ -182,17 +199,18 @@ Still open: a kernel egress boundary on **macOS** (`--isolate-net` there stays c
   `--isolate-fs` closes the file-read half with a kernel boundary on **Linux** (bubblewrap) and
   **macOS** (`sandbox-exec`); on **Windows** it's still open until a filesystem-filter/container
   backend lands. It's the boundary that finally makes the agent "not you."
-- **Network isolation is cooperative until kernel enforcement lands.** `--isolate-net` bounds a
-  proxy-respecting client to the allowlist, but a program that opens a raw socket ignores the proxy.
-  Pair it with `--isolate-fs` (which also shrinks what can be run), and treat the proxy as defense in
-  depth over redaction, not a hard exfiltration boundary. A covered secret with no egress allowlist
-  disables the proxy (nothing to enforce) — command/egress-lock agent-reachable secrets.
+- **Network isolation is a kernel boundary on Linux and macOS, cooperative on Windows.** There,
+  `--isolate-net` bounds a proxy-respecting client to the allowlist, but a program that opens a raw
+  socket ignores the proxy — treat it as defense in depth over redaction, not a hard exfiltration
+  boundary (run the agent in WSL2 for the kernel one). Everywhere, the allowlist is host-level: an
+  allowed host that also accepts arbitrary uploads is still a channel. A covered secret with no egress
+  allowlist disables the proxy (nothing to enforce) — command/egress-lock agent-reachable secrets.
 - Env scrubbing is a denylist; an unusually-named credential variable (no telltale suffix, not a known
   name) would slip through. `--keep-env`/`--no-scrub-env` tune it; a stricter allowlist mode is
   possible but risks breaking tools that need ordinary variables.
 - Phases 1–2 and the Phase-3a shield ship everywhere; Phase-3b kernel FS isolation runs on Linux and
-  macOS (Windows open, above); Phase 4's proxy ships everywhere but is cooperative until a per-OS
-  kernel egress boundary lands.
+  macOS (Windows open, above); Phase 4's proxy ships everywhere and is kernel-enforced on Linux and
+  macOS (Windows open).
 
 ## Relationship to the current work
 
