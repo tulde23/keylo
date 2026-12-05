@@ -15,7 +15,8 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use keylo_core::secrets::{SecretDraft, SecretInfo};
 use keylo_core::store::SecretStore;
 use keylo_core::types::{self, FieldKind as CoreKind, SecretTypeCatalog, SecretTypeDefinition};
-use keylo_core::{category, search, Error as CoreError};
+use keylo_core::categories::{CategoryCatalog, CategorySummary};
+use keylo_core::{category, refs, search, Error as CoreError};
 use keylo_platform::mobile::{self, HardwareKeys, MobileVault};
 use zeroize::Zeroizing;
 
@@ -197,6 +198,11 @@ pub struct SecretSummary {
     /// A website or host to show under the title, where the type has one.
     pub subtitle: Option<String>,
     pub has_totp: bool,
+    /// The icon to show, as the desktop shows it: the secret's own, else its folder's (or the nearest
+    /// styled folder above it), else its type's. A Fluent name ("Key24") or an uploaded picture
+    /// ("img…", see [`Vault::icon_image`]). A linked secret shows "Link24".
+    pub icon: Option<String>,
+    /// Its tile colour ("#RRGGBB"), by the same order. None: the theme's accent tile.
     pub color: Option<String>,
     /// Milliseconds since 1970.
     pub updated_ms: i64,
@@ -254,11 +260,15 @@ pub struct MobileSettings {
     pub lock_after_seconds: u32,
     /// Clear a copied value from the clipboard after this long, if it's still there.
     pub clipboard_clear_seconds: u32,
+    /// The colour theme, as on the desktop: "quietviolet", "graphite", "ocean", "evergreen", "ember".
+    pub theme: String,
+    /// "system", "light" or "dark".
+    pub mode: String,
 }
 
 impl Default for MobileSettings {
     fn default() -> Self {
-        MobileSettings { lock_after_seconds: 60, clipboard_clear_seconds: 30 }
+        MobileSettings { lock_after_seconds: 60, clipboard_clear_seconds: 30, theme: "quietviolet".into(), mode: "system".into() }
     }
 }
 
@@ -358,13 +368,13 @@ impl Vault {
         ensure_unlocked()?;
         let catalog = self.catalog();
         let types = catalog.all()?;
-        Ok(self
-            .store
-            .list()?
+        let secrets = self.store.list()?;
+        let folders = self.folder_styles(&secrets);
+        Ok(secrets
             .iter()
             .filter(|s| folder.as_deref().is_none_or(|f| s.category.as_deref().is_some_and(|c| category::is_under(c, f))))
             .filter(|s| search::matches(s, query.as_deref()))
-            .map(|s| summary(s, &types))
+            .map(|s| summary(s, &types, &folders))
             .collect())
     }
 
@@ -409,7 +419,7 @@ impl Vault {
             }
             None => vec![FieldInfo { def: plain_def(&secret.value), is_set: !secret.value.is_empty(), value: None }],
         };
-        Ok(SecretDetail { summary: summary(&secret.info, &types), notes: secret.info.notes.clone(), fields })
+        Ok(SecretDetail { summary: self.summary(&secret.info, &types), notes: secret.info.notes.clone(), fields })
     }
 
     /// One field's value: the explicit reveal (or copy). A one-time code field gives its setup key;
@@ -439,7 +449,7 @@ impl Vault {
         let types = self.catalog().all()?;
         let draft = draft(&input, &types, None, (None, None))?;
         let info = self.store.save(&draft, None)?;
-        Ok(summary(&info, &types))
+        Ok(self.summary(&info, &types))
     }
 
     /// Replaces a secret's details and fields (renaming or moving it when the path changes). Fields
@@ -458,13 +468,20 @@ impl Vault {
         let merged = SecretInput { fields: current, ..input };
         let draft = draft(&merged, &types, Some(&existing.info), (existing.info.icon.clone(), existing.info.color.clone()))?;
         let info = self.store.save(&draft, Some(&original_name))?;
-        Ok(summary(&info, &types))
+        Ok(self.summary(&info, &types))
     }
 
     /// Deletes a secret. False when there was none.
     pub fn delete(&self, name: String) -> Result<bool> {
         ensure_unlocked()?;
         Ok(self.store.delete(&name)?)
+    }
+
+    /// An uploaded icon picture (a 128×128 PNG, synced from the desktop) as a data: URL, for an icon
+    /// name "img…". None for any other name, or when the picture hasn't arrived.
+    pub fn icon_image(&self, name: String) -> Option<String> {
+        use base64::Engine;
+        keylo_core::icons::load(&name).map(|png| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
     }
 
     pub fn settings(&self) -> MobileSettings {
@@ -495,6 +512,15 @@ impl Vault {
 
     fn settings_path(&self) -> PathBuf {
         self.dir.join("mobile-settings.json")
+    }
+
+    /// Each folder's effective icon and colour (its own, else the nearest styled folder above it).
+    fn folder_styles(&self, secrets: &[SecretInfo]) -> Vec<CategorySummary> {
+        CategoryCatalog::in_dir(&self.dir).all(secrets)
+    }
+
+    fn summary(&self, s: &SecretInfo, types: &[SecretTypeDefinition]) -> SecretSummary {
+        summary(s, types, &self.folder_styles(std::slice::from_ref(s)))
     }
 }
 
@@ -535,8 +561,17 @@ fn plain_def(value: &[u8]) -> FieldDef {
     }
 }
 
-fn summary(s: &SecretInfo, types: &[SecretTypeDefinition]) -> SecretSummary {
+fn summary(s: &SecretInfo, types: &[SecretTypeDefinition], folders: &[CategorySummary]) -> SecretSummary {
     let t = find_type(types, s.type_id.as_deref());
+    let folder = s.category.as_deref().and_then(|c| folders.iter().find(|f| keylo_core::eq_ic(&f.name, c)));
+    // The desktop's order (SecretIcon in app/src/components/ui.tsx): own, linked, folder, type.
+    let icon = s
+        .icon
+        .clone()
+        .or_else(|| refs::is_linked(s).then(|| "Link24".to_string()))
+        .or_else(|| folder.and_then(|f| f.icon.clone()))
+        .or_else(|| t.as_ref().and_then(|t| t.icon.clone()));
+    let color = s.color.clone().or_else(|| folder.and_then(|f| f.color.clone())).or_else(|| t.as_ref().and_then(|t| t.color.clone()));
     let has_totp = t.as_ref().is_some_and(|t| t.fields.iter().any(|f| f.kind == CoreKind::Totp && s.fields.contains_key(&f.id)));
     let subtitle = ["url", "host", "endpoint", "imap_server", "address"].iter().find_map(|k| s.fields.get(*k).cloned());
     SecretSummary {
@@ -548,7 +583,8 @@ fn summary(s: &SecretInfo, types: &[SecretTypeDefinition]) -> SecretSummary {
         username: s.username.clone(),
         subtitle,
         has_totp,
-        color: s.color.clone(),
+        icon,
+        color,
         updated_ms: s.updated_at.timestamp_millis(),
     }
 }

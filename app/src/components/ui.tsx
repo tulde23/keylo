@@ -8,7 +8,8 @@ import type { CategorySummary, Secret, SecretType } from "../api";
 import { createPortal } from "react-dom";
 import { importImageFile, importImageUrl, isImageIcon, useIconImage } from "../iconImages";
 
-// Secrets store Fluent icon names ("Person24"); these are the lucide equivalents.
+// Secrets store Fluent icon names ("Person24"); these are the lucide equivalents. The mobile app has
+// the same map (SECRET_ICONS in mobile/src/ui.tsx): keep the two in step.
 const ICONS: Record<string, LucideIcon> = {
   Person: User, Key: KeyRound, Database, Server, Note: StickyNote, Cloud, Globe, Mail, Lock, Shield,
   Payment: CreditCard, Wallet, Document: FileText, Code: Terminal, WindowConsole: Terminal, Link: Link2,

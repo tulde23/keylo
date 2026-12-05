@@ -6,7 +6,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { getVault } from '../keylo';
 import type { Routes } from '../navigation';
 import { useSession } from '../session';
-import { useTheme } from '../theme';
+import { MODES, THEMES, useTheme } from '../theme';
 import { Button } from '../ui';
 
 const LOCK_CHOICES = [
@@ -46,13 +46,19 @@ export default function SettingsScreen() {
     </View>
   );
 
-  const Choice = ({ label, on, first, onPress }: { label: string; on: boolean; first: boolean; onPress: () => void }) => (
+  const Choice = ({ label, on, first, onPress, swatch }: { label: string; on: boolean; first: boolean; onPress: () => void; swatch?: [string, string] }) => (
     <Pressable
       accessibilityRole="radio"
       accessibilityState={{ checked: on }}
       onPress={onPress}
       style={({ pressed }) => [styles.row, !first && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border }, pressed && { backgroundColor: t.accentSoft }]}
     >
+      {swatch && (
+        <View style={styles.swatch}>
+          <View style={[styles.swatchHalf, { backgroundColor: swatch[0] }]} />
+          <View style={[styles.swatchHalf, { backgroundColor: swatch[1] }]} />
+        </View>
+      )}
       <Text style={{ flex: 1, color: t.text, fontSize: 16 }}>{label}</Text>
       {on && <Text style={{ color: t.accent, fontSize: 18, fontWeight: '700' }}>✓</Text>}
     </Pressable>
@@ -68,6 +74,16 @@ export default function SettingsScreen() {
       <Group title="CLEAR COPIED VALUES" footer="A copied password or code is removed from the clipboard after this long, if it's still there. Copies never go to your other devices.">
         {CLIP_CHOICES.map((c, i) => (
           <Choice key={c.seconds} first={i === 0} label={c.label} on={s.clipboardClearSeconds === c.seconds} onPress={() => session.saveSettings({ ...s, clipboardClearSeconds: c.seconds })} />
+        ))}
+      </Group>
+      <Group title="THEME" footer="The same themes as Keylo on your computer. Each device keeps its own choice.">
+        {THEMES.map((c, i) => (
+          <Choice key={c.value} first={i === 0} label={c.label} swatch={c.swatch} on={(s.theme || 'quietviolet') === c.value} onPress={() => session.saveSettings({ ...s, theme: c.value })} />
+        ))}
+      </Group>
+      <Group title="LIGHT OR DARK">
+        {MODES.map((c, i) => (
+          <Choice key={c.value} first={i === 0} label={c.label} on={(s.mode || 'system') === c.value} onPress={() => session.saveSettings({ ...s, mode: c.value })} />
         ))}
       </Group>
       <Group title="SYNC" footer={sync ? undefined : 'Optional: share secrets with Keylo on your computer, through Google Drive or iCloud Drive.'}>
@@ -99,4 +115,6 @@ const styles = StyleSheet.create({
   footer: { fontSize: 13, marginHorizontal: 16, lineHeight: 18 },
   card: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, minHeight: 50 },
+  swatch: { flexDirection: 'row', width: 22, height: 22, borderRadius: 11, overflow: 'hidden', marginRight: 12 },
+  swatchHalf: { flex: 1 },
 });

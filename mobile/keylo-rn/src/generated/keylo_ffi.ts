@@ -272,7 +272,15 @@ export type MobileSettings = {
     /**
      * Clear a copied value from the clipboard after this long, if it's still there.
      */
-    clipboardClearSeconds: number
+    clipboardClearSeconds: number,
+    /**
+     * The colour theme, as on the desktop: "quietviolet", "graphite", "ocean", "evergreen", "ember".
+     */
+    theme: string,
+    /**
+     * "system", "light" or "dark".
+     */
+    mode: string
 }
 
 /**
@@ -297,16 +305,22 @@ const FfiConverterTypeMobileSettings = (() => {
         readFromCursor(c: UniffiCursor): TypeName {
             return {
                 lockAfterSeconds: FfiConverterUInt32.readFromCursor(c), 
-                clipboardClearSeconds: FfiConverterUInt32.readFromCursor(c)
+                clipboardClearSeconds: FfiConverterUInt32.readFromCursor(c), 
+                theme: FfiConverterString.readFromCursor(c), 
+                mode: FfiConverterString.readFromCursor(c)
             };
         }
         writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             FfiConverterUInt32.writeIntoCursor(value.lockAfterSeconds, c);
             FfiConverterUInt32.writeIntoCursor(value.clipboardClearSeconds, c);
+            FfiConverterString.writeIntoCursor(value.theme, c);
+            FfiConverterString.writeIntoCursor(value.mode, c);
         }
         allocationSize(value: TypeName): number {
             return FfiConverterUInt32.allocationSize(value.lockAfterSeconds) +
-             FfiConverterUInt32.allocationSize(value.clipboardClearSeconds);
+             FfiConverterUInt32.allocationSize(value.clipboardClearSeconds) +
+             FfiConverterString.allocationSize(value.theme) +
+             FfiConverterString.allocationSize(value.mode);
             
         }
     };
@@ -337,6 +351,15 @@ export type SecretSummary = {
      */
     subtitle?: string,
     hasTotp: boolean,
+    /**
+     * The icon to show, as the desktop shows it: the secret's own, else its folder's (or the nearest
+     * styled folder above it), else its type's. A Fluent name ("Key24") or an uploaded picture
+     * ("img…", see [`Vault::icon_image`]). A linked secret shows "Link24".
+     */
+    icon?: string,
+    /**
+     * Its tile colour ("#RRGGBB"), by the same order. None: the theme's accent tile.
+     */
     color?: string,
     /**
      * Milliseconds since 1970.
@@ -373,6 +396,7 @@ const FfiConverterTypeSecretSummary = (() => {
                 username: FfiConverterOptionalString.readFromCursor(c), 
                 subtitle: FfiConverterOptionalString.readFromCursor(c), 
                 hasTotp: FfiConverterBool.readFromCursor(c), 
+                icon: FfiConverterOptionalString.readFromCursor(c), 
                 color: FfiConverterOptionalString.readFromCursor(c), 
                 updatedMs: FfiConverterInt64.readFromCursor(c)
             };
@@ -386,6 +410,7 @@ const FfiConverterTypeSecretSummary = (() => {
             FfiConverterOptionalString.writeIntoCursor(value.username, c);
             FfiConverterOptionalString.writeIntoCursor(value.subtitle, c);
             FfiConverterBool.writeIntoCursor(value.hasTotp, c);
+            FfiConverterOptionalString.writeIntoCursor(value.icon, c);
             FfiConverterOptionalString.writeIntoCursor(value.color, c);
             FfiConverterInt64.writeIntoCursor(value.updatedMs, c);
         }
@@ -398,6 +423,7 @@ const FfiConverterTypeSecretSummary = (() => {
              FfiConverterOptionalString.allocationSize(value.username) +
              FfiConverterOptionalString.allocationSize(value.subtitle) +
              FfiConverterBool.allocationSize(value.hasTotp) +
+             FfiConverterOptionalString.allocationSize(value.icon) +
              FfiConverterOptionalString.allocationSize(value.color) +
              FfiConverterInt64.allocationSize(value.updatedMs);
             
@@ -2521,6 +2547,11 @@ export interface VaultLike {
  */
     folders() /*throws*/: Array<string>;
 /**
+ * An uploaded icon picture (a 128×128 PNG, synced from the desktop) as a data: URL, for an icon
+ * name "img…". None for any other name, or when the picture hasn't arrived.
+ */
+    iconImage(name: string): string | undefined;
+/**
  * Every secret, sorted by path. No values.
  */
     list() /*throws*/: Array<SecretSummary>;
@@ -2728,6 +2759,27 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     );
     try {
         return FfiConverterSequenceString.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * An uploaded icon picture (a 128×128 PNG, synced from the desktop) as a data: URL, for an icon
+ * name "img…". None for any other name, or when the picture hasn't arrived.
+ */
+    iconImage(name: string): string | undefined {
+    const __rb: Uint8Array = uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_icon_image(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(name, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterOptionalString.lift(__rb);
     } finally {
         nativeModule().rustbuffer_free(__rb);
     }
@@ -3350,6 +3402,9 @@ function uniffiEnsureInitialized() {
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_folders() !== 59469) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_folders");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_icon_image() !== 3171) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_icon_image");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_list() !== 37925) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_list");

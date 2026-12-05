@@ -1,4 +1,5 @@
-/* Keylo's colour themes. <html data-theme="quietviolet|graphite|ocean|evergreen|ember"
+/* Keylo's colour themes. The mobile app's palettes are generated from this file (mobile/scripts/themes.mjs):
+   run `npm run themes` in mobile/ after changing it. <html data-theme="quietviolet|graphite|ocean|evergreen|ember"
    data-mode="system|light|dark">. */
 
 :root[data-theme="quietviolet"][data-mode="light"],
