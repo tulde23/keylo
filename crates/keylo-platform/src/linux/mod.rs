@@ -42,7 +42,7 @@ struct Shared {
 
 impl Shared {
     fn kind(&self) -> Result<StoreKind> {
-        self.kind.get_or_init(|| choose_store(&self.data_dir, &self.vault)).clone().map_err(Error::msg)
+        self.kind.get_or_init(|| choose_store(&self.data_dir)).clone().map_err(Error::msg)
     }
 
     fn store(&self) -> Result<&dyn CredentialStore> {
@@ -65,7 +65,7 @@ impl Shared {
     }
 }
 
-fn choose_store(data_dir: &Path, vault: &FileVault) -> std::result::Result<StoreKind, String> {
+fn choose_store(data_dir: &Path) -> std::result::Result<StoreKind, String> {
     let setting = std::env::var("KEYLO_STORE").ok().filter(|s| !s.is_empty()).or_else(|| std::fs::read_to_string(data_dir.join("store.txt")).ok());
     match setting.as_deref().map(|s| s.trim().to_lowercase()).as_deref() {
         Some("keyring") => {
@@ -80,7 +80,10 @@ fn choose_store(data_dir: &Path, vault: &FileVault) -> std::result::Result<Store
         Some("file") => return Ok(StoreKind::File),
         _ => {}
     }
-    if vault.exists() {
+    // An own vault.json stays the store. A published headless-vault.json alone doesn't decide it: on
+    // a desktop that published one locally the keyring stays the store; with no keyring (a server,
+    // WSL, a container) the file store below opens the published vault.
+    if data_dir.join("vault.json").is_file() {
         return Ok(StoreKind::File);
     }
     Ok(if SecretServiceStore::probe().is_ok() { StoreKind::Keyring } else { StoreKind::File })
@@ -124,7 +127,7 @@ pub struct LinuxPlatform {
 impl LinuxPlatform {
     pub fn new() -> Self {
         let data_dir = paths::data_dir();
-        let vault_path = data_dir.join("vault.json");
+        let vault_path = crate::file_vault::store_file(&data_dir);
         let db_path = data_dir.join("keylo.db");
         let shared: &'static Shared = Box::leak(Box::new(Shared {
             vault: FileVault::new(vault_path),

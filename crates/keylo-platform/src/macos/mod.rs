@@ -89,7 +89,12 @@ fn choose_store(data_dir: &Path, file: &FileVault) -> std::result::Result<StoreK
         _ => {}
     }
     // Stick with whichever store already holds secrets.
-    if file.exists() {
+    if data_dir.join("vault.json").is_file() {
+        return Ok(StoreKind::File);
+    }
+    // A published headless-vault.json (`keylo headless publish`) is for sessions without the Keychain
+    // (SSH); a desktop session keeps the Keychain vault.
+    if file.exists() && !has_graphic_access() {
         return Ok(StoreKind::File);
     }
     if data_dir.join("keylo.db").exists() {
@@ -167,7 +172,7 @@ impl MacPlatform {
     pub fn new() -> Self {
         let data_dir = paths::data_dir();
         let shared: &'static Shared = Box::leak(Box::new(Shared {
-            file: FileVault::new(data_dir.join("vault.json")),
+            file: FileVault::new(crate::file_vault::store_file(&data_dir)),
             keychain: MacVaultStore { vault: vault(), moved: Mutex::new(false) },
             data_dir,
             kind: OnceLock::new(),

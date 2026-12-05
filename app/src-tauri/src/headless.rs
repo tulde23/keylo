@@ -23,11 +23,17 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> keylo_core::Result<T> +
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?.map_err(err)
 }
 
-/// Publishing to a headless vault file is a macOS/Linux feature.
-const SUPPORTED: bool = cfg!(any(target_os = "linux", target_os = "macos"));
+/// Whether this machine can be its own publish target: an SSH session here reads the headless vault
+/// (macOS, Linux). Windows publishes only to a folder another machine reads (WSL, a container).
+const LOCAL_TARGET: bool = cfg!(any(target_os = "linux", target_os = "macos"));
 
-fn headless_file_exists() -> bool {
-    paths::data_dir().join("headless-vault.json").exists()
+/// Where a publish goes now, or None when there's nowhere yet (Windows with no folder chosen).
+fn destination(plan: &HeadlessPlan) -> Option<std::path::PathBuf> {
+    (LOCAL_TARGET || plan.target().is_some()).then(|| plan.destination())
+}
+
+fn headless_file_exists(plan: &HeadlessPlan) -> bool {
+    destination(plan).is_some_and(|d| d.join("headless-vault.json").exists())
 }
 
 #[derive(Serialize)]
@@ -42,8 +48,12 @@ pub struct HeadlessEntryDto {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HeadlessStatusDto {
-    /// Whether a publish can run on this platform (macOS/Linux).
+    /// Whether a publish can run now: on macOS/Linux always; on Windows once a folder is chosen.
     supported: bool,
+    /// The folder publishing writes to, when it isn't this machine's own (WSL, a container's mount).
+    target: Option<String>,
+    /// This machine can be its own target (macOS/Linux), so "This machine" is offered.
+    local_target: bool,
     /// The headless vault file already exists, so a publish unlocks it rather than creating it.
     exists: bool,
     /// Drift was computed against the live values (the vault is open and readable without a prompt);
@@ -71,7 +81,7 @@ fn state_name(s: HeadlessState) -> &'static str {
 #[tauri::command]
 pub async fn headless_status(state: State<'_, AppState>) -> Res<HeadlessStatusDto> {
     let live = !state.gate.lock().unwrap().needs_verification(true);
-    let armed = SUPPORTED && state.headless_pass.lock().unwrap().is_some();
+    let armed = state.headless_pass.lock().unwrap().is_some();
     blocking(move || {
         let plan = HeadlessPlan::default();
         let store = SecretStore::default();
@@ -90,7 +100,15 @@ pub async fn headless_status(state: State<'_, AppState>) -> Res<HeadlessStatusDt
             };
             entries.push(HeadlessEntryDto { name: e.name.clone(), keep_in_sync: e.keep_in_sync, state: st });
         }
-        Ok(HeadlessStatusDto { supported: SUPPORTED, exists: headless_file_exists(), live, armed, entries })
+        Ok(HeadlessStatusDto {
+            supported: destination(&plan).is_some(),
+            target: plan.target().map(|t| t.display().to_string()),
+            local_target: LOCAL_TARGET,
+            exists: headless_file_exists(&plan),
+            live,
+            armed,
+            entries,
+        })
     })
     .await
 }
@@ -143,8 +161,8 @@ pub struct HeadlessPublishDto {
 /// file-backed secrets are skipped and reported. macOS/Linux only.
 #[tauri::command]
 pub async fn headless_publish(window: WebviewWindow, state: State<'_, AppState>, passphrase: String) -> Res<HeadlessPublishDto> {
-    if !SUPPORTED {
-        return Err("Publishing to a headless vault is a macOS or Linux feature.".into());
+    if destination(&HeadlessPlan::default()).is_none() {
+        return Err("Choose the folder to publish to first (WSL's Keylo folder, or one a container mounts).".into());
     }
     ensure(&window, &state, "Keylo: publish secrets for headless access", true).await?;
     // Kept for this session so keep-in-sync secrets can auto-republish (dropped on lock/quit).
@@ -172,7 +190,7 @@ pub async fn headless_publish(window: WebviewWindow, state: State<'_, AppState>,
         if creds.is_empty() {
             keylo_core::bail!("None of the chosen secrets can be published yet (they're missing from the vault or file-backed).");
         }
-        let dir = paths::data_dir();
+        let dir = destination(&plan).ok_or_else(|| keylo_core::Error::msg("Choose the folder to publish to first."))?;
         let result = keylo_platform::publish_headless(&dir, &passphrase, &paths::credential_prefix(), &creds)?;
         // Record what each secret was published with, so later drift is measured from here.
         let mut plan = HeadlessPlan::default();
@@ -184,6 +202,45 @@ pub async fn headless_publish(window: WebviewWindow, state: State<'_, AppState>,
     .await?;
     *state.headless_pass.lock().unwrap() = Some(zeroize::Zeroizing::new(session_pass));
     Ok(result)
+}
+
+/// Publishes to `target` from now on: a folder another machine reads (WSL's
+/// `~/.local/share/Keylo`, a folder a container mounts), or None for this machine. A different place
+/// is a different vault, maybe under a different passphrase, so auto-sync waits for the next publish.
+#[tauri::command]
+pub async fn headless_set_target(state: State<'_, AppState>, target: Option<String>) -> Res<()> {
+    let target = target.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).map(std::path::PathBuf::from);
+    if target.is_none() && !LOCAL_TARGET {
+        return Err("On Windows, publish to a folder another machine reads.".into());
+    }
+    let changed = blocking(move || {
+        if let Some(t) = &target {
+            if t.is_file() {
+                keylo_core::bail!("Choose a folder: Keylo writes headless-vault.json inside it.");
+            }
+            std::fs::create_dir_all(t).map_err(|e| keylo_core::Error::msg(format!("Couldn't use {}: {e}", t.display())))?;
+        }
+        HeadlessPlan::default().set_target(target)
+    })
+    .await?;
+    if changed {
+        *state.headless_pass.lock().unwrap() = None;
+    }
+    Ok(())
+}
+
+/// The folder picker for [`headless_set_target`].
+#[tauri::command]
+pub async fn headless_pick_folder(window: WebviewWindow) -> Res<Option<String>> {
+    use tauri_plugin_dialog::DialogExt;
+    Ok(window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Choose the folder to publish the headless vault to")
+        .blocking_pick_folder()
+        .and_then(|p| p.into_path().ok())
+        .map(|p| p.display().to_string()))
 }
 
 /// One auto-sync pass: re-publishes every keep-in-sync secret whose value has drifted since its last
@@ -208,7 +265,8 @@ fn auto_sync_once(passphrase: &str) -> keylo_core::Result<usize> {
     if creds.is_empty() {
         return Ok(0);
     }
-    let n = keylo_platform::headless_update(&paths::data_dir(), passphrase, &creds)?;
+    let Some(dir) = destination(&plan) else { return Ok(0) };
+    let n = keylo_platform::headless_update(&dir, passphrase, &creds)?;
     for (name, hash) in &hashes {
         plan.mark_published(name, hash)?;
     }

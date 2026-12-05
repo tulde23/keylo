@@ -9,6 +9,9 @@
 //! cross-process cache, so each command relies on KEYLO_PASSPHRASE or a prompt (a long-running app or
 //! MCP server keeps the key in memory once unlocked).
 
+// Windows only writes headless vaults (publish, update); the store side goes unused there.
+#![cfg_attr(windows, allow(dead_code))]
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,7 +28,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
-use crate::unix::{self, open, seal};
+use crate::crypto::{open, seal};
+#[cfg(unix)]
+use crate::unix;
 
 // The unlocked-key cache: the kernel keyring on Linux (shared across processes, like ssh-agent);
 // elsewhere there's no cross-process keyring, so the key lives only in this process.
@@ -143,7 +148,7 @@ impl FileVault {
         if self.exists() {
             bail!("A Keylo vault already exists at {}.", self.path.display());
         }
-        let key = unix::random_key();
+        let key = crate::crypto::random_key();
         let mut salt = [0u8; 16];
         rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut salt);
         let kek = derive(passphrase, &salt, ITERATIONS);
@@ -170,7 +175,7 @@ impl FileVault {
         if self.try_unlock_quietly()? {
             return Ok(());
         }
-        let can_prompt = CAN_PROMPT_ON_TERMINAL.load(Ordering::Relaxed) && unix::terminal_available();
+        let can_prompt = CAN_PROMPT_ON_TERMINAL.load(Ordering::Relaxed) && terminal_available();
         if !self.exists() {
             if let Some(p) = environment_passphrase()? {
                 if let Some(weak) = keylo_core::backup::check_password(&p) {
@@ -186,12 +191,12 @@ impl FileVault {
             }
             eprintln!("No desktop keyring here, so Keylo keeps secrets in an encrypted vault ({}).", self.path.display());
             loop {
-                let first = unix::read_hidden("New vault passphrase: ").ok_or_else(|| Error::msg("Canceled."))?;
+                let first = read_hidden("New vault passphrase: ").ok_or_else(|| Error::msg("Canceled."))?;
                 if let Some(problem) = keylo_core::backup::check_password(&first) {
                     eprintln!("{problem}");
                     continue;
                 }
-                if unix::read_hidden("Repeat it: ").map(|r| r.as_str() == first.as_str()) != Some(true) {
+                if read_hidden("Repeat it: ").map(|r| r.as_str() == first.as_str()) != Some(true) {
                     eprintln!("They don't match.");
                     continue;
                 }
@@ -207,7 +212,7 @@ impl FileVault {
             );
         }
         for attempt in 1.. {
-            let p = unix::read_hidden("Keylo vault passphrase: ").ok_or_else(|| Error::msg("Canceled."))?;
+            let p = read_hidden("Keylo vault passphrase: ").ok_or_else(|| Error::msg("Canceled."))?;
             match self.unlock(&p) {
                 Ok(()) => return Ok(()),
                 Err(_) if attempt < 3 => eprintln!("That's not it. Try again."),
@@ -272,8 +277,11 @@ impl FileVault {
         let temp = self.path.with_extension("json.tmp");
         {
             use std::io::Write;
-            use std::os::unix::fs::OpenOptionsExt;
-            let mut f = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&temp)?;
+            let mut options = fs::OpenOptions::new();
+            options.write(true).create(true).truncate(true);
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+            let mut f = options.open(&temp)?;
             f.write_all(&json)?;
             f.sync_all()?;
         }
@@ -291,23 +299,23 @@ impl FileVault {
             .map_err(|_| Error::msg(format!("Keylo's vault ({}) isn't readable.", self.path.display())))
     }
 
-    /// An exclusive lock on vault.json.lock (flock), shared with other Keylo processes.
+    /// An exclusive lock on vault.json.lock (flock on Unix, LockFileEx on Windows), shared with
+    /// other Keylo processes.
     fn with_lock<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
-        use std::os::fd::AsRawFd;
         if let Some(dir) = self.path.parent() {
             fs::create_dir_all(dir)?;
         }
         let lock_path = PathBuf::from(format!("{}.lock", self.path.display()));
         let file = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&lock_path)?;
         let deadline = Instant::now() + Duration::from_secs(10);
-        while unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        while file.try_lock().is_err() {
             if Instant::now() > deadline {
                 bail!("Keylo's vault is busy (another Keylo is writing it).");
             }
             std::thread::sleep(Duration::from_millis(50));
         }
         let result = f();
-        unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_UN) };
+        let _ = file.unlock();
         result
     }
 }
@@ -316,6 +324,23 @@ fn derive(passphrase: &str, salt: &[u8], iterations: u32) -> Zeroizing<Vec<u8>> 
     let mut key = Zeroizing::new(vec![0u8; 32]);
     pbkdf2::pbkdf2_hmac::<Sha256>(passphrase.as_bytes(), salt, iterations, &mut key);
     key
+}
+
+// Windows writes headless vaults (`keylo headless publish --to`) for a Linux box, WSL or a container
+// to read; it never opens one as its own store, so it has no terminal prompt to offer.
+#[cfg(unix)]
+fn read_hidden(prompt: &str) -> Option<Zeroizing<String>> {
+    unix::read_hidden(prompt)
+}
+#[cfg(not(unix))]
+fn read_hidden(_prompt: &str) -> Option<Zeroizing<String>> {
+    None
+}
+fn terminal_available() -> bool {
+    #[cfg(unix)]
+    return unix::terminal_available();
+    #[cfg(not(unix))]
+    false
 }
 
 fn environment_passphrase() -> Result<Option<Zeroizing<String>>> {
@@ -386,6 +411,20 @@ impl CredentialStore for FileVault {
             items.retain(|i| !i.target.eq_ignore_ascii_case(target));
             items.len() != before
         })
+    }
+}
+
+/// The passphrase vault this machine's file store opens, in `dir`: its own `vault.json`, or, when
+/// there's none, a published `headless-vault.json` (from `keylo headless publish`, here or `--to`
+/// this folder from another machine). A box that only ever received a published vault (a server,
+/// WSL, a container) uses it as its store.
+pub(crate) fn store_file(dir: &Path) -> PathBuf {
+    let own = dir.join("vault.json");
+    let published = dir.join("headless-vault.json");
+    if !own.is_file() && published.is_file() {
+        published
+    } else {
+        own
     }
 }
 
@@ -521,6 +560,34 @@ mod tests {
         v.unlock("pw correct horse").unwrap();
         assert_eq!(v.read("Keylo:a").unwrap().unwrap().blob.as_slice(), b"A2");
         assert_eq!(v.read("Keylo:b").unwrap().unwrap().blob.as_slice(), b"B", "a non-reconciling update must not remove other secrets");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_file_store_opens_a_published_vault_only_when_there_is_no_own_vault() {
+        let dir = std::env::temp_dir().join(format!("keylo-store-file-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(store_file(&dir), dir.join("vault.json"));
+
+        // A box that only received a published vault (WSL, a container) opens it as its store.
+        let cred = RawCredential {
+            target: "Keylo:db-url".into(),
+            user_name: None,
+            comment: None,
+            last_written: Utc::now(),
+            blob: Zeroizing::new(b"postgres://demo".to_vec()),
+            attributes: BTreeMap::new(),
+        };
+        publish(&dir, "correct horse battery", "Keylo:", std::slice::from_ref(&cred)).unwrap();
+        assert_eq!(store_file(&dir), dir.join("headless-vault.json"));
+        let v = FileVault::new(store_file(&dir));
+        v.unlock("correct horse battery").unwrap();
+        assert_eq!(v.read("Keylo:db-url").unwrap().unwrap().blob.as_slice(), b"postgres://demo");
+
+        // Its own vault.json always wins.
+        FileVault::new(dir.join("vault.json")).create("another passphrase!").unwrap();
+        assert_eq!(store_file(&dir), dir.join("vault.json"));
         let _ = fs::remove_dir_all(&dir);
     }
 }

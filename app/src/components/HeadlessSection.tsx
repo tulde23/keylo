@@ -28,8 +28,8 @@ function StateChip({ state, live }: { state: HeadlessState; live: boolean }) {
 
 /**
  * Settings → Headless access: choose a subset of secrets to publish into a separate, passphrase-
- * encrypted headless vault file for use over SSH (a server, CI, or SSH into this machine). The
- * headless box only ever holds the secrets you pick. Publishing is a macOS/Linux feature; the chosen
+ * encrypted headless vault file for use over SSH, in WSL, a container or CI. The
+ * headless box only ever holds the secrets you pick. Windows publishes to a folder another machine reads; the chosen
  * set can be prepared anywhere.
  */
 export default function HeadlessSection({ run, secrets, verifierName }: { run: Run; secrets: Secret[]; verifierName: string }) {
@@ -68,6 +68,13 @@ export default function HeadlessSection({ run, secrets, verifierName }: { run: R
   const setSync = async (name: string, keep: boolean) => {
     if (await run(() => api.headlessSetSync(name, keep)) !== undefined) load();
   };
+  const chooseFolder = async () => {
+    const folder = await run(() => api.headlessPickFolder());
+    if (folder && await run(() => api.headlessSetTarget(folder)) !== undefined) load();
+  };
+  const useThisMachine = async () => {
+    if (await run(() => api.headlessSetTarget(null)) !== undefined) load();
+  };
 
   return (
     <section className="card">
@@ -75,20 +82,41 @@ export default function HeadlessSection({ run, secrets, verifierName }: { run: R
         <div>
           <h2>Headless access</h2>
           <p className="muted">
-            Publish a chosen few secrets into a separate, passphrase-encrypted vault file
-            (<span className="mono">headless-vault.json</span>) so an SSH or CI session can use them with{" "}
-            <span className="mono">keylo run</span> — without the keystore vault, which can't open over SSH. Only the secrets you
-            pick ever leave this machine, and the values stay here until you publish.
+            Publish a few chosen secrets to a separate vault file (<span className="mono">headless-vault.json</span>) that
+            unlocks with a passphrase. Use it where your system keychain can't reach: over SSH, in WSL, in a container or
+            in CI. Only the secrets you pick go into it.
           </p>
         </div>
       </div>
 
-      {!status.supported && (
-        <p className="notice small-text">
-          Publishing to a headless vault is a <strong>macOS or Linux</strong> feature. You can choose secrets here now;
-          publish from the machine you'll SSH into.
-        </p>
-      )}
+      <div className="form-row" style={{ marginBottom: 12 }}>
+        <span className="muted small-text">Publish to</span>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          {status.target
+            ? <span className="mono small-text" style={{ wordBreak: "break-all" }}>{status.target}</span>
+            : status.localTarget
+              ? <span className="small-text">This machine (for SSH sessions here)</span>
+              : <span className="small-text muted">No folder chosen yet</span>}
+          <button className="button small" onClick={chooseFolder}>Choose folder…</button>
+          {status.target && status.localTarget && (
+            <button className="button small" onClick={useThisMachine}>Use this machine</button>
+          )}
+        </div>
+        {!status.localTarget && !status.target && (
+          <p className="muted small-text" style={{ marginTop: 6 }}>
+            Choose the folder another machine reads. For WSL, that's{" "}
+            <span className="mono">{"\\\\wsl$\\Ubuntu\\home\\you\\.local\\share\\Keylo"}</span>. For a container, pick
+            a folder you mount into it.
+          </p>
+        )}
+        {status.target && (
+          <p className="muted small-text" style={{ marginTop: 6 }}>
+            On that machine, Keylo reads it from <span className="mono">~/.local/share/Keylo</span>, or from the folder
+            in <span className="mono">KEYLO_HOME</span>. Give it the passphrase with{" "}
+            <span className="mono">KEYLO_PASSPHRASE_FILE</span> or at the prompt.
+          </p>
+        )}
+      </div>
 
       {entries.length === 0 ? (
         <p className="muted empty-inline">No secrets are chosen for headless access yet.</p>
@@ -125,7 +153,7 @@ export default function HeadlessSection({ run, secrets, verifierName }: { run: R
       <div className="form-actions start" style={{ marginTop: 14 }}>
         <button className="button" onClick={() => setDialog("add")}><Plus size={16} /> Add secrets…</button>
         <button className="button primary" disabled={!status.supported || publishable.length === 0}
-          title={!status.supported ? "Publish from a macOS or Linux machine." : publishable.length === 0 ? "Add a publishable secret first." : undefined}
+          title={!status.supported ? "Choose the folder to publish to first." : publishable.length === 0 ? "Add a publishable secret first." : undefined}
           onClick={() => setDialog("publish")}>
           <UploadCloud size={16} /> Publish…
         </button>
@@ -264,8 +292,8 @@ function PublishDialog({ creating, count, verifierName, onClose, onDone }: {
       <form className="form" onSubmit={(e) => { e.preventDefault(); if (ready && !busy) go(); }}>
         <p className="muted">
           Publishing writes {count} secret{count === 1 ? "" : "s"} into{" "}
-          <span className="mono">headless-vault.json</span>, encrypted under the passphrase below. The SSH or CI session enters this
-          same passphrase (in <span className="mono">KEYLO_PASSPHRASE</span> or at the prompt) to use them. Keylo asks for{" "}
+          <span className="mono">headless-vault.json</span>, encrypted under the passphrase below. Whatever uses it (SSH, WSL, a container, CI) enters this
+          same passphrase (in <span className="mono">KEYLO_PASSPHRASE_FILE</span>, <span className="mono">KEYLO_PASSPHRASE</span> or at the prompt) to use them. Keylo asks for{" "}
           {verifierName} first to read the values.
         </p>
         <label className="form-row">

@@ -199,6 +199,8 @@ fn main() {
             headless::headless_remove,
             headless::headless_set_sync,
             headless::headless_publish,
+            headless::headless_set_target,
+            headless::headless_pick_folder,
             mfa::mfa_providers,
             mfa::mfa_preflight,
             mfa::mfa_setup,

@@ -8,6 +8,8 @@
 //! secrets you pick.
 
 use keylo_core::headless::{classify, content_hash, HeadlessPlan, HeadlessState};
+use std::path::{Path, PathBuf};
+
 use keylo_core::{paths, platform::RawCredential};
 
 use crate::args::{Args, CliResult};
@@ -105,6 +107,10 @@ fn status(c: &mut Context, args: &Args) -> CliResult<i32> {
         rows.push(vec![e.name.clone(), state, if e.keep_in_sync { "yes".into() } else { "no".into() }]);
     }
     print_table(&["Secret", "Headless status", "Keep in sync"], &rows);
+    match plan.target() {
+        Some(t) => info(&format!("Publishes to {}", t.join("headless-vault.json").display())),
+        None => info("Publishes to this machine's headless vault"),
+    }
     Ok(0)
 }
 
@@ -119,10 +125,28 @@ fn describe(state: HeadlessState) -> String {
 }
 
 fn publish(c: &mut Context, args: &Args) -> CliResult<i32> {
+    let to = args.option("to");
+    let local = args.flag("local");
     args.throw_on_unknown(Some(1))?;
+    if to.is_some() && local {
+        usage!("Use --to FOLDER or --local, not both.");
+    }
     let mut plan = HeadlessPlan::default();
     if plan.entries().is_empty() {
         usage!("No secrets are chosen for headless access. Add some with 'keylo headless add NAME' first.");
+    }
+    let target = match (&to, local) {
+        (Some(dir), _) => Some(target_folder(dir)?),
+        (None, true) => None,
+        (None, false) => plan.target().map(Path::to_path_buf),
+    };
+    // Windows never opens a headless vault itself: it publishes for WSL, a container or a server.
+    if cfg!(windows) && target.is_none() {
+        usage!(
+            r"On Windows, publish to the folder the other machine reads, for example WSL's:
+  keylo headless publish --to \\wsl$\Ubuntu\home\you\.local\share\Keylo
+or a folder you mount into a container (it reads it with KEYLO_HOME set to that folder)."
+        );
     }
     // Publishing reads the chosen values and writes them to the headless vault, so it's held to a
     // fresh presence check — never a standing session unlock.
@@ -154,24 +178,47 @@ fn publish(c: &mut Context, args: &Args) -> CliResult<i32> {
         usage!("Nothing to publish: none of the chosen secrets are publishable.");
     }
 
-    let data_dir = paths::data_dir();
-    let creating = !data_dir.join("headless-vault.json").exists();
+    if to.is_some() || local {
+        plan.set_target(target.clone())?;
+    }
+    let dir = plan.destination();
+    let creating = !dir.join("headless-vault.json").exists();
     let prompt = if creating {
-        "Set a passphrase for the headless vault (the SSH session will enter it): "
+        "Set a passphrase for the headless vault (whoever uses it will enter it): "
     } else {
         "Headless vault passphrase: "
     };
     let pass = read_secret(prompt, creating)?;
     let pass = String::from_utf8_lossy(&pass).into_owned();
 
-    let result = keylo_platform::publish_headless(&data_dir, &pass, &paths::credential_prefix(), &creds)?;
+    let result = keylo_platform::publish_headless(&dir, &pass, &paths::credential_prefix(), &creds)?;
     for (name, hash) in &hashes {
         plan.mark_published(name, hash)?;
     }
-    info(&format!(
-        "Published {} secret(s) to the headless vault{}. Use them over SSH with KEYLO_STORE=file (the passphrase in KEYLO_PASSPHRASE or at the prompt).",
-        result.written,
-        if result.removed > 0 { format!(", removed {} stale", result.removed) } else { String::new() }
-    ));
+    let stale = if result.removed > 0 { format!(", removed {} stale", result.removed) } else { String::new() };
+    match plan.target() {
+        None => info(&format!(
+            "Published {} secret(s) to the headless vault{stale}. Use them over SSH here with KEYLO_STORE=file (the passphrase in KEYLO_PASSPHRASE or at the prompt).",
+            result.written
+        )),
+        Some(t) => info(&format!(
+            "Published {} secret(s) to {}{stale}.\nOn the machine that reads it, point KEYLO_HOME at that folder (or put the file in ~/.local/share/Keylo) and give the passphrase in KEYLO_PASSPHRASE_FILE, KEYLO_PASSPHRASE or at the prompt.",
+            result.written,
+            t.join("headless-vault.json").display()
+        )),
+    }
     Ok(0)
+}
+
+/// The folder `--to` names, created if it's missing (WSL's ~/.local/share/Keylo often is).
+fn target_folder(dir: &str) -> CliResult<PathBuf> {
+    let path = PathBuf::from(dir);
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
+        usage!("--to takes a folder, not a file: Keylo writes headless-vault.json inside it.");
+    }
+    if path.is_file() {
+        usage!("--to takes a folder; '{dir}' is a file.");
+    }
+    std::fs::create_dir_all(&path).map_err(|e| keylo_core::Error::msg(format!("Couldn't create '{dir}': {e}")))?;
+    Ok(std::path::absolute(&path).unwrap_or(path))
 }

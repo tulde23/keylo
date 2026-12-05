@@ -78,6 +78,7 @@ pub fn classify(entry: &HeadlessEntry, current: Option<&RawCredential>) -> Headl
 pub struct HeadlessPlan {
     path: PathBuf,
     entries: Vec<HeadlessEntry>,
+    target: Option<PathBuf>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -85,6 +86,10 @@ pub struct HeadlessPlan {
 struct PlanFile {
     #[serde(default)]
     secrets: Vec<HeadlessEntry>,
+    /// The folder publishing writes `headless-vault.json` into, when it isn't this machine's own
+    /// data folder: WSL's data folder, a folder a container mounts, a share a server reads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    target: Option<PathBuf>,
 }
 
 impl Default for HeadlessPlan {
@@ -101,14 +106,14 @@ impl HeadlessPlan {
             .ok()
             .and_then(|t| serde_json::from_str(t.trim_start_matches('\u{feff}')).ok())
             .unwrap_or_default();
-        HeadlessPlan { path, entries: file.secrets }
+        HeadlessPlan { path, entries: file.secrets, target: file.target.filter(|t| !t.as_os_str().is_empty()) }
     }
 
     fn save(&self) -> Result<()> {
         if let Some(dir) = self.path.parent() {
             fs::create_dir_all(dir)?;
         }
-        let file = PlanFile { secrets: self.entries.clone() };
+        let file = PlanFile { secrets: self.entries.clone(), target: self.target.clone() };
         fs::write(&self.path, serde_json::to_string_pretty(&file).unwrap())?;
         Ok(())
     }
@@ -200,6 +205,37 @@ impl HeadlessPlan {
         Ok(changed)
     }
 
+    /// The folder set with [`set_target`](Self::set_target), if any.
+    pub fn target(&self) -> Option<&Path> {
+        self.target.as_deref()
+    }
+
+    /// Where a publish writes `headless-vault.json`: the chosen target, else this machine's own data
+    /// folder (where an SSH session here reads it).
+    pub fn destination(&self) -> PathBuf {
+        self.target.clone().unwrap_or_else(|| self.path.parent().map(Path::to_path_buf).unwrap_or_default())
+    }
+
+    /// Publishes to `target` from now on (None: back to this machine's data folder). A new place
+    /// holds none of the secrets yet, so every entry counts as unpublished until the next publish.
+    /// Returns whether it changed.
+    pub fn set_target(&mut self, target: Option<PathBuf>) -> Result<bool> {
+        let target = target.filter(|t| !t.as_os_str().is_empty());
+        if target == self.target {
+            return Ok(false);
+        }
+        self.target = target;
+        for e in &mut self.entries {
+            e.published_hash.clear();
+        }
+        self.save()?;
+        let shown = self.target.as_ref().map(|t| t.display().to_string()).unwrap_or_else(|| "this machine".into());
+        if let Some(dir) = self.path.parent() {
+            crate::changes::record(dir, crate::changes::Change::new("headless-target").target(&shown));
+        }
+        Ok(true)
+    }
+
     /// Records the content hash a secret was published with, so later drift is measured from here.
     pub fn mark_published(&mut self, name: &str, hash: &str) -> Result<()> {
         if let Some(i) = self.index(name) {
@@ -287,5 +323,29 @@ mod tests {
         assert!(plan.remove("A").unwrap());
         assert!(!plan.remove("a").unwrap());
         assert!(HeadlessPlan::in_dir(&dir).names().is_empty());
+    }
+
+    #[test]
+    fn target_round_trips_and_resets_what_was_published() {
+        let dir = testing::setup();
+        let mut plan = HeadlessPlan::in_dir(&dir);
+        plan.add("a", true).unwrap();
+        plan.mark_published("a", "hash-1").unwrap();
+        assert_eq!(plan.destination(), dir);
+
+        let wsl = dir.join("wsl-keylo");
+        assert!(plan.set_target(Some(wsl.clone())).unwrap());
+        assert!(!plan.set_target(Some(wsl.clone())).unwrap());
+        let again = HeadlessPlan::in_dir(&dir);
+        assert_eq!(again.target(), Some(wsl.as_path()));
+        assert_eq!(again.destination(), wsl);
+        // A new place holds none of the secrets yet; keep-in-sync stays as chosen.
+        assert!(again.entry("a").unwrap().published_hash.is_empty());
+        assert!(again.entry("a").unwrap().keep_in_sync);
+
+        let mut again = again;
+        assert!(again.set_target(None).unwrap());
+        assert_eq!(HeadlessPlan::in_dir(&dir).target(), None);
+        assert_eq!(HeadlessPlan::in_dir(&dir).destination(), dir);
     }
 }

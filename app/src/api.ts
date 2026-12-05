@@ -659,8 +659,12 @@ export interface HeadlessEntry {
 }
 
 export interface HeadlessStatus {
-  /** Publishing to a headless vault is available on this platform (macOS/Linux). */
+  /** A publish can run now: always on macOS/Linux; on Windows once a folder is chosen. */
   supported: boolean;
+  /** The folder publishing writes to, when it isn't this machine (WSL, a container's mount). */
+  target: string | null;
+  /** This machine can be its own target (macOS/Linux). */
+  localTarget: boolean;
   /** The headless vault file already exists, so a publish unlocks it rather than creating it. */
   exists: boolean;
   /** Drift was computed live (the vault is open and readable); when false, states are plan-recorded. */
@@ -861,6 +865,8 @@ export const api = {
   headlessRemove: (name: string) => invoke<void>("headless_remove", { name }),
   headlessSetSync: (name: string, keep: boolean) => invoke<void>("headless_set_sync", { name, keep }),
   headlessPublish: (passphrase: string) => invoke<HeadlessPublishResult>("headless_publish", { passphrase }),
+  headlessSetTarget: (target: string | null) => invoke<void>("headless_set_target", { target }),
+  headlessPickFolder: () => invoke<string | null>("headless_pick_folder"),
   approval: () => invoke<Approval | null>("approval_request"),
   answerApproval: (choice: "deny" | "once" | "always") => invoke<void>("answer_approval", { choice }),
   securityPosture: () => invoke<PostureReport>("security_posture"),
