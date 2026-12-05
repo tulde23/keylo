@@ -1500,3 +1500,8 @@ select {
 .link-button { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
 .link-button:hover { text-decoration: underline; }
 .res-binary { display: inline-flex; align-items: center; gap: 3px; vertical-align: -1px; }
+
+/* ------------------------------------------------------------------ Windows Hello notice */
+.hello-notice { z-index: 1000; }
+.hello-notice-card { flex-direction: row; align-items: center; gap: 14px; padding: 18px 20px; }
+.hello-notice-card p { margin: 4px 0 0; }
