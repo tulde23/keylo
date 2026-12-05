@@ -166,6 +166,26 @@ pub struct MacPlatform {
     shared: &'static Shared,
     credentials: LazyStore,
     protector: AesKeyProtector,
+    verifier: MacVerifier,
+}
+
+/// Touch ID, except for a published headless vault (an SSH session), whose passphrase is the check
+/// (see [`FileVault::verify_by_passphrase`]).
+struct MacVerifier(&'static Shared);
+
+impl MacVerifier {
+    fn published(&self) -> Option<&FileVault> {
+        (self.0.kind().ok()? == StoreKind::File && self.0.file.is_published()).then_some(&self.0.file)
+    }
+}
+
+impl UserVerifier for MacVerifier {
+    fn verify(&self, owner: isize, message: &str) -> (VerificationResult, Option<String>) {
+        match self.published() {
+            Some(vault) => vault.verify_by_passphrase(),
+            None => TouchId.verify(owner, message),
+        }
+    }
 }
 
 impl MacPlatform {
@@ -192,7 +212,7 @@ impl MacPlatform {
                 Ok(key)
             }
         });
-        MacPlatform { shared, credentials: LazyStore(shared), protector }
+        MacPlatform { shared, credentials: LazyStore(shared), protector, verifier: MacVerifier(shared) }
     }
 }
 
@@ -224,10 +244,14 @@ impl Platform for MacPlatform {
         &self.protector
     }
     fn verifier(&self) -> &dyn UserVerifier {
-        &TouchId
+        &self.verifier
     }
     fn verifier_name(&self) -> String {
-        "Touch ID".into()
+        if self.verifier.published().is_some() {
+            "the headless vault's passphrase".into()
+        } else {
+            "Touch ID".into()
+        }
     }
     fn store_name(&self) -> String {
         match self.shared.kind() {

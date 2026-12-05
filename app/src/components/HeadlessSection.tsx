@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { KeyRound, Plus, RefreshCw, Search, Trash2, UploadCloud } from "lucide-react";
+import { Folder, KeyRound, Plus, RefreshCw, Search, Trash2, UploadCloud } from "lucide-react";
 import { api, message, type HeadlessEntry, type HeadlessState, type HeadlessStatus, type Secret } from "../api";
 import type { Run } from "../App";
 import { Modal, SecretIcon, useToast } from "./ui";
@@ -118,10 +118,30 @@ export default function HeadlessSection({ run, secrets, verifierName }: { run: R
         )}
       </div>
 
-      {entries.length === 0 ? (
+      {entries.length === 0 && status.folders.length === 0 ? (
         <p className="muted empty-inline">No secrets are chosen for headless access yet.</p>
       ) : (
         <ul className="key-list">
+          {status.folders.map((f) => (
+            <li key={f.name} className="key-row">
+              <Folder size={18} />
+              <div className="key-text">
+                <strong>{f.name}</strong>
+                <span className="muted small-text">
+                  {f.count === 0 ? "No secrets in it yet" : `${f.count} secret${f.count === 1 ? "" : "s"}`}, including any added later
+                </span>
+              </div>
+              <label className="muted small-text" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+                title="Publish changed and new secrets in this folder automatically.">
+                <input type="checkbox" checked={f.keepInSync} onChange={(ev) => setSync(f.name, ev.target.checked)} />
+                Keep in sync
+              </label>
+              <button className="icon-button danger" onClick={() => remove(f.name)} aria-label={`Remove ${f.name}`}
+                title="Remove this folder (the next publish drops its secrets from the headless vault)">
+                <Trash2 size={16} />
+              </button>
+            </li>
+          ))}
           {entries.map((e) => {
             const secret = secrets.find((s) => s.name.toLowerCase() === e.name.toLowerCase());
             return (
@@ -129,17 +149,26 @@ export default function HeadlessSection({ run, secrets, verifierName }: { run: R
                 {secret ? <SecretIcon secret={secret} size={22} /> : <KeyRound size={18} />}
                 <div className="key-text">
                   <strong>{e.name}</strong>
-                  <span className="muted"><StateChip state={e.state} live={status.live} /></span>
+                  <span className="muted">
+                    <StateChip state={e.state} live={status.live} />
+                    {e.folder && <span className="small-text"> · in {e.folder}</span>}
+                  </span>
                 </div>
-                <label className="muted small-text" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
-                  title="Re-publish this secret automatically when it changes (applied once auto-sync ships).">
-                  <input type="checkbox" checked={e.keepInSync} onChange={(ev) => setSync(e.name, ev.target.checked)} />
-                  Keep in sync
-                </label>
-                <button className="icon-button danger" onClick={() => remove(e.name)} aria-label={`Remove ${e.name}`}
-                  title="Remove from headless access (the next publish drops it from the headless vault)">
-                  <Trash2 size={16} />
-                </button>
+                {e.folder ? (
+                  <span className="muted small-text" title="Set on its folder">{e.keepInSync ? "Kept in sync" : ""}</span>
+                ) : (
+                  <>
+                    <label className="muted small-text" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+                      title="Publish this secret again automatically when it changes.">
+                      <input type="checkbox" checked={e.keepInSync} onChange={(ev) => setSync(e.name, ev.target.checked)} />
+                      Keep in sync
+                    </label>
+                    <button className="icon-button danger" onClick={() => remove(e.name)} aria-label={`Remove ${e.name}`}
+                      title="Remove from headless access (the next publish drops it from the headless vault)">
+                      <Trash2 size={16} />
+                    </button>
+                  </>
+                )}
               </li>
             );
           })}
@@ -151,7 +180,7 @@ export default function HeadlessSection({ run, secrets, verifierName }: { run: R
       )}
 
       <div className="form-actions start" style={{ marginTop: 14 }}>
-        <button className="button" onClick={() => setDialog("add")}><Plus size={16} /> Add secrets…</button>
+        <button className="button" onClick={() => setDialog("add")}><Plus size={16} /> Add…</button>
         <button className="button primary" disabled={!status.supported || publishable.length === 0}
           title={!status.supported ? "Choose the folder to publish to first." : publishable.length === 0 ? "Add a publishable secret first." : undefined}
           onClick={() => setDialog("publish")}>
@@ -169,9 +198,9 @@ export default function HeadlessSection({ run, secrets, verifierName }: { run: R
       )}
 
       {dialog === "add" && (
-        <AddDialog secrets={secrets} chosen={entries} run={run} onClose={() => setDialog(null)} onAdded={(n) => {
+        <AddDialog secrets={secrets} chosen={entries} chosenFolders={status.folders.map((f) => f.name)} run={run} onClose={() => setDialog(null)} onAdded={(n) => {
           setDialog(null);
-          toast(`Added ${n} secret${n === 1 ? "" : "s"} to headless access.`);
+          toast(`Added ${n} to headless access.`);
           load();
         }} />
       )}
@@ -191,9 +220,10 @@ export default function HeadlessSection({ run, secrets, verifierName }: { run: R
   );
 }
 
-function AddDialog({ secrets, chosen, run, onClose, onAdded }: {
+function AddDialog({ secrets, chosen, chosenFolders, run, onClose, onAdded }: {
   secrets: Secret[];
   chosen: HeadlessEntry[];
+  chosenFolders: string[];
   run: Run;
   onClose: () => void;
   onAdded: (count: number) => void;
@@ -203,12 +233,27 @@ function AddDialog({ secrets, chosen, run, onClose, onAdded }: {
   const [keepInSync, setKeepInSync] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  const q = query.trim().toLowerCase();
   const already = new Set(chosen.map((e) => e.name.toLowerCase()));
   const available = secrets.filter((s) => !already.has(s.name.toLowerCase()));
-  const shown = available.filter((s) => {
-    const q = query.trim().toLowerCase();
-    return !q || s.name.toLowerCase().includes(q) || (s.category ?? "").toLowerCase().includes(q);
-  });
+  const shown = available.filter((s) => !q || s.name.toLowerCase().includes(q) || (s.category ?? "").toLowerCase().includes(q));
+
+  // Every folder (and the folders above it) with how many secrets are under it. Chosen as "path/".
+  const folders = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const s of secrets) {
+      const parts = (s.category ?? "").split("/").filter(Boolean);
+      for (let i = 1; i <= parts.length; i++) {
+        const path = parts.slice(0, i).join("/");
+        counts.set(path, (counts.get(path) ?? 0) + 1);
+      }
+    }
+    const taken = new Set(chosenFolders.map((f) => f.toLowerCase()));
+    return [...counts.entries()]
+      .filter(([path]) => !taken.has(`${path}/`.toLowerCase()))
+      .sort(([a], [b]) => a.localeCompare(b));
+  }, [secrets, chosenFolders]);
+  const shownFolders = folders.filter(([path]) => !q || path.toLowerCase().includes(q));
   const toggle = (name: string) => setPicked((p) => (p.includes(name) ? p.filter((x) => x !== name) : [...p, name]));
 
   const add = async () => {
@@ -219,7 +264,7 @@ function AddDialog({ secrets, chosen, run, onClose, onAdded }: {
   };
 
   return (
-    <Modal title="Add secrets to headless access" onClose={onClose} wide
+    <Modal title="Add to headless access" onClose={onClose} wide
       footer={<>
         <button className="button" onClick={onClose}>Cancel</button>
         <button className="button primary" disabled={picked.length === 0 || busy} onClick={add}>
@@ -227,13 +272,28 @@ function AddDialog({ secrets, chosen, run, onClose, onAdded }: {
         </button>
       </>}>
       <p className="muted small-text">
-        File-backed or large values (certificates, big blobs) can't be published to the headless vault yet and are shown disabled.
+        Choose a folder to include every secret in it, now and later. File-backed or large values (certificates,
+        big files) can't be published yet and are shown disabled.
       </p>
       <div className="pick-search">
         <Search size={14} className="muted" />
-        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter secrets" aria-label="Filter secrets" spellCheck={false} />
+        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter folders and secrets" aria-label="Filter folders and secrets" spellCheck={false} />
       </div>
       <ul className="pick-list scroll">
+        {shownFolders.map(([path, count]) => {
+          const name = `${path}/`;
+          const on = picked.includes(name);
+          return (
+            <li key={name}>
+              <label className={`pick-row${on ? " on" : ""}`}>
+                <input type="checkbox" checked={on} onChange={() => toggle(name)} />
+                <Folder size={18} />
+                <span className="pick-name">{path}</span>
+                <small className="muted">folder · {count} secret{count === 1 ? "" : "s"}</small>
+              </label>
+            </li>
+          );
+        })}
         {shown.map((s) => {
           const on = picked.includes(s.name);
           return (
@@ -247,11 +307,11 @@ function AddDialog({ secrets, chosen, run, onClose, onAdded }: {
             </li>
           );
         })}
-        {shown.length === 0 && <li className="muted small-text pick-empty">{available.length === 0 ? "Every secret is already chosen." : "No secrets match."}</li>}
+        {shown.length === 0 && shownFolders.length === 0 && <li className="muted small-text pick-empty">{available.length === 0 ? "Every secret is already chosen." : "Nothing matches."}</li>}
       </ul>
       <label className="muted small-text" style={{ display: "inline-flex", alignItems: "center", gap: 6, marginTop: 10 }}>
         <input type="checkbox" checked={keepInSync} onChange={(e) => setKeepInSync(e.target.checked)} />
-        Keep these in sync (re-publish automatically when they change)
+        Keep these in sync (publish changes, and new secrets in a folder, automatically)
       </label>
     </Modal>
   );

@@ -656,6 +656,15 @@ export interface HeadlessEntry {
   name: string;
   keepInSync: boolean;
   state: HeadlessState;
+  /** The chosen folder it's published through, when it wasn't chosen by name. */
+  folder: string | null;
+}
+
+/** A chosen folder ("work/dev/"): every secret in it is published, including ones added later. */
+export interface HeadlessFolder {
+  name: string;
+  keepInSync: boolean;
+  count: number;
 }
 
 export interface HeadlessStatus {
@@ -673,6 +682,7 @@ export interface HeadlessStatus {
    *  secrets re-publish on their own until lock/quit. */
   armed: boolean;
   entries: HeadlessEntry[];
+  folders: HeadlessFolder[];
 }
 
 export interface HeadlessPublishResult {

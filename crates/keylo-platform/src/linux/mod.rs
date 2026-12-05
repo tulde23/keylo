@@ -122,6 +122,26 @@ pub struct LinuxPlatform {
     shared: &'static Shared,
     credentials: LazyStore,
     protector: AesKeyProtector,
+    verifier: LinuxVerifier,
+}
+
+/// Polkit, except for a published headless vault, whose passphrase is the check (see
+/// [`FileVault::verify_by_passphrase`]).
+struct LinuxVerifier(&'static Shared);
+
+impl LinuxVerifier {
+    fn published(&self) -> Option<&FileVault> {
+        (self.0.kind().ok()? == StoreKind::File && self.0.vault.is_published()).then_some(&self.0.vault)
+    }
+}
+
+impl UserVerifier for LinuxVerifier {
+    fn verify(&self, owner: isize, message: &str) -> (VerificationResult, Option<String>) {
+        match self.published() {
+            Some(vault) => vault.verify_by_passphrase(),
+            None => PolkitVerifier.verify(owner, message),
+        }
+    }
 }
 
 impl LinuxPlatform {
@@ -145,7 +165,7 @@ impl LinuxPlatform {
                 Ok(key)
             }
         });
-        LinuxPlatform { shared, credentials: LazyStore(shared), protector }
+        LinuxPlatform { shared, credentials: LazyStore(shared), protector, verifier: LinuxVerifier(shared) }
     }
 }
 
@@ -259,10 +279,14 @@ impl Platform for LinuxPlatform {
         &self.protector
     }
     fn verifier(&self) -> &dyn UserVerifier {
-        &PolkitVerifier
+        &self.verifier
     }
     fn verifier_name(&self) -> String {
-        "system authentication".into()
+        if self.verifier.published().is_some() {
+            "the headless vault's passphrase".into()
+        } else {
+            "system authentication".into()
+        }
     }
     fn store_name(&self) -> String {
         match self.shared.kind() {

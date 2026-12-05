@@ -10,21 +10,27 @@ only the secrets you choose.
 
 ## Choose and publish
 
-In the app, open **Settings → Headless access**, add the secrets, choose where to publish, and
-choose **Publish**. Or use the command line:
+In the app, open **Settings → Headless access**, choose **Add…** to pick secrets or whole folders,
+choose where to publish, and choose **Publish**. Or use the command line:
 
 ```bash
-keylo headless add deploy-key db-password --sync   # choose secrets; --sync keeps them current
-keylo headless publish --to FOLDER                 # write them (asks for a passphrase)
-keylo headless                                     # what's published, and whether it's current
+keylo headless add deploy-key work/ci/ --sync   # a secret, and a folder (ends in /); --sync keeps them current
+keylo headless publish --to FOLDER              # write them (asks for a passphrase)
+keylo headless                                  # what's published, and whether it's current
 ```
+
+A folder includes every secret in it, subfolders too, each time you publish. Add a secret to the
+folder later and the next publish includes it; move one out and the next publish removes it.
 
 `--to` sets the folder Keylo writes `headless-vault.json` into, and Keylo remembers it, so the next
 `keylo headless publish` goes there too. `--local` switches back to this machine. With no folder
 set, macOS and Linux publish for SSH sessions on the same machine; Windows always needs a folder.
 
-Secrets marked **Keep in sync** are republished automatically when they change, while the app is
-unlocked after a publish.
+Secrets and folders marked **Keep in sync** are republished automatically when they change (and, for
+a folder, when a secret is added to it), while the app is unlocked after a publish.
+
+Wherever it's used, the passphrase is the only check: no Windows Hello, Touch ID or system password
+is needed, so it works in containers and on servers with no one at the keyboard.
 
 ## WSL
 

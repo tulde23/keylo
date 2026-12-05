@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-use keylo_core::headless::{classify, content_hash, HeadlessPlan, HeadlessState};
+use keylo_core::headless::{classify, content_hash, is_folder, HeadlessPlan, HeadlessState};
 use keylo_core::store::SecretStore;
 use keylo_core::{paths, platform::RawCredential};
 use serde::Serialize;
@@ -43,6 +43,23 @@ pub struct HeadlessEntryDto {
     keep_in_sync: bool,
     /// "pending" | "inSync" | "drifted" | "missing" | "fileBacked" | "unknown".
     state: String,
+    /// The folder entry it's published through, when it wasn't chosen by name.
+    folder: Option<String>,
+}
+
+/// A chosen folder (`work/dev/`): every secret in it is published.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeadlessFolderDto {
+    name: String,
+    keep_in_sync: bool,
+    /// How many secrets are in it now.
+    count: usize,
+}
+
+/// Every secret's name in the main vault (no values), to expand folder entries.
+fn vault_names(store: &SecretStore) -> Vec<String> {
+    store.list().map(|l| l.into_iter().map(|s| s.name).collect()).unwrap_or_default()
 }
 
 #[derive(Serialize)]
@@ -62,7 +79,10 @@ pub struct HeadlessStatusDto {
     /// Auto-sync is armed: the headless passphrase is held for this session, so keep-in-sync secrets
     /// re-publish on their own when they change. Set by a manual publish; cleared on lock/quit.
     armed: bool,
+    /// The secrets a publish writes: chosen by name, then those in chosen folders.
     entries: Vec<HeadlessEntryDto>,
+    /// The chosen folders.
+    folders: Vec<HeadlessFolderDto>,
 }
 
 fn state_name(s: HeadlessState) -> &'static str {
@@ -85,8 +105,21 @@ pub async fn headless_status(state: State<'_, AppState>) -> Res<HeadlessStatusDt
     blocking(move || {
         let plan = HeadlessPlan::default();
         let store = SecretStore::default();
+        let names = vault_names(&store);
+        let members = plan.members(&names);
+        let folders = plan
+            .entries()
+            .iter()
+            .filter(|e| is_folder(&e.name))
+            .map(|f| HeadlessFolderDto {
+                name: f.name.clone(),
+                keep_in_sync: f.keep_in_sync,
+                count: members.iter().filter(|m| m.folder.as_deref() == Some(f.name.as_str())).count(),
+            })
+            .collect();
         let mut entries = Vec::new();
-        for e in plan.entries() {
+        for m in &members {
+            let e = &m.entry;
             let st = if live {
                 match store.raw_for_publish(&e.name)? {
                     Some((_, false)) => "fileBacked".to_string(),
@@ -98,7 +131,7 @@ pub async fn headless_status(state: State<'_, AppState>) -> Res<HeadlessStatusDt
             } else {
                 "unknown".to_string()
             };
-            entries.push(HeadlessEntryDto { name: e.name.clone(), keep_in_sync: e.keep_in_sync, state: st });
+            entries.push(HeadlessEntryDto { name: e.name.clone(), keep_in_sync: e.keep_in_sync, state: st, folder: m.folder.clone() });
         }
         Ok(HeadlessStatusDto {
             supported: destination(&plan).is_some(),
@@ -108,6 +141,7 @@ pub async fn headless_status(state: State<'_, AppState>) -> Res<HeadlessStatusDt
             live,
             armed,
             entries,
+            folders,
         })
     })
     .await
@@ -177,7 +211,8 @@ pub async fn headless_publish(window: WebviewWindow, state: State<'_, AppState>,
         let mut hashes: Vec<(String, String)> = Vec::new();
         let mut missing = Vec::new();
         let mut file_backed = Vec::new();
-        for e in plan.entries() {
+        for m in plan.members(&vault_names(&store)) {
+            let e = &m.entry;
             match store.raw_for_publish(&e.name)? {
                 None => missing.push(e.name.clone()),
                 Some((_, false)) => file_backed.push(e.name.clone()),
@@ -193,10 +228,7 @@ pub async fn headless_publish(window: WebviewWindow, state: State<'_, AppState>,
         let dir = destination(&plan).ok_or_else(|| keylo_core::Error::msg("Choose the folder to publish to first."))?;
         let result = keylo_platform::publish_headless(&dir, &passphrase, &paths::credential_prefix(), &creds)?;
         // Record what each secret was published with, so later drift is measured from here.
-        let mut plan = HeadlessPlan::default();
-        for (name, hash) in &hashes {
-            plan.mark_published(name, hash)?;
-        }
+        HeadlessPlan::default().record_publish(&hashes)?;
         Ok(HeadlessPublishDto { written: result.written, removed: result.removed, skipped_missing: missing, skipped_file_backed: file_backed })
     })
     .await?;
@@ -251,12 +283,15 @@ fn auto_sync_once(passphrase: &str) -> keylo_core::Result<usize> {
     let store = SecretStore::default();
     let mut creds: Vec<RawCredential> = Vec::new();
     let mut hashes: Vec<(String, String)> = Vec::new();
-    for e in plan.entries() {
+    for m in plan.members(&vault_names(&store)) {
+        let e = &m.entry;
         if !e.keep_in_sync {
             continue;
         }
         if let Some((cred, true)) = store.raw_for_publish(&e.name)? {
-            if classify(e, Some(&cred)) == HeadlessState::Drifted {
+            // A changed secret, or a new one in a kept-in-sync folder.
+            let state = classify(e, Some(&cred));
+            if state == HeadlessState::Drifted || (m.folder.is_some() && state == HeadlessState::Pending) {
                 hashes.push((e.name.clone(), content_hash(&cred)));
                 creds.push(cred);
             }

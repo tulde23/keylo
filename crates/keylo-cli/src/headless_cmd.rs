@@ -7,7 +7,7 @@
 //! passphrase the SSH session supplies — least privilege: the headless box only ever holds the
 //! secrets you pick.
 
-use keylo_core::headless::{classify, content_hash, HeadlessPlan, HeadlessState};
+use keylo_core::headless::{classify, content_hash, is_folder, HeadlessPlan, HeadlessState};
 use std::path::{Path, PathBuf};
 
 use keylo_core::{paths, platform::RawCredential};
@@ -31,20 +31,27 @@ pub fn headless_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
 fn add(c: &mut Context, args: &Args) -> CliResult<i32> {
     let names = args.positionals_from(1);
     if names.is_empty() {
-        usage!("Give one or more secret names to add. Example: keylo headless add github-token db-url");
+        usage!("Give one or more secret or folder names to add. Example: keylo headless add github-token work/dev/");
     }
     let keep = args.flag("sync");
     args.throw_on_unknown(None)?;
     c.mutate("change the headless set")?;
     let mut plan = HeadlessPlan::default();
+    let vault = vault_names(c)?;
     let mut added = 0;
     for name in &names {
+        if is_folder(name) {
+            let prefix = name.trim().to_lowercase();
+            if !vault.iter().any(|n| n.to_lowercase().starts_with(&prefix)) {
+                info(&format!("No secrets are in '{name}' yet; they'll be published once there are."));
+            }
+        }
         if plan.add(name, keep)? {
             added += 1;
         }
     }
     info(&format!(
-        "Added {added} secret(s) to the headless set{}. Run 'keylo headless publish' to write them to the headless vault.",
+        "Added {added} to the headless set{}. A folder (ending in '/') includes every secret in it when you publish. Run 'keylo headless publish' to write them.",
         if keep { ", kept in sync" } else { "" }
     ));
     Ok(0)
@@ -92,7 +99,11 @@ fn status(c: &mut Context, args: &Args) -> CliResult<i32> {
     // session). Locked, we show what the plan records without prompting for the identity check.
     let unlocked = c.gate.is_unlocked();
     let mut rows = Vec::new();
-    for e in plan.entries() {
+    for f in plan.entries().iter().filter(|e| is_folder(&e.name)) {
+        rows.push(vec![f.name.clone(), "folder: every secret in it".into(), if f.keep_in_sync { "yes".into() } else { "no".into() }]);
+    }
+    for m in plan.members(&vault_names(c)?) {
+        let e = &m.entry;
         let state = if unlocked {
             match c.store.raw_for_publish(&e.name)? {
                 Some((_, false)) => "file-backed (not supported)".to_string(),
@@ -104,6 +115,10 @@ fn status(c: &mut Context, args: &Args) -> CliResult<i32> {
         } else {
             "published (unlock to check for changes)".to_string()
         };
+        let state = match &m.folder {
+            Some(f) => format!("{state} (in {f})"),
+            None => state,
+        };
         rows.push(vec![e.name.clone(), state, if e.keep_in_sync { "yes".into() } else { "no".into() }]);
     }
     print_table(&["Secret", "Headless status", "Keep in sync"], &rows);
@@ -112,6 +127,11 @@ fn status(c: &mut Context, args: &Args) -> CliResult<i32> {
         None => info("Publishes to this machine's headless vault"),
     }
     Ok(0)
+}
+
+/// Every secret's name in the main vault (no values), to expand folder entries.
+fn vault_names(c: &Context) -> CliResult<Vec<String>> {
+    Ok(c.store.list()?.into_iter().map(|s| s.name).collect())
 }
 
 fn describe(state: HeadlessState) -> String {
@@ -157,7 +177,8 @@ or a folder you mount into a container (it reads it with KEYLO_HOME set to that 
     let mut hashes: Vec<(String, String)> = Vec::new();
     let mut missing = Vec::new();
     let mut file_backed = Vec::new();
-    for e in plan.entries() {
+    for m in plan.members(&vault_names(c)?) {
+        let e = &m.entry;
         match c.store.raw_for_publish(&e.name)? {
             None => missing.push(e.name.clone()),
             Some((_, false)) => file_backed.push(e.name.clone()),
@@ -192,9 +213,7 @@ or a folder you mount into a container (it reads it with KEYLO_HOME set to that 
     let pass = String::from_utf8_lossy(&pass).into_owned();
 
     let result = keylo_platform::publish_headless(&dir, &pass, &paths::credential_prefix(), &creds)?;
-    for (name, hash) in &hashes {
-        plan.mark_published(name, hash)?;
-    }
+    plan.record_publish(&hashes)?;
     let stale = if result.removed > 0 { format!(", removed {} stale", result.removed) } else { String::new() };
     match plan.target() {
         None => info(&format!(

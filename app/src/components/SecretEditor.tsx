@@ -21,6 +21,8 @@ const PLAIN_FIELDS: Field[] = [
 export default function SecretEditor(props: {
   secret: Secret | null;
   values: Record<string, string> | null;
+  /** A new secret's starting folder: the one open on the left. */
+  folder?: string;
   types: SecretType[];
   categories: CategorySummary[];
   categoryOf: (s: Secret) => CategorySummary | undefined;
@@ -32,7 +34,7 @@ export default function SecretEditor(props: {
   const [typeId, setTypeId] = useState<string>(editing?.type ?? (editing ? PLAIN : "api_key"));
   // A secret's identity is its full path; the name field edits the leaf, the category picker the rest.
   const [name, setName] = useState(leaf(editing?.name ?? ""));
-  const [category, setCategory] = useState(editing?.category ?? "");
+  const [category, setCategory] = useState(editing?.category ?? props.folder ?? "");
   const [notes, setNotes] = useState(editing?.notes ?? "");
   const [icon, setIcon] = useState<string | null>(editing?.icon ?? null);
   const [color, setColor] = useState<string | null>(editing?.color ?? null);
@@ -157,7 +159,7 @@ export default function SecretEditor(props: {
     ? (JSON.stringify([nonEmpty(fields), name, category, notes]) !== JSON.stringify([nonEmpty(JSON.parse(initial)[0]), ...JSON.parse(initial).slice(1)])
        || icon !== (editing.icon ?? null) || color !== (editing.color ?? null) || typeChanged
        || JSON.stringify(egress.filter(Boolean)) !== JSON.stringify(editing.egress ?? []))
-    : Object.values(fields).some((v) => v !== "") || name !== "" || category !== "" || notes !== "");
+    : Object.values(fields).some((v) => v !== "") || name !== "" || category !== (props.folder ?? "") || notes !== "");
   // A new secret, or one changing type, needs its main value; otherwise an empty secret field keeps the
   // stored one. A stored binary value is kept through a type change too.
   const canSave = name.trim() !== "" && (!mainField || (fields[mainField.id] ?? "") !== "" || file !== null || (!!editing && (!typeChanged || !!storedBinary)));

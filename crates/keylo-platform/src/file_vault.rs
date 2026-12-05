@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use chrono::{DateTime, FixedOffset, Local, Utc};
-use keylo_core::platform::{CredentialStore, RawCredential};
+use keylo_core::platform::{CredentialStore, RawCredential, VerificationResult};
 use keylo_core::{bail, Error, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -103,6 +103,24 @@ impl FileVault {
 
     pub fn exists(&self) -> bool {
         self.path.is_file()
+    }
+
+    /// Whether this is a published headless vault (`headless-vault.json`) rather than a vault of its
+    /// own.
+    pub fn is_published(&self) -> bool {
+        self.path.file_name().is_some_and(|n| n == "headless-vault.json")
+    }
+
+    /// The identity check for a published vault: its passphrase. Nothing in it can be read without
+    /// that, so once it unlocks (asked here, cached, or from KEYLO_PASSPHRASE / KEYLO_PASSPHRASE_FILE)
+    /// the person is verified. This is what lets a container or server with no system
+    /// authentication (polkit, Touch ID) use a vault published to it.
+    pub fn verify_by_passphrase(&self) -> (VerificationResult, Option<String>) {
+        match self.ensure_unlocked() {
+            Ok(()) => (VerificationResult::Verified, None),
+            Err(e) if e.to_string() == "Canceled." => (VerificationResult::Canceled, None),
+            Err(e) => (VerificationResult::Failed, Some(e.to_string())),
+        }
     }
 
     /// The vault key (for sealing protected files), unlocking first if needed.
