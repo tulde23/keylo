@@ -4,12 +4,18 @@
 //! ever written into the headless vault by a publish, never kept here. The file records just a name,
 //! a content hash from the last publish (so drift can be shown without the value), and the
 //! keep-in-sync choice.
+//!
+//! An entry is a secret (`github-token`) or a folder (`work/dev/`, with the trailing `/`). A folder
+//! is live: a publish takes every secret under it at that moment, subfolders included, and drops any
+//! that left it. [`HeadlessPlan::members`] expands the plan into those secrets.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+
+use std::collections::BTreeMap;
 
 use crate::platform::RawCredential;
 use crate::{eq_ic, paths, Result};
@@ -78,6 +84,34 @@ pub fn classify(entry: &HeadlessEntry, current: Option<&RawCredential>) -> Headl
 pub struct HeadlessPlan {
     path: PathBuf,
     entries: Vec<HeadlessEntry>,
+    target: Option<PathBuf>,
+    /// The publish hashes of secrets chosen through a folder (lower-cased name → hash).
+    folder_published: BTreeMap<String, String>,
+}
+
+/// One secret the plan publishes: chosen by name, or through a folder entry.
+#[derive(Debug, Clone)]
+pub struct HeadlessMember {
+    /// The secret's name, its publish hash and keep-in-sync choice (from its folder when it came
+    /// through one; kept in sync when either its own entry or its folder says so).
+    pub entry: HeadlessEntry,
+    /// The folder entry it came through, when it wasn't chosen by name.
+    pub folder: Option<String>,
+}
+
+/// Whether an entry name is a folder (`work/dev/`).
+pub fn is_folder(name: &str) -> bool {
+    name.ends_with('/')
+}
+
+/// The canonical spelling of an entry: a folder as `path/` (trimmed parts, one trailing `/`).
+fn canonical(name: &str) -> Result<String> {
+    let name = name.trim();
+    if is_folder(name) {
+        Ok(format!("{}/", crate::category::normalize(name.trim_end_matches('/'))?))
+    } else {
+        Ok(name.to_string())
+    }
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -85,6 +119,13 @@ pub struct HeadlessPlan {
 struct PlanFile {
     #[serde(default)]
     secrets: Vec<HeadlessEntry>,
+    /// The folder publishing writes `headless-vault.json` into, when it isn't this machine's own
+    /// data folder: WSL's data folder, a folder a container mounts, a share a server reads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    target: Option<PathBuf>,
+    /// Publish hashes of the secrets chosen through folder entries (lower-cased name → hash).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    folder_published: BTreeMap<String, String>,
 }
 
 impl Default for HeadlessPlan {
@@ -101,14 +142,19 @@ impl HeadlessPlan {
             .ok()
             .and_then(|t| serde_json::from_str(t.trim_start_matches('\u{feff}')).ok())
             .unwrap_or_default();
-        HeadlessPlan { path, entries: file.secrets }
+        HeadlessPlan {
+            path,
+            entries: file.secrets,
+            target: file.target.filter(|t| !t.as_os_str().is_empty()),
+            folder_published: file.folder_published,
+        }
     }
 
     fn save(&self) -> Result<()> {
         if let Some(dir) = self.path.parent() {
             fs::create_dir_all(dir)?;
         }
-        let file = PlanFile { secrets: self.entries.clone() };
+        let file = PlanFile { secrets: self.entries.clone(), target: self.target.clone(), folder_published: self.folder_published.clone() };
         fs::write(&self.path, serde_json::to_string_pretty(&file).unwrap())?;
         Ok(())
     }
@@ -121,7 +167,49 @@ impl HeadlessPlan {
     }
 
     fn index(&self, name: &str) -> Option<usize> {
-        self.entries.iter().position(|e| eq_ic(&e.name, name))
+        let name = canonical(name).unwrap_or_else(|_| name.to_string());
+        self.entries.iter().position(|e| eq_ic(&e.name, &name))
+    }
+
+    /// The secrets a publish writes, given every secret name in the vault: the ones chosen by name
+    /// (even if gone, so they show as missing), then every secret under a chosen folder.
+    pub fn members(&self, vault_names: &[String]) -> Vec<HeadlessMember> {
+        let mut out: Vec<HeadlessMember> = self
+            .entries
+            .iter()
+            .filter(|e| !is_folder(&e.name))
+            .map(|e| HeadlessMember { entry: e.clone(), folder: None })
+            .collect();
+        for folder in self.entries.iter().filter(|e| is_folder(&e.name)) {
+            let prefix = folder.name.to_lowercase();
+            for name in vault_names.iter().filter(|n| n.to_lowercase().starts_with(&prefix)) {
+                if let Some(m) = out.iter_mut().find(|m| eq_ic(&m.entry.name, name)) {
+                    m.entry.keep_in_sync |= folder.keep_in_sync;
+                    continue;
+                }
+                let published_hash = self.folder_published.get(&name.to_lowercase()).cloned().unwrap_or_default();
+                out.push(HeadlessMember {
+                    entry: HeadlessEntry { name: name.clone(), published_hash, keep_in_sync: folder.keep_in_sync },
+                    folder: Some(folder.name.clone()),
+                });
+            }
+        }
+        out
+    }
+
+    /// Records a full publish: each written secret's hash. Secrets chosen through a folder that weren't
+    /// written (they left it) are forgotten.
+    pub fn record_publish(&mut self, hashes: &[(String, String)]) -> Result<()> {
+        self.folder_published.clear();
+        for (name, hash) in hashes {
+            match self.entries.iter().position(|e| !is_folder(&e.name) && eq_ic(&e.name, name)) {
+                Some(i) => self.entries[i].published_hash = hash.clone(),
+                None => {
+                    self.folder_published.insert(name.to_lowercase(), hash.clone());
+                }
+            }
+        }
+        self.save()
     }
 
     pub fn contains(&self, name: &str) -> bool {
@@ -144,12 +232,13 @@ impl HeadlessPlan {
     /// left as it is, so its publish history and keep-in-sync choice survive. Returns whether it was
     /// newly added.
     pub fn add(&mut self, name: &str, keep_in_sync: bool) -> Result<bool> {
-        if self.contains(name) {
+        let name = canonical(name)?;
+        if self.contains(&name) {
             return Ok(false);
         }
-        self.entries.push(HeadlessEntry { name: name.to_string(), published_hash: String::new(), keep_in_sync });
+        self.entries.push(HeadlessEntry { name: name.clone(), published_hash: String::new(), keep_in_sync });
         self.save()?;
-        self.audit("headless-add", name);
+        self.audit("headless-add", &name);
         Ok(true)
     }
 
@@ -193,6 +282,11 @@ impl HeadlessPlan {
                 self.entries[i].name = new.clone();
                 changed += 1;
             }
+            // A secret chosen through a folder keeps its publish history under its new name.
+            if let Some(hash) = self.folder_published.remove(&old.to_lowercase()) {
+                self.folder_published.insert(new.to_lowercase(), hash);
+                changed += 1;
+            }
         }
         if changed > 0 {
             self.save()?;
@@ -200,13 +294,66 @@ impl HeadlessPlan {
         Ok(changed)
     }
 
+    /// The folder set with [`set_target`](Self::set_target), if any.
+    pub fn target(&self) -> Option<&Path> {
+        self.target.as_deref()
+    }
+
+    /// Where a publish writes `headless-vault.json`: the chosen target, else this machine's own data
+    /// folder (where an SSH session here reads it).
+    pub fn destination(&self) -> PathBuf {
+        self.target.clone().unwrap_or_else(|| self.path.parent().map(Path::to_path_buf).unwrap_or_default())
+    }
+
+    /// Publishes to `target` from now on (None: back to this machine's data folder). A new place
+    /// holds none of the secrets yet, so every entry counts as unpublished until the next publish.
+    /// Returns whether it changed.
+    pub fn set_target(&mut self, target: Option<PathBuf>) -> Result<bool> {
+        let target = target.filter(|t| !t.as_os_str().is_empty());
+        if target == self.target {
+            return Ok(false);
+        }
+        self.target = target;
+        for e in &mut self.entries {
+            e.published_hash.clear();
+        }
+        self.folder_published.clear();
+        self.save()?;
+        let shown = self.target.as_ref().map(|t| t.display().to_string()).unwrap_or_else(|| "this machine".into());
+        if let Some(dir) = self.path.parent() {
+            crate::changes::record(dir, crate::changes::Change::new("headless-target").target(&shown));
+        }
+        Ok(true)
+    }
+
     /// Records the content hash a secret was published with, so later drift is measured from here.
     pub fn mark_published(&mut self, name: &str, hash: &str) -> Result<()> {
-        if let Some(i) = self.index(name) {
-            self.entries[i].published_hash = hash.to_string();
+        match self.entries.iter().position(|e| !is_folder(&e.name) && eq_ic(&e.name, name)) {
+            Some(i) => self.entries[i].published_hash = hash.to_string(),
+            None => {
+                self.folder_published.insert(name.to_lowercase(), hash.to_string());
+            }
+        }
+        self.save()
+    }
+
+    /// Follows folder moves (`(from, to)` folder paths): a chosen folder, or one inside a moved folder,
+    /// takes its new path. Returns how many entries changed; saves once if any did.
+    pub fn rename_folders(&mut self, folders: &[(String, String)]) -> Result<usize> {
+        let mut changed = 0;
+        for e in self.entries.iter_mut().filter(|e| is_folder(&e.name)) {
+            let path = e.name.trim_end_matches('/').to_string();
+            if let Some(new) = folders.iter().find_map(|(from, to)| crate::category::rename_path(&path, from, to)) {
+                if new != path {
+                    e.name = format!("{new}/");
+                    changed += 1;
+                }
+            }
+        }
+        if changed > 0 {
             self.save()?;
         }
-        Ok(())
+        Ok(changed)
     }
 }
 
@@ -287,5 +434,67 @@ mod tests {
         assert!(plan.remove("A").unwrap());
         assert!(!plan.remove("a").unwrap());
         assert!(HeadlessPlan::in_dir(&dir).names().is_empty());
+    }
+
+    #[test]
+    fn target_round_trips_and_resets_what_was_published() {
+        let dir = testing::setup();
+        let mut plan = HeadlessPlan::in_dir(&dir);
+        plan.add("a", true).unwrap();
+        plan.mark_published("a", "hash-1").unwrap();
+        assert_eq!(plan.destination(), dir);
+
+        let wsl = dir.join("wsl-keylo");
+        assert!(plan.set_target(Some(wsl.clone())).unwrap());
+        assert!(!plan.set_target(Some(wsl.clone())).unwrap());
+        let again = HeadlessPlan::in_dir(&dir);
+        assert_eq!(again.target(), Some(wsl.as_path()));
+        assert_eq!(again.destination(), wsl);
+        // A new place holds none of the secrets yet; keep-in-sync stays as chosen.
+        assert!(again.entry("a").unwrap().published_hash.is_empty());
+        assert!(again.entry("a").unwrap().keep_in_sync);
+
+        let mut again = again;
+        assert!(again.set_target(None).unwrap());
+        assert_eq!(HeadlessPlan::in_dir(&dir).target(), None);
+        assert_eq!(HeadlessPlan::in_dir(&dir).destination(), dir);
+    }
+
+    #[test]
+    fn folders_expand_to_their_secrets_now_and_later() {
+        let dir = testing::setup();
+        let mut plan = HeadlessPlan::in_dir(&dir);
+        assert!(plan.add(" work / dev /", true).unwrap());
+        assert!(!plan.add("work/dev/", false).unwrap());
+        plan.add("solo", false).unwrap();
+        plan.add("work/dev/api", false).unwrap();
+        assert_eq!(plan.entry("work/dev/").unwrap().name, "work/dev/");
+
+        let vault = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        let members = plan.members(&vault(&["solo", "work/dev/api", "work/dev/db", "work/dev/deep/key", "work/devops/x", "home/wifi"]));
+        let names: Vec<_> = members.iter().map(|m| m.entry.name.as_str()).collect();
+        assert_eq!(names, ["solo", "work/dev/api", "work/dev/db", "work/dev/deep/key"]);
+        // Chosen by name and in a kept-in-sync folder: listed once, by name, and kept in sync.
+        assert!(members[1].folder.is_none() && members[1].entry.keep_in_sync);
+        assert_eq!(members[2].folder.as_deref(), Some("work/dev/"));
+
+        // A full publish records folder members' hashes; one that left the folder is forgotten.
+        plan.record_publish(&[("solo".into(), "h0".into()), ("work/dev/db".into(), "h1".into()), ("work/dev/deep/key".into(), "h2".into())]).unwrap();
+        let again = HeadlessPlan::in_dir(&dir);
+        let m = again.members(&vault(&["solo", "work/dev/db", "work/dev/new"]));
+        assert_eq!(m.iter().find(|m| m.entry.name == "work/dev/db").unwrap().entry.published_hash, "h1");
+        assert!(m.iter().find(|m| m.entry.name == "work/dev/new").unwrap().entry.published_hash.is_empty());
+        assert_eq!(m.iter().find(|m| m.entry.name == "solo").unwrap().entry.published_hash, "h0");
+
+        // Moving the folder carries the entry; moving a secret carries its folder publish history.
+        let mut again = again;
+        assert_eq!(again.rename_folders(&[("work".into(), "jobs".into())]).unwrap(), 1);
+        assert!(again.contains("jobs/dev/"));
+        again.rename_many(&[("work/dev/db".into(), "jobs/dev/db".into())]).unwrap();
+        let m = HeadlessPlan::in_dir(&dir).members(&vault(&["jobs/dev/db"]));
+        assert_eq!(m.iter().find(|m| m.entry.name == "jobs/dev/db").unwrap().entry.published_hash, "h1");
+
+        assert!(again.remove("jobs/dev/").unwrap());
+        assert!(!HeadlessPlan::in_dir(&dir).contains("jobs/dev/"));
     }
 }

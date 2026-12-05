@@ -426,7 +426,8 @@ impl<'a> Relocator<'a> {
             Err(e) => warn("access keys' grants", e),
         }
 
-        match HeadlessPlan::in_dir(&self.dir).rename_many(moved) {
+        let mut plan = HeadlessPlan::in_dir(&self.dir);
+        match plan.rename_many(moved).and_then(|n| Ok(n + plan.rename_folders(&folders)?)) {
             Ok(n) => r.headless = n,
             Err(e) => warn("the headless set", e),
         }

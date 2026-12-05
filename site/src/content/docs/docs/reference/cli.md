@@ -333,7 +333,7 @@ Secrets chosen for headless/SSH use, and whether each is current
 keylo headless add NAME... [--sync]
 ```
 
-Choose secrets to publish to the headless vault (--sync: auto-update)
+Choose secrets, or folders (ending in '/': every secret in them), to publish to the headless vault (--sync: auto-update)
 
 ### `keylo headless remove`
 
@@ -353,7 +353,11 @@ Turn keep-in-sync on (or off) for a chosen secret
 
 ### `keylo headless publish`
 
-Write the chosen secrets into the headless vault (asks a passphrase)
+```
+keylo headless publish [--to FOLDER | --local]
+```
+
+Write the chosen secrets into the headless vault (asks a passphrase). --to writes it into a folder another machine reads (WSL, a container's mount) and remembers it; --local goes back to this machine
 
 ## Signed policy
 

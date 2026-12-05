@@ -78,11 +78,13 @@ On Linux without a desktop keyring (servers, containers, WSL), and on macOS over
 its own vault file protected by a passphrase. Keylo asks for it in the terminal, or reads
 `KEYLO_PASSPHRASE` or `KEYLO_PASSPHRASE_FILE`.
 
-`keylo headless` publishes a chosen set of secrets from your Mac or Linux desktop into that vault
-file, so a server or SSH session holds only what it needs:
+`keylo headless` publishes a chosen set of secrets into a separate vault file,
+`headless-vault.json`, so a server, WSL, a container or an SSH session holds only what it needs.
+When a folder has no `vault.json` of its own, Keylo opens `headless-vault.json` there. See
+[Servers, WSL and containers](/docs/servers-and-containers/).
 
 ```bash
 keylo headless add deploy-key db-password --sync    # choose secrets; --sync keeps them current
-keylo headless publish                              # write them (asks for a passphrase)
+keylo headless publish --to FOLDER                  # write them (asks for a passphrase)
 keylo headless                                      # what's published, and whether it's current
 ```

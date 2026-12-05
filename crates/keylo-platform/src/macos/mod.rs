@@ -89,7 +89,12 @@ fn choose_store(data_dir: &Path, file: &FileVault) -> std::result::Result<StoreK
         _ => {}
     }
     // Stick with whichever store already holds secrets.
-    if file.exists() {
+    if data_dir.join("vault.json").is_file() {
+        return Ok(StoreKind::File);
+    }
+    // A published headless-vault.json (`keylo headless publish`) is for sessions without the Keychain
+    // (SSH); a desktop session keeps the Keychain vault.
+    if file.exists() && !has_graphic_access() {
         return Ok(StoreKind::File);
     }
     if data_dir.join("keylo.db").exists() {
@@ -161,13 +166,33 @@ pub struct MacPlatform {
     shared: &'static Shared,
     credentials: LazyStore,
     protector: AesKeyProtector,
+    verifier: MacVerifier,
+}
+
+/// Touch ID, except for a published headless vault (an SSH session), whose passphrase is the check
+/// (see [`FileVault::verify_by_passphrase`]).
+struct MacVerifier(&'static Shared);
+
+impl MacVerifier {
+    fn published(&self) -> Option<&FileVault> {
+        (self.0.kind().ok()? == StoreKind::File && self.0.file.is_published()).then_some(&self.0.file)
+    }
+}
+
+impl UserVerifier for MacVerifier {
+    fn verify(&self, owner: isize, message: &str) -> (VerificationResult, Option<String>) {
+        match self.published() {
+            Some(vault) => vault.verify_by_passphrase(),
+            None => TouchId.verify(owner, message),
+        }
+    }
 }
 
 impl MacPlatform {
     pub fn new() -> Self {
         let data_dir = paths::data_dir();
         let shared: &'static Shared = Box::leak(Box::new(Shared {
-            file: FileVault::new(data_dir.join("vault.json")),
+            file: FileVault::new(crate::file_vault::store_file(&data_dir)),
             keychain: MacVaultStore { vault: vault(), moved: Mutex::new(false) },
             data_dir,
             kind: OnceLock::new(),
@@ -187,7 +212,7 @@ impl MacPlatform {
                 Ok(key)
             }
         });
-        MacPlatform { shared, credentials: LazyStore(shared), protector }
+        MacPlatform { shared, credentials: LazyStore(shared), protector, verifier: MacVerifier(shared) }
     }
 }
 
@@ -219,10 +244,14 @@ impl Platform for MacPlatform {
         &self.protector
     }
     fn verifier(&self) -> &dyn UserVerifier {
-        &TouchId
+        &self.verifier
     }
     fn verifier_name(&self) -> String {
-        "Touch ID".into()
+        if self.verifier.published().is_some() {
+            "the headless vault's passphrase".into()
+        } else {
+            "Touch ID".into()
+        }
     }
     fn store_name(&self) -> String {
         match self.shared.kind() {

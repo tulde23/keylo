@@ -39,7 +39,8 @@ export default function App() {
   );
 }
 
-type Editing = { secret: Secret | null; values: Record<string, string> | null } | null;
+// `folder`: where a new secret starts (the folder open on the left), so it isn't filed at the root.
+type Editing = { secret: Secret | null; values: Record<string, string> | null; folder?: string } | null;
 
 function Shell() {
   const toast = useToast();
@@ -308,8 +309,8 @@ function Shell() {
   };
 
   const isSecretsView = view === "home" || view === "all" || view.startsWith("cat:") || view.startsWith("type:");
-  const newSecret = () => setEditing({ secret: null, values: null });
   const railFolder = view.startsWith("cat:") ? view.slice(4) : null;
+  const newSecret = () => setEditing({ secret: null, values: null, folder: railFolder ?? undefined });
   const selectFolder = (path: string | null) => {
     setView(path ? `cat:${path}` : "home");
     setQuery("");
@@ -475,6 +476,7 @@ function Shell() {
         <SecretEditor
           secret={editing.secret}
           values={editing.values}
+          folder={editing.folder}
           types={types}
           categories={categories}
           categoryOf={categoryOf}

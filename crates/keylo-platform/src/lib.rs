@@ -19,8 +19,8 @@ pub use windows_platform::WindowsPlatform;
 mod unix;
 
 // Keylo's passphrase-wrapped vault file: the store on a headless Linux box, and the headless/SSH
-// fallback on macOS. Shared by both.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+// fallback on macOS. Windows only writes one, for `keylo headless publish --to` (WSL, a container).
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod file_vault;
 
 #[cfg(target_os = "linux")]
@@ -209,30 +209,31 @@ pub struct HeadlessPublish {
 /// item under `prefix` that is no longer in `creds` is removed. This is a separate file from the
 /// store-selection `vault.json`, so it never changes which store a desktop session uses.
 ///
-/// Unix only — the headless vault is a Linux/macOS feature. Returns an error elsewhere.
-#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(unused_variables))]
+/// Windows, macOS and Linux. Returns an error elsewhere (phones).
+#[cfg_attr(not(any(windows, target_os = "linux", target_os = "macos")), allow(unused_variables))]
 pub fn publish_headless(
     dir: &std::path::Path,
     passphrase: &str,
     prefix: &str,
     creds: &[keylo_core::platform::RawCredential],
 ) -> keylo_core::Result<HeadlessPublish> {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     return file_vault::publish(dir, passphrase, prefix, creds);
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    keylo_core::bail!("Headless provisioning isn't available on this platform yet; it publishes to the Linux/macOS headless vault.")
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    keylo_core::bail!("Publishing a headless vault needs Keylo on Windows, macOS or Linux.")
 }
 
 /// Auto-sync: rewrites just `creds` into an existing headless vault (`headless-vault.json` in `dir`)
 /// under `passphrase`, without reconciling — every other published secret is left as it is. Use this
 /// to propagate a drifted keep-in-sync secret; use [`publish_headless`] to (re)mirror the whole set.
-/// Errors if the headless vault doesn't exist yet. Returns how many were written. Unix only.
-#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(unused_variables))]
+/// Errors if the headless vault doesn't exist yet. Returns how many were written. Windows, macOS and
+/// Linux.
+#[cfg_attr(not(any(windows, target_os = "linux", target_os = "macos")), allow(unused_variables))]
 pub fn headless_update(dir: &std::path::Path, passphrase: &str, creds: &[keylo_core::platform::RawCredential]) -> keylo_core::Result<usize> {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     return file_vault::update(dir, passphrase, creds);
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    keylo_core::bail!("Headless provisioning isn't available on this platform yet; it publishes to the Linux/macOS headless vault.")
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    keylo_core::bail!("Publishing a headless vault needs Keylo on Windows, macOS or Linux.")
 }
 
 /// An approval dialog for the MCP server when the app isn't installed (macOS and Linux; Windows

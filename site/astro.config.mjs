@@ -42,6 +42,7 @@ export default defineConfig({
             'docs/one-time-codes',
             'docs/import-export-backup',
             'docs/linked-vaults',
+            'docs/servers-and-containers',
           ],
         },
         {
