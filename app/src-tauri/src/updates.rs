@@ -84,6 +84,12 @@ pub async fn open_releases() -> Res<()> {
     open_with_shell(updates::RELEASES_PAGE)
 }
 
+/// Keylo's docs on keylo.dev, from Settings → Help. A fixed address: the window can't open others.
+#[tauri::command]
+pub async fn open_docs() -> Res<()> {
+    open_with_shell("https://keylo.dev/docs/")
+}
+
 /// Opens a web address or a folder with the system's default handler.
 pub fn open_with_shell(target: &str) -> Res<()> {
     #[cfg(windows)]

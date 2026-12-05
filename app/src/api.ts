@@ -752,6 +752,7 @@ export const api = {
   checkUpdate: () => invoke<UpdateInfo>("check_update"),
   installUpdate: () => invoke<void>("install_update"),
   openReleases: () => invoke<void>("open_releases"),
+  openDocs: () => invoke<void>("open_docs"),
   otpCode: (name: string, field: string) => invoke<{ code: string; secondsLeft: number; period: number }>("otp_code", { name, field }),
   pickPasswordExport: () => invoke<string | null>("pick_password_export"),
   passwordExportFormat: (path: string) => invoke<string | null>("password_export_format", { path }),

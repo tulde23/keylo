@@ -180,6 +180,7 @@ fn main() {
             updates::check_update,
             updates::install_update,
             updates::open_releases,
+            updates::open_docs,
             sync::sync_status,
             sync::sync_last,
             sync::sync_device_name,

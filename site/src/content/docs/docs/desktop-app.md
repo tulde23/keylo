@@ -72,7 +72,7 @@ are a fair trade between safety and convenience. `keylo audit` shows the same sc
 | Headless access | Secrets and folders you publish for servers, WSL, containers and SSH sessions. See [Servers, WSL and containers](/docs/servers-and-containers/) |
 | Backup & import | Backups, and importing or exporting passwords |
 | Diagnostics | Keylo's own error log (never values) |
-| Help | The security help topics |
+| Help | How Keylo works, and a link to these docs |
 | About | Version, updates and where your data is |
 
 ## Keyboard

@@ -1,5 +1,5 @@
-import { Bot, KeyRound, Lock, LifeBuoy, ScanFace, ShieldCheck } from "lucide-react";
-import type { AppInfo } from "../api";
+import { BookOpen, Bot, ExternalLink, KeyRound, Lock, LifeBuoy, ScanFace, ShieldCheck } from "lucide-react";
+import { api, type AppInfo } from "../api";
 
 /** Settings → Help: how Keylo works, in plain terms — especially how agents reach secrets. */
 export default function HelpSection({ info }: { info: AppInfo }) {
@@ -72,9 +72,12 @@ export default function HelpSection({ info }: { info: AppInfo }) {
         </p>
       </div>
 
-      <p className="muted small-text" style={{ marginTop: 18 }}>
-        More detail is in the docs at keylo.dev/docs.
-      </p>
+      <div className="form-actions start" style={{ marginTop: 18, alignItems: "center", gap: 10 }}>
+        <button className="button" onClick={() => api.openDocs().catch(() => {})}>
+          <BookOpen size={16} /> Keylo docs <ExternalLink size={13} />
+        </button>
+        <span className="muted small-text">Guides, the command line and how Keylo keeps secrets safe, at keylo.dev/docs.</span>
+      </div>
     </section>
   );
 }
