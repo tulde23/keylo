@@ -95,7 +95,7 @@ impl HelloInFront {
         use windows::core::w;
         use windows::Win32::Foundation::HWND;
         use windows::Win32::UI::WindowsAndMessaging::{
-            AllowSetForegroundWindow, BringWindowToTop, FindWindowW, GetForegroundWindow, SetForegroundWindow, ASFW_ANY,
+            AllowSetForegroundWindow, FindWindowW, GetForegroundWindow, ASFW_ANY,
         };
         // We usually have the foreground (the user just clicked Allow): pass the right to take it on
         // to the broker's process.
@@ -117,10 +117,7 @@ impl HelloInFront {
                     if unsafe { GetForegroundWindow() } == dialog {
                         return;
                     }
-                    unsafe {
-                        let _ = BringWindowToTop(dialog);
-                        let _ = SetForegroundWindow(dialog);
-                    }
+                    bring_forward(dialog);
                     tries += 1;
                     if tries >= 20 {
                         return;
@@ -130,6 +127,35 @@ impl HelloInFront {
             }
         });
         HelloInFront { done, thread: Some(thread) }
+    }
+}
+
+/// Brings Hello's dialog to the front, even when Keylo isn't the foreground app.
+///
+/// Windows lets only the foreground app move another window in front; anyone else's
+/// SetForegroundWindow just flashes the taskbar. That's the usual case for the CLI: a build tool or
+/// an editor launched `keylo` in the background, and the dialog opened behind that app's window. So
+/// when the plain call doesn't take, this attaches our thread's input to the foreground window's
+/// thread for the moment of the call, which Windows treats as that app handing over the foreground,
+/// then detaches. The common way to do this (Bitwarden and KeePassWinHello do the same for Hello).
+fn bring_forward(dialog: windows::Win32::Foundation::HWND) {
+    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    use windows::Win32::UI::WindowsAndMessaging::{BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow, ShowWindow, SW_SHOW};
+    unsafe {
+        let _ = BringWindowToTop(dialog);
+        if SetForegroundWindow(dialog).as_bool() && GetForegroundWindow() == dialog {
+            return;
+        }
+        let front = GetForegroundWindow();
+        let theirs = if front.is_invalid() { 0 } else { GetWindowThreadProcessId(front, None) };
+        let ours = GetCurrentThreadId();
+        let attached = theirs != 0 && theirs != ours && AttachThreadInput(ours, theirs, true).as_bool();
+        let _ = ShowWindow(dialog, SW_SHOW);
+        let _ = BringWindowToTop(dialog);
+        let _ = SetForegroundWindow(dialog);
+        if attached {
+            let _ = AttachThreadInput(ours, theirs, false);
+        }
     }
 }
 
