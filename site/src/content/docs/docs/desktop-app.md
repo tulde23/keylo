@@ -29,6 +29,8 @@ Type to search names, folders, usernames, notes and other non-secret fields. Val
 searched. Your folders are listed beside the search, with your pinned folders and secrets and your
 recent secrets below.
 
+With a folder open, **New** files the new secret in that folder; you can still change it.
+
 Choose a secret to open its details. From there you can:
 
 - copy the main value or any field (the clipboard clears itself after 30 seconds);
@@ -67,7 +69,7 @@ are a fair trade between safety and convenience. `keylo audit` shows the same sc
 | Secret types | Your own types, and icons and colors for built-in ones |
 | Vault providers | 1Password and AWS settings, and AWS environments |
 | Sync | [Sync your devices](/docs/sync/) |
-| Headless access | Secrets you publish for servers and SSH sessions (macOS and Linux) |
+| Headless access | Secrets and folders you publish for servers, WSL, containers and SSH sessions. See [Servers, WSL and containers](/docs/servers-and-containers/) |
 | Backup & import | Backups, and importing or exporting passwords |
 | Diagnostics | Keylo's own error log (never values) |
 | Help | The security help topics |
