@@ -9,7 +9,7 @@ import { errorText, getVault, isLockedError } from '../keylo';
 import type { Routes } from '../navigation';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
-import { Badge, Icon, IconButton } from '../ui';
+import { Icon, IconButton, SecretIcon } from '../ui';
 
 export default function ListScreen() {
   const t = useTheme();
@@ -91,7 +91,7 @@ export default function ListScreen() {
             onPress={() => nav.navigate('Detail', { name: item.name })}
             style={({ pressed }) => [styles.row, { backgroundColor: pressed ? t.accentSoft : t.surface }]}
           >
-            <Badge title={item.title} color={item.color} />
+            <SecretIcon icon={item.icon} color={item.color} />
             <View style={styles.rowText}>
               <Text style={[styles.rowTitle, { color: t.text }]} numberOfLines={1}>
                 {item.title}

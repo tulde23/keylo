@@ -8,7 +8,7 @@ import { copySecret, errorText, getVault, isLockedError } from '../keylo';
 import type { Routes } from '../navigation';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
-import { Badge, Button, IconButton, TotpRing } from '../ui';
+import { Button, IconButton, SecretIcon, TotpRing } from '../ui';
 
 const MASK = '••••••••••';
 
@@ -104,7 +104,7 @@ export default function DetailScreen() {
     <View style={{ flex: 1, backgroundColor: t.bg }}>
       <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
         <View style={styles.head}>
-          <Badge title={s.title} color={s.color} size={56} />
+          <SecretIcon icon={s.icon} color={s.color} size={56} />
           <View style={{ flex: 1 }}>
             <Text style={[styles.title, { color: t.text }]}>{s.title}</Text>
             <Text style={{ color: t.muted, fontSize: 14 }}>{[s.typeName, s.folder].filter(Boolean).join('  ·  ')}</Text>

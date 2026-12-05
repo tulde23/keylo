@@ -12,6 +12,7 @@ crate-type = ["lib", "cdylib"]
 name = "keylo_ffi"
 
 [dependencies]
+base64 = "0.22"
 keylo-core = { path = "../keylo-core" }
 keylo-platform = { path = "../keylo-platform" }
 serde = { version = "1", features = ["derive"] }

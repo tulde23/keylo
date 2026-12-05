@@ -38,6 +38,10 @@ so it won't open without one. If you don't have one, Keylo shows you how to set 
 - **One-time codes**: a login with a one-time code shows the current code and a countdown.
 - **Edit** or **Delete** a secret.
 
+Secrets show the same icons and colors as on your computer: a secret's own, or else its folder's
+(see [Organize your vault](/docs/organize/)), or else its type's. Pictures you upload as icons on
+your computer arrive with [sync](/docs/sync/). You set icons and colors in the desktop app.
+
 ## Locking
 
 Keylo is always locked when it starts. It locks again when it leaves the screen for longer than
@@ -59,6 +63,8 @@ default). **Lock now** in Settings locks it at once.
 |---|---|
 | Lock Keylo | How long Keylo can be off screen before it locks |
 | Clear copied values | 15 seconds, 30 seconds (the default), 1 minute or 2 minutes |
+| Theme | The desktop app's color themes: Quiet violet (the default), Graphite, Ocean, Evergreen or Ember |
+| Light or dark | Match your device (the default), light or dark |
 | Sync with your computer | Turn on [sync](/docs/sync/) |
 | Vault key | Shows where the key is kept on this device |
 

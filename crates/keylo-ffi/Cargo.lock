@@ -1151,6 +1151,7 @@ dependencies = [
 name = "keylo-ffi"
 version = "2.5.0"
 dependencies = [
+ "base64 0.22.1",
  "keylo-core",
  "keylo-platform",
  "serde",

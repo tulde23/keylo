@@ -86,6 +86,15 @@ fn a_phone_vault_end_to_end() {
     assert_eq!(login.title, "GitHub");
     assert!(login.has_totp);
     assert_eq!(login.subtitle.as_deref(), Some("https://github.com"));
+    // Its icon is its type's until a folder above it has one (as on the desktop); colour likewise.
+    assert_eq!(login.icon.as_deref(), Some("Person24"));
+    assert_eq!(login.color, None);
+    keylo_core::categories::CategoryCatalog::in_dir(&dir).set_style("work", Some("Building24"), Some("#10B981")).unwrap();
+    let styled = vault.secret("work/dev/GitHub".into()).unwrap().summary;
+    assert_eq!((styled.icon.as_deref(), styled.color.as_deref()), (Some("Building24"), Some("#10B981")));
+    let listed = vault.list().unwrap();
+    assert_eq!(listed.iter().find(|s| s.title == "GitHub").unwrap().icon.as_deref(), Some("Building24"));
+    assert_eq!(vault.icon_image("Building24".into()), None);
 
     // A plain secret at the top level.
     vault.add(input("pin", None, None, &[("value", "1234")])).unwrap();
@@ -165,7 +174,7 @@ fn a_phone_vault_end_to_end() {
     // Settings are readable while locked.
     vault.lock();
     assert_eq!(vault.settings().lock_after_seconds, 60);
-    vault.set_settings(MobileSettings { lock_after_seconds: 0, clipboard_clear_seconds: 15 }).unwrap();
+    vault.set_settings(MobileSettings { lock_after_seconds: 0, clipboard_clear_seconds: 15, ..Default::default() }).unwrap();
     assert_eq!(vault.settings().clipboard_clear_seconds, 15);
 
     // Another folder is refused once installed.

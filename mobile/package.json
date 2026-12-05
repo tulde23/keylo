@@ -16,6 +16,7 @@
     "expo-status-bar": "~57.0.1",
     "expo-system-ui": "~57.0.4",
     "keylo-rn": "file:keylo-rn",
+    "lucide-react-native": "1.73.0",
     "react": "19.2.3",
     "react-native": "0.86.3",
     "react-native-safe-area-context": "~5.7.0",
@@ -34,7 +35,8 @@
     "ios": "expo run:ios",
     "rust:android": "node scripts/build-rust.mjs android",
     "rust:ios": "node scripts/build-rust.mjs ios",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "node scripts/themes.mjs --check && tsc --noEmit",
+    "themes": "node scripts/themes.mjs"
   },
   "private": true
 }
