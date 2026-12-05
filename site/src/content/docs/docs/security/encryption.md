@@ -1,6 +1,6 @@
 ---
 title: Encryption at rest
-description: How Keylo encrypts your vault on each system, on the phone, in sync and in backups.
+description: How Keylo encrypts your vault on each system, on mobile, in sync and in backups.
 ---
 
 "At rest" means your device is off, or your disk or files are in someone else's hands.
@@ -23,6 +23,47 @@ a SQLite database (`keylo.db`):
   anchor.
 - **Large values** (over 64 KB) go in encrypted files under `blobs/`.
 
+<figure class="diagram" data-diagram="key-hierarchy">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 330" role="img" aria-label="The operating system&#x27;s protected store (DPAPI, the Keychain, the Secret Service keyring, the Android Keystore or the Secure Enclave) wraps a random 256-bit vault key. HKDF-SHA256 derives sub-keys from it, and each value is encrypted with AES-256-GCM and bound to its entry in keylo.db. An optional master passphrase, through Argon2id, also wraps the vault key.">
+<defs><marker id="key-hierarchy-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C4B5FD"/></marker><marker id="key-hierarchy-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#F87171"/></marker><marker id="key-hierarchy-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8C869B"/></marker></defs>
+<rect x="20" y="20" width="148" height="40" rx="10" fill="#1A1527" stroke="#3B2A63" stroke-width="1"/>
+<text x="94" y="44" font-size="12" fill="#F4F2FA" text-anchor="middle">DPAPI</text>
+<rect x="176" y="20" width="148" height="40" rx="10" fill="#1A1527" stroke="#3B2A63" stroke-width="1"/>
+<text x="250" y="44" font-size="12" fill="#F4F2FA" text-anchor="middle">Keychain</text>
+<rect x="332" y="20" width="148" height="40" rx="10" fill="#1A1527" stroke="#3B2A63" stroke-width="1"/>
+<text x="406" y="44" font-size="12" fill="#F4F2FA" text-anchor="middle">Secret Service</text>
+<rect x="488" y="20" width="148" height="40" rx="10" fill="#1A1527" stroke="#3B2A63" stroke-width="1"/>
+<text x="562" y="44" font-size="12" fill="#F4F2FA" text-anchor="middle">Android Keystore</text>
+<rect x="644" y="20" width="148" height="40" rx="10" fill="#1A1527" stroke="#3B2A63" stroke-width="1"/>
+<text x="718" y="44" font-size="12" fill="#F4F2FA" text-anchor="middle">Secure Enclave</text>
+<text x="410" y="82" font-size="12" fill="#B8B2C8" text-anchor="middle">your system protects</text>
+<path d="M94,62 L94,92 L710,92 L710,62" fill="none" stroke="#3B2A63" stroke-width="1.5"/>
+<path d="M410,94 L410,118" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#key-hierarchy-a)"/>
+<rect x="290" y="122" width="240" height="50" rx="10" fill="#241B3A" stroke="#6D28D9" stroke-width="1.5"/>
+<text x="410" y="143" font-size="13.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">Vault key</text>
+<text x="410" y="161" font-size="12" fill="#B8B2C8" text-anchor="middle">random, 256-bit</text>
+<path d="M410,174 L410,198" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#key-hierarchy-a)"/>
+<text x="420" y="192" font-size="12" fill="#D0CBDD" text-anchor="start" stroke="#17151F" stroke-width="4" paint-order="stroke">HKDF-SHA256</text>
+<rect x="290" y="202" width="240" height="44" rx="10" fill="#241B3A" stroke="#6D28D9" stroke-width="1.5"/>
+<text x="410" y="228" font-size="13" fill="#F4F2FA" text-anchor="middle" font-weight="600">Sub-keys</text>
+<path d="M410,248 L410,268" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#key-hierarchy-a)"/>
+<rect x="200" y="272" width="420" height="46" rx="10" fill="#1D1A27" stroke="#3A3548" stroke-width="1"/>
+<text x="410" y="291" font-size="13" fill="#F4F2FA" text-anchor="middle" font-weight="600">Each value: AES-256-GCM, bound to its entry</text>
+<text x="410" y="308" font-size="11.5" fill="#B8B2C8" text-anchor="middle">in keylo.db; decrypted only when used</text>
+<rect x="600" y="122" width="200" height="70" rx="10" fill="#14121B" stroke="#6B5A22" stroke-width="1"/>
+<text x="700" y="145" font-size="13.5" fill="#FCD34D" text-anchor="middle" font-weight="600">Master passphrase</text>
+<text x="700" y="162" font-size="11.5" fill="#FCD34D" text-anchor="middle">optional, Argon2id;</text>
+<text x="700" y="179" font-size="11.5" fill="#FCD34D" text-anchor="middle">also wraps the vault key</text>
+<path d="M598,150 L534,150" fill="none" stroke="#8C869B" stroke-width="1.6" marker-end="url(#key-hierarchy-m)"/>
+<rect x="20" y="122" width="220" height="70" rx="10" fill="#1D1A27" stroke="#3A3548" stroke-width="1"/>
+<text x="130" y="145" font-size="12.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">Windows Hello, Touch ID</text>
+<text x="130" y="162" font-size="11.5" fill="#B8B2C8" text-anchor="middle">can release it from the</text>
+<text x="130" y="178" font-size="11.5" fill="#B8B2C8" text-anchor="middle">TPM or Secure Enclave</text>
+<path d="M242,150 L286,150" fill="none" stroke="#8C869B" stroke-width="1.6" marker-end="url(#key-hierarchy-m)"/>
+</svg>
+<figcaption>Names and other details are stored readable; only values are encrypted. Never put a secret in a non-secret field.</figcaption>
+</figure>
+
 ### Who holds the vault key
 
 | System | The vault key is protected by | Tied to |
@@ -30,16 +71,16 @@ a SQLite database (`keylo.db`):
 | Windows | DPAPI | your Windows account on this PC |
 | macOS | a master key in your login Keychain, on Keylo's access list | your macOS account |
 | Linux (desktop) | the desktop keyring (Secret Service: GNOME Keyring, KWallet, KeePassXC…) | your keyring |
-| Android | an AES-256-GCM key in the Android Keystore (StrongBox where available), usable only after a strong biometric or the device credential | this phone and its screen lock |
-| iPhone | a P-256 key in the Secure Enclave (ECIES), with user presence, only while a passcode is set | this phone and its passcode |
+| Android | an AES-256-GCM key in the Android Keystore (StrongBox where available), usable only after a strong biometric or the device credential | this device and its screen lock |
+| iPhone | a P-256 key in the Secure Enclave (ECIES), with user presence, only while a passcode is set | this device and its passcode |
 
 On a computer, a copied disk is useless without your account. The weakness: anything already running
 **as you** on your unlocked computer can ask the system to unwrap the key (on macOS, the Keychain asks
 you first). That's what the [identity check](/docs/security/unlocking/) and a master passphrase defend
 against.
 
-On the phone, the vault key is held in memory only while Keylo is unlocked. The key that wraps it
-never leaves the secure hardware. Removing the phone's screen lock makes the Android key unusable.
+On mobile, the vault key is held in memory only while Keylo is unlocked. The key that wraps it
+never leaves the secure hardware. Removing the device's screen lock makes the Android key unusable.
 
 ### The master passphrase
 

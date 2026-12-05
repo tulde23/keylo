@@ -7,7 +7,7 @@ editUrl: false
 
 _Last updated: December 4, 2026_
 
-This policy covers the Keylo desktop app, the `keylo` command line, the Keylo phone app ("Keylo
+This policy covers the Keylo desktop app, the `keylo` command line, the Keylo mobile app ("Keylo
 Vault") and this website. "We" means the people who make Keylo.
 
 ## The short version
@@ -31,7 +31,7 @@ Keylo keeps your vault in the app's own data folder on each device:
 | iPhone | the app's private storage, excluded from iCloud and device backups |
 
 Secret **values** are encrypted (AES-256-GCM). The key is held by your operating system or your
-phone's secure hardware (Android Keystore, the iPhone's Secure Enclave). A secret's **details**
+device's secure hardware (Android Keystore, the iPhone's Secure Enclave). A secret's **details**
 (its name, folder, type, username, website, other non-secret fields and notes) are stored
 unencrypted next to the values, so Keylo can list and search them without unlocking. Don't put a
 secret in a non-secret field or a note. See [Encryption at rest](/docs/security/encryption/) for the
@@ -49,7 +49,7 @@ Keylo connects to the internet only in these cases:
 The desktop app checks for a new version a few seconds after it starts and every 6 hours. It
 downloads `https://github.com/tulde23/keylo/releases/latest/download/latest.json` from GitHub. It
 sends nothing about you or your secrets. GitHub sees the request like any download, including your
-IP address. You can turn the automatic check off in **Settings → About**. The phone app doesn't
+IP address. You can turn the automatic check off in **Settings → About**. The mobile app doesn't
 check for updates; the app store does that.
 
 ### Sync (optional)
@@ -64,20 +64,20 @@ encrypted files, their sizes and when they change.
 - **On Android**, the folder is in Google Drive, and Keylo talks to Google Drive directly. You sign
   in with your Google account through Google's own sign-in screen and allow Keylo to access your
   Drive. Keylo asks for access to your Drive files because the sync files are created by Keylo on
-  your computer, and Google's narrower permission only covers files the phone app created itself.
+  your computer, and Google's narrower permission only covers files the mobile app created itself.
   Keylo uses this access **only** to list folders while you pick the sync folder, and then to read
   and write Keylo's files in the folder you picked. It doesn't read, change or delete anything else.
-  This happens on your phone, between your phone and Google. The sign-in token is kept in memory
+  This happens on your device, between your device and Google. The sign-in token is kept in memory
   only, and we never receive it or your files.
 - **On iPhone**, you pick the folder in the Files app (iCloud Drive, or another provider such as
   Google Drive). iOS moves the files. Keylo doesn't connect to the internet itself.
 
-### Linking a phone
+### Linking a phone or tablet
 
-To link your phone, you scan a QR code that Keylo on your computer shows, or paste a linking code.
-The phone uses the camera only to read that code. No picture is saved or sent anywhere.
+To link your phone or tablet, you scan a QR code that Keylo on your computer shows, or paste a linking code.
+The device uses the camera only to read that code. No picture is saved or sent anywhere.
 
-The Android app scans the code with Google's ML Kit barcode scanner, which runs on the phone. Google's
+The Android app scans the code with Google's ML Kit barcode scanner, which runs on the device. Google's
 libraries may send Google basic diagnostic data about how the scanner runs, under
 [Google's privacy policy](https://policies.google.com/privacy). Keylo doesn't send anything itself.
 
@@ -117,7 +117,7 @@ Keylo isn't aimed at children and doesn't knowingly collect anything from anyone
 
 ## Deleting your data
 
-Everything Keylo keeps is on your devices and in your own sync folder. Uninstalling the phone app
+Everything Keylo keeps is on your devices and in your own sync folder. Uninstalling the mobile app
 removes its data. On a computer, uninstalling leaves your secrets in the data folder listed above,
 so you can delete that folder too. To remove synced copies, delete the sync folder from your cloud
 storage. On Android, you can remove Keylo's access to Google Drive in your

@@ -16,6 +16,39 @@ Security page in the app (and `keylo audit`) scores how each is set on your mach
 | **The sandbox** | An agent reading your other credentials, or reaching the network freely | [Command isolation](/docs/security/command-isolation/#the-sandbox) |
 | **The activity log** | Uses and changes going unnoticed | [Concepts](/docs/concepts/#the-activity-log) |
 
+<figure class="diagram" data-diagram="layers">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 410" role="img" aria-label="Nested layers around your secret values: encryption at rest, the identity check, use-only access keys, egress and command rules, and the sandbox. Signed policy protects the keys and rules, and the activity log records every use and change.">
+<defs><marker id="layers-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C4B5FD"/></marker><marker id="layers-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#F87171"/></marker><marker id="layers-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8C869B"/></marker></defs>
+<rect x="20" y="20" width="540" height="370" rx="16" fill="#16141E" stroke="#3B2A63"/>
+<text x="34" y="44" font-size="12.5" fill="#C4B5FD" text-anchor="start" font-weight="600">The sandbox: what an agent can reach</text>
+<rect x="48" y="62" width="484" height="300" rx="16" fill="#19162A" stroke="#3B2A63"/>
+<text x="62" y="86" font-size="12.5" fill="#C4B5FD" text-anchor="start" font-weight="600">Egress and command rules: where a used secret may go</text>
+<rect x="76" y="104" width="428" height="230" rx="16" fill="#1C1830" stroke="#3B2A63"/>
+<text x="90" y="128" font-size="12.5" fill="#C4B5FD" text-anchor="start" font-weight="600">Use-only access keys: which secrets, never the value</text>
+<rect x="104" y="146" width="372" height="160" rx="16" fill="#201A37" stroke="#3B2A63"/>
+<text x="118" y="170" font-size="12.5" fill="#C4B5FD" text-anchor="start" font-weight="600">The identity check: you, in person</text>
+<rect x="132" y="188" width="316" height="90" rx="16" fill="#241B3E" stroke="#3B2A63"/>
+<text x="146" y="212" font-size="12.5" fill="#C4B5FD" text-anchor="start" font-weight="600">Encryption at rest</text>
+<rect x="160" y="222" width="260" height="42" rx="10" fill="#241B3A" stroke="#6D28D9" stroke-width="1.5"/>
+<text x="290" y="248" font-size="13.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">Your secret values</text>
+<rect x="590" y="40" width="210" height="150" rx="10" fill="#1A1527" stroke="#3B2A63" stroke-width="1"/>
+<text x="695" y="85" font-size="13.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">Signed policy</text>
+<text x="695" y="103" font-size="12" fill="#B8B2C8" text-anchor="middle">Keys and rules are signed</text>
+<text x="695" y="120" font-size="12" fill="#B8B2C8" text-anchor="middle">with your presence, so an</text>
+<text x="695" y="138" font-size="12" fill="#B8B2C8" text-anchor="middle">edit made behind Keylo&#x27;s</text>
+<text x="695" y="155" font-size="12" fill="#B8B2C8" text-anchor="middle">back has no effect.</text>
+<rect x="590" y="216" width="210" height="150" rx="10" fill="#1A1527" stroke="#3B2A63" stroke-width="1"/>
+<text x="695" y="261" font-size="13.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">Activity log</text>
+<text x="695" y="279" font-size="12" fill="#B8B2C8" text-anchor="middle">Every use and change,</text>
+<text x="695" y="296" font-size="12" fill="#B8B2C8" text-anchor="middle">by you, the command line</text>
+<text x="695" y="314" font-size="12" fill="#B8B2C8" text-anchor="middle">or an agent key, allowed</text>
+<text x="695" y="331" font-size="12" fill="#B8B2C8" text-anchor="middle">or denied.</text>
+<path d="M588,115 L536,115" fill="none" stroke="#8C869B" stroke-width="1.6" marker-end="url(#layers-m)"/>
+<path d="M588,291 L564,291" fill="none" stroke="#8C869B" stroke-width="1.6" marker-end="url(#layers-m)"/>
+</svg>
+<figcaption>Each boundary holds even if one outside it fails. Signed policy keeps the rules themselves from being quietly loosened.</figcaption>
+</figure>
+
 ## What Keylo protects against
 
 - **Values reaching an agent.** No MCP tool returns a value. Access keys are use-only. Values that

@@ -1,52 +1,193 @@
 ---
 title: Keylo shell
-description: Run an AI agent in a sandbox, with only the secrets it needs.
+description: Run an AI agent in a sandbox, with a short-lived key for only the secrets it needs, no access to your other logins and a network limited to the sites those secrets need.
 ---
 
 An agent you start runs as **you**. It can read anything you can: your SSH keys, your cloud logins,
-your exported environment variables. `keylo shell` runs the agent (or any command) in a sandbox with
-far less:
+every token in your environment. `keylo shell` starts the agent (or any command) in a sandbox
+instead, with a short-lived key for only the secrets you name.
+
+## Start an agent in a sandbox
+
+Put `keylo shell` and the secrets in front of the command you'd normally run:
 
 ```bash
+# Claude Code, able to use one secret
 keylo shell --secret github-token -- claude
+
+# every secret in a folder, plus one more
 keylo shell --category ci --secret deploy/aws-key -- ./agent-task.sh
 ```
 
-## What the sandbox does
+You confirm with Windows Hello, Touch ID or your password, and the agent starts. When it exits, its
+key is gone.
 
-Every protection is **on by default**:
+<figure class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 150" role="img" aria-label="Lifecycle: you run keylo shell, your identity check mints a key for only the named secrets, the agent runs sandboxed, and on exit the key is revoked.">
+<defs><marker id="la" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C4B5FD"></path></marker></defs>
+<line x1="40" y1="44" x2="780" y2="44" stroke="#3A3548" stroke-width="2"></line>
+<g font-family="Inter">
+<circle cx="80" cy="44" r="14" fill="#2C2342" stroke="#A78BFA" stroke-width="2"></circle>
+<text x="80" y="88" text-anchor="middle" fill="#F4F2FA" font-size="14" font-weight="600">You run it</text>
+<text x="80" y="108" text-anchor="middle" fill="#B8B2C8" font-size="12">keylo shell --secret …</text>
+<circle cx="300" cy="44" r="14" fill="#2C2342" stroke="#A78BFA" stroke-width="2"></circle>
+<text x="300" y="88" text-anchor="middle" fill="#F4F2FA" font-size="14" font-weight="600">A key is minted</text>
+<text x="300" y="108" text-anchor="middle" fill="#B8B2C8" font-size="12">after your identity check,</text>
+<text x="300" y="124" text-anchor="middle" fill="#B8B2C8" font-size="12">for the named secrets only</text>
+<circle cx="520" cy="44" r="14" fill="#6D28D9" stroke="#C4B5FD" stroke-width="2"></circle>
+<text x="520" y="88" text-anchor="middle" fill="#F4F2FA" font-size="14" font-weight="600">The agent runs sandboxed</text>
+<text x="520" y="108" text-anchor="middle" fill="#B8B2C8" font-size="12">it can run and call with them,</text>
+<text x="520" y="124" text-anchor="middle" fill="#B8B2C8" font-size="12">never read them</text>
+<circle cx="740" cy="44" r="14" fill="#2C2342" stroke="#A78BFA" stroke-width="2"></circle>
+<text x="740" y="88" text-anchor="middle" fill="#F4F2FA" font-size="14" font-weight="600">It exits</text>
+<text x="740" y="108" text-anchor="middle" fill="#B8B2C8" font-size="12">the key is revoked</text>
+</g>
+</svg>
+<figcaption>A sandbox&#39;s key exists only while the command runs. A short expiry revokes it even if the process is killed.</figcaption>
+</figure>
 
-- **Its own short-lived key.** The command gets a new access key that covers only the secrets you
-  listed. It's revoked when the command ends. Inside, the command can use those secrets through Keylo,
-  but can never show a value, change your vault, or use anything else, even while your own Keylo is
-  unlocked.
-- **No exported credentials.** Variables like `AWS_SECRET_ACCESS_KEY` and `GITHUB_TOKEN` are removed
-  from its environment. (`--keep-env VAR` keeps one; `--no-scrub-env` keeps them all.)
-- **No cloud logins.** Common cloud command-line tools see an empty settings folder instead of your
-  real `~/.aws`, `~/.config/gcloud` and so on. (`--no-shield-fs` turns this off.)
-- **File isolation.** Your credential folders (`~/.ssh`, `~/.aws` and others) are hidden, and Keylo's
-  settings, your shell startup files and the repository's git hooks are read-only.
-  (`--share PATH` un-hides one; `--no-isolate-fs` turns it off.)
-- **Network isolation.** The command can reach only the sites in its secrets' egress rules, any
-  `--allow-host HOST`, and a known agent's own API. A secret with no egress rules adds no sites.
-  (`--no-isolate-net` turns it off.)
-- **Claude Code's own Keylo connection** is limited to the same key.
+In the app, open **Agents**, choose **New sandbox…**, pick what runs and the secrets it may use, and
+choose **Start sandbox**, or **Save and start** to keep it in the list.
 
-Turning a protection off prints a red warning and is recorded in the activity log.
+## What happens when the agent uses a secret
+
+Inside the sandbox, Keylo is **sealed**: it behaves as locked except for the sandbox's key. The
+agent can run a command or call an API with a secret in that key. It can't show a value, read a
+one-time code, change your vault or reach anything else, even while your own Keylo is unlocked.
+
+<figure class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 390" role="img" aria-label="Sequence: the agent asks sealed Keylo to run gh with github-token. Keylo checks the key and the command rule, starts gh with GH_TOKEN, gh reaches api.github.com through the proxy, and the output returns to the agent with the token redacted. A request to read the value is refused.">
+<defs>
+<marker id="qa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C4B5FD"></path></marker>
+<marker id="qr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#F87171"></path></marker>
+</defs>
+<g font-family="Inter" font-size="13.5" font-weight="600" text-anchor="middle">
+<rect x="20" y="10" width="150" height="40" rx="10" fill="#2C2342" stroke="#6D28D9"></rect><text x="95" y="35" fill="#F4F2FA">Agent</text>
+<rect x="230" y="10" width="170" height="40" rx="10" fill="#241B3A" stroke="#A78BFA"></rect><text x="315" y="35" fill="#F4F2FA">Keylo (sealed)</text>
+<rect x="460" y="10" width="140" height="40" rx="10" fill="#1D1A27" stroke="#3A3548"></rect><text x="530" y="35" fill="#F4F2FA">gh</text>
+<rect x="650" y="10" width="150" height="40" rx="10" fill="#1D1A27" stroke="#3A3548"></rect><text x="725" y="35" fill="#F4F2FA">api.github.com</text>
+</g>
+<g stroke="#2E2A3B" stroke-width="1.5" stroke-dasharray="4 4"><line x1="95" y1="52" x2="95" y2="380"></line><line x1="315" y1="52" x2="315" y2="380"></line><line x1="530" y1="52" x2="530" y2="380"></line><line x1="725" y1="52" x2="725" y2="380"></line></g>
+<g font-family="Inter" font-size="12.5" fill="#D0CBDD">
+<line x1="97" y1="86" x2="311" y2="86" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#qa)"></line>
+<text x="204" y="78" text-anchor="middle">run gh release list, GH_TOKEN = github-token</text>
+<rect x="322" y="100" width="190" height="52" rx="8" fill="#17131F" stroke="#3B2A63"></rect>
+<text x="334" y="121">In the sandbox's key? yes</text>
+<text x="334" y="140">Command rule allows gh? yes</text>
+<line x1="317" y1="174" x2="526" y2="174" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#qa)"></line>
+<text x="422" y="166" text-anchor="middle">starts gh directly, token in its env</text>
+<line x1="532" y1="206" x2="721" y2="206" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#qa)"></line>
+<text x="627" y="198" text-anchor="middle">through the proxy: allowed</text>
+<line x1="723" y1="232" x2="534" y2="232" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#qa)"></line>
+<line x1="528" y1="260" x2="319" y2="260" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#qa)"></line>
+<text x="422" y="252" text-anchor="middle">output</text>
+<line x1="313" y1="290" x2="99" y2="290" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#qa)"></line>
+<text x="204" y="282" text-anchor="middle">output, token replaced by [keylo: github-token]</text>
+<line x1="97" y1="336" x2="311" y2="336" stroke="#F87171" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#qr)"></line>
+<text x="204" y="328" text-anchor="middle" fill="#FCA5A5">get github-token</text>
+<text x="324" y="341" fill="#FCA5A5">refused: sealed, and logged</text>
+</g>
+</svg>
+<figcaption>The value goes from Keylo to the program, never to the agent. Each step, allowed or refused, is written to the activity log.</figcaption>
+</figure>
+
+Other AI apps load Keylo from their own settings, with a standing key. Inside a sandbox, Keylo
+accepts **only** the sandbox's key, so a standing key can't widen it. For Claude Code, Keylo also
+replaces its Keylo connection with one limited to the same key.
+
+## What the agent can see
+
+The sandbox removes the credentials the agent would otherwise inherit from you:
+
+- **Environment.** Variables like `GITHUB_TOKEN`, `AWS_SECRET_ACCESS_KEY` and any name ending in
+  `_TOKEN`, `_API_KEY`, `_SECRET` or `_PASSWORD` are removed. Keylo's own variables and the agent's
+  model sign-in stay. `--keep-env VAR` keeps one; `--no-scrub-env` keeps them all.
+- **Cloud logins.** Common cloud command-line tools see an empty settings folder instead of your real
+  `~/.aws`, `~/.config/gcloud` and so on. `--no-shield-fs` turns this off.
+- **Files.** Your credential folders (`~/.ssh`, `~/.aws` and others) are hidden. Keylo's settings,
+  your shell startup files and the repository's git hooks are read-only, so the agent can't grant
+  itself a key or leave something you'll run later. `--share PATH` shows one hidden path;
+  `--no-isolate-fs` turns this off.
+
+<figure class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 300" role="img" aria-label="Your home folder mapped to what the agent sees: ~/.ssh, ~/.aws and ~/.config/gcloud are hidden; ~/.bashrc, Keylo's settings and .git/hooks are read-only; the project folder stays read and write.">
+<defs><marker id="fa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8C869B"></path></marker></defs>
+<text x="20" y="22" fill="#F4F2FA" font-family="Inter" font-size="14" font-weight="600">Your files</text>
+<text x="470" y="22" fill="#F4F2FA" font-family="Inter" font-size="14" font-weight="600">Inside the sandbox</text>
+<g font-family="JetBrains Mono" font-size="12.5">
+<rect x="20" y="38" width="290" height="32" rx="8" fill="#1D1A27" stroke="#3A3548"></rect><text x="34" y="59" fill="#E9E5F5">~/.ssh</text>
+<rect x="20" y="78" width="290" height="32" rx="8" fill="#1D1A27" stroke="#3A3548"></rect><text x="34" y="99" fill="#E9E5F5">~/.aws</text>
+<rect x="20" y="118" width="290" height="32" rx="8" fill="#1D1A27" stroke="#3A3548"></rect><text x="34" y="139" fill="#E9E5F5">~/.config/gcloud</text>
+<rect x="20" y="158" width="290" height="32" rx="8" fill="#1D1A27" stroke="#3A3548"></rect><text x="34" y="179" fill="#E9E5F5">~/.bashrc, ~/.zshrc</text>
+<rect x="20" y="198" width="290" height="32" rx="8" fill="#1D1A27" stroke="#3A3548"></rect><text x="34" y="219" fill="#E9E5F5">Keylo settings and rules</text>
+<rect x="20" y="238" width="290" height="32" rx="8" fill="#1D1A27" stroke="#3A3548"></rect><text x="34" y="259" fill="#E9E5F5">~/projects/app, .git/hooks</text>
+</g>
+<g stroke="#8C869B" stroke-width="1.4">
+<line x1="314" y1="54" x2="462" y2="54" marker-end="url(#fa)"></line><line x1="314" y1="94" x2="462" y2="94" marker-end="url(#fa)"></line><line x1="314" y1="134" x2="462" y2="134" marker-end="url(#fa)"></line><line x1="314" y1="174" x2="462" y2="174" marker-end="url(#fa)"></line><line x1="314" y1="214" x2="462" y2="214" marker-end="url(#fa)"></line><line x1="314" y1="254" x2="462" y2="254" marker-end="url(#fa)"></line>
+</g>
+<g font-family="Inter" font-size="13">
+<rect x="470" y="38" width="330" height="32" rx="8" fill="#14121B" stroke="#5E2F2F" stroke-dasharray="4 3"></rect><text x="484" y="59" fill="#FCA5A5">hidden</text>
+<rect x="470" y="78" width="330" height="32" rx="8" fill="#14121B" stroke="#5E2F2F" stroke-dasharray="4 3"></rect><text x="484" y="99" fill="#FCA5A5">hidden, and AWS tools see an empty folder</text>
+<rect x="470" y="118" width="330" height="32" rx="8" fill="#14121B" stroke="#5E2F2F" stroke-dasharray="4 3"></rect><text x="484" y="139" fill="#FCA5A5">hidden</text>
+<rect x="470" y="158" width="330" height="32" rx="8" fill="#14121B" stroke="#6B5A22"></rect><text x="484" y="179" fill="#FCD34D">read-only</text>
+<rect x="470" y="198" width="330" height="32" rx="8" fill="#14121B" stroke="#6B5A22"></rect><text x="484" y="219" fill="#FCD34D">read-only</text>
+<rect x="470" y="238" width="330" height="32" rx="8" fill="#14121B" stroke="#2F5E43"></rect><text x="484" y="259" fill="#86EFAC">read and write; hooks read-only</text>
+</g>
+</svg>
+<figcaption>The working folder stays writable, so the agent can still do its job.</figcaption>
+</figure>
+
+## Where the agent can connect
+
+All outbound traffic goes through a Keylo proxy. It allows the hosts in the sandbox's secrets'
+[site rules](/docs/egress-and-command-rules/), any `--allow-host HOST`, and a known agent's own API
+(Claude Code reaches `api.anthropic.com`). Everything else is refused. A sandbox whose secrets have
+no site rules reaches no other site. `--no-isolate-net` turns this off.
+
+<figure class="diagram">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 250" role="img" aria-label="The agent's connections go through the Keylo proxy, which allows api.github.com, registry.npmjs.org and api.anthropic.com and blocks other hosts. On Linux and macOS a direct connection that skips the proxy is blocked by the kernel; on Windows the proxy is cooperative.">
+<defs>
+<marker id="na" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C4B5FD"></path></marker>
+<marker id="nr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#F87171"></path></marker>
+</defs>
+<rect x="10" y="20" width="250" height="200" rx="14" fill="#211A33" stroke="#A78BFA" stroke-width="2" stroke-dasharray="8 5"></rect>
+<text x="26" y="44" fill="#C4B5FD" font-family="Space Grotesk" font-size="13.5" font-weight="600">sandbox</text>
+<rect x="40" y="70" width="150" height="50" rx="10" fill="#2C2342" stroke="#6D28D9"></rect>
+<text x="115" y="100" text-anchor="middle" fill="#F4F2FA" font-family="Inter" font-size="14" font-weight="600">agent</text>
+<rect x="300" y="64" width="170" height="62" rx="12" fill="#241B3A" stroke="#6D28D9"></rect>
+<text x="385" y="91" text-anchor="middle" fill="#F4F2FA" font-family="Inter" font-size="14" font-weight="600">Keylo proxy</text>
+<text x="385" y="110" text-anchor="middle" fill="#B8B2C8" font-family="Inter" font-size="12">checks each host</text>
+<line x1="192" y1="95" x2="296" y2="95" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#na)"></line>
+<g font-family="JetBrains Mono" font-size="12.5">
+<rect x="560" y="22" width="240" height="32" rx="8" fill="#14121B" stroke="#2F5E43"></rect><text x="574" y="43" fill="#86EFAC">api.github.com</text>
+<rect x="560" y="62" width="240" height="32" rx="8" fill="#14121B" stroke="#2F5E43"></rect><text x="574" y="83" fill="#86EFAC">registry.npmjs.org</text>
+<rect x="560" y="102" width="240" height="32" rx="8" fill="#14121B" stroke="#2F5E43"></rect><text x="574" y="123" fill="#86EFAC">api.anthropic.com</text>
+<rect x="560" y="142" width="240" height="32" rx="8" fill="#14121B" stroke="#5E2F2F"></rect><text x="574" y="163" fill="#FCA5A5">anything else</text>
+</g>
+<g stroke="#C4B5FD" stroke-width="1.4"><line x1="472" y1="88" x2="556" y2="40" marker-end="url(#na)"></line><line x1="472" y1="94" x2="556" y2="78" marker-end="url(#na)"></line><line x1="472" y1="100" x2="556" y2="116" marker-end="url(#na)"></line></g>
+<line x1="472" y1="108" x2="520" y2="150" stroke="#F87171" stroke-width="1.6"></line><line x1="512" y1="142" x2="528" y2="158" stroke="#F87171" stroke-width="2.4"></line><line x1="528" y1="142" x2="512" y2="158" stroke="#F87171" stroke-width="2.4"></line>
+<path d="M115,122 C115,196 300,206 420,206" stroke="#F87171" stroke-width="1.6" fill="none" stroke-dasharray="5 4" marker-end="url(#nr)"></path>
+<text x="432" y="202" fill="#FCA5A5" font-family="Inter" font-size="12.5">direct connection, skipping the proxy:</text>
+<text x="432" y="220" fill="#FCA5A5" font-family="Inter" font-size="12.5">blocked by the kernel on Linux and macOS</text>
+</svg>
+<figcaption>On Windows the proxy is cooperative: well-behaved programs use it, but a program can open its own connection.</figcaption>
+</figure>
 
 ## On each system
 
 | | Linux | macOS | Windows |
 |---|---|---|---|
-| Own key, cleaned environment | Yes | Yes | Yes |
-| File isolation | Yes (bubblewrap, or Landlock without it) | Yes (`sandbox-exec`) | Not yet |
-| Network isolation | Enforced by the system | Enforced by the system | A proxy that well-behaved programs use; a program can get around it |
+| Own key, sealed Keylo, clean environment, cloud logins hidden | Yes | Yes | Yes |
+| Hidden and read-only files | Yes (bubblewrap, or Landlock without it) | Yes (`sandbox-exec`) | Not yet |
+| Network limited to allowed sites | Enforced by the kernel | Enforced by the kernel | A proxy that a program can get around |
 
 Where a protection can't be enforced, the sandbox still starts with everything else and says plainly
 what isn't covered. `--isolate-fs` or `--isolate-net` makes that an error instead. On Windows, for
-untrusted code, run the agent in WSL2, a container or a separate user account.
+code you don't trust, run the agent in WSL2, a container or a separate user account.
 
-## Saved setups
+## Recipes
+
+### Save a setup and reuse it
 
 ```bash
 keylo shell --category ci --save-profile ci-agent -- claude
@@ -56,6 +197,22 @@ keylo shell --profile ci-agent
 `--save-profile NAME` keeps the settings. `--profile NAME`, or plain `keylo shell` in the same
 folder, starts them again (running `claude` unless you saved a command).
 
-In the app, the **Agents** page can make and start sandboxes too.
+### Let a build reach a package registry
 
-The technical details are in [Command isolation](/docs/security/command-isolation/).
+```bash
+keylo shell --secret npm-token --allow-host registry.npmjs.org -- claude
+```
+
+### Show the agent one path it would otherwise not see
+
+```bash
+keylo shell --secret deploy-key --share ~/.kube/dev-config -- ./deploy.sh
+```
+
+## Turning a protection off
+
+`--no-isolate-fs`, `--no-isolate-net`, `--no-scrub-env` and `--no-shield-fs` each turn one off.
+Keylo prints a red warning and records it in the activity log.
+
+The technical details, including how the seal and the sandbox key lock work, are in
+[Command isolation](/docs/security/command-isolation/).

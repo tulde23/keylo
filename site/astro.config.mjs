@@ -5,11 +5,12 @@ import starlight from '@astrojs/starlight';
 export default defineConfig({
   site: 'https://keylo.dev',
   trailingSlash: 'ignore',
+  redirects: { '/docs/phone-app': '/docs/mobile-app/' },
   integrations: [
     starlight({
       title: 'Keylo',
       description:
-        'Keylo keeps your passwords, API keys and one-time codes in an encrypted vault on your computer and phone, and lets AI agents use them without reading them.',
+        'Keylo is a locked-down vault for your secrets. AI agents can use them under rules only you can change, without ever seeing them.',
       logo: { src: './src/assets/keylo.svg', alt: 'Keylo' },
       favicon: '/favicon.svg',
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/tulde23/keylo' }],
@@ -33,27 +34,40 @@ export default defineConfig({
       sidebar: [
         { label: 'Start', items: ['docs', 'docs/install', 'docs/quick-start', 'docs/concepts'] },
         {
-          label: 'Use Keylo',
-          items: [
-            'docs/desktop-app',
-            'docs/phone-app',
-            'docs/sync',
-            'docs/organize',
-            'docs/one-time-codes',
-            'docs/import-export-backup',
-            'docs/linked-vaults',
-            'docs/servers-and-containers',
-          ],
-        },
-        {
-          label: 'AI agents',
+          label: 'AI agents and access control',
           items: [
             'docs/agents',
             'docs/connect-agents',
             'docs/access-keys',
             'docs/egress-and-command-rules',
-            'docs/mcp-tools',
             'docs/keylo-shell',
+            'docs/mcp-tools',
+            'docs/servers-and-containers',
+          ],
+        },
+        {
+          label: 'Security',
+          items: [
+            'docs/security',
+            'docs/security/agent-access',
+            'docs/security/command-isolation',
+            'docs/security/signed-policy',
+            'docs/security/unlocking',
+            'docs/security/encryption',
+            'docs/security/attack-vectors',
+            'docs/security/post-quantum',
+          ],
+        },
+        {
+          label: 'Your vault',
+          items: [
+            'docs/desktop-app',
+            'docs/mobile-app',
+            'docs/sync',
+            'docs/organize',
+            'docs/one-time-codes',
+            'docs/import-export-backup',
+            'docs/linked-vaults',
           ],
         },
         {
@@ -63,19 +77,6 @@ export default defineConfig({
             'docs/reference/configuration',
             'docs/reference/troubleshooting',
             'docs/reference/faq',
-          ],
-        },
-        {
-          label: 'Security',
-          items: [
-            'docs/security',
-            'docs/security/encryption',
-            'docs/security/unlocking',
-            'docs/security/agent-access',
-            'docs/security/command-isolation',
-            'docs/security/signed-policy',
-            'docs/security/attack-vectors',
-            'docs/security/post-quantum',
           ],
         },
       ],

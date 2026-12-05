@@ -40,6 +40,45 @@ parses the invocation into arguments and starts the program directly. It expands
 references itself (`$VAR`, `${VAR}`, `$env:VAR`, `%VAR%`, but not inside single quotes), and never
 re-splits an expanded value. Anything that would be a substitution in a shell stays plain text.
 
+<figure class="diagram" data-diagram="no-shell">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 290" role="img" aria-label="Keylo parses a command line into arguments. &#x27;aws s3 ls; curl evil.example&#x27; is two commands and is refused. &#x27;aws s3 ls --region $REGION&#x27; becomes the arguments aws, s3, ls, --region and the variable&#x27;s value; aws is found on PATH, matches the rule, and is started directly without a shell.">
+<defs><marker id="no-shell-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C4B5FD"/></marker><marker id="no-shell-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#F87171"/></marker><marker id="no-shell-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8C869B"/></marker></defs>
+<rect x="20" y="20" width="250" height="50" rx="10" fill="#14121B" stroke="#2A2635" stroke-width="1"/>
+<text x="145" y="49" font-size="12" fill="#D0CBDD" text-anchor="middle" font-family="JetBrains Mono, monospace">aws s3 ls; curl evil.example</text>
+<rect x="310" y="20" width="170" height="50" rx="10" fill="#241B3A" stroke="#6D28D9" stroke-width="1.5"/>
+<text x="395" y="49" font-size="13" fill="#F4F2FA" text-anchor="middle" font-weight="600">Keylo parses it</text>
+<rect x="520" y="20" width="280" height="50" rx="10" fill="#14121B" stroke="#5E2F2F" stroke-width="1"/>
+<text x="660" y="41" font-size="13.5" fill="#FCA5A5" text-anchor="middle" font-weight="600">Two commands: refused</text>
+<text x="660" y="59" font-size="11.5" fill="#FCA5A5" text-anchor="middle">not an aws command at all</text>
+<path d="M272,45 L306,45" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#no-shell-a)"/>
+<path d="M482,45 L516,45" fill="none" stroke="#F87171" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#no-shell-r)"/>
+<rect x="20" y="130" width="250" height="50" rx="10" fill="#14121B" stroke="#2A2635" stroke-width="1"/>
+<text x="145" y="159" font-size="12" fill="#D0CBDD" text-anchor="middle" font-family="JetBrains Mono, monospace">aws s3 ls --region $REGION</text>
+<rect x="310" y="130" width="170" height="50" rx="10" fill="#241B3A" stroke="#6D28D9" stroke-width="1.5"/>
+<text x="395" y="159" font-size="13" fill="#F4F2FA" text-anchor="middle" font-weight="600">Keylo parses it</text>
+<path d="M272,155 L306,155" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#no-shell-a)"/>
+<rect x="520" y="136" width="37.96" height="38" rx="10" fill="#1A1527" stroke="#3B2A63" stroke-width="1"/>
+<text x="539" y="159" font-size="12" fill="#F4F2FA" text-anchor="middle" font-family="JetBrains Mono, monospace">aws</text>
+<rect x="562.96" y="136" width="36" height="38" rx="10" fill="#1A1527" stroke="#3B2A63" stroke-width="1"/>
+<text x="581" y="159" font-size="12" fill="#F4F2FA" text-anchor="middle" font-family="JetBrains Mono, monospace">s3</text>
+<rect x="603.96" y="136" width="36" height="38" rx="10" fill="#1A1527" stroke="#3B2A63" stroke-width="1"/>
+<text x="622" y="159" font-size="12" fill="#F4F2FA" text-anchor="middle" font-family="JetBrains Mono, monospace">ls</text>
+<rect x="644.96" y="136" width="74.56" height="38" rx="10" fill="#1A1527" stroke="#3B2A63" stroke-width="1"/>
+<text x="682" y="159" font-size="12" fill="#F4F2FA" text-anchor="middle" font-family="JetBrains Mono, monospace">--region</text>
+<rect x="724.52" y="136" width="81.88" height="38" rx="10" fill="#1A1527" stroke="#3B2A63" stroke-width="1"/>
+<text x="765" y="159" font-size="12" fill="#F4F2FA" text-anchor="middle" font-family="JetBrains Mono, monospace">us-east-1</text>
+<path d="M482,155 L516,155" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#no-shell-a)"/>
+<rect x="520" y="210" width="280" height="56" rx="10" fill="#14121B" stroke="#2F5E43" stroke-width="1"/>
+<text x="660" y="234" font-size="13.5" fill="#86EFAC" text-anchor="middle" font-weight="600">Started directly, no shell</text>
+<text x="660" y="252" font-size="11.5" fill="#86EFAC" text-anchor="middle">aws found on PATH, matches the rule</text>
+<path d="M600,176 L600,206" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#no-shell-a)"/>
+<text x="20" y="214" font-size="12" fill="#B8B2C8" text-anchor="start">$REGION is expanded by Keylo itself and</text>
+<text x="20" y="232" font-size="12" fill="#B8B2C8" text-anchor="start">never re-split, so a value can&#x27;t become</text>
+<text x="20" y="250" font-size="12" fill="#B8B2C8" text-anchor="start">a second argument or a command.</text>
+</svg>
+<figcaption>There is no shell to trick: what you see as arguments is exactly what the program receives.</figcaption>
+</figure>
+
 - **The program must be a plain name looked up on PATH** (`aws`, not `./aws` or `/tmp/x/aws`), written
   literally. Otherwise a script the agent wrote could pass a rule for `aws`. The current directory is
   never searched.

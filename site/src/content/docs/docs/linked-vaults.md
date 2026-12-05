@@ -13,6 +13,34 @@ hiding of values and activity log.
 Keylo talks to both vaults through their own command-line tools. It never handles your sign-in for
 them.
 
+<figure class="diagram" data-diagram="linked">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 230" role="img" aria-label="Keylo stores only where a linked secret points, such as prod-db pointing at prod/db in AWS. On each use Keylo asks the aws or op command-line tool, signed in as you, for the value, and hands it to the command. The value isn&#x27;t saved in Keylo&#x27;s vault.">
+<defs><marker id="linked-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C4B5FD"/></marker><marker id="linked-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#F87171"/></marker><marker id="linked-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8C869B"/></marker></defs>
+<rect x="20" y="60" width="170" height="70" rx="10" fill="#1D1A27" stroke="#3A3548" stroke-width="1"/>
+<text x="105" y="91" font-size="13.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">You or an agent</text>
+<text x="105" y="109" font-size="12" fill="#B8B2C8" text-anchor="middle">use prod-db</text>
+<rect x="240" y="50" width="220" height="90" rx="10" fill="#241B3A" stroke="#6D28D9" stroke-width="1.5"/>
+<text x="350" y="75" font-size="13.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">Keylo</text>
+<text x="350" y="92" font-size="11.5" fill="#B8B2C8" text-anchor="middle">stores only the pointer:</text>
+<text x="350" y="109" font-size="11.5" fill="#B8B2C8" text-anchor="middle">prod-db → aws: prod/db</text>
+<text x="350" y="125" font-size="11.5" fill="#B8B2C8" text-anchor="middle">same rules, approvals, log</text>
+<rect x="510" y="20" width="290" height="56" rx="10" fill="#1D1A27" stroke="#3A3548" stroke-width="1"/>
+<text x="655" y="44" font-size="12.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">aws or op command-line tool</text>
+<text x="655" y="61" font-size="11.5" fill="#B8B2C8" text-anchor="middle">your own sign-in</text>
+<rect x="510" y="110" width="290" height="56" rx="10" fill="#1A1527" stroke="#3B2A63" stroke-width="1"/>
+<text x="655" y="134" font-size="12.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">AWS Secrets Manager, 1Password</text>
+<text x="655" y="151" font-size="11.5" fill="#B8B2C8" text-anchor="middle">where the value lives</text>
+<path d="M192,95 L236,95" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#linked-a)"/>
+<path d="M462,70 L506,52" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#linked-a)"/>
+<text x="484" y="50" font-size="12" fill="#D0CBDD" text-anchor="middle" stroke="#17151F" stroke-width="4" paint-order="stroke">read</text>
+<path d="M655,78 L655,106" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#linked-a)"/>
+<path d="M506,150 L462,120" fill="none" stroke="#8C869B" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#linked-m)"/>
+<text x="380" y="162" font-size="12" fill="#D0CBDD" text-anchor="start" stroke="#17151F" stroke-width="4" paint-order="stroke">value, each use</text>
+<text x="20" y="200" font-size="12" fill="#B8B2C8" text-anchor="start">The value goes straight to the command and is never written to keylo.db, so a rotation there applies at once.</text>
+</svg>
+<figcaption>A linked secret behaves like any other: same names, rules, approvals, redaction and activity log.</figcaption>
+</figure>
+
 ## Link an item
 
 - **App:** **Import → From a vault…** in the top bar. Choose the vault, search, then pick one item or
