@@ -8,6 +8,48 @@ server, WSL, a Docker container or an SSH session can't use those. For them, Key
 **headless vault**: a separate file, `headless-vault.json`, that unlocks with a passphrase and holds
 only the secrets you choose.
 
+<figure class="diagram" data-diagram="headless">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 290" role="img" aria-label="From your desktop vault you choose secrets and folders. keylo headless publish writes only those into headless-vault.json, locked with a passphrase, in the folder you choose. WSL, a container or a server reads it with the passphrase.">
+<defs><marker id="headless-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C4B5FD"/></marker><marker id="headless-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#F87171"/></marker><marker id="headless-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8C869B"/></marker></defs>
+<rect x="20" y="20" width="220" height="250" rx="10" fill="#241B3A" stroke="#6D28D9" stroke-width="1.5"/>
+<text x="130" y="42" font-size="13" fill="#F4F2FA" text-anchor="middle" font-weight="600">Your desktop vault</text>
+<rect x="34" y="56" width="192" height="28" rx="10" fill="#14121B" stroke="#2F5E43" stroke-width="1"/>
+<text x="130" y="74" font-size="11" fill="#86EFAC" text-anchor="middle" font-family="JetBrains Mono, monospace">deploy-key</text>
+<rect x="34" y="90" width="192" height="28" rx="10" fill="#14121B" stroke="#2F5E43" stroke-width="1"/>
+<text x="130" y="108" font-size="11" fill="#86EFAC" text-anchor="middle" font-family="JetBrains Mono, monospace">work/ci/build-token</text>
+<rect x="34" y="124" width="192" height="28" rx="10" fill="#14121B" stroke="#2F5E43" stroke-width="1"/>
+<text x="130" y="142" font-size="11" fill="#86EFAC" text-anchor="middle" font-family="JetBrains Mono, monospace">work/ci/registry</text>
+<rect x="34" y="158" width="192" height="28" rx="10" fill="#14121B" stroke="#2A2635" stroke-width="1"/>
+<text x="130" y="176" font-size="11" fill="#8C869B" text-anchor="middle" font-family="JetBrains Mono, monospace">bank/login</text>
+<rect x="34" y="192" width="192" height="28" rx="10" fill="#14121B" stroke="#2A2635" stroke-width="1"/>
+<text x="130" y="210" font-size="11" fill="#8C869B" text-anchor="middle" font-family="JetBrains Mono, monospace">personal/email</text>
+<rect x="34" y="226" width="192" height="28" rx="10" fill="#14121B" stroke="#2A2635" stroke-width="1"/>
+<text x="130" y="244" font-size="11" fill="#8C869B" text-anchor="middle" font-family="JetBrains Mono, monospace">dev/github-token</text>
+<path d="M244,120 L296,120" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#headless-a)"/>
+<text x="270" y="108" font-size="12" fill="#D0CBDD" text-anchor="middle" stroke="#17151F" stroke-width="4" paint-order="stroke">only these</text>
+<rect x="300" y="70" width="230" height="100" rx="10" fill="#14121B" stroke="#6B5A22" stroke-width="1"/>
+<text x="415" y="99" font-size="13" fill="#FCD34D" text-anchor="middle" font-weight="600">headless-vault.json</text>
+<text x="415" y="117" font-size="11.5" fill="#FCD34D" text-anchor="middle">locked with a passphrase</text>
+<text x="415" y="133" font-size="11.5" fill="#FCD34D" text-anchor="middle">written by keylo headless</text>
+<text x="415" y="150" font-size="11.5" fill="#FCD34D" text-anchor="middle">publish --to FOLDER</text>
+<rect x="590" y="20" width="210" height="66" rx="10" fill="#1D1A27" stroke="#3A3548" stroke-width="1"/>
+<text x="695" y="49" font-size="13.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">WSL</text>
+<text x="695" y="67" font-size="11.5" fill="#B8B2C8" text-anchor="middle">\\wsl$\…\Keylo</text>
+<path d="M532,120 L586,53" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#headless-a)"/>
+<rect x="590" y="106" width="210" height="66" rx="10" fill="#1D1A27" stroke="#3A3548" stroke-width="1"/>
+<text x="695" y="135" font-size="13.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">Docker container</text>
+<text x="695" y="153" font-size="11.5" fill="#B8B2C8" text-anchor="middle">KEYLO_HOME=/keylo</text>
+<path d="M532,120 L586,139" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#headless-a)"/>
+<rect x="590" y="192" width="210" height="66" rx="10" fill="#1D1A27" stroke="#3A3548" stroke-width="1"/>
+<text x="695" y="221" font-size="13.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">Server or SSH</text>
+<text x="695" y="239" font-size="11.5" fill="#B8B2C8" text-anchor="middle">~/.local/share/Keylo</text>
+<path d="M532,120 L586,225" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#headless-a)"/>
+<text x="300" y="210" font-size="12" fill="#B8B2C8" text-anchor="start">Keep in sync republishes a secret or</text>
+<text x="300" y="228" font-size="12" fill="#B8B2C8" text-anchor="start">folder automatically when it changes.</text>
+</svg>
+<figcaption>The other machine never holds the rest of your vault, and needs only the passphrase: no Windows Hello or Touch ID.</figcaption>
+</figure>
+
 ## Choose and publish
 
 In the app, open **Settings → Headless access**, choose **Add…** to pick secrets or whole folders,

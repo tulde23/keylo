@@ -31,6 +31,39 @@ You've saved your database login in Keylo as `prod-db`. You ask Claude Code to r
    Keylo replaces it with `[keylo:prod-db]` before the agent sees it.
 5. **Keylo records the use** in the activity log.
 
+<figure class="diagram" data-diagram="agents-flow">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 384" role="img" aria-label="The agent finds prod-db by name, asks Keylo to run npm run migrate with DATABASE_URL set from it; Keylo checks the key, starts the command with the value, and returns the output with the value replaced by [keylo:prod-db]. The use is logged.">
+<defs><marker id="agents-flow-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C4B5FD"/></marker><marker id="agents-flow-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#F87171"/></marker><marker id="agents-flow-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8C869B"/></marker></defs>
+<rect x="20" y="10" width="180" height="40" rx="10" fill="#1D1A27" stroke="#3A3548" stroke-width="1"/>
+<text x="110" y="35" font-size="13.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">Agent</text>
+<rect x="320" y="10" width="180" height="40" rx="10" fill="#241B3A" stroke="#6D28D9" stroke-width="1.5"/>
+<text x="410" y="35" font-size="13.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">Keylo</text>
+<rect x="620" y="10" width="180" height="40" rx="10" fill="#1D1A27" stroke="#3A3548" stroke-width="1"/>
+<text x="710" y="35" font-size="13.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">npm run migrate</text>
+<line x1="110" y1="52" x2="110" y2="378" stroke="#2E2A3B" stroke-width="1.5" stroke-dasharray="4 4"/>
+<line x1="410" y1="52" x2="410" y2="378" stroke="#2E2A3B" stroke-width="1.5" stroke-dasharray="4 4"/>
+<line x1="710" y1="52" x2="710" y2="378" stroke="#2E2A3B" stroke-width="1.5" stroke-dasharray="4 4"/>
+<path d="M112,84 L406,84" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#agents-flow-a)"/>
+<text x="260" y="76" font-size="12" fill="#D0CBDD" text-anchor="middle" stroke="#17151F" stroke-width="4" paint-order="stroke">1  search_secrets(&quot;database&quot;)</text>
+<path d="M408,110 L114,110" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#agents-flow-a)"/>
+<text x="260" y="128" font-size="12" fill="#D0CBDD" text-anchor="middle" stroke="#17151F" stroke-width="4" paint-order="stroke">prod-db, its fields; never a value</text>
+<path d="M112,176 L406,176" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#agents-flow-a)"/>
+<text x="260" y="166" font-size="12" fill="#D0CBDD" text-anchor="middle" stroke="#17151F" stroke-width="4" paint-order="stroke">2  run npm run migrate with</text>
+<text x="260" y="196" font-size="11.5" fill="#B8B2C8" text-anchor="middle" font-family="JetBrains Mono, monospace" stroke="#17151F" stroke-width="4" paint-order="stroke">DATABASE_URL = prod-db:connection_string</text>
+<rect x="420" y="210" width="200" height="48" rx="10" fill="#1A1527" stroke="#3B2A63" stroke-width="1"/>
+<text x="520" y="230" font-size="12.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">3  Key covers prod-db?</text>
+<text x="520" y="247" font-size="11.5" fill="#B8B2C8" text-anchor="middle">if not, Keylo asks you</text>
+<path d="M412,288 L706,288" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#agents-flow-a)"/>
+<text x="560" y="280" font-size="12" fill="#D0CBDD" text-anchor="middle" stroke="#17151F" stroke-width="4" paint-order="stroke">4  starts it, value in DATABASE_URL</text>
+<path d="M708,314 L414,314" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#agents-flow-a)"/>
+<text x="560" y="332" font-size="12" fill="#D0CBDD" text-anchor="middle" stroke="#17151F" stroke-width="4" paint-order="stroke">output</text>
+<path d="M408,344 L114,344" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#agents-flow-a)"/>
+<text x="260" y="336" font-size="12" fill="#D0CBDD" text-anchor="middle" stroke="#17151F" stroke-width="4" paint-order="stroke">output, value shown as [keylo:prod-db]</text>
+<text x="420" y="372" font-size="11.5" fill="#B8B2C8" text-anchor="start">5  the use is written to the activity log</text>
+</svg>
+<figcaption>The value travels from Keylo to the command. The agent only ever gets names, fields and output.</figcaption>
+</figure>
+
 There's no tool that returns a value. An agent can use a secret, but can't read it.
 
 ## Calling an API

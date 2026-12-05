@@ -34,7 +34,7 @@ keeps it until such a computer exists. So what matters is which protections rely
   computer at the time of the attack, so nothing recorded today helps.
 - **Update signatures** use Ed25519 (minisign). Same as above: a forgery needs a quantum computer at
   the time. A move to a hybrid signature (Ed25519 plus ML-DSA) is planned well before that's practical.
-- **The phone's Secure Enclave key** on iPhone is P-256 (ECIES), with the same caveat as Touch ID.
+- **The Secure Enclave key** on iPhone is P-256 (ECIES), with the same caveat as Touch ID.
   The Android Keystore key is symmetric (AES-256-GCM).
 
 ## Out of Keylo's hands

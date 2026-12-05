@@ -63,6 +63,58 @@ Both are opt-in per secret, and can be set as a **folder floor** that every secr
 So: scope and approvals decide **which** secrets an action gets; the allowlists decide **where** they
 may go; redaction keeps values out of the conversation by accident; the log records every use.
 
+<figure class="diagram" data-diagram="request-path">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 520" role="img" aria-label="A request is checked in order: is it in the key&#x27;s scope, is the environment always ask, is the host or command allowed. Out-of-scope or always-ask requests go to an approval with your identity check; a disallowed host or command is refused before the value is read. Only then does Keylo read the value, run the action, redact the output and log it.">
+<defs><marker id="request-path-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C4B5FD"/></marker><marker id="request-path-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#F87171"/></marker><marker id="request-path-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8C869B"/></marker></defs>
+<rect x="260" y="20" width="300" height="46" rx="10" fill="#1D1A27" stroke="#3A3548" stroke-width="1"/>
+<text x="410" y="47" font-size="13" fill="#F4F2FA" text-anchor="middle" font-weight="600">Agent: use prod-db in a command</text>
+<rect x="260" y="92" width="300" height="46" rx="10" fill="#1A1527" stroke="#3B2A63" stroke-width="1"/>
+<text x="410" y="119" font-size="13" fill="#F4F2FA" text-anchor="middle" font-weight="600">Covered by its key?</text>
+<rect x="260" y="164" width="300" height="46" rx="10" fill="#1A1527" stroke="#3B2A63" stroke-width="1"/>
+<text x="410" y="191" font-size="13" fill="#F4F2FA" text-anchor="middle" font-weight="600">Environment marked always ask?</text>
+<rect x="260" y="236" width="300" height="46" rx="10" fill="#1A1527" stroke="#3B2A63" stroke-width="1"/>
+<text x="410" y="263" font-size="13" fill="#F4F2FA" text-anchor="middle" font-weight="600">Host or command in the rules?</text>
+<rect x="260" y="308" width="300" height="46" rx="10" fill="#241B3A" stroke="#6D28D9" stroke-width="1.5"/>
+<text x="410" y="335" font-size="13" fill="#F4F2FA" text-anchor="middle" font-weight="600">Keylo reads the value, runs it</text>
+<rect x="260" y="380" width="300" height="46" rx="10" fill="#241B3A" stroke="#6D28D9" stroke-width="1.5"/>
+<text x="410" y="407" font-size="13" fill="#F4F2FA" text-anchor="middle" font-weight="600">Output redacted, then returned</text>
+<rect x="260" y="452" width="300" height="46" rx="10" fill="#1D1A27" stroke="#3A3548" stroke-width="1"/>
+<text x="410" y="479" font-size="13" fill="#F4F2FA" text-anchor="middle" font-weight="600">Written to the activity log</text>
+<path d="M410.0,68 L410.0,88" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#request-path-a)"/>
+<path d="M410.0,140 L410.0,160" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#request-path-a)"/>
+<path d="M410.0,212 L410.0,232" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#request-path-a)"/>
+<path d="M410.0,284 L410.0,304" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#request-path-a)"/>
+<path d="M410.0,356 L410.0,376" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#request-path-a)"/>
+<path d="M410.0,428 L410.0,448" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#request-path-a)"/>
+<text x="420" y="156" font-size="11.5" fill="#B8B2C8" text-anchor="start">yes</text>
+<text x="420" y="228" font-size="11.5" fill="#B8B2C8" text-anchor="start">no</text>
+<text x="420" y="300" font-size="11.5" fill="#B8B2C8" text-anchor="start">yes</text>
+<rect x="610" y="120" width="190" height="92" rx="10" fill="#14121B" stroke="#6B5A22" stroke-width="1"/>
+<text x="705" y="146" font-size="13.5" fill="#FCD34D" text-anchor="middle" font-weight="600">Ask you</text>
+<text x="705" y="163" font-size="11.5" fill="#FCD34D" text-anchor="middle">approval window with</text>
+<text x="705" y="180" font-size="11.5" fill="#FCD34D" text-anchor="middle">the command and reason;</text>
+<text x="705" y="196" font-size="11.5" fill="#FCD34D" text-anchor="middle">needs your identity check</text>
+<path d="M562,115 L606,140" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#request-path-a)"/>
+<text x="584" y="112" font-size="12" fill="#D0CBDD" text-anchor="middle" stroke="#17151F" stroke-width="4" paint-order="stroke">no</text>
+<path d="M562,187 L606,186" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#request-path-a)"/>
+<text x="584" y="206" font-size="12" fill="#D0CBDD" text-anchor="middle" stroke="#17151F" stroke-width="4" paint-order="stroke">yes</text>
+<path d="M705,214 L705,259 L564,259" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#request-path-a)"/>
+<text x="712" y="244" font-size="12" fill="#D0CBDD" text-anchor="start" stroke="#17151F" stroke-width="4" paint-order="stroke">allowed</text>
+<rect x="610" y="280" width="190" height="40" rx="10" fill="#14121B" stroke="#5E2F2F" stroke-width="1"/>
+<text x="705" y="304" font-size="12" fill="#FCA5A5" text-anchor="middle">denied: refused</text>
+<path d="M760,214 L760,276" fill="none" stroke="#F87171" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#request-path-r)"/>
+<rect x="20" y="236" width="200" height="60" rx="10" fill="#14121B" stroke="#5E2F2F" stroke-width="1"/>
+<text x="120" y="262" font-size="13.5" fill="#FCA5A5" text-anchor="middle" font-weight="600">Refused</text>
+<text x="120" y="280" font-size="11.5" fill="#FCA5A5" text-anchor="middle">before the value is read</text>
+<path d="M258,259 L224,266" fill="none" stroke="#F87171" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#request-path-r)"/>
+<text x="20" y="330" font-size="12" fill="#B8B2C8" text-anchor="start">In a sealed context (keylo shell,</text>
+<text x="20" y="348" font-size="12" fill="#B8B2C8" text-anchor="start">or a key added with --add-to-claude)</text>
+<text x="20" y="366" font-size="12" fill="#B8B2C8" text-anchor="start">out-of-scope requests are refused</text>
+<text x="20" y="384" font-size="12" fill="#B8B2C8" text-anchor="start">outright, with no approval window.</text>
+</svg>
+<figcaption>Scope and approvals decide which secrets; the rules decide where they go; redaction and the log come last.</figcaption>
+</figure>
+
 ## A sealed MCP server
 
 An agent registered with `--add-to-claude`, or started inside [`keylo shell`](/docs/keylo-shell/),

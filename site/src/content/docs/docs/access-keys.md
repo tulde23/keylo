@@ -13,6 +13,55 @@ use **without asking you**.
 Keys are **use-only**. They let an agent run a command or call an API with a secret. They never let
 it read, copy or export a value, even with `keylo get`.
 
+<figure class="diagram" data-diagram="key-scope">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 330" role="img" aria-label="An access key for Claude Code covers the dev folder, including secrets added later, plus stripe/test-key. Other secrets ask you first; a prod environment marked always ask asks every time.">
+<defs><marker id="key-scope-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C4B5FD"/></marker><marker id="key-scope-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#F87171"/></marker><marker id="key-scope-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8C869B"/></marker></defs>
+<rect x="560" y="20" width="240" height="120" rx="10" fill="#241B3A" stroke="#6D28D9" stroke-width="1.5"/>
+<text x="680" y="59" font-size="13.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">Claude Code</text>
+<text x="680" y="77" font-size="12" fill="#B8B2C8" text-anchor="middle">key kyl_… (shown once)</text>
+<text x="680" y="94" font-size="12" fill="#B8B2C8" text-anchor="middle">covers: dev/ and stripe/test-key</text>
+<text x="680" y="111" font-size="12" fill="#B8B2C8" text-anchor="middle">expires in 30 days</text>
+<text x="20" y="30" font-size="13" fill="#F4F2FA" text-anchor="start" font-weight="600">Your vault</text>
+<rect x="20" y="44" width="260" height="30" rx="10" fill="#14121B" stroke="#2A2635" stroke-width="1"/>
+<text x="34" y="63" font-size="12" fill="#D0CBDD" text-anchor="start" font-family="JetBrains Mono, monospace">dev/github-token</text>
+<rect x="296" y="44" width="200" height="30" rx="10" fill="#14121B" stroke="#2F5E43" stroke-width="1"/>
+<text x="396" y="63" font-size="12" fill="#86EFAC" text-anchor="middle">uses it without asking</text>
+<rect x="20" y="82" width="260" height="30" rx="10" fill="#14121B" stroke="#2A2635" stroke-width="1"/>
+<text x="34" y="101" font-size="12" fill="#D0CBDD" text-anchor="start" font-family="JetBrains Mono, monospace">dev/npm-token</text>
+<rect x="296" y="82" width="200" height="30" rx="10" fill="#14121B" stroke="#2F5E43" stroke-width="1"/>
+<text x="396" y="101" font-size="12" fill="#86EFAC" text-anchor="middle">uses it without asking</text>
+<rect x="20" y="120" width="260" height="30" rx="10" fill="#14121B" stroke="#2A2635" stroke-width="1"/>
+<text x="34" y="139" font-size="12" fill="#D0CBDD" text-anchor="start" font-family="JetBrains Mono, monospace">dev/sentry-dsn  (added later)</text>
+<rect x="296" y="120" width="200" height="30" rx="10" fill="#14121B" stroke="#2F5E43" stroke-width="1"/>
+<text x="396" y="139" font-size="12" fill="#86EFAC" text-anchor="middle">uses it without asking</text>
+<rect x="20" y="158" width="260" height="30" rx="10" fill="#14121B" stroke="#2A2635" stroke-width="1"/>
+<text x="34" y="177" font-size="12" fill="#D0CBDD" text-anchor="start" font-family="JetBrains Mono, monospace">stripe/test-key</text>
+<rect x="296" y="158" width="200" height="30" rx="10" fill="#14121B" stroke="#2F5E43" stroke-width="1"/>
+<text x="396" y="177" font-size="12" fill="#86EFAC" text-anchor="middle">picked one by one</text>
+<rect x="20" y="196" width="260" height="30" rx="10" fill="#14121B" stroke="#2A2635" stroke-width="1"/>
+<text x="34" y="215" font-size="12" fill="#D0CBDD" text-anchor="start" font-family="JetBrains Mono, monospace">stripe/live-key</text>
+<rect x="296" y="196" width="200" height="30" rx="10" fill="#14121B" stroke="#6B5A22" stroke-width="1"/>
+<text x="396" y="215" font-size="12" fill="#FCD34D" text-anchor="middle">asks you first</text>
+<rect x="20" y="234" width="260" height="30" rx="10" fill="#14121B" stroke="#2A2635" stroke-width="1"/>
+<text x="34" y="253" font-size="12" fill="#D0CBDD" text-anchor="start" font-family="JetBrains Mono, monospace">bank/login</text>
+<rect x="296" y="234" width="200" height="30" rx="10" fill="#14121B" stroke="#6B5A22" stroke-width="1"/>
+<text x="396" y="253" font-size="12" fill="#FCD34D" text-anchor="middle">asks you first</text>
+<rect x="20" y="272" width="260" height="30" rx="10" fill="#14121B" stroke="#2A2635" stroke-width="1"/>
+<text x="34" y="291" font-size="12" fill="#D0CBDD" text-anchor="start" font-family="JetBrains Mono, monospace">orders-db@prod</text>
+<rect x="296" y="272" width="200" height="30" rx="10" fill="#14121B" stroke="#5E2F2F" stroke-width="1"/>
+<text x="396" y="291" font-size="12" fill="#FCA5A5" text-anchor="middle">asks you every time</text>
+<path d="M506,48 L520,48 L520,186 L506,186" fill="none" stroke="#86EFAC" stroke-width="1.5"/>
+<path d="M556,110 L524,117" fill="none" stroke="#8C869B" stroke-width="1.6" marker-end="url(#key-scope-m)"/>
+<text x="560" y="176" font-size="12" fill="#B8B2C8" text-anchor="start">Even a covered secret can only be</text>
+<text x="560" y="194" font-size="12" fill="#B8B2C8" text-anchor="start">used, never read: no tool returns</text>
+<text x="560" y="212" font-size="12" fill="#B8B2C8" text-anchor="start">a value.</text>
+<text x="560" y="252" font-size="12" fill="#B8B2C8" text-anchor="start">&quot;Always ask&quot; environments (usually</text>
+<text x="560" y="270" font-size="12" fill="#B8B2C8" text-anchor="start">prod) ask every time, whatever</text>
+<text x="560" y="288" font-size="12" fill="#B8B2C8" text-anchor="start">the key covers.</text>
+</svg>
+<figcaption>One key per agent. A folder in the key&#x27;s scope includes secrets you add to it later.</figcaption>
+</figure>
+
 ## Make a key
 
 **App:** the **Agents** page, then **Connect an app…** (or **Settings → Access keys**).

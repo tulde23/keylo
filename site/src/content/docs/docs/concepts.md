@@ -64,7 +64,7 @@ put a secret in a non-secret field.
 Before Keylo shows, copies or exports a value, it checks that it's you, using your operating
 system's own check:
 
-| Windows | macOS | Linux | Phone |
+| Windows | macOS | Linux | Mobile |
 |---|---|---|---|
 | Windows Hello (face, fingerprint or PIN) | Touch ID or your password | your password, through polkit | fingerprint, face or screen lock |
 
@@ -86,7 +86,7 @@ never lets them read a value. See [Access keys](/docs/access-keys/).
 ## The activity log
 
 Keylo records every use of a secret and every change to your vault: who did it (you, the app, the
-command line, the phone, or an agent's key), what, and when. It records names, never values. See it
+command line, the mobile app, or an agent's key), what, and when. It records names, never values. See it
 on the app's **Activity** page or with `keylo audit --log`. Entries are kept for 90 days by default
 (`keylo config audit-days`).
 

@@ -4,7 +4,7 @@ description: The identity check, sessions, and why some actions always ask.
 ---
 
 Before Keylo shows, copies or uses a secret, it asks for your identity check: Windows Hello, Touch ID,
-polkit on Linux, or your fingerprint, face or screen lock on the phone.
+polkit on Linux, or your fingerprint, face or screen lock on a phone or tablet.
 
 This is a **presence check**: proof that a person is at the device right now. It is **not**
 encryption. Once the vault is open, values can be decrypted; the check guards the moment of use. Its
@@ -23,6 +23,34 @@ signed in. For a stolen disk, see [Encryption at rest](/docs/security/encryption
 `keylo config hello session|always|never`. A longer session means fewer prompts, but a bigger window
 in which someone, or something, can use secrets without checking again. Keylo also **locks when your
 screen locks**. Shortening the session takes effect at once.
+
+<figure class="diagram" data-diagram="session">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 190" role="img" aria-label="In session mode, one identity check opens a 15-minute window in which running commands and agent uses don&#x27;t ask again. Showing a value and every change still ask, inside the window too. The window ends after 15 minutes or when your screen locks.">
+<defs><marker id="session-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C4B5FD"/></marker><marker id="session-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#F87171"/></marker><marker id="session-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8C869B"/></marker></defs>
+<line x1="40" y1="80" x2="780" y2="80" stroke="#3A3548" stroke-width="2"/>
+<rect x="80" y="56" width="560" height="48" rx="10" fill="#241B3A" stroke="#6D28D9"/>
+<text x="360" y="85" font-size="12.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">session: 15 minutes by default</text>
+<circle cx="80" cy="80" r="9" fill="#6D28D9" stroke="#C4B5FD" stroke-width="2"/>
+<text x="80" y="42" font-size="12.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">identity check</text>
+<text x="640" y="42" font-size="12.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">ends; next use asks</text>
+<line x1="640" y1="52" x2="640" y2="108" stroke="#C4B5FD" stroke-width="2"/>
+<line x1="180" y1="106" x2="180" y2="122" stroke="#86EFAC" stroke-width="2"/>
+<text x="180" y="142" font-size="12" fill="#D0CBDD" text-anchor="middle">run a command</text>
+<text x="180" y="160" font-size="12" fill="#86EFAC" text-anchor="middle">no prompt</text>
+<line x1="330" y1="106" x2="330" y2="122" stroke="#86EFAC" stroke-width="2"/>
+<text x="330" y="142" font-size="12" fill="#D0CBDD" text-anchor="middle">agent uses a secret</text>
+<text x="330" y="160" font-size="12" fill="#86EFAC" text-anchor="middle">no prompt</text>
+<line x1="470" y1="106" x2="470" y2="122" stroke="#FCD34D" stroke-width="2"/>
+<text x="470" y="142" font-size="12" fill="#D0CBDD" text-anchor="middle">keylo get</text>
+<text x="470" y="160" font-size="12" fill="#FCD34D" text-anchor="middle">asks again</text>
+<line x1="580" y1="106" x2="580" y2="122" stroke="#FCD34D" stroke-width="2"/>
+<text x="580" y="142" font-size="12" fill="#D0CBDD" text-anchor="middle">edit a rule</text>
+<text x="580" y="160" font-size="12" fill="#FCD34D" text-anchor="middle">asks again</text>
+<text x="700" y="142" font-size="12" fill="#D0CBDD" text-anchor="middle">screen lock</text>
+<text x="700" y="160" font-size="12" fill="#B8B2C8" text-anchor="middle">ends it early</text>
+</svg>
+<figcaption>A session saves prompts for using secrets, never for reading them or loosening the rules.</figcaption>
+</figure>
 
 ## What always asks
 
@@ -47,8 +75,8 @@ agent's key, the secrets (and environments), the exact command or request, and t
 your identity check. The buttons only respond after a short delay, so a stray click can't answer,
 and unanswered requests are denied.
 
-## The phone
+## Mobile
 
-The phone app has no session setting. It locks when it leaves the screen for longer than you chose
-(1 minute by default), and always starts locked. Unlocking releases the vault key from the phone's
-secure hardware, so on the phone the check **is** what opens the vault.
+The mobile app has no session setting. It locks when it leaves the screen for longer than you chose
+(1 minute by default), and always starts locked. Unlocking releases the vault key from the device's
+secure hardware, so on mobile the check **is** what opens the vault.

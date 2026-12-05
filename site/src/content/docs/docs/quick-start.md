@@ -46,4 +46,4 @@ it, but it never sees the value. If it asks for a secret outside `dev`, Keylo as
 
 - [Concepts](/docs/concepts/): secrets, folders, types and how you unlock Keylo.
 - [How agents use secrets](/docs/agents/): what an agent can and can't do.
-- [Sync your devices](/docs/sync/): the same secrets on your computers and phone.
+- [Sync your devices](/docs/sync/): the same secrets on your computers, phones and tablets.

@@ -19,8 +19,8 @@ Start with these two commands:
 | "Keylo's settings were changed outside Keylo" | Something edited Keylo's files directly. The last approved version is in effect. Run `keylo policy review NAME`, or choose **Review** in the app, then accept or discard the change. See [Signed policy](/docs/security/signed-policy/). |
 | Sync says **Sync held** | Many secrets were deleted on one device. Choose **Review and delete everywhere…** or **Restore them**. See [Sync](/docs/sync/#when-many-secrets-are-deleted-at-once). |
 | A synced secret has a conflict | Choose **Resolve** on the banner and pick a version. |
-| The phone says Google Drive sign-in isn't set up | This build of the phone app can't use Google Drive yet. On iPhone, choose the folder in Files instead. |
-| The phone won't unlock | Keylo needs a screen lock. Set a PIN, pattern, password or passcode in your phone's settings. |
+| The mobile app says Google Drive sign-in isn't set up | This build of the mobile app can't use Google Drive yet. On iPhone, choose the folder in Files instead. |
+| The mobile app won't unlock | Keylo needs a screen lock. Set a PIN, pattern, password or passcode in your device's settings. |
 | "1Password CLI (op) isn't installed" or "isn't signed in" | Install `op`, then turn on **Integrate with 1Password CLI** in the 1Password app. |
 | AWS: "no region chosen" | Pass `--region`, set one (`keylo provider set aws region …`), or give your profile a region. |
 | AWS: credentials expired | `aws sso login --profile NAME`. |

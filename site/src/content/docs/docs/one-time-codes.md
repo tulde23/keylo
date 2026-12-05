@@ -1,6 +1,6 @@
 ---
 title: One-time codes
-description: Keep a site's two-factor setup key with its login, and get the current code in the app, the terminal, your phone or an agent's command.
+description: Keep a site's two-factor setup key with its login, and get the current code in the app, the terminal, your phone or tablet, or an agent's command.
 ---
 
 Many sites offer two-factor sign-in with an authenticator app. They show a QR code, and usually a
@@ -10,14 +10,14 @@ like an authenticator app.
 ## Add the setup key
 
 - **App:** edit the login and paste the key, or the `otpauth://` link, into **One-time code**.
-- **Phone:** the same, in the login's **One-time code** field.
+- **Mobile:** the same, in the login's **One-time code** field.
 - **Terminal:** `keylo otp github --set`. Keylo asks for the key, checks it, and shows the first code
   so you can finish the setup on the site.
 
 ## Get a code
 
 - **App:** open the login and choose **Show code**, or copy it.
-- **Phone:** open the login. The current code shows with a countdown.
+- **Mobile:** open the login. The current code shows with a countdown.
 - **Terminal:** `keylo otp github`, or `keylo otp github --clip` to copy it.
 - **In a command or for an agent:** `github:totp` means the current code. For example,
   `keylo run --env GITHUB_OTP=github:totp -- ./deploy.sh`. An agent gets a fresh code without ever

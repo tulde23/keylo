@@ -16,7 +16,7 @@ editUrl: false
 
 - what you did, what happened, and what you expected;
 - your Keylo version (`keylo version`, or **Settings → About** in the app);
-- your operating system, or your phone's model and Android or iOS version;
+- your operating system, or your device's model and Android or iOS version;
 - for the app, a screenshot if it helps.
 
 `keylo log` shows Keylo's recent errors and warnings. It never includes secret values.

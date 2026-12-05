@@ -1,6 +1,6 @@
 ---
 title: Install
-description: Install the Keylo desktop app and command line on Windows, macOS or Linux, or the phone app.
+description: Install the Keylo desktop app and command line on Windows, macOS or Linux, or the mobile app.
 ---
 
 Download Keylo from the [latest release on GitHub](https://github.com/tulde23/keylo/releases/latest).
@@ -78,9 +78,9 @@ The script lists anything your system is missing:
 The `keylo` command works on its own on a server, without any of these. `install.sh --uninstall`
 removes Keylo and leaves your secrets.
 
-## Phone
+## Mobile
 
-The Android app is in testing, and the iPhone app is coming soon. See [The phone app](/docs/phone-app/).
+The Android app is in testing, and the iPhone app is coming soon. See [The mobile app](/docs/mobile-app/).
 
 ## Check your download
 

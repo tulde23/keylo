@@ -9,7 +9,7 @@ harden it?
 ## The disk or laptop is stolen (powered off)
 
 - **Defense:** encryption at rest. A vault sealed by your OS needs your account; a vault file needs
-  its passphrase; a phone vault needs the phone's secure hardware and your screen lock.
+  its passphrase; a mobile vault needs the device's secure hardware and your screen lock.
 - **Gap:** a weak passphrase on a vault file, or an attacker who can also sign in as you.
 - **Harden:** add a **master passphrase** (`keylo passphrase set`), so even a signed-in or cloned disk
   needs it.
@@ -62,7 +62,7 @@ An agent you gave a key misbehaves: prompt-injected, or buggy.
 ## Shoulder-surfing and the clipboard
 
 - **Defense:** values stay hidden until you approve; copies clear themselves (30 seconds by default)
-  and skip clipboard history and cloud clipboards. On the phone, copies are marked sensitive and stay
+  and skip clipboard history and cloud clipboards. On mobile, copies are marked sensitive and stay
   on the device.
 - **Harden:** a shorter `clipboard-seconds`.
 

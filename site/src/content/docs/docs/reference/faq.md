@@ -47,10 +47,10 @@ Keylo is built for one person and their devices and agents. It has no shared vau
 or single sign-on. To share a secret with a team, you can [push it](/docs/linked-vaults/#push-secrets-to-another-vault)
 to 1Password or AWS Secrets Manager.
 
-## Is there a phone app?
+## Is there a mobile app?
 
-Yes. The Android app is in testing, and the iPhone app is coming soon. See
-[The phone app](/docs/phone-app/).
+Yes, for phones and tablets. The Android app is in testing, and the iPhone app is coming soon. See
+[The mobile app](/docs/mobile-app/).
 
 ## Is there a browser extension or autofill?
 

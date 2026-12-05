@@ -1,5 +1,6 @@
 ---
-// keylo.dev landing page. Matches the approved design (dark violet, aurora behind the hero).
+// keylo.dev landing page. Security-broker first: controlled access, the six checks, the Keylo
+// shell sandbox, the activity log; the personal vault comes after. Matches the approved artboard.
 import '@fontsource/inter/400.css';
 import '@fontsource/inter/500.css';
 import '@fontsource/inter/600.css';
@@ -12,15 +13,31 @@ import Mark from '../components/Mark.astro';
 import DownloadScript from '../components/DownloadScript.astro';
 import homeShot from '../assets/screens/desktop-home.png';
 
-// Phone screenshots are optional: until phone-list.png is added, a marked placeholder shows.
+// Mobile screenshots are optional: until phone-list.png is added, a marked placeholder shows.
 const screens = import.meta.glob<{ default: ImageMetadata }>('../assets/screens/phone-*.png', { eager: true });
-const phoneList = screens['../assets/screens/phone-list.png']?.default;
+const mobileList = screens['../assets/screens/phone-list.png']?.default;
 
 const GH = 'https://github.com/tulde23/keylo';
 const RELEASES = `${GH}/releases/latest`;
-const title = 'Keylo: your secrets, in hand. Your agents, hands off.';
+const title = 'Keylo: your agents use your secrets. They never see them.';
 const description =
-  'Keylo keeps your passwords, API keys and one-time codes in an encrypted vault on your computer and your phone. AI agents can use those secrets to run commands and call APIs, without ever reading them.';
+  'Keylo is a locked-down vault for your secrets: API keys, passwords, tokens and private files. You decide which secrets each AI agent may use, where it may send them and which commands may touch them. Values stay out of the agent\'s context, and every use is on the record.';
+
+const checks = [
+  { h: 'Its own key', p: 'Each agent gets an access key that covers only the folders and secrets you chose.', no: "No if it's out of scope" },
+  { h: 'Use, not read', p: 'Agents run commands and call APIs with a secret. No agent tool returns a value.', no: 'No to reading, always' },
+  { h: 'Allowed sites', p: 'A secret goes only to the hosts, paths and methods you list for it or its folder.', no: 'No to any other host' },
+  { h: 'Allowed commands', p: 'Limit a secret to aws or git push. Keylo starts the program itself, never through a shell.', no: 'No to pipes, chains or other programs' },
+  { h: 'You, in person', p: 'Anything outside a key, and every use of prod, asks for Windows Hello, Touch ID or your password.', no: 'No unless you approve' },
+  { h: 'Signed rules', p: 'Site and command rules are signed. A changed rule denies, and synced changes wait for your OK.', no: 'No if a rule was tampered with' },
+];
+const log = [
+  { t: '10:42:07', who: 'Claude Code', s: 'dev/github-token', r: 'ran gh', c: 'ok' },
+  { t: '10:42:31', who: 'Claude Code', s: 'dev/github-token', r: 'denied: curl not allowed', c: 'no' },
+  { t: '10:44:02', who: 'Cursor', s: 'orders-db@prod', r: 'you approved', c: 'ask' },
+  { t: '10:51:19', who: 'You, app', s: 'bank/login', r: 'viewed', c: '' },
+  { t: '11:03:45', who: 'Keylo shell', s: 'ci/deploy-key', r: 'called AWS', c: 'ok' },
+];
 ---
 <!doctype html>
 <html lang="en">
@@ -47,8 +64,9 @@ const description =
   <div class="wrap bar">
     <a href="/" class="brand" aria-label="Keylo home"><Mark size={30} /><span>Keylo</span></a>
     <nav class="navlinks" aria-label="Main">
-      <a href="#agents">For agents</a>
-      <a href="#you">For you</a>
+      <a href="#control">Access control</a>
+      <a href="#shell">Keylo shell</a>
+      <a href="#record">Activity log</a>
       <a href="#security">Security</a>
       <a href="/docs/">Docs</a>
       <a href={GH}>GitHub</a>
@@ -62,122 +80,263 @@ const description =
   <div class="aurora" aria-hidden="true"></div>
   <div class="wrap hero">
     <div class="hero-copy">
-      <span class="pill">Desktop · Phone · Command line · MCP</span>
-      <h1>Your secrets, in hand.<br><span>Your agents, hands off.</span></h1>
-      <p class="lead">Keylo keeps your passwords, API keys and one-time codes in an encrypted vault on your computer and your phone. And it lets AI agents use those secrets to run commands and call APIs, without ever reading the values.</p>
+      <h1>Your agents use your secrets. They never see them.</h1>
+      <p class="lead">Keylo is a locked-down vault for your secrets: API keys, passwords, tokens and private files. You decide which secrets each AI agent may use, which sites it may send them to and which commands may touch them. Values stay out of the agent's context, and every use is on the record.</p>
       <div class="ctas">
         <a href={RELEASES} data-download="windows" class="btn primary lg">Download for Windows</a>
-        <a href="#download" class="btn ghost lg">macOS, Linux and phone</a>
+        <a href="#shell" class="btn ghost lg">See the sandbox</a>
       </div>
-      <p class="fine">Free to use · Source available (<a href="/license/">BUSL-1.1</a>) · No account, no cloud of ours</p>
+      <p class="fine">Windows, macOS and Linux, with mobile apps. Free to use, source available (<a href="/license/">BUSL-1.1</a>). No account and no cloud of ours.</p>
     </div>
-    <div class="hero-art" aria-hidden="true">
-      <div class="term">
-        <div class="dots"><span></span><span></span><span></span></div>
-<pre><span class="c"># the agent asks Keylo to run it</span>
-<span class="k">run_with_secrets</span>(
-  command: "gh release list",
-  env: &#123; GH_TOKEN: "dev/github-token" &#125;
-)
-<span class="c"># the agent gets the output…</span>
-v2.5.0  Latest  2026-12-04
-<span class="c"># …and if the token shows up, it's redacted:</span>
-GH_TOKEN=<span class="r">[keylo:dev/github-token]</span></pre>
+
+    <figure class="panel hero-fig">
+      <svg viewBox="0 0 580 400" role="img" aria-label="An agent asks Keylo to use a token. Keylo checks the agent's key, the allowed host and command, and asks you for production. Keylo runs the command with the token and returns the output with the token redacted. A request to read the value is refused.">
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C4B5FD"/></marker>
+          <marker id="ahr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#F87171"/></marker>
+        </defs>
+        <rect x="8" y="120" width="130" height="150" rx="14" fill="#1D1A27" stroke="#3A3548"/>
+        <text x="73" y="150" text-anchor="middle" class="t-h" font-size="16">AI agent</text>
+        <text x="73" y="172" text-anchor="middle" class="t-m" font-size="12">Claude Code,</text>
+        <text x="73" y="188" text-anchor="middle" class="t-m" font-size="12">Cursor, a script</text>
+        <rect x="26" y="208" width="94" height="44" rx="8" fill="#14121B" stroke="#2A2635"/>
+        <text x="73" y="226" text-anchor="middle" class="t-code" font-size="10.5">key: dev-agent</text>
+        <text x="73" y="242" text-anchor="middle" class="t-code" font-size="10.5">scope: dev/</text>
+
+        <rect x="210" y="40" width="170" height="320" rx="16" fill="#241B3A" stroke="#6D28D9" stroke-width="1.5"/>
+        <text x="295" y="70" text-anchor="middle" class="t-h" font-size="17">Keylo</text>
+        <text x="295" y="88" text-anchor="middle" fill="#C4B5FD" font-size="11.5">checks every request</text>
+        <g font-size="12" fill="#E9E5F5">
+          <rect x="226" y="104" width="138" height="38" rx="8" fill="#1A1527" stroke="#3B2A63"/><text x="240" y="127">Key covers it?</text><path d="M344,119 l4,5 l8,-9" stroke="#86EFAC" stroke-width="2" fill="none"/>
+          <rect x="226" y="150" width="138" height="38" rx="8" fill="#1A1527" stroke="#3B2A63"/><text x="240" y="173">Allowed host?</text><path d="M344,165 l4,5 l8,-9" stroke="#86EFAC" stroke-width="2" fill="none"/>
+          <rect x="226" y="196" width="138" height="38" rx="8" fill="#1A1527" stroke="#3B2A63"/><text x="240" y="219">Allowed command?</text><path d="M344,211 l4,5 l8,-9" stroke="#86EFAC" stroke-width="2" fill="none"/>
+          <rect x="226" y="242" width="138" height="38" rx="8" fill="#1A1527" stroke="#3B2A63"/><text x="240" y="265">Prod? Ask you</text><path d="M344,257 l4,5 l8,-9" stroke="#86EFAC" stroke-width="2" fill="none"/>
+        </g>
+        <rect x="226" y="296" width="138" height="48" rx="8" fill="#14121B" stroke="#2A2635"/>
+        <text x="295" y="316" text-anchor="middle" class="t-b" font-size="11.5">Logged: who, what,</text>
+        <text x="295" y="332" text-anchor="middle" class="t-b" font-size="11.5">allowed or denied</text>
+
+        <rect x="440" y="110" width="132" height="70" rx="12" fill="#1D1A27" stroke="#3A3548"/>
+        <text x="506" y="138" text-anchor="middle" class="t-code" fill="#F4F2FA" font-size="12">gh release list</text>
+        <text x="506" y="160" text-anchor="middle" class="t-m" font-size="11.5">gets GH_TOKEN</text>
+        <rect x="440" y="214" width="132" height="70" rx="12" fill="#1D1A27" stroke="#3A3548"/>
+        <text x="506" y="242" text-anchor="middle" class="t-code" fill="#F4F2FA" font-size="12">api.github.com</text>
+        <text x="506" y="264" text-anchor="middle" class="t-m" font-size="11.5">only allowed host</text>
+
+        <g fill="#C4B5FD" font-size="11">
+          <line x1="140" y1="160" x2="206" y2="160" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#ah)"/>
+          <text x="173" y="150" text-anchor="middle">use</text>
+          <line x1="206" y1="232" x2="142" y2="232" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#ah)"/>
+          <text x="173" y="250" text-anchor="middle">output,</text>
+          <text x="173" y="264" text-anchor="middle">redacted</text>
+          <line x1="382" y1="145" x2="436" y2="145" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#ah)"/>
+          <line x1="506" y1="182" x2="506" y2="210" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#ah)"/>
+          <text x="409" y="135" text-anchor="middle">token</text>
+        </g>
+        <path d="M73,118 C73,40 150,22 206,40" stroke="#F87171" stroke-width="1.6" fill="none" stroke-dasharray="5 4" marker-end="url(#ahr)"/>
+        <text x="84" y="44" fill="#F87171" font-size="12">read the value</text>
+        <text x="84" y="60" fill="#F87171" font-size="12" font-weight="600">refused</text>
+        <rect x="18" y="300" width="182" height="60" rx="10" fill="#0F0E14" stroke="#2A2635"/>
+        <text x="30" y="324" class="t-code" fill="#8C869B" font-size="11">the agent sees</text>
+        <text x="30" y="344" class="t-code" fill="#F0ABFC" font-size="11">[keylo: dev/github-token]</text>
+      </svg>
+    </figure>
+  </div>
+</section>
+
+<section id="control" class="sec alt">
+  <div class="wrap stack">
+    <div class="intro">
+      <h2>Six checks stand between an agent and a secret.</h2>
+      <p>A pasted key or a .env file gives an agent the value for good, and it lands in logs and on its provider's servers. With Keylo the agent asks to use a secret, and each request passes every check below. Any one can say no.</p>
+    </div>
+    <div class="gates">
+      {checks.map((c) => (
+        <div class="gate"><h3>{c.h}</h3><p>{c.p}</p><p class="no">{c.no}</p></div>
+      ))}
+    </div>
+    <p class="body">Whatever passes comes back with the secret scrubbed from the output, and the request is written to the activity log either way. <a href="/docs/agents/">How agents use secrets →</a></p>
+  </div>
+</section>
+
+<section id="shell" class="sec">
+  <div class="wrap stack">
+    <div class="shell">
+      <div class="stack-sm">
+        <h2>Keylo shell: run an agent as someone with far less than you.</h2>
+        <p class="body">An agent you start runs as you, so it can read your SSH keys, cloud logins and exported tokens. Keylo shell starts it in a sandbox instead, with a short-lived key for only the secrets you name.</p>
+<pre class="code"><span class="c"># Claude Code, with one secret and nothing else</span>
+keylo shell --secret github-token -- claude
+
+<span class="c"># a folder of secrets, plus one extra site</span>
+keylo shell --category ci --allow-host registry.npmjs.org -- ./task.sh
+
+<span class="c"># save it, then start it again by name</span>
+keylo shell --category ci --save-profile ci-agent -- claude
+keylo shell --profile ci-agent</pre>
+        <p class="body">Or start one from the <b>Agents</b> page in the app. <a href="/docs/keylo-shell/">Read the Keylo shell guide →</a></p>
       </div>
-      <div class="phone">
-        <Mark size={56} dark="#7C3AED" light="#DDD6FE" />
-        <p class="ph-title">Keylo is locked</p>
-        <p class="ph-sub">Unlock to see your secrets</p>
-        <div class="ph-finger"></div>
-        <span class="ph-btn">Unlock</span>
-      </div>
+
+      <figure class="panel">
+        <svg viewBox="0 0 680 470" role="img" aria-label="Inside keylo shell, the agent has a scrubbed environment and a sealed key that can only run and call. Credential folders are hidden, policy files, startup files and git hooks are read-only, and the project stays writable. Network traffic goes through a proxy that allows only the secrets' hosts.">
+          <defs>
+            <marker id="sa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C4B5FD"/></marker>
+          </defs>
+          <text x="16" y="24" class="t-m" font-size="12.5">Your computer, your account</text>
+          <rect x="8" y="34" width="664" height="428" rx="16" fill="none" stroke="#2E2A3B"/>
+          <rect x="150" y="66" width="330" height="300" rx="14" fill="#211A33" stroke="#A78BFA" stroke-width="2" stroke-dasharray="8 5"/>
+          <text x="166" y="90" fill="#C4B5FD" font-family="Space Grotesk, sans-serif" font-size="14" font-weight="600">keylo shell sandbox</text>
+          <rect x="232" y="112" width="166" height="62" rx="12" fill="#2C2342" stroke="#6D28D9"/>
+          <text x="315" y="140" text-anchor="middle" class="t-h" font-size="15">claude</text>
+          <text x="315" y="160" text-anchor="middle" class="t-b" font-size="11.5">the agent</text>
+          <rect x="168" y="196" width="140" height="94" rx="10" fill="#17131F" stroke="#3B2A63"/>
+          <text x="180" y="216" fill="#E9E5F5" font-size="12" font-weight="600">Environment</text>
+          <text x="180" y="236" class="t-code" fill="#FCA5A5" font-size="10.5" text-decoration="line-through">GITHUB_TOKEN</text>
+          <text x="180" y="253" class="t-code" fill="#FCA5A5" font-size="10.5" text-decoration="line-through">AWS_SECRET_…</text>
+          <text x="180" y="270" class="t-code" fill="#86EFAC" font-size="10.5">Keylo key: scoped</text>
+          <rect x="322" y="196" width="142" height="94" rx="10" fill="#17131F" stroke="#3B2A63"/>
+          <text x="334" y="216" fill="#E9E5F5" font-size="12" font-weight="600">Sealed Keylo</text>
+          <text x="334" y="236" fill="#86EFAC" font-size="11.5">run, call: yes</text>
+          <text x="334" y="253" fill="#FCA5A5" font-size="11.5">get, otp, edit: no</text>
+          <text x="334" y="270" class="t-b" font-size="11.5">revoked on exit</text>
+          <rect x="168" y="306" width="296" height="44" rx="10" fill="#17131F" stroke="#3B2A63"/>
+          <text x="180" y="326" fill="#E9E5F5" font-size="12" font-weight="600">~/projects/app</text>
+          <text x="180" y="342" fill="#86EFAC" font-size="11">read and write</text>
+          <text x="330" y="333" class="t-b" font-size="11">.git/hooks: read-only</text>
+
+          <text x="24" y="70" fill="#E9E5F5" font-size="12" font-weight="600">Hidden</text>
+          <g class="t-code" font-size="11" fill="#8C869B">
+            <rect x="20" y="82" width="110" height="28" rx="7" fill="#14121B" stroke="#2A2635" stroke-dasharray="3 3"/><text x="32" y="100">~/.ssh</text>
+            <rect x="20" y="118" width="110" height="28" rx="7" fill="#14121B" stroke="#2A2635" stroke-dasharray="3 3"/><text x="32" y="136">~/.aws</text>
+            <rect x="20" y="154" width="110" height="28" rx="7" fill="#14121B" stroke="#2A2635" stroke-dasharray="3 3"/><text x="32" y="172">~/.config/gcloud</text>
+          </g>
+          <line x1="132" y1="132" x2="148" y2="132" stroke="#F87171" stroke-width="2"/>
+          <text x="24" y="226" fill="#E9E5F5" font-size="12" font-weight="600">Read-only</text>
+          <g class="t-code" font-size="11" fill="#B8B2C8">
+            <rect x="20" y="238" width="110" height="28" rx="7" fill="#14121B" stroke="#2A2635"/><text x="32" y="256">~/.bashrc</text>
+            <rect x="20" y="274" width="110" height="28" rx="7" fill="#14121B" stroke="#2A2635"/><text x="32" y="292">Keylo rules</text>
+          </g>
+
+          <text x="500" y="70" fill="#E9E5F5" font-size="12" font-weight="600">Network</text>
+          <rect x="496" y="150" width="160" height="56" rx="10" fill="#2C2342" stroke="#6D28D9"/>
+          <text x="576" y="174" text-anchor="middle" class="t-h" font-size="12.5">Keylo proxy</text>
+          <text x="576" y="192" text-anchor="middle" class="t-b" font-size="11">fails closed</text>
+          <line x1="400" y1="143" x2="492" y2="170" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#sa)"/>
+          <g class="t-code" font-size="11">
+            <rect x="510" y="230" width="146" height="28" rx="7" fill="#14121B" stroke="#2F5E43"/><text x="522" y="248" fill="#86EFAC">api.github.com</text>
+            <rect x="510" y="266" width="146" height="28" rx="7" fill="#14121B" stroke="#2F5E43"/><text x="522" y="284" fill="#86EFAC">api.anthropic.com</text>
+            <rect x="510" y="302" width="146" height="28" rx="7" fill="#14121B" stroke="#5E2F2F"/><text x="522" y="320" fill="#FCA5A5">paste.example</text>
+          </g>
+          <line x1="576" y1="208" x2="576" y2="226" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#sa)"/>
+          <line x1="498" y1="316" x2="506" y2="316" stroke="#F87171" stroke-width="2"/>
+          <text x="496" y="350" fill="#FCA5A5" font-size="11">blocked: not in any rule</text>
+
+          <text x="24" y="400" fill="#E9E5F5" font-size="12" font-weight="600">On exit</text>
+          <text x="24" y="420" class="t-b" font-size="12">the key is revoked. A short expiry backs that up if the process is killed.</text>
+          <text x="24" y="442" class="t-b" font-size="12">Every protection is on by default. Turning one off is shown in red and logged.</text>
+        </svg>
+      </figure>
+    </div>
+
+    <div class="scroll">
+      <table class="tbl">
+        <thead><tr><th>Protection</th><th>Linux</th><th>macOS</th><th>Windows</th></tr></thead>
+        <tbody>
+          <tr><td>Own key, sealed vault, clean environment</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+          <tr><td>Hidden and read-only files</td><td>Yes, bubblewrap or Landlock</td><td>Yes, sandbox-exec</td><td class="warn">Not yet</td></tr>
+          <tr><td>Network limited to allowed sites</td><td>Yes, enforced by the kernel</td><td>Yes, enforced by the kernel</td><td class="warn">Proxy; a program can bypass it</td></tr>
+        </tbody>
+      </table>
     </div>
   </div>
 </section>
 
-<section id="agents" class="sec">
-  <div class="wrap stack">
-    <div class="intro">
-      <span class="eyebrow">FOR YOUR AGENTS</span>
-      <h2>Every usual way of giving an agent a secret leaks it. Keylo doesn't.</h2>
-      <p>A .env file, a pasted key, an environment variable: the value ends up in the agent's context, its logs and its provider's servers. Keylo hands the secret to the command or the HTTP request instead, and removes it from what comes back.</p>
+<section id="record" class="sec alt">
+  <div class="wrap g2 split">
+    <div class="stack-sm">
+      <h2>Every use is on the record.</h2>
+      <p class="body">The activity log records each access: you in the app, you at the command line, and every agent key. It records denials too, so you see what an agent tried, not only what it got.</p>
+      <p class="body">The security score in the app points out what's loose: agents with wide keys, secrets with no site rules, protections turned off.</p>
     </div>
-    <div class="g3">
-      <div class="card"><h3>Run a command</h3><p>The secret reaches the program as an environment variable or a temporary file, and is hidden in its output.</p></div>
-      <div class="card"><h3>Call an API</h3><p>Keylo makes the request with the key added, and only to the sites you allow.</p></div>
-      <div class="card"><h3>You approve the rest</h3><p>Each agent gets its own access key. Anything outside it asks you first, with Windows Hello, Touch ID or your system password.</p></div>
+    <div class="scroll log">
+      <table class="tbl">
+        <thead><tr><th>Time</th><th>Who</th><th>Secret</th><th>Result</th></tr></thead>
+        <tbody>
+          {log.map((r) => (
+            <tr><td class="when">{r.t}</td><td>{r.who}</td><td class="mono">{r.s}</td><td class={r.c}>{r.r}</td></tr>
+          ))}
+        </tbody>
+      </table>
+      <p class="sample">Sample entries.</p>
     </div>
-    <a href="/docs/agents/" class="more">How agents use secrets →</a>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap g2 split">
+    <div class="stack-sm">
+      <h2>Servers, WSL and containers get only what they need.</h2>
+      <p class="body">Pick secrets or whole folders and publish them to a separate vault that unlocks with a passphrase. The server never holds the rest of your vault.</p>
+      <a href="/docs/servers-and-containers/" class="more">Servers, WSL and containers →</a>
+    </div>
+<pre class="code"><span class="c"># choose a secret and a folder, kept in sync</span>
+keylo headless add deploy-key work/ci/ --sync
+<span class="c"># write them where WSL or a container reads them</span>
+keylo headless publish --to ./keylo</pre>
   </div>
 </section>
 
 <section id="you" class="sec alt">
   <div class="wrap g2 you">
     <div class="stack-sm">
-      <span class="eyebrow">FOR YOU</span>
-      <h2>A vault on your desk and in your pocket.</h2>
-      <p class="body">Logins, API keys, SSH keys, cards, notes and one-time codes, in folders, with search. The phone app unlocks with your fingerprint or face, and keeps its key in the phone's secure hardware.</p>
+      <h2>And it's your own vault, on your computer and on mobile.</h2>
+      <p class="body">Logins, API keys, SSH keys, cards, notes, one-time codes and files such as certificates or a scan of your passport, in folders, with search. The mobile app unlocks with your fingerprint or face and keeps its key in the device's secure hardware.</p>
       <ul class="dots-list">
         <li>Sync between your devices through a folder in Google Drive or iCloud Drive. Your data never touches a server of ours.</li>
-        <li>Every use and every change is in an activity log you can read.</li>
         <li>Import from 1Password, Bitwarden or your browser, or link live to 1Password and AWS Secrets Manager.</li>
       </ul>
     </div>
     <div class="shots">
       <Image src={homeShot} alt="The Keylo desktop app's Home: a search box, pinned folders and secrets, and recent secrets" class="shot-desk" widths={[640, 1100]} sizes="(max-width: 860px) 100vw, 560px" />
-      {phoneList
-        ? <Image src={phoneList} alt="The Keylo phone app: a list of secrets in folders" class="shot-phone" widths={[240, 480]} sizes="200px" />
-        : <div class="shot-phone placeholder" role="img" aria-label="Phone app screenshot coming soon">[Phone screenshot: coming soon]</div>}
+      {mobileList
+        ? <Image src={mobileList} alt="The Keylo mobile app: a list of secrets in folders" class="shot-mobile" widths={[240, 480]} sizes="200px" />
+        : <div class="shot-mobile placeholder" role="img" aria-label="Mobile app screenshot coming soon">[Mobile screenshot: coming soon]</div>}
     </div>
   </div>
 </section>
 
 <section id="security" class="sec">
   <div class="wrap stack">
-    <div class="intro">
-      <span class="eyebrow">SECURITY</span>
-      <h2>Encrypted on your device, unlocked by you, logged for you.</h2>
-    </div>
+    <div class="intro"><h2>Built to fail closed.</h2></div>
     <div class="g3">
-      <div class="rule"><h3>Encrypted at rest</h3><p>AES-256-GCM, with the key held by your operating system: Windows, the macOS Keychain, your Linux keyring, or the phone's secure hardware.</p></div>
-      <div class="rule"><h3>You are the gate</h3><p>Showing a value, widening an agent's access or deleting asks for Windows Hello, Touch ID, your fingerprint or your password.</p></div>
-      <div class="rule"><h3>Rules that can't be quietly changed</h3><p>Where a secret may be sent and which commands may use it are signed, so a rule changed behind Keylo's back has no effect.</p></div>
+      <div class="rule"><h3>Encrypted at rest</h3><p>AES-256-GCM, with the key held by your system: Windows Hello and the TPM, the macOS Keychain, your Linux keyring, or your mobile device's secure hardware.</p></div>
+      <div class="rule"><h3>Denied unless allowed</h3><p>A missing rule, a broken signature or an unknown host means no. A sandbox whose secrets have no site rules reaches no other site.</p></div>
+      <div class="rule"><h3>Plain about its limits</h3><p>A program you hand a secret to can still misuse it, and malware running as you while Keylo is unlocked is out of reach. Keylo limits which programs and sites get it.</p></div>
     </div>
-    <a href="/docs/security/" class="more">Read how Keylo protects your secrets →</a>
+    <a href="/docs/security/" class="more">Read the security model and attack vectors →</a>
   </div>
 </section>
 
 <section id="download" class="sec alt">
   <div class="wrap g2 dl">
     <div class="stack-sm">
-      <h2>Set up in three commands.</h2>
-      <p class="body">Install the desktop app or just the command line, add a secret, and give your agent a key of its own.</p>
+      <h2>Lock it down in three commands.</h2>
+      <p class="body">Add a secret, limit where it can go, and give your agent a key of its own.</p>
       <div class="dl-btns">
         <a href={RELEASES} data-download="windows" class="btn primary">Windows</a>
         <a href={RELEASES} data-download="macos" class="btn ghost">macOS</a>
         <a href={RELEASES} data-download="linux" class="btn ghost">Linux</a>
-        <span class="btn ghost soon" aria-disabled="true">iPhone · Coming soon</span>
+        <span class="btn ghost soon" aria-disabled="true">iOS · Coming soon</span>
         <span class="btn ghost soon" aria-disabled="true">Android · Coming soon</span>
       </div>
       <p class="fine">Windows 10 or 11 (x64) · macOS on Apple silicon · Linux x64 and ARM64. Other files, winget and Chocolatey: <a href="/docs/install/">Install</a>.</p>
     </div>
 <pre class="code"><span class="c"># 1. add a secret (the value is asked for, never shown)</span>
 keylo set github-token --category dev
-<span class="c"># 2. use it in a command</span>
-keylo run --env GITHUB_TOKEN=github-token -- gh repo list
+<span class="c"># 2. it may only go to GitHub, and only through gh</span>
+keylo set github-token --allow api.github.com --allow-command gh
 <span class="c"># 3. give Claude Code its own key for the dev folder</span>
 keylo keys create "Claude Code" --category dev --add-to-claude</pre>
-  </div>
-</section>
-
-<section class="sec tight">
-  <div class="wrap stack-sm">
-    <h2 class="h2-sm">What Keylo doesn't do</h2>
-    <div class="g3 nots">
-      <p>It can't protect a secret from a program you hand it to: a command that prints or sends its token still can. Keylo limits which programs and sites get it.</p>
-      <p>It doesn't protect against malware already running as you while Keylo is unlocked.</p>
-      <p>It doesn't host your data. Sync goes through your own Google Drive or iCloud Drive folder, so if you lose every device and your backup, Keylo can't restore it.</p>
-    </div>
   </div>
 </section>
 </main>
@@ -195,7 +354,7 @@ keylo keys create "Claude Code" --category dev --add-to-claude</pre>
 <style is:global>
   *, *::before, *::after { box-sizing: border-box; }
   html { scroll-behavior: smooth; }
-  body { margin: 0; background: #14121B; color: #F4F2FA; font-family: Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  body { margin: 0; background: #14121B; color: #F4F2FA; font-family: Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow-x: clip; }
   a { color: #C4B5FD; text-decoration: none; }
   a:hover { color: #DDD6FE; }
   :focus-visible { outline: 2px solid #A78BFA; outline-offset: 3px; border-radius: 6px; }
@@ -209,7 +368,7 @@ keylo keys create "Claude Code" --category dev --add-to-claude</pre>
   .brand { display: flex; align-items: center; gap: 10px; color: #F4F2FA; }
   .brand span { font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 21px; letter-spacing: .2px; }
   .brand:hover { color: #F4F2FA; }
-  .navlinks { display: flex; gap: 28px; font-size: 15px; }
+  .navlinks { display: flex; gap: 26px; font-size: 15px; }
   .navlinks a { color: #B8B2C8; }
   .navlinks a:hover { color: #F4F2FA; }
 
@@ -224,49 +383,64 @@ keylo keys create "Claude Code" --category dev --add-to-claude</pre>
 
   .hero-sec { position: relative; overflow: hidden; }
   .aurora { position: absolute; inset: -120px -200px auto -200px; height: 760px; pointer-events: none;
-    background: radial-gradient(38% 42% at 70% 40%, rgba(147,51,234,.38), transparent 70%),
-                radial-gradient(30% 36% at 85% 70%, rgba(109,40,217,.32), transparent 70%),
-                radial-gradient(40% 40% at 20% 10%, rgba(167,139,250,.10), transparent 70%); }
-  .hero { position: relative; display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 48px; align-items: center; padding-top: 96px; padding-bottom: 104px; }
-  .hero-copy { display: flex; flex-direction: column; gap: 26px; }
-  .pill { align-self: flex-start; border: 1px solid #3A3548; background: #1D1A27; color: #C4B5FD; border-radius: 999px; padding: 6px 14px; font-size: 13px; font-weight: 500; }
-  h1 { margin: 0; font-weight: 700; font-size: 58px; line-height: 1.04; letter-spacing: -1px; }
-  h1 span { color: #C4B5FD; }
+    background: radial-gradient(38% 42% at 70% 40%, rgba(147,51,234,.30), transparent 70%),
+                radial-gradient(30% 36% at 85% 70%, rgba(109,40,217,.26), transparent 70%),
+                radial-gradient(40% 40% at 20% 10%, rgba(167,139,250,.08), transparent 70%); }
+  .hero { position: relative; display: grid; grid-template-columns: minmax(0,.95fr) minmax(0,1.05fr); gap: 48px; align-items: center; padding-top: 88px; padding-bottom: 96px; }
+  .hero-copy { display: flex; flex-direction: column; gap: 24px; }
+  h1 { margin: 0; font-weight: 700; font-size: 56px; line-height: 1.04; letter-spacing: -1px; }
   .lead { margin: 0; font-size: 19px; line-height: 1.6; color: #B8B2C8; max-width: 560px; }
   .ctas { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-  .fine { margin: 0; font-size: 13.5px; color: #8C869B; line-height: 1.6; }
+  .fine { margin: 0; font-size: 14px; color: #8C869B; line-height: 1.6; }
   .fine a { color: #B8B2C8; text-decoration: underline; text-decoration-color: #3A3548; }
 
-  .hero-art { position: relative; height: 540px; }
-  .term { position: absolute; left: 0; top: 230px; width: 360px; max-width: 72%; z-index: 1; border-radius: 16px; background: #1B1A21; border: 1px solid #2E2A3B; box-shadow: 0 30px 80px rgba(0,0,0,.5); overflow: hidden; }
-  .dots { display: flex; gap: 7px; padding: 12px 14px; border-bottom: 1px solid #2A2635; }
-  .dots span { width: 10px; height: 10px; border-radius: 50%; background: #3A3548; }
-  .term pre { margin: 0; padding: 18px 18px 22px; font-family: 'JetBrains Mono', monospace; font-size: 12.5px; line-height: 1.75; color: #D8D3E6; white-space: pre-wrap; }
-  .c { color: #8C869B; } .k { color: #C4B5FD; } .r { color: #F0ABFC; }
-  .phone { position: absolute; right: 0; top: 0; width: 230px; height: 470px; border-radius: 38px; background: #1B1A21; border: 8px solid #22202B; box-shadow: 0 0 0 1px #3A3548, 0 30px 80px rgba(0,0,0,.6); display: flex; flex-direction: column; align-items: center; padding: 70px 18px 0; gap: 12px; }
-  .ph-title { margin: 6px 0 0; font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 19px; }
-  .ph-sub { margin: 0; font-size: 12.5px; color: #8C869B; text-align: center; }
-  .ph-finger { margin-top: 58px; width: 52px; height: 52px; border-radius: 14px; border: 2px solid #A78BFA; }
-  .ph-btn { margin-top: 18px; background: #6D28D9; color: #fff; border-radius: 12px; padding: 11px 22px; font-size: 13px; font-weight: 600; }
+  .panel { margin: 0; background: #17151F; border: 1px solid #2A2635; border-radius: 20px; padding: 20px; }
+  .hero-fig { background: rgba(23,21,31,.85); }
+  .panel svg { width: 100%; height: auto; display: block; font-family: Inter, system-ui, sans-serif; }
+  .t-h { fill: #F4F2FA; font-family: 'Space Grotesk', sans-serif; font-weight: 600; }
+  .t-m { fill: #8C869B; }
+  .t-b { fill: #B8B2C8; }
+  .t-code { font-family: 'JetBrains Mono', monospace; fill: #B8B2C8; }
+  .c { color: #8C869B; }
 
   .sec { border-top: 1px solid #2A2635; padding: 96px 0; }
   .sec.alt { background: #17151F; }
-  .sec.tight { padding: 80px 0; }
-  .stack { display: flex; flex-direction: column; gap: 44px; }
+  .stack { display: flex; flex-direction: column; gap: 40px; }
   .stack-sm { display: flex; flex-direction: column; gap: 16px; }
-  .intro { max-width: 760px; display: flex; flex-direction: column; gap: 14px; }
-  .eyebrow { color: #A78BFA; font-weight: 600; font-size: 14px; letter-spacing: .6px; }
+  .intro { max-width: 780px; display: flex; flex-direction: column; gap: 14px; }
   h2 { margin: 0; font-size: 42px; line-height: 1.1; letter-spacing: -.5px; }
-  .h2-sm { font-size: 32px; }
   .intro p, .body { margin: 0; font-size: 17px; line-height: 1.65; color: #B8B2C8; }
+  .body b { color: #F4F2FA; font-weight: 600; }
   .g2 { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 24px; }
   .g3 { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 20px; }
-  .card { background: #1B1A21; border: 1px solid #2A2635; border-radius: 16px; padding: 26px; display: flex; flex-direction: column; gap: 10px; }
-  .card h3 { margin: 0; font-size: 18px; }
-  .card p, .rule p { margin: 0; font-size: 15px; line-height: 1.6; color: #B8B2C8; }
+  .split { gap: 56px; align-items: center; }
   .rule { border-top: 2px solid #6D28D9; padding-top: 18px; display: flex; flex-direction: column; gap: 8px; }
   .rule h3 { margin: 0; font-size: 17px; font-family: Inter, sans-serif; font-weight: 600; }
+  .rule p { margin: 0; font-size: 15px; line-height: 1.6; color: #B8B2C8; }
   .more { font-weight: 600; font-size: 15.5px; align-self: flex-start; }
+
+  .gates { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); border-top: 2px solid #6D28D9; }
+  .gate { padding: 22px 18px 0; border-left: 1px solid #2A2635; display: flex; flex-direction: column; gap: 8px; }
+  .gate:first-child { border-left: 0; padding-left: 0; }
+  .gate h3 { margin: 0; font-size: 17px; }
+  .gate p { margin: 0; font-size: 14.5px; line-height: 1.55; color: #B8B2C8; }
+  .gate p.no { font-size: 13.5px; color: #FCA5A5; }
+
+  .shell { display: grid; grid-template-columns: minmax(0,.8fr) minmax(0,1.2fr); gap: 56px; align-items: start; }
+  .code { margin: 0; background: #0F0E14; border: 1px solid #2A2635; border-radius: 14px; padding: 20px 22px; font-family: 'JetBrains Mono', monospace; font-size: 13.5px; line-height: 1.85; color: #D8D3E6; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+  .scroll { overflow-x: auto; }
+  .tbl { width: 100%; min-width: 560px; border-collapse: collapse; font-size: 14.5px; }
+  .tbl th { text-align: left; font-weight: 500; color: #8C869B; padding: 10px 12px; border-bottom: 1px solid #2A2635; }
+  .tbl td { padding: 11px 12px; border-bottom: 1px solid #221F2C; color: #D8D3E6; }
+  .tbl td.warn, .tbl td.ask { color: #FCD34D; }
+  .tbl td.ok { color: #86EFAC; }
+  .tbl td.no { color: #FCA5A5; }
+  .tbl td.when { color: #8C869B; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .tbl td.mono { font-family: 'JetBrains Mono', monospace; font-size: 12.5px; }
+  .log { background: #14121B; border: 1px solid #2A2635; border-radius: 16px; padding: 8px 6px; }
+  .log .tbl { min-width: 500px; }
+  .sample { margin: 6px 12px 8px; font-size: 13px; color: #8C869B; }
 
   .you { align-items: center; gap: 64px; }
   .dots-list { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; font-size: 15.5px; color: #D8D3E6; line-height: 1.55; }
@@ -274,41 +448,41 @@ keylo keys create "Claude Code" --category dev --add-to-claude</pre>
   .dots-list li::before { content: '●'; color: #A78BFA; flex: none; }
   .shots { position: relative; padding-bottom: 40px; padding-right: 60px; }
   .shot-desk { width: 100%; height: auto; border-radius: 14px; border: 1px solid #2E2A3B; box-shadow: 0 30px 80px rgba(0,0,0,.5); display: block; }
-  .shot-phone { position: absolute; right: 0; bottom: 0; width: 34%; max-width: 200px; height: auto; border-radius: 22px; border: 6px solid #22202B; box-shadow: 0 0 0 1px #3A3548, 0 20px 60px rgba(0,0,0,.6); }
+  .shot-mobile { position: absolute; right: 0; bottom: 0; width: 34%; max-width: 200px; height: auto; border-radius: 22px; border: 6px solid #22202B; box-shadow: 0 0 0 1px #3A3548, 0 20px 60px rgba(0,0,0,.6); }
+  .shot-mobile.placeholder { aspect-ratio: 9 / 19; display: flex; align-items: center; justify-content: center; text-align: center; padding: 12px; background: #1B1A21; color: #8C869B; font-size: 12px; }
 
-  .shot-phone.placeholder { aspect-ratio: 9 / 19; display: flex; align-items: center; justify-content: center; text-align: center; padding: 12px; background: #1B1A21; color: #8C869B; font-size: 12px; }
   .dl { gap: 56px; align-items: start; }
   .dl-btns { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
-  .code { margin: 0; background: #0F0E14; border: 1px solid #2A2635; border-radius: 16px; padding: 24px; font-family: 'JetBrains Mono', monospace; font-size: 13.5px; line-height: 1.9; color: #D8D3E6; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .nots { font-size: 15px; line-height: 1.6; color: #B8B2C8; }
-  .nots p { margin: 0; }
 
   .foot { border-top: 1px solid #2A2635; padding: 40px 0 56px; }
   .foot-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 24px; font-size: 14px; color: #8C869B; }
   .foot nav { display: flex; flex-wrap: wrap; gap: 24px; }
   .foot nav a { color: #B8B2C8; }
 
+  @media (max-width: 1060px) {
+    .gates { grid-template-columns: repeat(3, minmax(0,1fr)); row-gap: 24px; }
+    .gate:nth-child(4) { border-left: 0; padding-left: 0; }
+    .navlinks a[href="/docs/"], .navlinks a[href^="https://github"] { display: none; }
+  }
   @media (max-width: 860px) {
     .wrap { padding: 0 20px; }
-    .g2, .g3, .hero { grid-template-columns: minmax(0,1fr); }
+    .g2, .g3, .hero, .shell { grid-template-columns: minmax(0,1fr); }
     .navlinks { display: none; }
     .hero { padding-top: 56px; padding-bottom: 64px; gap: 40px; }
     h1 { font-size: 42px; }
     h2 { font-size: 32px; }
     .sec { padding: 64px 0; }
-    .hero-art { height: 520px; }
-    .phone { width: 200px; height: 410px; padding-top: 56px; }
-    .term { max-width: 78%; top: 220px; }
-    .you { gap: 40px; }
+    .split, .you { gap: 40px; }
   }
-  @media (max-width: 600px) {
-    .hero-art { height: auto; }
-    .phone { display: none; }
-    .term { position: static; width: 100%; max-width: none; }
+  @media (max-width: 560px) {
+    .gates { grid-template-columns: minmax(0,1fr); }
+    .gate { border-left: 0; padding-left: 0; border-top: 1px solid #2A2635; padding-bottom: 4px; }
+    .gate:first-child { border-top: 0; }
+    .panel { padding: 12px; }
   }
   @media (max-width: 420px) {
     h1 { font-size: 36px; }
-    .term pre { font-size: 11px; }
+    .code { font-size: 12px; }
   }
   @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 </style>
