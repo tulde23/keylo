@@ -3217,20 +3217,20 @@ export interface VaultLike {
  */
     add(input: SecretInput) /*throws*/: SecretSummary;
 /**
- * The logins that fit an app (`package`, Android) or website (`domain`), best first: ones the
+ * The logins that fit an app (`app_id`: its Android package) or website (`domain`), best first: ones the
  * person picked for it before, then the same address, the same site, and a guess from the app's
  * name. Only secrets with a password field.
  */
-    autofillMatches(domain: string | undefined, package_: string | undefined) /*throws*/: Array<AutofillMatch>;
+    autofillMatches(domain: string | undefined, appId: string | undefined) /*throws*/: Array<AutofillMatch>;
 /**
  * Remembers that the person filled `name` into this app or site, so it's offered first next time.
  */
-    autofillRemember(name: string, domain: string | undefined, package_: string | undefined) /*throws*/: void;
+    autofillRemember(name: string, domain: string | undefined, appId: string | undefined) /*throws*/: void;
 /**
  * Saves a login the phone offered to keep after the person signed in somewhere. Adds a Login
  * (in `folder`, if given) named after the site or app; an existing name gets " 2", " 3"….
  */
-    autofillSave(title: string, username: string | undefined, password: string, domain: string | undefined, package_: string | undefined, folder: string | undefined) /*throws*/: SecretSummary;
+    autofillSave(title: string, username: string | undefined, password: string, domain: string | undefined, appId: string | undefined, folder: string | undefined) /*throws*/: SecretSummary;
 /**
  * The username and password to fill from a secret: its first username and password fields (a
  * one-value secret's value is the password). The app asks the person to confirm it's them first.
@@ -3465,18 +3465,18 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
- * The logins that fit an app (`package`, Android) or website (`domain`), best first: ones the
+ * The logins that fit an app (`app_id`: its Android package) or website (`domain`), best first: ones the
  * person picked for it before, then the same address, the same site, and a guess from the app's
  * name. Only secrets with a password field.
  */
-    autofillMatches(domain: string | undefined, package_: string | undefined): Array<AutofillMatch> /*throws*/ {
+    autofillMatches(domain: string | undefined, appId: string | undefined): Array<AutofillMatch> /*throws*/ {
     const __rb: Uint8Array = uniffiCaller.rustCallWithError(
             /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
             /*caller:*/ (callStatus) => {
                 return nativeModule().uniffi_keylo_ffi_fn_method_vault_autofill_matches(
                 uniffiTypeVaultObjectFactory.clonePointer(this),
         FfiConverterOptionalString.lower(domain, nativeModule().rustbuffer_alloc),
-        FfiConverterOptionalString.lower(package_, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(appId, nativeModule().rustbuffer_alloc),
                 callStatus);
             },
             /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
@@ -3491,13 +3491,13 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
 /**
  * Remembers that the person filled `name` into this app or site, so it's offered first next time.
  */
-    autofillRemember(name: string, domain: string | undefined, package_: string | undefined): void /*throws*/ {uniffiCaller.rustCallWithError(
+    autofillRemember(name: string, domain: string | undefined, appId: string | undefined): void /*throws*/ {uniffiCaller.rustCallWithError(
             /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
             /*caller:*/ (callStatus) => { nativeModule().uniffi_keylo_ffi_fn_method_vault_autofill_remember(
                 uniffiTypeVaultObjectFactory.clonePointer(this),
         FfiConverterString.lower(name, nativeModule().rustbuffer_alloc),
         FfiConverterOptionalString.lower(domain, nativeModule().rustbuffer_alloc),
-        FfiConverterOptionalString.lower(package_, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(appId, nativeModule().rustbuffer_alloc),
                 callStatus);
             },
             /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
@@ -3508,7 +3508,7 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
  * Saves a login the phone offered to keep after the person signed in somewhere. Adds a Login
  * (in `folder`, if given) named after the site or app; an existing name gets " 2", " 3"….
  */
-    autofillSave(title: string, username: string | undefined, password: string, domain: string | undefined, package_: string | undefined, folder: string | undefined): SecretSummary /*throws*/ {
+    autofillSave(title: string, username: string | undefined, password: string, domain: string | undefined, appId: string | undefined, folder: string | undefined): SecretSummary /*throws*/ {
     const __rb: Uint8Array = uniffiCaller.rustCallWithError(
             /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
             /*caller:*/ (callStatus) => {
@@ -3518,7 +3518,7 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
         FfiConverterOptionalString.lower(username, nativeModule().rustbuffer_alloc),
         FfiConverterString.lower(password, nativeModule().rustbuffer_alloc),
         FfiConverterOptionalString.lower(domain, nativeModule().rustbuffer_alloc),
-        FfiConverterOptionalString.lower(package_, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(appId, nativeModule().rustbuffer_alloc),
         FfiConverterOptionalString.lower(folder, nativeModule().rustbuffer_alloc),
                 callStatus);
             },
@@ -4538,13 +4538,13 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_add() !== 48316) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_add");
     }
-    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_matches() !== 16830) {
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_matches() !== 54208) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_autofill_matches");
     }
-    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_remember() !== 5958) {
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_remember() !== 19111) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_autofill_remember");
     }
-    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_save() !== 53089) {
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_save() !== 10151) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_autofill_save");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_values() !== 56362) {

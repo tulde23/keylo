@@ -1105,9 +1105,9 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_fn_method_syncfolder_create_dir(uniffiSelf: bigint, dir: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_keylo_ffi_fn_constructor_vault_new(dataDir: Uint8Array, keys: bigint, uniffi_out_err: UniffiRustCallStatus): bigint;
     uniffi_keylo_ffi_fn_method_vault_add(uniffiSelf: bigint, input: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
-    uniffi_keylo_ffi_fn_method_vault_autofill_matches(uniffiSelf: bigint, domain: Uint8Array, package: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
-    uniffi_keylo_ffi_fn_method_vault_autofill_remember(uniffiSelf: bigint, name: Uint8Array, domain: Uint8Array, package: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
-    uniffi_keylo_ffi_fn_method_vault_autofill_save(uniffiSelf: bigint, title: Uint8Array, username: Uint8Array, password: Uint8Array, domain: Uint8Array, package: Uint8Array, folder: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_autofill_matches(uniffiSelf: bigint, domain: Uint8Array, appId: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_autofill_remember(uniffiSelf: bigint, name: Uint8Array, domain: Uint8Array, appId: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
+    uniffi_keylo_ffi_fn_method_vault_autofill_save(uniffiSelf: bigint, title: Uint8Array, username: Uint8Array, password: Uint8Array, domain: Uint8Array, appId: Uint8Array, folder: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_autofill_values(uniffiSelf: bigint, name: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_backup_create(uniffiSelf: bigint, path: Uint8Array, password: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_backup_preview(uniffiSelf: bigint, path: Uint8Array, password: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;

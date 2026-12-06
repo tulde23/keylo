@@ -72,15 +72,16 @@ fn key(domain: Option<&str>, package: Option<&str>) -> Option<String> {
 
 #[uniffi::export]
 impl Vault {
-    /// The logins that fit an app (`package`, Android) or website (`domain`), best first: ones the
+    /// The logins that fit an app (`app_id`: its Android package) or website (`domain`), best first: ones the
     /// person picked for it before, then the same address, the same site, and a guess from the app's
     /// name. Only secrets with a password field.
-    pub fn autofill_matches(&self, domain: Option<String>, package: Option<String>) -> Result<Vec<AutofillMatch>> {
+    pub fn autofill_matches(&self, domain: Option<String>, app_id: Option<String>) -> Result<Vec<AutofillMatch>> {
         ensure_unlocked()?;
         let types = self.catalog().all()?;
         let secrets = self.store.list()?;
         let host = domain.as_deref().and_then(host_of);
-        let package = package.filter(|p| !p.trim().is_empty()).map(|p| p.trim().to_lowercase());
+        // `app_id`, not `package`: that's a reserved word in the generated JavaScript.
+        let package = app_id.filter(|p| !p.trim().is_empty()).map(|p| p.trim().to_lowercase());
         let guess = if host.is_none() { package.as_deref().and_then(site_from_package) } else { None };
         let chosen: Vec<String> = key(domain.as_deref(), package.as_deref()).and_then(|k| self.lists().autofill.get(&k).cloned()).unwrap_or_default();
 
@@ -128,9 +129,9 @@ impl Vault {
     }
 
     /// Remembers that the person filled `name` into this app or site, so it's offered first next time.
-    pub fn autofill_remember(&self, name: String, domain: Option<String>, package: Option<String>) -> Result<()> {
+    pub fn autofill_remember(&self, name: String, domain: Option<String>, app_id: Option<String>) -> Result<()> {
         ensure_unlocked()?;
-        let Some(k) = key(domain.as_deref(), package.as_deref()) else { return Ok(()) };
+        let Some(k) = key(domain.as_deref(), app_id.as_deref()) else { return Ok(()) };
         let mut lists = self.lists();
         let names = lists.autofill.entry(k).or_default();
         names.retain(|n| !keylo_core::eq_ic(n, &name));
@@ -167,12 +168,12 @@ impl Vault {
 
     /// Saves a login the phone offered to keep after the person signed in somewhere. Adds a Login
     /// (in `folder`, if given) named after the site or app; an existing name gets " 2", " 3"….
-    pub fn autofill_save(&self, title: String, username: Option<String>, password: String, domain: Option<String>, package: Option<String>, folder: Option<String>) -> Result<SecretSummary> {
+    pub fn autofill_save(&self, title: String, username: Option<String>, password: String, domain: Option<String>, app_id: Option<String>, folder: Option<String>) -> Result<SecretSummary> {
         ensure_unlocked()?;
         if password.is_empty() {
             return Err(KeyloError::Failed { message: "There's no password to save.".into() });
         }
-        let url = domain.as_deref().and_then(host_of).map(|h| format!("https://{h}")).or_else(|| package.as_ref().map(|p| format!("androidapp://{p}")));
+        let url = domain.as_deref().and_then(host_of).map(|h| format!("https://{h}")).or_else(|| app_id.as_ref().map(|p| format!("androidapp://{p}")));
         let mut fields = std::collections::HashMap::from([("password".to_string(), password)]);
         if let Some(u) = username.filter(|u| !u.is_empty()) {
             fields.insert("username".into(), u);
@@ -197,7 +198,7 @@ impl Vault {
             i += 1;
         }
         let summary = self.add(crate::SecretInput { name, folder, type_id: Some("login".into()), fields, notes: None })?;
-        let _ = self.autofill_remember(summary.name.clone(), domain, package);
+        let _ = self.autofill_remember(summary.name.clone(), domain, app_id);
         Ok(summary)
     }
 }
