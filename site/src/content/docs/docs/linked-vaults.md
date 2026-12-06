@@ -13,6 +13,10 @@ hiding of values and activity log.
 Keylo talks to both vaults through their own command-line tools. It never handles your sign-in for
 them.
 
+A link stays on the device where you made it. [Sync](/docs/sync/) doesn't copy it to your other
+devices, since they may not have the vault's tool or be signed in to it. To use the item on another
+computer, link it there too.
+
 <figure class="diagram" data-diagram="linked">
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 230" role="img" aria-label="Keylo stores only where a linked secret points, such as prod-db pointing at prod/db in AWS. On each use Keylo asks the aws or op command-line tool, signed in as you, for the value, and hands it to the command. The value isn&#x27;t saved in Keylo&#x27;s vault.">
 <defs><marker id="linked-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C4B5FD"/></marker><marker id="linked-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#F87171"/></marker><marker id="linked-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8C869B"/></marker></defs>
