@@ -131,11 +131,13 @@ pub struct ConflictCopy {
 /// What's pinned and recently opened on this phone (not synced, like the desktop's).
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-struct Lists {
+pub(crate) struct Lists {
     pinned: Vec<String>,
     recent: Vec<String>,
     /// When a backup was last made on this phone, milliseconds since 1970.
     last_backup_ms: Option<i64>,
+    /// Autofill: the logins the person picked for an app ("app:com.example") or site ("web:example.com"), newest first.
+    pub(crate) autofill: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 const RECENT_MAX: usize = 8;
@@ -334,11 +336,11 @@ impl Vault {
         self.dir.join("mobile-lists.json")
     }
 
-    fn lists(&self) -> Lists {
+    pub(crate) fn lists(&self) -> Lists {
         std::fs::read(self.lists_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
     }
 
-    fn save_lists(&self, lists: &Lists) -> Result<()> {
+    pub(crate) fn save_lists(&self, lists: &Lists) -> Result<()> {
         let bytes = serde_json::to_vec_pretty(lists).map_err(|e| KeyloError::Failed { message: e.to_string() })?;
         std::fs::write(self.lists_path(), bytes).map_err(|e| KeyloError::Failed { message: format!("Couldn't save: {e}") })
     }

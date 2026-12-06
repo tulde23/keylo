@@ -172,6 +172,7 @@ fn a_phone_vault_end_to_end() {
     assert!(!vault.delete("pin".into()).unwrap());
 
     phone_tools(&vault, &dir);
+    autofill(&vault);
 
     // Settings are readable while locked.
     vault.lock();
@@ -312,7 +313,7 @@ fn phone_tools(vault: &Vault, dir: &std::path::Path) {
     assert_eq!(generate_password(4, false).chars().count(), 8);
     assert_eq!(generate_password(24, true).chars().count(), 24);
     assert!(generate_password(30, false).chars().all(|c| c.is_ascii_alphanumeric()));
-    assert_eq!(generate_passphrase(1).split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).count() >= 3, true);
+    assert!(generate_passphrase(1).split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).count() >= 3);
     assert!(backup_password_problem("short".into()).is_some());
 
     // Pinned and recent: in order, deduplicated, and only secrets that still exist.
@@ -382,4 +383,35 @@ fn phone_tools(vault: &Vault, dir: &std::path::Path) {
     assert_eq!(vault.field_value("tools/api".into(), PLAIN_FIELD.into()).unwrap(), "newest");
     assert!(vault.conflicts().unwrap().is_empty());
     assert!(vault.resolve_conflict("tools/api".into(), false).is_err());
+}
+
+/// Autofill: logins that fit an app or site, what to fill, remembering a choice, and saving a new one.
+fn autofill(vault: &Vault) {
+    vault.add(input("GitHub", Some("af"), Some("login"), &[("username", "octo"), ("password", "gh-Pass-123456"), ("url", "https://github.com/login")])).unwrap();
+    vault.add(input("Google", Some("af"), Some("login"), &[("username", "me@gmail.com"), ("password", "g-Pass-123456"), ("url", "https://accounts.google.com")])).unwrap();
+    vault.add(input("Bank app", Some("af"), Some("login"), &[("username", "acct"), ("password", "b-Pass-123456"), ("url", "androidapp://com.bank.mobile")])).unwrap();
+    vault.add(input("note", Some("af"), Some("secure_note"), &[])).ok();
+
+    let names = |m: Vec<AutofillMatch>| m.into_iter().map(|m| m.summary.name).collect::<Vec<_>>();
+    assert_eq!(names(vault.autofill_matches(Some("github.com".into()), Some("com.android.chrome".into())).unwrap()), vec!["af/GitHub"]);
+    assert_eq!(names(vault.autofill_matches(Some("mail.google.com".into()), None).unwrap()), vec!["af/Google"], "same site, other subdomain");
+    assert_eq!(names(vault.autofill_matches(None, Some("com.github.android".into())).unwrap()), vec!["af/GitHub"], "guessed from the package");
+    assert_eq!(names(vault.autofill_matches(None, Some("com.bank.mobile".into())).unwrap()), vec!["af/Bank app"]);
+    assert!(vault.autofill_matches(None, Some("com.unknown.thing".into())).unwrap().is_empty());
+
+    // A choice is remembered and comes first.
+    vault.autofill_remember("af/Google".into(), None, Some("com.unknown.thing".into())).unwrap();
+    let m = vault.autofill_matches(None, Some("com.unknown.thing".into())).unwrap();
+    assert_eq!(m[0].summary.name, "af/Google");
+
+    let v = vault.autofill_values("af/GitHub".into()).unwrap();
+    assert_eq!((v.username.as_deref(), v.password.as_deref()), (Some("octo"), Some("gh-Pass-123456")));
+
+    // Saving a new login names it after the site and links it to the app.
+    let saved = vault.autofill_save("example.com".into(), Some("new@example.com".into()), "n-Pass-123456".into(), Some("www.example.com".into()), None, Some("af".into())).unwrap();
+    assert_eq!(saved.name, "af/example.com");
+    let again = vault.autofill_save("example.com".into(), None, "x-Pass-123456".into(), Some("example.com".into()), None, Some("af".into())).unwrap();
+    assert_eq!(again.name, "af/example.com 2");
+    assert_eq!(names(vault.autofill_matches(Some("example.com".into()), None).unwrap())[0], "af/example.com 2", "the newest choice first");
+    assert!(vault.autofill_save("x".into(), None, String::new(), None, None, None).is_err());
 }

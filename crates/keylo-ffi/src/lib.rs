@@ -26,6 +26,8 @@ mod sync;
 pub use sync::*;
 mod tools;
 pub use tools::*;
+mod autofill;
+pub use autofill::*;
 
 // ---------------------------------------------------------------------------------------------
 // Errors
