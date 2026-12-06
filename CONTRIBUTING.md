@@ -30,7 +30,13 @@ cd app && npm ci && npx tauri build         # the app, and an installer for your
 ```
 
 `npx tauri dev` (in `app/`) runs the app with live reload. On macOS, build `keylo-mac` too:
-`swiftc -O packaging/macos/keylo-mac.swift -o target/release/keylo-mac`.
+
+```sh
+swiftc -O packaging/macos/keylo-mac.swift -o target/release/keylo-mac \
+  -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker packaging/macos/keylo-mac-Info.plist
+```
+
+The embedded Info.plist makes Touch ID prompts say "Keylo" rather than "keylo-mac".
 
 The phone app is in `mobile/` (Expo). Its Rust core is built by `mobile/scripts/build-rust.mjs`.
 

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Built into keylo-mac (swiftc ... -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist).
+     macOS names the app in a Touch ID prompt from the helper's own bundle info, not Keylo.app's:
+     without this, the prompt reads "keylo-mac is trying to ...". -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.tulde23.keylo.helper</string>
+	<key>CFBundleName</key>
+	<string>Keylo</string>
+	<key>CFBundleDisplayName</key>
+	<string>Keylo</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+</dict>
+</plist>

@@ -205,7 +205,9 @@ jobs:
       - name: Build keylo and keylo-mac
         run: |
           cargo build --release -p keylo-cli
-          swiftc -O packaging/macos/keylo-mac.swift -o target/release/keylo-mac
+          # The embedded Info.plist names the helper "Keylo" in Touch ID prompts.
+          swiftc -O packaging/macos/keylo-mac.swift -o target/release/keylo-mac \
+            -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker packaging/macos/keylo-mac-Info.plist
 
       - name: Keychain checks (a throwaway keychain)
         run: bash tests/macos-ci.sh target/release/keylo
