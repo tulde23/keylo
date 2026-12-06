@@ -24,6 +24,8 @@ uniffi::setup_scaffolding!();
 
 mod sync;
 pub use sync::*;
+mod tools;
+pub use tools::*;
 
 // ---------------------------------------------------------------------------------------------
 // Errors
@@ -209,6 +211,9 @@ pub struct SecretSummary {
     pub color: Option<String>,
     /// Milliseconds since 1970.
     pub updated_ms: i64,
+    /// Why only the Keylo app shows it (agents, the command line and servers can't), if it's app only.
+    /// The phone is the Keylo app, so it shows these; this is for a badge.
+    pub app_only: Option<String>,
 }
 
 /// One field of a secret. Non-secret fields carry their value; secret fields only whether they're set.
@@ -373,11 +378,12 @@ impl Vault {
         let types = catalog.all()?;
         let secrets = self.store.list()?;
         let folders = self.folder_styles(&secrets);
+        let visibility = self.visibility();
         Ok(secrets
             .iter()
             .filter(|s| folder.as_deref().is_none_or(|f| s.category.as_deref().is_some_and(|c| category::is_under(c, f))))
             .filter(|s| search::matches(s, query.as_deref()))
-            .map(|s| summary(s, &types, &folders))
+            .map(|s| summary(s, &types, &folders, &visibility))
             .collect())
     }
 
@@ -523,7 +529,7 @@ impl Vault {
     }
 
     fn summary(&self, s: &SecretInfo, types: &[SecretTypeDefinition]) -> SecretSummary {
-        summary(s, types, &self.folder_styles(std::slice::from_ref(s)))
+        summary(s, types, &self.folder_styles(std::slice::from_ref(s)), &self.visibility())
     }
 }
 
@@ -564,7 +570,7 @@ fn plain_def(value: &[u8]) -> FieldDef {
     }
 }
 
-fn summary(s: &SecretInfo, types: &[SecretTypeDefinition], folders: &[CategorySummary]) -> SecretSummary {
+fn summary(s: &SecretInfo, types: &[SecretTypeDefinition], folders: &[CategorySummary], visibility: &keylo_core::visibility::Visibility) -> SecretSummary {
     let t = find_type(types, s.type_id.as_deref());
     let folder = s.category.as_deref().and_then(|c| folders.iter().find(|f| keylo_core::eq_ic(&f.name, c)));
     // The desktop's order (SecretIcon in app/src/components/ui.tsx): own, linked, folder, type.
@@ -589,6 +595,7 @@ fn summary(s: &SecretInfo, types: &[SecretTypeDefinition], folders: &[CategorySu
         icon,
         color,
         updated_ms: s.updated_at.timestamp_millis(),
+        app_only: visibility.app_only(s).map(|r| keylo_core::visibility::explain(&r)),
     }
 }
 
