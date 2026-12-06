@@ -232,6 +232,12 @@ fn main() {
             diag::diag_open_folder,
         ])
         .setup(move |app| {
+            // Some Windows Hello dialogs can't show what they're for (unlocking, approving a rules
+            // change): the window says it instead while one is open.
+            let notice = app.handle().clone();
+            keylo_platform::on_hello_prompt(move |what| {
+                let _ = notice.emit("keylo://hello-prompt", what);
+            });
             // The main window only: an approval window runs beside it, and a second launch has
             // already handed over to the running app (single-instance) before setup.
             if !approving {

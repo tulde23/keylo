@@ -113,6 +113,8 @@ export async function authenticate(reason: string): Promise<AuthResult> {
   }
   const r = await LocalAuthentication.authenticateAsync({
     promptMessage: reason,
+    // Android's prompt doesn't name the app (iOS's does): say it's Keylo asking, unless the reason does.
+    promptSubtitle: /keylo/i.test(reason) ? undefined : 'Keylo',
     cancelLabel: 'Cancel',
     biometricsSecurityLevel: 'strong',
     disableDeviceFallback: false,

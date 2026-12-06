@@ -169,8 +169,10 @@ impl Drop for HelloInFront {
 }
 
 /// Signs the fixed challenge with the Hello key (one gesture) and returns the raw signature bytes.
-fn sign(cred: &KeyCredential) -> Result<Vec<u8>> {
+fn sign(cred: &KeyCredential, what: &str) -> Result<Vec<u8>> {
     let buf = w(ibuffer(CHALLENGE))?;
+    // Hello's dialog here can't show text: say what it's for (see on_hello_prompt).
+    let _notice = crate::HelloNoticeGuard::show(what);
     let _front = HelloInFront::start();
     let res = w(w(cred.RequestSignAsync(&buf))?.join())?;
     match w(res.Status())? {
@@ -186,7 +188,7 @@ pub fn derive() -> Result<[u8; 32]> {
     if !available() {
         bail!("Windows Hello isn't available on this machine.");
     }
-    let sig = sign(&open_or_create()?)?;
+    let sig = sign(&open_or_create()?, "Unlock Keylo")?;
     let mut key = [0u8; 32];
     Hkdf::<Sha256>::new(None, &sig)
         .expand(HKDF_INFO, &mut key)
@@ -204,11 +206,11 @@ pub fn selftest() -> Result<String> {
         Ok(c) => c,
         Err(e) => return Ok(format!("Couldn't get a Windows Hello key: {e}")),
     };
-    let a = match sign(&cred) {
+    let a = match sign(&cred, "Test Windows Hello for Keylo") {
         Ok(s) => s,
         Err(e) => return Ok(format!("Hello key created, but signing failed: {e}")),
     };
-    let b = sign(&cred)?;
+    let b = sign(&cred, "Test Windows Hello for Keylo (again)")?;
     if a != b {
         return Ok(format!(
             "Windows Hello signing is NOT deterministic ({}-byte signatures differed), so it can't be a stable key \
@@ -290,15 +292,13 @@ impl keylo_core::platform::PresenceKey for PolicyKey {
 
     fn sign(
         &self,
-        owner: isize,
+        _owner: isize,
         message: &str,
         data: &[u8],
     ) -> std::result::Result<Vec<u8>, (keylo_core::platform::VerificationResult, Option<String>)> {
         use keylo_core::platform::VerificationResult as V;
-        // Hello's signing dialog can't show Keylo's text, so a terminal caller sees what it approves.
-        if owner == 0 && !message.is_empty() {
-            eprintln!("{message} — approve with Windows Hello.");
-        }
+        // Hello's signing dialog can't show Keylo's text: the app (or the terminal) says what it's for.
+        let _notice = (!message.is_empty()).then(|| crate::HelloNoticeGuard::show(message));
         // Hello's dialog here has no owner window (see HelloInFront): make sure it's the one in front.
         let _front = HelloInFront::start();
         let cred = match open_policy(true) {

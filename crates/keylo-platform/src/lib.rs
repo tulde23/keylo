@@ -23,6 +23,48 @@ mod unix;
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod file_vault;
 
+/// Called when a Windows Hello dialog that can't show Keylo's text opens (`Some(what it's for)`) and
+/// when it closes (`None`). See [`on_hello_prompt`].
+type HelloNotice = Box<dyn Fn(Option<&str>) + Send + Sync>;
+static HELLO_NOTICE: std::sync::OnceLock<HelloNotice> = std::sync::OnceLock::new();
+
+/// Lets the app say what a Windows Hello prompt is for. Some of Hello's dialogs (unlocking the vault,
+/// approving a change to Keylo's rules) come from the hardware key, which takes no message: Windows
+/// shows only "Making sure it's you". The app shows the reason itself while one is open. Without a
+/// handler (the CLI), the reason goes to the terminal. Set once, at startup.
+pub fn on_hello_prompt(notice: impl Fn(Option<&str>) + Send + Sync + 'static) {
+    let _ = HELLO_NOTICE.set(Box::new(notice));
+}
+
+/// Tells the app (or the terminal) what an open Hello prompt is for, until dropped.
+#[cfg(windows)]
+pub(crate) struct HelloNoticeGuard(bool);
+
+#[cfg(windows)]
+impl HelloNoticeGuard {
+    pub(crate) fn show(message: &str) -> Self {
+        match HELLO_NOTICE.get() {
+            Some(notice) => {
+                notice(Some(message));
+                HelloNoticeGuard(true)
+            }
+            None => {
+                eprintln!("{message}. Approve with Windows Hello.");
+                HelloNoticeGuard(false)
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for HelloNoticeGuard {
+    fn drop(&mut self) {
+        if let (true, Some(notice)) = (self.0, HELLO_NOTICE.get()) {
+            notice(None);
+        }
+    }
+}
+
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]

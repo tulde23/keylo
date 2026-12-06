@@ -6,6 +6,11 @@ description: The identity check, sessions, and why some actions always ask.
 Before Keylo shows, copies or uses a secret, it asks for your identity check: Windows Hello, Touch ID,
 polkit on Linux, or your fingerprint, face or screen lock on a phone or tablet.
 
+The prompt says what it's for, such as "Keylo: show 'github-token'". Two Windows Hello prompts can't
+show any text: unlocking the vault and approving a change to Keylo's rules. Windows shows only
+"Making sure it's you" for those, so the Keylo window names the action while the prompt is open, and
+the CLI prints it in the terminal.
+
 This is a **presence check**: proof that a person is at the device right now. It is **not**
 encryption. Once the vault is open, values can be decrypted; the check guards the moment of use. Its
 job is to stop someone walking by, or a background program, from quietly using secrets while you're
