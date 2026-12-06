@@ -12,7 +12,7 @@ The Android app is in testing on Google Play. The iPhone app is coming soon.
 
 <div class="phone-shots">
 
-![The mobile app's list: secrets in folders, with folder chips above](../../../assets/screens/phone-list.png)
+![The mobile app's list: a search box, a Folders button and type filters above your secrets](../../../assets/screens/phone-list.png)
 
 ![A login open in the mobile app: its password hidden, and the current one-time code with a countdown](../../../assets/screens/phone-detail.png)
 
@@ -30,12 +30,19 @@ so it won't open without one. If you don't have one, Keylo shows you how to set 
 
 - **Add secrets** with **+**. Pick a type (Login, API key, Credit card and the rest), a name, an
   optional folder, the fields and notes.
-- **Search** names, folders, usernames and other non-secret fields. Values are never searched. Tap a
-  folder above the list to show only its secrets.
+- **Search** names, folders, usernames and other non-secret fields from the box at the top. Values are
+  never searched. Folders that match show first: tap one to open it.
+- **Browse folders** with **Folders**. A panel opens from the bottom with all your folders and how many
+  secrets each holds. Type in its box to filter them. Tap the **×** on the folder button to see
+  everything again.
+- **Filter by type**: your three most used types (Login, API key and so on) sit under the search box.
+  Tap one to show only that type, and tap it again to clear it.
 - **Open a secret** to see its fields. Secret fields stay hidden until you choose **Reveal**.
 - **Copy** a field. A copied password or code is removed from the clipboard after 30 seconds, if
   it's still there, and never goes to your other devices.
 - **One-time codes**: a login with a one-time code shows the current code and a countdown.
+- **ID photos**: an Identity shows its photos (a driver's license front and back, a passport, a Social
+  Security card) as cards. Tap **Show** to see them. You add or change photos in Keylo on your computer.
 - **Edit** or **Delete** a secret.
 
 Secrets show the same icons and colors as on your computer: a secret's own, or else its folder's

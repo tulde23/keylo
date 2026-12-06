@@ -2,9 +2,9 @@
 import React from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import {
-  Building2, Check, ChevronDown, Cloud, Copy, CreditCard, Database, Eye, EyeOff, FileText, Fingerprint, Folder, Globe, IdCard,
+  Building2, Check, ChevronDown, ChevronRight, Cloud, Copy, CreditCard, Database, Eye, EyeOff, FileText, Fingerprint, Folder, Globe, IdCard,
   KeyRound, LayoutGrid, Link2, Lock, Mail, Plus, QrCode, RefreshCw, Server, Settings, Shield, Smartphone, StickyNote,
-  Terminal, Timer, User, Wallet, Wifi, type LucideIcon,
+  Search, Terminal, Timer, User, Wallet, Wifi, X, type LucideIcon,
 } from 'lucide-react-native';
 import Svg, { Circle } from 'react-native-svg';
 
@@ -18,6 +18,9 @@ const ICONS = {
   add: Plus,
   check: Check,
   chevronDown: ChevronDown,
+  chevronRight: ChevronRight,
+  search: Search,
+  close: X,
   copy: Copy,
   eye: Eye,
   eyeOff: EyeOff,
