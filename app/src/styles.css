@@ -2054,3 +2054,16 @@ button.score-card:hover { border-color: var(--accent); }
 .skeleton-row.short { width: 60%; }
 @keyframes skeleton { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .skeleton-row, .spin { animation: none; } }
+
+/* ---------------------------------------------------------------- Headless access */
+.hl-card-title { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; }
+.hl-card-title .hl-count { font-size: 13px; font-weight: 400; }
+.hl-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.hl-steps > li { display: flex; gap: 12px; align-items: flex-start; }
+.hl-step-num { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 700; flex: none; margin-top: 1px; }
+.hl-step-body { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
+.hl-step-body p { margin: 0; }
+.hl-cmd { position: relative; margin-top: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+.hl-cmd pre { margin: 0; padding: 10px 44px 10px 12px; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.hl-cmd .icon-button { position: absolute; top: 6px; right: 6px; }
+.hl-steps-foot { margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--border); }
