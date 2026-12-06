@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { Activity, Bot, ChevronDown, Command, FileDown, FolderDown, Home, Link2, Lock, Plus, Settings, ShieldCheck } from "lucide-react";
+import { Bot, ChevronDown, Command, FileDown, FolderDown, Home, Link2, Lock, Plus, Settings, ShieldCheck } from "lucide-react";
 import { IS_MAC, shortcut } from "./ui";
 
 export const TAGLINE = "Agents use them. Never see them.";
 
 /**
- * The bar across the top: the brand (Home) on the left, the page tabs (Activity / Security / Settings)
+ * The bar across the top: the brand (Home) on the left, the page tabs (Agents / Security / Settings)
  * next to it, and the action buttons (New, Import, Link, Lock) on the right. Pages are destinations;
  * actions do something — so they look different. Search lives on the Home surface itself.
  */
@@ -17,8 +17,6 @@ export default function TopBar(props: {
   onImport: (folder: boolean) => void;
   onLink: () => void;
   onSettings: () => void;
-  onActivity: () => void;
-  activityActive: boolean;
   onSandboxes: () => void;
   sandboxesActive: boolean;
   /** Opens the command palette. */
@@ -64,16 +62,12 @@ export default function TopBar(props: {
           aria-current={props.homeActive ? "page" : undefined} title="Home">
           <Home size={16} /> Home
         </button>
-        <button className={`topbar-tab${props.activityActive ? " active" : ""}`} onClick={props.onActivity}
-          aria-current={props.activityActive ? "page" : undefined} title="Every use of a secret by an agent or tool">
-          <Activity size={16} /> Activity
-        </button>
         <button className={`topbar-tab${props.sandboxesActive ? " active" : ""}`} onClick={props.onSandboxes}
           aria-current={props.sandboxesActive ? "page" : undefined} title="Apps and AI tools that can use your secrets">
           <Bot size={16} /> Agents
         </button>
         <button className={`topbar-tab${props.securityActive ? " active" : ""}`} onClick={props.onSecurity}
-          aria-current={props.securityActive ? "page" : undefined} title="Posture score and the tradeoffs behind it">
+          aria-current={props.securityActive ? "page" : undefined} title="Your score, password check, activity and tools">
           <ShieldCheck size={16} /> Security
         </button>
       </nav>

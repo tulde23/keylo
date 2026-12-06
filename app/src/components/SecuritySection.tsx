@@ -62,7 +62,7 @@ export default function SecuritySection({ run }: { run: Run }) {
     <main className="page wide security-page">
       <div className="card-header security-head">
         <div>
-          <h1 className="page-title"><ShieldCheck size={22} /> Security posture</h1>
+          <h1 className="page-title"><ShieldCheck size={22} /> Setup</h1>
           <p className="muted">
             How this install is set up, scored 0–100. Advice, not a verdict — Keylo's choices (OS‑key vs passphrase,
             the identity check vs always‑ask) are legitimate, so a lower score means a wider attack surface, not a mistake.
@@ -134,7 +134,7 @@ function HelpReader({ topic, onTopic, onBack }: { topic: string; onTopic: (t: st
   return (
     <main className="page wide security-page help-page">
       <div className="help-page-head">
-        <button className="button small" onClick={onBack}><ChevronLeft size={16} /> Back to posture</button>
+        <button className="button small" onClick={onBack}><ChevronLeft size={16} /> Back to Security</button>
         <h1>Security models</h1>
       </div>
 

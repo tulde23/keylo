@@ -915,6 +915,10 @@ export const api = {
   approval: () => invoke<Approval | null>("approval_request"),
   answerApproval: (choice: "deny" | "once" | "always") => invoke<void>("answer_approval", { choice }),
   securityPosture: () => invoke<PostureReport>("security_posture"),
+  /** Checks every stored password and agent exposure. Asks for the identity check (it reads values). */
+  passwordHealth: () => invoke<HealthReport>("password_health"),
+  /** The security score now, and with / without a master passphrase. */
+  passphraseScore: () => invoke<{ current: number; with: number; without: number }>("passphrase_score"),
   securityHelp: (topic: string) => invoke<string>("security_help", { topic }),
   sandboxDefaults: () => invoke<SandboxDefaults>("sandbox_defaults"),
   sandboxPickFolder: () => invoke<string | null>("sandbox_pick_folder"),
@@ -971,6 +975,23 @@ export function timeAgo(iso: string): string {
 
 /** Posture band for a 0-100 score: strong (>=80), reasonable (>=55), else consider. Shared by the
  *  Security panel and the footer badge so they colour identically. */
+export interface HealthFinding {
+  name: string;
+  field: string;
+  note: string;
+}
+
+export interface HealthReport {
+  checked: number;
+  weak: HealthFinding[];
+  /** Each group shares one password. */
+  reused: HealthFinding[][];
+  old: HealthFinding[];
+  noCodes: string[];
+  reachableDocuments: string[];
+  unlimited: string[];
+}
+
 export function bandClass(score: number): "strong" | "reasonable" | "consider" {
   return score >= 80 ? "strong" : score >= 55 ? "reasonable" : "consider";
 }

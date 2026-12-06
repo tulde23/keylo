@@ -92,6 +92,18 @@ pub async fn confirm(window: &WebviewWindow, message: &str) -> Res<()> {
         .map_err(err)
 }
 
+/// Always prompts, even when the check is set to never ask: for changing that setting itself, so a
+/// program running as you can't switch it without you.
+pub async fn confirm_always(window: &WebviewWindow, message: &str) -> Res<()> {
+    let _turn = PROMPT.lock().await;
+    let hwnd = owner(window);
+    let message = message.to_string();
+    tauri::async_runtime::spawn_blocking(move || keylo_core::policy::authorize(hwnd, &message, false))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(err)
+}
+
 pub fn require_unlocked(state: &State<'_, AppState>) -> Res<()> {
     if state.gate.lock().unwrap().is_unlocked() { Ok(()) } else { Err(LOCKED.into()) }
 }
@@ -118,7 +130,7 @@ pub struct AppInfo {
 
 // ---------------------------------------------------------------------------- appearance
 
-/// The colour theme and light/dark mode, kept in ui.json: Theme = QuietViolet (the default) | Graphite | Ocean | Evergreen | Ember,
+/// The colour theme and light/dark mode, kept in ui.json: Theme = QuietViolet (the default) | Graphite | Ocean | Evergreen | Ember | Rose | Teal | Gold | Plum | Sand,
 /// Mode = System | Light | Dark. A theme that's gone (Twilight, Aurora) reads as the default.
 #[derive(Serialize)]
 pub struct UiTheme {
@@ -126,7 +138,7 @@ pub struct UiTheme {
     mode: String,
 }
 
-const THEMES: &[&str] = &["QuietViolet", "Graphite", "Ocean", "Evergreen", "Ember"];
+const THEMES: &[&str] = &["QuietViolet", "Graphite", "Ocean", "Evergreen", "Ember", "Rose", "Teal", "Gold", "Plum", "Sand"];
 const MODES: &[&str] = &["System", "Light", "Dark"];
 
 fn ui_json() -> serde_json::Map<String, serde_json::Value> {
@@ -1155,8 +1167,13 @@ pub async fn settings() -> Res<SettingsDto> {
 /// These settings decide when verification happens, so changing them always verifies.
 #[tauri::command]
 pub async fn save_settings(window: WebviewWindow, state: State<'_, AppState>, settings: SettingsDto) -> Res<SettingsDto> {
-    confirm(&window, "Keylo: change settings").await?;
     let mut c = KeyloConfig::load().map_err(err)?;
+    if c.hello != settings.hello {
+        // Changing when to ask always asks, even while it's set to never ask.
+        confirm_always(&window, &format!("Keylo: change when to ask for {}", platform::current().verifier_name())).await?;
+    } else {
+        confirm(&window, "Keylo: change settings").await?;
+    }
     c.hello = settings.hello;
     c.session_minutes = settings.session_minutes;
     c.clipboard_seconds = settings.clipboard_seconds;

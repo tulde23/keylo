@@ -24,6 +24,11 @@ export const THEMES: { value: string; label: string; swatch: [string, string] }[
   { value: 'ocean', label: 'Ocean', swatch: ['#1D4ED8', '#60A5FA'] },
   { value: 'evergreen', label: 'Evergreen', swatch: ['#065F46', '#34D399'] },
   { value: 'ember', label: 'Ember', swatch: ['#9A3412', '#FB923C'] },
+  { value: 'rose', label: 'Rose', swatch: ['#BE185D', '#F472B6'] },
+  { value: 'teal', label: 'Teal', swatch: ['#0F766E', '#2DD4BF'] },
+  { value: 'gold', label: 'Gold', swatch: ['#A16207', '#FACC15'] },
+  { value: 'plum', label: 'Plum', swatch: ['#86198F', '#E879F9'] },
+  { value: 'sand', label: 'Sand', swatch: ['#78350F', '#D6A86A'] },
 ];
 
 export const MODES: { value: string; label: string }[] = [

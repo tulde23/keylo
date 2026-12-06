@@ -37,7 +37,7 @@ An agent you gave an access key misbehaves (prompt‑injected, or buggy).
 - **Defense — the broker model:** a key is **use‑only** (it can never read, copy or export a value), **scoped** to chosen secrets, and **expiring**. A secret is only ever *used*: injected into a command (`run_with_secrets`) or an HTTP request (`call_with_secrets`), with the value kept out of the agent's view and **redacted** from what comes back. Two destination gates, each checked *before the value is read*, bound where a used value can go: the **egress allowlist** (which hosts an API call may reach) and the **command allowlist** (which programs a secret may run). "Always‑ask" production environments can't be released by a key at all.
 - **One surface, one rule:** these limits hold wherever the key is presented — the MCP tools and `keylo run` alike — so a key can't dodge a limit by dropping from the MCP server to the CLI.
 - **Gap:** scope *all*, no expiry, or an agent‑reachable secret with no command/egress allowlist (the value can be *used* toward a destination you didn't intend). Redaction catches an accidental echo, not a value a program is coaxed into writing to a file or a socket — only the allowlists bound that.
-- **Harden:** scope and expire the key; set an egress and/or command allowlist on every secret the key can reach (the posture score nudges this); see *Agent access*.
+- **Harden:** scope and expire the key; set an egress and/or command allowlist on every secret the key can reach (the security score nudges this); see *Agent access*.
 
 ## Shoulder‑surfing and the clipboard
 

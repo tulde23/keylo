@@ -211,6 +211,8 @@ fn main() {
             mfa::mfa_preflight,
             mfa::mfa_setup,
             security::security_posture,
+            security::password_health,
+            security::passphrase_score,
             security::security_help,
             policy::policy_status,
             policy::policy_review,

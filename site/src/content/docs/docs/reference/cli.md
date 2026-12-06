@@ -413,7 +413,7 @@ Unlock or lock the vault, show status, print the version
 keylo audit [--verbose] [--json]
 ```
 
-Security posture: a 0-100 score and the tradeoffs behind it
+Security score: 0-100, with what helps and what to fix
 
 ### `keylo audit`
 

@@ -27,6 +27,7 @@ pub mod mfa;
 pub mod net;
 pub mod migrate;
 pub mod password;
+pub mod password_health;
 pub mod paths;
 pub mod pem;
 pub mod platform;

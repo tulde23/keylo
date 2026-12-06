@@ -1,5 +1,5 @@
 // Writes src/palettes.ts from the desktop app's colour themes (app/src/themes.css), so the phone has
-// the same five themes with the same colours. Run after changing themes.css:
+// the same themes with the same colours. Run after changing themes.css:
 //   node scripts/themes.mjs           write src/palettes.ts
 //   node scripts/themes.mjs --check   fail if src/palettes.ts is out of date
 import { readFileSync, writeFileSync } from 'node:fs';

@@ -2546,7 +2546,7 @@ fn audit(c: &mut Context, args: &Args) -> CliResult<i32> {
         return Ok(0);
     }
 
-    println!("Keylo security posture: {}/100 ({})", report.score, report.band);
+    println!("Keylo security score: {}/100 ({})", report.score, report.band);
     println!("Store: {}   Presence: {}", env.store_detail.as_deref().unwrap_or(&env.store_name), env.verifier_name);
     println!();
     for ch in &report.checks {
@@ -2626,8 +2626,13 @@ fn config_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     };
     let Some(value) = value else { usage!("Missing value for {key}.") };
 
-    // These settings decide when verification happens, so changing them always verifies.
+    // These settings decide when verification happens, so changing them always verifies. Changing
+    // when to ask verifies even while it's set to never ask: otherwise anything running as you could
+    // turn the check back off, or on, unseen.
     c.gate.confirm(0, "Keylo: change settings")?;
+    if key == "hello" && c.config.hello == HelloMode::Never {
+        keylo_core::policy::authorize(0, "Keylo: change when to ask for your identity check", false)?;
+    }
     let number = |what: &str| value.parse::<i64>().map_err(|_| CliError::Usage(format!("Expected a number of {what}.")));
     match key.as_str() {
         "hello" => {

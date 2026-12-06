@@ -87,7 +87,7 @@ export default function CommandPalette({ secrets, actions, verifier, onClose }: 
       { key: "new-secret", words: "add new secret create", icon: <Plus size={16} />, title: "Add a secret…", sub: shortcut("N"), tag: "Change", run: actions.newSecret },
       { key: "lock", words: "lock", icon: <Lock size={16} />, title: "Lock Keylo now", sub: shortcut("L"), run: actions.lock },
       { key: "activity", words: "activity audit log history uses", icon: <Activity size={16} />, title: "Open Activity", sub: "Every use, by you, the CLI or an agent", run: actions.activity },
-      { key: "security", words: "security posture score", icon: <ShieldCheck size={16} />, title: "Open Security", run: actions.security },
+      { key: "security", words: "security score passwords audit generator tools activity", icon: <ShieldCheck size={16} />, title: "Open Security", run: actions.security },
       { key: "settings", words: "settings preferences keys access", icon: <Settings size={16} />, title: "Open Settings", run: actions.settings },
     ];
     const matches = (c: { words: string; title: string }) => !first || c.words.includes(first) || c.title.toLowerCase().includes(first);
