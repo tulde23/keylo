@@ -1,0 +1,202 @@
+/**
+ * Backup: an encrypted file of every secret, locked with a password the person picks. The same format
+ * as the desktop's, so a phone's backup restores on a computer too. Most useful when Keylo is on this
+ * phone only, with no sync to fall back on.
+ */
+import { useNavigation } from '@react-navigation/native';
+import { backupPasswordProblem, type BackupPreview } from 'keylo-rn';
+import React, { useState } from 'react';
+import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+
+import { cacheFile, forget, pickFile, shareFile } from '../files';
+import { authenticate, errorText, getVault, isLockedError } from '../keylo';
+import { useSession } from '../session';
+import { useTheme } from '../theme';
+import { Button, Group, Para, Row } from '../ui';
+
+/** Lets a spinner draw before a long call into the core (the backup's key takes a moment to make). */
+export const paint = () => new Promise((r) => setTimeout(r, 60));
+
+export function when(ms: number | bigint | undefined): string {
+  if (ms === undefined) return 'Never';
+  const d = new Date(Number(ms));
+  const days = Math.floor((Date.now() - d.getTime()) / 86_400_000);
+  if (days <= 0) return `Today, ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+  if (days === 1) return 'Yesterday';
+  if (days < 30) return `${days} days ago`;
+  return d.toLocaleDateString();
+}
+
+const stamp = () => new Date().toISOString().slice(0, 10);
+
+export default function BackupScreen() {
+  const t = useTheme();
+  const session = useSession();
+  const nav = useNavigation();
+  const v = getVault();
+  const [last, setLast] = useState(() => v.lastBackupMs());
+  const syncing = !!v.syncStatus();
+
+  // Making one
+  const [password, setPassword] = useState('');
+  const [again, setAgain] = useState('');
+  const [making, setMaking] = useState(false);
+  const problem = password ? backupPasswordProblem(password) : undefined;
+  const mismatch = !!again && again !== password;
+
+  // Restoring one
+  const [file, setFile] = useState<{ path: string; name: string; uri: string }>();
+  const [filePassword, setFilePassword] = useState('');
+  const [preview, setPreview] = useState<BackupPreview>();
+  const [restoring, setRestoring] = useState(false);
+  const [error, setError] = useState<string>();
+
+  const fail = (e: unknown) => {
+    if (isLockedError(e)) session.lock();
+    else Alert.alert('Keylo', errorText(e));
+  };
+
+  const make = async () => {
+    if (problem || mismatch || !password || password !== again) return;
+    const auth = await authenticate('Back up your secrets');
+    if (!auth.ok) {
+      if (!auth.canceled) Alert.alert('Keylo', auth.message);
+      return;
+    }
+    setMaking(true);
+    await paint();
+    try {
+      const out = cacheFile(`keylo-backup-${stamp()}.keylo`);
+      const r = v.backupCreate(out.path, password);
+      setLast(v.lastBackupMs());
+      setPassword('');
+      setAgain('');
+      setMaking(false);
+      await shareFile(out.uri, 'Save your Keylo backup');
+      Alert.alert(
+        'Backup made',
+        `${r.secrets === 1 ? '1 secret' : `${r.secrets} secrets`} in one encrypted file. Keep it somewhere other than this phone, and don't lose the password: without it, the backup can't be opened.`,
+      );
+    } catch (e) {
+      fail(e);
+    } finally {
+      setMaking(false);
+    }
+  };
+
+  const choose = async () => {
+    setError(undefined);
+    setPreview(undefined);
+    try {
+      const f = await pickFile();
+      if (f) {
+        forget(file?.uri);
+        setFile(f);
+      }
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  const open = async () => {
+    if (!file || !filePassword) return;
+    setRestoring(true);
+    setError(undefined);
+    await paint();
+    try {
+      setPreview(v.backupPreview(file.path, filePassword));
+    } catch (e) {
+      if (isLockedError(e)) session.lock();
+      else setError(errorText(e));
+    } finally {
+      setRestoring(false);
+    }
+  };
+
+  const restore = async (replace: boolean) => {
+    if (!file || !preview) return;
+    setRestoring(true);
+    await paint();
+    try {
+      const r = v.backupRestore(file.path, filePassword, replace);
+      session.changed();
+      forget(file.uri);
+      setFile(undefined);
+      setFilePassword('');
+      setPreview(undefined);
+      const lines = [
+        r.added && `Added ${r.added}.`,
+        r.replaced && `Replaced ${r.replaced}.`,
+        r.skipped && `Kept ${r.skipped} you already had.`,
+        r.errors.length > 0 && `Couldn't restore ${r.errors.length}: ${r.errors.slice(0, 3).join('; ')}`,
+      ].filter(Boolean);
+      Alert.alert('Restored', lines.join('\n') || 'Nothing to restore.', [{ text: 'OK', onPress: () => nav.goBack() }]);
+    } catch (e) {
+      fail(e);
+    } finally {
+      setRestoring(false);
+    }
+  };
+
+  const input = [styles.input, { color: t.text, backgroundColor: t.surface, borderColor: t.border }];
+
+  return (
+    <ScrollView style={{ backgroundColor: t.bg }} contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+      <Group footer={syncing ? 'Sync already keeps a copy on your computer. A backup is a second copy you control.' : "Your secrets are only on this phone. If you lose it, a backup is how you get them back."}>
+        <Row first label="Last backup" value={when(last)} />
+      </Group>
+
+      <View style={{ gap: 8 }}>
+        <Text style={[styles.heading, { color: t.text }]}>Make a backup</Text>
+        <Para small>Pick a password for the file. Keylo can't recover it, so write it down somewhere safe.</Para>
+        <TextInput testID="backup-password" style={input} value={password} onChangeText={setPassword} placeholder="Backup password" placeholderTextColor={t.muted}
+          secureTextEntry autoCapitalize="none" autoCorrect={false} textContentType="newPassword" />
+        <TextInput testID="backup-again" style={input} value={again} onChangeText={setAgain} placeholder="Type it again" placeholderTextColor={t.muted}
+          secureTextEntry autoCapitalize="none" autoCorrect={false} textContentType="newPassword" />
+        {(problem || mismatch) && <Para small danger>{problem ?? "The passwords don't match."}</Para>}
+        <Button title="Back up and save" icon="backup" testID="backup-make" busy={making} onPress={make}
+          style={!password || !!problem || again !== password ? { opacity: 0.5 } : undefined} />
+      </View>
+
+      <View style={{ gap: 8 }}>
+        <Text style={[styles.heading, { color: t.text }]}>Restore a backup</Text>
+        <Para small>A backup from this phone or from Keylo on your computer. Secrets you already have are kept unless you choose to replace them.</Para>
+        <Group>
+          <Row first icon="import" label={file ? file.name : 'Choose a backup file'} onPress={choose} testID="backup-choose" />
+        </Group>
+        {file && !preview && (
+          <>
+            <TextInput testID="restore-password" style={input} value={filePassword} onChangeText={setFilePassword} placeholder="The backup's password" placeholderTextColor={t.muted}
+              secureTextEntry autoCapitalize="none" autoCorrect={false} onSubmitEditing={open} />
+            {error && <Para small danger>{error}</Para>}
+            <Button title="Open" kind="secondary" busy={restoring} onPress={open} style={!filePassword ? { opacity: 0.5 } : undefined} />
+          </>
+        )}
+        {preview && (
+          <>
+            <Group>
+              <Row first label="Made" value={new Date(Number(preview.createdMs)).toLocaleString()} />
+              <Row label="Secrets" value={String(preview.secrets)} />
+              <Row label="Already on this phone" value={String(preview.existing)} />
+            </Group>
+            <Button title={preview.existing === preview.secrets ? 'Nothing new to add' : `Add ${preview.secrets - preview.existing} missing`} busy={restoring}
+              onPress={() => preview.existing < preview.secrets && void restore(false)} style={preview.existing === preview.secrets ? { opacity: 0.5 } : undefined} />
+            {preview.existing > 0 && (
+              <Button title={`Replace ${preview.existing} with the backup's`} kind="secondary" onPress={() =>
+                Alert.alert('Replace with the backup?', `${preview.existing} secrets on this phone will be overwritten with the backup's versions.`, [
+                  { text: 'Cancel', style: 'cancel' },
+                  { text: 'Replace', style: 'destructive', onPress: () => void restore(true) },
+                ])} />
+            )}
+          </>
+        )}
+      </View>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { padding: 16, gap: 28, paddingBottom: 48 },
+  heading: { fontSize: 18, fontWeight: '700', marginHorizontal: 4 },
+  input: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 12, fontSize: 16 },
+});

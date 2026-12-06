@@ -20,6 +20,64 @@ const uniffiIsDebug =
 // Public interface members begin here.
 
 /**
+ * Why a backup password won't do (too short, too common), or none when it's fine.
+ */
+export function backupPasswordProblem(password: string): string | undefined {
+    const __rb: Uint8Array = uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_func_backup_password_problem(
+        FfiConverterString.lower(password, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterOptionalString.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+
+/**
+ * A random passphrase of `words` words (clamped to 3–12), easier to type than a password.
+ */
+export function generatePassphrase(words: number): string {
+    const __rb: Uint8Array = uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_func_generate_passphrase(
+        FfiConverterUInt32.lower(words, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterString.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+
+/**
+ * A random password: `length` characters (clamped to 8–128), with symbols or letters and digits only.
+ */
+export function generatePassword(length: number, symbols: boolean): string {
+    const __rb: Uint8Array = uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_func_generate_password(
+        FfiConverterUInt32.lower(length, nativeModule().rustbuffer_alloc),
+        FfiConverterBool.lower(symbols, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterString.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+
+/**
  * The join code in what was scanned or pasted: the code itself, or the `keylo://sync/join?code=…`
  * link from a desktop's Add a device QR code. Fails with words to show when it's neither.
  */
@@ -39,6 +97,113 @@ export function syncCodeFromText(text: string): string /*throws*/ {
         nativeModule().rustbuffer_free(__rb);
     }
     }
+
+/**
+ * What a backup file holds, before restoring it.
+ */
+export type BackupPreview = {
+    /**
+     * When it was made, milliseconds since 1970.
+     */
+    createdMs: bigint,
+    secrets: number,
+    folders: number,
+    /**
+     * How many of its secrets this phone already has (skipped unless replacing).
+     */
+    existing: number
+}
+
+/**
+ * Generated factory for {@link BackupPreview} record objects.
+ */
+export const BackupPreview = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<BackupPreview, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<BackupPreview>,
+    });
+})();
+
+const FfiConverterTypeBackupPreview = (() => {
+    type TypeName = BackupPreview;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                createdMs: FfiConverterInt64.readFromCursor(c), 
+                secrets: FfiConverterUInt32.readFromCursor(c), 
+                folders: FfiConverterUInt32.readFromCursor(c), 
+                existing: FfiConverterUInt32.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterInt64.writeIntoCursor(value.createdMs, c);
+            FfiConverterUInt32.writeIntoCursor(value.secrets, c);
+            FfiConverterUInt32.writeIntoCursor(value.folders, c);
+            FfiConverterUInt32.writeIntoCursor(value.existing, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterInt64.allocationSize(value.createdMs) +
+             FfiConverterUInt32.allocationSize(value.secrets) +
+             FfiConverterUInt32.allocationSize(value.folders) +
+             FfiConverterUInt32.allocationSize(value.existing);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+export type BackupResult = {
+    secrets: number,
+    folders: number,
+    bytes: bigint
+}
+
+/**
+ * Generated factory for {@link BackupResult} record objects.
+ */
+export const BackupResult = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<BackupResult, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<BackupResult>,
+    });
+})();
+
+const FfiConverterTypeBackupResult = (() => {
+    type TypeName = BackupResult;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                secrets: FfiConverterUInt32.readFromCursor(c), 
+                folders: FfiConverterUInt32.readFromCursor(c), 
+                bytes: FfiConverterUInt64.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterUInt32.writeIntoCursor(value.secrets, c);
+            FfiConverterUInt32.writeIntoCursor(value.folders, c);
+            FfiConverterUInt64.writeIntoCursor(value.bytes, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterUInt32.allocationSize(value.secrets) +
+             FfiConverterUInt32.allocationSize(value.folders) +
+             FfiConverterUInt64.allocationSize(value.bytes);
+            
+        }
+    };
+    return new FFIConverter();
+})();
 
 // Hermes (React Native ≥ 0.74) ships TextEncoder and encodeInto, but not
 // TextDecoder. For single-string decode (bytesToString), we polyfill via the
@@ -91,6 +256,79 @@ const stringConverter = (() => {
     };
 })();
 const FfiConverterString = uniffiCreateFfiConverterString(stringConverter);
+
+/**
+ * A sync conflict copy: the version that lost when two devices changed the same secret.
+ */
+export type ConflictCopy = {
+    /**
+     * The copy's full name, "… (conflict Laptop 2026-12-06 1420)".
+     */
+    copy: string,
+    /**
+     * The secret it belongs to.
+     */
+    base: string,
+    /**
+     * The device whose change lost.
+     */
+    device: string,
+    /**
+     * When, as written in the name ("2026-12-06 1420").
+     */
+    when: string,
+    /**
+     * Whether the kept version still exists (it may have been deleted since).
+     */
+    baseExists: boolean
+}
+
+/**
+ * Generated factory for {@link ConflictCopy} record objects.
+ */
+export const ConflictCopy = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<ConflictCopy, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<ConflictCopy>,
+    });
+})();
+
+const FfiConverterTypeConflictCopy = (() => {
+    type TypeName = ConflictCopy;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                copy: FfiConverterString.readFromCursor(c), 
+                base: FfiConverterString.readFromCursor(c), 
+                device: FfiConverterString.readFromCursor(c), 
+                when: FfiConverterString.readFromCursor(c), 
+                baseExists: FfiConverterBool.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.copy, c);
+            FfiConverterString.writeIntoCursor(value.base, c);
+            FfiConverterString.writeIntoCursor(value.device, c);
+            FfiConverterString.writeIntoCursor(value.when, c);
+            FfiConverterBool.writeIntoCursor(value.baseExists, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.copy) +
+             FfiConverterString.allocationSize(value.base) +
+             FfiConverterString.allocationSize(value.device) +
+             FfiConverterString.allocationSize(value.when) +
+             FfiConverterBool.allocationSize(value.baseExists);
+            
+        }
+    };
+    return new FFIConverter();
+})();
 
 /**
  * How a field is entered and shown.
@@ -268,6 +506,291 @@ const FfiConverterTypeFieldInfo = (() => {
 })();
 
 /**
+ * One password the check flagged.
+ */
+export type HealthFinding = {
+    name: string,
+    /**
+     * Which field, by label ("Password").
+     */
+    field: string,
+    /**
+     * A short note ("8 characters, letters only").
+     */
+    note: string
+}
+
+/**
+ * Generated factory for {@link HealthFinding} record objects.
+ */
+export const HealthFinding = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<HealthFinding, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<HealthFinding>,
+    });
+})();
+
+const FfiConverterTypeHealthFinding = (() => {
+    type TypeName = HealthFinding;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                name: FfiConverterString.readFromCursor(c), 
+                field: FfiConverterString.readFromCursor(c), 
+                note: FfiConverterString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.name, c);
+            FfiConverterString.writeIntoCursor(value.field, c);
+            FfiConverterString.writeIntoCursor(value.note, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.name) +
+             FfiConverterString.allocationSize(value.field) +
+             FfiConverterString.allocationSize(value.note);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * What the password check found. Agent-related findings are left out: no agents run on a phone.
+ */
+export type HealthReport = {
+    checked: number,
+    weak: Array<HealthFinding>,
+    /**
+     * Each group shares one password.
+     */
+    reused: Array<Array<HealthFinding>>,
+    /**
+     * Not changed in over a year.
+     */
+    old: Array<HealthFinding>,
+    /**
+     * Logins with no one-time code set up.
+     */
+    noCodes: Array<string>
+}
+
+/**
+ * Generated factory for {@link HealthReport} record objects.
+ */
+export const HealthReport = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<HealthReport, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<HealthReport>,
+    });
+})();
+
+const FfiConverterTypeHealthReport = (() => {
+    type TypeName = HealthReport;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                checked: FfiConverterUInt32.readFromCursor(c), 
+                weak: FfiConverterSequenceTypeHealthFinding.readFromCursor(c), 
+                reused: FfiConverterSequenceSequenceTypeHealthFinding.readFromCursor(c), 
+                old: FfiConverterSequenceTypeHealthFinding.readFromCursor(c), 
+                noCodes: FfiConverterSequenceString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterUInt32.writeIntoCursor(value.checked, c);
+            FfiConverterSequenceTypeHealthFinding.writeIntoCursor(value.weak, c);
+            FfiConverterSequenceSequenceTypeHealthFinding.writeIntoCursor(value.reused, c);
+            FfiConverterSequenceTypeHealthFinding.writeIntoCursor(value.old, c);
+            FfiConverterSequenceString.writeIntoCursor(value.noCodes, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterUInt32.allocationSize(value.checked) +
+             FfiConverterSequenceTypeHealthFinding.allocationSize(value.weak) +
+             FfiConverterSequenceSequenceTypeHealthFinding.allocationSize(value.reused) +
+             FfiConverterSequenceTypeHealthFinding.allocationSize(value.old) +
+             FfiConverterSequenceString.allocationSize(value.noCodes);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+export type ImportItem = {
+    name: string,
+    username?: string,
+    url?: string,
+    hasOneTimeCode: boolean,
+    /**
+     * A secret with this name exists already (skipped unless replacing).
+     */
+    exists: boolean
+}
+
+/**
+ * Generated factory for {@link ImportItem} record objects.
+ */
+export const ImportItem = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<ImportItem, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<ImportItem>,
+    });
+})();
+
+const FfiConverterTypeImportItem = (() => {
+    type TypeName = ImportItem;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                name: FfiConverterString.readFromCursor(c), 
+                username: FfiConverterOptionalString.readFromCursor(c), 
+                url: FfiConverterOptionalString.readFromCursor(c), 
+                hasOneTimeCode: FfiConverterBool.readFromCursor(c), 
+                exists: FfiConverterBool.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.name, c);
+            FfiConverterOptionalString.writeIntoCursor(value.username, c);
+            FfiConverterOptionalString.writeIntoCursor(value.url, c);
+            FfiConverterBool.writeIntoCursor(value.hasOneTimeCode, c);
+            FfiConverterBool.writeIntoCursor(value.exists, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.name) +
+             FfiConverterOptionalString.allocationSize(value.username) +
+             FfiConverterOptionalString.allocationSize(value.url) +
+             FfiConverterBool.allocationSize(value.hasOneTimeCode) +
+             FfiConverterBool.allocationSize(value.exists);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+export type ImportSkipped = {
+    row: number,
+    title: string,
+    reason: string
+}
+
+/**
+ * Generated factory for {@link ImportSkipped} record objects.
+ */
+export const ImportSkipped = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<ImportSkipped, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<ImportSkipped>,
+    });
+})();
+
+const FfiConverterTypeImportSkipped = (() => {
+    type TypeName = ImportSkipped;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                row: FfiConverterUInt32.readFromCursor(c), 
+                title: FfiConverterString.readFromCursor(c), 
+                reason: FfiConverterString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterUInt32.writeIntoCursor(value.row, c);
+            FfiConverterString.writeIntoCursor(value.title, c);
+            FfiConverterString.writeIntoCursor(value.reason, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterUInt32.allocationSize(value.row) +
+             FfiConverterString.allocationSize(value.title) +
+             FfiConverterString.allocationSize(value.reason);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * What importing a CSV would do (or did: `imported`).
+ */
+export type ImportPlan = {
+    /**
+     * The app the file came from ("Bitwarden", "Chrome, Edge or Brave"…).
+     */
+    format: string,
+    items: Array<ImportItem>,
+    skipped: Array<ImportSkipped>,
+    imported: number
+}
+
+/**
+ * Generated factory for {@link ImportPlan} record objects.
+ */
+export const ImportPlan = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<ImportPlan, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<ImportPlan>,
+    });
+})();
+
+const FfiConverterTypeImportPlan = (() => {
+    type TypeName = ImportPlan;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                format: FfiConverterString.readFromCursor(c), 
+                items: FfiConverterSequenceTypeImportItem.readFromCursor(c), 
+                skipped: FfiConverterSequenceTypeImportSkipped.readFromCursor(c), 
+                imported: FfiConverterUInt32.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.format, c);
+            FfiConverterSequenceTypeImportItem.writeIntoCursor(value.items, c);
+            FfiConverterSequenceTypeImportSkipped.writeIntoCursor(value.skipped, c);
+            FfiConverterUInt32.writeIntoCursor(value.imported, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.format) +
+             FfiConverterSequenceTypeImportItem.allocationSize(value.items) +
+             FfiConverterSequenceTypeImportSkipped.allocationSize(value.skipped) +
+             FfiConverterUInt32.allocationSize(value.imported);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
  * The phone app's own settings (not secret; readable while locked).
  */
 export type MobileSettings = {
@@ -333,6 +856,57 @@ const FfiConverterTypeMobileSettings = (() => {
     return new FFIConverter();
 })();
 
+export type RestoreReport = {
+    added: number,
+    replaced: number,
+    skipped: number,
+    errors: Array<string>
+}
+
+/**
+ * Generated factory for {@link RestoreReport} record objects.
+ */
+export const RestoreReport = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<RestoreReport, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<RestoreReport>,
+    });
+})();
+
+const FfiConverterTypeRestoreReport = (() => {
+    type TypeName = RestoreReport;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                added: FfiConverterUInt32.readFromCursor(c), 
+                replaced: FfiConverterUInt32.readFromCursor(c), 
+                skipped: FfiConverterUInt32.readFromCursor(c), 
+                errors: FfiConverterSequenceString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterUInt32.writeIntoCursor(value.added, c);
+            FfiConverterUInt32.writeIntoCursor(value.replaced, c);
+            FfiConverterUInt32.writeIntoCursor(value.skipped, c);
+            FfiConverterSequenceString.writeIntoCursor(value.errors, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterUInt32.allocationSize(value.added) +
+             FfiConverterUInt32.allocationSize(value.replaced) +
+             FfiConverterUInt32.allocationSize(value.skipped) +
+             FfiConverterSequenceString.allocationSize(value.errors);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
 /**
  * A secret in a list: never its value.
  */
@@ -370,7 +944,12 @@ export type SecretSummary = {
     /**
      * Milliseconds since 1970.
      */
-    updatedMs: bigint
+    updatedMs: bigint,
+    /**
+     * Why only the Keylo app shows it (agents, the command line and servers can't), if it's app only.
+     * The phone is the Keylo app, so it shows these; this is for a badge.
+     */
+    appOnly?: string
 }
 
 /**
@@ -404,7 +983,8 @@ const FfiConverterTypeSecretSummary = (() => {
                 hasTotp: FfiConverterBool.readFromCursor(c), 
                 icon: FfiConverterOptionalString.readFromCursor(c), 
                 color: FfiConverterOptionalString.readFromCursor(c), 
-                updatedMs: FfiConverterInt64.readFromCursor(c)
+                updatedMs: FfiConverterInt64.readFromCursor(c), 
+                appOnly: FfiConverterOptionalString.readFromCursor(c)
             };
         }
         writeIntoCursor(value: TypeName, c: UniffiCursor): void {
@@ -419,6 +999,7 @@ const FfiConverterTypeSecretSummary = (() => {
             FfiConverterOptionalString.writeIntoCursor(value.icon, c);
             FfiConverterOptionalString.writeIntoCursor(value.color, c);
             FfiConverterInt64.writeIntoCursor(value.updatedMs, c);
+            FfiConverterOptionalString.writeIntoCursor(value.appOnly, c);
         }
         allocationSize(value: TypeName): number {
             return FfiConverterString.allocationSize(value.name) +
@@ -431,7 +1012,8 @@ const FfiConverterTypeSecretSummary = (() => {
              FfiConverterBool.allocationSize(value.hasTotp) +
              FfiConverterOptionalString.allocationSize(value.icon) +
              FfiConverterOptionalString.allocationSize(value.color) +
-             FfiConverterInt64.allocationSize(value.updatedMs);
+             FfiConverterInt64.allocationSize(value.updatedMs) +
+             FfiConverterOptionalString.allocationSize(value.appOnly);
             
         }
     };
@@ -2540,6 +3122,23 @@ export interface VaultLike {
  */
     add(input: SecretInput) /*throws*/: SecretSummary;
 /**
+ * Writes an encrypted backup of everything to `path`, locked with `password`. The same format as
+ * the desktop's, so it restores on a computer too. The app asks the person to authenticate first.
+ */
+    backupCreate(path: string, password: string) /*throws*/: BackupResult;
+/**
+ * Opens a backup file to show what's in it. A wrong password fails here.
+ */
+    backupPreview(path: string, password: string) /*throws*/: BackupPreview;
+/**
+ * Restores a backup. Secrets this phone already has are skipped unless `replace`.
+ */
+    backupRestore(path: string, password: string, replace: boolean) /*throws*/: RestoreReport;
+/**
+ * The sync conflict copies on this phone, by the secret they belong to.
+ */
+    conflicts() /*throws*/: Array<ConflictCopy>;
+/**
  * Deletes a secret. False when there was none.
  */
     delete_(name: string) /*throws*/: boolean;
@@ -2558,6 +3157,18 @@ export interface VaultLike {
  */
     iconImage(name: string): string | undefined;
 /**
+ * What importing a password manager's CSV export would do, without changing anything.
+ */
+    importPlan(path: string, folder: string | undefined) /*throws*/: ImportPlan;
+/**
+ * Imports the CSV. Secrets with the same name are skipped unless `replace`.
+ */
+    importRun(path: string, folder: string | undefined, replace: boolean) /*throws*/: ImportPlan;
+/**
+ * When a backup was last made on this phone (milliseconds since 1970), if ever.
+ */
+    lastBackupMs(): bigint | undefined;
+/**
  * Every secret, sorted by path. No values.
  */
     list() /*throws*/: Array<SecretSummary>;
@@ -2565,6 +3176,29 @@ export interface VaultLike {
  * Forgets the keys; nothing can be read until the next unlock.
  */
     lock(): void;
+/**
+ * Notes that a secret was opened, for the recent list.
+ */
+    opened(name: string) /*throws*/: void;
+/**
+ * Checks every saved password: weak, reused, old, and logins without one-time codes. Reads every
+ * value, so the app asks the person to authenticate first. Runs on the phone; nothing is sent.
+ */
+    passwordCheck() /*throws*/: HealthReport;
+/**
+ * Pinned secrets, in the order they were pinned. Names that no longer exist are left out.
+ */
+    pinned() /*throws*/: Array<string>;
+/**
+ * Recently opened secrets, newest first.
+ */
+    recent() /*throws*/: Array<string>;
+/**
+ * Settles a conflict. `keep_copy` false keeps the current version and deletes the copy; true
+ * gives the secret the copy's value and details (keeping its folder, icon and rules), then deletes
+ * the copy.
+ */
+    resolveConflict(copy: string, keepCopy: boolean) /*throws*/: void;
 /**
  * Secrets matching every word of `query` (name, folder, username, type, non-secret fields; never
  * values; "type:login" and "cat:work" narrow), in `folder` or any folder under it.
@@ -2574,6 +3208,10 @@ export interface VaultLike {
  * A secret's details and fields. Secret fields say only whether they're set.
  */
     secret(name: string) /*throws*/: SecretDetail;
+/**
+ * Pins or unpins a secret; returns the pinned list.
+ */
+    setPinned(name: string, pinned: boolean) /*throws*/: Array<string>;
     setSettings(settings: MobileSettings) /*throws*/: void;
     setSyncLocation(location: string | undefined) /*throws*/: void;
     settings(): MobileSettings;
@@ -2712,6 +3350,94 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
+ * Writes an encrypted backup of everything to `path`, locked with `password`. The same format as
+ * the desktop's, so it restores on a computer too. The app asks the person to authenticate first.
+ */
+    backupCreate(path: string, password: string): BackupResult /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_backup_create(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
+        FfiConverterString.lower(password, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeBackupResult.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Opens a backup file to show what's in it. A wrong password fails here.
+ */
+    backupPreview(path: string, password: string): BackupPreview /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_backup_preview(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
+        FfiConverterString.lower(password, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeBackupPreview.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Restores a backup. Secrets this phone already has are skipped unless `replace`.
+ */
+    backupRestore(path: string, password: string, replace: boolean): RestoreReport /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_backup_restore(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
+        FfiConverterString.lower(password, nativeModule().rustbuffer_alloc),
+        FfiConverterBool.lower(replace, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeRestoreReport.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * The sync conflict copies on this phone, by the secret they belong to.
+ */
+    conflicts(): Array<ConflictCopy> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_conflicts(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterSequenceTypeConflictCopy.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
  * Deletes a secret. False when there was none.
  */
     delete_(name: string): boolean /*throws*/ {
@@ -2792,6 +3518,70 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
+ * What importing a password manager's CSV export would do, without changing anything.
+ */
+    importPlan(path: string, folder: string | undefined): ImportPlan /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_import_plan(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(folder, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeImportPlan.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Imports the CSV. Secrets with the same name are skipped unless `replace`.
+ */
+    importRun(path: string, folder: string | undefined, replace: boolean): ImportPlan /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_import_run(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(folder, nativeModule().rustbuffer_alloc),
+        FfiConverterBool.lower(replace, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeImportPlan.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * When a backup was last made on this phone (milliseconds since 1970), if ever.
+ */
+    lastBackupMs(): bigint | undefined {
+    const __rb: Uint8Array = uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_last_backup_ms(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterOptionalInt64.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
  * Every secret, sorted by path. No values.
  */
     list(): Array<SecretSummary> /*throws*/ {
@@ -2817,6 +3607,98 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     lock(): void {uniffiCaller.rustCall(
             /*caller:*/ (callStatus) => { nativeModule().uniffi_keylo_ffi_fn_method_vault_lock(
                 uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    }
+    
+/**
+ * Notes that a secret was opened, for the recent list.
+ */
+    opened(name: string): void /*throws*/ {uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => { nativeModule().uniffi_keylo_ffi_fn_method_vault_opened(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(name, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    }
+    
+/**
+ * Checks every saved password: weak, reused, old, and logins without one-time codes. Reads every
+ * value, so the app asks the person to authenticate first. Runs on the phone; nothing is sent.
+ */
+    passwordCheck(): HealthReport /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_password_check(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeHealthReport.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Pinned secrets, in the order they were pinned. Names that no longer exist are left out.
+ */
+    pinned(): Array<string> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_pinned(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterSequenceString.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Recently opened secrets, newest first.
+ */
+    recent(): Array<string> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_recent(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterSequenceString.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Settles a conflict. `keep_copy` false keeps the current version and deletes the copy; true
+ * gives the secret the copy's value and details (keeping its folder, icon and rules), then deletes
+ * the copy.
+ */
+    resolveConflict(copy: string, keepCopy: boolean): void /*throws*/ {uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => { nativeModule().uniffi_keylo_ffi_fn_method_vault_resolve_conflict(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(copy, nativeModule().rustbuffer_alloc),
+        FfiConverterBool.lower(keepCopy, nativeModule().rustbuffer_alloc),
                 callStatus);
             },
             /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
@@ -2862,6 +3744,28 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     );
     try {
         return FfiConverterTypeSecretDetail.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Pins or unpins a secret; returns the pinned list.
+ */
+    setPinned(name: string, pinned: boolean): Array<string> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_set_pinned(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(name, nativeModule().rustbuffer_alloc),
+        FfiConverterBool.lower(pinned, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterSequenceString.lift(__rb);
     } finally {
         nativeModule().rustbuffer_free(__rb);
     }
@@ -3306,6 +4210,18 @@ const FfiConverterSequenceString = new FfiConverterArray(FfiConverterString);
 // FfiConverter for string | undefined
 const FfiConverterOptionalString = new FfiConverterOptional(FfiConverterString);
 
+// FfiConverter for Array<HealthFinding>
+const FfiConverterSequenceTypeHealthFinding = new FfiConverterArray(FfiConverterTypeHealthFinding);
+
+// FfiConverter for Array<Array<HealthFinding>>
+const FfiConverterSequenceSequenceTypeHealthFinding = new FfiConverterArray(FfiConverterSequenceTypeHealthFinding);
+
+// FfiConverter for Array<ImportItem>
+const FfiConverterSequenceTypeImportItem = new FfiConverterArray(FfiConverterTypeImportItem);
+
+// FfiConverter for Array<ImportSkipped>
+const FfiConverterSequenceTypeImportSkipped = new FfiConverterArray(FfiConverterTypeImportSkipped);
+
 // FfiConverter for Array<FieldInfo>
 const FfiConverterSequenceTypeFieldInfo = new FfiConverterArray(FfiConverterTypeFieldInfo);
 
@@ -3336,6 +4252,12 @@ const FfiConverterSequenceTypeSyncFileInfo = new FfiConverterArray(FfiConverterT
 // FfiConverter for ArrayBuffer | undefined
 const FfiConverterOptionalBytes = new FfiConverterOptional(FfiConverterArrayBuffer);
 
+// FfiConverter for Array<ConflictCopy>
+const FfiConverterSequenceTypeConflictCopy = new FfiConverterArray(FfiConverterTypeConflictCopy);
+
+// FfiConverter for bigint | undefined
+const FfiConverterOptionalInt64 = new FfiConverterOptional(FfiConverterInt64);
+
 // FfiConverter for Array<SecretSummary>
 const FfiConverterSequenceTypeSecretSummary = new FfiConverterArray(FfiConverterTypeSecretSummary);
 
@@ -3363,6 +4285,15 @@ function uniffiEnsureInitialized() {
     const scaffoldingContractVersion = nativeModule().ffi_keylo_ffi_uniffi_contract_version();
     if (bindingsContractVersion !== scaffoldingContractVersion) {
         throw new UniffiInternalError.ContractVersionMismatch(scaffoldingContractVersion, bindingsContractVersion);
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_func_backup_password_problem() !== 41780) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_func_backup_password_problem");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_func_generate_passphrase() !== 7364) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_func_generate_passphrase");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_func_generate_password() !== 15843) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_func_generate_password");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_func_sync_code_from_text() !== 3167) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_func_sync_code_from_text");
@@ -3400,6 +4331,18 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_add() !== 48316) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_add");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_backup_create() !== 27374) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_backup_create");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_backup_preview() !== 42131) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_backup_preview");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_backup_restore() !== 37053) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_backup_restore");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_conflicts() !== 15308) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_conflicts");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_delete() !== 15721) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_delete");
     }
@@ -3412,17 +4355,44 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_icon_image() !== 3171) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_icon_image");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_import_plan() !== 59762) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_import_plan");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_import_run() !== 13718) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_import_run");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_last_backup_ms() !== 20432) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_last_backup_ms");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_list() !== 37925) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_list");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_lock() !== 8833) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_lock");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_opened() !== 77) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_opened");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_password_check() !== 61881) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_password_check");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_pinned() !== 30281) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_pinned");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_recent() !== 37404) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_recent");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_resolve_conflict() !== 53191) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_resolve_conflict");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_search() !== 738) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_search");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_secret() !== 57096) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_secret");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_set_pinned() !== 23601) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_set_pinned");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_set_settings() !== 36646) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_set_settings");
@@ -3495,13 +4465,22 @@ function uniffiEnsureInitialized() {
 export default Object.freeze({
   initialize: uniffiEnsureInitialized,
   converters: {
+    FfiConverterTypeBackupPreview,
+    FfiConverterTypeBackupResult,
+    FfiConverterTypeConflictCopy,
     FfiConverterTypeFieldDef,
     FfiConverterTypeFieldInfo,
     FfiConverterTypeFieldKind,
+    FfiConverterTypeHealthFinding,
+    FfiConverterTypeHealthReport,
+    FfiConverterTypeImportItem,
+    FfiConverterTypeImportPlan,
+    FfiConverterTypeImportSkipped,
     FfiConverterTypeKeyError,
     FfiConverterTypeKeyloError,
     FfiConverterTypeMobileSettings,
     FfiConverterTypePlatformKeys,
+    FfiConverterTypeRestoreReport,
     FfiConverterTypeSecretDetail,
     FfiConverterTypeSecretInput,
     FfiConverterTypeSecretSummary,

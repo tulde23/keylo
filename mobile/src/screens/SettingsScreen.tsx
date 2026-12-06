@@ -7,7 +7,8 @@ import { getVault } from '../keylo';
 import type { Routes } from '../navigation';
 import { useSession } from '../session';
 import { MODES, THEMES, useTheme } from '../theme';
-import { Button } from '../ui';
+import { Button, Row } from '../ui';
+import { when } from './BackupScreen';
 
 const LOCK_CHOICES = [
   { seconds: 0, label: 'Immediately' },
@@ -37,6 +38,8 @@ export default function SettingsScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<Routes>>();
   const sync = getVault().syncStatus();
   const syncLine = !sync ? 'Off' : !sync.last ? 'On' : sync.last.ok ? 'On' : 'Needs attention';
+  const lastBackup = getVault().lastBackupMs();
+  const conflicts = getVault().conflicts().length;
 
   const Group = ({ title, footer, children }: { title: string; footer?: string; children: React.ReactNode }) => (
     <View style={{ gap: 6 }}>
@@ -66,6 +69,14 @@ export default function SettingsScreen() {
 
   return (
     <ScrollView style={{ backgroundColor: t.bg }} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
+      <Group title="YOUR SECRETS">
+        <Row first icon="shieldCheck" label="Check passwords" sub="Weak, reused and old passwords" onPress={() => navigation.navigate('Health')} testID="settings-health" />
+        <Row icon="backup" label="Backup" value={lastBackup === undefined ? 'Never' : when(lastBackup)} onPress={() => navigation.navigate('Backup')} testID="settings-backup" />
+        <Row icon="import" label="Import from another app" onPress={() => navigation.navigate('Import')} testID="settings-import" />
+        {conflicts > 0 && (
+          <Row icon="merge" label="Sync conflicts" value={String(conflicts)} onPress={() => navigation.navigate('Conflicts')} testID="settings-conflicts" />
+        )}
+      </Group>
       <Group title="LOCK KEYLO" footer="When Keylo leaves the screen for this long, it locks. You unlock again with your fingerprint, face or screen lock.">
         {LOCK_CHOICES.map((c, i) => (
           <Choice key={c.seconds} first={i === 0} label={c.label} on={s.lockAfterSeconds === c.seconds} onPress={() => session.saveSettings({ ...s, lockAfterSeconds: c.seconds })} />

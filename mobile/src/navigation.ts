@@ -7,4 +7,12 @@ export type Routes = {
   Settings: undefined;
   /** `code`: a join code from a scanned or opened keylo://sync/join link. */
   Sync: { code?: string } | undefined;
+  /** Make an encrypted backup file, or restore one. */
+  Backup: undefined;
+  /** Weak, reused and old passwords, and logins without a one-time code. */
+  Health: undefined;
+  /** Bring in a CSV export from another password manager. */
+  Import: undefined;
+  /** Secrets changed on two devices before they synced: choose a version. */
+  Conflicts: undefined;
 };
