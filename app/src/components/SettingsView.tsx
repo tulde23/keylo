@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Clock, Fingerprint, Folder, FolderSync, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Settings2, Shapes, ShieldCheck, ShieldOff, Stethoscope, TerminalSquare, type LucideIcon } from "lucide-react";
-import { api, message, type CategorySummary, type ClaudeStatus, type AccessKey, type AppInfo, type KeyInput, type Secret, type SecretType, type Settings } from "../api";
+import { api, type CategorySummary, type ClaudeStatus, type AccessKey, type AppInfo, type KeyInput, type Secret, type SecretType, type Settings } from "../api";
 import { buildCategoryTree, isUnder, visibleNodes } from "../categoryTree";
 import TypesSection from "./TypesSection";
 import BackupSection from "./BackupSection";
@@ -12,7 +12,7 @@ import HelpSection from "./HelpSection";
 import AppearanceSection from "./AppearanceSection";
 import DiagnosticsSection from "./DiagnosticsSection";
 import AccessKeysSection from "./AccessKeysSection";
-import { autoCheck, setAutoCheck, SHOW_UPDATE } from "./UpdateNotice";
+import AboutSection from "./AboutSection";
 import type { Run } from "../App";
 import { Drawer, IconTile, Modal, NumberTile, SecretIcon, useToast } from "./ui";
 
@@ -188,28 +188,9 @@ export default function SettingsView(props: {
 
       {tab === "diagnostics" && <DiagnosticsSection run={run} />}
 
-      {tab === "help" && <HelpSection info={info} />}
+      {tab === "help" && <HelpSection info={info} onGo={setTab} />}
 
-      {tab === "about" && (
-      <section className="card">
-        <h2>About</h2>
-        <dl className="about">
-          <dt>Version</dt><dd>{info.version}</dd>
-          <dt>Secrets</dt><dd>{info.storeName}</dd>
-          <dt>Large values</dt><dd>{info.fileProtection}-encrypted files</dd>
-          <dt>Data folder</dt><dd className="mono">{info.dataDir}</dd>
-        </dl>
-        <UpdatesRow />
-        <h3 className="about-sub">Build details</h3>
-        <dl className="about">
-          {info.rustVersion && <><dt>Rust</dt><dd className="mono">{info.rustVersion}</dd></>}
-          {info.tauriVersion && <><dt>Tauri</dt><dd className="mono">{info.tauriVersion}</dd></>}
-          {info.webviewVersion && <><dt>WebView</dt><dd className="mono">{info.webviewVersion}</dd></>}
-          {info.target && <><dt>Target</dt><dd className="mono">{info.target}</dd></>}
-          {info.profile && <><dt>Profile</dt><dd>{info.profile}</dd></>}
-        </dl>
-      </section>
-      )}
+      {tab === "about" && <AboutSection info={info} />}
       </div>
       </div>
     </div>
@@ -419,36 +400,3 @@ export function KeyEditor(props: {
 }
 
 /** Settings → About: check now, and whether Keylo checks by itself. */
-function UpdatesRow() {
-  const [checking, setChecking] = useState(false);
-  const [result, setResult] = useState<string | null>(null);
-  const [auto, setAuto] = useState(autoCheck());
-  const check = async () => {
-    setChecking(true);
-    setResult(null);
-    try {
-      const u = await api.checkUpdate();
-      if (u.available) {
-        setResult(`Keylo ${u.latest} is available.`);
-        window.dispatchEvent(new CustomEvent(SHOW_UPDATE, { detail: u }));
-      } else {
-        setResult(`Keylo is up to date (${u.current}).`);
-      }
-    } catch (e) {
-      setResult(message(e));
-    }
-    setChecking(false);
-  };
-  return (
-    <div className="about-updates">
-      <div className="form-actions start">
-        <button className="button" onClick={check} disabled={checking}>{checking ? "Checking…" : "Check for updates"}</button>
-        {result && <span className="muted">{result}</span>}
-      </div>
-      <label>
-        <input type="checkbox" checked={auto} onChange={(e) => { setAuto(e.target.checked); setAutoCheck(e.target.checked); }} />
-        Check for updates automatically (asks before installing)
-      </label>
-    </div>
-  );
-}

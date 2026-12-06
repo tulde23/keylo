@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { ArrowUpCircle, X } from "lucide-react";
 import { api, message, type UpdateInfo } from "../api";
 
 const AUTO_KEY = "keylo.updates.auto";
@@ -62,7 +62,7 @@ export default function UpdateNotice() {
   return (
     <div className="update-notice" role="status">
       <div className="update-notice-head">
-        <strong>Keylo {update.latest} is available</strong>
+        <span className="update-notice-title"><ArrowUpCircle size={18} aria-hidden /> <strong>Keylo {update.latest} is available</strong></span>
         <button className="icon-button" aria-label="Later" title="Later" onClick={later} disabled={installing}><X size={16} /></button>
       </div>
       <p className="muted">
