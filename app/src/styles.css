@@ -284,9 +284,8 @@ kbd { font-size: 11px; border: 1px solid var(--border); border-radius: 4px; padd
 /* Content is centered and capped: wide windows don't stretch it (tables may use more room than text). */
 .page > :where(:not(.drawer-backdrop, .modal-backdrop)) { width: 100%; max-width: 900px; align-self: center; }
 .page > h1 { font-size: 22px; }
-.page.wide > :where(:not(.drawer-backdrop, .modal-backdrop)) { max-width: 1180px; }
+.page.wide > :where(:not(.drawer-backdrop, .modal-backdrop)) { max-width: none; }
 /* Security reads like a document, Activity's table included: one width for its tabs and pages. */
-.security-view .page > :where(:not(.drawer-backdrop, .modal-backdrop)) { max-width: 1040px; }
 /* Lines of text stay readable (about 70 characters), however wide the window. */
 .page p, .settings-content p, .card p { max-width: 72ch; }
 .settings-content > :where(:not(.drawer-backdrop, .modal-backdrop)) { width: 100%; max-width: 880px; }
@@ -1654,9 +1653,29 @@ select {
 .photo-error { font-size: 12px; color: var(--danger); }
 
 /* ---------------------------------------------------------------- Security: tabs, score, passwords, tools */
-.security-view { display: flex; flex-direction: column; min-height: 0; }
-.security-view > .page { flex: 1; min-height: 0; padding-top: 14px; }
-.security-tabs { display: flex; flex-wrap: wrap; gap: 8px; padding: 20px 36px 0; width: 100%; max-width: calc(1040px + 72px); align-self: center; box-sizing: border-box; }
+.security-view { display: flex; flex-direction: row; min-height: 0; flex: 1; }
+.security-nav { flex: none; width: 224px; display: flex; flex-direction: column; gap: 2px; padding: 22px 12px; border-right: 1px solid var(--border); background: var(--sidebar); overflow-y: auto; box-sizing: border-box; }
+.security-nav-title { display: flex; align-items: center; gap: 8px; margin: 0 8px 12px; font-size: 16px; }
+.security-nav-title svg { color: var(--accent); }
+.security-nav-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.security-nav-item > svg { color: var(--muted); flex: none; }
+.security-nav-item:hover { background: var(--row-hover); }
+.security-nav-item.active { background: var(--row-selected); }
+.security-nav-item.active > svg { color: var(--accent); }
+.security-nav-item.active .security-nav-text > span { font-weight: 600; }
+.security-nav-text { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+.security-nav-text > span { font-size: 14px; }
+.security-nav-text small { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.security-nav-badge { flex: none; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; background: var(--row-hover); color: var(--muted); }
+.security-nav-badge.strong { background: color-mix(in srgb, #1a9e5f 15%, transparent); color: #1a9e5f; }
+.security-nav-badge.reasonable { background: color-mix(in srgb, #c58a1a 15%, transparent); color: #c58a1a; }
+.security-nav-badge.consider { background: color-mix(in srgb, var(--danger) 13%, transparent); color: var(--danger); }
+@media (max-width: 900px) {
+  .security-view { flex-direction: column; }
+  .security-nav { width: auto; flex-direction: row; flex-wrap: wrap; padding: 12px 16px; border-right: 0; border-bottom: 1px solid var(--border); }
+  .security-nav-title, .security-nav-text small { display: none; }
+}
+.security-view > .page { flex: 1; min-height: 0; min-width: 0; }
 .posture-number.strong { --level: #1a9e5f; }
 .posture-number.reasonable { --level: #c58a1a; }
 .posture-number.consider { --level: #d1453b; }

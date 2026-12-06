@@ -8,12 +8,12 @@ import { useToast } from "./ui";
 
 export type SecurityTab = "score" | "setup" | "passwords" | "activity" | "tools";
 
-const TABS: { id: SecurityTab; label: string; icon: typeof Gauge }[] = [
-  { id: "score", label: "Score", icon: Gauge },
-  { id: "setup", label: "Setup", icon: ListChecks },
-  { id: "passwords", label: "Passwords", icon: KeyRound },
-  { id: "activity", label: "Activity", icon: Activity },
-  { id: "tools", label: "Tools", icon: Wrench },
+const TABS: { id: SecurityTab; label: string; hint: string; icon: typeof Gauge }[] = [
+  { id: "score", label: "Score", hint: "What to fix first", icon: Gauge },
+  { id: "setup", label: "Setup", hint: "How Keylo is protected", icon: ListChecks },
+  { id: "passwords", label: "Passwords", hint: "Weak, reused and old", icon: KeyRound },
+  { id: "activity", label: "Activity", hint: "Every use and change", icon: Activity },
+  { id: "tools", label: "Tools", hint: "Password generator", icon: Wrench },
 ];
 
 /**
@@ -41,16 +41,40 @@ export default function SecurityView({ run, version, tab, onTab, onOpenSecret }:
     }
   };
 
+  // The score, for the side list's badges and the Score page (refreshed when the vault changes).
+  const [report, setReport] = useState<PostureReport | null>(null);
+  useEffect(() => { run(api.securityPosture).then((r) => r && setReport(r)); }, [version]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const toFix = report?.checks.filter((c) => c.level === "consider").length ?? 0;
+  const passwordIssues = health
+    ? health.weak.length + health.reused.reduce((n, g) => n + g.length, 0) + health.old.length + health.noCodes.length + health.reachableDocuments.length
+    : null;
+  const badge = (id: SecurityTab): { text: string; tone: string } | null => {
+    if (id === "score" && report) return { text: String(report.score), tone: bandClass(report.score) };
+    if (id === "setup" && report) return toFix ? { text: `${toFix} to fix`, tone: "consider" } : { text: "Good", tone: "strong" };
+    if (id === "passwords" && passwordIssues !== null) return passwordIssues ? { text: String(passwordIssues), tone: "consider" } : { text: "Good", tone: "strong" };
+    return null;
+  };
+
   return (
     <div className="security-view">
-      <nav className="security-tabs" role="tablist" aria-label="Security">
-        {TABS.map((t) => (
-          <button key={t.id} role="tab" aria-selected={tab === t.id} className={`help-tab${tab === t.id ? " active" : ""}`} onClick={() => onTab(t.id)}>
-            <t.icon size={16} aria-hidden /> {t.label}
-          </button>
-        ))}
+      <nav className="security-nav" role="tablist" aria-label="Security" aria-orientation="vertical">
+        <h2 className="security-nav-title"><ShieldCheck size={18} aria-hidden /> Security</h2>
+        {TABS.map((t) => {
+          const b = badge(t.id);
+          return (
+            <button key={t.id} role="tab" aria-selected={tab === t.id} className={`security-nav-item${tab === t.id ? " active" : ""}`} onClick={() => onTab(t.id)}>
+              <t.icon size={17} aria-hidden />
+              <span className="security-nav-text">
+                <span>{t.label}</span>
+                <small className="muted">{t.hint}</small>
+              </span>
+              {b && <span className={`security-nav-badge ${b.tone}`}>{b.text}</span>}
+            </button>
+          );
+        })}
       </nav>
-      {tab === "score" && <ScoreTab run={run} health={health} checking={checking} onCheck={checkPasswords} onTab={onTab} />}
+      {tab === "score" && <ScoreTab report={report} health={health} checking={checking} onCheck={checkPasswords} onTab={onTab} />}
       {tab === "setup" && <SecuritySection run={run} />}
       {tab === "passwords" && <PasswordsTab health={health} checking={checking} onCheck={checkPasswords} onOpenSecret={onOpenSecret} />}
       {tab === "activity" && <ActivityView run={run} version={version} />}
@@ -61,16 +85,13 @@ export default function SecurityView({ run, version, tab, onTab, onOpenSecret }:
 
 // ---------------------------------------------------------------------------- Score
 
-function ScoreTab({ run, health, checking, onCheck, onTab }: {
-  run: Run;
+function ScoreTab({ report, health, checking, onCheck, onTab }: {
+  report: PostureReport | null;
   health: HealthReport | null;
   checking: boolean;
   onCheck: () => void;
   onTab: (tab: SecurityTab) => void;
 }) {
-  const [report, setReport] = useState<PostureReport | null>(null);
-  useEffect(() => { run(api.securityPosture).then((r) => r && setReport(r)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
   const fixes: { key: string; title: string; detail: string; tab: SecurityTab }[] = [];
   for (const c of report?.checks.filter((c) => c.level === "consider") ?? []) {
     fixes.push({ key: c.id, title: c.title, detail: c.finding, tab: "setup" });

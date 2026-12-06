@@ -44,7 +44,7 @@ security score (opens **Security**).
 
 ## Security
 
-The **Security** page has five tabs.
+The **Security** page has five sections, listed down the left side. Score, Setup and Passwords show a badge with what needs attention.
 
 - **Score**: a score from 0 to 100, what helps it, and what to fix first. A lower score means a
   wider attack surface, not a mistake: many choices are a fair trade between safety and convenience.
