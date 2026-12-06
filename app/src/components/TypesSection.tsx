@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Lock, Monitor, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Lock, Monitor, Pencil, Plus, Search, Shapes, Trash2 } from "lucide-react";
 import { api, type FieldInput, type FieldKind, type Secret, type SecretType, type Settings } from "../api";
 import type { Run } from "../App";
 import { ColorPicker, Drawer, IconPicker, IconTile, Modal, useToast } from "./ui";
@@ -51,43 +51,47 @@ export default function TypesSection({ types, secrets, run, onTypes }: {
     }
   };
 
+  const own = types.filter((t) => !t.builtIn);
+  const builtIn = types.filter((t) => t.builtIn);
+  const card = (t: SecretType) => (
+    <TypeCard key={t.id} t={t} uses={uses(t)} appOnly={settings ? isAppOnly(t) : null}
+      onToggleAppOnly={() => toggleAppOnly(t)} onEdit={() => setEditing(t)} onDelete={t.builtIn ? undefined : () => setDeleting(t)} />
+  );
+
   return (
-    <section className="card">
-      <div className="card-header">
-        <div>
-          <h2>Secret types</h2>
-          <p className="muted">Types give secrets named fields. Secret fields are encrypted; the others show without unlocking and can be searched. A type set to <b>App only</b> keeps its secrets in the Keylo app: agents and the command line can't see them.</p>
+    <>
+      <section className="card">
+        <div className="card-header">
+          <div>
+            <h2 className="critical-title neutral"><Shapes size={18} aria-hidden /> Secret types</h2>
+            <p className="muted">A type gives a secret its fields, like a card number and expiry date for a credit card.</p>
+          </div>
+          <button className="button primary" onClick={() => setEditing("new")}><Plus size={16} /> New type</button>
         </div>
-        <button className="button primary" onClick={() => setEditing("new")}><Plus size={16} /> New type</button>
-      </div>
-      <ul className="key-list">
-        {types.map((t) => {
-          const n = uses(t);
-          return (
-            <li key={t.id} className="key-row">
-              <IconTile icon={t.icon} color={t.color} size={32} />
-              <div className="key-text">
-                <strong>{t.name} {t.builtIn && <span className="chip chip-soft">Built-in</span>}</strong>
-                <span className="muted">
-                  {t.fields.map((f) => f.label).join(" · ")}{n > 0 ? ` · ${n} secret${n === 1 ? "" : "s"}` : ""}
-                </span>
-              </div>
-              {settings && (
-                <button className={`button small${isAppOnly(t) ? " primary" : ""}`} aria-pressed={isAppOnly(t)} onClick={() => toggleAppOnly(t)}
-                  title={isAppOnly(t) ? "Agents and the command line can't see these. Click to allow them." : "Click to keep these in the Keylo app only."}>
-                  <Monitor size={14} /> {isAppOnly(t) ? "App only" : "Agents can use"}
-                </button>
-              )}
-              <button className="button small" onClick={() => setEditing(t)}>{t.builtIn ? "Style" : "Edit"}</button>
-              {!t.builtIn && (
-                <button className="icon-button danger" onClick={() => setDeleting(t)} aria-label={`Delete ${t.name}`} title="Delete">
-                  <Trash2 size={16} />
-                </button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+        <ul className="fact-row">
+          <li><Lock size={15} aria-hidden /> Secret fields are encrypted and need your identity check to show</li>
+          <li><Search size={15} aria-hidden /> Other fields show without unlocking and can be searched</li>
+          <li><Monitor size={15} aria-hidden /> App only keeps a type's secrets away from agents and the command line</li>
+        </ul>
+      </section>
+
+      <section className="card">
+        <h2>Your types</h2>
+        <div className="type-cards">
+          {own.map(card)}
+          <button className="type-card add" onClick={() => setEditing("new")}>
+            <span className="type-add-icon"><Plus size={20} aria-hidden /></span>
+            <strong>{own.length ? "Add another type" : "Make your own type"}</strong>
+            <small className="muted">Wi-Fi networks, licenses, anything with its own fields.</small>
+          </button>
+        </div>
+      </section>
+
+      <section className="card">
+        <h2>Built-in types</h2>
+        <p className="muted small-text">Their fields are fixed. You can change the icon and color, and whether they're app only.</p>
+        <div className="type-cards">{builtIn.map(card)}</div>
+      </section>
 
       {editing && (
         <TypeEditor
@@ -121,7 +125,48 @@ export default function TypesSection({ types, secrets, run, onTypes }: {
             : <p>No secrets use it. This can't be undone.</p>}
         </Modal>
       )}
-    </section>
+    </>
+  );
+}
+
+function TypeCard({ t, uses, appOnly, onToggleAppOnly, onEdit, onDelete }: {
+  t: SecretType;
+  uses: number;
+  /** Null while settings load. */
+  appOnly: boolean | null;
+  onToggleAppOnly: () => void;
+  onEdit: () => void;
+  onDelete?: () => void;
+}) {
+  return (
+    <article className={`type-card${appOnly ? " app-only" : ""}`}>
+      <div className="type-card-top">
+        <IconTile icon={t.icon} color={t.color} size={36} />
+        <div className="type-card-title">
+          <strong>{t.name}</strong>
+          <span className="muted small-text">{uses === 0 ? "Not used yet" : `${uses} secret${uses === 1 ? "" : "s"}`}</span>
+        </div>
+        <span className="type-card-actions">
+          <button className="icon-button small" onClick={onEdit} aria-label={`${t.builtIn ? "Style" : "Edit"} ${t.name}`} title={t.builtIn ? "Icon and color" : "Edit"}><Pencil size={14} /></button>
+          {onDelete && <button className="icon-button small danger" onClick={onDelete} aria-label={`Delete ${t.name}`} title="Delete"><Trash2 size={14} /></button>}
+        </span>
+      </div>
+      <div className="type-fields">
+        {t.fields.map((f) => (
+          <span key={f.id || f.label} className={`type-field${isSecret(f.kind) ? " secret" : ""}`} title={isSecret(f.kind) ? "Encrypted" : "Shown without unlocking"}>
+            {isSecret(f.kind) && <Lock size={10} aria-hidden />} {f.label}
+          </span>
+        ))}
+      </div>
+      {appOnly !== null && (
+        <label className="type-card-foot">
+          <Monitor size={14} aria-hidden />
+          <span>{appOnly ? <><b>App only.</b> Agents and the command line can't see these.</> : "Agents can use these, within their keys."}</span>
+          <input type="checkbox" role="switch" className="switch small" checked={appOnly} onChange={onToggleAppOnly}
+            aria-label={`Keep ${t.name} secrets in the Keylo app only`} />
+        </label>
+      )}
+    </article>
   );
 }
 

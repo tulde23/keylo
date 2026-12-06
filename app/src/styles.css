@@ -2008,3 +2008,26 @@ button.score-card:hover { border-color: var(--accent); }
 .help-topic-body { padding: 2px 16px 14px 60px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; font-size: 13.5px; line-height: 1.55; }
 .help-topic-body p { margin: 0; }
 .help-topic-body .help-list { margin: 0; }
+
+/* ---------------------------------------------------------------- Secret types */
+.type-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-top: 12px; }
+.type-card { display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); min-width: 0; }
+.type-card.app-only { border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
+.type-card-top { display: flex; align-items: center; gap: 12px; }
+.type-card-title { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+.type-card-title strong { font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.type-card-actions { display: inline-flex; gap: 4px; flex: none; }
+.type-fields { display: flex; flex-wrap: wrap; gap: 5px; }
+.type-field { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); }
+.type-field.secret { color: var(--text); border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); }
+.type-field.secret svg { color: var(--accent); }
+.type-card-foot { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); font-size: 12.5px; color: var(--muted); cursor: pointer; }
+.type-card-foot > svg { flex: none; }
+.type-card.app-only .type-card-foot > svg { color: var(--accent); }
+.type-card-foot span { flex: 1; min-width: 0; }
+.type-card-foot b { color: var(--text); }
+.switch.small { transform: scale(.85); transform-origin: right center; flex: none; }
+.type-card.add { align-items: center; justify-content: center; text-align: center; border-style: dashed; cursor: pointer; font: inherit; color: var(--text); min-height: 150px; gap: 6px; }
+.type-card.add:hover { border-color: var(--accent); background: var(--accent-soft); }
+.type-add-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); }
+.type-card.add small { max-width: 30ch; }
