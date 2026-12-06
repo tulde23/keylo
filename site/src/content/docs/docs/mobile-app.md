@@ -30,6 +30,9 @@ so it won't open without one. If you don't have one, Keylo shows you how to set 
 
 - **Add secrets** with **+**. Pick a type (Login, API key, Credit card and the rest), a name, an
   optional folder, the fields and notes.
+- **Make a strong password**: under a password field, tap **Make a strong one**. Choose a random
+  password (with or without symbols) or a passphrase of words, and how long. Tap the preview for
+  another.
 - **Search** names, folders, usernames and other non-secret fields from the box at the top. Values are
   never searched. Folders that match show first: tap one to open it.
 - **Browse folders** with **Folders**. A panel opens from the bottom with all your folders and how many
@@ -37,17 +40,64 @@ so it won't open without one. If you don't have one, Keylo shows you how to set 
   everything again.
 - **Filter by type**: your three most used types (Login, API key and so on) sit under the search box.
   Tap one to show only that type, and tap it again to clear it.
+- **Pinned and recent**: open a secret and tap the pin at the top to keep it at the top of your list.
+  The secrets you opened last show under **Recent**. Both are kept on this device only.
 - **Open a secret** to see its fields. Secret fields stay hidden until you choose **Reveal**.
 - **Copy** a field. A copied password or code is removed from the clipboard after 30 seconds, if
   it's still there, and never goes to your other devices.
 - **One-time codes**: a login with a one-time code shows the current code and a countdown.
 - **ID photos**: an Identity shows its photos (a driver's license front and back, a passport, a Social
-  Security card) as cards. Tap **Show** to see them. You add or change photos in Keylo on your computer.
+  Security card) as cards. Tap **Show** to see them. To add one, edit the secret and tap a photo card:
+  take a photo with the camera or choose one from your photos. Tap **Change** to replace or remove it.
+  Photos are shrunk to a size that's easy to read and quick to sync.
+- **App only**: a secret that's [app only](/docs/app-only/) shows an **App only** badge. You open and
+  copy it here as usual. You change the setting in Keylo on your computer.
 - **Edit** or **Delete** a secret.
 
 Secrets show the same icons and colors as on your computer: a secret's own, or else its folder's
 (see [Organize your vault](/docs/organize/)), or else its type's. Pictures you upload as icons on
 your computer arrive with [sync](/docs/sync/). You set icons and colors in the desktop app.
+
+## Check your passwords
+
+**Settings → Check passwords** looks for weak passwords, passwords you use for more than one secret,
+passwords you haven't changed in over a year, and logins that don't have a
+[one-time code](/docs/one-time-codes/). It reads every password, so it asks for your fingerprint, face
+or screen lock first. The check runs on your device, and nothing is sent anywhere. Tap a result to
+open that secret.
+
+## Back up and restore
+
+If Keylo is only on your phone, a backup is how you get your secrets back when you lose it.
+**Settings → Backup** makes one encrypted file with all your secrets, locked with a password you
+choose. Then save it somewhere other than your phone: Files, Google Drive, iCloud Drive or another
+app. It's the same kind of backup as on your computer, so it restores there too. See
+[Backups](/docs/import-export-backup/#backups).
+
+- The password needs at least 10 characters. Keylo can't recover it, so write it down.
+- Making a backup asks for your fingerprint, face or screen lock.
+- **Restore a backup** opens a backup file, from this device or your computer. Keylo shows what's in it
+  first. It adds what's missing, and replaces what you already have only if you choose to.
+- If you don't sync and haven't made a backup in 30 days, your list shows a reminder.
+
+## Import from another password manager
+
+**Settings → Import from another app** brings in a CSV export from 1Password, Bitwarden, LastPass,
+KeePassXC, Apple Passwords, Chrome, Edge, Brave or Firefox. Choose a folder to put them in, choose the
+file, check the list, then import. Secrets you already have are left alone unless you choose to replace
+them. See [Import from another password manager](/docs/import-export-backup/#import-from-another-password-manager)
+for where each app keeps its export.
+
+:::caution
+The export file holds every password in plain text. Delete it when you're done.
+:::
+
+## When a secret changed in two places
+
+If you change a secret on your phone and on your computer before they sync, Keylo keeps both. Your
+list shows a banner, and **Settings → Sync conflicts** lists them. For each one, tap **View** to see a
+version, then **Keep this** on the one you want. The other is deleted on every device. See
+[Sync](/docs/sync/#when-two-devices-change-the-same-secret).
 
 ## Locking
 
@@ -61,7 +111,8 @@ default). **Lock now** in Settings locks it at once.
   or the iPhone's **Secure Enclave**. It's released only after your fingerprint, face or screen lock.
 - Secret values are encrypted with AES-256-GCM. A secret's name, folder, type, username and other
   non-secret fields are stored unencrypted inside the app's private storage, so the app can list them.
-- The vault isn't included in device backups. To move to a new device, use [sync](/docs/sync/).
+- The vault isn't included in device backups. To move to a new device, use [sync](/docs/sync/) or a
+  [Keylo backup](#back-up-and-restore).
 - Keylo keeps an activity log of changes made on mobile, as on your computer.
 
 ## Settings
@@ -70,6 +121,10 @@ default). **Lock now** in Settings locks it at once.
 |---|---|
 | Lock Keylo | How long Keylo can be off screen before it locks |
 | Clear copied values | 15 seconds, 30 seconds (the default), 1 minute or 2 minutes |
+| Check passwords | Weak, reused and old passwords, and logins without a one-time code |
+| Backup | Make an encrypted backup, or restore one. Shows when you last made one |
+| Import from another app | Bring in a CSV export from another password manager |
+| Sync conflicts | Shows when a secret changed in two places (only when there are some) |
 | Theme | The desktop app's color themes: Quiet violet (the default), Graphite, Ocean, Evergreen, Ember, Rose, Teal, Gold, Plum or Sand |
 | Light or dark | Match your device (the default), light or dark |
 | Sync with your computer | Turn on [sync](/docs/sync/) |
@@ -77,5 +132,8 @@ default). **Lock now** in Settings locks it at once.
 
 ## What the mobile app doesn't do (yet)
 
-- It doesn't work with AI agents. Agents use Keylo on your computer.
-- It has no access keys, linked vaults, import or backups. Use the desktop app for those.
+- It doesn't work with AI agents. Agents, access keys, sandboxes and the `keylo` command are on your
+  computer.
+- It has no linked vaults (1Password, AWS and the rest). Links stay on the computer that made them.
+- It doesn't export to plain-text CSV. Use a [backup](#back-up-and-restore) instead.
+- You set icons, colors, custom types and app-only settings in the desktop app.

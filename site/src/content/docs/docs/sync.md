@@ -126,6 +126,9 @@ banner, **Resolve**, that opens **Resolve sync conflicts**. For each secret you 
 version, use the other device's, compare the values, or keep both under separate names. Nothing is
 lost without you choosing.
 
+The mobile app shows a banner too, and **Settings → Sync conflicts**. For each secret, choose
+**Keep this** on the version you want. See [The mobile app](/docs/mobile-app/#when-a-secret-changed-in-two-places).
+
 ## When many secrets are deleted at once
 
 Deleting a secret deletes it on every device. But a sync that would delete more than half of your

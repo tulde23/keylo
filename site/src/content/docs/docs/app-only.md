@@ -88,6 +88,9 @@ files. If a secret's signed rules don't check out, Keylo treats it as app only.
 App-only secrets sync to your other devices and go into backups with their setting, so a secret
 that's app only on one device is app only everywhere.
 
+The [mobile app](/docs/mobile-app/) is the Keylo app too, so it shows app-only secrets, with an
+**App only** badge. You change the setting on your computer.
+
 ## What it can't do
 
 App only is enforced by Keylo: the app, the `keylo` command, the MCP server and headless publishing.
