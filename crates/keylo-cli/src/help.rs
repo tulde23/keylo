@@ -106,7 +106,7 @@ const SECTIONS: &[Section] = &[
             e("headless add", "NAME... [--sync]", "Choose secrets, or folders (ending in '/': every secret in them), to publish to the headless vault (--sync: auto-update)"),
             e("headless remove", "NAME...", "Drop secrets from the headless set"),
             e("headless sync", "NAME [--off]", "Turn keep-in-sync on (or off) for a chosen secret"),
-            e("headless publish", "[--to FOLDER | --local]", "Write the chosen secrets into the headless vault (asks a passphrase). --to writes it into a folder another machine reads (WSL, a container's mount) and remembers it; --local goes back to this machine"),
+            e("headless publish", "[--to FOLDER | --ssh HOST [--port N] [--dir DIR] | --local]", "Write the chosen secrets into the headless vault (asks a passphrase). --to writes it into a folder another machine reads (WSL, a container's mount); --ssh sends it to a server with your SSH keys (into ~/.local/share/Keylo, or --dir); either is remembered. --local goes back to this machine"),
         ],
     },
     Section {

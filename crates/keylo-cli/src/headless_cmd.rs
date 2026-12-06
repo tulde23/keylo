@@ -122,9 +122,10 @@ fn status(c: &mut Context, args: &Args) -> CliResult<i32> {
         rows.push(vec![e.name.clone(), state, if e.keep_in_sync { "yes".into() } else { "no".into() }]);
     }
     print_table(&["Secret", "Headless status", "Keep in sync"], &rows);
-    match plan.target() {
-        Some(t) => info(&format!("Publishes to {}", t.join("headless-vault.json").display())),
-        None => info("Publishes to this machine's headless vault"),
+    match (plan.ssh(), plan.target()) {
+        (Some(s), _) => info(&format!("Publishes over SSH to {}/headless-vault.json", s.display())),
+        (None, Some(t)) => info(&format!("Publishes to {}", t.join("headless-vault.json").display())),
+        (None, None) => info("Publishes to this machine's headless vault"),
     }
     Ok(0)
 }
@@ -147,10 +148,27 @@ fn describe(state: HeadlessState) -> String {
 fn publish(c: &mut Context, args: &Args) -> CliResult<i32> {
     let to = args.option("to");
     let local = args.flag("local");
+    let ssh_host = args.option("ssh");
+    let port = args.option("port");
+    let ssh_dir = args.option("dir");
     args.throw_on_unknown(Some(1))?;
-    if to.is_some() && local {
-        usage!("Use --to FOLDER or --local, not both.");
+    if [to.is_some(), local, ssh_host.is_some()].iter().filter(|x| **x).count() > 1 {
+        usage!("Use one of --to FOLDER, --ssh HOST or --local.");
     }
+    if ssh_host.is_none() && (port.is_some() || ssh_dir.is_some()) {
+        usage!("--port and --dir go with --ssh HOST.");
+    }
+    let ssh = match &ssh_host {
+        Some(host) => {
+            let port = match port.as_deref().map(str::parse::<u16>) {
+                None => None,
+                Some(Ok(p)) => Some(p),
+                Some(Err(_)) => usage!("--port takes a number from 1 to 65535."),
+            };
+            Some(keylo_core::headless_ssh::SshTarget::new(host, port, ssh_dir.as_deref().unwrap_or(""))?)
+        }
+        None => None,
+    };
     let mut plan = HeadlessPlan::default();
     if plan.entries().is_empty() {
         usage!("No secrets are chosen for headless access. Add some with 'keylo headless add NAME' first.");
@@ -161,11 +179,12 @@ fn publish(c: &mut Context, args: &Args) -> CliResult<i32> {
         (None, false) => plan.target().map(Path::to_path_buf),
     };
     // Windows never opens a headless vault itself: it publishes for WSL, a container or a server.
-    if cfg!(windows) && target.is_none() {
+    if cfg!(windows) && target.is_none() && ssh.is_none() && plan.ssh().is_none() {
         usage!(
             r"On Windows, publish to the folder the other machine reads, for example WSL's:
   keylo headless publish --to \\wsl$\Ubuntu\home\you\.local\share\Keylo
-or a folder you mount into a container (it reads it with KEYLO_HOME set to that folder)."
+or a folder you mount into a container (it reads it with KEYLO_HOME set to that folder),
+or a server: keylo headless publish --ssh you@server"
         );
     }
     // Publishing reads the chosen values and writes them to the headless vault, so it's held to a
@@ -199,10 +218,17 @@ or a folder you mount into a container (it reads it with KEYLO_HOME set to that 
         usage!("Nothing to publish: none of the chosen secrets are publishable.");
     }
 
-    if to.is_some() || local {
+    if let Some(s) = &ssh {
+        s.test()?;
+        plan.set_ssh(Some(s.clone()))?;
+    } else if to.is_some() || local {
         plan.set_target(target.clone())?;
     }
     let dir = plan.destination();
+    // A server's copy comes down first: its passphrase is the one to match.
+    if let Some(s) = plan.ssh() {
+        s.fetch(&dir)?;
+    }
     let creating = !dir.join("headless-vault.json").exists();
     let prompt = if creating {
         "Set a passphrase for the headless vault (whoever uses it will enter it): "
@@ -213,8 +239,21 @@ or a folder you mount into a container (it reads it with KEYLO_HOME set to that 
     let pass = String::from_utf8_lossy(&pass).into_owned();
 
     let result = keylo_platform::publish_headless(&dir, &pass, &paths::credential_prefix(), &creds)?;
+    if let Some(s) = plan.ssh() {
+        s.upload(&dir)?;
+    }
     plan.record_publish(&hashes)?;
     let stale = if result.removed > 0 { format!(", removed {} stale", result.removed) } else { String::new() };
+    if let Some(s) = plan.ssh() {
+        let home = if s.dir == keylo_core::headless_ssh::DEFAULT_DIR { String::new() } else { format!(" with KEYLO_HOME={}", s.dir) };
+        info(&format!(
+            "Published {} secret(s) to {}/headless-vault.json{stale}.
+On that server, run keylo{home} and give the passphrase in KEYLO_PASSPHRASE_FILE, KEYLO_PASSPHRASE or at the prompt.",
+            result.written,
+            s.display()
+        ));
+        return Ok(0);
+    }
     match plan.target() {
         None => info(&format!(
             "Published {} secret(s) to the headless vault{stale}. Use them over SSH here with KEYLO_STORE=file (the passphrase in KEYLO_PASSPHRASE or at the prompt).",

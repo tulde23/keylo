@@ -17,6 +17,7 @@ use sha2::{Digest, Sha256};
 
 use std::collections::BTreeMap;
 
+use crate::headless_ssh::SshTarget;
 use crate::platform::RawCredential;
 use crate::{eq_ic, paths, Result};
 
@@ -85,6 +86,7 @@ pub struct HeadlessPlan {
     path: PathBuf,
     entries: Vec<HeadlessEntry>,
     target: Option<PathBuf>,
+    ssh: Option<SshTarget>,
     /// The publish hashes of secrets chosen through a folder (lower-cased name → hash).
     folder_published: BTreeMap<String, String>,
 }
@@ -123,6 +125,9 @@ struct PlanFile {
     /// data folder: WSL's data folder, a folder a container mounts, a share a server reads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     target: Option<PathBuf>,
+    /// A machine publishing sends `headless-vault.json` to over SSH (instead of `target`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ssh: Option<SshTarget>,
     /// Publish hashes of the secrets chosen through folder entries (lower-cased name → hash).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     folder_published: BTreeMap<String, String>,
@@ -146,6 +151,7 @@ impl HeadlessPlan {
             path,
             entries: file.secrets,
             target: file.target.filter(|t| !t.as_os_str().is_empty()),
+            ssh: file.ssh,
             folder_published: file.folder_published,
         }
     }
@@ -154,7 +160,7 @@ impl HeadlessPlan {
         if let Some(dir) = self.path.parent() {
             fs::create_dir_all(dir)?;
         }
-        let file = PlanFile { secrets: self.entries.clone(), target: self.target.clone(), folder_published: self.folder_published.clone() };
+        let file = PlanFile { secrets: self.entries.clone(), target: self.target.clone(), ssh: self.ssh.clone(), folder_published: self.folder_published.clone() };
         fs::write(&self.path, serde_json::to_string_pretty(&file).unwrap())?;
         Ok(())
     }
@@ -301,8 +307,44 @@ impl HeadlessPlan {
 
     /// Where a publish writes `headless-vault.json`: the chosen target, else this machine's own data
     /// folder (where an SSH session here reads it).
+    /// For an SSH target, it's the local staging folder the file is built in before it's sent.
     pub fn destination(&self) -> PathBuf {
-        self.target.clone().unwrap_or_else(|| self.path.parent().map(Path::to_path_buf).unwrap_or_default())
+        let data = self.path.parent().map(Path::to_path_buf).unwrap_or_default();
+        match (&self.ssh, &self.target) {
+            (Some(ssh), _) => ssh.staging_dir(&data),
+            (None, Some(t)) => t.clone(),
+            (None, None) => data,
+        }
+    }
+
+    /// The machine set with [`set_ssh`](Self::set_ssh), if any.
+    pub fn ssh(&self) -> Option<&SshTarget> {
+        self.ssh.as_ref()
+    }
+
+    /// Publishes to `ssh` from now on (None: back to this machine's data folder). Like
+    /// [`set_target`](Self::set_target), a new place counts as holding nothing yet.
+    pub fn set_ssh(&mut self, ssh: Option<SshTarget>) -> Result<bool> {
+        if ssh == self.ssh && (ssh.is_none() || self.target.is_none()) {
+            return Ok(false);
+        }
+        self.ssh = ssh;
+        self.target = None;
+        self.moved_to(self.ssh.as_ref().map(|s| format!("ssh {}", s.display())))
+    }
+
+    /// After the destination changed: nothing is published there yet. Saves and audits.
+    fn moved_to(&mut self, shown: Option<String>) -> Result<bool> {
+        for e in &mut self.entries {
+            e.published_hash.clear();
+        }
+        self.folder_published.clear();
+        self.save()?;
+        let shown = shown.unwrap_or_else(|| "this machine".into());
+        if let Some(dir) = self.path.parent() {
+            crate::changes::record(dir, crate::changes::Change::new("headless-target").target(&shown));
+        }
+        Ok(true)
     }
 
     /// Publishes to `target` from now on (None: back to this machine's data folder). A new place
@@ -310,20 +352,12 @@ impl HeadlessPlan {
     /// Returns whether it changed.
     pub fn set_target(&mut self, target: Option<PathBuf>) -> Result<bool> {
         let target = target.filter(|t| !t.as_os_str().is_empty());
-        if target == self.target {
+        if target == self.target && self.ssh.is_none() {
             return Ok(false);
         }
         self.target = target;
-        for e in &mut self.entries {
-            e.published_hash.clear();
-        }
-        self.folder_published.clear();
-        self.save()?;
-        let shown = self.target.as_ref().map(|t| t.display().to_string()).unwrap_or_else(|| "this machine".into());
-        if let Some(dir) = self.path.parent() {
-            crate::changes::record(dir, crate::changes::Change::new("headless-target").target(&shown));
-        }
-        Ok(true)
+        self.ssh = None;
+        self.moved_to(self.target.as_ref().map(|t| t.display().to_string()))
     }
 
     /// Records the content hash a secret was published with, so later drift is measured from here.
@@ -458,6 +492,29 @@ mod tests {
         assert!(again.set_target(None).unwrap());
         assert_eq!(HeadlessPlan::in_dir(&dir).target(), None);
         assert_eq!(HeadlessPlan::in_dir(&dir).destination(), dir);
+    }
+
+    #[test]
+    fn an_ssh_target_replaces_a_folder_and_stages_locally() {
+        let dir = testing::setup();
+        let mut plan = HeadlessPlan::in_dir(&dir);
+        plan.add("a", false).unwrap();
+        plan.set_target(Some(dir.join("wsl"))).unwrap();
+        plan.mark_published("a", "hash-1").unwrap();
+
+        let box_ = SshTarget::new("you@box", None, "").unwrap();
+        assert!(plan.set_ssh(Some(box_.clone())).unwrap());
+        assert!(!plan.set_ssh(Some(box_.clone())).unwrap());
+        let again = HeadlessPlan::in_dir(&dir);
+        assert_eq!(again.ssh(), Some(&box_));
+        assert_eq!(again.target(), None);
+        assert_eq!(again.destination(), box_.staging_dir(&dir));
+        assert!(again.entry("a").unwrap().published_hash.is_empty());
+
+        // Choosing a folder again drops the server.
+        let mut again = again;
+        assert!(again.set_target(Some(dir.join("wsl"))).unwrap());
+        assert_eq!(HeadlessPlan::in_dir(&dir).ssh(), None);
     }
 
     #[test]

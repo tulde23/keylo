@@ -154,6 +154,12 @@ pub fn built_in() -> Vec<SecretTypeDefinition> {
     security.options = Some(["WPA3", "WPA2", "WPA", "WEP", "Open"].map(String::from).to_vec());
     let mut brand = f("brand", "Brand", Text);
     brand.options = Some(["Visa", "Mastercard", "American Express", "Discover", "Other"].map(String::from).to_vec());
+    let mut id_kind = f("kind", "Document", Text);
+    id_kind.options = Some(
+        ["Driver's license", "Passport", "Social Security card", "State ID", "National ID card", "Residence permit", "Other"]
+            .map(String::from)
+            .to_vec(),
+    );
     vec![
         t(
             "login",
@@ -262,6 +268,20 @@ pub fn built_in() -> Vec<SecretTypeDefinition> {
                 f("cvv", "Security code", Password),
                 f("pin", "PIN", Password),
                 brand,
+            ],
+        ),
+        t(
+            "identity",
+            "Identity",
+            "ContactCard24",
+            vec![
+                f("number", "Number", Password),
+                f("full_name", "Full name", Username),
+                id_kind,
+                f("date_of_birth", "Date of birth", Password),
+                f("issued_by", "Issued by", Text),
+                f("issued", "Issued", Text),
+                f("expires", "Expires", Text),
             ],
         ),
         t(
@@ -642,7 +662,7 @@ mod tests {
             assert!(t.fields.iter().filter(|f| f.kind == FieldKind::Username).count() <= 1, "{}", t.id);
             assert!(!all[..i].iter().any(|u| u.id == t.id), "duplicate {}", t.id);
         }
-        assert!(all.iter().any(|t| t.id == "credit_card") && all.len() == 14);
+        assert!(all.iter().any(|t| t.id == "credit_card") && all.iter().any(|t| t.id == "identity") && all.len() == 15);
     }
 
     #[test]

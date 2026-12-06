@@ -672,6 +672,8 @@ export interface HeadlessStatus {
   supported: boolean;
   /** The folder publishing writes to, when it isn't this machine (WSL, a container's mount). */
   target: string | null;
+  /** The server publishing sends to over SSH, instead of a folder. */
+  ssh: HeadlessSsh | null;
   /** This machine can be its own target (macOS/Linux). */
   localTarget: boolean;
   /** The headless vault file already exists, so a publish unlocks it rather than creating it. */
@@ -683,6 +685,13 @@ export interface HeadlessStatus {
   armed: boolean;
   entries: HeadlessEntry[];
   folders: HeadlessFolder[];
+}
+
+/** A server to publish to over SSH: host is host, user@host or an SSH config alias. */
+export interface HeadlessSsh {
+  host: string;
+  port?: number | null;
+  dir: string;
 }
 
 export interface HeadlessPublishResult {
@@ -806,6 +815,8 @@ export const api = {
   discardStagedFile: (token: string) => invoke<void>("discard_staged_file", { token }),
   /** Save to file…: the path written, or null when canceled. Asks for the identity check; audited. */
   exportSecretToFile: (name: string) => invoke<string | null>("export_secret_to_file", { name }),
+  /** A photo or PDF secret's bytes, to show in the window (asks for the identity check). */
+  previewSecret: (name: string) => invoke<{ mime: string; data: string }>("preview_secret", { name }),
   replaceSecretFromFile: (name: string) => invoke<Secret | null>("replace_secret_from_file", { name }),
   setEgress: (name: string, rules: string[]) => invoke<Secret>("set_egress", { name, rules }),
   setCommands: (name: string, rules: string[]) => invoke<Secret>("set_commands", { name, rules }),
@@ -878,6 +889,8 @@ export const api = {
   headlessPublish: (passphrase: string) => invoke<HeadlessPublishResult>("headless_publish", { passphrase }),
   headlessSetTarget: (target: string | null) => invoke<void>("headless_set_target", { target }),
   headlessPickFolder: () => invoke<string | null>("headless_pick_folder"),
+  headlessSetSsh: (host: string, port: number | null, dir: string) => invoke<void>("headless_set_ssh", { host, port, dir }),
+  headlessTestSsh: (host: string, port: number | null, dir: string) => invoke<void>("headless_test_ssh", { host, port, dir }),
   approval: () => invoke<Approval | null>("approval_request"),
   answerApproval: (choice: "deny" | "once" | "always") => invoke<void>("answer_approval", { choice }),
   securityPosture: () => invoke<PostureReport>("security_posture"),

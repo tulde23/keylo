@@ -52,6 +52,7 @@ put a secret in a non-secret field.
 | Document | **contents**, file_name |
 | Credit card | **number**, cardholder, expiry, **cvv**, **pin**, brand |
 | Bank account | **account_number**, account_holder, bank, routing_number, **iban**, swift, **pin** |
+| Identity | **number**, full_name, kind (driver's license, passport, Social Security card…), **date_of_birth**, issued_by, issued, expires |
 
 - The first secret field is the **main** one. `prod-db` on its own means that field.
 - A database secret without its own connection string gets one built from its fields (for

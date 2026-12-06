@@ -1,53 +1,54 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { Folder, KeyRound, Plus, RefreshCw, Search, Trash2, UploadCloud } from "lucide-react";
-import { api, message, type HeadlessEntry, type HeadlessState, type HeadlessStatus, type Secret } from "../api";
+import { Check, Folder, KeyRound, Monitor, Plus, RefreshCw, Search, Server, Trash2, UploadCloud } from "lucide-react";
+import { api, message, type HeadlessEntry, type HeadlessSsh, type HeadlessState, type HeadlessStatus, type Secret } from "../api";
 import type { Run } from "../App";
 import { Modal, SecretIcon, useToast } from "./ui";
 
-const STATE_LABEL: Record<HeadlessState, string> = {
-  pending: "Not published yet",
-  inSync: "Published",
-  drifted: "Changed — re-publish due",
-  missing: "Deleted from the vault",
-  fileBacked: "File-backed — can't publish",
-  unknown: "Published",
+type Tone = "ok" | "warn" | "bad" | "idle";
+
+const STATE: Record<HeadlessState, { label: string; tone: Tone }> = {
+  pending: { label: "Not published", tone: "idle" },
+  inSync: { label: "Published", tone: "ok" },
+  drifted: { label: "Changed", tone: "warn" },
+  missing: { label: "Deleted", tone: "bad" },
+  fileBacked: { label: "Can't publish", tone: "bad" },
+  unknown: { label: "Published", tone: "ok" },
 };
 
-/** A coloured status chip for one chosen secret. */
-function StateChip({ state, live }: { state: HeadlessState; live: boolean }) {
-  // Amber for drift, red for problems, accent for published, muted otherwise.
-  const style: React.CSSProperties =
-    state === "drifted" ? { background: "var(--accent-soft)", color: "#B45309" }
-    : state === "missing" || state === "fileBacked" ? { background: "var(--accent-soft)", color: "var(--danger, #DC2626)" }
-    : {};
-  const cls = state === "inSync" ? "chip" : "chip chip-soft";
-  const label = !live && state === "unknown" ? "Published (unlock to check)" : STATE_LABEL[state];
-  return <span className={cls} style={style}>{label}</span>;
+const STATE_HINT: Partial<Record<HeadlessState, string>> = {
+  drifted: "Changed since it was published. Publish again to update it.",
+  missing: "No longer in your vault. The next publish removes it.",
+  fileBacked: "Files and large values can't be published yet.",
+  unknown: "Unlock Keylo to check whether it changed.",
+};
+
+function StateChip({ state }: { state: HeadlessState }) {
+  const { label, tone } = STATE[state];
+  return <span className={`hl-state ${tone}`} title={STATE_HINT[state]}>{label}</span>;
 }
 
+type Where = "machine" | "folder" | "server";
+
 /**
- * Settings → Headless access: choose a subset of secrets to publish into a separate, passphrase-
- * encrypted headless vault file for use over SSH, in WSL, a container or CI. The
- * headless box only ever holds the secrets you pick. Windows publishes to a folder another machine reads; the chosen
- * set can be prepared anywhere.
+ * Settings → Headless access: publish a few chosen secrets into a passphrase-locked vault file for a
+ * machine without your keychain: this one over SSH, a folder (WSL, a container), or a server over SSH.
  */
 export default function HeadlessSection({ run, secrets, verifierName }: { run: Run; secrets: Secret[]; verifierName: string }) {
   const toast = useToast();
   const [status, setStatus] = useState<HeadlessStatus | null | undefined>(undefined);
   const [dialog, setDialog] = useState<"add" | "publish" | null>(null);
+  const [where, setWhere] = useState<Where | null>(null);
 
   const load = useCallback(() => {
     api.headlessStatus().then(setStatus).catch(() => setStatus(null));
   }, []);
   useEffect(() => {
     load();
-    // Reload when a value changes (drift) or the plan file is touched outside the window.
     const stopData = listen("keylo://data-changed", load);
-    // Auto-sync re-published some keep-in-sync secrets: say so and refresh.
     const stopSync = listen<number>("keylo://headless-synced", (e) => {
       const n = e.payload;
-      toast(`Auto-sync: re-published ${n} changed secret${n === 1 ? "" : "s"} to the headless vault.`);
+      toast(`Auto-sync published ${n} changed secret${n === 1 ? "" : "s"}.`);
       load();
     });
     return () => { stopData.then((f) => f()); stopSync.then((f) => f()); };
@@ -55,13 +56,17 @@ export default function HeadlessSection({ run, secrets, verifierName }: { run: R
 
   if (!status) return null;
 
+  const saved: Where | null = status.ssh ? "server" : status.target ? "folder" : status.localTarget ? "machine" : null;
+  const shown = where ?? saved;
   const entries = status.entries;
-  const hasPublished = entries.some((e) => e.state !== "pending");
   const publishable = entries.filter((e) => e.state !== "fileBacked" && e.state !== "missing");
+  const changed = entries.filter((e) => e.state === "drifted").length;
+  const pending = entries.filter((e) => e.state === "pending").length;
+  const anySync = entries.some((e) => e.keepInSync) || status.folders.some((f) => f.keepInSync);
 
   const remove = async (name: string) => {
     if (await run(() => api.headlessRemove(name)) !== undefined) {
-      toast(`Removed '${name}' from headless access.`);
+      toast(`Removed ${name}.`);
       load();
     }
   };
@@ -70,153 +75,239 @@ export default function HeadlessSection({ run, secrets, verifierName }: { run: R
   };
   const chooseFolder = async () => {
     const folder = await run(() => api.headlessPickFolder());
-    if (folder && await run(() => api.headlessSetTarget(folder)) !== undefined) load();
+    if (folder && await run(() => api.headlessSetTarget(folder)) !== undefined) { setWhere(null); load(); }
   };
-  const useThisMachine = async () => {
-    if (await run(() => api.headlessSetTarget(null)) !== undefined) load();
+  const pick = async (w: Where) => {
+    setWhere(w);
+    if (w === "machine" && saved !== "machine" && await run(() => api.headlessSetTarget(null)) !== undefined) { setWhere(null); load(); }
+    if (w === "folder" && saved !== "folder") chooseFolder();
   };
 
   return (
-    <section className="card">
-      <div className="card-header">
+    <section className="card hl">
+      <header className="hl-head">
         <div>
           <h2>Headless access</h2>
-          <p className="muted">
-            Publish a few chosen secrets to a separate vault file (<span className="mono">headless-vault.json</span>) that
-            unlocks with a passphrase. Use it where your system keychain can't reach: over SSH, in WSL, in a container or
-            in CI. Only the secrets you pick go into it.
-          </p>
+          <p className="muted">Use chosen secrets where your keychain can't reach: SSH, WSL, containers and CI.</p>
         </div>
-      </div>
+        {anySync && (
+          <span className={`hl-pill ${status.armed ? "on" : ""}`}
+            title={status.armed ? "Changes publish on their own until Keylo locks or quits." : "Publish once to turn on auto-sync for this session."}>
+            <RefreshCw size={13} /> {status.armed ? "Auto-sync on" : "Auto-sync off"}
+          </span>
+        )}
+      </header>
 
-      <div className="form-row" style={{ marginBottom: 12 }}>
-        <span className="muted small-text">Publish to</span>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          {status.target
-            ? <span className="mono small-text" style={{ wordBreak: "break-all" }}>{status.target}</span>
-            : status.localTarget
-              ? <span className="small-text">This machine (for SSH sessions here)</span>
-              : <span className="small-text muted">No folder chosen yet</span>}
-          <button className="button small" onClick={chooseFolder}>Choose folder…</button>
-          {status.target && status.localTarget && (
-            <button className="button small" onClick={useThisMachine}>Use this machine</button>
+      <div className="hl-step">
+        <div className="hl-step-title"><span className="hl-num">1</span>Where</div>
+        <div className="hl-where" role="radiogroup" aria-label="Publish to">
+          {status.localTarget && (
+            <WhereTile icon={<Monitor size={20} />} title="This machine" sub="SSH sessions here" on={shown === "machine"} onClick={() => pick("machine")} />
           )}
+          <WhereTile icon={<Folder size={20} />} title="A folder" sub="WSL or a container" on={shown === "folder"} onClick={() => pick("folder")} />
+          <WhereTile icon={<Server size={20} />} title="A server" sub="Over SSH" on={shown === "server"} onClick={() => pick("server")} />
         </div>
-        {!status.localTarget && !status.target && (
-          <p className="muted small-text" style={{ marginTop: 6 }}>
-            Choose the folder another machine reads. For WSL, that's{" "}
-            <span className="mono">{"\\\\wsl$\\Ubuntu\\home\\you\\.local\\share\\Keylo"}</span>. For a container, pick
-            a folder you mount into it.
-          </p>
+
+        {shown === "folder" && (
+          <div className="hl-detail">
+            {status.target
+              ? <span className="mono hl-path">{status.target}</span>
+              : <span className="muted">For WSL, pick <span className="mono">{"\\wsl$\Ubuntu\home\you\.local\share\Keylo"}</span></span>}
+            <button className="button small" onClick={chooseFolder}>{status.target ? "Change…" : "Choose folder…"}</button>
+          </div>
         )}
-        {status.target && (
-          <p className="muted small-text" style={{ marginTop: 6 }}>
-            On that machine, Keylo reads it from <span className="mono">~/.local/share/Keylo</span>, or from the folder
-            in <span className="mono">KEYLO_HOME</span>. Give it the passphrase with{" "}
-            <span className="mono">KEYLO_PASSPHRASE_FILE</span> or at the prompt.
-          </p>
+        {shown === "server" && (
+          <ServerForm saved={status.ssh} onSaved={() => { setWhere(null); toast("Connected. Publishing now goes to that server."); load(); }} />
         )}
+        {shown === null && <p className="hl-hint">Choose where the vault file goes.</p>}
       </div>
 
-      {entries.length === 0 && status.folders.length === 0 ? (
-        <p className="muted empty-inline">No secrets are chosen for headless access yet.</p>
-      ) : (
-        <ul className="key-list">
-          {status.folders.map((f) => (
-            <li key={f.name} className="key-row">
-              <Folder size={18} />
-              <div className="key-text">
-                <strong>{f.name}</strong>
-                <span className="muted small-text">
-                  {f.count === 0 ? "No secrets in it yet" : `${f.count} secret${f.count === 1 ? "" : "s"}`}, including any added later
-                </span>
-              </div>
-              <label className="muted small-text" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
-                title="Publish changed and new secrets in this folder automatically.">
-                <input type="checkbox" checked={f.keepInSync} onChange={(ev) => setSync(f.name, ev.target.checked)} />
-                Keep in sync
-              </label>
-              <button className="icon-button danger" onClick={() => remove(f.name)} aria-label={`Remove ${f.name}`}
-                title="Remove this folder (the next publish drops its secrets from the headless vault)">
-                <Trash2 size={16} />
-              </button>
-            </li>
-          ))}
-          {entries.map((e) => {
-            const secret = secrets.find((s) => s.name.toLowerCase() === e.name.toLowerCase());
-            return (
-              <li key={e.name} className="key-row">
-                {secret ? <SecretIcon secret={secret} size={22} /> : <KeyRound size={18} />}
-                <div className="key-text">
-                  <strong>{e.name}</strong>
-                  <span className="muted">
-                    <StateChip state={e.state} live={status.live} />
-                    {e.folder && <span className="small-text"> · in {e.folder}</span>}
-                  </span>
+      <div className="hl-step">
+        <div className="hl-step-title">
+          <span className="hl-num">2</span>What
+          {entries.length > 0 && <span className="muted hl-count">{entries.length} secret{entries.length === 1 ? "" : "s"}</span>}
+          <button className="button small hl-add" onClick={() => setDialog("add")}><Plus size={15} /> Add</button>
+        </div>
+        {entries.length === 0 && status.folders.length === 0 ? (
+          <button className="hl-empty" onClick={() => setDialog("add")}>
+            <Plus size={18} /> Add the secrets or folders this machine needs
+          </button>
+        ) : (
+          <ul className="hl-list">
+            {status.folders.map((f) => (
+              <li key={f.name} className="hl-row">
+                <span className="hl-icon"><Folder size={17} /></span>
+                <div className="hl-name">
+                  <strong>{f.name}</strong>
+                  <span className="muted small-text">{f.count} secret{f.count === 1 ? "" : "s"}, and any added later</span>
                 </div>
-                {e.folder ? (
-                  <span className="muted small-text" title="Set on its folder">{e.keepInSync ? "Kept in sync" : ""}</span>
-                ) : (
-                  <>
-                    <label className="muted small-text" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
-                      title="Publish this secret again automatically when it changes.">
-                      <input type="checkbox" checked={e.keepInSync} onChange={(ev) => setSync(e.name, ev.target.checked)} />
-                      Keep in sync
-                    </label>
-                    <button className="icon-button danger" onClick={() => remove(e.name)} aria-label={`Remove ${e.name}`}
-                      title="Remove from headless access (the next publish drops it from the headless vault)">
+                <span />
+                <SyncToggle on={f.keepInSync} onChange={(v) => setSync(f.name, v)} />
+                <button className="icon-button danger" onClick={() => remove(f.name)} aria-label={`Remove ${f.name}`} title="Remove">
+                  <Trash2 size={16} />
+                </button>
+              </li>
+            ))}
+            {entries.map((e) => {
+              const secret = secrets.find((s) => s.name.toLowerCase() === e.name.toLowerCase());
+              return (
+                <li key={e.name} className="hl-row">
+                  <span className="hl-icon">{secret ? <SecretIcon secret={secret} size={22} /> : <KeyRound size={17} />}</span>
+                  <div className="hl-name">
+                    <strong>{e.name}</strong>
+                    {e.folder && <span className="muted small-text">in {e.folder}</span>}
+                  </div>
+                  <StateChip state={e.state} />
+                  {e.folder ? <span className="hl-sync-slot" /> : <SyncToggle on={e.keepInSync} onChange={(v) => setSync(e.name, v)} />}
+                  {e.folder ? <span className="hl-trash-slot" /> : (
+                    <button className="icon-button danger" onClick={() => remove(e.name)} aria-label={`Remove ${e.name}`} title="Remove">
                       <Trash2 size={16} />
                     </button>
-                  </>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-
-      {hasPublished && !status.live && (
-        <p className="muted small-text" style={{ marginTop: 10 }}>Unlock Keylo to check whether any published secret has changed.</p>
-      )}
-
-      <div className="form-actions start" style={{ marginTop: 14 }}>
-        <button className="button" onClick={() => setDialog("add")}><Plus size={16} /> Add…</button>
-        <button className="button primary" disabled={!status.supported || publishable.length === 0}
-          title={!status.supported ? "Choose the folder to publish to first." : publishable.length === 0 ? "Add a publishable secret first." : undefined}
-          onClick={() => setDialog("publish")}>
-          <UploadCloud size={16} /> Publish…
-        </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
 
-      {status.supported && entries.some((e) => e.keepInSync) && (
-        <p className={`small-text ${status.armed ? "" : "muted"}`} style={{ marginTop: 10, display: "inline-flex", alignItems: "center", gap: 6 }}>
-          <RefreshCw size={13} />
-          {status.armed
-            ? "Auto-sync is on: kept-in-sync secrets re-publish automatically while Keylo stays unlocked this session."
-            : "Kept-in-sync secrets re-publish automatically after you publish — until Keylo locks or quits. Publish to arm it."}
-        </p>
+      <footer className="hl-foot">
+        <div className="hl-summary">
+          {changed > 0 && <span className="hl-state warn">{changed} changed</span>}
+          {pending > 0 && <span className="hl-state idle">{pending} not published</span>}
+          {changed === 0 && pending === 0 && publishable.length > 0 && <span className="hl-state ok"><Check size={12} /> Up to date</span>}
+        </div>
+        <button className="button primary hl-publish" disabled={!status.supported || publishable.length === 0}
+          title={!status.supported ? "Choose where to publish first." : publishable.length === 0 ? "Add a secret first." : undefined}
+          onClick={() => setDialog("publish")}>
+          <UploadCloud size={17} /> Publish {publishable.length > 0 ? publishable.length : ""}
+        </button>
+      </footer>
+
+      {saved && saved !== "machine" && (
+        <details className="hl-howto">
+          <summary>How to use it on {saved === "server" ? "the server" : "the other machine"}</summary>
+          <p>
+            Keylo there reads <span className="mono">headless-vault.json</span> from{" "}
+            <span className="mono">{status.ssh?.dir ?? "~/.local/share/Keylo"}</span>
+            {status.ssh && status.ssh.dir !== "~/.local/share/Keylo" ? <> (set <span className="mono">KEYLO_HOME</span> to it)</> : <>, or the folder in <span className="mono">KEYLO_HOME</span></>}.
+            Give it the passphrase in <span className="mono">KEYLO_PASSPHRASE_FILE</span> or at the prompt.
+          </p>
+        </details>
       )}
 
       {dialog === "add" && (
         <AddDialog secrets={secrets} chosen={entries} chosenFolders={status.folders.map((f) => f.name)} run={run} onClose={() => setDialog(null)} onAdded={(n) => {
           setDialog(null);
-          toast(`Added ${n} to headless access.`);
+          toast(`Added ${n}.`);
           load();
         }} />
       )}
       {dialog === "publish" && (
         <PublishDialog creating={!status.exists} count={publishable.length} verifierName={verifierName}
+          place={status.ssh ? status.ssh.host : status.target ? "the folder" : "this machine"}
           onClose={() => setDialog(null)} onDone={(r) => {
             setDialog(null);
             const parts = [`Published ${r.written} secret${r.written === 1 ? "" : "s"}`];
-            if (r.removed) parts.push(`removed ${r.removed} stale`);
-            if (r.skippedMissing.length) parts.push(`skipped ${r.skippedMissing.length} missing`);
-            if (r.skippedFileBacked.length) parts.push(`skipped ${r.skippedFileBacked.length} file-backed`);
+            if (r.removed) parts.push(`removed ${r.removed}`);
+            const skipped = r.skippedMissing.length + r.skippedFileBacked.length;
+            if (skipped) parts.push(`skipped ${skipped}`);
             toast(parts.join(", ") + ".");
             load();
           }} />
       )}
     </section>
+  );
+}
+
+function WhereTile({ icon, title, sub, on, onClick }: { icon: React.ReactNode; title: string; sub: string; on: boolean; onClick: () => void }) {
+  return (
+    <button type="button" role="radio" aria-checked={on} className={`hl-tile${on ? " on" : ""}`} onClick={onClick}>
+      <span className="hl-tile-icon">{icon}</span>
+      <span className="hl-tile-text"><strong>{title}</strong><small>{sub}</small></span>
+      {on && <Check size={16} className="hl-tile-check" />}
+    </button>
+  );
+}
+
+function SyncToggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <button type="button" className={`hl-sync${on ? " on" : ""}`} aria-pressed={on} onClick={() => onChange(!on)}
+      title={on ? "Kept in sync: changes publish on their own. Click to stop." : "Click to publish changes on their own."}>
+      <RefreshCw size={13} /> {on ? "Synced" : "Sync"}
+    </button>
+  );
+}
+
+/** The server to publish to over SSH, checked before it's saved. */
+function ServerForm({ saved, onSaved }: { saved: HeadlessSsh | null; onSaved: () => void }) {
+  const [host, setHost] = useState(saved?.host ?? "");
+  const [port, setPort] = useState(saved?.port ? String(saved.port) : "");
+  const [dir, setDir] = useState(saved?.dir ?? "");
+  const [check, setCheck] = useState<{ state: "idle" | "busy" | "ok" | "bad"; text?: string }>({ state: "idle" });
+  const [editing, setEditing] = useState(!saved);
+
+  const portNum = port.trim() ? Number(port) : null;
+  const portBad = portNum !== null && !(Number.isInteger(portNum) && portNum >= 1 && portNum <= 65535);
+  const ready = host.trim().length > 0 && !portBad && check.state !== "busy";
+
+  const test = async () => {
+    setCheck({ state: "busy" });
+    try {
+      await api.headlessTestSsh(host, portNum, dir);
+      setCheck({ state: "ok", text: "Connected" });
+    } catch (e) {
+      setCheck({ state: "bad", text: message(e) });
+    }
+  };
+  const save = async () => {
+    setCheck({ state: "busy" });
+    try {
+      await api.headlessSetSsh(host, portNum, dir);
+      setCheck({ state: "idle" });
+      setEditing(false);
+      onSaved();
+    } catch (e) {
+      setCheck({ state: "bad", text: message(e) });
+    }
+  };
+
+  if (saved && !editing) {
+    return (
+      <div className="hl-detail">
+        <span className="mono hl-path">{saved.host}{saved.port ? `:${saved.port}` : ""} <span className="muted">→ {saved.dir}</span></span>
+        <button className="button small" onClick={test}>{check.state === "busy" ? "Checking…" : "Test"}</button>
+        <button className="button small" onClick={() => setEditing(true)}>Change…</button>
+        {check.state === "ok" && <span className="hl-state ok"><Check size={12} /> Connected</span>}
+        {check.state === "bad" && <p className="hl-error">{check.text}</p>}
+      </div>
+    );
+  }
+  return (
+    <form className="hl-server" onSubmit={(e) => { e.preventDefault(); if (ready) save(); }}>
+      <label className="hl-field grow">
+        <span>Server</span>
+        <input value={host} onChange={(e) => { setHost(e.target.value); setCheck({ state: "idle" }); }} placeholder="you@server or an SSH alias"
+          spellCheck={false} autoCapitalize="off" autoFocus={!saved} />
+      </label>
+      <label className="hl-field port">
+        <span>Port</span>
+        <input value={port} onChange={(e) => { setPort(e.target.value); setCheck({ state: "idle" }); }} placeholder="22" inputMode="numeric" />
+      </label>
+      <label className="hl-field grow">
+        <span>Folder there</span>
+        <input value={dir} onChange={(e) => { setDir(e.target.value); setCheck({ state: "idle" }); }} placeholder="~/.local/share/Keylo" spellCheck={false} />
+      </label>
+      <div className="hl-server-actions">
+        <button type="button" className="button small" disabled={!ready} onClick={test}>{check.state === "busy" ? "Checking…" : "Test"}</button>
+        <button type="submit" className="button small primary" disabled={!ready}>Connect</button>
+        {saved && <button type="button" className="button small" onClick={() => { setEditing(false); setCheck({ state: "idle" }); }}>Cancel</button>}
+        {check.state === "ok" && <span className="hl-state ok"><Check size={12} /> Connected</span>}
+      </div>
+      {portBad && <p className="hl-error">The port is a number from 1 to 65535.</p>}
+      {check.state === "bad" && <p className="hl-error">{check.text}</p>}
+      <p className="hl-hint">Uses your SSH keys and config. Keylo never asks for a server password.</p>
+    </form>
   );
 }
 
@@ -317,9 +408,10 @@ function AddDialog({ secrets, chosen, chosenFolders, run, onClose, onAdded }: {
   );
 }
 
-function PublishDialog({ creating, count, verifierName, onClose, onDone }: {
+function PublishDialog({ creating, count, place, verifierName, onClose, onDone }: {
   creating: boolean;
   count: number;
+  place: string;
   verifierName: string;
   onClose: () => void;
   onDone: (r: { written: number; removed: number; skippedMissing: string[]; skippedFileBacked: string[] }) => void;
@@ -344,20 +436,14 @@ function PublishDialog({ creating, count, verifierName, onClose, onDone }: {
   };
 
   return (
-    <Modal title={creating ? "Create the headless vault" : "Publish to the headless vault"} onClose={onClose}
+    <Modal title={`Publish ${count} secret${count === 1 ? "" : "s"} to ${place}`} onClose={onClose}
       footer={<>
         <button className="button" onClick={onClose}>Cancel</button>
         <button className="button primary" disabled={!ready || busy} onClick={go}>{busy ? "Publishing…" : "Publish"}</button>
       </>}>
       <form className="form" onSubmit={(e) => { e.preventDefault(); if (ready && !busy) go(); }}>
-        <p className="muted">
-          Publishing writes {count} secret{count === 1 ? "" : "s"} into{" "}
-          <span className="mono">headless-vault.json</span>, encrypted under the passphrase below. Whatever uses it (SSH, WSL, a container, CI) enters this
-          same passphrase (in <span className="mono">KEYLO_PASSPHRASE_FILE</span>, <span className="mono">KEYLO_PASSPHRASE</span> or at the prompt) to use them. Keylo asks for{" "}
-          {verifierName} first to read the values.
-        </p>
         <label className="form-row">
-          <span>{creating ? "New headless passphrase" : "Headless vault passphrase"}</span>
+          <span>{creating ? "Set a passphrase for it" : "Its passphrase"}</span>
           <input type="password" value={pass} onChange={(e) => setPass(e.target.value)} autoFocus autoComplete="off"
             aria-label="Headless vault passphrase" />
         </label>
@@ -371,8 +457,8 @@ function PublishDialog({ creating, count, verifierName, onClose, onDone }: {
         {mismatch && <p className="update-notice-error">The passphrases don't match.</p>}
         {error && <p className="update-notice-error">{error}</p>}
         <p className="muted small-text">
-          Keep this passphrase where the headless session can reach it — it's separate from your {verifierName} and your master
-          passphrase, and it alone opens the headless vault.
+          {creating ? "Only this passphrase opens the file, so keep it where the other machine can use it." : "The one set when it was first published."}{" "}
+          Keylo asks for {verifierName} next.
         </p>
       </form>
     </Modal>

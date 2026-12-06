@@ -354,10 +354,10 @@ Turn keep-in-sync on (or off) for a chosen secret
 ### `keylo headless publish`
 
 ```
-keylo headless publish [--to FOLDER | --local]
+keylo headless publish [--to FOLDER | --ssh HOST [--port N] [--dir DIR] | --local]
 ```
 
-Write the chosen secrets into the headless vault (asks a passphrase). --to writes it into a folder another machine reads (WSL, a container's mount) and remembers it; --local goes back to this machine
+Write the chosen secrets into the headless vault (asks a passphrase). --to writes it into a folder another machine reads (WSL, a container's mount); --ssh sends it to a server with your SSH keys (into ~/.local/share/Keylo, or --dir); either is remembered. --local goes back to this machine
 
 ## Signed policy
 
