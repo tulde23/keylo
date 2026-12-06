@@ -15,6 +15,7 @@ use keylo_core::relocate;
 use keylo_core::secrets::{SecretDraft, SecretInfo, StorageKind};
 use keylo_core::store::SecretStore;
 use keylo_core::types::{self, FieldKind, SecretTypeCatalog, SecretTypeDefinition};
+use keylo_core::visibility::{self, Reason, Visibility};
 use keylo_core::{eq_ic, paths, platform, Error};
 use serde::{Deserialize, Serialize};
 
@@ -305,6 +306,30 @@ pub struct SecretRow {
     /// For a linked secret: where it points and its fields (no values).
     link: Option<LinkDto>,
     file_backed: bool,
+    /// Set when only the Keylo app may show it (agents, the CLI and headless vaults can't): why.
+    app_only: Option<AppOnlyDto>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppOnlyDto {
+    /// "folder", "secret", "type" or "untrusted".
+    kind: &'static str,
+    /// For "folder": the app-only folder.
+    folder: Option<String>,
+    /// A short explanation for the detail view.
+    reason: String,
+}
+
+fn app_only_dto(reason: Reason) -> AppOnlyDto {
+    let text = visibility::explain(&reason);
+    let (kind, folder) = match reason {
+        Reason::Folder(f) => ("folder", Some(f)),
+        Reason::Secret => ("secret", None),
+        Reason::Type(_) => ("type", None),
+        Reason::Untrusted => ("untrusted", None),
+    };
+    AppOnlyDto { kind, folder, reason: text }
 }
 
 #[tauri::command]
@@ -313,11 +338,13 @@ pub async fn secrets(state: State<'_, AppState>) -> Res<Vec<SecretRow>> {
     let activity = Activity::default();
     let pins = activity.pins();
     let config = KeyloConfig::load().map_err(err)?;
+    let visibility = Visibility::load(&config);
     Ok(SecretStore::default()
         .list()
         .map_err(err)?
         .into_iter()
         .map(|info| SecretRow {
+            app_only: visibility.app_only(&info).map(app_only_dto),
             pinned: pins.iter().any(|p| eq_ic(p, &info.name)),
             linked: links::is_linked(&info),
             link: vaults::link_dto(&info, &config),
@@ -629,6 +656,20 @@ pub struct SaveInput {
     /// stored as its exact bytes. None keeps or uses `fields` as before.
     #[serde(default)]
     value_file: Option<String>,
+    /// Who may use it: "app" (Keylo app only), "agents", "" (follow its type), or None to keep.
+    #[serde(default)]
+    visibility: Option<String>,
+}
+
+/// Asks for a fresh approval when a change would let agents and the CLI reach a secret that only the
+/// Keylo app could show before: a change of choice, type or folder.
+async fn approve_opening(window: &WebviewWindow, before: Option<&SecretInfo>, after: &SecretInfo) -> Res<()> {
+    let Some(before) = before else { return Ok(()) };
+    let v = Visibility::load(&KeyloConfig::load().map_err(err)?);
+    if v.is_app_only(before) && !v.is_app_only(after) {
+        confirm(window, &format!("Keylo: let agents and the command line use '{}'", after.name)).await?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -710,6 +751,22 @@ pub async fn save_secret(window: WebviewWindow, state: State<'_, AppState>, mut 
     };
     draft.egress = input.egress.clone();
     draft.commands = input.commands.clone();
+    draft.visibility = input.visibility.clone();
+    if let Some(original) = &input.original_name {
+        let before = store.find(original).map_err(err)?;
+        if let Some(b) = &before {
+            let target = keylo_core::store::compose_path(draft.category.as_deref(), &draft.name).map_err(err)?;
+            let mut after = b.clone();
+            after.name = target.clone();
+            after.category = keylo_core::category::parent(&target).map(str::to_string);
+            after.type_id = draft.type_id.clone();
+            if let Some(v) = &draft.visibility {
+                after.visibility = visibility::normalize(Some(v)).map(str::to_string);
+            }
+            after.policy_tampered = false;
+            approve_opening(&window, Some(b), &after).await?;
+        }
+    }
     // A rename moves the secret: what refers to it follows (grants, headless, pins, profiles).
     // Rewriting signed ones (grants, profiles) or leaving a folder's allowlists needs an approval.
     let dir = paths::data_dir();
@@ -743,6 +800,22 @@ pub async fn set_egress(window: WebviewWindow, state: State<'_, AppState>, name:
     let secret = store.get(&name).map_err(err)?;
     let mut draft = SecretDraft::from_secret(&secret);
     draft.egress = Some(rules.into_iter().map(|r| r.trim().to_string()).filter(|r| !r.is_empty()).collect());
+    store.save(&draft, Some(&name)).map_err(err)
+}
+
+/// Sets who may use a secret: "app" (only the Keylo app shows it), "agents", or "" (follow its type's
+/// default). Opening up an app-only secret asks for a fresh approval.
+#[tauri::command]
+pub async fn set_visibility(window: WebviewWindow, state: State<'_, AppState>, name: String, visibility: String) -> Res<SecretInfo> {
+    ensure(&window, &state, "Unlock Keylo", false).await?;
+    let store = SecretStore::default();
+    let secret = store.get(&name).map_err(err)?;
+    let mut after = secret.info.clone();
+    after.visibility = visibility::normalize(Some(&visibility)).map(str::to_string);
+    after.policy_tampered = false;
+    approve_opening(&window, Some(&secret.info), &after).await?;
+    let mut draft = SecretDraft::from_secret(&secret);
+    draft.visibility = Some(visibility::normalize(Some(&visibility)).unwrap_or_default().to_string());
     store.save(&draft, Some(&name)).map_err(err)
 }
 
@@ -907,6 +980,21 @@ pub async fn set_category_commands(window: WebviewWindow, state: State<'_, AppSt
     categories(state).await
 }
 
+/// Sets a folder to Keylo app only, or back. It's a floor: every secret in the folder and its
+/// subfolders is app-only while it's on, whatever the secret says. Signed, so it asks for approval.
+#[tauri::command]
+pub async fn set_category_app_only(window: WebviewWindow, state: State<'_, AppState>, name: String, app_only: bool) -> Res<Vec<CategorySummary>> {
+    require_unlocked(&state)?;
+    let what = if app_only {
+        format!("Keylo: make folder '{name}' app only")
+    } else {
+        format!("Keylo: let agents and the command line use secrets in folder '{name}'")
+    };
+    confirm(&window, &what).await?;
+    CategoryCatalog::default().set_app_only(&name, app_only).map_err(err)?;
+    categories(state).await
+}
+
 /// Renames (or moves) a folder and everything under it; onto an existing name, merges the two.
 /// Goes through the same move as secrets, so grants, pins, the headless set and sandbox profiles
 /// follow, and the folder's settings move with it.
@@ -1047,6 +1135,9 @@ pub struct SettingsDto {
     session_minutes: i64,
     clipboard_seconds: i64,
     audit_retention_days: i64,
+    /// Types whose secrets are app-only unless a secret says otherwise.
+    #[serde(default)]
+    app_only_types: Option<Vec<String>>,
 }
 
 #[tauri::command]
@@ -1057,6 +1148,7 @@ pub async fn settings() -> Res<SettingsDto> {
         session_minutes: c.session_minutes,
         clipboard_seconds: c.clipboard_seconds,
         audit_retention_days: c.audit_retention_days,
+        app_only_types: Some(visibility::app_only_types(&c)),
     })
 }
 
@@ -1069,6 +1161,14 @@ pub async fn save_settings(window: WebviewWindow, state: State<'_, AppState>, se
     c.session_minutes = settings.session_minutes;
     c.clipboard_seconds = settings.clipboard_seconds;
     c.audit_retention_days = settings.audit_retention_days;
+    if let Some(mut types) = settings.app_only_types {
+        types.sort();
+        types.dedup();
+        let mut default: Vec<String> = visibility::DEFAULT_APP_ONLY_TYPES.iter().map(|s| s.to_string()).collect();
+        default.sort();
+        // The built-in default stays unset, so a future default reaches vaults that never changed it.
+        c.app_only_types = (types != default).then_some(types);
+    }
     c.save().map_err(err)?;
     let mut gate = AccessGate::new(&c);
     // The identity check just passed: keep the app open under the new settings.

@@ -7,7 +7,7 @@
 //! passphrase the SSH session supplies — least privilege: the headless box only ever holds the
 //! secrets you pick.
 
-use keylo_core::headless::{classify, content_hash, is_folder, HeadlessPlan, HeadlessState};
+use keylo_core::headless::{classify, content_hash, is_folder, HeadlessPlan, HeadlessState, VaultScope};
 use std::path::{Path, PathBuf};
 
 use keylo_core::{paths, platform::RawCredential};
@@ -37,9 +37,14 @@ fn add(c: &mut Context, args: &Args) -> CliResult<i32> {
     args.throw_on_unknown(None)?;
     c.mutate("change the headless set")?;
     let mut plan = HeadlessPlan::default();
-    let vault = vault_names(c)?;
+    let scope = scope(c)?;
+    let vault = &scope.names;
     let mut added = 0;
     for name in &names {
+        let resolved = c.store.resolve(name.trim()).ok().flatten().map(|s| s.name);
+        if scope.is_app_only(resolved.as_deref().unwrap_or(name)) {
+            crate::fail!("{}", keylo_core::visibility::refusal(resolved.as_deref().unwrap_or(name)));
+        }
         if is_folder(name) {
             let prefix = name.trim().to_lowercase();
             if !vault.iter().any(|n| n.to_lowercase().starts_with(&prefix)) {
@@ -102,7 +107,11 @@ fn status(c: &mut Context, args: &Args) -> CliResult<i32> {
     for f in plan.entries().iter().filter(|e| is_folder(&e.name)) {
         rows.push(vec![f.name.clone(), "folder: every secret in it".into(), if f.keep_in_sync { "yes".into() } else { "no".into() }]);
     }
-    for m in plan.members(&vault_names(c)?) {
+    let scope = scope(c)?;
+    for e in plan.entries().iter().filter(|e| !is_folder(&e.name) && scope.is_app_only(&e.name)) {
+        rows.push(vec![e.name.clone(), "set to Keylo app only: never published".into(), "-".into()]);
+    }
+    for m in plan.publishable(&scope) {
         let e = &m.entry;
         let state = if unlocked {
             match c.store.raw_for_publish(&e.name)? {
@@ -130,9 +139,10 @@ fn status(c: &mut Context, args: &Args) -> CliResult<i32> {
     Ok(0)
 }
 
-/// Every secret's name in the main vault (no values), to expand folder entries.
-fn vault_names(c: &Context) -> CliResult<Vec<String>> {
-    Ok(c.store.list()?.into_iter().map(|s| s.name).collect())
+/// Every secret the headless vault may hold (no values), to expand folder entries: app-only secrets
+/// never leave the Keylo app.
+fn scope(c: &Context) -> CliResult<VaultScope> {
+    Ok(VaultScope::load(&c.store, &c.config)?)
 }
 
 fn describe(state: HeadlessState) -> String {
@@ -196,7 +206,11 @@ or a server: keylo headless publish --ssh you@server"
     let mut hashes: Vec<(String, String)> = Vec::new();
     let mut missing = Vec::new();
     let mut file_backed = Vec::new();
-    for m in plan.members(&vault_names(c)?) {
+    let scope = scope(c)?;
+    for e in plan.entries().iter().filter(|e| !is_folder(&e.name) && scope.is_app_only(&e.name)) {
+        info(&format!("Skipped '{}': it's set to Keylo app only.", e.name));
+    }
+    for m in plan.publishable(&scope) {
         let e = &m.entry;
         match c.store.raw_for_publish(&e.name)? {
             None => missing.push(e.name.clone()),

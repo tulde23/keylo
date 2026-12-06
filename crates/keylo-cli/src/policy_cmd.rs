@@ -249,7 +249,8 @@ fn print_secret_review(c: &Context, name: &str) -> CliResult<bool> {
         info(&format!("'{name}' has no outside change: its egress and command rules are approved."));
         return Ok(false);
     }
-    let (egress, commands) = c.store.stored_policy(name)?.unwrap_or_default();
+    let stored = c.store.stored_policy(name)?;
+    let (egress, commands) = stored.map(|p| (p.egress, p.commands)).unwrap_or_default();
     println!("{}", color::bold(&format!("The rules of '{name}' were changed outside Keylo.")));
     println!("{} {}", color::bold("In effect:"), color::red("denied — Keylo won't send or hand this secret to anything until you review it."));
     println!();
@@ -275,6 +276,7 @@ fn accept(c: &mut Context, args: &Args) -> CliResult<i32> {
             Ok(0)
         }
         Target::Secret(name) => {
+            refuse_opening_from_cli(c, &name)?;
             if !print_secret_review(c, &name)? {
                 return Ok(0);
             }
@@ -285,6 +287,22 @@ fn accept(c: &mut Context, args: &Args) -> CliResult<i32> {
             Ok(0)
         }
     }
+}
+
+/// Accepting an outside change from the command line can't leave a secret app-only (only the app may
+/// review those), nor make reachable one whose type is app-only by default: an outside "agents" on a
+/// passport is exactly the change this guards against. Review such changes in the Keylo app.
+fn refuse_opening_from_cli(c: &Context, name: &str) -> CliResult<()> {
+    let Some(mut info) = c.store.find(name)? else { return Ok(()) };
+    let Some(stored) = c.store.stored_policy(&info.name)? else { return Ok(()) };
+    let opens_type = stored.visibility.as_deref() == Some(keylo_core::visibility::AGENTS)
+        && info.type_id.as_deref().is_some_and(|t| c.visibility().type_is_app_only(t));
+    info.policy_tampered = false;
+    info.visibility = stored.visibility;
+    if opens_type || c.visibility().is_app_only(&info) {
+        crate::fail!("{}", keylo_core::visibility::refusal(&info.name));
+    }
+    Ok(())
 }
 
 fn discard(c: &mut Context, args: &Args) -> CliResult<i32> {

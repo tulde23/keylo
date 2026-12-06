@@ -11,7 +11,7 @@
 use std::time::Duration;
 
 use keylo_core::headless_ssh::SshTarget;
-use keylo_core::headless::{classify, content_hash, is_folder, HeadlessPlan, HeadlessState};
+use keylo_core::headless::{classify, content_hash, is_folder, HeadlessPlan, HeadlessState, VaultScope};
 use keylo_core::store::SecretStore;
 use keylo_core::{paths, platform::RawCredential};
 use serde::Serialize;
@@ -59,8 +59,10 @@ pub struct HeadlessFolderDto {
 }
 
 /// Every secret's name in the main vault (no values), to expand folder entries.
-fn vault_names(store: &SecretStore) -> Vec<String> {
-    store.list().map(|l| l.into_iter().map(|s| s.name).collect()).unwrap_or_default()
+/// What the headless vault may hold: app-only secrets never leave the Keylo app.
+fn scope(store: &SecretStore) -> VaultScope {
+    let config = keylo_core::config::KeyloConfig::load().unwrap_or_default();
+    VaultScope::load(store, &config).unwrap_or_default()
 }
 
 #[derive(Serialize)]
@@ -108,8 +110,8 @@ pub async fn headless_status(state: State<'_, AppState>) -> Res<HeadlessStatusDt
     blocking(move || {
         let plan = HeadlessPlan::default();
         let store = SecretStore::default();
-        let names = vault_names(&store);
-        let members = plan.members(&names);
+        let scope = scope(&store);
+        let members = plan.publishable(&scope);
         let folders = plan
             .entries()
             .iter()
@@ -121,6 +123,9 @@ pub async fn headless_status(state: State<'_, AppState>) -> Res<HeadlessStatusDt
             })
             .collect();
         let mut entries = Vec::new();
+        for e in plan.entries().iter().filter(|e| !is_folder(&e.name) && scope.is_app_only(&e.name)) {
+            entries.push(HeadlessEntryDto { name: e.name.clone(), keep_in_sync: e.keep_in_sync, state: "appOnly".into(), folder: None });
+        }
         for m in &members {
             let e = &m.entry;
             let st = if live {
@@ -156,7 +161,14 @@ pub async fn headless_status(state: State<'_, AppState>) -> Res<HeadlessStatusDt
 pub async fn headless_add(names: Vec<String>, keep_in_sync: bool) -> Res<()> {
     blocking(move || {
         let mut plan = HeadlessPlan::default();
+        let store = SecretStore::default();
+        let scope = scope(&store);
         for n in &names {
+            let resolved = store.resolve(n.trim()).ok().flatten().map(|s| s.name);
+            let name = resolved.as_deref().unwrap_or(n);
+            if scope.is_app_only(name) {
+                keylo_core::bail!("{}", keylo_core::visibility::refusal(name));
+            }
             plan.add(n, keep_in_sync)?;
         }
         Ok(())
@@ -215,7 +227,7 @@ pub async fn headless_publish(window: WebviewWindow, state: State<'_, AppState>,
         let mut hashes: Vec<(String, String)> = Vec::new();
         let mut missing = Vec::new();
         let mut file_backed = Vec::new();
-        for m in plan.members(&vault_names(&store)) {
+        for m in plan.publishable(&scope(&store)) {
             let e = &m.entry;
             match store.raw_for_publish(&e.name)? {
                 None => missing.push(e.name.clone()),
@@ -318,7 +330,7 @@ fn auto_sync_once(passphrase: &str) -> keylo_core::Result<usize> {
     let store = SecretStore::default();
     let mut creds: Vec<RawCredential> = Vec::new();
     let mut hashes: Vec<(String, String)> = Vec::new();
-    for m in plan.members(&vault_names(&store)) {
+    for m in plan.publishable(&scope(&store)) {
         let e = &m.entry;
         if !e.keep_in_sync {
             continue;

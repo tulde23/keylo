@@ -331,6 +331,19 @@ kbd { font-size: 11px; border: 1px solid var(--border); border-radius: 4px; padd
 /* Detail view: "Where agents can send it" — the egress allowlist, edited in place. */
 /* Tabbed access control: API control (egress) + Command control (command allowlist). */
 .access-control { margin-top: 20px; }
+.visibility-box { margin-top: 20px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); }
+.visibility-box.app-only { background: var(--accent-soft); }
+.visibility-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.visibility-top h3 { font-size: 14px; margin: 0; }
+.visibility-box p { margin: 8px 0 0; }
+.visibility-choice { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.visibility-choice button {
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 0; background: var(--surface);
+  color: var(--muted); font: inherit; font-size: 13px; cursor: pointer;
+}
+.visibility-choice button + button { border-left: 1px solid var(--border); }
+.visibility-choice button.active { background: var(--accent); color: var(--accent-contrast, #fff); }
+.visibility-choice button:disabled { cursor: not-allowed; opacity: 0.75; }
 .access-tabs { display: flex; gap: 4px; margin-bottom: -1px; position: relative; z-index: 1; }
 .access-tab {
   display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid transparent; border-bottom: 0;

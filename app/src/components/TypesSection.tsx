@@ -1,6 +1,6 @@
-import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Lock, Plus, Trash2 } from "lucide-react";
-import { api, type FieldInput, type FieldKind, type Secret, type SecretType } from "../api";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowDown, ArrowUp, Lock, Monitor, Plus, Trash2 } from "lucide-react";
+import { api, type FieldInput, type FieldKind, type Secret, type SecretType, type Settings } from "../api";
 import type { Run } from "../App";
 import { ColorPicker, Drawer, IconPicker, IconTile, Modal, useToast } from "./ui";
 
@@ -27,6 +27,20 @@ export default function TypesSection({ types, secrets, run, onTypes }: {
   const [editing, setEditing] = useState<SecretType | "new" | null>(null);
   const [deleting, setDeleting] = useState<SecretType | null>(null);
   const uses = (t: SecretType) => secrets.filter((s) => s.type === t.id).length;
+  // Which types are Keylo app only by default (a secret can still choose for itself).
+  const [settings, setSettings] = useState<Settings | null>(null);
+  useEffect(() => { api.settings().then(setSettings).catch(() => {}); }, []);
+  const appOnlyTypes = settings?.appOnlyTypes ?? [];
+  const isAppOnly = (t: SecretType) => appOnlyTypes.some((id) => id.toLowerCase() === t.id.toLowerCase());
+  const toggleAppOnly = async (t: SecretType) => {
+    if (!settings) return;
+    const next = isAppOnly(t) ? appOnlyTypes.filter((id) => id.toLowerCase() !== t.id.toLowerCase()) : [...appOnlyTypes, t.id];
+    const saved = await run(() => api.saveSettings({ ...settings, appOnlyTypes: next }));
+    if (saved) {
+      setSettings(saved);
+      toast(isAppOnly(t) ? `${t.name} secrets can be used by agents again, unless one says otherwise.` : `New and existing ${t.name} secrets are now Keylo app only, unless one says otherwise.`);
+    }
+  };
 
   const remove = async (t: SecretType) => {
     setDeleting(null);
@@ -42,7 +56,7 @@ export default function TypesSection({ types, secrets, run, onTypes }: {
       <div className="card-header">
         <div>
           <h2>Secret types</h2>
-          <p className="muted">Types give secrets named fields. Secret fields are encrypted; the others show without unlocking and can be searched.</p>
+          <p className="muted">Types give secrets named fields. Secret fields are encrypted; the others show without unlocking and can be searched. A type set to <b>App only</b> keeps its secrets in the Keylo app: agents and the command line can't see them.</p>
         </div>
         <button className="button primary" onClick={() => setEditing("new")}><Plus size={16} /> New type</button>
       </div>
@@ -58,6 +72,12 @@ export default function TypesSection({ types, secrets, run, onTypes }: {
                   {t.fields.map((f) => f.label).join(" · ")}{n > 0 ? ` · ${n} secret${n === 1 ? "" : "s"}` : ""}
                 </span>
               </div>
+              {settings && (
+                <button className={`button small${isAppOnly(t) ? " primary" : ""}`} aria-pressed={isAppOnly(t)} onClick={() => toggleAppOnly(t)}
+                  title={isAppOnly(t) ? "Agents and the command line can't see these. Click to allow them." : "Click to keep these in the Keylo app only."}>
+                  <Monitor size={14} /> {isAppOnly(t) ? "App only" : "Agents can use"}
+                </button>
+              )}
               <button className="button small" onClick={() => setEditing(t)}>{t.builtIn ? "Style" : "Edit"}</button>
               {!t.builtIn && (
                 <button className="icon-button danger" onClick={() => setDeleting(t)} aria-label={`Delete ${t.name}`} title="Delete">

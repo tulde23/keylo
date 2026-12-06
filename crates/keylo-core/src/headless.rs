@@ -101,6 +101,38 @@ pub struct HeadlessMember {
     pub folder: Option<String>,
 }
 
+/// What a headless vault may hold: every secret in the main vault except the app-only ones, which
+/// never leave the Keylo app (see [`crate::visibility`]).
+#[derive(Debug, Clone, Default)]
+pub struct VaultScope {
+    /// Every secret name that may be published.
+    pub names: Vec<String>,
+    /// App-only secret names, lowercased: never published, even when chosen by name.
+    pub app_only: std::collections::BTreeSet<String>,
+}
+
+impl VaultScope {
+    pub fn load(store: &crate::store::SecretStore, config: &crate::config::KeyloConfig) -> Result<Self> {
+        Ok(Self::from_secrets(store.list()?, &crate::visibility::Visibility::load(config)))
+    }
+
+    pub fn from_secrets(secrets: Vec<crate::secrets::SecretInfo>, visibility: &crate::visibility::Visibility) -> Self {
+        let mut scope = VaultScope::default();
+        for s in secrets {
+            if visibility.is_app_only(&s) {
+                scope.app_only.insert(s.name.to_lowercase());
+            } else {
+                scope.names.push(s.name);
+            }
+        }
+        scope
+    }
+
+    pub fn is_app_only(&self, name: &str) -> bool {
+        self.app_only.contains(&name.trim().to_lowercase())
+    }
+}
+
 /// Whether an entry name is a folder (`work/dev/`).
 pub fn is_folder(name: &str) -> bool {
     name.ends_with('/')
@@ -201,6 +233,11 @@ impl HeadlessPlan {
             }
         }
         out
+    }
+
+    /// The members a publish may write: [`members`](Self::members) without any app-only secret.
+    pub fn publishable(&self, scope: &VaultScope) -> Vec<HeadlessMember> {
+        self.members(&scope.names).into_iter().filter(|m| !scope.is_app_only(&m.entry.name)).collect()
     }
 
     /// Records a full publish: each written secret's hash. Secrets chosen through a folder that weren't

@@ -548,16 +548,17 @@ pub fn rename_needs_approval(dir: &Path, old: &str, new: &str) -> bool {
         .unwrap_or(true)
 }
 
-/// A secret's folder floor (its folder's and ancestors' egress and command rules), comparable.
-fn floor(catalog: &CategoryCatalog, path: &str) -> (Vec<String>, Vec<String>) {
-    let Some(parent) = crate::category::parent(path) else { return (Vec::new(), Vec::new()) };
+/// A secret's folder floor (its folder's and ancestors' egress and command rules, and whether one of
+/// them is app-only), comparable.
+fn floor(catalog: &CategoryCatalog, path: &str) -> (Vec<String>, Vec<String>, bool) {
+    let Some(parent) = crate::category::parent(path) else { return (Vec::new(), Vec::new(), false) };
     let norm = |mut v: Vec<String>| {
         v = v.into_iter().map(|r| r.trim().to_lowercase()).collect();
         v.sort();
         v.dedup();
         v
     };
-    (norm(catalog.effective_egress(parent)), norm(catalog.effective_commands(parent)))
+    (norm(catalog.effective_egress(parent)), norm(catalog.effective_commands(parent)), catalog.app_only_folder(parent).is_some())
 }
 
 /// The folder `name` as it's spelled in the vault, if it exists.

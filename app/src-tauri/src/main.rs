@@ -132,6 +132,8 @@ fn main() {
             files::replace_secret_from_file,
             commands::set_egress,
             commands::set_commands,
+            commands::set_visibility,
+            commands::set_category_app_only,
             commands::delete_secret,
             commands::set_pinned,
             commands::recent,

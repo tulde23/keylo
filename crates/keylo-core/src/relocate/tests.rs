@@ -263,6 +263,16 @@ fn leaving_a_folder_floor_needs_approval() {
 }
 
 #[test]
+fn leaving_an_app_only_folder_needs_approval() {
+    let (store, dir) = setup();
+    add(&store, "personal/passport", "v");
+    CategoryCatalog::in_dir(&dir).set_app_only("personal", true).unwrap();
+    let plan = Relocator::new(&store, &dir).plan(&Request::secret("personal/passport", "misc/passport")).unwrap();
+    assert_eq!(plan.references.floor_changes, 1);
+    assert!(plan.needs_approval);
+}
+
+#[test]
 fn case_only_renames_work_for_secrets_and_folders() {
     let (store, dir) = setup();
     add(&store, "aws/key", "v");

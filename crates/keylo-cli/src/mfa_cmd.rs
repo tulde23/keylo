@@ -47,6 +47,7 @@ fn setup(c: &mut Context, args: &Args) -> CliResult<i32> {
 
     // The login and its one-time code field.
     let found = c.store.find(&name)?.ok_or_else(|| Error::NotFound(name.clone()))?;
+    c.refuse_app_only(&found)?;
     if links::is_linked(&found) {
         fail!("'{name}' is linked to another vault; Keylo doesn't keep one-time codes for linked secrets.");
     }
