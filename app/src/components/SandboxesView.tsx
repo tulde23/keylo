@@ -199,6 +199,7 @@ export function SandboxItem({ s, active, onClick }: { s: SandboxSummary; active:
           {blocked > 0 && <> · <span className="sandbox-blocked-count">{blocked} blocked</span></>}
         </span>
       </span>
+      {s.running && <span className="security-nav-badge strong">Running</span>}
     </button>
   );
 }

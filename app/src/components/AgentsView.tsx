@@ -122,6 +122,8 @@ export default function AgentsView(props: {
   };
 
   const codeConnected = !!code?.registered && !!code.keyName;
+  // Whether the app's settings still point at this Keylo (null: not an app Keylo connected).
+  const staleOf = (k: AccessKey) => { const w = kindOf(k); return typeof w === "object" ? w : w === "code" ? code : null; };
   const isSel = (s: Selection) => !!selected && selected.kind === s.kind && (s.kind === "connect" || (selected as { id: unknown }).id === (s as { id: unknown }).id);
   const currentKey = selected?.kind === "key" ? agents.find((k) => k.id === selected.id) ?? null : null;
   const currentProfile = selected?.kind === "profile" ? profiles.find((p) => p.name === selected.id) ?? null : null;
@@ -131,20 +133,19 @@ export default function AgentsView(props: {
   const ended = sandboxes.filter((s) => !s.running);
 
   return (
-    <main className="page wide agents-page">
-      <h1 className="page-title"><Bot size={22} /> Agents</h1>
-      <p className="muted agents-lede">Apps and AI tools that can use your secrets through Keylo. They use a secret without ever seeing it, and only the ones you allow.</p>
-
+    <main className="agents-view">
       <div className="sandboxes agents-shell">
-        <aside className="sandbox-list" aria-label="Agents">
+        <aside className="sandbox-list security-nav agents-nav" aria-label="Agents">
+          <h2 className="security-nav-title"><Bot size={18} aria-hidden /> Agents</h2>
           <div className="sandbox-group">Apps</div>
           {keys !== null && agents.length === 0 && <div className="agents-empty muted small-text">None connected yet.</div>}
           {agents.map((k) => (
             <AppRow key={k.id} k={k} kind={kindOf(k)} uses={usesOf(k)} active={isSel({ kind: "key", id: k.id })}
+              reconnect={(() => { const s = staleOf(k); return !!s && s.registered && !s.pointsAt; })()}
               onClick={() => setSelected({ kind: "key", id: k.id })} />
           ))}
           <button className={`sandbox-item agents-add${isSel({ kind: "connect" }) ? " active" : ""}`} onClick={() => setSelected({ kind: "connect" })}>
-            <Plus size={15} /> <span>Connect an app…</span>
+            <span className="agents-row-icon"><Plus size={15} /></span> <span>Connect an app</span>
           </button>
 
           {showSandboxes && (
@@ -157,7 +158,7 @@ export default function AgentsView(props: {
               ))}
               {canSandbox && (
                 <button className="sandbox-item agents-add" onClick={() => setLauncher({ initial: null })}>
-                  <Plus size={15} /> <span>New sandbox…</span>
+                  <span className="agents-row-icon"><Plus size={15} /></span> <span>New sandbox</span>
                 </button>
               )}
             </>
@@ -174,7 +175,7 @@ export default function AgentsView(props: {
               onDelete={() => removeProfile(currentProfile.name)} />
           ) : currentKey ? (
             <AgentDetail k={currentKey} kind={kindOf(currentKey)} uses={usesOf(currentKey)}
-              stale={(() => { const w = kindOf(currentKey); return typeof w === "object" ? w : w === "code" ? code : null; })()}
+              stale={staleOf(currentKey)}
               secrets={props.secrets}
               onChange={() => setEditing({ kind: "change", existing: currentKey })}
               onRevoke={() => revoke(currentKey)}
@@ -207,7 +208,15 @@ export default function AgentsView(props: {
               )}
             </div>
           ) : (
-            <div className="sandbox-pick muted">Pick an app or sandbox to see what it can use.</div>
+            <div className="sandbox-pick agents-welcome">
+              <span className="agents-welcome-icon"><Bot size={26} aria-hidden /></span>
+              <h2>Agents use your secrets without seeing them</h2>
+              <p className="muted">
+                Apps and AI tools reach your secrets through Keylo, and only the ones you allow. Pick one on the left to see what it
+                can use and what it's done, or connect a new one.
+              </p>
+              <button className="button primary" onClick={() => setSelected({ kind: "connect" })}><Plus size={16} /> Connect an app</button>
+            </div>
           )}
         </section>
       </div>
@@ -290,8 +299,14 @@ const iconOf = (kind: Kind, size: number) =>
 const thisWeek = (uses: AuditRow[]) => { const week = Date.now() - 7 * 86_400_000; return uses.filter((u) => new Date(u.time).getTime() >= week).length; };
 
 /** An app in the list: whether it's been busy this week, at a glance. */
-function AppRow({ k, kind, uses, active, onClick }: { k: AccessKey; kind: Kind; uses: AuditRow[]; active: boolean; onClick: () => void }) {
+function AppRow({ k, kind, uses, active, reconnect, onClick }: { k: AccessKey; kind: Kind; uses: AuditRow[]; active: boolean; reconnect: boolean; onClick: () => void }) {
   const recent = thisWeek(uses);
+  const days = k.expires ? Math.ceil((new Date(k.expires).getTime() - Date.now()) / 86_400_000) : null;
+  const badge = k.expired ? { text: "Expired", tone: "consider" }
+    : reconnect ? { text: "Reconnect", tone: "consider" }
+    : days !== null && days <= 7 ? { text: days <= 1 ? "Ends today" : `${days} days left`, tone: "reasonable" }
+    : k.scope === "all" ? { text: "Every secret", tone: "reasonable" }
+    : null;
   return (
     <button className={`sandbox-item${active ? " active" : ""}`} onClick={onClick} aria-current={active ? "true" : undefined}>
       <span className="agents-row-icon">{iconOf(kind, 16)}</span>
@@ -301,6 +316,7 @@ function AppRow({ k, kind, uses, active, onClick }: { k: AccessKey; kind: Kind; 
           {k.expired ? "expired" : recent > 0 ? `${recent} use${recent === 1 ? "" : "s"} this week` : uses.length ? `last used ${timeAgo(uses[0].time)}` : "never used"}
         </span>
       </span>
+      {badge && <span className={`security-nav-badge ${badge.tone}`}>{badge.text}</span>}
     </button>
   );
 }

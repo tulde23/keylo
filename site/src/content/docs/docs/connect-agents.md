@@ -9,7 +9,7 @@ gets its own [access key](/docs/access-keys/).
 
 ## One click, in the app
 
-Open the **Agents** page and choose **Connect an app…**. Pick the app, choose what its key covers,
+Open the **Agents** page and choose **Connect an app**. Pick the app, choose what its key covers,
 and Keylo adds itself to that app's settings. Keylo can connect:
 
 - Claude Code
@@ -26,6 +26,14 @@ and Keylo adds itself to that app's settings. Keylo can connect:
 - LM Studio
 
 Restart the app (in Claude Code, run `/mcp`) to load Keylo's tools.
+
+Connected apps are listed down the left side of the **Agents** page, with your sandboxes below them.
+A badge marks an app that needs you:
+
+- **Expired**: its key has ended. Connect the app again to give it a new one.
+- **Reconnect**: the app's settings point at another copy of Keylo. Choose **Reconnect to this one**.
+- **3 days left** (or **Ends today**): its key ends within a week.
+- **Every secret**: its key covers your whole vault. Consider limiting it.
 
 ## Claude Code, from a terminal
 

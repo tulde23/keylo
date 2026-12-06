@@ -46,7 +46,7 @@ key is gone.
 <figcaption>A sandbox&#39;s key exists only while the command runs. A short expiry revokes it even if the process is killed.</figcaption>
 </figure>
 
-In the app, open **Agents**, choose **New sandbox…**, pick what runs and the secrets it may use, and
+In the app, open **Agents**, choose **New sandbox**, pick what runs and the secrets it may use, and
 choose **Start sandbox**, or **Save and start** to keep it in the list.
 
 ## What happens when the agent uses a secret

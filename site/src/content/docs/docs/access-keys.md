@@ -64,7 +64,7 @@ it read, copy or export a value, even with `keylo get`.
 
 ## Make a key
 
-**App:** the **Agents** page, then **Connect an app…** (or **Settings → Access keys**).
+**App:** the **Agents** page, then **Connect an app** (or **Settings → Access keys**).
 
 **Terminal:**
 
