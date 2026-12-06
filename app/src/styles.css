@@ -2032,3 +2032,21 @@ button.score-card:hover { border-color: var(--accent); }
 .type-add-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); }
 .type-card.add small { max-width: 30ch; }
 .diag-empty > svg.lucide-search { color: var(--muted); }
+
+/* Secret types as one list, scanned top to bottom */
+.type-cards { grid-template-columns: 1fr; gap: 6px; }
+.type-row { display: flex; align-items: center; gap: 14px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); min-width: 0; }
+.type-row:hover { border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); }
+.type-row.app-only { box-shadow: inset 3px 0 0 var(--accent); }
+.type-row-main { display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: 0; text-align: left; }
+.type-row-title { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.type-row-title strong { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.type-row-title span { white-space: nowrap; }
+.type-row-apponly { display: inline-flex; align-items: center; gap: 8px; flex: none; font-size: 12.5px; color: var(--muted); cursor: pointer; }
+.type-row-apponly span { display: inline-flex; align-items: center; gap: 4px; }
+.type-row-apponly span.on { color: var(--accent); font-weight: 600; }
+.type-row-gap { display: inline-block; width: 28px; }
+.type-row.add { border-style: dashed; cursor: pointer; font: inherit; color: var(--text); }
+.type-row.add:hover { border-color: var(--accent); background: var(--accent-soft); }
+.type-row.add .type-add-icon { width: 34px; height: 34px; }
+@media (max-width: 640px) { .type-row { flex-wrap: wrap; } }

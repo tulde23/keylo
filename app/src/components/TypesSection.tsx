@@ -85,10 +85,12 @@ export default function TypesSection({ types, secrets, run, onTypes }: {
         <h2>Your types</h2>
         <div className="type-cards">
           {own.map(card)}
-          <button className="type-card add" onClick={() => setEditing("new")}>
-            <span className="type-add-icon"><Plus size={20} aria-hidden /></span>
-            <strong>{own.length ? "Add another type" : "Make your own type"}</strong>
-            <small className="muted">Wi-Fi networks, licenses, anything with its own fields.</small>
+          <button className="type-row add" onClick={() => setEditing("new")}>
+            <span className="type-add-icon"><Plus size={18} aria-hidden /></span>
+            <span className="type-row-main">
+              <strong>{own.length ? "Add another type" : "Make your own type"}</strong>
+              <small className="muted">Wi-Fi networks, licenses, anything with its own fields.</small>
+            </span>
           </button>
         </div>
       </section>
@@ -164,33 +166,32 @@ function TypeCard({ t, uses, appOnly, onToggleAppOnly, onEdit, onDelete }: {
   onDelete?: () => void;
 }) {
   return (
-    <article className={`type-card${appOnly ? " app-only" : ""}`}>
-      <div className="type-card-top">
-        <IconTile icon={t.icon} color={t.color} size={36} />
-        <div className="type-card-title">
+    <article className={`type-row${appOnly ? " app-only" : ""}`}>
+      <IconTile icon={t.icon} color={t.color} size={34} />
+      <div className="type-row-main">
+        <div className="type-row-title">
           <strong>{t.name}</strong>
           <span className="muted small-text">{uses === 0 ? "Not used yet" : `${uses} secret${uses === 1 ? "" : "s"}`}</span>
         </div>
-        <span className="type-card-actions">
-          <button className="icon-button small" onClick={onEdit} aria-label={`${t.builtIn ? "Style" : "Edit"} ${t.name}`} title={t.builtIn ? "Icon and color" : "Edit"}><Pencil size={14} /></button>
-          {onDelete && <button className="icon-button small danger" onClick={onDelete} aria-label={`Delete ${t.name}`} title="Delete"><Trash2 size={14} /></button>}
-        </span>
-      </div>
-      <div className="type-fields">
-        {t.fields.map((f) => (
-          <span key={f.id || f.label} className={`type-field${isSecret(f.kind) ? " secret" : ""}`} title={isSecret(f.kind) ? "Encrypted" : "Shown without unlocking"}>
-            {isSecret(f.kind) && <Lock size={10} aria-hidden />} {f.label}
-          </span>
-        ))}
+        <div className="type-fields">
+          {t.fields.map((f) => (
+            <span key={f.id || f.label} className={`type-field${isSecret(f.kind) ? " secret" : ""}`} title={isSecret(f.kind) ? "Encrypted" : "Shown without unlocking"}>
+              {isSecret(f.kind) && <Lock size={10} aria-hidden />} {f.label}
+            </span>
+          ))}
+        </div>
       </div>
       {appOnly !== null && (
-        <label className="type-card-foot">
-          <Monitor size={14} aria-hidden />
-          <span>{appOnly ? <><b>App only.</b> Agents and the command line can't see these.</> : "Agents can use these, within their keys."}</span>
+        <label className="type-row-apponly" title={appOnly ? "Agents and the command line can't see these" : "Agents can use these, within their keys"}>
+          <span className={appOnly ? "on" : undefined}><Monitor size={13} aria-hidden /> App only</span>
           <input type="checkbox" role="switch" className="switch small" checked={appOnly} onChange={onToggleAppOnly}
             aria-label={`Keep ${t.name} secrets in the Keylo app only`} />
         </label>
       )}
+      <span className="type-card-actions">
+        <button className="icon-button small" onClick={onEdit} aria-label={`${t.builtIn ? "Style" : "Edit"} ${t.name}`} title={t.builtIn ? "Icon and color" : "Edit"}><Pencil size={14} /></button>
+        {onDelete ? <button className="icon-button small danger" onClick={onDelete} aria-label={`Delete ${t.name}`} title="Delete"><Trash2 size={14} /></button> : <span className="type-row-gap" />}
+      </span>
     </article>
   );
 }
