@@ -7,7 +7,8 @@
  * and stopping.
  */
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { useRoute, type RouteProp } from '@react-navigation/native';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -301,6 +302,7 @@ function Synced({ state, reload, changed }: { state: engine.PhoneSyncState; relo
   const [review, setReview] = useState<SyncPendingDeletions>();
   const [name, setName] = useState(status.deviceName);
   const [browsing, setBrowsing] = useState(false);
+  const nav = useNavigation<NativeStackNavigationProp<Routes>>();
 
   useEffect(() => engine.onSynced((r) => r && setReport(r)), []);
   useEffect(() => setName(status.deviceName), [status.deviceName]);
@@ -377,7 +379,12 @@ function Synced({ state, reload, changed }: { state: engine.PhoneSyncState; relo
           ))}
         </Card>
       )}
-      {report && report.conflicts.length > 0 && <Notice text={`Kept as copies: ${report.conflicts.join(', ')}`} />}
+      {report && report.conflicts.length > 0 && (
+        <View style={{ gap: 8 }}>
+          <Notice text={`Changed in two places, so both were kept: ${report.conflicts.join(', ')}`} />
+          <Button title="Choose which to keep" kind="secondary" icon="merge" onPress={() => nav.navigate('Conflicts')} />
+        </View>
+      )}
 
       {state.problem && (
         <View style={{ gap: 8 }}>

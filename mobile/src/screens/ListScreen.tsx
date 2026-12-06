@@ -1,8 +1,8 @@
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import type { SecretSummary } from 'keylo-rn';
+import type { ConflictCopy, SecretSummary } from 'keylo-rn';
 import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { FlatList, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import FolderSheet, { type FolderRow } from '../FolderSheet';
@@ -10,7 +10,12 @@ import { errorText, getVault, isLockedError } from '../keylo';
 import type { Routes } from '../navigation';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
-import { Icon, IconButton, SecretIcon } from '../ui';
+import { Icon, IconButton, SecretIcon, type IconName } from '../ui';
+
+/** Ask phone-only people to make a backup once they have this many secrets and none in this long. */
+const NUDGE_SECRETS = 5;
+const NUDGE_DAYS = 30;
+let nudgeDismissed = false; // for this run of the app
 
 const isUnder = (path: string | undefined, folder: string) => {
   const p = path?.toLowerCase();
@@ -33,6 +38,10 @@ export default function ListScreen() {
   const [folderPaths, setFolderPaths] = useState<string[]>([]);
   const [browsing, setBrowsing] = useState(false);
   const [error, setError] = useState<string>();
+  const [pinned, setPinned] = useState<string[]>([]);
+  const [recent, setRecent] = useState<string[]>([]);
+  const [conflicts, setConflicts] = useState<ConflictCopy[]>([]);
+  const [nudge, setNudge] = useState(false);
 
   useLayoutEffect(() => {
     nav.setOptions({
@@ -53,6 +62,12 @@ export default function ListScreen() {
       setAll(v.list());
       setItems(v.search(q || undefined, folder));
       setFolderPaths(v.folders());
+      setPinned(v.pinned());
+      setRecent(v.recent());
+      setConflicts(v.conflicts());
+      const last = v.lastBackupMs();
+      const stale = last === undefined || Date.now() - Number(last) > NUDGE_DAYS * 86_400_000;
+      setNudge(!nudgeDismissed && !v.syncStatus() && stale && v.list().length >= NUDGE_SECRETS);
       setError(undefined);
     } catch (e) {
       if (isLockedError(e)) session.lock();
@@ -78,6 +93,11 @@ export default function ListScreen() {
 
   const searching = !!query.trim();
   const filtered = searching || !!folder || !!typeId;
+  const byName = useMemo(() => new Map(all.map((s) => [s.name.toLowerCase(), s])), [all]);
+  const pick = (names: string[]) => names.map((n) => byName.get(n.toLowerCase())).filter((s): s is SecretSummary => !!s);
+  const pinnedItems = filtered ? [] : pick(pinned);
+  // Recent leaves out what's already pinned, and stops at five.
+  const recentItems = filtered ? [] : pick(recent).filter((s) => !pinnedItems.includes(s)).slice(0, 5);
   // Folders whose path has every word of the search, the fullest first.
   const folderHits = useMemo(() => {
     if (!searching) return [];
@@ -142,6 +162,48 @@ export default function ListScreen() {
         {chip(folder ? folder.split('/').pop()! : 'Folders', !!folder, () => setBrowsing(true), 'folder', 'chevronDown', folder ? () => setFolder(undefined) : undefined)}
         {topTypes.map((ty) => chip(ty.name, ty.id === typeId, () => setTypeId(ty.id === typeId ? undefined : ty.id)))}
       </View>
+      {conflicts.length > 0 && !filtered && (
+        <Banner icon="merge" testID="conflicts-banner"
+          title={conflicts.length === 1 ? '1 secret changed in two places' : `${conflicts.length} secrets changed in two places`}
+          body="Choose which version to keep." onPress={() => nav.navigate('Conflicts')} />
+      )}
+      {nudge && !filtered && conflicts.length === 0 && (
+        <Banner icon="backup" testID="backup-nudge" title="Back up your secrets"
+          body="They're only on this phone. Save an encrypted copy somewhere safe."
+          onPress={() => nav.navigate('Backup')} onClose={() => { nudgeDismissed = true; setNudge(false); }} />
+      )}
+      {pinnedItems.length > 0 && (
+        <>
+          <Text style={[styles.group, { color: t.muted }]}>PINNED</Text>
+          <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border }]}>
+            {pinnedItems.map((s, i) => (
+              <Pressable key={s.name} accessibilityRole="button" onPress={() => nav.navigate('Detail', { name: s.name })}
+                style={({ pressed }) => [styles.folderRow, { backgroundColor: pressed ? t.accentSoft : 'transparent', borderTopColor: t.border, borderTopWidth: i ? StyleSheet.hairlineWidth : 0 }]}>
+                <SecretIcon icon={s.icon} color={s.color} size={32} />
+                <View style={styles.rowText}>
+                  <Text style={[styles.rowTitle, { color: t.text }]} numberOfLines={1}>{s.title}</Text>
+                  <Text style={[styles.rowSub, { color: t.muted }]} numberOfLines={1}>{s.username ?? s.subtitle ?? s.typeName}</Text>
+                </View>
+                {s.hasTotp && <Icon name="timer" size={18} color={t.muted} />}
+              </Pressable>
+            ))}
+          </View>
+        </>
+      )}
+      {recentItems.length > 0 && (
+        <>
+          <Text style={[styles.group, { color: t.muted }]}>RECENT</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.recent} keyboardShouldPersistTaps="handled">
+            {recentItems.map((s) => (
+              <Pressable key={s.name} accessibilityRole="button" accessibilityLabel={`Open ${s.title}`} onPress={() => nav.navigate('Detail', { name: s.name })}
+                style={({ pressed }) => [styles.recentChip, { backgroundColor: pressed ? t.accentSoft : t.surface, borderColor: t.border }]}>
+                <SecretIcon icon={s.icon} color={s.color} size={24} />
+                <Text style={{ color: t.text, fontSize: 14, fontWeight: '500', maxWidth: 140 }} numberOfLines={1}>{s.title}</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </>
+      )}
       {folderHits.length > 0 && (
         <>
           <Text style={[styles.group, { color: t.muted }]}>FOLDERS</Text>
@@ -230,8 +292,29 @@ export default function ListScreen() {
   );
 }
 
+/** A tappable notice above the list: sync conflicts to settle, a backup to make. */
+function Banner({ icon, title, body, onPress, onClose, testID }: { icon: IconName; title: string; body: string; onPress: () => void; onClose?: () => void; testID?: string }) {
+  const t = useTheme();
+  return (
+    <Pressable testID={testID} accessibilityRole="button" onPress={onPress}
+      style={({ pressed }) => [styles.banner, { backgroundColor: pressed ? t.accentSoft : t.surface, borderColor: t.accent }]}>
+      <Icon name={icon} size={22} color={t.accent} />
+      <View style={styles.rowText}>
+        <Text style={[styles.rowTitle, { color: t.text, fontSize: 15 }]}>{title}</Text>
+        <Text style={[styles.rowSub, { color: t.muted }]}>{body}</Text>
+      </View>
+      {onClose
+        ? <IconButton name="close" label="Not now" onPress={onClose} color={t.muted} />
+        : <Icon name="chevronRight" size={18} color={t.muted} />}
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
   head: { paddingTop: 8 },
+  banner: { flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 16, marginTop: 14, paddingLeft: 14, paddingRight: 8, paddingVertical: 12, borderRadius: 14, borderWidth: 1 },
+  recent: { gap: 8, paddingHorizontal: 16 },
+  recentChip: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 6, paddingRight: 12, height: 38, borderRadius: 19, borderWidth: StyleSheet.hairlineWidth },
   search: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 16, paddingHorizontal: 14, height: 50, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
   searchInput: { flex: 1, fontSize: 17, paddingVertical: 0 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingTop: 12 },

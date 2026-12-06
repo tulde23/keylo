@@ -9,8 +9,12 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { IntroProvider } from './src/brand/Intro';
 import type { Routes } from './src/navigation';
+import BackupScreen from './src/screens/BackupScreen';
+import ConflictsScreen from './src/screens/ConflictsScreen';
 import DetailScreen from './src/screens/DetailScreen';
 import EditScreen from './src/screens/EditScreen';
+import HealthScreen from './src/screens/HealthScreen';
+import ImportScreen from './src/screens/ImportScreen';
 import ListScreen from './src/screens/ListScreen';
 import LockScreen from './src/screens/LockScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
@@ -81,6 +85,10 @@ function Main() {
             <Stack.Screen name="Edit" component={EditScreen} options={{ presentation: 'modal' }} />
             <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: 'Settings' }} />
             <Stack.Screen name="Sync" component={SyncScreen} options={{ title: 'Sync' }} />
+            <Stack.Screen name="Backup" component={BackupScreen} options={{ title: 'Backup' }} />
+            <Stack.Screen name="Health" component={HealthScreen} options={{ title: 'Check passwords' }} />
+            <Stack.Screen name="Import" component={ImportScreen} options={{ title: 'Import' }} />
+            <Stack.Screen name="Conflicts" component={ConflictsScreen} options={{ title: 'Sync conflicts' }} />
           </Stack.Navigator>
         </NavigationContainer>
       ) : (

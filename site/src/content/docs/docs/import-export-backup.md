@@ -3,8 +3,9 @@ title: Import, export and backup
 description: Bring your passwords in from another password manager, take them out again, and keep an encrypted backup.
 ---
 
-Importing and exporting passwords happen in the desktop app, behind your identity check. They're not
-on the command line, so a script or agent can't quietly dump your vault. Backups work in both.
+Importing and exporting passwords happen in the Keylo app, behind your identity check. They're not
+on the command line, so a script or agent can't quietly dump your vault. Backups work in both. The
+[mobile app](/docs/mobile-app/) can import, back up and restore too, but not export.
 
 ## Import from another password manager
 
@@ -55,9 +56,10 @@ somewhere that doesn't sync, and delete it after importing.
 ## Backups
 
 A backup is one encrypted file with everything: every secret's value and details, folders, custom
-types and icons. It opens on any computer, on Windows, macOS or Linux.
+types and icons. It opens on any computer, on Windows, macOS or Linux, and in the mobile app.
 
 - **App:** **Settings → Backup & import → Back up** and **Restore**.
+- **Mobile app:** **Settings → Backup**. See [Back up and restore](/docs/mobile-app/#back-up-and-restore).
 - **Terminal:**
 
   ```bash

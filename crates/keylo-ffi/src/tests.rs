@@ -171,6 +171,8 @@ fn a_phone_vault_end_to_end() {
     assert!(vault.delete("pin".into()).unwrap());
     assert!(!vault.delete("pin".into()).unwrap());
 
+    phone_tools(&vault, &dir);
+
     // Settings are readable while locked.
     vault.lock();
     assert_eq!(vault.settings().lock_after_seconds, 60);
@@ -301,4 +303,83 @@ fn phone_sync(vault: &Vault, dir: &std::path::Path) {
     assert!(vault.sync_location().is_none() && !vault.sync_connected());
     assert!(!folder.join("devices").join(format!("{id}.keylo-sync")).exists());
     assert_eq!(core::status(&desktop).unwrap().unwrap().devices.len(), 1);
+}
+
+/// The phone's tools: generator, pinned and recent, app-only badge, password check, backup, import and
+/// sync conflicts. Runs unlocked, inside the one end-to-end test (the platform installs once).
+fn phone_tools(vault: &Vault, dir: &std::path::Path) {
+    // The generator clamps what it's asked for.
+    assert_eq!(generate_password(4, false).chars().count(), 8);
+    assert_eq!(generate_password(24, true).chars().count(), 24);
+    assert!(generate_password(30, false).chars().all(|c| c.is_ascii_alphanumeric()));
+    assert_eq!(generate_passphrase(1).split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).count() >= 3, true);
+    assert!(backup_password_problem("short".into()).is_some());
+
+    // Pinned and recent: in order, deduplicated, and only secrets that still exist.
+    vault.add(input("one", Some("tools"), Some("login"), &[("username", "a"), ("password", "Tr0ub4dor&3-horse-staple")])).unwrap();
+    vault.add(input("two", Some("tools"), Some("login"), &[("username", "b"), ("password", "Tr0ub4dor&3-horse-staple")])).unwrap();
+    vault.add(input("weak", Some("tools"), Some("login"), &[("username", "c"), ("password", "abc12345")])).unwrap();
+    assert_eq!(vault.set_pinned("tools/two".into(), true).unwrap(), vec!["tools/two"]);
+    assert_eq!(vault.set_pinned("tools/one".into(), true).unwrap(), vec!["tools/two", "tools/one"]);
+    assert_eq!(vault.set_pinned("TOOLS/TWO".into(), false).unwrap(), vec!["tools/one"]);
+    for n in ["tools/one", "tools/two", "tools/one"] {
+        vault.opened(n.into()).unwrap();
+    }
+    assert_eq!(vault.recent().unwrap(), vec!["tools/one", "tools/two"]);
+    vault.opened("gone".into()).unwrap();
+    assert_eq!(vault.recent().unwrap(), vec!["tools/one", "tools/two"], "names that don't exist are left out");
+
+    // App only: a credit card is by default, a login isn't.
+    vault.add(input("visa", Some("tools"), Some("credit_card"), &[("number", "4111111111111111")])).unwrap();
+    let list = vault.search(None, Some("tools".into())).unwrap();
+    assert!(list.iter().find(|s| s.name == "tools/visa").unwrap().app_only.is_some());
+    assert!(list.iter().find(|s| s.name == "tools/one").unwrap().app_only.is_none());
+
+    // The password check: one weak password, two that share one.
+    let report = vault.password_check().unwrap();
+    assert!(report.weak.iter().any(|f| f.name == "tools/weak"));
+    assert!(report.reused.iter().any(|g| g.iter().any(|f| f.name == "tools/one") && g.iter().any(|f| f.name == "tools/two")));
+
+    // A backup restores, here into the same phone: everything is already there, so it's all skipped.
+    let file = dir.join("phone.keylo");
+    assert!(vault.backup_create(file.to_string_lossy().into(), "short".into()).is_err());
+    let made = vault.backup_create(file.to_string_lossy().into(), "correct horse battery staple".into()).unwrap();
+    assert!(made.secrets >= 4 && vault.last_backup_ms().is_some());
+    assert!(vault.backup_preview(file.to_string_lossy().into(), "wrong password here".into()).is_err());
+    let preview = vault.backup_preview(file.to_string_lossy().into(), "correct horse battery staple".into()).unwrap();
+    assert_eq!(preview.secrets, made.secrets);
+    assert_eq!(preview.existing, made.secrets);
+    vault.delete("tools/one".into()).unwrap();
+    let restored = vault.backup_restore(file.to_string_lossy().into(), "correct horse battery staple".into(), false).unwrap();
+    assert_eq!(restored.added, 1);
+    assert!(vault.secret("tools/one".into()).is_ok());
+
+    // A Bitwarden-style CSV: a plan first, then the import.
+    let csv = dir.join("export.csv");
+    std::fs::write(&csv, "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n,,login,Example,,,,https://example.com,me@example.com,s3cret-Passw0rd!,\n").unwrap();
+    let plan = vault.import_plan(csv.to_string_lossy().into(), Some("imported".into())).unwrap();
+    assert_eq!(plan.items.len(), 1);
+    assert_eq!(plan.imported, 0);
+    assert!(vault.search(None, Some("imported".into())).unwrap().is_empty(), "a plan changes nothing");
+    let done = vault.import_run(csv.to_string_lossy().into(), Some("imported".into()), false).unwrap();
+    assert_eq!(done.imported, 1);
+    assert_eq!(vault.search(None, Some("imported".into())).unwrap().len(), 1);
+
+    // Sync conflicts: the name's shape, keeping the current version, and taking the copy's.
+    assert_eq!(tools::conflict_of("a/b (conflict Work Laptop 2026-12-06 1420)"), Some(("a/b".into(), "Work Laptop".into(), "2026-12-06 1420".into())));
+    assert_eq!(tools::conflict_of("a/b (conflict 2026-12-06 1420)"), None);
+    assert_eq!(tools::conflict_of("a/b (conflict Laptop yesterday)"), None);
+    vault.add(input("db", Some("tools"), None, &[(PLAIN_FIELD, "current")])).unwrap();
+    vault.add(input("db (conflict Laptop 2026-12-06 1420)", Some("tools"), None, &[(PLAIN_FIELD, "from laptop")])).unwrap();
+    vault.add(input("api (conflict Laptop 2026-12-06 1421)", Some("tools"), None, &[(PLAIN_FIELD, "old")])).unwrap();
+    vault.add(input("api", Some("tools"), None, &[(PLAIN_FIELD, "newest")])).unwrap();
+    let conflicts = vault.conflicts().unwrap();
+    assert_eq!(conflicts.len(), 2);
+    assert!(conflicts.iter().all(|c| c.base_exists && c.device == "Laptop"));
+    vault.resolve_conflict("tools/db (conflict Laptop 2026-12-06 1420)".into(), true).unwrap();
+    assert_eq!(vault.field_value("tools/db".into(), PLAIN_FIELD.into()).unwrap(), "from laptop");
+    vault.resolve_conflict("tools/api (conflict Laptop 2026-12-06 1421)".into(), false).unwrap();
+    assert_eq!(vault.field_value("tools/api".into(), PLAIN_FIELD.into()).unwrap(), "newest");
+    assert!(vault.conflicts().unwrap().is_empty());
+    assert!(vault.resolve_conflict("tools/api".into(), false).is_err());
 }

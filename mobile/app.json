@@ -35,10 +35,18 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Keylo uses the camera to scan the QR code that links this phone to Keylo on your computer.",
+          "cameraPermission": "Keylo uses the camera to scan the QR code that links this phone to your computer, and to take photos of cards and documents you save.",
           "microphonePermission": false,
           "recordAudioAndroid": false,
           "barcodeScannerEnabled": true
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Keylo opens your photos only when you choose a picture of a card or document to save.",
+          "cameraPermission": "Keylo uses the camera to take photos of cards and documents you save.",
+          "microphonePermission": false
         }
       ],
       [
@@ -79,7 +87,8 @@
             }
           }
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "web": {
       "favicon": "./assets/favicon.png"

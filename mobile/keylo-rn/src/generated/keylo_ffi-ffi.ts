@@ -302,6 +302,21 @@ const DEFINITIONS = {
       ret: FfiType.Void,
       hasRustCallStatus: false,
     },
+    "uniffi_keylo_ffi_fn_func_backup_password_problem": {
+      args: [FfiType.RustBuffer],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_func_generate_passphrase": {
+      args: [FfiType.UInt32],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_func_generate_password": {
+      args: [FfiType.UInt32, FfiType.Int8],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
     "uniffi_keylo_ffi_fn_func_sync_code_from_text": {
       args: [FfiType.RustBuffer],
       ret: FfiType.RustBuffer,
@@ -362,6 +377,26 @@ const DEFINITIONS = {
       ret: FfiType.RustBuffer,
       hasRustCallStatus: true,
     },
+    "uniffi_keylo_ffi_fn_method_vault_backup_create": {
+      args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_backup_preview": {
+      args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_backup_restore": {
+      args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer, FfiType.Int8],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_conflicts": {
+      args: [FfiType.Handle],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
     "uniffi_keylo_ffi_fn_method_vault_delete": {
       args: [FfiType.Handle, FfiType.RustBuffer],
       ret: FfiType.Int8,
@@ -382,6 +417,21 @@ const DEFINITIONS = {
       ret: FfiType.RustBuffer,
       hasRustCallStatus: true,
     },
+    "uniffi_keylo_ffi_fn_method_vault_import_plan": {
+      args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_import_run": {
+      args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer, FfiType.Int8],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_last_backup_ms": {
+      args: [FfiType.Handle],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
     "uniffi_keylo_ffi_fn_method_vault_list": {
       args: [FfiType.Handle],
       ret: FfiType.RustBuffer,
@@ -392,6 +442,31 @@ const DEFINITIONS = {
       ret: FfiType.Void,
       hasRustCallStatus: true,
     },
+    "uniffi_keylo_ffi_fn_method_vault_opened": {
+      args: [FfiType.Handle, FfiType.RustBuffer],
+      ret: FfiType.Void,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_password_check": {
+      args: [FfiType.Handle],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_pinned": {
+      args: [FfiType.Handle],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_recent": {
+      args: [FfiType.Handle],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_resolve_conflict": {
+      args: [FfiType.Handle, FfiType.RustBuffer, FfiType.Int8],
+      ret: FfiType.Void,
+      hasRustCallStatus: true,
+    },
     "uniffi_keylo_ffi_fn_method_vault_search": {
       args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer],
       ret: FfiType.RustBuffer,
@@ -399,6 +474,11 @@ const DEFINITIONS = {
     },
     "uniffi_keylo_ffi_fn_method_vault_secret": {
       args: [FfiType.Handle, FfiType.RustBuffer],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_set_pinned": {
+      args: [FfiType.Handle, FfiType.RustBuffer, FfiType.Int8],
       ret: FfiType.RustBuffer,
       hasRustCallStatus: true,
     },
@@ -512,6 +592,21 @@ const DEFINITIONS = {
       ret: FfiType.UInt32,
       hasRustCallStatus: false,
     },
+    "uniffi_keylo_ffi_checksum_func_backup_password_problem": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_func_generate_passphrase": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_func_generate_password": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
     "uniffi_keylo_ffi_checksum_func_sync_code_from_text": {
       args: [],
       ret: FfiType.UInt16,
@@ -572,6 +667,26 @@ const DEFINITIONS = {
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
     },
+    "uniffi_keylo_ffi_checksum_method_vault_backup_create": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_backup_preview": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_backup_restore": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_conflicts": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
     "uniffi_keylo_ffi_checksum_method_vault_delete": {
       args: [],
       ret: FfiType.UInt16,
@@ -592,6 +707,21 @@ const DEFINITIONS = {
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
     },
+    "uniffi_keylo_ffi_checksum_method_vault_import_plan": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_import_run": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_last_backup_ms": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
     "uniffi_keylo_ffi_checksum_method_vault_list": {
       args: [],
       ret: FfiType.UInt16,
@@ -602,12 +732,42 @@ const DEFINITIONS = {
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
     },
+    "uniffi_keylo_ffi_checksum_method_vault_opened": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_password_check": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_pinned": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_recent": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_resolve_conflict": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
     "uniffi_keylo_ffi_checksum_method_vault_search": {
       args: [],
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
     },
     "uniffi_keylo_ffi_checksum_method_vault_secret": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_set_pinned": {
       args: [],
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
@@ -890,6 +1050,9 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_fn_free_vault(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_keylo_ffi_fn_init_callback_vtable_platformkeys(vtable: UniffiVTableCallbackInterfaceKeyloFfiPlatformKeys): void;
     uniffi_keylo_ffi_fn_init_callback_vtable_syncfolder(vtable: UniffiVTableCallbackInterfaceKeyloFfiSyncFolder): void;
+    uniffi_keylo_ffi_fn_func_backup_password_problem(password: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_func_generate_passphrase(words: number, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_func_generate_password(length: number, symbols: number, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_func_sync_code_from_text(text: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_platformkeys_kind(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_platformkeys_wrap(uniffiSelf: bigint, plain: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
@@ -902,14 +1065,27 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_fn_method_syncfolder_create_dir(uniffiSelf: bigint, dir: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_keylo_ffi_fn_constructor_vault_new(dataDir: Uint8Array, keys: bigint, uniffi_out_err: UniffiRustCallStatus): bigint;
     uniffi_keylo_ffi_fn_method_vault_add(uniffiSelf: bigint, input: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_backup_create(uniffiSelf: bigint, path: Uint8Array, password: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_backup_preview(uniffiSelf: bigint, path: Uint8Array, password: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_backup_restore(uniffiSelf: bigint, path: Uint8Array, password: Uint8Array, replace: number, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_conflicts(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_delete(uniffiSelf: bigint, name: Uint8Array, uniffi_out_err: UniffiRustCallStatus): number;
     uniffi_keylo_ffi_fn_method_vault_field_value(uniffiSelf: bigint, name: Uint8Array, fieldId: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_folders(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_icon_image(uniffiSelf: bigint, name: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_import_plan(uniffiSelf: bigint, path: Uint8Array, folder: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_import_run(uniffiSelf: bigint, path: Uint8Array, folder: Uint8Array, replace: number, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_last_backup_ms(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_list(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_lock(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): void;
+    uniffi_keylo_ffi_fn_method_vault_opened(uniffiSelf: bigint, name: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
+    uniffi_keylo_ffi_fn_method_vault_password_check(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_pinned(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_recent(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_resolve_conflict(uniffiSelf: bigint, copy: Uint8Array, keepCopy: number, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_keylo_ffi_fn_method_vault_search(uniffiSelf: bigint, query: Uint8Array, folder: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_secret(uniffiSelf: bigint, name: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_set_pinned(uniffiSelf: bigint, name: Uint8Array, pinned: number, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_set_settings(uniffiSelf: bigint, settings: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_keylo_ffi_fn_method_vault_set_sync_location(uniffiSelf: bigint, location: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_keylo_ffi_fn_method_vault_settings(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
@@ -932,6 +1108,9 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_fn_method_vault_unlock(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_keylo_ffi_fn_method_vault_update(uniffiSelf: bigint, originalName: Uint8Array, input: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     ffi_keylo_ffi_uniffi_contract_version(): number;
+    uniffi_keylo_ffi_checksum_func_backup_password_problem(): number;
+    uniffi_keylo_ffi_checksum_func_generate_passphrase(): number;
+    uniffi_keylo_ffi_checksum_func_generate_password(): number;
     uniffi_keylo_ffi_checksum_func_sync_code_from_text(): number;
     uniffi_keylo_ffi_checksum_method_platformkeys_kind(): number;
     uniffi_keylo_ffi_checksum_method_platformkeys_wrap(): number;
@@ -944,14 +1123,27 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_checksum_method_syncfolder_create_dir(): number;
     uniffi_keylo_ffi_checksum_constructor_vault_new(): number;
     uniffi_keylo_ffi_checksum_method_vault_add(): number;
+    uniffi_keylo_ffi_checksum_method_vault_backup_create(): number;
+    uniffi_keylo_ffi_checksum_method_vault_backup_preview(): number;
+    uniffi_keylo_ffi_checksum_method_vault_backup_restore(): number;
+    uniffi_keylo_ffi_checksum_method_vault_conflicts(): number;
     uniffi_keylo_ffi_checksum_method_vault_delete(): number;
     uniffi_keylo_ffi_checksum_method_vault_field_value(): number;
     uniffi_keylo_ffi_checksum_method_vault_folders(): number;
     uniffi_keylo_ffi_checksum_method_vault_icon_image(): number;
+    uniffi_keylo_ffi_checksum_method_vault_import_plan(): number;
+    uniffi_keylo_ffi_checksum_method_vault_import_run(): number;
+    uniffi_keylo_ffi_checksum_method_vault_last_backup_ms(): number;
     uniffi_keylo_ffi_checksum_method_vault_list(): number;
     uniffi_keylo_ffi_checksum_method_vault_lock(): number;
+    uniffi_keylo_ffi_checksum_method_vault_opened(): number;
+    uniffi_keylo_ffi_checksum_method_vault_password_check(): number;
+    uniffi_keylo_ffi_checksum_method_vault_pinned(): number;
+    uniffi_keylo_ffi_checksum_method_vault_recent(): number;
+    uniffi_keylo_ffi_checksum_method_vault_resolve_conflict(): number;
     uniffi_keylo_ffi_checksum_method_vault_search(): number;
     uniffi_keylo_ffi_checksum_method_vault_secret(): number;
+    uniffi_keylo_ffi_checksum_method_vault_set_pinned(): number;
     uniffi_keylo_ffi_checksum_method_vault_set_settings(): number;
     uniffi_keylo_ffi_checksum_method_vault_set_sync_location(): number;
     uniffi_keylo_ffi_checksum_method_vault_settings(): number;

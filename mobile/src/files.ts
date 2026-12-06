@@ -1,0 +1,44 @@
+/**
+ * Files in and out of Keylo: a file the person picks (a backup, a CSV export) and a file Keylo makes for
+ * them to keep (a backup), handed to the share sheet so they choose where it goes.
+ */
+import * as DocumentPicker from 'expo-document-picker';
+import { File, Paths } from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
+
+/** A file:// URI as the plain path the Rust core opens. */
+export function pathOf(uri: string): string {
+  return decodeURIComponent(uri.replace(/^file:\/\//, ''));
+}
+
+/** A file the person picks, copied into Keylo's cache (so the core can read it); undefined if they cancel. */
+export async function pickFile(types: string[] = ['*/*']): Promise<{ path: string; name: string; uri: string } | undefined> {
+  const r = await DocumentPicker.getDocumentAsync({ type: types, copyToCacheDirectory: true, multiple: false });
+  if (r.canceled || !r.assets?.length) return undefined;
+  const a = r.assets[0];
+  return { path: pathOf(a.uri), name: a.name, uri: a.uri };
+}
+
+/** A new file in the cache, for Keylo to write before sharing it. */
+export function cacheFile(name: string): { path: string; uri: string } {
+  const f = new File(Paths.cache, name);
+  if (f.exists) f.delete();
+  return { path: pathOf(f.uri), uri: f.uri };
+}
+
+/** Removes a cached copy (a picked CSV holds passwords in the clear). */
+export function forget(uri: string | undefined): void {
+  if (!uri) return;
+  try {
+    const f = new File(uri);
+    if (f.exists) f.delete();
+  } catch {
+    // Already gone, or not ours to remove.
+  }
+}
+
+/** Opens the share sheet for a file: save it to Files, Drive, a USB stick or another app. */
+export async function shareFile(uri: string, title: string): Promise<void> {
+  if (!(await Sharing.isAvailableAsync())) throw new Error("This phone can't share files.");
+  await Sharing.shareAsync(uri, { dialogTitle: title, mimeType: 'application/octet-stream', UTI: 'public.data' });
+}

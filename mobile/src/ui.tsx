@@ -2,9 +2,10 @@
 import React from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import {
-  Building2, Check, ChevronDown, ChevronRight, Cloud, Copy, CreditCard, Database, Eye, EyeOff, FileText, Fingerprint, Folder, Globe, IdCard,
-  KeyRound, LayoutGrid, Link2, Lock, Mail, Plus, QrCode, RefreshCw, Server, Settings, Shield, Smartphone, StickyNote,
-  Search, Terminal, Timer, User, Wallet, Wifi, X, type LucideIcon,
+  Archive, Building2, Camera, Check, ChevronDown, ChevronRight, Clock, Cloud, Copy, CreditCard, Database, Dices, Eye, EyeOff, FileText, FileUp,
+  Fingerprint, Folder, GitMerge, Globe, IdCard, Image as ImageGlyph, KeyRound, LayoutGrid, Link2, Lock, Mail, Pin, PinOff, Plus, QrCode,
+  RefreshCw, Server, Settings, Shield, ShieldCheck, Smartphone, StickyNote, Search, Terminal, Timer, Trash2, TriangleAlert, User, Wallet,
+  Wifi, X, type LucideIcon,
 } from 'lucide-react-native';
 import Svg, { Circle } from 'react-native-svg';
 
@@ -29,6 +30,19 @@ const ICONS = {
   folder: Folder,
   timer: Timer,
   fingerprint: Fingerprint,
+  pin: Pin,
+  unpin: PinOff,
+  clock: Clock,
+  camera: Camera,
+  image: ImageGlyph,
+  trash: Trash2,
+  dice: Dices,
+  warning: TriangleAlert,
+  backup: Archive,
+  import: FileUp,
+  merge: GitMerge,
+  shieldCheck: ShieldCheck,
+  shield: Shield,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;
@@ -170,7 +184,76 @@ export function TotpRing({ secondsLeft, period, size = 30 }: { secondsLeft: numb
   );
 }
 
+/** A settings-style group: a small title, a rounded card of rows, an optional footnote. */
+export function Group({ title, footer, children }: { title?: string; footer?: string; children: React.ReactNode }) {
+  const t = useTheme();
+  return (
+    <View style={{ gap: 6 }}>
+      {title && <Text style={[styles.groupTitle, { color: t.muted }]}>{title}</Text>}
+      <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border }]}>{children}</View>
+      {footer && <Text style={[styles.footer, { color: t.muted }]}>{footer}</Text>}
+    </View>
+  );
+}
+
+/** A row in a Group: an optional icon, a label (and a second line), a value or a chevron when it opens something. */
+export function Row({
+  label, sub, value, icon, iconColor, first, onPress, danger, testID, right,
+}: {
+  label: string; sub?: string; value?: string; icon?: IconName; iconColor?: string; first?: boolean; onPress?: () => void; danger?: boolean; testID?: string; right?: React.ReactNode;
+}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole={onPress ? 'button' : undefined}
+      disabled={!onPress}
+      onPress={onPress}
+      style={({ pressed }) => [styles.row, !first && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border }, pressed && { backgroundColor: t.accentSoft }]}
+    >
+      {icon && <Icon name={icon} size={20} color={iconColor ?? (danger ? t.danger : t.accent)} />}
+      <View style={{ flex: 1, paddingVertical: sub ? 10 : 0 }}>
+        <Text style={{ color: danger ? t.danger : t.text, fontSize: 16 }} numberOfLines={2}>{label}</Text>
+        {!!sub && <Text style={{ color: t.muted, fontSize: 13, marginTop: 2 }} numberOfLines={3}>{sub}</Text>}
+      </View>
+      {!!value && <Text style={{ color: t.muted, fontSize: 15, maxWidth: '45%', textAlign: 'right' }} numberOfLines={2}>{value}</Text>}
+      {right}
+      {onPress && !right && <Icon name="chevronRight" size={18} color={t.muted} />}
+    </Pressable>
+  );
+}
+
+/** Plain explanatory text between groups. */
+export function Para({ children, small, danger }: { children: React.ReactNode; small?: boolean; danger?: boolean }) {
+  const t = useTheme();
+  return <Text style={{ color: danger ? t.danger : t.muted, fontSize: small ? 13 : 15, lineHeight: small ? 18 : 21, marginHorizontal: 4 }}>{children}</Text>;
+}
+
+/** A two-or-more way switch, as pills: "Password | Passphrase". */
+export function Segmented<T extends string>({ options, value, onChange }: { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
+  const t = useTheme();
+  return (
+    <View style={[styles.segments, { backgroundColor: t.surface, borderColor: t.border }]}>
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <Pressable key={o.value} accessibilityRole="radio" accessibilityState={{ checked: on }} onPress={() => onChange(o.value)}
+            style={[styles.segment, on && { backgroundColor: t.accent }]}>
+            <Text style={{ color: on ? t.onAccent : t.text, fontWeight: on ? '600' : '400', fontSize: 15 }}>{o.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  groupTitle: { fontSize: 13, marginLeft: 16 },
+  footer: { fontSize: 13, marginHorizontal: 16, lineHeight: 18 },
+  card: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, minHeight: 50 },
+  segments: { flexDirection: 'row', borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, padding: 3, gap: 3 },
+  segment: { flex: 1, alignItems: 'center', justifyContent: 'center', height: 38, borderRadius: 9 },
   button: { minHeight: 48, borderRadius: 12, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center' },
   buttonInner: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   buttonText: { fontSize: 16, fontWeight: '600' },

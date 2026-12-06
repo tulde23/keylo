@@ -8,7 +8,7 @@ import { copySecret, errorText, getVault, isLockedError } from '../keylo';
 import type { Routes } from '../navigation';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
-import { Button, IconButton, SecretIcon, TotpRing } from '../ui';
+import { Button, Icon, IconButton, SecretIcon, TotpRing } from '../ui';
 
 const MASK = '••••••••••';
 
@@ -20,6 +20,7 @@ export default function DetailScreen() {
   const [detail, setDetail] = useState<SecretDetail>();
   const [revealed, setRevealed] = useState<Record<string, string>>({});
   const [toast, setToast] = useState<string>();
+  const [pinned, setPinned] = useState(false);
 
   const fail = useCallback(
     (e: unknown) => {
@@ -31,22 +32,47 @@ export default function DetailScreen() {
 
   useEffect(() => {
     try {
-      setDetail(getVault().secret(name));
+      const v = getVault();
+      setDetail(v.secret(name));
+      setPinned(v.pinned().some((n) => n.toLowerCase() === name.toLowerCase()));
     } catch (e) {
       fail(e);
     }
   }, [name, fail, session.revision]);
 
+  // Remembered for the list's Recent section (on this phone only).
+  useEffect(() => {
+    try {
+      getVault().opened(name);
+    } catch {
+      // Not worth bothering anyone about.
+    }
+  }, [name]);
+
+  const togglePin = useCallback(() => {
+    try {
+      const list = getVault().setPinned(name, !pinned);
+      setPinned(list.some((n) => n.toLowerCase() === name.toLowerCase()));
+      setToast(pinned ? 'Unpinned' : 'Pinned to the top of your list');
+      session.changed();
+    } catch (e) {
+      fail(e);
+    }
+  }, [name, pinned, fail, session]);
+
   useLayoutEffect(() => {
     nav.setOptions({
       title: detail?.summary.title ?? '',
       headerRight: () => (
-        <Pressable accessibilityRole="button" onPress={() => nav.navigate('Edit', { name })} hitSlop={10}>
-          <Text style={{ color: t.accent, fontSize: 17 }}>Edit</Text>
-        </Pressable>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+          <IconButton name={pinned ? 'unpin' : 'pin'} label={pinned ? 'Unpin' : 'Pin to the top of the list'} onPress={togglePin} color={pinned ? t.accent : t.muted} />
+          <Pressable accessibilityRole="button" onPress={() => nav.navigate('Edit', { name })} hitSlop={10}>
+            <Text style={{ color: t.accent, fontSize: 17 }}>Edit</Text>
+          </Pressable>
+        </View>
       ),
     });
-  }, [nav, detail, name, t.accent]);
+  }, [nav, detail, name, t.accent, t.muted, pinned, togglePin]);
 
   useEffect(() => {
     if (!toast) return;
@@ -111,6 +137,17 @@ export default function DetailScreen() {
             <Text style={{ color: t.muted, fontSize: 14 }}>{[s.typeName, s.folder].filter(Boolean).join('  ·  ')}</Text>
           </View>
         </View>
+
+        {s.appOnly && (
+          <Pressable accessibilityRole="button" accessibilityLabel={`App only. ${s.appOnly}`}
+            onPress={() => Alert.alert('App only', `${s.appOnly}
+
+Only the Keylo app shows it: on your computer and here. AI agents, the command line and servers can't use it. Change this in Keylo on your computer.`)}
+            style={[styles.badge, { backgroundColor: t.accentSoft }]}>
+            <Icon name="shield" size={15} color={t.accent} />
+            <Text style={{ color: t.accent, fontSize: 13, fontWeight: '600' }}>App only</Text>
+          </Pressable>
+        )}
 
         <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border }]}>
           {shown.length === 0 && <Text style={{ color: t.muted, padding: 16 }}>No fields are filled in.</Text>}
@@ -229,6 +266,7 @@ function TotpField({ name, field, onCopy, onError }: { name: string; field: Fiel
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 16, paddingBottom: 48 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 4 },
+  badge: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingHorizontal: 10, height: 28, borderRadius: 14, marginTop: -6 },
   title: { fontSize: 22, fontWeight: '700' },
   card: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   field: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 12, minHeight: 64 },

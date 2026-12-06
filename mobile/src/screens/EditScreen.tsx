@@ -2,13 +2,16 @@ import { useNavigation, useRoute, type RouteProp } from '@react-navigation/nativ
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { FieldKind, type FieldDef } from 'keylo-rn';
 import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { Generator } from '../Generator';
 import { errorText, getVault, isLockedError } from '../keylo';
+import { takePhoto, type PhotoSource } from '../photos';
 import type { Routes } from '../navigation';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
 import { PLAIN, TypeField, TypePicker } from '../TypePicker';
+import { Icon } from '../ui';
 
 export default function EditScreen() {
   const t = useTheme();
@@ -30,6 +33,8 @@ export default function EditScreen() {
   /** Secret fields already set on the secret being edited (left blank: unchanged). */
   const [isSet, setIsSet] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
+  /** The password field the generator is filling, while it's open. */
+  const [generating, setGenerating] = useState<string>();
 
   useEffect(() => {
     if (!editing) return;
@@ -58,6 +63,11 @@ export default function EditScreen() {
     const fields = new Map<string, string>();
     for (const f of type.fields) {
       const v = values[f.id];
+      // A photo is sent only when it changed: a new picture, or "" to remove it.
+      if (f.kind === FieldKind.Image) {
+        if (v !== undefined) fields.set(f.id, v);
+        continue;
+      }
       // Editing: a blank secret field keeps its value; a non-secret field is always sent (so it can be cleared).
       if (f.secret ? !!v : v !== undefined || !editing) fields.set(f.id, v ?? '');
     }
@@ -116,11 +126,21 @@ export default function EditScreen() {
         <TextInput testID="folder" style={input} value={folder} onChangeText={setFolder} placeholder="work/dev (optional)" placeholderTextColor={t.muted} autoCapitalize="none" autoCorrect={false} />
 
         {/* Values are kept by field id, so switching type keeps the ones the new type also has. */}
-        {type.fields.some((f) => f.kind === FieldKind.Image) && (
-          <Text style={{ color: t.muted, fontSize: 13 }}>Add or change photos in Keylo on your computer.</Text>
-        )}
         {type.fields.filter((f) => f.kind !== FieldKind.Image).map((f) => (
-          <Field key={`${type.id}:${f.id}`} def={f} value={values[f.id] ?? ''} wasSet={!!editing && !!isSet[f.id]} onChange={(v) => setValues({ ...values, [f.id]: v })} />
+          <Field key={`${type.id}:${f.id}`} def={f} value={values[f.id] ?? ''} wasSet={!!editing && !!isSet[f.id]} onChange={(v) => setValues({ ...values, [f.id]: v })}
+            onGenerate={f.kind === FieldKind.Password ? () => setGenerating(f.id) : undefined} />
+        ))}
+        {photoRows(type.fields.filter((f) => f.kind === FieldKind.Image)).map((row) => (
+          <View key={row.title}>
+            <Text style={[styles.section, { color: t.muted }]}>{row.title}</Text>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              {row.items.map(({ field, label }) => (
+                <PhotoInput key={`${type.id}:${field.id}`} label={label} secretName={editing} def={field}
+                  value={values[field.id]} wasSet={!!editing && !!isSet[field.id]}
+                  onChange={(v) => setValues({ ...values, [field.id]: v })} />
+              ))}
+            </View>
+          </View>
         ))}
 
         <Text style={[styles.section, { color: t.muted }]}>Notes</Text>
@@ -136,12 +156,21 @@ export default function EditScreen() {
         }}
         onClose={() => setPicking(false)}
       />
+      <Generator
+        visible={!!generating}
+        onClose={() => setGenerating(undefined)}
+        onUse={(v) => {
+          if (generating) setValues({ ...values, [generating]: v });
+          setGenerating(undefined);
+        }}
+      />
     </KeyboardAvoidingView>
   );
 }
 
-function Field({ def, value, wasSet, onChange }: { def: FieldDef; value: string; wasSet: boolean; onChange: (v: string) => void }) {
+function Field({ def, value, wasSet, onChange, onGenerate }: { def: FieldDef; value: string; wasSet: boolean; onChange: (v: string) => void; onGenerate?: () => void }) {
   const t = useTheme();
+  const [shown, setShown] = useState(false);
   const input = [styles.input, { color: t.text, backgroundColor: t.surface, borderColor: t.border }];
   const placeholder = wasSet
     ? 'Unchanged'
@@ -172,7 +201,7 @@ function Field({ def, value, wasSet, onChange }: { def: FieldDef; value: string;
           onChangeText={onChange}
           placeholder={placeholder}
           placeholderTextColor={t.muted}
-          secureTextEntry={def.kind === FieldKind.Password}
+          secureTextEntry={def.kind === FieldKind.Password && !shown}
           multiline={def.kind === FieldKind.SecretText}
           autoCapitalize="none"
           autoCorrect={false}
@@ -181,13 +210,109 @@ function Field({ def, value, wasSet, onChange }: { def: FieldDef; value: string;
           importantForAutofill="no"
         />
       )}
+      {onGenerate && (
+        <View style={styles.fieldActions}>
+          <Pressable testID={`generate-${def.id}`} accessibilityRole="button" onPress={onGenerate} hitSlop={6} style={styles.fieldAction}>
+            <Icon name="dice" size={16} color={t.accent} />
+            <Text style={{ color: t.accent, fontSize: 15, fontWeight: '600' }}>Make a strong one</Text>
+          </Pressable>
+          {!!value && (
+            <Pressable accessibilityRole="button" onPress={() => setShown(!shown)} hitSlop={6} style={styles.fieldAction}>
+              <Icon name={shown ? 'eyeOff' : 'eye'} size={16} color={t.muted} />
+              <Text style={{ color: t.muted, fontSize: 15 }}>{shown ? 'Hide' : 'Show'}</Text>
+            </Pressable>
+          )}
+        </View>
+      )}
     </View>
   );
+}
+
+/**
+ * A photo slot shaped like a card. Empty, it offers the camera or the phone's photos; filled, it
+ * shows the picture with Replace and Remove. `value`: a new picture (data URL), "" once removed, or
+ * undefined while unchanged (then a saved photo shows when tapped).
+ */
+function PhotoInput({ label, def, secretName, value, wasSet, onChange }: {
+  label: string; def: FieldDef; secretName?: string; value: string | undefined; wasSet: boolean; onChange: (v: string) => void;
+}) {
+  const t = useTheme();
+  const [saved, setSaved] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const has = value !== undefined ? value !== '' : wasSet;
+  const uri = value || (value === undefined ? saved : undefined);
+
+  const pick = async (source: PhotoSource) => {
+    setBusy(true);
+    try {
+      const url = await takePhoto(source);
+      if (url) onChange(url);
+    } catch (e) {
+      Alert.alert("Couldn't add the photo", errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const choose = () =>
+    Alert.alert(def.label, undefined, [
+      { text: 'Take a photo', onPress: () => void pick('camera') },
+      { text: 'Choose from photos', onPress: () => void pick('library') },
+      ...(has ? [{ text: 'Remove', style: 'destructive' as const, onPress: () => onChange('') }] : []),
+      { text: 'Cancel', style: 'cancel' as const },
+    ]);
+  const press = () => {
+    if (has && !uri && secretName) {
+      try {
+        setSaved(getVault().fieldValue(secretName, def.id));
+      } catch (e) {
+        Alert.alert('Keylo', errorText(e));
+      }
+      return;
+    }
+    choose();
+  };
+
+  return (
+    <View style={{ flex: 1, maxWidth: '50%', gap: 4 }}>
+      <Pressable testID={`photo-${def.id}`} accessibilityRole="button" accessibilityLabel={has ? `${def.label}: change` : `${def.label}: add a photo`}
+        onPress={press} onLongPress={choose}
+        style={[styles.photo, { borderColor: t.border, backgroundColor: uri ? '#111' : t.surface, borderStyle: has ? 'solid' : 'dashed' }]}>
+        {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
+        {busy ? <ActivityIndicator color={t.accent} /> : !uri && (
+          <View style={{ alignItems: 'center', gap: 4 }}>
+            <Icon name={has ? 'image' : 'camera'} size={22} color={t.accent} />
+            <Text style={{ color: t.accent, fontWeight: '600', fontSize: 13 }}>{has ? 'Show' : 'Add photo'}</Text>
+          </View>
+        )}
+      </Pressable>
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <Text style={{ flex: 1, color: t.muted, fontSize: 12, fontWeight: '600' }}>{label}</Text>
+        {uri && <Pressable accessibilityRole="button" hitSlop={8} onPress={choose}><Text style={{ color: t.accent, fontSize: 13, fontWeight: '600' }}>Change</Text></Pressable>}
+      </View>
+    </View>
+  );
+}
+
+/** Photo fields by document: "… (front)" and "… (back)" share a row, as in DetailScreen. */
+function photoRows(fields: FieldDef[]): { title: string; items: { field: FieldDef; label: string }[] }[] {
+  const rows: { title: string; items: { field: FieldDef; label: string }[] }[] = [];
+  for (const field of fields) {
+    const m = /^(.*?)\s*\(([^)]+)\)$/.exec(field.label);
+    const title = m ? m[1] : field.label;
+    const label = m ? m[2].charAt(0).toUpperCase() + m[2].slice(1) : 'Photo';
+    const row = rows.find((r) => r.title === title);
+    if (row) row.items.push({ field, label });
+    else rows.push({ title, items: [{ field, label }] });
+  }
+  return rows;
 }
 
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 6, paddingBottom: 48 },
   section: { fontSize: 13, marginTop: 12, marginBottom: 6 },
   input: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 12, fontSize: 16 },
+  fieldActions: { flexDirection: 'row', gap: 20, paddingTop: 8, paddingHorizontal: 2 },
+  fieldAction: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  photo: { aspectRatio: 85.6 / 54, borderRadius: 10, borderWidth: 1, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   chip: { paddingHorizontal: 14, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth },
 });

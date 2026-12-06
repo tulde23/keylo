@@ -1,0 +1,374 @@
+//! The phone's tools beyond reading and editing: the password generator, pinned and recent secrets,
+//! the password check, encrypted backups, importing another password manager's CSV, and settling sync
+//! conflicts. Each is a thin layer over keylo-core, so the phone and the desktop behave the same.
+
+use std::path::{Path, PathBuf};
+
+use keylo_core::categories::CategoryCatalog;
+use keylo_core::config::KeyloConfig;
+use keylo_core::secrets::SecretDraft;
+use keylo_core::types::SecretTypeCatalog;
+use keylo_core::visibility::Visibility;
+use keylo_core::{backup, category, password, password_health, pm_import};
+
+use crate::{ensure_unlocked, KeyloError, Result, Vault};
+
+// ---------------------------------------------------------------------------------------------
+// The generator
+
+/// A random password: `length` characters (clamped to 8–128), with symbols or letters and digits only.
+#[uniffi::export]
+pub fn generate_password(length: u32, symbols: bool) -> String {
+    password::generate(length.clamp(8, 128) as usize, symbols)
+}
+
+/// A random passphrase of `words` words (clamped to 3–12), easier to type than a password.
+#[uniffi::export]
+pub fn generate_passphrase(words: u32) -> String {
+    password::generate_passphrase(words.clamp(3, 12) as usize)
+}
+
+/// Why a backup password won't do (too short, too common), or none when it's fine.
+#[uniffi::export]
+pub fn backup_password_problem(password: String) -> Option<String> {
+    backup::check_password(&password)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Records
+
+/// One password the check flagged.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct HealthFinding {
+    pub name: String,
+    /// Which field, by label ("Password").
+    pub field: String,
+    /// A short note ("8 characters, letters only").
+    pub note: String,
+}
+
+/// What the password check found. Agent-related findings are left out: no agents run on a phone.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct HealthReport {
+    pub checked: u32,
+    pub weak: Vec<HealthFinding>,
+    /// Each group shares one password.
+    pub reused: Vec<Vec<HealthFinding>>,
+    /// Not changed in over a year.
+    pub old: Vec<HealthFinding>,
+    /// Logins with no one-time code set up.
+    pub no_codes: Vec<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct BackupResult {
+    pub secrets: u32,
+    pub folders: u32,
+    pub bytes: u64,
+}
+
+/// What a backup file holds, before restoring it.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct BackupPreview {
+    /// When it was made, milliseconds since 1970.
+    pub created_ms: i64,
+    pub secrets: u32,
+    pub folders: u32,
+    /// How many of its secrets this phone already has (skipped unless replacing).
+    pub existing: u32,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RestoreReport {
+    pub added: u32,
+    pub replaced: u32,
+    pub skipped: u32,
+    pub errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ImportItem {
+    pub name: String,
+    pub username: Option<String>,
+    pub url: Option<String>,
+    pub has_one_time_code: bool,
+    /// A secret with this name exists already (skipped unless replacing).
+    pub exists: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ImportSkipped {
+    pub row: u32,
+    pub title: String,
+    pub reason: String,
+}
+
+/// What importing a CSV would do (or did: `imported`).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ImportPlan {
+    /// The app the file came from ("Bitwarden", "Chrome, Edge or Brave"…).
+    pub format: String,
+    pub items: Vec<ImportItem>,
+    pub skipped: Vec<ImportSkipped>,
+    pub imported: u32,
+}
+
+/// A sync conflict copy: the version that lost when two devices changed the same secret.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ConflictCopy {
+    /// The copy's full name, "… (conflict Laptop 2026-12-06 1420)".
+    pub copy: String,
+    /// The secret it belongs to.
+    pub base: String,
+    /// The device whose change lost.
+    pub device: String,
+    /// When, as written in the name ("2026-12-06 1420").
+    pub when: String,
+    /// Whether the kept version still exists (it may have been deleted since).
+    pub base_exists: bool,
+}
+
+/// What's pinned and recently opened on this phone (not synced, like the desktop's).
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct Lists {
+    pinned: Vec<String>,
+    recent: Vec<String>,
+    /// When a backup was last made on this phone, milliseconds since 1970.
+    last_backup_ms: Option<i64>,
+}
+
+const RECENT_MAX: usize = 8;
+
+fn finding(f: password_health::Finding) -> HealthFinding {
+    HealthFinding { name: f.name, field: f.field, note: f.note }
+}
+
+/// The name a conflict copy belongs to, and its device and time: "x (conflict Laptop 2026-12-06 1420)".
+pub(crate) fn conflict_of(name: &str) -> Option<(String, String, String)> {
+    let rest = name.strip_suffix(')')?;
+    let at = rest.rfind(" (conflict ")?;
+    let base = &rest[..at];
+    let inner = &rest[at + " (conflict ".len()..];
+    // The time is the last 15 characters: "YYYY-MM-DD HHMM".
+    if inner.len() < 17 || !inner.is_char_boundary(inner.len() - 15) {
+        return None;
+    }
+    let (device, when) = inner.split_at(inner.len() - 15);
+    let device = device.strip_suffix(' ')?;
+    let b = when.as_bytes();
+    let shape = b.len() == 15
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && b[10] == b' '
+        && b.iter().enumerate().all(|(i, c)| [4, 7, 10].contains(&i) || c.is_ascii_digit());
+    (shape && !base.is_empty() && !device.is_empty()).then(|| (base.to_string(), device.to_string(), when.to_string()))
+}
+
+#[uniffi::export]
+impl Vault {
+    // -- pinned and recent ------------------------------------------------------------------
+
+    /// Pinned secrets, in the order they were pinned. Names that no longer exist are left out.
+    pub fn pinned(&self) -> Result<Vec<String>> {
+        ensure_unlocked()?;
+        Ok(self.existing(self.lists().pinned))
+    }
+
+    /// Pins or unpins a secret; returns the pinned list.
+    pub fn set_pinned(&self, name: String, pinned: bool) -> Result<Vec<String>> {
+        ensure_unlocked()?;
+        let mut lists = self.lists();
+        lists.pinned.retain(|n| !keylo_core::eq_ic(n, &name));
+        if pinned {
+            lists.pinned.push(name);
+        }
+        self.save_lists(&lists)?;
+        Ok(self.existing(lists.pinned))
+    }
+
+    /// Recently opened secrets, newest first.
+    pub fn recent(&self) -> Result<Vec<String>> {
+        ensure_unlocked()?;
+        Ok(self.existing(self.lists().recent))
+    }
+
+    /// Notes that a secret was opened, for the recent list.
+    pub fn opened(&self, name: String) -> Result<()> {
+        ensure_unlocked()?;
+        let mut lists = self.lists();
+        lists.recent.retain(|n| !keylo_core::eq_ic(n, &name));
+        lists.recent.insert(0, name);
+        lists.recent.truncate(RECENT_MAX);
+        self.save_lists(&lists)
+    }
+
+    /// When a backup was last made on this phone (milliseconds since 1970), if ever.
+    pub fn last_backup_ms(&self) -> Option<i64> {
+        self.lists().last_backup_ms
+    }
+
+    // -- the password check -----------------------------------------------------------------
+
+    /// Checks every saved password: weak, reused, old, and logins without one-time codes. Reads every
+    /// value, so the app asks the person to authenticate first. Runs on the phone; nothing is sent.
+    pub fn password_check(&self) -> Result<HealthReport> {
+        ensure_unlocked()?;
+        let r = password_health::check(&self.store, &SecretTypeCatalog::in_dir(&self.dir), &self.visibility(), &CategoryCatalog::in_dir(&self.dir))?;
+        Ok(HealthReport {
+            checked: r.checked as u32,
+            weak: r.weak.into_iter().map(finding).collect(),
+            reused: r.reused.into_iter().map(|g| g.into_iter().map(finding).collect()).collect(),
+            old: r.old.into_iter().map(finding).collect(),
+            no_codes: r.no_codes,
+        })
+    }
+
+    // -- backups ----------------------------------------------------------------------------
+
+    /// Writes an encrypted backup of everything to `path`, locked with `password`. The same format as
+    /// the desktop's, so it restores on a computer too. The app asks the person to authenticate first.
+    pub fn backup_create(&self, path: String, password: String) -> Result<BackupResult> {
+        ensure_unlocked()?;
+        if let Some(problem) = backup::check_password(&password) {
+            return Err(KeyloError::Failed { message: problem });
+        }
+        let contents = backup::collect(&self.store, &CategoryCatalog::in_dir(&self.dir), &SecretTypeCatalog::in_dir(&self.dir), &self.dir)?;
+        let s = backup::write(&contents, Path::new(&path), &password, backup::DEFAULT_ITERATIONS)?;
+        let mut lists = self.lists();
+        lists.last_backup_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_millis() as i64);
+        let _ = self.save_lists(&lists);
+        Ok(BackupResult { secrets: s.secrets as u32, folders: s.categories as u32, bytes: s.bytes as u64 })
+    }
+
+    /// Opens a backup file to show what's in it. A wrong password fails here.
+    pub fn backup_preview(&self, path: String, password: String) -> Result<BackupPreview> {
+        ensure_unlocked()?;
+        let contents = backup::read(Path::new(&path), &password)?;
+        let have = self.store.list()?;
+        let existing = contents.secrets.iter().filter(|s| have.iter().any(|h| keylo_core::eq_ic(&h.name, &s.name))).count();
+        Ok(BackupPreview {
+            created_ms: contents.created_at.timestamp_millis(),
+            secrets: contents.secrets.len() as u32,
+            folders: contents.categories.len() as u32,
+            existing: existing as u32,
+        })
+    }
+
+    /// Restores a backup. Secrets this phone already has are skipped unless `replace`.
+    pub fn backup_restore(&self, path: String, password: String, replace: bool) -> Result<RestoreReport> {
+        ensure_unlocked()?;
+        let contents = backup::read(Path::new(&path), &password)?;
+        let mut catalog = CategoryCatalog::in_dir(&self.dir);
+        let r = backup::restore(&self.store, &mut catalog, &SecretTypeCatalog::in_dir(&self.dir), &self.dir, &contents, replace)?;
+        Ok(RestoreReport { added: r.added as u32, replaced: r.replaced as u32, skipped: r.skipped as u32, errors: r.errors })
+    }
+
+    // -- importing --------------------------------------------------------------------------
+
+    /// What importing a password manager's CSV export would do, without changing anything.
+    pub fn import_plan(&self, path: String, folder: Option<String>) -> Result<ImportPlan> {
+        ensure_unlocked()?;
+        Ok(plan_record(pm_import::plan(Path::new(&path), clean(folder.as_deref()), &self.store)?))
+    }
+
+    /// Imports the CSV. Secrets with the same name are skipped unless `replace`.
+    pub fn import_run(&self, path: String, folder: Option<String>, replace: bool) -> Result<ImportPlan> {
+        ensure_unlocked()?;
+        Ok(plan_record(pm_import::import(Path::new(&path), clean(folder.as_deref()), replace, &self.store)?))
+    }
+
+    // -- sync conflicts ---------------------------------------------------------------------
+
+    /// The sync conflict copies on this phone, by the secret they belong to.
+    pub fn conflicts(&self) -> Result<Vec<ConflictCopy>> {
+        ensure_unlocked()?;
+        let all = self.store.list()?;
+        let mut out: Vec<ConflictCopy> = all
+            .iter()
+            .filter_map(|s| {
+                let (base, device, when) = conflict_of(&s.name)?;
+                let base_exists = all.iter().any(|o| keylo_core::eq_ic(&o.name, &base));
+                Some(ConflictCopy { copy: s.name.clone(), base, device, when, base_exists })
+            })
+            .collect();
+        out.sort_by(|a, b| a.base.to_lowercase().cmp(&b.base.to_lowercase()).then(a.when.cmp(&b.when)));
+        Ok(out)
+    }
+
+    /// Settles a conflict. `keep_copy` false keeps the current version and deletes the copy; true
+    /// gives the secret the copy's value and details (keeping its folder, icon and rules), then deletes
+    /// the copy.
+    pub fn resolve_conflict(&self, copy: String, keep_copy: bool) -> Result<()> {
+        ensure_unlocked()?;
+        let (base, _, _) = conflict_of(&copy).ok_or_else(|| KeyloError::Failed { message: format!("'{copy}' isn't a sync conflict copy.") })?;
+        if keep_copy {
+            let loser = self.store.get(&copy)?;
+            let winner = self.store.get(&base).ok();
+            let w = winner.as_ref().map(|w| &w.info);
+            let draft = SecretDraft {
+                name: base.clone(),
+                value: loser.value.clone(),
+                category: w.map(|w| w.category.clone()).unwrap_or_else(|| loser.info.category.clone()),
+                username: loser.info.username.clone(),
+                notes: loser.info.notes.clone(),
+                icon: w.map(|w| w.icon.clone()).unwrap_or_else(|| loser.info.icon.clone()),
+                color: w.map(|w| w.color.clone()).unwrap_or_else(|| loser.info.color.clone()),
+                type_id: loser.info.type_id.clone(),
+                fields: loser.info.fields.clone(),
+                // None keeps the current version's rules and visibility; with no current version the
+                // copy's own (signed with it) come along.
+                egress: if w.is_some() { None } else { Some(loser.info.egress.clone()) },
+                commands: if w.is_some() { None } else { Some(loser.info.commands.clone()) },
+                visibility: if w.is_some() { None } else { loser.info.visibility.clone() },
+            };
+            self.store.save(&draft, w.map(|_| base.as_str()))?;
+        }
+        self.store.delete(&copy)?;
+        Ok(())
+    }
+}
+
+impl Vault {
+    fn lists_path(&self) -> PathBuf {
+        self.dir.join("mobile-lists.json")
+    }
+
+    fn lists(&self) -> Lists {
+        std::fs::read(self.lists_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    }
+
+    fn save_lists(&self, lists: &Lists) -> Result<()> {
+        let bytes = serde_json::to_vec_pretty(lists).map_err(|e| KeyloError::Failed { message: e.to_string() })?;
+        std::fs::write(self.lists_path(), bytes).map_err(|e| KeyloError::Failed { message: format!("Couldn't save: {e}") })
+    }
+
+    /// `names` that still exist, with their current spelling.
+    fn existing(&self, names: Vec<String>) -> Vec<String> {
+        let have = self.store.list().unwrap_or_default();
+        names.iter().filter_map(|n| have.iter().find(|h| keylo_core::eq_ic(&h.name, n)).map(|h| h.name.clone())).collect()
+    }
+
+    /// Which secrets only the Keylo app shows, by this phone's folders and settings.
+    pub(crate) fn visibility(&self) -> Visibility {
+        let config = KeyloConfig::load_from(&self.dir).unwrap_or_default();
+        Visibility::new(CategoryCatalog::in_dir(&self.dir), &config)
+    }
+}
+
+fn clean(folder: Option<&str>) -> Option<&str> {
+    folder.map(str::trim).filter(|f| !f.is_empty()).map(|f| f.trim_matches('/')).filter(|f| !category::segments(f).is_empty())
+}
+
+fn plan_record(p: pm_import::PasswordImport) -> ImportPlan {
+    ImportPlan {
+        format: p.format,
+        items: p
+            .items
+            .into_iter()
+            .map(|i| ImportItem { name: i.name, username: i.username, url: i.url, has_one_time_code: i.has_one_time_code, exists: i.exists })
+            .collect(),
+        skipped: p.skipped.into_iter().map(|s| ImportSkipped { row: s.row as u32, title: s.title, reason: s.reason }).collect(),
+        imported: p.imported as u32,
+    }
+}
