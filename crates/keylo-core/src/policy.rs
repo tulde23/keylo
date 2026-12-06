@@ -227,10 +227,11 @@ pub fn can_sign() -> bool {
 
 // ---- each secret's own policy ----
 
-/// The fingerprint of a secret's own policy (its egress and command allowlists, order-insensitive).
-/// Empty when it has none: such a secret isn't listed.
-pub fn secret_digest(egress: &[String], commands: &[String]) -> String {
-    if egress.is_empty() && commands.is_empty() {
+/// The fingerprint of a secret's own policy (its egress and command allowlists, order-insensitive,
+/// and its app-only choice when it made one). Empty when it has none: such a secret isn't listed.
+pub fn secret_digest(egress: &[String], commands: &[String], visibility: Option<&str>) -> String {
+    let visibility = crate::visibility::normalize(visibility);
+    if egress.is_empty() && commands.is_empty() && visibility.is_none() {
         return String::new();
     }
     let norm = |v: &[String]| {
@@ -238,7 +239,13 @@ pub fn secret_digest(egress: &[String], commands: &[String]) -> String {
         v.sort();
         v.join("\n")
     };
-    hex::encode(Sha256::digest(format!("egress\n{}\0commands\n{}", norm(egress), norm(commands)).as_bytes()))
+    // The visibility choice joins the digest only when set, so rules signed before it existed verify.
+    let base = format!("egress\n{}\0commands\n{}", norm(egress), norm(commands));
+    let text = match visibility {
+        Some(v) => format!("{base}\0visibility\n{v}"),
+        None => base,
+    };
+    hex::encode(Sha256::digest(text.as_bytes()))
 }
 
 /// The signed fingerprints, and whether they can be trusted (`false`: changed outside Keylo with no
@@ -255,11 +262,11 @@ pub fn secret_policies_in(dir: &Path) -> (BTreeMap<String, String>, bool) {
 
 /// Whether a secret's policy is as Keylo last signed it. A secret with no policy and no entry is fine;
 /// before protection is on, everything is.
-pub fn secret_policy_ok(map: &(BTreeMap<String, String>, bool), protected: bool, name: &str, egress: &[String], commands: &[String]) -> bool {
+pub fn secret_policy_ok(map: &(BTreeMap<String, String>, bool), protected: bool, name: &str, egress: &[String], commands: &[String], visibility: Option<&str>) -> bool {
     if !protected {
         return true;
     }
-    let digest = secret_digest(egress, commands);
+    let digest = secret_digest(egress, commands, visibility);
     let (map, trusted) = map;
     match map.get(&name.to_lowercase()) {
         Some(signed) => *trusted && *signed == digest,
@@ -269,11 +276,11 @@ pub fn secret_policy_ok(map: &(BTreeMap<String, String>, bool), protected: bool,
 
 /// Records a secret's policy (or removes its entry: `None`, or an empty policy). Signed, so it needs
 /// a live approval unless nothing changes.
-pub fn set_secret_policy_in(dir: &Path, name: &str, policy: Option<(&[String], &[String])>) -> Result<()> {
+pub fn set_secret_policy_in(dir: &Path, name: &str, policy: Option<(&[String], &[String], Option<&str>)>) -> Result<()> {
     let path = dir.join(SECRET_POLICY_FILE);
     let (mut map, _) = secret_policies_in(dir);
     let key = name.to_lowercase();
-    let digest = policy.map(|(e, c)| secret_digest(e, c)).unwrap_or_default();
+    let digest = policy.map(|(e, c, v)| secret_digest(e, c, v)).unwrap_or_default();
     let before = map.get(&key).cloned();
     if digest.is_empty() {
         map.remove(&key);
@@ -496,7 +503,8 @@ fn write_one(path: &Path, bytes: &[u8]) -> Result<()> {
 }
 
 /// What a document's signature covers. Usually the whole file; for `categories.json`, only each
-/// folder's egress and command allowlists, so restyling a folder needs no approval.
+/// folder's egress and command allowlists and its app-only flag, so restyling a folder needs no
+/// approval.
 fn covered(label: &str, bytes: &[u8]) -> Vec<u8> {
     if label != "categories.json" {
         return bytes.to_vec();
@@ -509,7 +517,11 @@ fn covered(label: &str, bytes: &[u8]) -> Vec<u8> {
         let egress = meta.get("egress").cloned().unwrap_or(serde_json::Value::Null);
         let commands = meta.get("commands").cloned().unwrap_or(serde_json::Value::Null);
         let empty = |v: &serde_json::Value| v.is_null() || v.as_array().is_some_and(|a| a.is_empty());
-        if !empty(&egress) || !empty(&commands) {
+        // App-only is covered only when set, so files signed before it existed still verify.
+        let app_only = meta.get("appOnly").and_then(serde_json::Value::as_bool).unwrap_or(false);
+        if app_only {
+            policy.insert(name, serde_json::json!({ "egress": egress, "commands": commands, "appOnly": true }));
+        } else if !empty(&egress) || !empty(&commands) {
             policy.insert(name, serde_json::json!({ "egress": egress, "commands": commands }));
         }
     }
@@ -532,13 +544,14 @@ fn restored(label: &str, on_disk: Option<&[u8]>, good: Vec<u8>) -> Vec<u8> {
         if let Some(o) = meta.as_object_mut() {
             o.remove("egress");
             o.remove("commands");
+            o.remove("appOnly");
         }
     }
     let policy: BTreeMap<String, serde_json::Value> = serde_json::from_slice(&good).unwrap_or_default();
     for (name, p) in policy {
         let entry = map.entry(name).or_insert_with(|| serde_json::json!({}));
         if let Some(o) = entry.as_object_mut() {
-            for field in ["egress", "commands"] {
+            for field in ["egress", "commands", "appOnly"] {
                 if let Some(v) = p.get(field).filter(|v| !v.is_null()) {
                     o.insert(field.to_string(), v.clone());
                 }
@@ -741,6 +754,19 @@ pub fn set_state_in(dir: &Path, key: &str, value: serde_json::Value) -> Result<(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_digest_without_a_visibility_choice_is_unchanged() {
+        use sha2::{Digest, Sha256};
+        let old = hex::encode(Sha256::digest("egress\napi.example.com\0commands\naws".as_bytes()));
+        let e = vec!["API.example.com ".to_string()];
+        let c = vec!["aws".to_string()];
+        assert_eq!(super::secret_digest(&e, &c, None), old);
+        assert_ne!(super::secret_digest(&e, &c, Some("app")), old);
+        assert_ne!(super::secret_digest(&e, &c, Some("app")), super::secret_digest(&e, &c, Some("agents")));
+        assert_eq!(super::secret_digest(&[], &[], None), "");
+        assert_ne!(super::secret_digest(&[], &[], Some("app")), "");
+    }
+
     use super::*;
 
     #[test]

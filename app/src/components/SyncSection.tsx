@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { FolderSync, KeyRound, Laptop, LogOut, QrCode, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, Copy, FolderOpen, FolderSync, GitMerge, Laptop, LockKeyhole, LogOut, MonitorSmartphone, Plus, QrCode, RefreshCw, RotateCcw, Smartphone, Trash2, XCircle } from "lucide-react";
 import qrcode from "qrcode-generator";
 import { api, message, timeAgo, type PendingDeletions, type SyncReport, type SyncStatus } from "../api";
 import type { Run } from "../App";
@@ -30,6 +30,9 @@ export default function SyncSection({ run, verifierName }: { run: Run; verifierN
   const [status, setStatus] = useState<SyncStatus | null | undefined>(undefined);
   const [dialog, setDialog] = useState<"create" | "join" | "code" | "leave" | "delete" | "restore" | null>(null);
   const [syncing, setSyncing] = useState(false);
+  // Show the loader only if reading the folder takes long enough to notice, so a quick answer doesn't flash.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setSlow(true), 150); return () => clearTimeout(t); }, []);
 
   const load = useCallback(() => {
     api.syncStatus().then(setStatus).catch(() => setStatus(null));
@@ -55,25 +58,51 @@ export default function SyncSection({ run, verifierName }: { run: Run; verifierN
     }
   };
 
-  if (status === undefined) return null;
+  if (status === undefined) {
+    if (!slow) return null;
+    return (
+      <section className="card sync-loading" role="status" aria-live="polite">
+        <h2 className="critical-title neutral"><FolderSync size={18} aria-hidden /> Sync</h2>
+        <div className="update-panel">
+          <span className="update-panel-icon"><RefreshCw size={22} className="spin" aria-hidden /></span>
+          <div className="update-panel-text">
+            <strong>Reading the sync folder…</strong>
+            <span className="muted small-text">Keylo opens each device's encrypted file to see who's syncing. A cloud folder may need to download them first.</span>
+          </div>
+        </div>
+        <div className="skeleton-row" /><div className="skeleton-row short" />
+      </section>
+    );
+  }
 
   if (status === null) {
     return (
-      <section className="card">
-        <div className="card-header">
-          <div>
-            <h2>Sync</h2>
-            <p className="muted">
-              Keep your secrets the same on all your computers. Keylo syncs through a folder they already share (OneDrive,
-              iCloud Drive, Dropbox or Syncthing) and writes only encrypted files there, readable only by devices you add
-              with a code. Access keys, the activity log and settings stay on each device.
-            </p>
+      <>
+        <section className="card">
+          <h2 className="critical-title neutral"><FolderSync size={18} aria-hidden /> Sync</h2>
+          <p className="muted">
+            Keep your secrets the same on all your computers and your phone. Keylo syncs through a folder they already share,
+            and writes only encrypted files there.
+          </p>
+          <div className="action-tiles">
+            <button className="action-tile primary" onClick={() => setDialog("create")}>
+              <span className="action-tile-icon"><FolderSync size={22} aria-hidden /></span>
+              <strong>Start syncing</strong>
+              <small>This is your first device. Pick a shared folder and Keylo sets it up.</small>
+            </button>
+            <button className="action-tile" onClick={() => setDialog("join")}>
+              <span className="action-tile-icon"><Laptop size={22} aria-hidden /></span>
+              <strong>Join another device</strong>
+              <small>Another device already syncs. You'll need the code from it.</small>
+            </button>
           </div>
-        </div>
-        <div className="form-actions start">
-          <button className="button primary" onClick={() => setDialog("create")}><FolderSync size={16} /> Start syncing…</button>
-          <button className="button" onClick={() => setDialog("join")}><Laptop size={16} /> Join another device…</button>
-        </div>
+          <div className="source-chips" aria-label="Works with">
+            {["OneDrive", "iCloud Drive", "Google Drive", "Dropbox", "Syncthing"].map((s) => (
+              <span key={s} className="source-chip"><CheckCircle2 size={12} aria-hidden /> {s}</span>
+            ))}
+          </div>
+        </section>
+        <HowSyncWorks />
         {(dialog === "create" || dialog === "join") && (
           <SetUpDialog mode={dialog} run={run} onClose={() => setDialog(null)} onDone={(r) => {
             setDialog(null);
@@ -81,68 +110,116 @@ export default function SyncSection({ run, verifierName }: { run: Run; verifierN
             load();
           }} />
         )}
-      </section>
+      </>
     );
   }
 
   const others = status.devices.filter((d) => !d.thisDevice);
+  const me = status.devices.find((d) => d.thisDevice);
   const pending = status.last && !status.last.ok ? status.last.pendingDeletions ?? null : null;
+  const failed = !!status.problem || (!!status.last && !status.last.ok && !pending);
+  const tone = pending ? "warn" : failed ? "bad" : status.last ? "ok" : "warn";
+  const headline = pending
+    ? pendingText(pending)
+    : status.problem
+      ? "Keylo can't read the sync folder"
+      : status.last
+        ? (status.last.ok ? `Synced ${timeAgo(status.last.at)}` : `Last sync failed ${timeAgo(status.last.at)}`)
+        : "Not synced yet";
+  const detail = status.problem ?? (pending
+    ? "Sync is holding back so they aren't deleted on your other devices too."
+    : status.last?.summary ?? "The first sync runs in a few seconds.");
   return (
-    <section className="card">
-      <div className="card-header">
-        <div>
-          <h2>Sync</h2>
-          <p className="muted">
-            While Keylo is unlocked it syncs every 30 seconds, and as soon as another device's changes arrive in the folder.
-            When two devices change the same secret, the newest change wins and the other is kept as "… (conflict …)".
-          </p>
+    <>
+      <section className="card">
+        <div className="card-header">
+          <h2 className="critical-title neutral"><FolderSync size={18} aria-hidden /> Sync</h2>
+          <span className="posture-chip strong">On</span>
         </div>
-      </div>
-      <dl className="about">
-        <dt>Folder</dt><dd className="mono">{status.folder}</dd>
-        <dt>This device</dt><dd>{status.deviceName}</dd>
-        <dt>Last sync</dt>
-        {pending ? (
-          <dd>
-            <span className="update-notice-error">{timeAgo(status.last!.at)} · {pendingText(pending)}</span>
-            <div className="form-actions start" style={{ marginTop: 8 }}>
-              <button className="button" onClick={() => setDialog("delete")}><Trash2 size={16} /> Review and delete everywhere…</button>
-              <button className="button" onClick={() => setDialog("restore")}><RotateCcw size={16} /> Restore them</button>
-            </div>
-          </dd>
-        ) : (
-          <dd className={status.last && !status.last.ok ? "update-notice-error" : undefined}>
-            {status.last ? `${timeAgo(status.last.at)} · ${status.last.summary}` : "Not yet"}
-          </dd>
+        <div className={`update-panel ${tone === "ok" ? "ok" : tone === "bad" ? "bad" : "warnish"}`} role="status" aria-live="polite">
+          <span className="update-panel-icon">
+            {syncing ? <RefreshCw size={22} className="spin" aria-hidden />
+              : tone === "ok" ? <CheckCircle2 size={22} aria-hidden />
+              : tone === "bad" ? <XCircle size={22} aria-hidden /> : <AlertTriangle size={22} aria-hidden />}
+          </span>
+          <div className="update-panel-text">
+            <strong>{syncing ? "Syncing…" : headline}</strong>
+            <span className="muted small-text">{detail}</span>
+          </div>
+          <div className="update-panel-actions">
+            {pending ? (
+              <>
+                <button className="button" onClick={() => setDialog("restore")}><RotateCcw size={15} /> Restore them</button>
+                <button className="button" onClick={() => setDialog("delete")}><Trash2 size={15} /> Review…</button>
+              </>
+            ) : (
+              <button className="button primary" onClick={syncNow} disabled={syncing}><RefreshCw size={15} /> Sync now</button>
+            )}
+          </div>
+        </div>
+        <div className="about-folder">
+          <FolderOpen size={16} aria-hidden />
+          <span className="muted small-text">Folder</span>
+          <code className="about-folder-path">{status.folder}</code>
+          <button className="icon-button small" title="Copy" aria-label="Copy the sync folder path"
+            onClick={async () => { await navigator.clipboard.writeText(status.folder); toast("Path copied."); }}><Copy size={14} /></button>
+        </div>
+        {!phoneReachable(status.folder) && (
+          <p className="muted small-text sync-phone-hint"><Smartphone size={13} aria-hidden /> Keylo on your phone can't reach this folder. Phones sync through Google Drive or iCloud Drive.</p>
         )}
-        {status.problem && <><dt>Problem</dt><dd className="update-notice-error">{status.problem}</dd></>}
-      </dl>
-      <div className="form-actions start" style={{ marginTop: 14 }}>
-        <button className="button primary" onClick={syncNow} disabled={syncing}><RefreshCw size={16} /> {syncing ? "Syncing…" : "Sync now"}</button>
-        <button className="button" onClick={() => setDialog("code")}><QrCode size={16} /> Add a device…</button>
-        <button className="button" onClick={() => setDialog("leave")}><LogOut size={16} /> Stop syncing here…</button>
-      </div>
+      </section>
 
-      <h3 style={{ marginTop: 20 }}>Other devices</h3>
-      {others.length === 0 ? (
-        <p className="muted empty-inline">None yet. Choose Add a device to get a code, then Join on the other computer.</p>
-      ) : (
-        <ul className="key-list">
+      <section className="card">
+        <div className="card-header">
+          <div>
+            <h2>Devices</h2>
+            <p className="muted small-text">{status.devices.length} device{status.devices.length === 1 ? "" : "s"} share this vault.</p>
+          </div>
+          <button className="button primary" onClick={() => setDialog("code")}><Plus size={16} /> Add a device</button>
+        </div>
+        <div className="device-cards">
+          <article className="device-card current">
+            <span className="device-icon">{deviceIcon(me?.platform)}</span>
+            <div className="device-text">
+              <strong>{status.deviceName}</strong>
+              <span className="muted small-text">{me?.platform ? `${me.platform} · ` : ""}this device</span>
+            </div>
+            <span className="chip">You're here</span>
+          </article>
           {others.map((d) => (
-            <li key={d.id} className="key-row">
-              <Laptop size={18} />
-              <div className="key-text">
+            <article key={d.id} className="device-card">
+              <span className="device-icon">{deviceIcon(d.platform)}</span>
+              <div className="device-text">
                 <strong>{d.name}</strong>
-                <span className="muted">{d.platform} · last synced {timeAgo(d.syncedAt)}</span>
+                <span className="muted small-text">{d.platform} · synced {timeAgo(d.syncedAt)}</span>
               </div>
-              <button className="icon-button danger" onClick={() => forget(d.id, d.name)} aria-label={`Remove ${d.name}`}
-                title="Remove its file from the folder (it still knows the code; if it syncs again, it comes back)">
-                <Trash2 size={16} />
+              <button className="icon-button small danger" onClick={() => forget(d.id, d.name)} aria-label={`Remove ${d.name}`}
+                title="Remove its file from the folder. It still knows the code, so if it syncs again, it comes back.">
+                <Trash2 size={14} />
               </button>
-            </li>
+            </article>
           ))}
-        </ul>
-      )}
+          {others.length === 0 && (
+            <button className="device-card add" onClick={() => setDialog("code")}>
+              <span className="device-icon"><Plus size={18} aria-hidden /></span>
+              <div className="device-text">
+                <strong>Add your next device</strong>
+                <span className="muted small-text">Get a code or QR code here, then join on the other device.</span>
+              </div>
+            </button>
+          )}
+        </div>
+      </section>
+
+      <HowSyncWorks />
+
+      <section className="card sync-leave">
+        <div>
+          <strong>Stop syncing on this device</strong>
+          <p className="muted small-text">Secrets stay here and on your other devices. Changes just stop flowing.</p>
+        </div>
+        <button className="button danger" onClick={() => setDialog("leave")}><LogOut size={15} /> Stop syncing…</button>
+      </section>
 
       {dialog === "delete" && (
         <DeleteMissingDialog verifierName={verifierName} onClose={() => setDialog(null)} onDone={(r) => {
@@ -188,6 +265,34 @@ export default function SyncSection({ run, verifierName }: { run: Run; verifierN
             every device and start a new sync folder.</p>
         </Modal>
       )}
+    </>
+  );
+}
+
+function deviceIcon(platform?: string | null) {
+  return /ios|iphone|ipad|android/i.test(platform ?? "") ? <Smartphone size={18} aria-hidden /> : <Laptop size={18} aria-hidden />;
+}
+
+/** How sync works, in four facts. */
+function HowSyncWorks() {
+  const facts = [
+    { icon: LockKeyhole, title: "Encrypted in the folder", text: "Only devices you add with the code can read it. Your cloud provider sees noise." },
+    { icon: Clock, title: "Every 30 seconds", text: "While Keylo is unlocked, and as soon as another device's changes arrive." },
+    { icon: GitMerge, title: "Newest change wins", text: "If two devices change the same secret, the other version is kept as \"… (conflict …)\"." },
+    { icon: MonitorSmartphone, title: "Some things stay put", text: "Access keys, the activity log and settings stay on each device." },
+  ];
+  return (
+    <section className="card how-keys">
+      <h2>How sync works</h2>
+      <div className="how-keys-facts four">
+        {facts.map((f) => (
+          <div key={f.title} className="how-keys-fact">
+            <span className="how-keys-icon"><f.icon size={18} aria-hidden /></span>
+            <strong>{f.title}</strong>
+            <p className="muted">{f.text}</p>
+          </div>
+        ))}
+      </div>
     </section>
   );
 }
@@ -305,40 +410,50 @@ function JoinQr({ code }: { code: string }) {
 
 function CodeDialog({ run, verifierName, onClose }: { run: Run; verifierName: string; onClose: () => void }) {
   const [code, setCode] = useState<string | null>(null);
-  const [tab, setTab] = useState<"code" | "qr">("code");
+  const [busy, setBusy] = useState(false);
+  const reveal = async () => {
+    setBusy(true);
+    const c = await run(() => api.syncCode());
+    setBusy(false);
+    if (c) setCode(c);
+  };
   return (
-    <Modal title="Add a device" onClose={onClose}
+    <Modal title="Add a device" onClose={onClose} wide
       footer={<button className="button primary" onClick={onClose}>Done</button>}>
-      <div className="access-tabs" role="tablist" aria-label="How to add the device">
-        <button role="tab" aria-selected={tab === "code"} className={`access-tab${tab === "code" ? " active" : ""}`} onClick={() => setTab("code")}>
-          <KeyRound size={14} /> Linking code
-        </button>
-        <button role="tab" aria-selected={tab === "qr"} className={`access-tab${tab === "qr" ? " active" : ""}`} onClick={() => setTab("qr")}>
-          <QrCode size={14} /> QR code
-        </button>
-      </div>
-      {tab === "code" ? (
-        <p>
-          On the other computer, open Keylo, go to Settings → Sync → Join another device, choose the shared folder and enter this
-          code (or run <span className="mono">keylo sync join FOLDER</span>).
-        </p>
-      ) : (
-        <p>On the other device, scan this in Keylo to link it. It holds the same join code as the Linking code tab.</p>
-      )}
+      <ol className="add-device-steps">
+        <li><span>1</span><div><strong>On the other device, open Keylo</strong><small className="muted">Go to Settings → Sync → Join another device.</small></div></li>
+        <li><span>2</span><div><strong>Choose the shared folder</strong><small className="muted">The same folder, as it appears on that device.</small></div></li>
+        <li><span>3</span><div><strong>Scan or type the code below</strong><small className="muted">A phone scans the QR code. A computer types the code.</small></div></li>
+      </ol>
+
       {code ? (
-        tab === "code"
-          ? <p className="mono sync-code" aria-label="Join code">{code}</p>
-          : <div className="sync-qr-wrap"><JoinQr code={code} /></div>
+        <div className="add-device-code">
+          <figure className="add-device-qr">
+            <JoinQr code={code} />
+            <figcaption className="muted small-text"><Smartphone size={13} aria-hidden /> Scan with your phone</figcaption>
+          </figure>
+          <div className="add-device-typed">
+            <span className="muted small-text"><Laptop size={13} aria-hidden /> Or type it on a computer</span>
+            <p className="code-groups mono" aria-label={`Join code ${code}`}>
+              {code.split("-").map((g, i) => <span key={i}>{g}</span>)}
+            </p>
+            <small className="muted">Dashes and case don't matter. From a terminal: <code>keylo sync join FOLDER</code></small>
+          </div>
+        </div>
       ) : (
-        <div className="form-actions start">
-          <button className="button primary" onClick={async () => { const c = await run(() => api.syncCode()); if (c) setCode(c); }}>
-            {tab === "code" ? "Show the code" : "Show the QR code"} ({verifierName})
+        <div className="add-device-locked">
+          <span className="add-device-locked-icon"><LockKeyhole size={22} aria-hidden /></span>
+          <strong>The code is hidden until you confirm it's you</strong>
+          <button className="button primary" disabled={busy} onClick={reveal}>
+            <QrCode size={15} /> {busy ? "Waiting…" : `Show the code (${verifierName})`}
           </button>
         </div>
       )}
-      <p className="muted small-text">
-        The code unlocks everything in the sync folder: don't send it by email or chat, and don't store it in the shared folder.
-      </p>
+
+      <div className="status-strip warn">
+        <AlertTriangle size={16} aria-hidden />
+        <span>The code unlocks everything in the sync folder. Don't send it by email or chat, and don't save it in the shared folder.</span>
+      </div>
     </Modal>
   );
 }

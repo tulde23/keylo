@@ -85,6 +85,8 @@ keylo keys revoke "CI"
 - **Let keys expire** (`--expires-days`). An expired key stops working.
 - **Add rules** to the secrets an agent can reach, so they only go to the right sites and programs.
   See [Egress and command rules](/docs/egress-and-command-rules/).
+- **Keep personal secrets app only.** No key reaches a secret set to
+  [Keylo app only](/docs/app-only/), even one that covers every secret.
 
 ## How keys are stored
 

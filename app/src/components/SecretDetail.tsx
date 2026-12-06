@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, Copy, Download, Expand, Eye, EyeOff, FileUp, FolderInput, Globe, Link2, Lock, Pencil, Pin, PinOff, Plus, Send, ShieldAlert, Terminal, Trash2, X } from "lucide-react";
+import { Bot, Check, Copy, Download, Expand, Eye, EyeOff, FileUp, FolderInput, Globe, Link2, Lock, Monitor, Pencil, Pin, PinOff, Plus, Send, ShieldAlert, Terminal, Trash2, X } from "lucide-react";
 import { api, formatBytes, POLICY_DENY_ALL, timeAgo, type AppInfo, type CategorySummary, type PushPreview, type Secret, type SecretType, type VaultProvider } from "../api";
 import type { Run } from "../App";
 import { Modal, SecretIcon, useToast, shortcut } from "./ui";
@@ -405,7 +405,8 @@ export default function SecretDetail(props: {
         </div>
       )}
 
-      {!link && <AccessControl secret={secret} inherited={props.category?.inheritedEgress ?? []} inheritedCommands={props.category?.inheritedCommands ?? []} run={run} onChanged={props.onChanged} />}
+      {!secret.policyTampered && <VisibilityBox secret={secret} run={run} onChanged={props.onChanged} />}
+      {!link && !(secret.appOnly && secret.appOnly.kind !== "untrusted") && <AccessControl secret={secret} inherited={props.category?.inheritedEgress ?? []} inheritedCommands={props.category?.inheritedCommands ?? []} run={run} onChanged={props.onChanged} />}
 
       <div className="use-box">
         <h3><Terminal size={15} /> Use it in a command</h3>
@@ -467,6 +468,40 @@ export default function SecretDetail(props: {
         </Modal>
       )}
     </section>
+  );
+}
+
+/**
+ * Who can use it: only the Keylo app, or agents and the command line too (within the rules below).
+ * A folder set to app only decides for every secret in it, so the choice is locked there.
+ */
+function VisibilityBox({ secret, run, onChanged }: { secret: Secret; run: Run; onChanged: (selectName?: string | null) => Promise<void> }) {
+  const appOnly = !!secret.appOnly;
+  const byFolder = secret.appOnly?.kind === "folder";
+  const choose = async (app: boolean) => {
+    if (app === appOnly || byFolder) return;
+    const saved = await run(() => api.setVisibility(secret.name, app ? "app" : "agents"));
+    if (saved) await onChanged(saved.name);
+  };
+  return (
+    <div className={`visibility-box${appOnly ? " app-only" : ""}`}>
+      <div className="visibility-top">
+        <h3>Who can use it</h3>
+        <div className="visibility-choice" role="radiogroup" aria-label="Who can use it">
+          <button role="radio" aria-checked={appOnly} className={appOnly ? "active" : ""} disabled={byFolder} onClick={() => choose(true)}>
+            <Monitor size={14} /> Keylo app only
+          </button>
+          <button role="radio" aria-checked={!appOnly} className={!appOnly ? "active" : ""} disabled={byFolder} onClick={() => choose(false)}>
+            <Bot size={14} /> Agents and command line
+          </button>
+        </div>
+      </div>
+      <p className="muted small-text">
+        {appOnly
+          ? <>{secret.appOnly!.reason} Agents, the command line and headless vaults can't see or use it.{byFolder && " Change it on the folder."}</>
+          : "Agents and the command line can find it and use it, within the rules below."}
+      </p>
+    </div>
   );
 }
 

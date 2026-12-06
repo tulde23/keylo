@@ -30,6 +30,7 @@ use keylo_core::secrets::{SecretDraft, SecretInfo};
 use keylo_core::store::{normalize_name, SecretStore};
 use keylo_core::types::{self, SecretTypeCatalog, SecretTypeDefinition};
 use keylo_core::categories::CategoryCatalog;
+use keylo_core::visibility::{self, Visibility};
 use keylo_core::{backup, eq_ic, paths, search, Error};
 use terminal::info;
 use zeroize::Zeroizing;
@@ -301,16 +302,36 @@ impl Context {
         Ok(self.gate.confirm(0, &format!("Keylo: {what}"))?)
     }
 
-    /// What this caller may see: everything once unlocked; for a caller with an access key, only
-    /// what the key covers (without prompting); otherwise prompts.
+    /// What this caller may see: everything but app-only secrets once unlocked; for a caller with an
+    /// access key, only what the key covers (without prompting); otherwise prompts. App-only secrets
+    /// are never listed here: only the Keylo app shows them.
     pub fn visible_secrets(&mut self) -> CliResult<Vec<SecretInfo>> {
         if !self.gate.is_unlocked() {
             if let Some(key) = self.key() {
-                return Ok(self.store.list()?.into_iter().filter(|s| key.covers(s)).collect());
+                let covered = self.store.list()?.into_iter().filter(|s| key.covers(s)).collect();
+                return Ok(self.visibility().reachable(covered));
             }
         }
         self.browse()?;
-        Ok(self.store.list()?)
+        Ok(self.visibility().reachable(self.store.list()?))
+    }
+
+    /// Which secrets only the Keylo app may show.
+    pub fn visibility(&self) -> Visibility {
+        Visibility::load(&self.config)
+    }
+
+    /// Refuses a secret that's set to Keylo app only: the CLI can't read, use or change it.
+    pub fn refuse_app_only(&self, info: &SecretInfo) -> CliResult<()> {
+        self.refuse_any_app_only(std::slice::from_ref(info))
+    }
+
+    pub fn refuse_any_app_only(&self, secrets: &[SecretInfo]) -> CliResult<()> {
+        let v = self.visibility();
+        if let Some(s) = secrets.iter().find(|s| v.is_app_only(s)) {
+            fail!("{}", visibility::refusal(&s.name));
+        }
+        Ok(())
     }
 
     /// Allows a value operation via the access key (audited) or the identity check.
@@ -323,6 +344,7 @@ impl Context {
     /// environment such as prod) the key doesn't count. `logged` names them for the audit log
     /// ("orders-db@prod").
     pub fn authorize_uses(&mut self, op: SecretOperation, secrets: &[SecretInfo], what: &str, always_ask: bool, logged: &[String]) -> CliResult<()> {
+        self.refuse_any_app_only(secrets)?;
         if let Some(key) = self.key() {
             if !always_ask && key.allows(op, secrets) {
                 access::audit(op.as_str(), logged, Some(&key), "access key")?;
@@ -361,6 +383,7 @@ impl Context {
         let r = SecretReference::parse(text, |n| self.store.resolvable(n).unwrap_or(false))
             .ok_or_else(|| CliError::Keylo(Error::NotFound(text.to_string())))?;
         let info = self.store.resolve(&r.name)?.ok_or_else(|| CliError::Keylo(Error::NotFound(r.name.clone())))?;
+        self.refuse_app_only(&info)?;
         // Canonicalise to the resolved full path so approvals and the audit log record the real identity.
         let r = SecretReference { name: info.name.clone(), ..r };
         let env = links::environment_for(&info, &self.config, r.environment.as_deref())?;
@@ -370,6 +393,7 @@ impl Context {
     /// A secret's main value, or one field, as text (a linked secret's read from its vault, in
     /// `environment` for a per-environment link).
     pub fn field_value(&self, info: &SecretInfo, field: Option<&str>, environment: Option<&str>) -> CliResult<Zeroizing<String>> {
+        self.refuse_app_only(info)?;
         if let Some(link) = links::read(info) {
             let values = links::resolve(info, &self.config, environment)?;
             return Ok(Zeroizing::new(links::pick(info, &link, &values, field)?));
@@ -404,6 +428,7 @@ impl Context {
     /// secret's binary main value is allowed — a file can hold any bytes. Typed fields, usernames and
     /// linked secrets are always text, so they go through `field_value`.
     pub fn field_bytes(&self, info: &SecretInfo, field: Option<&str>, environment: Option<&str>) -> CliResult<Zeroizing<Vec<u8>>> {
+        self.refuse_app_only(info)?;
         let f = field.map(str::to_lowercase);
         let plain_main = links::read(info).is_none()
             && !matches!(f.as_deref(), Some("username") | Some("key"))
@@ -811,6 +836,9 @@ fn set(c: &mut Context, args: &Args) -> CliResult<i32> {
     c.mutate(&format!("add or update '{name}'"))?;
 
     let existing = c.store.find(&name)?;
+    if let Some(e) = &existing {
+        c.refuse_app_only(e)?;
+    }
     let original = existing.as_ref().map(|e| e.name.clone());
     if type_name.is_none() && field_args.is_empty() {
         let value = match &file {
@@ -892,7 +920,10 @@ fn edit(c: &mut Context, args: &Args) -> CliResult<i32> {
     c.mutate(&format!("edit '{name}'"))?;
     // Resolve a bare leaf to its full path (a secret's name is its folder path now).
     let name = match c.store.resolve(&name)? {
-        Some(found) => found.name,
+        Some(found) => {
+            c.refuse_app_only(&found)?;
+            found.name
+        }
         None => return Err(Error::NotFound(name).into()),
     };
     let secret = c.store.get(&name)?;
@@ -1007,6 +1038,7 @@ fn otp_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     }
 
     let found = c.store.resolve(&name)?.ok_or_else(|| Error::NotFound(name.clone()))?;
+    c.refuse_app_only(&found)?;
     if links::is_linked(&found) {
         fail!("'{name}' is linked to another vault; Keylo doesn't keep one-time codes for linked secrets.");
     }
@@ -1108,6 +1140,16 @@ fn move_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     let store = SecretStore::default();
     let relocator = Relocator::new(&store, &keylo_core::paths::data_dir()).audited("you (cli)");
     let plan = relocator.plan(&request)?;
+    for r in &plan.renames {
+        if let Some(s) = secrets.iter().find(|s| eq_ic(&s.name, &r.from)) {
+            c.refuse_app_only(s)?;
+        }
+    }
+    for (from, _) in &request.folders {
+        if catalog.all(&secrets).iter().any(|f| f.own_app_only && keylo_core::category::is_under(&f.name, from)) {
+            fail!("The folder '{from}' holds a folder set to Keylo app only. Move it in the Keylo app.");
+        }
+    }
     if plan.is_empty() {
         info("Nothing to move: those are already there.");
         return Ok(0);
@@ -1164,6 +1206,7 @@ fn remove(c: &mut Context, args: &Args) -> CliResult<i32> {
     let Some(found) = c.store.resolve(&name)? else {
         return Err(Error::NotFound(name).into());
     };
+    c.refuse_app_only(&found)?;
     let name = found.name;
     if !yes && !terminal::confirm(&format!("Delete '{name}'?")) {
         info("Not deleted.");
@@ -2132,7 +2175,7 @@ fn landlock_isolation(
 fn sandbox_egress_union(c: &mut Context, coverage: &AccessKey, allow_host: &[String]) -> (Vec<String>, Vec<String>) {
     let cats = keylo_core::categories::CategoryCatalog::default();
     let covered: Vec<SecretInfo> =
-        c.store.list().unwrap_or_default().into_iter().filter(|s| coverage.covers(s)).collect();
+        c.visibility().reachable(c.store.list().unwrap_or_default().into_iter().filter(|s| coverage.covers(s)).collect());
     let mut rules: Vec<String> = Vec::new();
     let mut unlisted: Vec<String> = Vec::new();
     for s in &covered {
@@ -2503,7 +2546,7 @@ fn audit(c: &mut Context, args: &Args) -> CliResult<i32> {
         return Ok(0);
     }
 
-    println!("Keylo security posture: {}/100 ({})", report.score, report.band);
+    println!("Keylo security score: {}/100 ({})", report.score, report.band);
     println!("Store: {}   Presence: {}", env.store_detail.as_deref().unwrap_or(&env.store_name), env.verifier_name);
     println!();
     for ch in &report.checks {
@@ -2583,8 +2626,13 @@ fn config_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     };
     let Some(value) = value else { usage!("Missing value for {key}.") };
 
-    // These settings decide when verification happens, so changing them always verifies.
+    // These settings decide when verification happens, so changing them always verifies. Changing
+    // when to ask verifies even while it's set to never ask: otherwise anything running as you could
+    // turn the check back off, or on, unseen.
     c.gate.confirm(0, "Keylo: change settings")?;
+    if key == "hello" && c.config.hello == HelloMode::Never {
+        keylo_core::policy::authorize(0, "Keylo: change when to ask for your identity check", false)?;
+    }
     let number = |what: &str| value.parse::<i64>().map_err(|_| CliError::Usage(format!("Expected a number of {what}.")));
     match key.as_str() {
         "hello" => {

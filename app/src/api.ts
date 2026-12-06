@@ -69,6 +69,17 @@ export interface Secret {
   policyTampered?: boolean;
   /** The value is a file's bytes, not text: its kind ("PKCS#12", "Java keystore", "Binary"). Never shown as text. */
   binary?: string | null;
+  /** Its own choice of who may use it: "app" (Keylo app only), "agents", or null (follow its type). */
+  visibility?: string | null;
+  /** Set when only the Keylo app may show it: agents, the command line and headless vaults can't. */
+  appOnly?: AppOnly | null;
+}
+
+export interface AppOnly {
+  kind: "folder" | "secret" | "type" | "untrusted";
+  /** For "folder": the app-only folder. */
+  folder: string | null;
+  reason: string;
 }
 
 /** A file chosen for a secret's value, held by the app (only its description crosses into the window). */
@@ -295,6 +306,10 @@ export interface CategorySummary {
   ownCommands: string[];
   /** The effective command floor: this folder's rules plus every ancestor's. */
   inheritedCommands: string[];
+  /** This folder itself is set to Keylo app only. */
+  ownAppOnly: boolean;
+  /** This folder or one above it is app only: every secret in it is. */
+  appOnly: boolean;
 }
 
 export interface RecentUse {
@@ -309,6 +324,8 @@ export interface Settings {
   sessionMinutes: number;
   clipboardSeconds: number;
   auditRetentionDays: number;
+  /** Types whose secrets are Keylo app only unless a secret says otherwise. */
+  appOnlyTypes?: string[] | null;
 }
 
 export type KeyScope = "selected" | "all";
@@ -820,6 +837,8 @@ export const api = {
   replaceSecretFromFile: (name: string) => invoke<Secret | null>("replace_secret_from_file", { name }),
   setEgress: (name: string, rules: string[]) => invoke<Secret>("set_egress", { name, rules }),
   setCommands: (name: string, rules: string[]) => invoke<Secret>("set_commands", { name, rules }),
+  /** "app", "agents", or "" (follow its type). Opening up an app-only secret asks for approval. */
+  setVisibility: (name: string, visibility: string) => invoke<Secret>("set_visibility", { name, visibility }),
   remove: (name: string) => invoke<void>("delete_secret", { name }),
   setPinned: (name: string, pinned: boolean) => invoke<void>("set_pinned", { name, pinned }),
   recent: () => invoke<RecentUse[]>("recent"),
@@ -834,6 +853,8 @@ export const api = {
     invoke<CategorySummary[]>("set_category_egress", { name, rules }),
   setCategoryCommands: (name: string, rules: string[]) =>
     invoke<CategorySummary[]>("set_category_commands", { name, rules }),
+  setCategoryAppOnly: (name: string, appOnly: boolean) =>
+    invoke<CategorySummary[]>("set_category_app_only", { name, appOnly }),
   knownServices: () => invoke<Service[]>("known_services"),
   suggestServices: (hints: string[]) => invoke<Service[]>("suggest_services", { hints }),
   renameCategory: (from: string, to: string) => invoke<CategorySummary[]>("rename_category", { from, to }),
@@ -894,6 +915,10 @@ export const api = {
   approval: () => invoke<Approval | null>("approval_request"),
   answerApproval: (choice: "deny" | "once" | "always") => invoke<void>("answer_approval", { choice }),
   securityPosture: () => invoke<PostureReport>("security_posture"),
+  /** Checks every stored password and agent exposure. Asks for the identity check (it reads values). */
+  passwordHealth: () => invoke<HealthReport>("password_health"),
+  /** The security score now, and with / without a master passphrase. */
+  passphraseScore: () => invoke<{ current: number; with: number; without: number }>("passphrase_score"),
   securityHelp: (topic: string) => invoke<string>("security_help", { topic }),
   sandboxDefaults: () => invoke<SandboxDefaults>("sandbox_defaults"),
   sandboxPickFolder: () => invoke<string | null>("sandbox_pick_folder"),
@@ -950,6 +975,23 @@ export function timeAgo(iso: string): string {
 
 /** Posture band for a 0-100 score: strong (>=80), reasonable (>=55), else consider. Shared by the
  *  Security panel and the footer badge so they colour identically. */
+export interface HealthFinding {
+  name: string;
+  field: string;
+  note: string;
+}
+
+export interface HealthReport {
+  checked: number;
+  weak: HealthFinding[];
+  /** Each group shares one password. */
+  reused: HealthFinding[][];
+  old: HealthFinding[];
+  noCodes: string[];
+  reachableDocuments: string[];
+  unlimited: string[];
+}
+
 export function bandClass(score: number): "strong" | "reasonable" | "consider" {
   return score >= 80 ? "strong" : score >= 55 ? "reasonable" : "consider";
 }

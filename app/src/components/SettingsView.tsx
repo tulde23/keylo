@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Folder, FolderSync, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Plus, Settings2, Shapes, ShieldCheck, SquareTerminal, Stethoscope, TerminalSquare, Trash2, type LucideIcon } from "lucide-react";
-import { api, message, timeAgo, type CategorySummary, type ClaudeStatus, type AccessKey, type AppInfo, type KeyInput, type Secret, type SecretType, type Settings } from "../api";
+import { Check, Clock, Fingerprint, Folder, FolderSync, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Settings2, Shapes, ShieldCheck, ShieldOff, Stethoscope, TerminalSquare, type LucideIcon } from "lucide-react";
+import { api, type CategorySummary, type ClaudeStatus, type AccessKey, type AppInfo, type KeyInput, type Secret, type SecretType, type Settings } from "../api";
 import { buildCategoryTree, isUnder, visibleNodes } from "../categoryTree";
 import TypesSection from "./TypesSection";
 import BackupSection from "./BackupSection";
@@ -11,9 +11,10 @@ import VaultSecuritySection from "./VaultSecuritySection";
 import HelpSection from "./HelpSection";
 import AppearanceSection from "./AppearanceSection";
 import DiagnosticsSection from "./DiagnosticsSection";
-import { autoCheck, setAutoCheck, SHOW_UPDATE } from "./UpdateNotice";
+import AccessKeysSection from "./AccessKeysSection";
+import AboutSection from "./AboutSection";
 import type { Run } from "../App";
-import { Drawer, IconTile, Modal, SecretIcon, useToast } from "./ui";
+import { Drawer, IconTile, Modal, NumberTile, SecretIcon, useToast } from "./ui";
 
 type Tab = "general" | "appearance" | "agents" | "types" | "vaults" | "sync" | "headless" | "backup" | "diagnostics" | "help" | "about";
 
@@ -122,41 +123,42 @@ export default function SettingsView(props: {
       </header>
       <div className="settings-content" role="tabpanel" aria-label={TABS.find((t) => t.id === tab)?.label}>
 
+      {tab === "general" && <VaultSecuritySection run={run} platform={info.platform} verifierName={info.verifierName} />}
       {tab === "general" && (
-      <section className="card">
-        <h2>Identity check</h2>
+      <section className="card critical">
+        <h2 className="critical-title"><Fingerprint size={18} aria-hidden /> Identity check</h2>
         <p className="muted">When Keylo asks for {info.verifierName}. Changing these asks for it too.</p>
         {draft && (
           <div className="form">
-            <fieldset className="radio-group">
+            <fieldset className="choice-tiles">
               <legend>Ask for {info.verifierName}</legend>
               {([
-                ["session", "Once per session", `Then Keylo stays unlocked while you use it (the app and the keylo command share the session).`],
-                ["always", "Every time a value is shown, copied or used", "Browsing stays unlocked after the first check."],
-                ["never", "Never", `Rely on your ${info.platform} sign-in alone. Agents with a shell could then read values with keylo get.`],
-              ] as const).map(([mode, label, help]) => (
-                <label key={mode} className="radio">
+                ["session", Clock, "Once per session", "Keylo stays unlocked while you use it. The app and the keylo command share the session."],
+                ["always", ShieldCheck, "Every time", "Each time a value is shown, copied or used. Browsing stays unlocked after the first check."],
+                ["never", ShieldOff, "Never", `Rely on your ${info.platform} sign-in alone. Agents with a shell could then read values with keylo get.`],
+              ] as const).map(([mode, Icon, label, help]) => (
+                <label key={mode} className={`choice-tile${draft.hello === mode ? " selected" : ""}${mode === "never" ? " risky" : ""}`}>
                   <input type="radio" name="hello" checked={draft.hello === mode} onChange={() => setDraft({ ...draft, hello: mode })} />
-                  <span><strong>{label}</strong><small className="muted">{help}</small></span>
+                  <span className="choice-tile-top">
+                    <Icon size={20} aria-hidden />
+                    {draft.hello === mode && <Check size={16} className="choice-tile-check" aria-hidden />}
+                  </span>
+                  <strong>{label}</strong>
+                  <small className="muted">{help}</small>
                 </label>
               ))}
             </fieldset>
-            <div className="form-grid align-end">
-              <label className="form-row">
-                <span>Session length (minutes)</span>
-                <input type="number" min={1} max={1440} value={draft.sessionMinutes}
-                  onChange={(e) => setDraft({ ...draft, sessionMinutes: Number(e.target.value) })} disabled={draft.hello !== "session"} />
-              </label>
-              <label className="form-row">
-                <span>Clear the clipboard after (seconds)</span>
-                <input type="number" min={5} max={600} value={draft.clipboardSeconds}
-                  onChange={(e) => setDraft({ ...draft, clipboardSeconds: Number(e.target.value) })} />
-              </label>
-              <label className="form-row">
-                <span>Keep the activity log (days, 0 = forever)</span>
-                <input type="number" min={0} max={3650} value={draft.auditRetentionDays}
-                  onChange={(e) => setDraft({ ...draft, auditRetentionDays: Number(e.target.value) })} />
-              </label>
+            <div className="number-tiles">
+              <NumberTile label="Session length" value={draft.sessionMinutes} min={1} max={1440} step={5}
+                unit={(n) => (n === 1 ? "minute" : "minutes")} disabled={draft.hello !== "session"}
+                note={draft.hello !== "session" ? "Only for “Once per session”" : "1 minute to 24 hours"}
+                onChange={(n) => setDraft({ ...draft, sessionMinutes: n })} />
+              <NumberTile label="Clear the clipboard" value={draft.clipboardSeconds} min={5} max={600} step={5}
+                unit={(n) => (n === 1 ? "second after copying" : "seconds after copying")} note="5 seconds to 10 minutes"
+                onChange={(n) => setDraft({ ...draft, clipboardSeconds: n })} />
+              <NumberTile label="Keep the activity log" value={draft.auditRetentionDays} min={0} max={3650} step={30}
+                zeroLabel="Forever" unit={(n) => (n === 1 ? "day" : "days")} note="0 keeps it forever; up to 10 years"
+                onChange={(n) => setDraft({ ...draft, auditRetentionDays: n })} />
             </div>
             <div className="form-actions">
               <button className="button" disabled={!dirty} onClick={() => setDraft(saved)}>Undo</button>
@@ -166,71 +168,12 @@ export default function SettingsView(props: {
         )}
       </section>
       )}
-      {tab === "general" && <VaultSecuritySection run={run} platform={info.platform} verifierName={info.verifierName} />}
 
       {tab === "appearance" && <AppearanceSection run={run} />}
 
       {tab === "agents" && (
-      <section className="card">
-        <div className="card-header">
-          <div>
-            <h2>Access keys</h2>
-            <p className="muted">
-              A key lets an agent (such as Claude Code, through <code>keylo mcp</code>) run commands with the secrets it covers, without asking.
-              Agents never see the values. Anything else asks you first.
-            </p>
-            {props.onOpenAgents && (
-              <p className="muted small-text">To connect Claude Desktop or Claude Code, or see what each app has used, go to <button className="linklike" onClick={props.onOpenAgents}>Agents</button>.</p>
-            )}
-          </div>
-          <button className="button primary" onClick={() => setKeyEditor("new")}><Plus size={16} /> New key</button>
-        </div>
-        {claude && (
-          <p className={`claude-status ${claude.registered && claude.keyName && claude.pointsAt ? "ok" : "muted"}`}>
-            <strong>Claude Code:</strong> {claude.summary}
-            {claude.keyCovers && ` (${claude.keyCovers}, run only)`}.
-            {!(claude.registered && claude.keyName) && " Create a key below and choose Add to Claude Code."}
-          </p>
-        )}
-        {keys.length === 0 ? (
-          <p className="muted empty-inline">No access keys yet.</p>
-        ) : (
-          <ul className="key-list">
-            {keys.map((k) => {
-              // A sandbox's key comes and goes with the sandbox. It isn't changed here (that would
-              // widen a running sandbox behind its back); revoking it is an emergency stop.
-              const temporary = k.sandboxed || /^keylo (shell|sandbox) /.test(k.name);
-              return (
-                <li key={k.id} className={`key-row${temporary ? " temporary" : ""}`}>
-                  {temporary ? <SquareTerminal size={18} /> : <KeyRound size={18} />}
-                  <div className="key-text">
-                    <strong>{k.name}</strong>
-                    {temporary && (
-                      <span className="key-temp">
-                        Temporary key for a sandbox. It's revoked when the sandbox ends; revoking it now cuts the sandbox off from your secrets.
-                        {props.onOpenAgents && <> <button className="linklike" onClick={props.onOpenAgents}>See sandboxes</button></>}
-                      </span>
-                    )}
-                    <span className="muted">
-                      {k.scope === "all" ? "Every secret" : covers(k)} · created {timeAgo(k.created)}
-                      {k.expired ? " · expired" : k.expires ? ` · expires ${new Date(k.expires).toLocaleDateString()}` : ""}
-                    </span>
-                  </div>
-                  {!temporary && <button className="button small" onClick={() => setKeyEditor(k)}>Change</button>}
-                  <button className="icon-button danger" onClick={() => revoke(k)} aria-label={`Revoke ${k.name}`} title={temporary ? "Revoke: cuts the sandbox off from your secrets" : "Revoke"}><Trash2 size={16} /></button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        <p className="notice small-text" style={{ marginTop: 14 }}>
-          <strong>When can an agent use its key?</strong> Without a master passphrase, the vault opens with your {info.platform} account,
-          so an agent's keys always work — no action from you. <strong>With a master passphrase set</strong> (Settings → General),
-          an agent can use secrets only while the vault is unlocked: after you unlock it once it stays open for about 15 minutes,
-          shared with <code>keylo</code> and <code>keylo mcp</code>, and <code>keylo lock</code> ends it. {info.verifierName} unlock is
-          only a convenience for unlocking — it doesn't change what an agent can reach, and an access key never needs {info.verifierName}.
-        </p>
-      </section>
+        <AccessKeysSection keys={keys} claude={claude} platform={info.platform} verifierName={info.verifierName}
+          onNew={() => setKeyEditor("new")} onEdit={(k) => setKeyEditor(k)} onRevoke={revoke} onOpenAgents={props.onOpenAgents} />
       )}
 
       {tab === "types" && <TypesSection types={props.types} secrets={props.secrets} run={run} onTypes={props.onTypes} />}
@@ -245,28 +188,9 @@ export default function SettingsView(props: {
 
       {tab === "diagnostics" && <DiagnosticsSection run={run} />}
 
-      {tab === "help" && <HelpSection info={info} />}
+      {tab === "help" && <HelpSection info={info} onGo={setTab} />}
 
-      {tab === "about" && (
-      <section className="card">
-        <h2>About</h2>
-        <dl className="about">
-          <dt>Version</dt><dd>{info.version}</dd>
-          <dt>Secrets</dt><dd>{info.storeName}</dd>
-          <dt>Large values</dt><dd>{info.fileProtection}-encrypted files</dd>
-          <dt>Data folder</dt><dd className="mono">{info.dataDir}</dd>
-        </dl>
-        <UpdatesRow />
-        <h3 className="about-sub">Build details</h3>
-        <dl className="about">
-          {info.rustVersion && <><dt>Rust</dt><dd className="mono">{info.rustVersion}</dd></>}
-          {info.tauriVersion && <><dt>Tauri</dt><dd className="mono">{info.tauriVersion}</dd></>}
-          {info.webviewVersion && <><dt>WebView</dt><dd className="mono">{info.webviewVersion}</dd></>}
-          {info.target && <><dt>Target</dt><dd className="mono">{info.target}</dd></>}
-          {info.profile && <><dt>Profile</dt><dd>{info.profile}</dd></>}
-        </dl>
-      </section>
-      )}
+      {tab === "about" && <AboutSection info={info} />}
       </div>
       </div>
     </div>
@@ -322,11 +246,6 @@ export default function SettingsView(props: {
       )}
     </>
   );
-}
-
-function covers(k: AccessKey): string {
-  const parts = [...k.categories.map((c) => `${c} (folder)`), ...k.secrets];
-  return parts.length ? parts.join(", ") : "Nothing yet (asks each time)";
 }
 
 export function KeyEditor(props: {
@@ -481,36 +400,3 @@ export function KeyEditor(props: {
 }
 
 /** Settings → About: check now, and whether Keylo checks by itself. */
-function UpdatesRow() {
-  const [checking, setChecking] = useState(false);
-  const [result, setResult] = useState<string | null>(null);
-  const [auto, setAuto] = useState(autoCheck());
-  const check = async () => {
-    setChecking(true);
-    setResult(null);
-    try {
-      const u = await api.checkUpdate();
-      if (u.available) {
-        setResult(`Keylo ${u.latest} is available.`);
-        window.dispatchEvent(new CustomEvent(SHOW_UPDATE, { detail: u }));
-      } else {
-        setResult(`Keylo is up to date (${u.current}).`);
-      }
-    } catch (e) {
-      setResult(message(e));
-    }
-    setChecking(false);
-  };
-  return (
-    <div className="about-updates">
-      <div className="form-actions start">
-        <button className="button" onClick={check} disabled={checking}>{checking ? "Checking…" : "Check for updates"}</button>
-        {result && <span className="muted">{result}</span>}
-      </div>
-      <label>
-        <input type="checkbox" checked={auto} onChange={(e) => { setAuto(e.target.checked); setAutoCheck(e.target.checked); }} />
-        Check for updates automatically (asks before installing)
-      </label>
-    </div>
-  );
-}

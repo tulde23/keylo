@@ -22,4 +22,24 @@ export const PALETTES: Record<string, { light: Theme; dark: Theme }> = {
     light: {"dark":false,"bg":"#FAF6F3","surface":"#FFFFFF","border":"#EDE3DC","text":"#22180F","muted":"#75685E","accent":"#C2410C","accentSoft":"#FCEBE1","onAccent":"#FFFFFF","danger":"#C62828"},
     dark: {"dark":true,"bg":"#18130F","surface":"#251D18","border":"#3A2E26","text":"#F8F1EC","muted":"#9E9088","accent":"#D9581C","accentSoft":"#3A2418","onAccent":"#18130F","danger":"#EF5350"},
   },
+  rose: {
+    light: {"dark":false,"bg":"#F5E9EC","surface":"#FFFFFF","border":"#E4CCD6","text":"#321A23","muted":"#855A6B","accent":"#BE185D","accentSoft":"#F9EAF0","onAccent":"#FFFFFF","danger":"#C62828"},
+    dark: {"dark":true,"bg":"#23171D","surface":"#302329","border":"#47313C","text":"#F3EBEF","muted":"#9B7C8A","accent":"#F472B6","accentSoft":"#3D2635","onAccent":"#23171D","danger":"#EF5350"},
+  },
+  teal: {
+    light: {"dark":false,"bg":"#E8F2F2","surface":"#FFFFFF","border":"#CBDFE1","text":"#192D2E","muted":"#587C80","accent":"#0F766E","accentSoft":"#E9F3F2","onAccent":"#FFFFFF","danger":"#C62828"},
+    dark: {"dark":true,"bg":"#172122","surface":"#222D30","border":"#304346","text":"#EBF2F3","muted":"#7A9599","accent":"#2DD4BF","accentSoft":"#1B3736","onAccent":"#172122","danger":"#EF5350"},
+  },
+  gold: {
+    light: {"dark":false,"bg":"#F3F0E8","surface":"#FFFFFF","border":"#E1D9CE","text":"#2F271B","muted":"#80725C","accent":"#A16207","accentSoft":"#F7F1E9","onAccent":"#FFFFFF","danger":"#C62828"},
+    dark: {"dark":true,"bg":"#221E19","surface":"#2F2A25","border":"#443D34","text":"#F2F0EC","muted":"#988D7F","accent":"#FACC15","accentSoft":"#3E3619","onAccent":"#221E19","danger":"#EF5350"},
+  },
+  plum: {
+    light: {"dark":false,"bg":"#F1E9F3","surface":"#FFFFFF","border":"#DCCCE2","text":"#2A1A2F","muted":"#775A82","accent":"#86198F","accentSoft":"#F4EAF5","onAccent":"#FFFFFF","danger":"#C62828"},
+    dark: {"dark":true,"bg":"#1F1723","surface":"#2C2331","border":"#403147","text":"#F1EBF3","muted":"#917C9B","accent":"#E879F9","accentSoft":"#3B2840","onAccent":"#1F1723","danger":"#EF5350"},
+  },
+  sand: {
+    light: {"dark":false,"bg":"#F2EFED","surface":"#FFFFFF","border":"#DED9D7","text":"#2C2724","muted":"#7A716D","accent":"#78350F","accentSoft":"#F3EDE9","onAccent":"#FFFFFF","danger":"#C62828"},
+    dark: {"dark":true,"bg":"#201E1D","surface":"#2D2A2A","border":"#423D3C","text":"#F1F0EF","muted":"#938D8C","accent":"#D6A86A","accentSoft":"#373028","onAccent":"#201E1D","danger":"#EF5350"},
+  },
 };

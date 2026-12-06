@@ -53,7 +53,7 @@ save it in the sync folder.
 
 ## On your first computer
 
-1. Open **Settings → Sync** and choose **Start syncing…**.
+1. Open **Settings → Sync** and choose **Start syncing**.
 2. Pick a new, empty folder inside your synced storage, for example `G:\My Drive\Keylo`.
 3. Give this device a name, and start.
 
@@ -61,9 +61,9 @@ From a terminal: `keylo sync create "G:\My Drive\Keylo"`.
 
 ## Add another computer
 
-1. On the first computer, choose **Add a device…**, then **Show the code**. Keylo checks it's you
-   first.
-2. On the other computer, open **Settings → Sync → Join another device…**, choose the same folder
+1. On the first computer, choose **Add a device**, then **Show the code**. Keylo checks it's you
+   first, then shows a QR code and the code to type, side by side.
+2. On the other computer, open **Settings → Sync → Join another device**, choose the same folder
    (as it appears on that computer), and type the code.
 
 From a terminal: `keylo sync code` on the first computer, then `keylo sync join FOLDER` on the other.
@@ -73,7 +73,7 @@ different contents, the joining computer's copy is kept as a [conflict](#when-tw
 
 ## Add a phone or tablet
 
-1. On your computer, choose **Add a device…**, open the **QR code** tab and choose **Show the QR code**.
+1. On your computer, choose **Add a device**, then **Show the code**.
 2. On your phone or tablet, open Keylo, then **Settings → Sync with your computer**.
 3. Choose **Scan the QR code** and point the camera at your screen. You can also paste the linking
    code instead.
@@ -104,7 +104,8 @@ folder, the devices and the last result.
 ## What syncs
 
 **Syncs:** every secret with its value and details, moves and renames, custom types, folders with
-their icons, colors, descriptions and rules, and uploaded icons.
+their icons, colors, descriptions and rules, and uploaded icons. Whether a secret or folder is
+[app only](/docs/app-only/) syncs too.
 
 **Doesn't sync:** access keys and what they cover, the activity log, settings, pins and recent
 secrets. These belong to each device, so an agent's key on one computer does nothing on another.
@@ -140,8 +141,8 @@ The mobile app shows the same choices. From a terminal: `keylo sync --delete-mis
 
 ## Removing a device
 
-- **Stop syncing here…** (or `keylo sync leave`) stops syncing on this device. Its secrets stay.
-- `keylo sync forget DEVICE` removes another device's file from the folder.
+- **Stop syncing…**, at the bottom of **Settings → Sync** (or `keylo sync leave`), stops syncing on this device. Its secrets stay.
+- The trash button on another device's card (or `keylo sync forget DEVICE`) removes its file from the folder.
 
 Forgetting a device doesn't take back its code. To lock out a device you no longer trust, stop
 syncing everywhere and start a new sync folder, which makes a new code.

@@ -1,5 +1,5 @@
 /* Keylo's colour themes. The mobile app's palettes are generated from this file (mobile/scripts/themes.mjs):
-   run `npm run themes` in mobile/ after changing it. <html data-theme="quietviolet|graphite|ocean|evergreen|ember"
+   run `npm run themes` in mobile/ after changing it. <html data-theme="quietviolet|graphite|ocean|evergreen|ember|rose|teal|gold|plum|sand"
    data-mode="system|light|dark">. */
 
 :root[data-theme="quietviolet"][data-mode="light"],
@@ -231,6 +231,236 @@
     --accent-soft: #3A2418;
     --row-hover: #2A211B;
     --row-selected: #3E2719;
+    color-scheme: dark;
+  }
+}
+
+/* Five more: rose, teal, gold, plum, sand. Same tokens as above. */
+
+:root[data-theme="rose"][data-mode="light"],
+:root[data-theme="rose"][data-mode="system"] {
+  --bg: #F5E9EC;
+  --surface: #FFFFFF;
+  --sidebar: #FAF3F6;
+  --border: #E4CCD6;
+  --text: #321A23;
+  --muted: #855A6B;
+  --accent: #BE185D;
+  --accent-hover: #A71552;
+  --accent-soft: #F9EAF0;
+  --row-hover: #EFE1E7;
+  --row-selected: #F7E1EA;
+  color-scheme: light;
+}
+
+:root[data-theme="rose"][data-mode="dark"] {
+  --bg: #23171D;
+  --surface: #302329;
+  --sidebar: #281C21;
+  --border: #47313C;
+  --text: #F3EBEF;
+  --muted: #9B7C8A;
+  --accent: #F472B6;
+  --accent-hover: #F580BD;
+  --accent-soft: #3D2635;
+  --row-hover: #372931;
+  --row-selected: #422F3C;
+  color-scheme: dark;
+}
+
+:root[data-theme="teal"][data-mode="light"],
+:root[data-theme="teal"][data-mode="system"] {
+  --bg: #E8F2F2;
+  --surface: #FFFFFF;
+  --sidebar: #F3F9F9;
+  --border: #CBDFE1;
+  --text: #192D2E;
+  --muted: #587C80;
+  --accent: #0F766E;
+  --accent-hover: #0D6861;
+  --accent-soft: #E9F3F2;
+  --row-hover: #E1ECEE;
+  --row-selected: #E0EDEC;
+  color-scheme: light;
+}
+
+:root[data-theme="teal"][data-mode="dark"] {
+  --bg: #172122;
+  --surface: #222D30;
+  --sidebar: #1C2527;
+  --border: #304346;
+  --text: #EBF2F3;
+  --muted: #7A9599;
+  --accent: #2DD4BF;
+  --accent-hover: #42D8C5;
+  --accent-soft: #1B3736;
+  --row-hover: #283437;
+  --row-selected: #243E3E;
+  color-scheme: dark;
+}
+
+:root[data-theme="gold"][data-mode="light"],
+:root[data-theme="gold"][data-mode="system"] {
+  --bg: #F3F0E8;
+  --surface: #FFFFFF;
+  --sidebar: #F9F7F3;
+  --border: #E1D9CE;
+  --text: #2F271B;
+  --muted: #80725C;
+  --accent: #A16207;
+  --accent-hover: #8E5606;
+  --accent-soft: #F7F1E9;
+  --row-hover: #EDE9E2;
+  --row-selected: #F3EBDF;
+  color-scheme: light;
+}
+
+:root[data-theme="gold"][data-mode="dark"] {
+  --bg: #221E19;
+  --surface: #2F2A25;
+  --sidebar: #26231D;
+  --border: #443D34;
+  --text: #F2F0EC;
+  --muted: #988D7F;
+  --accent: #FACC15;
+  --accent-hover: #FAD12C;
+  --accent-soft: #3E3619;
+  --row-hover: #35312C;
+  --row-selected: #433C24;
+  color-scheme: dark;
+}
+
+:root[data-theme="plum"][data-mode="light"],
+:root[data-theme="plum"][data-mode="system"] {
+  --bg: #F1E9F3;
+  --surface: #FFFFFF;
+  --sidebar: #F8F3F9;
+  --border: #DCCCE2;
+  --text: #2A1A2F;
+  --muted: #775A82;
+  --accent: #86198F;
+  --accent-hover: #76167E;
+  --accent-soft: #F4EAF5;
+  --row-hover: #EBE1EE;
+  --row-selected: #EFE1F0;
+  color-scheme: light;
+}
+
+:root[data-theme="plum"][data-mode="dark"] {
+  --bg: #1F1723;
+  --surface: #2C2331;
+  --sidebar: #241C28;
+  --border: #403147;
+  --text: #F1EBF3;
+  --muted: #917C9B;
+  --accent: #E879F9;
+  --accent-hover: #EA86FA;
+  --accent-soft: #3B2840;
+  --row-hover: #322938;
+  --row-selected: #413046;
+  color-scheme: dark;
+}
+
+:root[data-theme="sand"][data-mode="light"],
+:root[data-theme="sand"][data-mode="system"] {
+  --bg: #F2EFED;
+  --surface: #FFFFFF;
+  --sidebar: #F8F7F6;
+  --border: #DED9D7;
+  --text: #2C2724;
+  --muted: #7A716D;
+  --accent: #78350F;
+  --accent-hover: #6A2F0D;
+  --accent-soft: #F3EDE9;
+  --row-hover: #ECE9E8;
+  --row-selected: #EDE5E0;
+  color-scheme: light;
+}
+
+:root[data-theme="sand"][data-mode="dark"] {
+  --bg: #201E1D;
+  --surface: #2D2A2A;
+  --sidebar: #252222;
+  --border: #423D3C;
+  --text: #F1F0EF;
+  --muted: #938D8C;
+  --accent: #D6A86A;
+  --accent-hover: #DAB179;
+  --accent-soft: #373028;
+  --row-hover: #333131;
+  --row-selected: #3E3731;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="rose"][data-mode="system"] {
+    --bg: #23171D;
+    --surface: #302329;
+    --sidebar: #281C21;
+    --border: #47313C;
+    --text: #F3EBEF;
+    --muted: #9B7C8A;
+    --accent: #F472B6;
+    --accent-hover: #F580BD;
+    --accent-soft: #3D2635;
+    --row-hover: #372931;
+    --row-selected: #422F3C;
+    color-scheme: dark;
+  }
+  :root[data-theme="teal"][data-mode="system"] {
+    --bg: #172122;
+    --surface: #222D30;
+    --sidebar: #1C2527;
+    --border: #304346;
+    --text: #EBF2F3;
+    --muted: #7A9599;
+    --accent: #2DD4BF;
+    --accent-hover: #42D8C5;
+    --accent-soft: #1B3736;
+    --row-hover: #283437;
+    --row-selected: #243E3E;
+    color-scheme: dark;
+  }
+  :root[data-theme="gold"][data-mode="system"] {
+    --bg: #221E19;
+    --surface: #2F2A25;
+    --sidebar: #26231D;
+    --border: #443D34;
+    --text: #F2F0EC;
+    --muted: #988D7F;
+    --accent: #FACC15;
+    --accent-hover: #FAD12C;
+    --accent-soft: #3E3619;
+    --row-hover: #35312C;
+    --row-selected: #433C24;
+    color-scheme: dark;
+  }
+  :root[data-theme="plum"][data-mode="system"] {
+    --bg: #1F1723;
+    --surface: #2C2331;
+    --sidebar: #241C28;
+    --border: #403147;
+    --text: #F1EBF3;
+    --muted: #917C9B;
+    --accent: #E879F9;
+    --accent-hover: #EA86FA;
+    --accent-soft: #3B2840;
+    --row-hover: #322938;
+    --row-selected: #413046;
+    color-scheme: dark;
+  }
+  :root[data-theme="sand"][data-mode="system"] {
+    --bg: #201E1D;
+    --surface: #2D2A2A;
+    --sidebar: #252222;
+    --border: #423D3C;
+    --text: #F1F0EF;
+    --muted: #938D8C;
+    --accent: #D6A86A;
+    --accent-hover: #DAB179;
+    --accent-soft: #373028;
+    --row-hover: #333131;
+    --row-selected: #3E3731;
     color-scheme: dark;
   }
 }

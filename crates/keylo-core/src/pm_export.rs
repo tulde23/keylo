@@ -272,6 +272,7 @@ mod tests {
 
     fn info(name: &str, type_id: Option<&str>, fields: &[(&str, &str)]) -> SecretInfo {
         SecretInfo {
+            visibility: None,
             name: name.into(),
             category: Some("Work".into()),
             username: None,

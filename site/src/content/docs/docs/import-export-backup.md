@@ -9,7 +9,7 @@ on the command line, so a script or agent can't quietly dump your vault. Backups
 ## Import from another password manager
 
 1. Export your passwords as a CSV file from the other app.
-2. In Keylo, open **Settings → Backup & import → Import passwords…**, or drop the file on the window.
+2. In Keylo, open **Settings → Backup & import → Import passwords**, or drop the file on the window.
 3. Check the preview, then import.
 
 | From | Where to export (menus vary by version) |
@@ -42,7 +42,7 @@ importing.
 
 ## Export to another password manager
 
-**Settings → Backup & import → Export passwords…** writes a CSV in one of two formats:
+**Settings → Backup & import → Export passwords** writes a CSV in one of two formats:
 
 | Format | For |
 |---|---|
@@ -57,7 +57,7 @@ somewhere that doesn't sync, and delete it after importing.
 A backup is one encrypted file with everything: every secret's value and details, folders, custom
 types and icons. It opens on any computer, on Windows, macOS or Linux.
 
-- **App:** **Settings → Backup & import → Back up…** and **Restore…**.
+- **App:** **Settings → Backup & import → Back up** and **Restore**.
 - **Terminal:**
 
   ```bash
@@ -68,6 +68,7 @@ types and icons. It opens on any computer, on Windows, macOS or Linux.
 
 - The password needs at least 10 characters, and can't be an obvious one. The app can make a strong
   one for you.
+- [App-only](/docs/app-only/) settings come back with a restore.
 - Restoring skips secrets you already have, unless you choose to replace them (`--overwrite`).
 - Making a backup always asks for your identity check.
 

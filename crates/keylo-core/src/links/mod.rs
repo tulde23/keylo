@@ -316,6 +316,7 @@ pub fn draft(name: &str, link: &Link, category: Option<&str>, notes: Option<&str
         f.insert(ENV_NAMES_KEY.into(), fit(&text.join(";")));
     }
     SecretDraft {
+        visibility: None,
         name: name.into(),
         value: zeroize::Zeroizing::new(b"{}".to_vec()),
         category: category.map(str::to_string),
@@ -603,6 +604,7 @@ mod tests {
 
     pub(crate) fn info_from(draft: &SecretDraft) -> SecretInfo {
         SecretInfo {
+            visibility: None,
             name: draft.name.clone(),
             category: draft.category.clone(),
             username: None,

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { Check, Folder, KeyRound, Monitor, Plus, RefreshCw, Search, Server, Trash2, UploadCloud } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Check, Copy, Folder, KeyRound, Monitor, Plus, RefreshCw, Search, Server, TerminalSquare, Trash2, UploadCloud } from "lucide-react";
 import { api, message, type HeadlessEntry, type HeadlessSsh, type HeadlessState, type HeadlessStatus, type Secret } from "../api";
 import type { Run } from "../App";
 import { Modal, SecretIcon, useToast } from "./ui";
@@ -83,54 +83,98 @@ export default function HeadlessSection({ run, secrets, verifierName }: { run: R
     if (w === "folder" && saved !== "folder") chooseFolder();
   };
 
-  return (
-    <section className="card hl">
-      <header className="hl-head">
-        <div>
-          <h2>Headless access</h2>
-          <p className="muted">Use chosen secrets where your keychain can't reach: SSH, WSL, containers and CI.</p>
-        </div>
-        {anySync && (
-          <span className={`hl-pill ${status.armed ? "on" : ""}`}
-            title={status.armed ? "Changes publish on their own until Keylo locks or quits." : "Publish once to turn on auto-sync for this session."}>
-            <RefreshCw size={13} /> {status.armed ? "Auto-sync on" : "Auto-sync off"}
-          </span>
-        )}
-      </header>
+  const place = status.ssh ? status.ssh.host : status.target ? "the folder" : saved === "machine" ? "this machine" : null;
+  const publishNow = () => setDialog("publish");
+  const canPublish = status.supported && publishable.length > 0;
+  let tone = "idle";
+  let headline = "Choose where to publish, then what";
+  let detail: React.ReactNode = "Keylo writes a separate vault file there, locked with a passphrase, holding only the secrets you pick.";
+  if (saved && publishable.length === 0) {
+    headline = "Add the secrets it needs";
+    detail = `They'll be published to ${place}.`;
+  } else if (saved && !status.exists) {
+    tone = "new";
+    headline = `Ready to publish ${publishable.length} secret${publishable.length === 1 ? "" : "s"}`;
+    detail = `Nothing is on ${place} yet. Publishing sets its passphrase.`;
+  } else if (saved && (changed || pending)) {
+    tone = "warnish";
+    headline = [changed && `${changed} changed`, pending && `${pending} not published`].filter(Boolean).join(", ");
+    detail = `Publish again to update ${place}.`;
+  } else if (saved) {
+    tone = "ok";
+    headline = "Up to date";
+    detail = `${publishable.length} secret${publishable.length === 1 ? "" : "s"} on ${place}.${anySync ? (status.armed ? " Changes publish on their own until Keylo locks." : " Publish once to turn on auto-sync for this session.") : ""}`;
+  }
 
-      <div className="hl-step">
-        <div className="hl-step-title"><span className="hl-num">1</span>Where</div>
+  return (
+    <>
+      <section className="card hl">
+        <div className="card-header">
+          <div>
+            <h2 className="critical-title neutral"><TerminalSquare size={18} aria-hidden /> Headless access</h2>
+            <p className="muted">
+              <b>Headless</b> means somewhere with no screen to sign in on: a server, a container, WSL, or an SSH session into a
+              computer. Windows Hello and your keychain don't work there, so Keylo copies just the secrets you pick into a separate
+              vault file that opens with a passphrase.
+            </p>
+          </div>
+          {anySync && (
+            <span className={`hl-pill ${status.armed ? "on" : ""}`}
+              title={status.armed ? "Changes publish on their own until Keylo locks or quits." : "Publish once to turn on auto-sync for this session."}>
+              <RefreshCw size={13} /> {status.armed ? "Auto-sync on" : "Auto-sync off"}
+            </span>
+          )}
+        </div>
+        <div className={`update-panel ${tone}`} role="status">
+          <span className="update-panel-icon">
+            {tone === "ok" ? <CheckCircle2 size={22} aria-hidden /> : tone === "warnish" ? <AlertTriangle size={22} aria-hidden /> : <UploadCloud size={22} aria-hidden />}
+          </span>
+          <div className="update-panel-text">
+            <strong>{headline}</strong>
+            <span className="muted small-text">{detail}</span>
+          </div>
+          <div className="update-panel-actions">
+            <button className={`button${tone === "ok" ? "" : " primary"}`} disabled={!canPublish} onClick={publishNow}
+              title={!status.supported ? "Choose where to publish first." : publishable.length === 0 ? "Add a secret first." : undefined}>
+              <UploadCloud size={15} /> {tone === "ok" ? "Publish again" : "Publish"}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section className="card hl">
+        <h2 className="hl-card-title"><span className="hl-num">1</span> Where it goes</h2>
         <div className="hl-where" role="radiogroup" aria-label="Publish to">
           {status.localTarget && (
-            <WhereTile icon={<Monitor size={20} />} title="This machine" sub="SSH sessions here" on={shown === "machine"} onClick={() => pick("machine")} />
+            <WhereTile icon={<Monitor size={20} />} title="This machine" sub="SSH sessions into it" on={shown === "machine"} onClick={() => pick("machine")} />
           )}
           <WhereTile icon={<Folder size={20} />} title="A folder" sub="WSL or a container" on={shown === "folder"} onClick={() => pick("folder")} />
-          <WhereTile icon={<Server size={20} />} title="A server" sub="Over SSH" on={shown === "server"} onClick={() => pick("server")} />
+          <WhereTile icon={<Server size={20} />} title="A server" sub="Sent over SSH" on={shown === "server"} onClick={() => pick("server")} />
         </div>
-
         {shown === "folder" && (
-          <div className="hl-detail">
+          <div className="about-folder">
+            <Folder size={16} aria-hidden />
             {status.target
-              ? <span className="mono hl-path">{status.target}</span>
-              : <span className="muted">For WSL, pick <span className="mono">{"\\wsl$\Ubuntu\home\you\.local\share\Keylo"}</span></span>}
+              ? <code className="about-folder-path">{status.target}</code>
+              : <span className="muted small-text about-folder-path">For WSL, pick <span className="mono">{"\\\\wsl$\\Ubuntu\\home\\you\\.local\\share\\Keylo"}</span></span>}
             <button className="button small" onClick={chooseFolder}>{status.target ? "Change…" : "Choose folder…"}</button>
           </div>
         )}
         {shown === "server" && (
           <ServerForm saved={status.ssh} onSaved={() => { setWhere(null); toast("Connected. Publishing now goes to that server."); load(); }} />
         )}
-        {shown === null && <p className="hl-hint">Choose where the vault file goes.</p>}
-      </div>
+      </section>
 
-      <div className="hl-step">
-        <div className="hl-step-title">
-          <span className="hl-num">2</span>What
-          {entries.length > 0 && <span className="muted hl-count">{entries.length} secret{entries.length === 1 ? "" : "s"}</span>}
-          <button className="button small hl-add" onClick={() => setDialog("add")}><Plus size={15} /> Add</button>
+      <section className="card hl">
+        <div className="card-header">
+          <h2 className="hl-card-title"><span className="hl-num">2</span> What it gets
+            {entries.length > 0 && <span className="muted hl-count">{entries.length} secret{entries.length === 1 ? "" : "s"}</span>}
+          </h2>
+          <button className="button small" onClick={() => setDialog("add")}><Plus size={15} /> Add</button>
         </div>
         {entries.length === 0 && status.folders.length === 0 ? (
           <button className="hl-empty" onClick={() => setDialog("add")}>
-            <Plus size={18} /> Add the secrets or folders this machine needs
+            <Plus size={18} /> Add the secrets or folders it needs
           </button>
         ) : (
           <ul className="hl-list">
@@ -169,31 +213,10 @@ export default function HeadlessSection({ run, secrets, verifierName }: { run: R
             })}
           </ul>
         )}
-      </div>
+      </section>
 
-      <footer className="hl-foot">
-        <div className="hl-summary">
-          {changed > 0 && <span className="hl-state warn">{changed} changed</span>}
-          {pending > 0 && <span className="hl-state idle">{pending} not published</span>}
-          {changed === 0 && pending === 0 && publishable.length > 0 && <span className="hl-state ok"><Check size={12} /> Up to date</span>}
-        </div>
-        <button className="button primary hl-publish" disabled={!status.supported || publishable.length === 0}
-          title={!status.supported ? "Choose where to publish first." : publishable.length === 0 ? "Add a secret first." : undefined}
-          onClick={() => setDialog("publish")}>
-          <UploadCloud size={17} /> Publish {publishable.length > 0 ? publishable.length : ""}
-        </button>
-      </footer>
-
-      {saved && saved !== "machine" && (
-        <details className="hl-howto">
-          <summary>How to use it on {saved === "server" ? "the server" : "the other machine"}</summary>
-          <p>
-            Keylo there reads <span className="mono">headless-vault.json</span> from{" "}
-            <span className="mono">{status.ssh?.dir ?? "~/.local/share/Keylo"}</span>
-            {status.ssh && status.ssh.dir !== "~/.local/share/Keylo" ? <> (set <span className="mono">KEYLO_HOME</span> to it)</> : <>, or the folder in <span className="mono">KEYLO_HOME</span></>}.
-            Give it the passphrase in <span className="mono">KEYLO_PASSPHRASE_FILE</span> or at the prompt.
-          </p>
-        </details>
+      {saved && (
+        <HowToUse where={saved} target={status.target} ssh={status.ssh} example={publishable[0]?.name ?? null} />
       )}
 
       {dialog === "add" && (
@@ -205,7 +228,7 @@ export default function HeadlessSection({ run, secrets, verifierName }: { run: R
       )}
       {dialog === "publish" && (
         <PublishDialog creating={!status.exists} count={publishable.length} verifierName={verifierName}
-          place={status.ssh ? status.ssh.host : status.target ? "the folder" : "this machine"}
+          place={place ?? "this machine"}
           onClose={() => setDialog(null)} onDone={(r) => {
             setDialog(null);
             const parts = [`Published ${r.written} secret${r.written === 1 ? "" : "s"}`];
@@ -216,6 +239,81 @@ export default function HeadlessSection({ run, secrets, verifierName }: { run: R
             load();
           }} />
       )}
+    </>
+  );
+}
+
+/** A shell command with a copy button. */
+function Cmd({ children }: { children: string }) {
+  const toast = useToast();
+  return (
+    <div className="hl-cmd">
+      <pre>{children}</pre>
+      <button className="icon-button small" aria-label="Copy" title="Copy"
+        onClick={async () => { await navigator.clipboard.writeText(children); toast("Copied."); }}><Copy size={14} /></button>
+    </div>
+  );
+}
+
+/** How to use the published vault where it went: numbered steps with commands to copy. */
+function HowToUse({ where, target, ssh, example }: { where: Where; target: string | null; ssh: HeadlessSsh | null; example: string | null }) {
+  const name = example ?? "db-password";
+  const envName = name.split("/").pop()!.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").toUpperCase() || "SECRET";
+  const run = `keylo run --env ${envName}=${name.includes(" ") ? `"${name}"` : name} -- ./your-command`;
+  const isWsl = !!target && /^\\\\(wsl\$|wsl\.localhost)\\/i.test(target);
+  const defaultDir = "~/.local/share/Keylo";
+  const customDir = ssh && ssh.dir && ssh.dir !== defaultDir ? ssh.dir : null;
+
+  let title: string;
+  let steps: { title: string; text?: React.ReactNode; cmd?: string }[];
+  if (where === "machine") {
+    title = "Use it in an SSH session";
+    steps = [
+      { title: "Connect to this computer over SSH", text: "Keylo notices it's an SSH session and opens the headless vault instead. The desktop keeps using its own vault." },
+      { title: "Use a secret", text: "Keylo asks for the headless vault's passphrase.", cmd: run },
+    ];
+  } else if (where === "server") {
+    title = `Use it on ${ssh?.host ?? "the server"}`;
+    steps = [
+      { title: "Install Keylo there", text: <>The Linux package gives the server the <code>keylo</code> command. It doesn't need the app.</> },
+      ...(customDir ? [{ title: "Point Keylo at the folder", text: "You published to a folder other than the usual one.", cmd: `export KEYLO_HOME=${customDir}` }] : []),
+      { title: "Give it the passphrase in a file", text: "This reads it without showing it or saving it in shell history, into a file only you can read.", cmd: "(umask 077; read -rsp 'Passphrase: ' P; printf '%s' \"$P\" > ~/.keylo-pass)\nexport KEYLO_PASSPHRASE_FILE=~/.keylo-pass" },
+      { title: "Use a secret", cmd: run },
+    ];
+  } else if (isWsl) {
+    title = "Use it in WSL";
+    steps = [
+      { title: "Install Keylo in WSL", text: <>The Linux package gives WSL the <code>keylo</code> command. It finds the published file on its own.</> },
+      { title: "Use a secret", text: "Keylo asks for the headless vault's passphrase.", cmd: run },
+    ];
+  } else {
+    title = "Use it in a container";
+    steps = [
+      { title: "Install Keylo in the image", text: <>The Linux package gives the container the <code>keylo</code> command.</> },
+      { title: "Mount the folder and pass the passphrase as a file", text: <>A file doesn't show up in <code>docker inspect</code>. In compose.yaml:</>,
+        cmd: `volumes:\n  - ${target ?? "./keylo"}:/keylo:ro\nenvironment:\n  KEYLO_HOME: /keylo\n  KEYLO_PASSPHRASE_FILE: /run/secrets/keylo_passphrase\nsecrets:\n  - keylo_passphrase` },
+      { title: "Use a secret", cmd: run },
+    ];
+  }
+
+  return (
+    <section className="card hl">
+      <h2 className="hl-card-title"><span className="hl-num">3</span> {title}</h2>
+      <ol className="hl-steps">
+        {steps.map((s, i) => (
+          <li key={i}>
+            <span className="hl-step-num">{i + 1}</span>
+            <div className="hl-step-body">
+              <strong>{s.title}</strong>
+              {s.text && <p className="muted small-text">{s.text}</p>}
+              {s.cmd && <Cmd>{s.cmd}</Cmd>}
+            </div>
+          </li>
+        ))}
+      </ol>
+      <p className="muted small-text hl-steps-foot">
+        The file holds a copy: changes made there are replaced by your next publish. <button className="linklike" onClick={() => api.openDocs().catch(() => {})}>More in the docs</button>
+      </p>
     </section>
   );
 }
@@ -363,8 +461,8 @@ function AddDialog({ secrets, chosen, chosenFolders, run, onClose, onAdded }: {
         </button>
       </>}>
       <p className="muted small-text">
-        Choose a folder to include every secret in it, now and later. File-backed or large values (certificates,
-        big files) can't be published yet and are shown disabled.
+        Choose a folder to include every secret in it, now and later. App-only secrets, and files or large values
+        (certificates, big files), can't be published and are shown disabled.
       </p>
       <div className="pick-search">
         <Search size={14} className="muted" />
@@ -389,11 +487,11 @@ function AddDialog({ secrets, chosen, chosenFolders, run, onClose, onAdded }: {
           const on = picked.includes(s.name);
           return (
             <li key={s.name}>
-              <label className={`pick-row${on ? " on" : ""}`} title={s.fileBacked ? "File-backed — can't be published yet" : undefined}>
-                <input type="checkbox" checked={on} disabled={s.fileBacked} onChange={() => toggle(s.name)} />
+              <label className={`pick-row${on ? " on" : ""}`} title={s.appOnly ? "Set to Keylo app only: it can't be published" : s.fileBacked ? "File-backed: can't be published yet" : undefined}>
+                <input type="checkbox" checked={on} disabled={s.fileBacked || !!s.appOnly} onChange={() => toggle(s.name)} />
                 <SecretIcon secret={s} size={22} />
                 <span className="pick-name">{s.name}</span>
-                {s.fileBacked ? <small className="muted">file-backed</small> : s.category && <small className="muted">{s.category}</small>}
+                {s.appOnly ? <small className="muted">app only</small> : s.fileBacked ? <small className="muted">file-backed</small> : s.category && <small className="muted">{s.category}</small>}
               </label>
             </li>
           );

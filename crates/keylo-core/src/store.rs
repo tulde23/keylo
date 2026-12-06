@@ -34,6 +34,9 @@ const TYPE_ATTRIBUTE: &str = "KeyloType";
 const FIELD_ATTRIBUTE_PREFIX: &str = "KeyloField:";
 const EGRESS_ATTRIBUTE: &str = "KeyloEgress";
 const COMMAND_ATTRIBUTE: &str = "KeyloCommand";
+/// The secret's own app-only choice ("app" or "agents"; absent: follow its type). Signed with the
+/// allowlists. See [`crate::visibility`].
+const VISIBILITY_ATTRIBUTE: &str = "KeyloVisibility";
 /// Set on a secret whose value is bytes, not text: the kind ("PKCS#12", "Binary"…). A display hint
 /// only (lists show it without decrypting); see [`crate::binary`].
 const BINARY_ATTRIBUTE: &str = "KeyloBinary";
@@ -60,11 +63,20 @@ struct Signed {
 }
 
 impl Signed {
-    fn ok(&self, name: &str, egress: &[String], commands: &[String]) -> bool {
-        policy::secret_policy_ok(&self.map, self.protected, name, egress, commands)
+    fn ok(&self, name: &str, egress: &[String], commands: &[String], visibility: Option<&str>) -> bool {
+        policy::secret_policy_ok(&self.map, self.protected, name, egress, commands, visibility)
     }
 }
 
+
+/// A secret's own policy exactly as stored (unverified). See [`SecretStore::stored_policy`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredPolicy {
+    pub egress: Vec<String>,
+    pub commands: Vec<String>,
+    /// "app", "agents", or `None`.
+    pub visibility: Option<String>,
+}
 
 pub struct SecretStore {
     prefix: String,
@@ -111,7 +123,11 @@ impl SecretStore {
                 continue;
             }
             let name = &d.target[self.prefix.len()..];
-            let digest = policy::secret_digest(&stored_rules(d.attribute(EGRESS_ATTRIBUTE)), &stored_rules(d.attribute(COMMAND_ATTRIBUTE)));
+            let digest = policy::secret_digest(
+                &stored_rules(d.attribute(EGRESS_ATTRIBUTE)),
+                &stored_rules(d.attribute(COMMAND_ATTRIBUTE)),
+                d.attribute(VISIBILITY_ATTRIBUTE),
+            );
             if !digest.is_empty() {
                 map.insert(name.to_lowercase(), digest);
             }
@@ -150,24 +166,27 @@ impl SecretStore {
         Ok(creds().read_details(&self.target(name))?.and_then(|d| self.to_info(&d, &self.signed())))
     }
 
-    /// A secret's egress and command rules exactly as stored (unverified), for reviewing an outside
-    /// change: a tampered secret reads back denied, so this is the only way to see what was written.
-    pub fn stored_policy(&self, name: &str) -> Result<Option<(Vec<String>, Vec<String>)>> {
-        Ok(creds()
-            .read_details(&self.target(name))?
-            .map(|d| (stored_rules(d.attribute(EGRESS_ATTRIBUTE)), stored_rules(d.attribute(COMMAND_ATTRIBUTE)))))
+    /// A secret's egress and command rules and app-only choice exactly as stored (unverified), for
+    /// reviewing an outside change: a tampered secret reads back denied, so this is the only way to see
+    /// what was written.
+    pub fn stored_policy(&self, name: &str) -> Result<Option<StoredPolicy>> {
+        Ok(creds().read_details(&self.target(name))?.map(|d| StoredPolicy {
+            egress: stored_rules(d.attribute(EGRESS_ATTRIBUTE)),
+            commands: stored_rules(d.attribute(COMMAND_ATTRIBUTE)),
+            visibility: crate::visibility::normalize(d.attribute(VISIBILITY_ATTRIBUTE)).map(str::to_string),
+        }))
     }
 
     /// Accepts a secret's stored rules as they are (after the user reviewed an outside or synced
     /// change): signs them, so the secret stops failing closed. Needs a live approval under
     /// presence-strength protection.
     pub fn accept_policy(&self, name: &str) -> Result<()> {
-        let Some((egress, commands)) = self.stored_policy(name)? else {
+        let Some(p) = self.stored_policy(name)? else {
             return Err(Error::NotFound(name.to_string()));
         };
         policy::ensure_approved(&format!("the rules for '{name}'"))?;
-        policy::set_secret_policy_in(&self.data_dir, name.trim(), Some((&egress, &commands)))?;
-        changes::record(&self.data_dir, Change::new("policy-accept").secret(name.trim()).fields(&["egress", "commands"]));
+        policy::set_secret_policy_in(&self.data_dir, name.trim(), Some((&p.egress, &p.commands, p.visibility.as_deref())))?;
+        changes::record(&self.data_dir, Change::new("policy-accept").secret(name.trim()).fields(&["egress", "commands", "visibility"]));
         Ok(())
     }
 
@@ -284,18 +303,28 @@ impl SecretStore {
         // edit can't drop them); `Some` replaces; an empty result stores no attribute.
         let signed = self.signed();
         let prev_rules = |attr: &str| previous.as_ref().map(|p| stored_rules(p.attributes.get(attr).map(String::as_str))).unwrap_or_default();
+        let prev_visibility = previous
+            .as_ref()
+            .and_then(|p| crate::visibility::normalize(p.attributes.get(VISIBILITY_ATTRIBUTE).map(String::as_str)));
         let prev_tampered = match (&previous, original_name) {
-            (Some(_), Some(original)) => !signed.ok(original, &prev_rules(EGRESS_ATTRIBUTE), &prev_rules(COMMAND_ATTRIBUTE)),
+            (Some(_), Some(original)) => !signed.ok(original, &prev_rules(EGRESS_ATTRIBUTE), &prev_rules(COMMAND_ATTRIBUTE), prev_visibility),
             _ => false,
         };
         let clean = |rules: &Vec<String>| rules.iter().map(|r| r.trim().to_string()).filter(|r| !r.is_empty()).collect::<Vec<_>>();
         // A secret whose rules were changed outside Keylo keeps them only on an edit that leaves both
         // alone (it stays tampered, and denied). Setting one of them signs the other as deny-all,
         // never as the outside change.
-        let keep_tampered = prev_tampered && draft.egress.is_none() && draft.commands.is_none();
+        let keep_tampered = prev_tampered && draft.egress.is_none() && draft.commands.is_none() && draft.visibility.is_none();
         let kept = |attr: &str| if prev_tampered && !keep_tampered { vec![crate::categories::DENY_ALL.to_string()] } else { prev_rules(attr) };
         let egress = draft.egress.as_ref().map(clean).unwrap_or_else(|| kept(EGRESS_ATTRIBUTE));
         let commands = draft.commands.as_ref().map(clean).unwrap_or_else(|| kept(COMMAND_ATTRIBUTE));
+        // The app-only choice: `None` keeps it; a tampered secret whose rules are being reset becomes
+        // app-only rather than keep an outside change.
+        let visibility: Option<&str> = match draft.visibility.as_deref() {
+            Some(v) => crate::visibility::normalize(Some(v)),
+            None if prev_tampered && !keep_tampered => Some(crate::visibility::APP),
+            None => prev_visibility,
+        };
 
         // What the signed map must say afterwards; refuse before writing anything if that needs a
         // signature we can't make.
@@ -308,7 +337,7 @@ impl SecretStore {
                 after.insert(key.clone(), d);
             }
         }
-        let digest = policy::secret_digest(&egress, &commands);
+        let digest = policy::secret_digest(&egress, &commands, visibility);
         if !keep_tampered {
             if digest.is_empty() {
                 after.remove(&key);
@@ -349,6 +378,9 @@ impl SecretStore {
         }
         if !commands.is_empty() {
             attributes.insert(COMMAND_ATTRIBUTE.to_string(), commands.join("\n"));
+        }
+        if let Some(v) = visibility {
+            attributes.insert(VISIBILITY_ATTRIBUTE.to_string(), v.to_string());
         }
         if let Some(kind) = crate::binary::describe(&draft.value) {
             attributes.insert(BINARY_ATTRIBUTE.to_string(), kind.to_string());
@@ -413,7 +445,7 @@ impl SecretStore {
                 }
             }
             if !keep_tampered {
-                policy::set_secret_policy_in(&self.data_dir, &name, Some((&egress, &commands)))?;
+                policy::set_secret_policy_in(&self.data_dir, &name, Some((&egress, &commands, visibility)))?;
             }
         }
 
@@ -450,7 +482,7 @@ impl SecretStore {
         add_type_attributes(&mut attributes, info.type_id.as_deref(), &info.fields)?;
         // The policy attributes carry over exactly as stored (a restyle mustn't change or sign them),
         // and so does the binary mark (the value isn't touched).
-        for attr in [EGRESS_ATTRIBUTE, COMMAND_ATTRIBUTE, BINARY_ATTRIBUTE] {
+        for attr in [EGRESS_ATTRIBUTE, COMMAND_ATTRIBUTE, VISIBILITY_ATTRIBUTE, BINARY_ATTRIBUTE] {
             if let Some(v) = details.attribute(attr).filter(|v| !v.is_empty()) {
                 attributes.insert(attr.to_string(), v.to_string());
             }
@@ -660,9 +692,10 @@ impl SecretStore {
         let category = crate::category::parent(&name).map(str::to_string).or_else(|| non_empty(CATEGORY_ATTRIBUTE));
         let mut egress = stored_rules(raw.attribute(EGRESS_ATTRIBUTE));
         let mut commands = stored_rules(raw.attribute(COMMAND_ATTRIBUTE));
+        let visibility = crate::visibility::normalize(raw.attribute(VISIBILITY_ATTRIBUTE));
         // Rules changed outside Keylo fail closed: nothing matches DENY_ALL, so every egress and
-        // command check denies, and the flag lets the UI explain.
-        let policy_tampered = !signed.ok(&name, &egress, &commands);
+        // command check denies, the secret counts as app-only, and the flag lets the UI explain.
+        let policy_tampered = !signed.ok(&name, &egress, &commands, visibility);
         if policy_tampered {
             egress = vec![crate::categories::DENY_ALL.to_string()];
             commands = vec![crate::categories::DENY_ALL.to_string()];
@@ -683,6 +716,7 @@ impl SecretStore {
             commands,
             policy_tampered,
             binary: non_empty(BINARY_ATTRIBUTE),
+            visibility: visibility.map(str::to_string),
         })
     }
 
@@ -728,11 +762,12 @@ impl SecretStore {
     /// `secret-policy.json` is left alone). For a policy change that arrived by sync: once protection
     /// is on, the secret reads as tampered (fails closed) until the user reviews it and
     /// [`Self::accept_policy`]. Everything else about the item is kept.
-    pub fn write_unsigned_policy(&self, name: &str, egress: &[String], commands: &[String]) -> Result<()> {
+    pub fn write_unsigned_policy(&self, name: &str, egress: &[String], commands: &[String], visibility: Option<&str>) -> Result<()> {
         let raw = creds().read(&self.target(name))?.ok_or_else(|| Error::NotFound(name.to_string()))?;
         let mut attributes = raw.attributes.clone();
         let clean = |rules: &[String]| rules.iter().map(|r| r.trim()).filter(|r| !r.is_empty()).collect::<Vec<_>>().join("\n");
-        for (attr, rules) in [(EGRESS_ATTRIBUTE, clean(egress)), (COMMAND_ATTRIBUTE, clean(commands))] {
+        let visibility = crate::visibility::normalize(visibility).unwrap_or_default().to_string();
+        for (attr, rules) in [(EGRESS_ATTRIBUTE, clean(egress)), (COMMAND_ATTRIBUTE, clean(commands)), (VISIBILITY_ATTRIBUTE, visibility)] {
             if rules.is_empty() {
                 attributes.remove(attr);
             } else {
@@ -878,7 +913,7 @@ fn record_save(dir: &Path, name: &str, original: Option<&str>, added: bool, mut 
             None => return,
         }
     } else {
-        let op = if fields.iter().all(|f| f == "egress" || f == "commands") { "policy-update" } else { "update" };
+        let op = if fields.iter().all(|f| f == "egress" || f == "commands" || f == "visibility") { "policy-update" } else { "update" };
         let mut c = Change::new(op).secret(name);
         if let Some(old) = renamed_from {
             fields.push("path".into());
@@ -902,6 +937,7 @@ fn attribute_field(attribute: &str) -> Option<String> {
             TYPE_ATTRIBUTE => "type",
             EGRESS_ATTRIBUTE => "egress",
             COMMAND_ATTRIBUTE => "commands",
+            VISIBILITY_ATTRIBUTE => "visibility",
             _ => return None,
         }
         .to_string(),
@@ -1139,5 +1175,58 @@ mod tests {
         // Delete drops the entry.
         assert!(store.delete("api2").unwrap());
         assert!(!policy::secret_policies_in(&dir).0.contains_key("api2"));
+    }
+
+    fn with_visibility(name: &str, visibility: Option<&str>) -> SecretDraft {
+        SecretDraft { visibility: visibility.map(str::to_string), ..draft(name, "v", None) }
+    }
+
+    #[test]
+    fn the_app_only_choice_is_signed_and_kept() {
+        let (store, dir) = protected_store();
+        let saved = store.save(&with_visibility("passport", Some("app")), None).unwrap();
+        assert_eq!(saved.visibility.as_deref(), Some(crate::visibility::APP));
+        assert!(!saved.policy_tampered);
+        assert!(policy::secret_policies_in(&dir).0.contains_key("passport"));
+        // A save that doesn't mention it keeps it.
+        let again = store.save(&draft("passport", "v2", None), Some("passport")).unwrap();
+        assert_eq!(again.visibility.as_deref(), Some(crate::visibility::APP));
+        // "" clears it.
+        let cleared = store.save(&with_visibility("passport", Some("")), Some("passport")).unwrap();
+        assert_eq!(cleared.visibility, None);
+        assert!(!cleared.policy_tampered);
+    }
+
+    #[test]
+    fn opening_up_an_app_only_secret_outside_keylo_fails_closed() {
+        let (store, _dir) = protected_store();
+        store.save(&with_visibility("passport", Some("app")), None).unwrap();
+        edit_outside(&store, "passport", VISIBILITY_ATTRIBUTE, Some("agents"));
+        let info = store.find("passport").unwrap().unwrap();
+        assert!(info.policy_tampered);
+        assert_eq!(info.egress, vec![DENY_ALL.to_string()]);
+        // Removing the choice altogether is a change too.
+        store.save(&with_visibility("id", Some("app")), None).unwrap();
+        edit_outside(&store, "id", VISIBILITY_ATTRIBUTE, None);
+        assert!(store.find("id").unwrap().unwrap().policy_tampered);
+    }
+
+    #[test]
+    fn resetting_a_tampered_secrets_rules_makes_it_app_only() {
+        let (store, _dir) = protected_store();
+        store.save(&draft("api", "v1", Some(&["api.example.com"])), None).unwrap();
+        edit_outside(&store, "api", EGRESS_ATTRIBUTE, Some("evil.example.net"));
+        let reset = store.save(&draft("api", "v1", Some(&[])), Some("api")).unwrap();
+        assert!(!reset.policy_tampered);
+        assert_eq!(reset.visibility.as_deref(), Some(crate::visibility::APP));
+    }
+
+    #[test]
+    fn rules_signed_before_app_only_existed_still_verify() {
+        let (store, dir) = protected_store();
+        store.save(&draft("api", "v1", Some(&["api.example.com"])), None).unwrap();
+        let (map, _) = policy::secret_policies_in(&dir);
+        assert_eq!(map["api"], policy::secret_digest(&["api.example.com".to_string()], &[], None));
+        assert!(!store.find("api").unwrap().unwrap().policy_tampered);
     }
 }

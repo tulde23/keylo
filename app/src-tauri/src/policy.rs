@@ -39,6 +39,8 @@ pub struct SecretPolicyReview {
     pub name: String,
     pub egress: Vec<String>,
     pub commands: Vec<String>,
+    /// The stored app-only choice: "app", "agents", or none.
+    pub visibility: Option<String>,
 }
 
 fn unlocked(state: &State<'_, AppState>) -> bool {
@@ -115,9 +117,8 @@ pub async fn policy_protect(window: WebviewWindow, state: State<'_, AppState>) -
 #[tauri::command]
 pub fn policy_secret_review(state: State<'_, AppState>, name: String) -> Res<SecretPolicyReview> {
     require_unlocked(&state)?;
-    let (egress, commands) =
-        SecretStore::default().stored_policy(&name).map_err(err)?.ok_or_else(|| format!("'{name}' wasn't found."))?;
-    Ok(SecretPolicyReview { name, egress, commands })
+    let p = SecretStore::default().stored_policy(&name).map_err(err)?.ok_or_else(|| format!("'{name}' wasn't found."))?;
+    Ok(SecretPolicyReview { name, egress: p.egress, commands: p.commands, visibility: p.visibility })
 }
 
 /// Accepts a secret's rules as stored (signs them).

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArchiveRestore, Eye, EyeOff, FileDown, FileUp, HardDriveDownload, Wand2 } from "lucide-react";
+import { ArchiveRestore, ArrowLeftRight, Check, Eye, EyeOff, FileDown, FileUp, HardDriveDownload, KeyRound, Laptop, LockKeyhole, Wand2 } from "lucide-react";
 import { api, type BackupPreview, type CategorySummary, type ExportFormat, type PasswordExport } from "../api";
 import PasswordImportDialog from "./PasswordImportDialog";
 import type { Run } from "../App";
@@ -31,41 +31,53 @@ export default function BackupSection({ run, verifierName, categories, onRestore
 
   return (
     <>
-    <section className="card">
-      <div className="card-header">
-        <div>
-          <h2>Other password managers</h2>
-          <p className="muted">
-            Bring your logins over from Chrome, Edge, Firefox, Bitwarden, 1Password, LastPass, KeePassXC or Apple Passwords: export
-            them as CSV there, then choose the file. You'll see every login before anything is imported. Or export your secrets as
-            a CSV that another password manager can import.
-          </p>
+      <section className="card">
+        <h2 className="critical-title neutral"><HardDriveDownload size={18} aria-hidden /> Backup</h2>
+        <p className="muted">One file with every secret, folder, custom type and icon, locked with a password you choose.</p>
+        <div className="action-tiles">
+          <button className="action-tile primary" onClick={backUp}>
+            <span className="action-tile-icon"><HardDriveDownload size={22} aria-hidden /></span>
+            <strong>Back up</strong>
+            <small>Save an encrypted copy of everything.</small>
+          </button>
+          <button className="action-tile" onClick={restore}>
+            <span className="action-tile-icon"><ArchiveRestore size={22} aria-hidden /></span>
+            <strong>Restore</strong>
+            <small>Bring secrets back from a backup file. Nothing is replaced unless you say so.</small>
+          </button>
         </div>
-      </div>
-      <div className="form-actions start">
-        <button className="button primary" onClick={() => setImporting(true)}><FileUp size={16} /> Import passwords…</button>
-        <button className="button" onClick={() => setExporting(true)}><FileDown size={16} /> Export passwords…</button>
-      </div>
-      {importing && <PasswordImportDialog initialPath={null} categories={categories} run={run} onClose={() => setImporting(false)} onImported={onRestored} />}
-      {exporting && <PasswordExportDialog categories={categories} run={run} onClose={() => setExporting(false)} />}
-    </section>
-    <section className="card">
-      <div className="card-header">
-        <div>
-          <h2>Backup</h2>
-          <p className="muted">
-            One file with every secret, folder, custom type and icon, encrypted with a password you choose. It opens on any
-            PC or Mac with Keylo, which your {verifierName}-protected store can't. Keep the password somewhere other than Keylo.
-          </p>
+        <ul className="fact-row">
+          <li><LockKeyhole size={15} aria-hidden /> Encrypted with your password</li>
+          <li><Laptop size={15} aria-hidden /> Opens on any PC or Mac with Keylo, unlike your {verifierName}-protected vault</li>
+          <li><KeyRound size={15} aria-hidden /> Keep the password somewhere other than Keylo</li>
+        </ul>
+        {backingUp && <BackupDialog path={backingUp} run={run} onClose={() => setBackingUp(null)} />}
+        {restoring && <RestoreDialog path={restoring} run={run} onClose={() => setRestoring(null)} onRestored={onRestored} />}
+      </section>
+
+      <section className="card">
+        <h2 className="critical-title neutral"><ArrowLeftRight size={18} aria-hidden /> Move from another password manager</h2>
+        <p className="muted">Export your logins as a CSV file there, then choose it here. You'll see every login before anything is imported.</p>
+        <div className="source-chips" aria-label="Works with">
+          {["Chrome", "Edge", "Firefox", "Bitwarden", "1Password", "LastPass", "KeePassXC", "Apple Passwords"].map((s) => (
+            <span key={s} className="source-chip"><Check size={12} aria-hidden /> {s}</span>
+          ))}
         </div>
-      </div>
-      <div className="form-actions start">
-        <button className="button primary" onClick={backUp}><HardDriveDownload size={16} /> Back up…</button>
-        <button className="button" onClick={restore}><ArchiveRestore size={16} /> Restore…</button>
-      </div>
-      {backingUp && <BackupDialog path={backingUp} run={run} onClose={() => setBackingUp(null)} />}
-      {restoring && <RestoreDialog path={restoring} run={run} onClose={() => setRestoring(null)} onRestored={onRestored} />}
-    </section>
+        <div className="action-tiles">
+          <button className="action-tile primary" onClick={() => setImporting(true)}>
+            <span className="action-tile-icon"><FileUp size={22} aria-hidden /></span>
+            <strong>Import passwords</strong>
+            <small>From a CSV file another password manager exported.</small>
+          </button>
+          <button className="action-tile" onClick={() => setExporting(true)}>
+            <span className="action-tile-icon"><FileDown size={22} aria-hidden /></span>
+            <strong>Export passwords</strong>
+            <small>To a CSV another password manager can import. <span className="warn-text">The file isn't encrypted.</span></small>
+          </button>
+        </div>
+        {importing && <PasswordImportDialog initialPath={null} categories={categories} run={run} onClose={() => setImporting(false)} onImported={onRestored} />}
+        {exporting && <PasswordExportDialog categories={categories} run={run} onClose={() => setExporting(false)} />}
+      </section>
     </>
   );
 }
@@ -177,14 +189,15 @@ function PasswordExportDialog({ categories, run, onClose }: { categories: Catego
         <button className="button primary" disabled={busy} onClick={save}>{busy ? "Exporting…" : "Export…"}</button>
       </>}>
       <div className="form">
-        <div className="theme-grid" role="radiogroup" aria-label="Format">
+        <div className="choice-tiles export-formats" role="radiogroup" aria-label="Format">
           {EXPORT_FORMATS.map((f) => (
             <button key={f.value} type="button" role="radio" aria-checked={format === f.value}
-              className={`theme-option${format === f.value ? " active" : ""}`} onClick={() => setFormat(f.value)}>
-              <span>
+              className={`choice-tile${format === f.value ? " selected" : ""}`} onClick={() => setFormat(f.value)}>
+              <span className="choice-tile-top">
                 <strong>{f.label}</strong>
-                <small className="muted">{f.description}</small>
+                {format === f.value && <Check size={16} aria-hidden />}
               </span>
+              <small className="muted">{f.description}</small>
             </button>
           ))}
         </div>

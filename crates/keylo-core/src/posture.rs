@@ -604,7 +604,7 @@ fn ambient_unlock(config: &KeyloConfig, env: &PostureEnv) -> Option<(PostureChec
         HelloMode::Never => check(
             "ambient-unlock", "Ambient use", PostureLevel::Consider,
             "No presence gate (hello = never).".to_string(),
-            "Any process running as you can use secrets freely, with no key and no prompt — the weakest posture for running agents.",
+            "Any process running as you can use secrets freely, with no key and no prompt — the least safe way to run agents.",
             Some("Turn the gate on: keylo config hello always.".to_string()),
             "attack-vectors", 6.0,
         ),

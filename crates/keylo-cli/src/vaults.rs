@@ -188,7 +188,11 @@ pub fn push(c: &mut Context, args: &Args) -> CliResult<i32> {
     } else {
         usage!("Name the secrets to push, or use --category C or --all.")
     };
-    let selected: Vec<_> = selected.into_iter().filter(|s| !links::is_linked(s)).collect();
+    if !names.is_empty() {
+        c.refuse_any_app_only(&selected)?;
+    }
+    // App-only secrets never leave the Keylo app: a folder or --all push skips them.
+    let selected: Vec<_> = c.visibility().reachable(selected).into_iter().filter(|s| !links::is_linked(s)).collect();
     if selected.is_empty() {
         info("Nothing to push (linked secrets already live in a vault).");
         return Ok(0);

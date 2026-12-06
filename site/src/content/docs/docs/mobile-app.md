@@ -70,7 +70,7 @@ default). **Lock now** in Settings locks it at once.
 |---|---|
 | Lock Keylo | How long Keylo can be off screen before it locks |
 | Clear copied values | 15 seconds, 30 seconds (the default), 1 minute or 2 minutes |
-| Theme | The desktop app's color themes: Quiet violet (the default), Graphite, Ocean, Evergreen or Ember |
+| Theme | The desktop app's color themes: Quiet violet (the default), Graphite, Ocean, Evergreen, Ember, Rose, Teal, Gold, Plum or Sand |
 | Light or dark | Match your device (the default), light or dark |
 | Sync with your computer | Turn on [sync](/docs/sync/) |
 | Vault key | Shows where the key is kept on this device |

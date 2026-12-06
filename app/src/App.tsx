@@ -16,12 +16,11 @@ import SecretDetail from "./components/SecretDetail";
 import SecretEditor from "./components/SecretEditor";
 import SettingsView from "./components/SettingsView";
 import { pendingText } from "./components/SyncSection";
-import ActivityView from "./components/ActivityView";
 import AgentsView from "./components/AgentsView";
 import type { LaunchRequest } from "./components/SandboxesView";
 import CommandPalette, { type PaletteActions } from "./components/CommandPalette";
 import type { SandboxProfile } from "./api";
-import SecuritySection from "./components/SecuritySection";
+import SecurityView, { type SecurityTab } from "./components/SecurityView";
 import Footer from "./components/Footer";
 import TopBar from "./components/TopBar";
 import MergeConflicts, { conflictPairs } from "./components/MergeConflicts";
@@ -66,7 +65,8 @@ function Shell() {
   // Which settings section to open on. The gear opens "general"; the footer version opens "about".
   const [settingsTab, setSettingsTab] = useState<"general" | "about" | "sync">("general");
   const openSettings = (tab: "general" | "about" | "sync") => { setSettingsTab(tab); setView("settings"); setQuery(""); setSelected(null); };
-  const showSecurity = () => { setView("security"); setQuery(""); setSelected(null); };
+  const [securityTab, setSecurityTab] = useState<SecurityTab>("score");
+  const showSecurity = (tab: SecurityTab = "score") => { setSecurityTab(tab); setView("security"); setQuery(""); setSelected(null); };
   const [dropping, setDropping] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [launch, setLaunch] = useState<LaunchRequest | null>(null);
@@ -332,8 +332,8 @@ function Shell() {
     newSecret,
     openSecret: (name) => { if (!isSecretsView) setView("all"); setSelected(name); },
     lock,
-    activity: () => go("activity"),
-    security: () => go("security"),
+    activity: () => showSecurity("activity"),
+    security: () => showSecurity(),
     settings: () => openSettings("general"),
     allow: async (name, host) => {
       const s = secrets.find((x) => x.name === name);
@@ -359,13 +359,11 @@ function Shell() {
         }}
         onLink={() => setLinking(true)}
         onSettings={() => { if (view === "settings") { setView("home"); } else { openSettings("general"); } setQuery(""); setSelected(null); }}
-        onActivity={() => { setView("activity"); setQuery(""); setSelected(null); }}
-        activityActive={view === "activity"}
         onSandboxes={() => { setView("agents"); setQuery(""); setSelected(null); }}
         sandboxesActive={view === "agents"}
         onPalette={() => setPaletteOpen(true)}
-        onSecurity={showSecurity}
-        securityActive={view === "security"}
+        onSecurity={() => showSecurity()}
+        securityActive={view === "security" || view === "activity"}
         onLock={lock}
         settingsActive={view === "settings"}
         lockTitle={lockTitle}
@@ -423,10 +421,9 @@ function Shell() {
           />
         ) : view === "agents" ? (
           <AgentsView info={info} secrets={secrets} types={types} categories={categories} categoryOf={categoryOf} run={run} version={dataVersion} launch={launch} />
-        ) : view === "activity" ? (
-          <ActivityView run={run} version={dataVersion} />
-        ) : view === "security" ? (
-          <SecuritySection run={run} />
+        ) : view === "security" || view === "activity" ? (
+          <SecurityView run={run} version={dataVersion} tab={view === "activity" ? "activity" : securityTab}
+            onTab={(t) => { setSecurityTab(t); setView("security"); }} onOpenSecret={setSelected} />
         ) : view === "settings" ? (
           <SettingsView
             info={info}
@@ -470,8 +467,8 @@ function Shell() {
       <Footer info={info} posture={posture}
         secretCount={secrets.length} folderCount={categories.length} todayUses={todayUses}
         onSecrets={() => { setView("home"); setQuery(""); setSelected(null); }}
-        onActivity={() => { setView("activity"); setQuery(""); setSelected(null); }}
-        onOpenSecurity={showSecurity} onOpenAbout={() => openSettings("about")} onOpenSync={() => openSettings("sync")} />
+        onActivity={() => showSecurity("activity")}
+        onOpenSecurity={() => showSecurity()} onOpenAbout={() => openSettings("about")} onOpenSync={() => openSettings("sync")} />
       {editing && (
         <SecretEditor
           secret={editing.secret}

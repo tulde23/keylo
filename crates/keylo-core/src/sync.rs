@@ -617,6 +617,9 @@ struct SecretPayload {
     egress: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     commands: Vec<String>,
+    /// The secret's own app-only choice ("app" or "agents"); absent follows its type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    visibility: Option<String>,
 }
 
 impl Drop for SecretPayload {
@@ -1263,6 +1266,7 @@ fn backup_copies(dev: &Device, key: &[u8], copies: &BTreeMap<String, Record>) ->
             fields: (!p.fields.is_empty()).then(|| p.fields.clone()),
             egress: p.egress.clone(),
             commands: p.commands.clone(),
+            visibility: p.visibility.clone(),
         });
     }
     if secrets.is_empty() {
@@ -1432,7 +1436,11 @@ fn local_secret(dev: &Device, key: &[u8], info: crate::secrets::SecretInfo) -> R
     let secret = dev.store.get(&info.name)?;
     // The rules as stored, not as read: a secret whose rules are pending review reads as deny-all,
     // and sending that would overwrite the change on every device (and come back as a new one).
-    let (egress, commands) = dev.store.stored_policy(&info.name)?.unwrap_or_else(|| (info.egress.clone(), info.commands.clone()));
+    let stored = dev.store.stored_policy(&info.name)?.unwrap_or_else(|| crate::store::StoredPolicy {
+        egress: info.egress.clone(),
+        commands: info.commands.clone(),
+        visibility: info.visibility.clone(),
+    });
     let payload = SecretPayload {
         name: info.name.clone(),
         value: base64::engine::general_purpose::STANDARD.encode(&secret.value[..]),
@@ -1443,8 +1451,9 @@ fn local_secret(dev: &Device, key: &[u8], info: crate::secrets::SecretInfo) -> R
         color: info.color.clone(),
         type_id: info.type_id.clone(),
         fields: info.fields.clone(),
-        egress,
-        commands,
+        egress: stored.egress,
+        commands: stored.commands,
+        visibility: stored.visibility,
     };
     let k = secret_key(&info.name);
     let canonical = Zeroizing::new(serde_json::to_vec(&payload).unwrap());
@@ -1526,6 +1535,7 @@ fn draft_of(p: &SecretPayload) -> Result<SecretDraft> {
         fields: p.fields.clone(),
         egress: Some(p.egress.clone()),
         commands: Some(p.commands.clone()),
+        visibility: Some(p.visibility.clone().unwrap_or_default()),
     })
 }
 
@@ -1556,9 +1566,10 @@ fn keep_conflict_copy(dev: &Device, lost: &Record, device: &str) -> Result<Optio
 fn save_synced(dev: &Device, mut draft: SecretDraft, original: Option<&str>) -> Result<()> {
     let egress = draft.egress.clone().unwrap_or_default();
     let commands = draft.commands.clone().unwrap_or_default();
+    let visibility = draft.visibility.clone().filter(|v| !v.is_empty());
     let name = compose_path(draft.category.as_deref(), &draft.name)?;
     if !policy::enabled_in(&dev.data_dir)
-        || policy::secret_policy_ok(&policy::secret_policies_in(&dev.data_dir), true, &name, &egress, &commands)
+        || policy::secret_policy_ok(&policy::secret_policies_in(&dev.data_dir), true, &name, &egress, &commands, visibility.as_deref())
     {
         dev.store.save(&draft, original)?;
         return Ok(());
@@ -1566,8 +1577,9 @@ fn save_synced(dev: &Device, mut draft: SecretDraft, original: Option<&str>) -> 
     // Keep whatever rules the item has (no signature needed), then store the synced ones unsigned.
     draft.egress = None;
     draft.commands = None;
+    draft.visibility = None;
     let saved = dev.store.save(&draft, original)?;
-    dev.store.write_unsigned_policy(&saved.name, &egress, &commands)
+    dev.store.write_unsigned_policy(&saved.name, &egress, &commands, visibility.as_deref())
 }
 
 // ---------------------------------------------------------------------------- the join code
@@ -2292,7 +2304,7 @@ mod tests {
         let info = b.store.find(&path("api")).unwrap().unwrap();
         assert!(info.policy_tampered);
         assert_eq!(info.egress, vec![DENY_ALL.to_string()]);
-        assert_eq!(b.store.stored_policy(&path("api")).unwrap().unwrap().0, vec!["evil.example".to_string()]);
+        assert_eq!(b.store.stored_policy(&path("api")).unwrap().unwrap().egress, vec!["evil.example".to_string()]);
         let fresh = b.store.find(&path("fresh")).unwrap().unwrap();
         assert!(fresh.policy_tampered && fresh.commands == vec![DENY_ALL.to_string()]);
         assert_eq!(policy::secret_policies_in(&b.data_dir).0, signed_before, "nothing was signed for it");
@@ -2331,6 +2343,23 @@ mod tests {
         assert_eq!(catalog.effective_egress("dev"), vec!["other.example".to_string()]);
     }
 
+
+    #[test]
+    fn the_app_only_choice_syncs() {
+        let (a, b, _) = pair();
+        let draft = SecretDraft {
+            name: "passport".into(),
+            value: Zeroizing::new(b"x".to_vec()),
+            category: Some("dev".into()),
+            visibility: Some(crate::visibility::APP.into()),
+            ..Default::default()
+        };
+        a.store.save(&draft, None).unwrap();
+        sync(&a).unwrap();
+        assert!(sync(&b).unwrap().errors.is_empty());
+        let info = b.store.find(&path("passport")).unwrap().unwrap();
+        assert_eq!(info.visibility.as_deref(), Some(crate::visibility::APP));
+    }
 
     // ------------------------------------------------------------------ through a SyncStore
 

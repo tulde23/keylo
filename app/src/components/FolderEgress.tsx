@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Globe, Lock, Plus, Terminal, X } from "lucide-react";
+import { Bot, Globe, Lock, Monitor, Plus, Terminal, X } from "lucide-react";
 import { api, type CategorySummary, type Service } from "../api";
 import type { Run } from "../App";
 import { useToast } from "./ui";
@@ -24,7 +24,9 @@ export default function FolderEgress({ folder, run, onChanged }: {
   const cmdOn = (folder.ownCommands?.length ?? 0) > 0 || (folder.inheritedCommands?.length ?? 0) > 0;
 
   return (
-    <div className="access-control">
+    <>
+    <FolderVisibility folder={folder} run={run} onChanged={onChanged} />
+    {!folder.appOnly && <div className="access-control">
       <div className="access-tabs" role="tablist" aria-label="Folder access control">
         <button role="tab" aria-selected={tab === "api"} className={`access-tab${tab === "api" ? " active" : ""}`} onClick={() => setTab("api")}>
           <Globe size={14} /> API control {apiOn && <span className="access-dot" title="Limited" />}
@@ -34,6 +36,44 @@ export default function FolderEgress({ folder, run, onChanged }: {
         </button>
       </div>
       <FolderBox kind={tab} folder={folder} own={own} inherited={inherited} run={run} onChanged={onChanged} />
+    </div>}
+    </>
+  );
+}
+
+/**
+ * Keylo app only, for a whole folder: every secret in it and its subfolders is hidden from agents, the
+ * command line and headless vaults, whatever the secret says. A parent folder set to app only locks it.
+ */
+function FolderVisibility({ folder, run, onChanged }: { folder: CategorySummary; run: Run; onChanged: (cats: CategorySummary[]) => void }) {
+  const toast = useToast();
+  const fromParent = folder.appOnly && !folder.ownAppOnly;
+  const choose = async (app: boolean) => {
+    if (app === folder.appOnly || fromParent) return;
+    const cats = await run(() => api.setCategoryAppOnly(folder.name, app));
+    if (cats) {
+      onChanged(cats);
+      toast(app ? `${leafName(folder.name)} is now Keylo app only.` : `Agents can use secrets in ${leafName(folder.name)} again.`);
+    }
+  };
+  return (
+    <div className={`visibility-box${folder.appOnly ? " app-only" : ""}`}>
+      <div className="visibility-top">
+        <h3>Who can use secrets in this folder</h3>
+        <div className="visibility-choice" role="radiogroup" aria-label="Who can use secrets in this folder">
+          <button role="radio" aria-checked={folder.appOnly} className={folder.appOnly ? "active" : ""} disabled={fromParent} onClick={() => choose(true)}>
+            <Monitor size={14} /> Keylo app only
+          </button>
+          <button role="radio" aria-checked={!folder.appOnly} className={!folder.appOnly ? "active" : ""} disabled={fromParent} onClick={() => choose(false)}>
+            <Bot size={14} /> Agents and command line
+          </button>
+        </div>
+      </div>
+      <p className="muted small-text">
+        {folder.appOnly
+          ? <>Agents, the command line and headless vaults can't see or use anything in <b>{leafName(folder.name)}</b> or its subfolders.{fromParent && " A parent folder is set to app only: change it there."}</>
+          : "Set it to app only for things like passports and bank details: every secret inside stays in the Keylo app."}
+      </p>
     </div>
   );
 }

@@ -52,6 +52,10 @@ pub struct KeyloConfig {
     /// every launch. See [`crate::migrate`].
     #[serde(default)]
     pub paths_migrated: bool,
+    /// The secret types that are Keylo-app-only by default (see [`crate::visibility`]). `None` means
+    /// the built-in defaults: Identity, Credit card and Bank account.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_only_types: Option<Vec<String>>,
     /// Per-provider settings, e.g. { "1password": { "vault": "Private" } }.
     #[serde(default)]
     pub providers: BTreeMap<String, BTreeMap<String, String>>,

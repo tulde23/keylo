@@ -112,8 +112,8 @@ export default function Footer({ info, posture, secretCount, folderCount, todayU
         aria-label={`Keylo ${info.version}. Open About to check for updates.`}>Keylo {info.version}</button>
       {posture && (
         <button type="button" className={`footer-posture ${bandClass(posture.score)}`} onClick={onOpenSecurity}
-          title={`Security posture: ${posture.score}/100 (${posture.band}). Click for details.`}
-          aria-label={`Security posture ${posture.score} of 100, ${posture.band}. Open security settings.`}>
+          title={`Security score: ${posture.score}/100 (${posture.band}). Click for details.`}
+          aria-label={`Security score ${posture.score} of 100, ${posture.band}. Open Security.`}>
           <ShieldCheck size={13} aria-hidden /> {posture.score}
         </button>
       )}

@@ -51,6 +51,11 @@ pub struct SecretInfo {
     /// text, and for a binary secret saved before this was recorded. See [`crate::binary`].
     #[serde(default)]
     pub binary: Option<String>,
+    /// The secret's own app-only choice, as signed: [`crate::visibility::APP`],
+    /// [`crate::visibility::AGENTS`], or `None` to follow its type's default. Whether it's app-only
+    /// in the end also depends on its folder: see [`crate::visibility::Visibility`].
+    #[serde(default)]
+    pub visibility: Option<String>,
 }
 
 /// A secret together with its value (wiped when dropped).
@@ -77,6 +82,9 @@ pub struct SecretDraft {
     /// Command allowlist to store: `None` keeps the secret's current policy, `Some(rules)` replaces it
     /// (an empty vec clears it). See [`crate::command`].
     pub commands: Option<Vec<String>>,
+    /// The app-only choice to store: `None` keeps the current one; `Some("app")` or `Some("agents")`
+    /// sets it; `Some("")` clears it (follow the type's default). Signed with the rules above.
+    pub visibility: Option<String>,
 }
 
 impl SecretDraft {
@@ -95,6 +103,7 @@ impl SecretDraft {
             fields: i.fields.clone(),
             egress: Some(i.egress.clone()),
             commands: Some(i.commands.clone()),
+            visibility: Some(i.visibility.clone().unwrap_or_default()),
         }
     }
 }

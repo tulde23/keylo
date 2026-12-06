@@ -1,0 +1,242 @@
+//! **Password health**: a check over every stored password (the Password fields of typed secrets such
+//! as logins), and over how exposed the vault's secrets are to agents. Runs on this device only;
+//! nothing is sent anywhere. Values are compared by hash in memory and never leave this module.
+//!
+//! Findings:
+//! - **Weak**: short, or made of few kinds of characters (an estimate of how hard it is to guess).
+//! - **Reused**: the same password in more than one secret.
+//! - **Old**: not changed in over a year.
+//! - **No one-time codes**: a login type that can hold a two-factor setup key, without one.
+//! - **Reachable documents**: identity, card or bank secrets that agents can still use.
+//! - **Unlimited**: secrets agents can use with no limit on where they're sent or which commands get
+//!   them (neither the secret nor its folder sets one).
+
+use std::collections::BTreeMap;
+
+use chrono::{Duration, Utc};
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+
+use crate::categories::CategoryCatalog;
+use crate::secrets::SecretInfo;
+use crate::store::SecretStore;
+use crate::types::{self, FieldKind, SecretTypeCatalog};
+use crate::visibility::{Visibility, DEFAULT_APP_ONLY_TYPES};
+use crate::Result;
+
+/// A password older than this is flagged.
+pub const OLD_AFTER_DAYS: i64 = 365;
+/// Below this estimated strength (bits), a password is weak.
+pub const WEAK_BELOW_BITS: f64 = 60.0;
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Finding {
+    /// The secret's full name.
+    pub name: String,
+    /// Which field, by label ("Password").
+    pub field: String,
+    /// A short plain-language note ("8 characters, letters only").
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthReport {
+    /// How many passwords were checked.
+    pub checked: usize,
+    pub weak: Vec<Finding>,
+    /// Each group shares one password.
+    pub reused: Vec<Vec<Finding>>,
+    pub old: Vec<Finding>,
+    pub no_codes: Vec<String>,
+    pub reachable_documents: Vec<String>,
+    pub unlimited: Vec<String>,
+}
+
+impl HealthReport {
+    /// How many things there are to fix (each reused group counts once per secret in it).
+    pub fn issues(&self) -> usize {
+        self.weak.len() + self.reused.iter().map(Vec::len).sum::<usize>() + self.old.len() + self.no_codes.len() + self.reachable_documents.len()
+    }
+}
+
+/// Checks the whole vault. Reads every typed secret's value, so the caller must have proven presence.
+pub fn check(store: &SecretStore, types: &SecretTypeCatalog, visibility: &Visibility, catalog: &CategoryCatalog) -> Result<HealthReport> {
+    let all_types = types.all()?;
+    let mut report = HealthReport::default();
+    let mut by_hash: BTreeMap<[u8; 32], Vec<Finding>> = BTreeMap::new();
+    let old_before = Utc::now() - Duration::days(OLD_AFTER_DAYS);
+    for info in store.list()? {
+        if crate::links::is_linked(&info) {
+            continue; // kept in another vault
+        }
+        let app_only = visibility.is_app_only(&info);
+        if !app_only {
+            if info.type_id.as_deref().is_some_and(|t| DEFAULT_APP_ONLY_TYPES.iter().any(|d| d.eq_ignore_ascii_case(t))) {
+                report.reachable_documents.push(info.name.clone());
+            }
+            if unlimited(&info, catalog) {
+                report.unlimited.push(info.name.clone());
+            }
+        }
+        let Some(t) = info.type_id.as_deref().and_then(|id| all_types.iter().find(|t| t.id.eq_ignore_ascii_case(id))) else { continue };
+        let password_fields: Vec<_> = t.fields.iter().filter(|f| f.kind == FieldKind::Password).collect();
+        if let Some(totp) = t.fields.iter().find(|f| f.kind == FieldKind::Totp) {
+            if !password_fields.is_empty() && info.fields.get(&totp.id).map(String::as_str) != Some(types::TOTP_MARKER) {
+                report.no_codes.push(info.name.clone());
+            }
+        }
+        if password_fields.is_empty() {
+            continue;
+        }
+        let secret = store.get(&info.name)?;
+        let values = types::read_fields(t, &info, &secret.value, false);
+        for f in password_fields {
+            let Some(v) = values.get(&f.id).filter(|v| !v.is_empty()) else { continue };
+            report.checked += 1;
+            let finding = |note: String| Finding { name: info.name.clone(), field: f.label.clone(), note };
+            if let Some(note) = weakness(v) {
+                report.weak.push(finding(note));
+            }
+            if info.updated_at < old_before {
+                let days = (Utc::now() - info.updated_at).num_days();
+                report.old.push(finding(format!("Last changed {} ago", age(days))));
+            }
+            let hash: [u8; 32] = Sha256::digest(v.as_bytes()).into();
+            by_hash.entry(hash).or_default().push(finding(String::new()));
+        }
+    }
+    report.reused = by_hash.into_values().filter(|g| g.len() > 1).collect();
+    Ok(report)
+}
+
+/// Agents could send it anywhere and hand it to any command: no allowlist on it or its folders.
+fn unlimited(info: &SecretInfo, catalog: &CategoryCatalog) -> bool {
+    let (egress, commands) = match &info.category {
+        Some(c) => (catalog.effective_egress(c), catalog.effective_commands(c)),
+        None => (Vec::new(), Vec::new()),
+    };
+    info.egress.is_empty() && info.commands.is_empty() && egress.is_empty() && commands.is_empty()
+}
+
+fn age(days: i64) -> String {
+    let years = days / 365;
+    if years >= 2 {
+        format!("{years} years")
+    } else if years == 1 {
+        "over a year".into()
+    } else {
+        format!("{days} days")
+    }
+}
+
+/// Estimated guessing strength in bits: length × log2(the size of the character set it draws from),
+/// with repeated characters counted once. A rough guide, not a cracking estimate.
+pub fn strength_bits(password: &str) -> f64 {
+    let (mut lower, mut upper, mut digit, mut other) = (false, false, false, false);
+    for c in password.chars() {
+        if c.is_ascii_lowercase() {
+            lower = true;
+        } else if c.is_ascii_uppercase() {
+            upper = true;
+        } else if c.is_ascii_digit() {
+            digit = true;
+        } else {
+            other = true;
+        }
+    }
+    let pool = [(lower, 26.0), (upper, 26.0), (digit, 10.0), (other, 33.0)].iter().filter(|(on, _)| *on).map(|(_, n)| n).sum::<f64>();
+    let mut distinct: Vec<char> = password.chars().collect();
+    distinct.sort_unstable();
+    distinct.dedup();
+    // Long runs of one character add little: count each distinct character fully, repeats at half.
+    let len = password.chars().count() as f64;
+    let effective = distinct.len() as f64 + (len - distinct.len() as f64) * 0.5;
+    if pool == 0.0 {
+        0.0
+    } else {
+        effective * pool.log2()
+    }
+}
+
+/// Why a password is weak, or None.
+pub fn weakness(password: &str) -> Option<String> {
+    let len = password.chars().count();
+    let lower = password.to_lowercase();
+    if COMMON.iter().any(|c| lower == *c) {
+        return Some("A very common password".into());
+    }
+    if len < 8 {
+        return Some(format!("Only {len} characters"));
+    }
+    if strength_bits(password) < WEAK_BELOW_BITS {
+        let kinds = [
+            password.chars().any(|c| c.is_ascii_lowercase()),
+            password.chars().any(|c| c.is_ascii_uppercase()),
+            password.chars().any(|c| c.is_ascii_digit()),
+            password.chars().any(|c| !c.is_ascii_alphanumeric()),
+        ]
+        .iter()
+        .filter(|k| **k)
+        .count();
+        return Some(match kinds {
+            1 => format!("{len} characters of one kind"),
+            _ => format!("{len} characters: easy to guess"),
+        });
+    }
+    None
+}
+
+/// A few of the most common passwords, caught whatever their length.
+const COMMON: &[&str] = &[
+    "password", "password1", "password123", "123456789", "12345678", "1234567890", "qwerty123", "qwertyuiop", "iloveyou",
+    "letmein123", "welcome123", "admin123", "passw0rd", "p@ssw0rd", "p@ssword", "changeme", "trustno1", "football",
+    "baseball", "sunshine", "princess", "dragon123", "monkey123", "abc12345", "starwars",
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::secrets::SecretDraft;
+    use crate::testing;
+    use zeroize::Zeroizing;
+
+    #[test]
+    fn weak_passwords_are_named_for_why() {
+        assert_eq!(weakness("abc").as_deref(), Some("Only 3 characters"));
+        assert_eq!(weakness("Password1").as_deref(), Some("A very common password"));
+        assert!(weakness("aaaaaaaaaaaa").is_some());
+        assert!(weakness("correcthorse").is_some());
+        assert!(weakness("x7#Kp2!vQm9$Lr4z").is_none());
+        assert!(weakness("correct-horse-battery-staple-orbit").is_none());
+    }
+
+    fn login(store: &SecretStore, name: &str, password: &str) {
+        let types = SecretTypeCatalog::in_dir(&store.data_dir());
+        let t = types.find(Some("login")).unwrap().unwrap();
+        let fields: BTreeMap<String, String> = [("password".to_string(), password.to_string())].into();
+        let draft = types::typed_draft(&t, name, &fields, None, None, None, None).unwrap();
+        store.save(&draft, None).unwrap();
+    }
+
+    #[test]
+    fn finds_weak_reused_and_missing_codes() {
+        let dir = testing::setup();
+        let store = SecretStore::new(Some(&dir), Some(&testing::prefix()));
+        login(&store, "a", "x7#Kp2!vQm9$Lr4z");
+        login(&store, "b", "x7#Kp2!vQm9$Lr4z");
+        login(&store, "c", "short");
+        store.save(&SecretDraft { name: "plain".into(), value: Zeroizing::new(b"short".to_vec()), ..Default::default() }, None).unwrap();
+        let types = SecretTypeCatalog::in_dir(&dir);
+        let config = crate::config::KeyloConfig::default();
+        let v = Visibility::new(CategoryCatalog::in_dir(&dir), &config);
+        let r = check(&store, &types, &v, &CategoryCatalog::in_dir(&dir)).unwrap();
+        assert_eq!(r.checked, 3, "plain secrets aren't passwords");
+        assert_eq!(r.weak.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), vec!["c"]);
+        assert_eq!(r.reused.len(), 1);
+        assert_eq!(r.reused[0].len(), 2);
+        assert_eq!(r.no_codes.len(), 3);
+        assert!(r.unlimited.contains(&"plain".to_string()));
+    }
+}

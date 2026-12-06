@@ -14,7 +14,10 @@ Change these in **Settings → General** or with `keylo config`. `keylo config` 
 | Clear the clipboard after (seconds) | `keylo config clipboard-seconds 45` | 30 | 5–600 |
 | Keep the activity log (days) | `keylo config audit-days 365` | 90 | 7–3650, or `forever` |
 
-Changing a setting asks for your identity check.
+Changing a setting asks for your identity check. Changing when to check it's you always asks, even
+when it's set to `never`.
+
+Which types are [app only](/docs/app-only/) by default is set in **Settings → Secret types**.
 
 ## Master passphrase
 

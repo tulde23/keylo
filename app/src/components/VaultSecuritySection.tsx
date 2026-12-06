@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Eye, EyeOff, KeyRound, LifeBuoy, ScanFace, ShieldPlus, Trash2, Wand2, X } from "lucide-react";
+import { Eye, EyeOff, KeyRound, LifeBuoy, LockKeyhole, ScanFace, ShieldPlus, Trash2, Wand2, X } from "lucide-react";
 import { api } from "../api";
 import type { Run } from "../App";
 import { BackupDialog } from "./BackupSection";
@@ -20,9 +20,11 @@ export default function VaultSecuritySection({ run, platform, verifierName }: { 
   const [nudge, setNudge] = useState(false);
   const [backupPath, setBackupPath] = useState<string | null>(null);
   const toast = useToast();
+  const [score, setScore] = useState<Score | null>(null);
 
   const refresh = () => {
     run(() => api.vaultHasPassphrase()).then((h) => h !== undefined && setHas(h));
+    api.passphraseScore().then(setScore).catch(() => setScore(null));
     api.helloAvailable().then(setHelloOk).catch(() => setHelloOk(false));
     api.vaultHasHello().then(setHelloOn).catch(() => setHelloOn(false));
   };
@@ -52,17 +54,25 @@ export default function VaultSecuritySection({ run, platform, verifierName }: { 
   const boundTo = platform === "macOS" ? "this Mac's Secure Enclave" : "this PC's TPM";
 
   return (
-    <section className="card">
+    <section className={`card critical${has ? "" : " unset"}`}>
       <div className="card-header">
         <div>
-          <h2>Master passphrase</h2>
+          <h2 className="critical-title">
+            <LockKeyhole size={18} aria-hidden /> Master passphrase
+            <span className={`posture-chip ${has ? "strong" : "consider"}`}>{has ? "Set" : "Not set"}</span>
+          </h2>
           <p className="muted">
             An extra passphrase on top of your {platform} account. With one set, the vault can't be opened on a copied
             disk, or by other programs running as you, without it. You'll enter it when Keylo starts.
-            {has ? " A master passphrase is set." : " None is set; the vault opens with your account alone."}
           </p>
+          {!has && (
+            <p className="critical-note">
+              <strong>Recommended.</strong> Right now the vault opens with your {platform} sign-in alone, so any program running as you can open it.
+            </p>
+          )}
         </div>
       </div>
+      {score && <ScoreImpact score={score} has={!!has} helloOn={helloOn} verifier={verifierName} />}
       <div className="form-actions start">
         {has ? (
           <>
@@ -104,14 +114,45 @@ export default function VaultSecuritySection({ run, platform, verifierName }: { 
           <button className="icon-button" aria-label="Dismiss" onClick={() => setNudge(false)}><X size={16} /></button>
         </div>
       )}
-      {dialog && <PassphraseDialog mode={dialog} run={run} onClose={() => setDialog(null)}
+      {dialog && <PassphraseDialog mode={dialog} run={run} score={score} helloOn={helloOn} verifier={verifierName} onClose={() => setDialog(null)}
         onDone={(mode) => { setDialog(null); refresh(); if (mode === "set") setNudge(true); }} />}
       {backupPath && <BackupDialog path={backupPath} run={run} onClose={() => { setBackupPath(null); setNudge(false); }} />}
     </section>
   );
 }
 
-function PassphraseDialog({ mode, run, onClose, onDone }: { mode: "set" | "change" | "remove"; run: Run; onClose: () => void; onDone: (mode: "set" | "change" | "remove") => void }) {
+type Score = { current: number; with: number; without: number };
+
+/** What setting, changing or removing the passphrase does to the security score. */
+function impactText(mode: "set" | "change" | "remove", score: Score, helloOn: boolean, verifier: string): string {
+  if (mode === "change") return `Your security score stays at ${score.current}.`;
+  if (mode === "set") {
+    return score.with > score.current ? `Your security score goes from ${score.current} to ${score.with}.` : `Your security score stays at ${score.current}.`;
+  }
+  const hello = helloOn ? ` Unlocking with ${verifier} turns off too, since it needs the passphrase.` : "";
+  return score.without < score.current ? `Your security score drops from ${score.current} to ${score.without}.${hello}` : `Your security score stays at ${score.current}.${hello}`;
+}
+
+function ScoreImpact({ score, has, helloOn, verifier }: { score: Score; has: boolean; helloOn: boolean; verifier: string }) {
+  const gain = score.with - score.current;
+  const loss = score.current - score.without;
+  return (
+    <p className={`score-impact ${has ? "keep" : "gain"}`}>
+      <span className="score-impact-number">{score.current}</span>
+      {has ? (
+        loss > 0
+          ? <>Your security score is {score.current}. Removing the passphrase drops it to <b>{score.without}</b>{helloOn ? ` and turns off unlocking with ${verifier}` : ""}. Changing it keeps the score the same.</>
+          : <>Your security score is {score.current}. Changing or removing the passphrase doesn't change it.</>
+      ) : (
+        gain > 0
+          ? <>Your security score is {score.current}. Setting a passphrase raises it to <b>{score.with}</b> (+{gain}).</>
+          : <>Your security score is {score.current}.</>
+      )}
+    </p>
+  );
+}
+
+function PassphraseDialog({ mode, run, score, helloOn, verifier, onClose, onDone }: { mode: "set" | "change" | "remove"; run: Run; score: Score | null; helloOn: boolean; verifier: string; onClose: () => void; onDone: (mode: "set" | "change" | "remove") => void }) {
   const toast = useToast();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -175,6 +216,7 @@ function PassphraseDialog({ mode, run, onClose, onDone }: { mode: "set" | "chang
           </>
         )}
         {mode === "remove" && <p className="muted small-text">The vault will open with your {"Windows"} account alone again.</p>}
+        {score && <p className={`score-impact-line ${mode}`}>{impactText(mode, score, helloOn, verifier)}</p>}
         {needsNew && <p className="muted small-text">Without this passphrase the vault can't be opened on another machine. Keep it somewhere safe.</p>}
         <button type="submit" hidden />
       </form>

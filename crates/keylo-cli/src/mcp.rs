@@ -13,6 +13,7 @@ use chrono::{DateTime, Local};
 use keylo_core::access::{self, AccessKey, SecretOperation};
 use keylo_core::approval::{self, ApprovalRequest};
 use keylo_core::config::KeyloConfig;
+use keylo_core::visibility::Visibility;
 use keylo_core::gate::AccessGate;
 use keylo_core::platform;
 use keylo_core::redactor::OutputRedactor;
@@ -241,7 +242,7 @@ impl Server {
         let query = opt_str(args, "query");
         let category = opt_str(args, "category");
         let limit = opt_int(args, "limit").unwrap_or(50).clamp(1, 200) as usize;
-        let all = self.store.list()?;
+        let all = self.reachable()?;
         let matches = search::filter(&all, query.as_deref(), category.as_deref());
         let categories = keylo_core::categories::CategoryCatalog::default();
         // A sealed (sandboxed) agent can never reach an out-of-scope secret and has no approval path,
@@ -341,7 +342,10 @@ impl Server {
             });
         }
         let all = self.store.list()?;
-        let (covered, hidden): (Vec<&SecretInfo>, Vec<&SecretInfo>) = all.iter().partition(|s| key.as_ref().is_some_and(|k| k.covers(s)));
+        // App-only secrets are masked like any secret the key doesn't cover.
+        let visibility = Visibility::load(&KeyloConfig::load()?);
+        let (covered, hidden): (Vec<&SecretInfo>, Vec<&SecretInfo>) =
+            all.iter().partition(|s| key.as_ref().is_some_and(|k| k.covers(s)) && !visibility.is_app_only(s));
         let covered: Vec<String> = covered.iter().map(|s| s.name.clone()).collect();
         let hidden: Vec<String> = hidden.iter().map(|s| s.name.clone()).collect();
         let text: Vec<String> = entries.iter().map(|e| mask_names(&e.line(), &hidden, &covered)).collect();
@@ -427,7 +431,7 @@ impl Server {
 
         // Keylo secrets linked to AWS, by ARN (or by name, for per-environment links).
         let mut linked: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for s in self.store.list()? {
+        for s in self.reachable()? {
             if let Some(l) = links::read(&s).filter(|l| l.target.provider == "aws") {
                 linked.entry(l.target.item_id).or_default().push(s.name);
             }
@@ -496,7 +500,7 @@ impl Server {
     fn list_categories(&self) -> ToolResult {
         let (_, key) = load_key()?;
         let mut groups: Vec<(String, usize, usize)> = Vec::new();
-        for s in self.store.list()? {
+        for s in self.reachable()? {
             let name = s.category.clone().unwrap_or_else(|| "(none)".into());
             let covered = key.covers(&s) as usize;
             match groups.iter_mut().find(|g| eq_ic(&g.0, &name)) {
@@ -1066,8 +1070,18 @@ impl Server {
         let r = SecretReference::parse(source, |n| self.store.resolvable(n).unwrap_or(false))
             .ok_or_else(|| ToolError(Error::NotFound(source.into()).to_string()))?;
         let info = self.store.resolve(&r.name)?.ok_or_else(|| ToolError(Error::NotFound(r.name.clone()).to_string()))?;
-        let env = links::environment_for(&info, &KeyloConfig::load()?, r.environment.as_deref())?;
+        let config = KeyloConfig::load()?;
+        if Visibility::load(&config).is_app_only(&info) {
+            return Err(ToolError(keylo_core::visibility::refusal(&info.name)));
+        }
+        let env = links::environment_for(&info, &config, r.environment.as_deref())?;
         Ok(SecretUse { info, field: r.field, env })
+    }
+
+    /// Every secret an agent may know about: app-only secrets are never listed or usable here.
+    fn reachable(&self) -> Result<Vec<SecretInfo>, ToolError> {
+        let all = self.store.list()?;
+        Ok(Visibility::load(&KeyloConfig::load()?).reachable(all))
     }
 
     /// Every field of a secret: plain ones as username/value, typed ones by field id, linked ones

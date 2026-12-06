@@ -1,5 +1,5 @@
 // Small shared pieces: secret icons, toasts, modals.
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   Building2, Cloud, CreditCard, Database, FileText, Globe, IdCard, ImagePlus, KeyRound, LayoutGrid, Link2, Lock, Mail, Server,
   Shield, Smartphone, StickyNote, Terminal, User, Wallet, Wifi, X, type LucideIcon,
@@ -268,4 +268,57 @@ export function ColorPicker({ value, onChange }: { value: string | null; onChang
 export const IS_MAC = /mac/i.test(navigator.platform || navigator.userAgent);
 export function shortcut(key: string) {
   return IS_MAC ? `⌘${key}` : `Ctrl+${key}`;
+}
+
+/**
+ * A square setting tile: a label, a large number you can type, − / + steppers, and the unit. Typing is
+ * free while focused; leaving the box (or Enter) snaps it into [min, max]. `zeroLabel` shows instead
+ * of 0 when 0 has a meaning ("Forever").
+ */
+export function NumberTile({ label, unit, value, min, max, step = 1, zeroLabel, disabled, note, onChange }: {
+  label: string;
+  unit: (n: number) => string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  zeroLabel?: string;
+  disabled?: boolean;
+  note?: string;
+  onChange: (n: number) => void;
+}) {
+  const [text, setText] = useState<string | null>(null);
+  const clamp = (n: number) => Math.min(max, Math.max(min, Math.round(n)));
+  const commit = () => {
+    if (text === null) return;
+    const n = Number(text.trim());
+    onChange(text.trim() === "" || Number.isNaN(n) ? value : clamp(n));
+    setText(null);
+  };
+  const shown = text ?? (value === 0 && zeroLabel ? zeroLabel : String(value));
+  const id = useId();
+  return (
+    <div className={`number-tile${disabled ? " disabled" : ""}`}>
+      <label htmlFor={id} className="number-tile-label">{label}</label>
+      <div className="number-tile-row">
+        <button type="button" className="number-tile-step" aria-label={`Less ${label.toLowerCase()}`} disabled={disabled || value <= min}
+          onClick={() => onChange(clamp(value - step))}>−</button>
+        <input id={id} className={`number-tile-value${/^[0-9]*$/.test(shown) ? "" : " word"}`} inputMode="numeric" disabled={disabled} value={shown}
+          aria-describedby={`${id}-range`}
+          onFocus={(e) => { setText(String(value)); requestAnimationFrame(() => e.target.select()); }}
+          onChange={(e) => setText(e.target.value.replace(/[^0-9]/g, ""))}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            if (e.key === "Escape") { setText(null); (e.target as HTMLInputElement).blur(); }
+            if (e.key === "ArrowUp") { e.preventDefault(); onChange(clamp(value + step)); setText(null); }
+            if (e.key === "ArrowDown") { e.preventDefault(); onChange(clamp(value - step)); setText(null); }
+          }} />
+        <button type="button" className="number-tile-step" aria-label={`More ${label.toLowerCase()}`} disabled={disabled || value >= max}
+          onClick={() => onChange(clamp(value + step))}>+</button>
+      </div>
+      <span className="number-tile-unit">{value === 0 && zeroLabel ? " " : unit(value)}</span>
+      <small id={`${id}-range`} className="muted number-tile-range">{note ?? `${min}–${max}`}</small>
+    </div>
+  );
 }
