@@ -58,6 +58,46 @@ Secrets show the same icons and colors as on your computer: a secret's own, or e
 (see [Organize your vault](/docs/organize/)), or else its type's. Pictures you upload as icons on
 your computer arrive with [sync](/docs/sync/). You set icons and colors in the desktop app.
 
+## Fill passwords in other apps
+
+On Android, Keylo can fill sign-in forms in other apps and in your browser.
+
+1. Open **Settings → Fill passwords in other apps**. Android's autofill settings open.
+2. Choose **Keylo**.
+
+Then, when you tap a username or password field, **Fill with Keylo** shows under it. Tap it, confirm
+with your fingerprint, face or screen lock, and pick a login. The logins saved for that website or app
+are listed first. If none are, search for the one to use: Keylo remembers your choice for that app
+next time.
+
+- Keylo always asks it's you before it fills, even when it's already unlocked.
+- If Keylo was locked, it locks again when it's done.
+- After you sign in somewhere new, Android may offer to **save** the login to Keylo (Android 9 and
+  later). You can name it and choose a folder.
+- In Chrome, choose **Autofill using another service** in Chrome's settings, so Chrome lets Keylo
+  fill.
+- Keylo only offers logins; it never fills cards or addresses.
+
+On iPhone, AutoFill from Keylo is coming soon.
+
+## Shortcuts and links
+
+Long-press Keylo's icon on Android for **Search**, **Add a secret** and **Check passwords**.
+
+Keylo also opens these links. You can use them from the iPhone's Shortcuts app, an assistant, or
+another app:
+
+| Link | Opens |
+|---|---|
+| `keylo://search?q=github` | Your list, searching for "github" |
+| `keylo://new` | A new secret |
+| `keylo://check` | Check passwords |
+| `keylo://backup` | Backup |
+| `keylo://autofill` | Settings |
+
+A link only opens a screen. Keylo still asks you to unlock first, and a link never gets a password
+or code back. Assistants can't read your secrets.
+
 ## Check your passwords
 
 **Settings → Check passwords** looks for weak passwords, passwords you use for more than one secret,
@@ -121,6 +161,7 @@ default). **Lock now** in Settings locks it at once.
 |---|---|
 | Lock Keylo | How long Keylo can be off screen before it locks |
 | Clear copied values | 15 seconds, 30 seconds (the default), 1 minute or 2 minutes |
+| Fill passwords in other apps | Android: choose Keylo as the phone's autofill service |
 | Check passwords | Weak, reused and old passwords, and logins without a one-time code |
 | Backup | Make an encrypted backup, or restore one. Shows when you last made one |
 | Import from another app | Bring in a CSV export from another password manager |

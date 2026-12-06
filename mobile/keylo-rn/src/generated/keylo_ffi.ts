@@ -98,6 +98,266 @@ export function syncCodeFromText(text: string): string /*throws*/ {
     }
     }
 
+// Hermes (React Native ≥ 0.74) ships TextEncoder and encodeInto, but not
+// TextDecoder. For single-string decode (bytesToString), we polyfill via the
+// C++ string_from_buffer helper using a duck-typed object matching the
+// standard TextDecoder.decode signature. Once Hermes ships a real
+// TextDecoder, the `typeof` check will pick it up automatically.
+//
+// For array-of-strings decode (readStringFromBuffer), we keep a dedicated C++
+// helper: the polyfill path (new Uint8Array view + decode) measured ~40%
+// slower on getStringArray benchmarks than a direct (buf, offset, length)
+// call, due to the per-read view allocation and extra property lookups in
+// string_from_buffer.
+const stringConverter = (() => {
+    const encoder = new TextEncoder();
+    const decoder: { decode(input: UniffiByteArray): string } =
+        typeof TextDecoder !== "undefined"
+            ? new TextDecoder()
+            : {
+                  decode: (bytes: UniffiByteArray) =>
+                      nativeModule().ubrn_uniffi_internal_fn_func_ffi__string_from_buffer(
+                          bytes,
+                          undefined as any,
+                      ) as string,
+              };
+    return {
+        // Single-string lower() uses the C++ helper — TextEncoder.encode
+        // measured ~43% slower on takeString benchmarks.
+        stringToBytes: (s: string) =>
+            nativeModule().ubrn_uniffi_internal_fn_func_ffi__string_to_buffer(s, undefined as any),
+        bytesToString: (ab: UniffiByteArray) => decoder.decode(ab),
+        // Direct C++ call — bypasses uniffiCaller.rustCall() overhead.
+        // Matters for N-element arrays.
+        stringByteLength: (s: string) =>
+            nativeModule().ubrn_uniffi_internal_fn_func_ffi__string_to_byte_length(s, undefined as any) as number,
+        // Encode directly into the RustBuffer backing store via
+        // TextEncoder.encodeInto — zero intermediate allocation. Replaces
+        // the old C++ write_string_into_buffer helper.
+        writeStringIntoBuffer: (s: string, buf: any, offset: number): number => {
+            const view = new Uint8Array(
+                buf.arrayBuffer,
+                offset,
+                buf.arrayBuffer.byteLength - offset,
+            );
+            return encoder.encodeInto(s, view).written;
+        },
+        // Dedicated C++ helper — avoids per-read Uint8Array allocation and
+        // the double property-lookup in string_from_buffer.
+        readStringFromBuffer: (buf: any, offset: number, length: number): string =>
+            nativeModule().ubrn_uniffi_internal_fn_func_ffi__read_string_from_buffer(buf, offset, length) as string,
+    };
+})();
+const FfiConverterString = uniffiCreateFfiConverterString(stringConverter);
+
+/**
+ * A secret in a list: never its value.
+ */
+export type SecretSummary = {
+    /**
+     * Its full path ("work/aws/console"): its identity.
+     */
+    name: string,
+    /**
+     * The last part of the path, how it reads in a list.
+     */
+    title: string,
+    folder?: string,
+    typeId?: string,
+    /**
+     * "Login", "API key"…; "Secret" for one without a type.
+     */
+    typeName: string,
+    username?: string,
+    /**
+     * A website or host to show under the title, where the type has one.
+     */
+    subtitle?: string,
+    hasTotp: boolean,
+    /**
+     * The icon to show, as the desktop shows it: the secret's own, else its folder's (or the nearest
+     * styled folder above it), else its type's. A Fluent name ("Key24") or an uploaded picture
+     * ("img…", see [`Vault::icon_image`]). A linked secret shows "Link24".
+     */
+    icon?: string,
+    /**
+     * Its tile colour ("#RRGGBB"), by the same order. None: the theme's accent tile.
+     */
+    color?: string,
+    /**
+     * Milliseconds since 1970.
+     */
+    updatedMs: bigint,
+    /**
+     * Why only the Keylo app shows it (agents, the command line and servers can't), if it's app only.
+     * The phone is the Keylo app, so it shows these; this is for a badge.
+     */
+    appOnly?: string
+}
+
+/**
+ * Generated factory for {@link SecretSummary} record objects.
+ */
+export const SecretSummary = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<SecretSummary, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<SecretSummary>,
+    });
+})();
+
+const FfiConverterTypeSecretSummary = (() => {
+    type TypeName = SecretSummary;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                name: FfiConverterString.readFromCursor(c), 
+                title: FfiConverterString.readFromCursor(c), 
+                folder: FfiConverterOptionalString.readFromCursor(c), 
+                typeId: FfiConverterOptionalString.readFromCursor(c), 
+                typeName: FfiConverterString.readFromCursor(c), 
+                username: FfiConverterOptionalString.readFromCursor(c), 
+                subtitle: FfiConverterOptionalString.readFromCursor(c), 
+                hasTotp: FfiConverterBool.readFromCursor(c), 
+                icon: FfiConverterOptionalString.readFromCursor(c), 
+                color: FfiConverterOptionalString.readFromCursor(c), 
+                updatedMs: FfiConverterInt64.readFromCursor(c), 
+                appOnly: FfiConverterOptionalString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.name, c);
+            FfiConverterString.writeIntoCursor(value.title, c);
+            FfiConverterOptionalString.writeIntoCursor(value.folder, c);
+            FfiConverterOptionalString.writeIntoCursor(value.typeId, c);
+            FfiConverterString.writeIntoCursor(value.typeName, c);
+            FfiConverterOptionalString.writeIntoCursor(value.username, c);
+            FfiConverterOptionalString.writeIntoCursor(value.subtitle, c);
+            FfiConverterBool.writeIntoCursor(value.hasTotp, c);
+            FfiConverterOptionalString.writeIntoCursor(value.icon, c);
+            FfiConverterOptionalString.writeIntoCursor(value.color, c);
+            FfiConverterInt64.writeIntoCursor(value.updatedMs, c);
+            FfiConverterOptionalString.writeIntoCursor(value.appOnly, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.name) +
+             FfiConverterString.allocationSize(value.title) +
+             FfiConverterOptionalString.allocationSize(value.folder) +
+             FfiConverterOptionalString.allocationSize(value.typeId) +
+             FfiConverterString.allocationSize(value.typeName) +
+             FfiConverterOptionalString.allocationSize(value.username) +
+             FfiConverterOptionalString.allocationSize(value.subtitle) +
+             FfiConverterBool.allocationSize(value.hasTotp) +
+             FfiConverterOptionalString.allocationSize(value.icon) +
+             FfiConverterOptionalString.allocationSize(value.color) +
+             FfiConverterInt64.allocationSize(value.updatedMs) +
+             FfiConverterOptionalString.allocationSize(value.appOnly);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * A login that fits the request, and why.
+ */
+export type AutofillMatch = {
+    summary: SecretSummary,
+    /**
+     * What matched, in words: "github.com", "You chose it for this app".
+     */
+    reason: string
+}
+
+/**
+ * Generated factory for {@link AutofillMatch} record objects.
+ */
+export const AutofillMatch = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<AutofillMatch, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<AutofillMatch>,
+    });
+})();
+
+const FfiConverterTypeAutofillMatch = (() => {
+    type TypeName = AutofillMatch;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                summary: FfiConverterTypeSecretSummary.readFromCursor(c), 
+                reason: FfiConverterString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterTypeSecretSummary.writeIntoCursor(value.summary, c);
+            FfiConverterString.writeIntoCursor(value.reason, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterTypeSecretSummary.allocationSize(value.summary) +
+             FfiConverterString.allocationSize(value.reason);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * What to fill. Either can be missing (a secret with only a password).
+ */
+export type AutofillValues = {
+    username?: string,
+    password?: string
+}
+
+/**
+ * Generated factory for {@link AutofillValues} record objects.
+ */
+export const AutofillValues = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<AutofillValues, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<AutofillValues>,
+    });
+})();
+
+const FfiConverterTypeAutofillValues = (() => {
+    type TypeName = AutofillValues;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                username: FfiConverterOptionalString.readFromCursor(c), 
+                password: FfiConverterOptionalString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterOptionalString.writeIntoCursor(value.username, c);
+            FfiConverterOptionalString.writeIntoCursor(value.password, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterOptionalString.allocationSize(value.username) +
+             FfiConverterOptionalString.allocationSize(value.password);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
 /**
  * What a backup file holds, before restoring it.
  */
@@ -204,58 +464,6 @@ const FfiConverterTypeBackupResult = (() => {
     };
     return new FFIConverter();
 })();
-
-// Hermes (React Native ≥ 0.74) ships TextEncoder and encodeInto, but not
-// TextDecoder. For single-string decode (bytesToString), we polyfill via the
-// C++ string_from_buffer helper using a duck-typed object matching the
-// standard TextDecoder.decode signature. Once Hermes ships a real
-// TextDecoder, the `typeof` check will pick it up automatically.
-//
-// For array-of-strings decode (readStringFromBuffer), we keep a dedicated C++
-// helper: the polyfill path (new Uint8Array view + decode) measured ~40%
-// slower on getStringArray benchmarks than a direct (buf, offset, length)
-// call, due to the per-read view allocation and extra property lookups in
-// string_from_buffer.
-const stringConverter = (() => {
-    const encoder = new TextEncoder();
-    const decoder: { decode(input: UniffiByteArray): string } =
-        typeof TextDecoder !== "undefined"
-            ? new TextDecoder()
-            : {
-                  decode: (bytes: UniffiByteArray) =>
-                      nativeModule().ubrn_uniffi_internal_fn_func_ffi__string_from_buffer(
-                          bytes,
-                          undefined as any,
-                      ) as string,
-              };
-    return {
-        // Single-string lower() uses the C++ helper — TextEncoder.encode
-        // measured ~43% slower on takeString benchmarks.
-        stringToBytes: (s: string) =>
-            nativeModule().ubrn_uniffi_internal_fn_func_ffi__string_to_buffer(s, undefined as any),
-        bytesToString: (ab: UniffiByteArray) => decoder.decode(ab),
-        // Direct C++ call — bypasses uniffiCaller.rustCall() overhead.
-        // Matters for N-element arrays.
-        stringByteLength: (s: string) =>
-            nativeModule().ubrn_uniffi_internal_fn_func_ffi__string_to_byte_length(s, undefined as any) as number,
-        // Encode directly into the RustBuffer backing store via
-        // TextEncoder.encodeInto — zero intermediate allocation. Replaces
-        // the old C++ write_string_into_buffer helper.
-        writeStringIntoBuffer: (s: string, buf: any, offset: number): number => {
-            const view = new Uint8Array(
-                buf.arrayBuffer,
-                offset,
-                buf.arrayBuffer.byteLength - offset,
-            );
-            return encoder.encodeInto(s, view).written;
-        },
-        // Dedicated C++ helper — avoids per-read Uint8Array allocation and
-        // the double property-lookup in string_from_buffer.
-        readStringFromBuffer: (buf: any, offset: number, length: number): string =>
-            nativeModule().ubrn_uniffi_internal_fn_func_ffi__read_string_from_buffer(buf, offset, length) as string,
-    };
-})();
-const FfiConverterString = uniffiCreateFfiConverterString(stringConverter);
 
 /**
  * A sync conflict copy: the version that lost when two devices changed the same secret.
@@ -901,119 +1109,6 @@ const FfiConverterTypeRestoreReport = (() => {
              FfiConverterUInt32.allocationSize(value.replaced) +
              FfiConverterUInt32.allocationSize(value.skipped) +
              FfiConverterSequenceString.allocationSize(value.errors);
-            
-        }
-    };
-    return new FFIConverter();
-})();
-
-/**
- * A secret in a list: never its value.
- */
-export type SecretSummary = {
-    /**
-     * Its full path ("work/aws/console"): its identity.
-     */
-    name: string,
-    /**
-     * The last part of the path, how it reads in a list.
-     */
-    title: string,
-    folder?: string,
-    typeId?: string,
-    /**
-     * "Login", "API key"…; "Secret" for one without a type.
-     */
-    typeName: string,
-    username?: string,
-    /**
-     * A website or host to show under the title, where the type has one.
-     */
-    subtitle?: string,
-    hasTotp: boolean,
-    /**
-     * The icon to show, as the desktop shows it: the secret's own, else its folder's (or the nearest
-     * styled folder above it), else its type's. A Fluent name ("Key24") or an uploaded picture
-     * ("img…", see [`Vault::icon_image`]). A linked secret shows "Link24".
-     */
-    icon?: string,
-    /**
-     * Its tile colour ("#RRGGBB"), by the same order. None: the theme's accent tile.
-     */
-    color?: string,
-    /**
-     * Milliseconds since 1970.
-     */
-    updatedMs: bigint,
-    /**
-     * Why only the Keylo app shows it (agents, the command line and servers can't), if it's app only.
-     * The phone is the Keylo app, so it shows these; this is for a badge.
-     */
-    appOnly?: string
-}
-
-/**
- * Generated factory for {@link SecretSummary} record objects.
- */
-export const SecretSummary = (() => {
-    const defaults = () => ({
-    });
-    const create = (() => {
-        return uniffiCreateRecord<SecretSummary, ReturnType<typeof defaults>>(defaults);
-    })();
-    return Object.freeze({
-        create,
-        new: create,
-        defaults: () => Object.freeze(defaults()) as Partial<SecretSummary>,
-    });
-})();
-
-const FfiConverterTypeSecretSummary = (() => {
-    type TypeName = SecretSummary;
-    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-        readFromCursor(c: UniffiCursor): TypeName {
-            return {
-                name: FfiConverterString.readFromCursor(c), 
-                title: FfiConverterString.readFromCursor(c), 
-                folder: FfiConverterOptionalString.readFromCursor(c), 
-                typeId: FfiConverterOptionalString.readFromCursor(c), 
-                typeName: FfiConverterString.readFromCursor(c), 
-                username: FfiConverterOptionalString.readFromCursor(c), 
-                subtitle: FfiConverterOptionalString.readFromCursor(c), 
-                hasTotp: FfiConverterBool.readFromCursor(c), 
-                icon: FfiConverterOptionalString.readFromCursor(c), 
-                color: FfiConverterOptionalString.readFromCursor(c), 
-                updatedMs: FfiConverterInt64.readFromCursor(c), 
-                appOnly: FfiConverterOptionalString.readFromCursor(c)
-            };
-        }
-        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
-            FfiConverterString.writeIntoCursor(value.name, c);
-            FfiConverterString.writeIntoCursor(value.title, c);
-            FfiConverterOptionalString.writeIntoCursor(value.folder, c);
-            FfiConverterOptionalString.writeIntoCursor(value.typeId, c);
-            FfiConverterString.writeIntoCursor(value.typeName, c);
-            FfiConverterOptionalString.writeIntoCursor(value.username, c);
-            FfiConverterOptionalString.writeIntoCursor(value.subtitle, c);
-            FfiConverterBool.writeIntoCursor(value.hasTotp, c);
-            FfiConverterOptionalString.writeIntoCursor(value.icon, c);
-            FfiConverterOptionalString.writeIntoCursor(value.color, c);
-            FfiConverterInt64.writeIntoCursor(value.updatedMs, c);
-            FfiConverterOptionalString.writeIntoCursor(value.appOnly, c);
-        }
-        allocationSize(value: TypeName): number {
-            return FfiConverterString.allocationSize(value.name) +
-             FfiConverterString.allocationSize(value.title) +
-             FfiConverterOptionalString.allocationSize(value.folder) +
-             FfiConverterOptionalString.allocationSize(value.typeId) +
-             FfiConverterString.allocationSize(value.typeName) +
-             FfiConverterOptionalString.allocationSize(value.username) +
-             FfiConverterOptionalString.allocationSize(value.subtitle) +
-             FfiConverterBool.allocationSize(value.hasTotp) +
-             FfiConverterOptionalString.allocationSize(value.icon) +
-             FfiConverterOptionalString.allocationSize(value.color) +
-             FfiConverterInt64.allocationSize(value.updatedMs) +
-             FfiConverterOptionalString.allocationSize(value.appOnly);
             
         }
     };
@@ -3122,6 +3217,26 @@ export interface VaultLike {
  */
     add(input: SecretInput) /*throws*/: SecretSummary;
 /**
+ * The logins that fit an app (`package`, Android) or website (`domain`), best first: ones the
+ * person picked for it before, then the same address, the same site, and a guess from the app's
+ * name. Only secrets with a password field.
+ */
+    autofillMatches(domain: string | undefined, package_: string | undefined) /*throws*/: Array<AutofillMatch>;
+/**
+ * Remembers that the person filled `name` into this app or site, so it's offered first next time.
+ */
+    autofillRemember(name: string, domain: string | undefined, package_: string | undefined) /*throws*/: void;
+/**
+ * Saves a login the phone offered to keep after the person signed in somewhere. Adds a Login
+ * (in `folder`, if given) named after the site or app; an existing name gets " 2", " 3"….
+ */
+    autofillSave(title: string, username: string | undefined, password: string, domain: string | undefined, package_: string | undefined, folder: string | undefined) /*throws*/: SecretSummary;
+/**
+ * The username and password to fill from a secret: its first username and password fields (a
+ * one-value secret's value is the password). The app asks the person to confirm it's them first.
+ */
+    autofillValues(name: string) /*throws*/: AutofillValues;
+/**
  * Writes an encrypted backup of everything to `path`, locked with `password`. The same format as
  * the desktop's, so it restores on a computer too. The app asks the person to authenticate first.
  */
@@ -3344,6 +3459,95 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     );
     try {
         return FfiConverterTypeSecretSummary.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * The logins that fit an app (`package`, Android) or website (`domain`), best first: ones the
+ * person picked for it before, then the same address, the same site, and a guess from the app's
+ * name. Only secrets with a password field.
+ */
+    autofillMatches(domain: string | undefined, package_: string | undefined): Array<AutofillMatch> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_autofill_matches(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterOptionalString.lower(domain, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(package_, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterSequenceTypeAutofillMatch.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Remembers that the person filled `name` into this app or site, so it's offered first next time.
+ */
+    autofillRemember(name: string, domain: string | undefined, package_: string | undefined): void /*throws*/ {uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => { nativeModule().uniffi_keylo_ffi_fn_method_vault_autofill_remember(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(name, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(domain, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(package_, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    }
+    
+/**
+ * Saves a login the phone offered to keep after the person signed in somewhere. Adds a Login
+ * (in `folder`, if given) named after the site or app; an existing name gets " 2", " 3"….
+ */
+    autofillSave(title: string, username: string | undefined, password: string, domain: string | undefined, package_: string | undefined, folder: string | undefined): SecretSummary /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_autofill_save(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(title, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(username, nativeModule().rustbuffer_alloc),
+        FfiConverterString.lower(password, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(domain, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(package_, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(folder, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeSecretSummary.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * The username and password to fill from a secret: its first username and password fields (a
+ * one-value secret's value is the password). The app asks the person to confirm it's them first.
+ */
+    autofillValues(name: string): AutofillValues /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_autofill_values(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(name, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeAutofillValues.lift(__rb);
     } finally {
         nativeModule().rustbuffer_free(__rb);
     }
@@ -4204,11 +4408,11 @@ const uniffiTypeVaultObjectFactory: UniffiObjectFactory<VaultLike> = (() => {
 }})();
 const FfiConverterTypeVault = new FfiConverterObject(uniffiTypeVaultObjectFactory);
 
-// FfiConverter for Array<string>
-const FfiConverterSequenceString = new FfiConverterArray(FfiConverterString);
-
 // FfiConverter for string | undefined
 const FfiConverterOptionalString = new FfiConverterOptional(FfiConverterString);
+
+// FfiConverter for Array<string>
+const FfiConverterSequenceString = new FfiConverterArray(FfiConverterString);
 
 // FfiConverter for Array<HealthFinding>
 const FfiConverterSequenceTypeHealthFinding = new FfiConverterArray(FfiConverterTypeHealthFinding);
@@ -4251,6 +4455,9 @@ const FfiConverterSequenceTypeSyncFileInfo = new FfiConverterArray(FfiConverterT
 
 // FfiConverter for ArrayBuffer | undefined
 const FfiConverterOptionalBytes = new FfiConverterOptional(FfiConverterArrayBuffer);
+
+// FfiConverter for Array<AutofillMatch>
+const FfiConverterSequenceTypeAutofillMatch = new FfiConverterArray(FfiConverterTypeAutofillMatch);
 
 // FfiConverter for Array<ConflictCopy>
 const FfiConverterSequenceTypeConflictCopy = new FfiConverterArray(FfiConverterTypeConflictCopy);
@@ -4330,6 +4537,18 @@ function uniffiEnsureInitialized() {
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_add() !== 48316) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_add");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_matches() !== 16830) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_autofill_matches");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_remember() !== 5958) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_autofill_remember");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_save() !== 53089) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_autofill_save");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_values() !== 56362) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_autofill_values");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_backup_create() !== 27374) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_backup_create");
@@ -4465,6 +4684,8 @@ function uniffiEnsureInitialized() {
 export default Object.freeze({
   initialize: uniffiEnsureInitialized,
   converters: {
+    FfiConverterTypeAutofillMatch,
+    FfiConverterTypeAutofillValues,
     FfiConverterTypeBackupPreview,
     FfiConverterTypeBackupResult,
     FfiConverterTypeConflictCopy,

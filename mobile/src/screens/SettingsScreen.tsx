@@ -1,8 +1,9 @@
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import React from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Alert, AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import KeyloAutofill from '../../modules/keylo-autofill';
 import { getVault } from '../keylo';
 import type { Routes } from '../navigation';
 import { useSession } from '../session';
@@ -40,6 +41,12 @@ export default function SettingsScreen() {
   const syncLine = !sync ? 'Off' : !sync.last ? 'On' : sync.last.ok ? 'On' : 'Needs attention';
   const lastBackup = getVault().lastBackupMs();
   const conflicts = getVault().conflicts().length;
+  // Android: whether Keylo is the phone's autofill service; looked at again on coming back from Android's settings.
+  const [autofill, setAutofill] = useState(() => KeyloAutofill?.isEnabled() ?? false);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => st === 'active' && setAutofill(KeyloAutofill?.isEnabled() ?? false));
+    return () => sub.remove();
+  }, []);
 
   const Group = ({ title, footer, children }: { title: string; footer?: string; children: React.ReactNode }) => (
     <View style={{ gap: 6 }}>
@@ -77,6 +84,16 @@ export default function SettingsScreen() {
           <Row icon="merge" label="Sync conflicts" value={String(conflicts)} onPress={() => navigation.navigate('Conflicts')} testID="settings-conflicts" />
         )}
       </Group>
+      {KeyloAutofill?.isSupported() && (
+        <Group title="AUTOFILL" footer={autofill
+          ? 'Keylo fills sign-in forms in apps and browsers. Tap "Fill with Keylo" under a field, then confirm it’s you.'
+          : 'Let Keylo fill sign-in forms in other apps and in your browser. Choose Keylo in Android’s autofill settings.'}>
+          <Row first icon="key" label="Fill passwords in other apps" value={autofill ? 'On' : 'Off'} testID="settings-autofill"
+            onPress={() => {
+              if (!KeyloAutofill?.openSettings()) Alert.alert('Autofill', "This phone doesn't let apps fill passwords.");
+            }} />
+        </Group>
+      )}
       <Group title="LOCK KEYLO" footer="When Keylo leaves the screen for this long, it locks. You unlock again with your fingerprint, face or screen lock.">
         {LOCK_CHOICES.map((c, i) => (
           <Choice key={c.seconds} first={i === 0} label={c.label} on={s.lockAfterSeconds === c.seconds} onPress={() => session.saveSettings({ ...s, lockAfterSeconds: c.seconds })} />
