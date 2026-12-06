@@ -2050,3 +2050,7 @@ button.score-card:hover { border-color: var(--accent); }
 .type-row.add:hover { border-color: var(--accent); background: var(--accent-soft); }
 .type-row.add .type-add-icon { width: 34px; height: 34px; }
 @media (max-width: 640px) { .type-row { flex-wrap: wrap; } }
+.skeleton-row { height: 54px; margin-top: 10px; border-radius: 10px; background: linear-gradient(90deg, var(--row-hover) 25%, var(--bg) 50%, var(--row-hover) 75%); background-size: 200% 100%; animation: skeleton 1.4s ease-in-out infinite; }
+.skeleton-row.short { width: 60%; }
+@keyframes skeleton { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .skeleton-row, .spin { animation: none; } }

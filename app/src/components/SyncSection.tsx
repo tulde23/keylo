@@ -30,6 +30,9 @@ export default function SyncSection({ run, verifierName }: { run: Run; verifierN
   const [status, setStatus] = useState<SyncStatus | null | undefined>(undefined);
   const [dialog, setDialog] = useState<"create" | "join" | "code" | "leave" | "delete" | "restore" | null>(null);
   const [syncing, setSyncing] = useState(false);
+  // Show the loader only if reading the folder takes long enough to notice, so a quick answer doesn't flash.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setSlow(true), 150); return () => clearTimeout(t); }, []);
 
   const load = useCallback(() => {
     api.syncStatus().then(setStatus).catch(() => setStatus(null));
@@ -55,7 +58,22 @@ export default function SyncSection({ run, verifierName }: { run: Run; verifierN
     }
   };
 
-  if (status === undefined) return null;
+  if (status === undefined) {
+    if (!slow) return null;
+    return (
+      <section className="card sync-loading" role="status" aria-live="polite">
+        <h2 className="critical-title neutral"><FolderSync size={18} aria-hidden /> Sync</h2>
+        <div className="update-panel">
+          <span className="update-panel-icon"><RefreshCw size={22} className="spin" aria-hidden /></span>
+          <div className="update-panel-text">
+            <strong>Reading the sync folder…</strong>
+            <span className="muted small-text">Keylo opens each device's encrypted file to see who's syncing. A cloud folder may need to download them first.</span>
+          </div>
+        </div>
+        <div className="skeleton-row" /><div className="skeleton-row short" />
+      </section>
+    );
+  }
 
   if (status === null) {
     return (
