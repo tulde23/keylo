@@ -26,6 +26,8 @@ export default function TypesSection({ types, secrets, run, onTypes }: {
   const toast = useToast();
   const [editing, setEditing] = useState<SecretType | "new" | null>(null);
   const [deleting, setDeleting] = useState<SecretType | null>(null);
+  const [query, setQuery] = useState("");
+  const [show, setShow] = useState<"all" | "used" | "apponly">("all");
   const uses = (t: SecretType) => secrets.filter((s) => s.type === t.id).length;
   // Which types are Keylo app only by default (a secret can still choose for itself).
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -52,7 +54,11 @@ export default function TypesSection({ types, secrets, run, onTypes }: {
   };
 
   const own = types.filter((t) => !t.builtIn);
-  const builtIn = types.filter((t) => t.builtIn);
+  const allBuiltIn = types.filter((t) => t.builtIn);
+  const q = query.trim().toLowerCase();
+  const builtIn = allBuiltIn.filter((t) =>
+    (show === "all" || (show === "used" ? uses(t) > 0 : isAppOnly(t)))
+    && (!q || t.name.toLowerCase().includes(q) || t.fields.some((f) => f.label.toLowerCase().includes(q))));
   const card = (t: SecretType) => (
     <TypeCard key={t.id} t={t} uses={uses(t)} appOnly={settings ? isAppOnly(t) : null}
       onToggleAppOnly={() => toggleAppOnly(t)} onEdit={() => setEditing(t)} onDelete={t.builtIn ? undefined : () => setDeleting(t)} />
@@ -90,7 +96,26 @@ export default function TypesSection({ types, secrets, run, onTypes }: {
       <section className="card">
         <h2>Built-in types</h2>
         <p className="muted small-text">Their fields are fixed. You can change the icon and color, and whether they're app only.</p>
-        <div className="type-cards">{builtIn.map(card)}</div>
+        <div className="diag-toolbar">
+          <label className="diag-search">
+            <Search size={14} aria-hidden />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter by name or field" aria-label="Filter built-in types" spellCheck={false} />
+          </label>
+          <div className="seg" role="radiogroup" aria-label="Show">
+            {([["all", `All ${allBuiltIn.length}`], ["used", `In use ${allBuiltIn.filter((t) => uses(t) > 0).length}`], ["apponly", `App only ${allBuiltIn.filter(isAppOnly).length}`]] as const).map(([id, label]) => (
+              <button key={id} type="button" role="radio" aria-checked={show === id} className={`seg-option${show === id ? " on" : ""}`} onClick={() => setShow(id)}>{label}</button>
+            ))}
+          </div>
+        </div>
+        {builtIn.length ? (
+          <div className="type-cards">{builtIn.map(card)}</div>
+        ) : (
+          <div className="diag-empty">
+            <Search size={24} aria-hidden />
+            <strong>No built-in types match</strong>
+            <button className="linklike" onClick={() => { setQuery(""); setShow("all"); }}>Clear the filter</button>
+          </div>
+        )}
       </section>
 
       {editing && (
