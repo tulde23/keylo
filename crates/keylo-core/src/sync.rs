@@ -146,6 +146,9 @@ pub struct Report {
     pub deleted_everywhere: usize,
     /// The backup made of those secrets before their deletion was published (see [`sync_with`]).
     pub backup: Option<PathBuf>,
+    /// Links another device made that an older Keylo had synced here, removed (links stay on the
+    /// device that made them).
+    pub links_removed: usize,
 }
 
 /// Options for [`sync_with`].
@@ -209,6 +212,11 @@ impl Report {
             0 => {}
             1 => parts.push("1 secret moved".into()),
             n => parts.push(format!("{n} secrets moved")),
+        }
+        match self.links_removed {
+            0 => {}
+            1 => parts.push("1 linked secret from another device removed".into()),
+            n => parts.push(format!("{n} linked secrets from another device removed")),
         }
         if !self.conflicts.is_empty() {
             parts.push(format!("{} conflict copies kept", self.conflicts.len()));
@@ -817,6 +825,7 @@ pub fn pending_deletions_in(dev: &Device, store: &dyn SyncStore) -> Result<Pendi
     let config = load_config(dev)?.ok_or_else(not_set_up)?;
     let key = load_key(dev)?;
     let mut state = State::load(dev)?;
+    set_links_aside(&mut state, &local_links(dev)?, &config.device_id);
     let local = read_local(dev, &key)?;
     let notes = load_move_notes(&dev.data_dir);
     let mine = local_records(&config, &key, &mut state, &local, &notes);
@@ -846,6 +855,7 @@ pub fn restore_missing_in(dev: &Device, store: &dyn SyncStore) -> Result<usize> 
     let _lock = SyncLock::take(&dev.data_dir)?;
     let key = load_key(dev)?;
     let mut state = State::load(dev)?;
+    set_links_aside(&mut state, &local_links(dev)?, &config.device_id);
     let local = read_local(dev, &key)?;
     let notes = load_move_notes(&dev.data_dir);
     let mine = local_records(&config, &key, &mut state, &local, &notes);
@@ -869,7 +879,10 @@ fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &
     let mut state = State::load(dev)?;
     let mut report = Report::default();
 
-    // 1. This device, now, and the moves made here since the last sync.
+    // 1. This device, now, and the moves made here since the last sync. Its links stay out of it:
+    //    they belong to this device.
+    let links = local_links(dev)?;
+    let link_copies = set_links_aside(&mut state, &links, &config.device_id);
     let local = read_local(dev, &key)?;
     let notes = load_move_notes(&dev.data_dir);
 
@@ -922,7 +935,9 @@ fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &
     for (_, file) in others {
         for r in file.records {
             state.observe(r.version);
-            if !valid_key(&r.key) {
+            // Links from an older Keylo, and anything under the name of one of this device's links,
+            // don't land here.
+            if !valid_key(&r.key) || is_link_record(&r) || links.contains_key(&r.key) {
                 continue;
             }
             match theirs.get(&r.key) {
@@ -1088,6 +1103,14 @@ fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &
     state.save(dev)?;
     // The moves noted here are in this device's file now.
     forget_move_notes(&dev.data_dir, &notes);
+
+    // Links an older Keylo synced here from another device: that device keeps them.
+    for name in &link_copies {
+        match dev.store.delete(name) {
+            Ok(_) => report.links_removed += 1,
+            Err(e) => report.errors.push(format!("{name}: {e}")),
+        }
+    }
 
     if confirmed {
         report.deleted_everywhere = gone_here;
@@ -1354,10 +1377,32 @@ fn display_key(key: &str) -> String {
     }
 }
 
-/// This device's secrets, synced files and icons, with keyed digests.
+/// Linked secrets stay on the device that made them: another device may not have the other vault's
+/// command-line tool (`op`, `aws`), or be signed in to it. So they're never sent, and links that
+/// arrive from an older Keylo are ignored.
+fn is_link_record(r: &Record) -> bool {
+    r.secret.as_ref().is_some_and(|p| p.type_id.as_deref() == Some(crate::refs::LINK_TYPE))
+}
+
+/// This device's links: record key → name.
+fn local_links(dev: &Device) -> Result<BTreeMap<String, String>> {
+    Ok(dev.store.list()?.into_iter().filter(crate::refs::is_linked).map(|i| (secret_key(&i.name), i.name)).collect())
+}
+
+/// Takes this device's links out of the last sync's state, so they're neither sent nor taken for
+/// deletions. Returns the links whose last synced version came from another device: copies an older
+/// Keylo synced here, which this device then removes (the device that made them keeps them).
+fn set_links_aside(state: &mut State, links: &BTreeMap<String, String>, me: &str) -> Vec<String> {
+    links
+        .iter()
+        .filter_map(|(k, name)| state.base.remove(k).filter(|b| !b.deleted && b.by != me).map(|_| name.clone()))
+        .collect()
+}
+
+/// This device's secrets (not its links), synced files and icons, with keyed digests.
 fn read_local(dev: &Device, key: &[u8]) -> Result<BTreeMap<String, LocalItem>> {
     let mut out = BTreeMap::new();
-    for info in dev.store.list()? {
+    for info in dev.store.list()?.into_iter().filter(|i| !crate::refs::is_linked(i)) {
         let (k, item) = local_secret(dev, key, info)?;
         out.insert(k, item);
     }
@@ -2041,6 +2086,69 @@ mod tests {
         assert_eq!(r.sent, 0, "nothing to send: they're as they were");
         sync(&b).unwrap();
         assert_eq!(names(&b).len(), 9);
+    }
+
+    fn put_link(dev: &Device, name: &str) {
+        let draft = SecretDraft {
+            name: name.into(),
+            category: Some("dev".into()),
+            type_id: Some(crate::refs::LINK_TYPE.into()),
+            fields: BTreeMap::from([("provider".to_string(), "1password".to_string()), ("item".to_string(), "GitHub".to_string())]),
+            ..Default::default()
+        };
+        dev.store.save(&draft, None).unwrap();
+    }
+
+    #[test]
+    fn links_stay_on_the_device_that_made_them() {
+        let (a, b, _f) = pair();
+        put_link(&a, "gh");
+        put(&a, "stripe", "sk1");
+        assert_eq!(sync(&a).unwrap().sent, 1);
+        sync(&b).unwrap();
+        assert_eq!(value(&b, "stripe").as_deref(), Some("sk1"));
+        assert!(b.store.find(&path("gh")).unwrap().is_none());
+
+        // A link of the same name on the other device is its own, and neither replaces the other.
+        put_link(&b, "gh");
+        put(&b, "gh2", "x");
+        sync(&b).unwrap();
+        sync(&a).unwrap();
+        assert!(a.store.find(&path("gh")).unwrap().is_some());
+        assert!(b.store.find(&path("gh")).unwrap().is_some());
+
+        // Deleting a link here is no deletion elsewhere.
+        a.store.delete(&path("gh")).unwrap();
+        assert_eq!(sync(&a).unwrap().sent, 0);
+        sync(&b).unwrap();
+        assert!(b.store.find(&path("gh")).unwrap().is_some());
+    }
+
+    #[test]
+    fn links_an_older_keylo_synced_go_back_to_their_device() {
+        let (a, b, _f) = pair();
+        // As an older Keylo left it: the link on both devices, last synced as made on A.
+        put_link(&a, "gh");
+        put_link(&b, "gh");
+        let made_on_a = load_config(&a).unwrap().unwrap().device_id;
+        for dev in [&a, &b] {
+            let mut state = State::load(dev).unwrap();
+            state.base.insert(
+                secret_key(&path("gh")),
+                Meta { version: 1, by: made_on_a.clone(), deleted: false, digest: "old".into(), moved_to: None, confirmed: false },
+            );
+            state.save(dev).unwrap();
+        }
+
+        let r = sync(&b).unwrap();
+        assert_eq!(r.links_removed, 1);
+        assert!(r.summary().contains("1 linked secret from another device removed"));
+        assert!(b.store.find(&path("gh")).unwrap().is_none());
+
+        let r = sync(&a).unwrap();
+        assert_eq!((r.links_removed, r.sent), (0, 0));
+        assert!(a.store.find(&path("gh")).unwrap().is_some());
+        assert!(pending_deletions(&a).unwrap().count == 0);
     }
 
     #[test]

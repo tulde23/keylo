@@ -103,12 +103,16 @@ folder, the devices and the last result.
 
 ## What syncs
 
-**Syncs:** every secret with its value and details, linked secrets (the link, not the other vault's
-values), moves and renames, custom types, folders with their icons, colors, descriptions and rules,
-and uploaded icons.
+**Syncs:** every secret with its value and details, moves and renames, custom types, folders with
+their icons, colors, descriptions and rules, and uploaded icons.
 
 **Doesn't sync:** access keys and what they cover, the activity log, settings, pins and recent
 secrets. These belong to each device, so an agent's key on one computer does nothing on another.
+[Linked secrets](/docs/linked-vaults/) don't sync either. Each one stays on the device where you
+made it, because another device may not have that vault's tool or be signed in to it.
+
+Earlier versions of Keylo synced links. After you update, each device removes the links it got from
+another device the first time it syncs. The device that made a link keeps it.
 
 A change to a secret's or folder's [rules](/docs/egress-and-command-rules/) made on another device
 doesn't take effect on this one until you approve it here. Until then, that secret can't be used by
