@@ -61,6 +61,28 @@ A binary file can only be used as a file: `keylo run --file VAR=NAME` writes it 
 temporary file and gives the program its path. See
 [Run a command with a file](/docs/agents/#files).
 
+### View photos and PDFs
+
+Keep scans of a passport or driver's license, or a signed PDF, as secrets too. The app shows them
+right in the secret: choose **View photo** or **View PDF**, after Windows Hello or Touch ID. Click
+the picture to see it larger. It's hidden again when you close the secret or Keylo locks.
+
+Keylo shows only photos (PNG, JPEG, GIF, WebP) and PDFs. Keys, certificates, keystores and archives
+are never shown on screen, even if they're named like a photo. Use **Save to file** for those.
+
+### Identity
+
+The **Identity** type keeps a person's name and address, with photos of their driver's license or
+state ID (front and back), passport and Social Security card. Each photo is a card you click to add a
+picture or drop one on. Keylo shrinks it to a sensible size.
+
+Only the photos are encrypted. The name and address can be searched. The photos show after Windows
+Hello or Touch ID, with a license's front and back side by side. On the phone you can view them; add
+or change them on your computer.
+
+In **Settings → Secret types**, your own types can have **Photo** fields too. Name a pair
+"Badge (front)" and "Badge (back)" to show them side by side.
+
 ## Pins and recent secrets
 
 Pin a secret or folder to keep it at the top of Home. Pins and recent secrets are per device and

@@ -51,6 +51,15 @@ pub fn kind(value: &[u8]) -> Option<&'static str> {
     if starts(b"\x89PNG") {
         return Some("PNG image");
     }
+    if starts(&[0xFF, 0xD8, 0xFF]) {
+        return Some("JPEG image");
+    }
+    if starts(b"GIF87a") || starts(b"GIF89a") {
+        return Some("GIF image");
+    }
+    if starts(b"RIFF") && value.get(8..12) == Some(b"WEBP") {
+        return Some("WebP image");
+    }
     der_kind(value)
 }
 
@@ -91,9 +100,47 @@ pub fn extension(kind: Option<&str>) -> &'static str {
         Some("Gzip archive") => "gz",
         Some("PDF") => "pdf",
         Some("PNG image") => "png",
+        Some("JPEG image") => "jpg",
+        Some("GIF image") => "gif",
+        Some("WebP image") => "webp",
         Some(_) => "bin",
         None => "",
     }
+}
+
+/// Files whose name says they hold key material: never previewed, whatever their bytes look like.
+const NEVER_PREVIEW: &[&str] = &[
+    "pem", "key", "crt", "cer", "der", "csr", "p7b", "p7c", "p8", "pk8", "p12", "pfx", "jks", "jceks", "keystore", "bks",
+    "ppk", "pub", "asc", "gpg", "pgp", "kdbx", "ovpn", "kube", "kubeconfig",
+];
+
+/// Types whose values are keys or certificates: never previewed.
+const NEVER_PREVIEW_TYPES: &[&str] = &["ssh_key", "api_key", "certificate", "crypto_wallet"];
+
+/// The MIME type to show a value as, when Keylo may preview it in its window: a photo (PNG, JPEG,
+/// GIF, WebP) or a PDF, judged from the bytes themselves. Never anything else, and never a secret
+/// whose name or type says it's a key or certificate (`server.pem`, an SSH key): key material is
+/// only ever saved to a file, never drawn on screen.
+pub fn preview_mime(value: &[u8], name: &str, type_id: Option<&str>) -> Option<&'static str> {
+    let leaf = name.rsplit('/').next().unwrap_or(name).to_ascii_lowercase();
+    let ext = leaf.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+    if NEVER_PREVIEW.contains(&ext) || leaf.starts_with("id_") || type_id.is_some_and(|t| NEVER_PREVIEW_TYPES.contains(&t)) {
+        return None;
+    }
+    match kind(value)? {
+        "PNG image" => Some("image/png"),
+        "JPEG image" => Some("image/jpeg"),
+        "GIF image" => Some("image/gif"),
+        "WebP image" => Some("image/webp"),
+        "PDF" => Some("application/pdf"),
+        _ => None,
+    }
+}
+
+/// Whether a value of this kind (as [`describe`] names it) can be previewed, for the window to offer
+/// Preview. [`preview_mime`] decides for certain, from the bytes and the name.
+pub fn previewable_kind(kind: &str) -> bool {
+    matches!(kind, "PNG image" | "JPEG image" | "GIF image" | "WebP image" | "PDF")
 }
 
 /// Whether a typed secret's stored value is raw bytes standing in for its main field (not the JSON
@@ -248,6 +295,28 @@ mod tests {
         assert_eq!(&store.get("certs/client").unwrap().value[..], P12);
         // A text secret isn't marked.
         assert_eq!(store.save(&plain("token", b"abc"), None).unwrap().binary, None);
+    }
+
+    #[test]
+    fn only_photos_and_pdfs_preview_and_never_keys() {
+        let png = b"\x89PNG\r\n\x1a\n\0\0";
+        let jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10];
+        let webp = b"RIFF\0\0\0\0WEBPVP8 ";
+        assert_eq!(preview_mime(png, "docs/license-front", None), Some("image/png"));
+        assert_eq!(preview_mime(&jpeg, "id/passport.jpg", Some("identity")), Some("image/jpeg"));
+        assert_eq!(preview_mime(webp, "scan", None), Some("image/webp"));
+        assert_eq!(preview_mime(b"%PDF-1.7\0", "lease.pdf", Some("document")), Some("application/pdf"));
+        // Bytes that look like a photo don't get past a key's name or type.
+        assert_eq!(preview_mime(png, "certs/server.pem", None), None);
+        assert_eq!(preview_mime(png, "client.p12", None), None);
+        assert_eq!(preview_mime(png, "id_ed25519", None), None);
+        assert_eq!(preview_mime(png, "deploy", Some("ssh_key")), None);
+        // Keys, keystores, archives and unknown bytes never preview.
+        assert_eq!(preview_mime(&[0x30, 0x82, 0x01, 0x00, 0x02, 0x01, 0x00], "key", None), None);
+        assert_eq!(preview_mime(&[0xFE, 0xED, 0xFE, 0xED], "store", None), None);
+        assert_eq!(preview_mime(b"PK\x03\x04", "bundle", None), None);
+        assert_eq!(preview_mime(&[0, 1, 2, 3], "blob", None), None);
+        assert!(previewable_kind("JPEG image") && !previewable_kind("DER private key"));
     }
 
     #[test]

@@ -1,11 +1,48 @@
 import { useEffect, useState } from "react";
-import { Check, Copy, Download, Eye, EyeOff, FileUp, FolderInput, Globe, Link2, Lock, Pencil, Pin, PinOff, Plus, Send, ShieldAlert, Terminal, Trash2, X } from "lucide-react";
+import { Check, Copy, Download, Expand, Eye, EyeOff, FileUp, FolderInput, Globe, Link2, Lock, Pencil, Pin, PinOff, Plus, Send, ShieldAlert, Terminal, Trash2, X } from "lucide-react";
 import { api, formatBytes, POLICY_DENY_ALL, timeAgo, type AppInfo, type CategorySummary, type PushPreview, type Secret, type SecretType, type VaultProvider } from "../api";
 import type { Run } from "../App";
 import { Modal, SecretIcon, useToast, shortcut } from "./ui";
 import { leaf } from "../categoryTree";
 import EgressSuggest from "./EgressSuggest";
 import { openPolicyReview } from "./PolicyReview";
+import { PhotoView, photoRows } from "./PhotoCard";
+
+/** File kinds the window can show (photos, PDFs). Keylo checks the bytes and name again before it
+ *  sends any (see keylo_core::binary::preview_mime): keys and certificates are never shown. */
+const PREVIEWABLE = new Set(["PNG image", "JPEG image", "GIF image", "WebP image", "PDF"]);
+const KEY_FILE = /\.(pem|key|crt|cer|der|csr|p7[bc]|p8|pk8|p12|pfx|jks|jceks|keystore|bks|ppk|pub|asc|gpg|pgp|kdbx|ovpn|kube|kubeconfig)$/i;
+const KEY_TYPES = new Set(["ssh_key", "api_key", "certificate", "crypto_wallet"]);
+
+function canPreview(s: Secret, kind: string | null): boolean {
+  const name = leaf(s.name);
+  return !!kind && PREVIEWABLE.has(kind) && !KEY_FILE.test(name) && !/^id_/i.test(name) && !KEY_TYPES.has(s.type ?? "");
+}
+
+/** A photo or PDF, shown inline once asked for; its object URL is dropped when it closes. */
+function FilePreview({ preview, onClose }: { preview: { mime: string; url: string }; onClose: () => void }) {
+  const [large, setLarge] = useState(false);
+  const pdf = preview.mime === "application/pdf";
+  const body = pdf
+    ? <iframe className="file-preview-pdf" src={preview.url} title="PDF preview" />
+    : <img className="file-preview-img" src={preview.url} alt="Preview" onClick={() => setLarge(true)} />;
+  return (
+    <div className="file-preview">
+      <div className="file-preview-bar">
+        <span className="file-preview-label"><Eye size={14} /> Showing</span>
+        <button className="icon-button" onClick={() => setLarge(true)} title="View larger" aria-label="View larger"><Expand size={15} /></button>
+        <button className="icon-button" onClick={onClose} title="Hide" aria-label="Hide preview"><EyeOff size={15} /></button>
+      </div>
+      {body}
+      {large && (
+        <div className="file-lightbox" onMouseDown={(e) => e.target === e.currentTarget && setLarge(false)}>
+          <button className="file-lightbox-close icon-button" onClick={() => setLarge(false)} aria-label="Close"><X size={20} /></button>
+          {pdf ? <iframe className="file-lightbox-pdf" src={preview.url} title="PDF" /> : <img src={preview.url} alt="Preview" />}
+        </div>
+      )}
+    </div>
+  );
+}
 
 interface Row {
   id: string;
@@ -15,6 +52,8 @@ interface Row {
   url: boolean;
   /** A one-time code field: shows the current code with a countdown. */
   otp: boolean;
+  /** A photo field: shown as a card once revealed. */
+  image?: boolean;
   /** Known without unlocking (non-secret fields of Keylo's own secrets). */
   value: string | null;
 }
@@ -40,10 +79,11 @@ function rowsFor(secret: Secret, type: SecretType | undefined): Row[] {
       multiline: f.kind === "SecretText",
       url: f.kind === "Url",
       otp: f.kind === "Totp",
+      image: f.kind === "Image",
       value: f.secret ? null : f.kind === "Username" ? secret.username : secret.fields[f.id] ?? null,
     }))
-    // One-time code fields only when set (a visible marker says so; the key stays encrypted).
-    .filter((r) => (r.otp ? !!secret.fields[r.id] : r.secret || r.value));
+    // One-time code and photo fields only when set (a visible marker says so; the value stays encrypted).
+    .filter((r) => (r.otp || r.image ? !!secret.fields[r.id] : r.secret || r.value));
 }
 
 export default function SecretDetail(props: {
@@ -70,6 +110,10 @@ export default function SecretDetail(props: {
   const [providers, setProviders] = useState<VaultProvider[]>([]);
   const [pushing, setPushing] = useState<VaultProvider | null>(null);
 
+  // A photo or PDF shown inline: its object URL goes when it's hidden or the panel closes.
+  const [preview, setPreview] = useState<{ mime: string; url: string } | null>(null);
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview.url); }, [preview]);
+
   // Vaults this secret can be pushed to (set up in Settings → Vault providers).
   useEffect(() => {
     if (!secret || secret.linked) return;
@@ -94,6 +138,9 @@ export default function SecretDetail(props: {
   const mainId = link ? null : type ? type.fields.find((f) => f.main)?.id ?? null : "value";
   const binaryKind = link ? null : secret.binary ?? (revealed && !type && !("value" in revealed) ? "Binary" : null);
   const rows = rowsFor(secret, type).filter((r) => !(binaryKind && r.id === mainId));
+  const previewable = !link && canPreview(secret, binaryKind);
+  const photos = rows.filter((r) => r.image);
+  const mainIsPhoto = type?.fields.find((f) => f.main)?.kind === "Image";
   const env = link?.perEnvironment ? environment : null;
   const reference = `${secret.name}${env && env !== link?.defaultEnvironment ? `@${env}` : ""}`;
   const commands = binaryKind ? fileCommandsFor(secret, reference) : commandsFor(secret, reference);
@@ -133,6 +180,14 @@ export default function SecretDetail(props: {
     if (values) setRevealed(values);
     // It turned out to be binary (saved before that was recorded): it's marked now; pick that up.
     if (values && !link && !type && !secret.binary && !("value" in values)) await props.onChanged();
+  };
+
+  const showFile = async () => {
+    if (preview) return setPreview(null);
+    const p = await run(() => api.previewSecret(secret.name));
+    if (!p) return;
+    const bytes = Uint8Array.from(atob(p.data), (c) => c.charCodeAt(0));
+    setPreview({ mime: p.mime, url: URL.createObjectURL(new Blob([bytes], { type: p.mime })) });
   };
 
   const saveToFile = async () => {
@@ -191,18 +246,27 @@ export default function SecretDetail(props: {
       </header>
 
       <div className="toolbar">
-        {binaryKind ? (
+        {binaryKind && previewable ? (
+          <>
+            <button className="button primary" onClick={showFile}>
+              {preview ? <EyeOff size={16} /> : <Eye size={16} />} {preview ? "Hide" : binaryKind === "PDF" ? "View PDF" : "View photo"}
+            </button>
+            <button className="button" onClick={saveToFile} title="Write its exact bytes to a file (asks for the identity check)">
+              <Download size={16} /> Save to file…
+            </button>
+          </>
+        ) : binaryKind ? (
           <button className="button primary" onClick={saveToFile} title="Write its exact bytes to a file (asks for the identity check)">
             <Download size={16} /> Save to file…
           </button>
-        ) : (
+        ) : mainIsPhoto ? null : (
           <button className="button primary" onClick={() => copy()} disabled={reading}>
             {copied === "main" ? <Check size={16} /> : <Copy size={16} />} Copy {mainLabel}
           </button>
         )}
         {rows.some((r) => r.secret) && (
-          <button className="button" onClick={reveal} disabled={reading}>
-            {revealed ? <EyeOff size={16} /> : <Eye size={16} />} {revealed ? "Hide" : "Show"}
+          <button className={mainIsPhoto ? "button primary" : "button"} onClick={reveal} disabled={reading}>
+            {revealed ? <EyeOff size={16} /> : <Eye size={16} />} {revealed ? "Hide" : mainIsPhoto ? "Show photos" : "Show"}
           </button>
         )}
         <button className="button" onClick={edit}><Pencil size={16} /> Edit</button>
@@ -276,6 +340,10 @@ export default function SecretDetail(props: {
                 <span>{formatBytes(secret.size)}</span>
                 {binaryKind !== "Binary" && <span className="muted">· {binaryKind}</span>}
               </span>
+              {preview && <FilePreview preview={preview} onClose={() => setPreview(null)} />}
+              {binaryKind && !previewable && (
+                <span className="muted small-text">{binaryKind === "Binary" ? "This file can't be shown here." : "Keys, certificates and archives are never shown on screen."} Save it to a file to use it.</span>
+              )}
               <span className="binary-actions">
                 <button className="button small" onClick={saveToFile} title="Write its exact bytes to a file (asks for the identity check)">
                   <Download size={14} /> Save to file…
@@ -287,7 +355,7 @@ export default function SecretDetail(props: {
             </dd>
           </div>
         )}
-        {rows.map((r) => {
+        {rows.filter((r) => !r.image).map((r) => {
           if (r.otp) return <OtpRow key={r.id} name={secret.name} field={r.id} label={r.label} run={run}
             copied={copied === r.id} onCopy={() => copy(r.id)} autoRefresh={props.autoRefreshCodes} />;
           const value = r.secret || link ? revealed?.[r.id] ?? null : r.value;
@@ -321,6 +389,21 @@ export default function SecretDetail(props: {
           </div>
         )}
       </dl>
+
+      {photos.length > 0 && (
+        <div className="photo-section">
+          {photoRows(photos).map((row) => (
+            <div className="photo-row" key={row.title}>
+              <span className="photo-row-title">{row.title}</span>
+              <div className="photo-row-cards">
+                {row.items.map(({ field, label }) => (
+                  <PhotoView key={field.id} label={label} value={revealed?.[field.id] ?? null} onReveal={reveal} />
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {!link && <AccessControl secret={secret} inherited={props.category?.inheritedEgress ?? []} inheritedCommands={props.category?.inheritedCommands ?? []} run={run} onChanged={props.onChanged} />}
 

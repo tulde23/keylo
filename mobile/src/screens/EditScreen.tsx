@@ -116,7 +116,10 @@ export default function EditScreen() {
         <TextInput testID="folder" style={input} value={folder} onChangeText={setFolder} placeholder="work/dev (optional)" placeholderTextColor={t.muted} autoCapitalize="none" autoCorrect={false} />
 
         {/* Values are kept by field id, so switching type keeps the ones the new type also has. */}
-        {type.fields.map((f) => (
+        {type.fields.some((f) => f.kind === FieldKind.Image) && (
+          <Text style={{ color: t.muted, fontSize: 13 }}>Add or change photos in Keylo on your computer.</Text>
+        )}
+        {type.fields.filter((f) => f.kind !== FieldKind.Image).map((f) => (
           <Field key={`${type.id}:${f.id}`} def={f} value={values[f.id] ?? ''} wasSet={!!editing && !!isSet[f.id]} onChange={(v) => setValues({ ...values, [f.id]: v })} />
         ))}
 

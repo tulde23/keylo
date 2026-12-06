@@ -52,20 +52,23 @@ only the secrets you choose.
 
 ## Choose and publish
 
-In the app, open **Settings → Headless access**, choose **Add…** to pick secrets or whole folders,
-choose where to publish, and choose **Publish**. Or use the command line:
+In the app, open **Settings → Headless access**. Pick where it goes (**This machine**, **A folder**
+or **A server**), choose **Add** to pick secrets or whole folders, then choose **Publish**. Or use the
+command line:
 
 ```bash
 keylo headless add deploy-key work/ci/ --sync   # a secret, and a folder (ends in /); --sync keeps them current
 keylo headless publish --to FOLDER              # write them (asks for a passphrase)
+keylo headless publish --ssh you@server         # or send them to a server over SSH
 keylo headless                                  # what's published, and whether it's current
 ```
 
 A folder includes every secret in it, subfolders too, each time you publish. Add a secret to the
 folder later and the next publish includes it; move one out and the next publish removes it.
 
-`--to` sets the folder Keylo writes `headless-vault.json` into, and Keylo remembers it, so the next
-`keylo headless publish` goes there too. `--local` switches back to this machine. With no folder
+`--to` sets the folder Keylo writes `headless-vault.json` into, and `--ssh` sets a server. Keylo
+remembers either, so the next `keylo headless publish` goes there too. `--local` switches back to
+this machine. With no folder
 set, macOS and Linux publish for SSH sessions on the same machine; Windows always needs a folder.
 
 Secrets and folders marked **Keep in sync** are republished automatically when they change (and, for
@@ -121,8 +124,29 @@ The container needs the `keylo` command; install the Linux package in its image.
 
 ## Servers and SSH
 
-On a server, put `headless-vault.json` in `~/.local/share/Keylo` (or the folder in `KEYLO_HOME`).
-Copy it there, or publish into a folder the server can read.
+Keylo can send the file to a server for you, over SSH:
+
+- **App:** in **Settings → Headless access**, choose **A server**. Enter the server (`you@server`, or
+  an alias from your SSH config), and a port and folder if they aren't the usual ones. Choose
+  **Test**, then **Connect**.
+- **Terminal:** `keylo headless publish --ssh you@server`. Add `--port 2222` or `--dir /srv/keylo`
+  if you need them.
+
+The file goes to `~/.local/share/Keylo` on the server, where Keylo looks for it. If you pick another
+folder, set `KEYLO_HOME` to it on the server.
+
+Keylo uses your own `ssh` command, keys and SSH config. It never asks for a server password. Before
+the first publish:
+
+- **Sign in with a key.** If the server asks for a password, add your key to it with
+  `ssh-copy-id you@server`.
+- **Connect once in a terminal** (`ssh you@server`) to check and accept the server's host key. Keylo
+  never accepts an unknown key for you.
+
+The server needs a standard shell (Linux, macOS, most containers). Each publish replaces the file in
+one step, so the server never reads half of it. Keep in sync works here too.
+
+You can also copy the file there yourself, or publish into a folder the server can read.
 
 On a Mac or Linux desktop you SSH into, publish with no folder: SSH sessions there read it, while
 the desktop keeps using its own vault.

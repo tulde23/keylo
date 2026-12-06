@@ -188,6 +188,8 @@ fn item_for(info: &SecretInfo, t: Option<&SecretTypeDefinition>, value: &[u8]) -
             FieldKind::Totp if item.totp.is_empty() => item.totp = v,
             _ if Some(&f.id) == primary.as_ref() && f.kind == FieldKind::Password => item.password = v,
             FieldKind::SecretText => multi_line.push((f.label.clone(), v)),
+            // Photos stay in Keylo: password managers take text fields.
+            FieldKind::Image => {}
             _ => item.extras.push((f.label.clone(), v)),
         }
     }

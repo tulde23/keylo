@@ -2,15 +2,24 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { SecretSummary } from 'keylo-rn';
 import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import FolderSheet, { type FolderRow } from '../FolderSheet';
 import { errorText, getVault, isLockedError } from '../keylo';
 import type { Routes } from '../navigation';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
 import { Icon, IconButton, SecretIcon } from '../ui';
 
+const isUnder = (path: string | undefined, folder: string) => {
+  const p = path?.toLowerCase();
+  const f = folder.toLowerCase();
+  return !!p && (p === f || p.startsWith(`${f}/`));
+};
+
+// Search first, as on the desktop: the search field leads, folders open from the bottom, and the most
+// used types are one tap away.
 export default function ListScreen() {
   const t = useTheme();
   const nav = useNavigation<NativeStackNavigationProp<Routes, 'List'>>();
@@ -18,72 +27,163 @@ export default function ListScreen() {
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState('');
   const [folder, setFolder] = useState<string | undefined>();
+  const [typeId, setTypeId] = useState<string | undefined>();
+  const [all, setAll] = useState<SecretSummary[]>([]);
   const [items, setItems] = useState<SecretSummary[]>([]);
-  const [folders, setFolders] = useState<string[]>([]);
+  const [folderPaths, setFolderPaths] = useState<string[]>([]);
+  const [browsing, setBrowsing] = useState(false);
   const [error, setError] = useState<string>();
 
   useLayoutEffect(() => {
     nav.setOptions({
-      // iOS: Add sits in the navigation bar (the search field takes the bottom of the screen on
-      // iOS 26); Android: a floating button.
       headerRight: () => (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
           <IconButton name="settings" label="Settings" onPress={() => nav.navigate('Settings')} />
           {Platform.OS === 'ios' && <IconButton name="add" label="Add a secret" onPress={() => nav.navigate('Edit', { folder })} />}
         </View>
       ),
-      headerSearchBarOptions: {
-        placeholder: 'Search',
-        hideWhenScrolling: false,
-        autoCapitalize: 'none',
-        onChangeText: (e) => setQuery(e.nativeEvent.text),
-        onCancelButtonPress: () => setQuery(''),
-      },
+      headerSearchBarOptions: undefined, // the search field is on the page, as on the desktop
     });
   }, [nav, folder]);
 
   useEffect(() => {
     try {
       const v = getVault();
-      setItems(v.search(query.trim() || undefined, folder));
-      setFolders(v.folders());
+      const q = [query.trim(), typeId && `type:${typeId}`].filter(Boolean).join(' ');
+      setAll(v.list());
+      setItems(v.search(q || undefined, folder));
+      setFolderPaths(v.folders());
       setError(undefined);
     } catch (e) {
       if (isLockedError(e)) session.lock();
       else setError(errorText(e));
     }
-  }, [query, folder, session, session.revision]);
+  }, [query, folder, typeId, session, session.revision]);
 
-  const chips = useMemo(() => [undefined, ...folders], [folders]);
+  const folders: FolderRow[] = useMemo(
+    () => folderPaths.map((path) => ({ path, count: all.filter((s) => isUnder(s.folder, path)).length })),
+    [folderPaths, all],
+  );
+  // The three types with the most secrets, as quick filters.
+  const topTypes = useMemo(() => {
+    const by = new Map<string, { id: string; name: string; n: number }>();
+    for (const s of all) {
+      if (!s.typeId) continue;
+      const e = by.get(s.typeId) ?? { id: s.typeId, name: s.typeName, n: 0 };
+      e.n++;
+      by.set(s.typeId, e);
+    }
+    return [...by.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)).slice(0, 3);
+  }, [all]);
+
+  const searching = !!query.trim();
+  const filtered = searching || !!folder || !!typeId;
+  // Folders whose path has every word of the search, the fullest first.
+  const folderHits = useMemo(() => {
+    if (!searching) return [];
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    return folders
+      .filter((f) => f.path.toLowerCase() !== folder?.toLowerCase() && (!folder || isUnder(f.path, folder)))
+      .filter((f) => words.every((w) => f.path.toLowerCase().includes(w)))
+      .sort((a, b) => b.count - a.count || a.path.localeCompare(b.path))
+      .slice(0, 4);
+  }, [searching, query, folders, folder]);
+
+  const openFolder = (path: string | undefined) => {
+    setFolder(path);
+    setQuery('');
+    setBrowsing(false);
+  };
+
+  const chip = (label: string, on: boolean, onPress: () => void, icon?: 'folder', trailing?: 'chevronDown', onClear?: () => void) => (
+    <Pressable
+      key={label}
+      accessibilityRole="button"
+      accessibilityState={{ selected: on }}
+      onPress={onPress}
+      style={({ pressed }) => [styles.chip, { backgroundColor: on ? t.accent : pressed ? t.accentSoft : t.surface, borderColor: on ? t.accent : t.border }]}
+    >
+      {icon && <Icon name={icon} size={15} color={on ? t.onAccent : t.muted} />}
+      <Text style={{ color: on ? t.onAccent : t.text, fontSize: 14, fontWeight: on ? '600' : '400', flexShrink: 1 }} numberOfLines={1}>
+        {label}
+      </Text>
+      {trailing && <Icon name={trailing} size={15} color={on ? t.onAccent : t.muted} />}
+      {onClear && (
+        <Pressable accessibilityRole="button" accessibilityLabel={`Show all folders, not just ${label}`} hitSlop={8} onPress={onClear} style={styles.chipClear}>
+          <Icon name="close" size={14} color={t.onAccent} />
+        </Pressable>
+      )}
+    </Pressable>
+  );
+
+  const header = (
+    <View style={styles.head}>
+      <View style={[styles.search, { backgroundColor: t.surface, borderColor: t.border }]}>
+        <Icon name="search" size={20} color={t.muted} />
+        <TextInput
+          value={query}
+          onChangeText={setQuery}
+          placeholder={folder ? `Search ${folder}` : 'Search secrets'}
+          placeholderTextColor={t.muted}
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="search"
+          clearButtonMode="never"
+          accessibilityLabel="Search secrets"
+          style={[styles.searchInput, { color: t.text }]}
+        />
+        {query !== '' && (
+          <Pressable accessibilityRole="button" accessibilityLabel="Clear search" hitSlop={10} onPress={() => setQuery('')}>
+            <Icon name="close" size={18} color={t.muted} />
+          </Pressable>
+        )}
+      </View>
+      <View style={styles.chips}>
+        {chip(folder ? folder.split('/').pop()! : 'Folders', !!folder, () => setBrowsing(true), 'folder', 'chevronDown', folder ? () => setFolder(undefined) : undefined)}
+        {topTypes.map((ty) => chip(ty.name, ty.id === typeId, () => setTypeId(ty.id === typeId ? undefined : ty.id)))}
+      </View>
+      {folderHits.length > 0 && (
+        <>
+          <Text style={[styles.group, { color: t.muted }]}>FOLDERS</Text>
+          <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border }]}>
+            {folderHits.map((f, i) => (
+              <Pressable
+                key={f.path}
+                accessibilityRole="button"
+                onPress={() => openFolder(f.path)}
+                style={({ pressed }) => [styles.folderRow, { backgroundColor: pressed ? t.accentSoft : 'transparent', borderTopColor: t.border, borderTopWidth: i ? StyleSheet.hairlineWidth : 0 }]}
+              >
+                <Icon name="folder" size={20} color={t.accent} />
+                <View style={styles.rowText}>
+                  <Text style={[styles.rowTitle, { color: t.text }]} numberOfLines={1}>{f.path.split('/').pop()}</Text>
+                  <Text style={[styles.rowSub, { color: t.muted }]} numberOfLines={1}>
+                    {f.path}  ·  {f.count === 1 ? '1 secret' : `${f.count} secrets`}
+                  </Text>
+                </View>
+                <Icon name="chevronRight" size={18} color={t.muted} />
+              </Pressable>
+            ))}
+          </View>
+        </>
+      )}
+      {items.length > 0 && (
+        <Text style={[styles.group, { color: t.muted }]}>
+          {filtered ? (items.length === 1 ? '1 SECRET' : `${items.length} SECRETS`) : 'ALL SECRETS'}
+        </Text>
+      )}
+    </View>
+  );
 
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
       <FlatList
         data={items}
         keyExtractor={(s) => s.name}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ paddingBottom: insets.bottom + 96 }}
-        ListHeaderComponent={
-          folders.length > 0 ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-              {chips.map((f) => {
-                const on = f === folder;
-                return (
-                  <Pressable
-                    key={f ?? '(all)'}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: on }}
-                    onPress={() => setFolder(f)}
-                    style={[styles.chip, { backgroundColor: on ? t.accent : t.surface, borderColor: on ? t.accent : t.border }]}
-                  >
-                    {f && <Icon name="folder" size={14} color={on ? t.onAccent : t.muted} />}
-                    <Text style={{ color: on ? t.onAccent : t.text, fontSize: 14 }}>{f ?? 'All'}</Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          ) : null
-        }
+        ListHeaderComponent={header}
         ItemSeparatorComponent={() => <View style={[styles.sep, { backgroundColor: t.border }]} />}
         renderItem={({ item }) => (
           <Pressable
@@ -104,12 +204,14 @@ export default function ListScreen() {
           </Pressable>
         )}
         ListEmptyComponent={
-          <View style={styles.empty}>
-            <Text style={[styles.emptyTitle, { color: t.text }]}>{error ? "Couldn't load" : query || folder ? 'Nothing matches' : 'No secrets yet'}</Text>
-            <Text style={[styles.emptyBody, { color: t.muted }]}>
-              {error ?? (query || folder ? 'Try another search or folder.' : 'Tap + to add a login, an API key or a note.')}
-            </Text>
-          </View>
+          folderHits.length > 0 ? null : (
+            <View style={styles.empty}>
+              <Text style={[styles.emptyTitle, { color: t.text }]}>{error ? "Couldn't load" : filtered ? 'Nothing matches' : 'No secrets yet'}</Text>
+              <Text style={[styles.emptyBody, { color: t.muted }]}>
+                {error ?? (filtered ? 'Try another search, type or folder.' : 'Tap + to add a login, an API key or a note.')}
+              </Text>
+            </View>
+          )
         }
       />
       {Platform.OS === 'android' && (
@@ -123,13 +225,21 @@ export default function ListScreen() {
           <Icon name="add" size={28} color={t.onAccent} />
         </Pressable>
       )}
+      <FolderSheet visible={browsing} folders={folders} total={all.length} current={folder} onPick={openFolder} onClose={() => setBrowsing(false)} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  chips: { paddingHorizontal: 16, paddingVertical: 10, gap: 8 },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, height: 34, borderRadius: 17, borderWidth: StyleSheet.hairlineWidth },
+  head: { paddingTop: 8 },
+  search: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 16, paddingHorizontal: 14, height: 50, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
+  searchInput: { flex: 1, fontSize: 17, paddingVertical: 0 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingTop: 12 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, height: 34, borderRadius: 17, borderWidth: StyleSheet.hairlineWidth, maxWidth: 220 },
+  chipClear: { marginLeft: 2, paddingLeft: 6, borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: 'rgba(255,255,255,0.5)' },
+  group: { fontSize: 12, fontWeight: '600', letterSpacing: 0.6, marginHorizontal: 18, marginTop: 20, marginBottom: 8 },
+  card: { marginHorizontal: 16, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  folderRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 14, paddingVertical: 12 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, paddingVertical: 12 },
   rowText: { flex: 1 },
   rowTitle: { fontSize: 16, fontWeight: '600' },

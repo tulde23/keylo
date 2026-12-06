@@ -147,6 +147,8 @@ pub enum FieldKind {
     SecretText,
     /// A two-factor setup key (otpauth:// link or base32); shown as its current code.
     Totp,
+    /// A photo (an ID card's front or back): secret, a `data:image/…;base64,` URL once revealed.
+    Image,
 }
 
 impl From<CoreKind> for FieldKind {
@@ -159,6 +161,7 @@ impl From<CoreKind> for FieldKind {
             CoreKind::Password => FieldKind::Password,
             CoreKind::SecretText => FieldKind::SecretText,
             CoreKind::Totp => FieldKind::Totp,
+            CoreKind::Image => FieldKind::Image,
         }
     }
 }

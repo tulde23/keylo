@@ -221,6 +221,45 @@ pub async fn export_secret_to_file(window: WebviewWindow, state: State<'_, AppSt
     Ok(Some(path.display().to_string()))
 }
 
+/// A photo or PDF to show in the window.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Preview {
+    /// "image/png", "application/pdf"…
+    mime: String,
+    /// The bytes, base64.
+    data: String,
+}
+
+/// Shows a secret's file in the window: photos (PNG, JPEG, GIF, WebP) and PDFs only, judged from the
+/// bytes, and never anything named or typed as a key or certificate (see
+/// [`binary::preview_mime`]). It's a reveal, so it asks for the identity check like Show, and it's
+/// audited the same way.
+#[tauri::command]
+pub async fn preview_secret(window: WebviewWindow, state: State<'_, AppState>, name: String) -> Res<Preview> {
+    require_unlocked(&state)?;
+    stored_secret(&name)?;
+    ensure(&window, &state, &format!("Keylo: show '{name}'"), true).await?;
+    let preview = tauri::async_runtime::spawn_blocking({
+        let name = name.clone();
+        move || -> Res<Preview> {
+            use base64::Engine;
+            let store = SecretStore::default();
+            let secret = store.get(&name).map_err(err)?;
+            let t = SecretTypeCatalog::default().find(secret.info.type_id.as_deref()).map_err(err)?;
+            let bytes = binary::main_bytes(t.as_ref(), &secret).ok_or_else(|| format!("'{name}' has no file to show."))?;
+            let mime = binary::preview_mime(&bytes, &secret.info.name, secret.info.type_id.as_deref())
+                .ok_or_else(|| format!("Keylo only shows photos and PDFs. Use Save to file to open '{name}'."))?;
+            Ok(Preview { mime: mime.to_string(), data: base64::engine::general_purpose::STANDARD.encode(&*bytes) })
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let _ = Activity::default().record_use(&name, "viewed");
+    let _ = keylo_core::access::audit("get", std::slice::from_ref(&name), None, "you (app)");
+    Ok(preview)
+}
+
 /// Replaces a secret's main value with a file the user picks, keeping everything else. Returns the
 /// saved secret, or None when canceled.
 #[tauri::command]

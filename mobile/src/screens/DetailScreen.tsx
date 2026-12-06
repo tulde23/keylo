@@ -2,7 +2,7 @@ import { useNavigation, useRoute, type RouteProp } from '@react-navigation/nativ
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { FieldKind, type FieldInfo, type SecretDetail, type TotpCode } from 'keylo-rn';
 import React, { useCallback, useEffect, useLayoutEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { copySecret, errorText, getVault, isLockedError } from '../keylo';
 import type { Routes } from '../navigation';
@@ -98,7 +98,8 @@ export default function DetailScreen() {
 
   if (!detail) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
   const s = detail.summary;
-  const shown = detail.fields.filter((f) => f.isSet);
+  const shown = detail.fields.filter((f) => f.isSet && f.def.kind !== FieldKind.Image);
+  const photos = photoRows(detail.fields.filter((f) => f.isSet && f.def.kind === FieldKind.Image));
 
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
@@ -135,6 +136,30 @@ export default function DetailScreen() {
             </View>
           ))}
         </View>
+
+        {photos.map((row) => (
+          <View key={row.title} style={{ gap: 6 }}>
+            <Text style={[styles.label, { color: t.text, fontWeight: '600' }]}>{row.title}</Text>
+            {/* A front and back side by side, on one line. */}
+            <View style={styles.photoRow}>
+              {row.items.map(({ field, label }) => {
+                const uri = revealed[field.def.id];
+                return (
+                  <View key={field.def.id} style={styles.photoSlot}>
+                    <Pressable accessibilityRole="button" accessibilityLabel={uri ? `Hide ${field.def.label}` : `Show ${field.def.label}`}
+                      onPress={() => toggle(field)}
+                      style={[styles.photoCard, { borderColor: t.border, backgroundColor: uri ? '#111' : t.surface }]}>
+                      {uri
+                        ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+                        : <Text style={{ color: t.accent, fontWeight: '600' }}>Show</Text>}
+                    </Pressable>
+                    <Text style={{ color: t.muted, fontSize: 12, fontWeight: '600' }}>{label}</Text>
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+        ))}
 
         {!!detail.notes && (
           <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border, padding: 16 }]}>
@@ -212,5 +237,23 @@ const styles = StyleSheet.create({
   masked: { letterSpacing: 2 },
   mono: { fontFamily: 'monospace', fontSize: 14 },
   code: { fontSize: 28, fontWeight: '600', letterSpacing: 2, fontVariant: ['tabular-nums'] },
+  photoRow: { flexDirection: 'row', gap: 10 },
+  photoSlot: { flex: 1, maxWidth: '50%', gap: 4 },
+  photoCard: { aspectRatio: 85.6 / 54, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   toast: { position: 'absolute', bottom: 150, alignSelf: 'center', paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20 },
 });
+
+/** Photo fields by document: "Driver's license or ID (front)" and "(back)" share one row, titled
+ *  "Driver's license or ID" (as on the desktop: photoRows in app/src/components/PhotoCard.tsx). */
+function photoRows(fields: FieldInfo[]): { title: string; items: { field: FieldInfo; label: string }[] }[] {
+  const rows: { title: string; items: { field: FieldInfo; label: string }[] }[] = [];
+  for (const field of fields) {
+    const m = /^(.*?)\s*\(([^)]+)\)$/.exec(field.def.label);
+    const title = m ? m[1] : field.def.label;
+    const label = m ? m[2].charAt(0).toUpperCase() + m[2].slice(1) : 'Photo';
+    const row = rows.find((r) => r.title === title);
+    if (row) row.items.push({ field, label });
+    else rows.push({ title, items: [{ field, label }] });
+  }
+  return rows;
+}

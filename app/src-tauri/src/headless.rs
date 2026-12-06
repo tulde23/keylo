@@ -10,6 +10,7 @@
 
 use std::time::Duration;
 
+use keylo_core::headless_ssh::SshTarget;
 use keylo_core::headless::{classify, content_hash, is_folder, HeadlessPlan, HeadlessState};
 use keylo_core::store::SecretStore;
 use keylo_core::{paths, platform::RawCredential};
@@ -29,7 +30,7 @@ const LOCAL_TARGET: bool = cfg!(any(target_os = "linux", target_os = "macos"));
 
 /// Where a publish goes now, or None when there's nowhere yet (Windows with no folder chosen).
 fn destination(plan: &HeadlessPlan) -> Option<std::path::PathBuf> {
-    (LOCAL_TARGET || plan.target().is_some()).then(|| plan.destination())
+    (LOCAL_TARGET || plan.target().is_some() || plan.ssh().is_some()).then(|| plan.destination())
 }
 
 fn headless_file_exists(plan: &HeadlessPlan) -> bool {
@@ -69,6 +70,8 @@ pub struct HeadlessStatusDto {
     supported: bool,
     /// The folder publishing writes to, when it isn't this machine's own (WSL, a container's mount).
     target: Option<String>,
+    /// The server publishing sends to over SSH, instead of a folder.
+    ssh: Option<SshTarget>,
     /// This machine can be its own target (macOS/Linux), so "This machine" is offered.
     local_target: bool,
     /// The headless vault file already exists, so a publish unlocks it rather than creating it.
@@ -136,6 +139,7 @@ pub async fn headless_status(state: State<'_, AppState>) -> Res<HeadlessStatusDt
         Ok(HeadlessStatusDto {
             supported: destination(&plan).is_some(),
             target: plan.target().map(|t| t.display().to_string()),
+            ssh: plan.ssh().cloned(),
             local_target: LOCAL_TARGET,
             exists: headless_file_exists(&plan),
             live,
@@ -226,7 +230,14 @@ pub async fn headless_publish(window: WebviewWindow, state: State<'_, AppState>,
             keylo_core::bail!("None of the chosen secrets can be published yet (they're missing from the vault or file-backed).");
         }
         let dir = destination(&plan).ok_or_else(|| keylo_core::Error::msg("Choose the folder to publish to first."))?;
+        // A server's copy comes down first: its passphrase is the one to match.
+        if let Some(ssh) = plan.ssh() {
+            ssh.fetch(&dir)?;
+        }
         let result = keylo_platform::publish_headless(&dir, &passphrase, &paths::credential_prefix(), &creds)?;
+        if let Some(ssh) = plan.ssh() {
+            ssh.upload(&dir)?;
+        }
         // Record what each secret was published with, so later drift is measured from here.
         HeadlessPlan::default().record_publish(&hashes)?;
         Ok(HeadlessPublishDto { written: result.written, removed: result.removed, skipped_missing: missing, skipped_file_backed: file_backed })
@@ -259,6 +270,30 @@ pub async fn headless_set_target(state: State<'_, AppState>, target: Option<Stri
         *state.headless_pass.lock().unwrap() = None;
     }
     Ok(())
+}
+
+/// Publishes to a server over SSH from now on. Checks the connection first, so a typo or a missing
+/// key shows here rather than at the first publish.
+#[tauri::command]
+pub async fn headless_set_ssh(state: State<'_, AppState>, host: String, port: Option<u16>, dir: String) -> Res<()> {
+    let changed = blocking(move || {
+        let target = SshTarget::new(&host, port, &dir)?;
+        target.test()?;
+        // Bring down the server's copy, if it has one, so Publish knows to ask for its passphrase.
+        target.fetch(&target.staging_dir(&paths::data_dir()))?;
+        HeadlessPlan::default().set_ssh(Some(target))
+    })
+    .await?;
+    if changed {
+        *state.headless_pass.lock().unwrap() = None;
+    }
+    Ok(())
+}
+
+/// Checks that Keylo can reach a server and write to the folder, without changing anything.
+#[tauri::command]
+pub async fn headless_test_ssh(host: String, port: Option<u16>, dir: String) -> Res<()> {
+    blocking(move || SshTarget::new(&host, port, &dir)?.test()).await
 }
 
 /// The folder picker for [`headless_set_target`].
@@ -302,6 +337,9 @@ fn auto_sync_once(passphrase: &str) -> keylo_core::Result<usize> {
     }
     let Some(dir) = destination(&plan) else { return Ok(0) };
     let n = keylo_platform::headless_update(&dir, passphrase, &creds)?;
+    if let Some(ssh) = plan.ssh() {
+        ssh.upload(&dir)?;
+    }
     for (name, hash) in &hashes {
         plan.mark_published(name, hash)?;
     }

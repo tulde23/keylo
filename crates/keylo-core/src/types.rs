@@ -28,6 +28,9 @@ pub enum FieldKind {
     /// A two-factor setup key (an otpauth:// link or base32 key). Secret; where the value is used
     /// (`derive`), it's the current one-time code (see crate::totp).
     Totp,
+    /// A photo (a scan of an ID card): secret, stored as a `data:image/…;base64,` URL. Only PNG,
+    /// JPEG, WebP and GIF, checked from the bytes (see [`check_image`]).
+    Image,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -49,7 +52,7 @@ impl FieldDefinition {
     }
 
     pub fn is_secret(&self) -> bool {
-        matches!(self.kind, FieldKind::Password | FieldKind::SecretText | FieldKind::Totp)
+        matches!(self.kind, FieldKind::Password | FieldKind::SecretText | FieldKind::Totp | FieldKind::Image)
     }
 
     /// "Host name" → "host_name".
@@ -85,8 +88,9 @@ pub struct SecretTypeDefinition {
 }
 
 impl SecretTypeDefinition {
+    /// The main value: the first secret field, a text one before any photo.
     pub fn primary(&self) -> Option<&FieldDefinition> {
-        self.fields.iter().find(|f| f.is_secret())
+        self.fields.iter().find(|f| f.is_secret() && f.kind != FieldKind::Image).or_else(|| self.fields.iter().find(|f| f.is_secret()))
     }
 
     pub fn username_field(&self) -> Option<&FieldDefinition> {
@@ -107,7 +111,7 @@ impl SecretTypeDefinition {
             return Some(format!("'{n}' needs at least one field."));
         }
         if self.primary().is_none() {
-            return Some(format!("'{n}' needs at least one secret field (Password or Secret text)."));
+            return Some(format!("'{n}' needs at least one secret field (Password, Secret text or Photo)."));
         }
         if self.fields.iter().filter(|f| f.kind == FieldKind::Username).count() > 1 {
             return Some(format!("'{n}' can have only one Username field."));
@@ -262,6 +266,21 @@ pub fn built_in() -> Vec<SecretTypeDefinition> {
                 f("cvv", "Security code", Password),
                 f("pin", "PIN", Password),
                 brand,
+            ],
+        ),
+        t(
+            "identity",
+            "Identity",
+            "ContactCard24",
+            vec![
+                f("first_name", "First name", Text),
+                f("middle_name", "Middle name", Text),
+                f("last_name", "Last name", Text),
+                f("address", "Address", Text),
+                f("license_front", "Driver's license or ID (front)", Image),
+                f("license_back", "Driver's license or ID (back)", Image),
+                f("passport", "Passport", Image),
+                f("ssn_card", "Social Security card", Image),
             ],
         ),
         t(
@@ -463,13 +482,16 @@ pub fn typed_draft(
         if f.kind == FieldKind::Totp {
             crate::totp::Totp::parse(v).map_err(|e| Error::msg(format!("{}: {e}", f.label)))?;
         }
+        if f.kind == FieldKind::Image {
+            check_image(v).map_err(|e| Error::msg(format!("{}: {e}", f.label)))?;
+        }
         if f.kind == FieldKind::Username {
             username = Some(v.trim().to_string());
         } else if f.is_secret() {
             secret.insert(f.id.clone(), v.clone());
             // A one-time code field also leaves a visible marker, so lists can show that a login has
             // two-factor codes without decrypting it. The key itself is only in the value.
-            if f.kind == FieldKind::Totp {
+            if f.kind == FieldKind::Totp || f.kind == FieldKind::Image {
                 visible.insert(f.id.clone(), TOTP_MARKER.into());
             }
         } else {
@@ -492,7 +514,34 @@ pub fn typed_draft(
     })
 }
 
-/// The visible attribute value marking a one-time code field as set.
+/// The largest photo a Photo field holds (the apps shrink photos well below this).
+pub const MAX_IMAGE_BYTES: usize = 1536 * 1024;
+
+/// Checks a Photo field's value: a `data:image/png|jpeg|webp|gif;base64,` URL whose bytes really are
+/// that kind of picture (so nothing else, such as key material, can pass for one), at most
+/// [`MAX_IMAGE_BYTES`].
+pub fn check_image(value: &str) -> Result<()> {
+    use base64::Engine;
+    let (head, data) = value.split_once(',').ok_or_else(|| Error::msg("that isn't a photo"))?;
+    let expected = match head {
+        "data:image/png;base64" => "PNG image",
+        "data:image/jpeg;base64" => "JPEG image",
+        "data:image/webp;base64" => "WebP image",
+        "data:image/gif;base64" => "GIF image",
+        _ => bail!("only PNG, JPEG, WebP and GIF photos can be added"),
+    };
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data.trim()).map_err(|_| Error::msg("the photo is damaged"))?;
+    if bytes.len() > MAX_IMAGE_BYTES {
+        bail!("the photo is larger than {} MB", MAX_IMAGE_BYTES / (1024 * 1024));
+    }
+    if crate::binary::kind(&bytes) != Some(expected) {
+        bail!("the file isn't the photo it says it is");
+    }
+    Ok(())
+}
+
+/// The visible attribute value marking a one-time code or photo field as set (lists and the detail
+/// view show that it's there without decrypting it).
 pub const TOTP_MARKER: &str = "on";
 
 /// Every field's value: attributes plus the decrypted secret fields, and (with `derive`) a database
@@ -503,7 +552,7 @@ pub fn read_fields(t: &SecretTypeDefinition, info: &SecretInfo, value: &[u8], de
         fields.insert(u.id.clone(), name.clone());
     }
     for (k, v) in &info.fields {
-        if t.field(k).is_some_and(|f| f.kind == FieldKind::Totp) {
+        if t.field(k).is_some_and(|f| matches!(f.kind, FieldKind::Totp | FieldKind::Image)) {
             continue; // the marker, not a value
         }
         fields.insert(k.clone(), v.clone());
@@ -600,6 +649,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn identity_keeps_names_visible_and_only_photos_encrypted() {
+        use base64::Engine;
+        let id = built_in().into_iter().find(|t| t.id == "identity").unwrap();
+        let photo = format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode([0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3]));
+        let fields: BTreeMap<String, String> = [
+            ("first_name", "Ada"),
+            ("last_name", "Lovelace"),
+            ("address", "12 St James's Square, London"),
+            ("license_front", photo.as_str()),
+        ]
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .into();
+        let draft = typed_draft(&id, "ada", &fields, None, None, None, None).unwrap();
+        assert_eq!(draft.fields.get("first_name").map(String::as_str), Some("Ada"));
+        assert_eq!(draft.fields.get("address").map(String::as_str), Some("12 St James's Square, London"));
+        assert_eq!(draft.fields.get("license_front").map(String::as_str), Some(TOTP_MARKER), "a marker, not the photo");
+        let secret: BTreeMap<String, String> = serde_json::from_slice(&draft.value).unwrap();
+        assert_eq!(secret.keys().collect::<Vec<_>>(), ["license_front"]);
+
+        // Not a photo, or not the photo it claims to be: refused.
+        let mut bad = fields.clone();
+        bad.insert("passport".into(), "data:image/png;base64,MIIBVwIBADANBgkqhkiG9w0BAQEFAASCAT8=".into());
+        assert!(typed_draft(&id, "ada", &bad, None, None, None, None).is_err());
+        bad.insert("passport".into(), "-----BEGIN PRIVATE KEY-----".into());
+        assert!(typed_draft(&id, "ada", &bad, None, None, None, None).is_err());
+    }
+
+    #[test]
     fn a_one_time_code_field_gives_codes_for_use_and_the_key_for_editing() {
         let login = built_in().into_iter().find(|t| t.id == "login").unwrap();
         let key = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
@@ -642,7 +719,7 @@ mod tests {
             assert!(t.fields.iter().filter(|f| f.kind == FieldKind::Username).count() <= 1, "{}", t.id);
             assert!(!all[..i].iter().any(|u| u.id == t.id), "duplicate {}", t.id);
         }
-        assert!(all.iter().any(|t| t.id == "credit_card") && all.len() == 14);
+        assert!(all.iter().any(|t| t.id == "credit_card") && all.iter().any(|t| t.id == "identity") && all.len() == 15);
     }
 
     #[test]

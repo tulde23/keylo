@@ -18,6 +18,7 @@ pub mod egress;
 pub mod error;
 pub mod gate;
 pub mod headless;
+pub mod headless_ssh;
 pub mod icons;
 pub mod import;
 pub mod inference;

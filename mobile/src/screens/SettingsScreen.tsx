@@ -1,7 +1,7 @@
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { getVault } from '../keylo';
 import type { Routes } from '../navigation';
@@ -104,6 +104,20 @@ export default function SettingsScreen() {
           <Text style={{ flex: 1, textAlign: 'right', color: t.muted, fontSize: 15 }}>{PROTECTION[status.protection] ?? status.protection}</Text>
         </View>
       </Group>
+      {__DEV__ && (
+        <Group title="DEVELOPER" footer="Debug builds only. Adds made-up secrets of every type, for trying out screens.">
+          <Pressable style={styles.row} accessibilityRole="button" onPress={() => {
+            // Required here so a release build never bundles the samples.
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            const { seedSampleVault } = require('../devSeed') as typeof import('../devSeed');
+            const { added, error } = seedSampleVault();
+            session.changed();
+            Alert.alert('Sample secrets', [added ? `Added ${added} sample secrets.` : 'No samples were added.', error && `Skipped: ${error}`].filter(Boolean).join('\n\n'));
+          }}>
+            <Text style={{ color: t.accent, fontSize: 16 }}>Add 25 sample secrets</Text>
+          </Pressable>
+        </Group>
+      )}
       <Button title="Lock now" icon="lock" kind="secondary" onPress={session.lock} />
     </ScrollView>
   );
