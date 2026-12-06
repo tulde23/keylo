@@ -70,8 +70,18 @@ the picture to see it larger. It's hidden again when you close the secret or Key
 Keylo shows only photos (PNG, JPEG, GIF, WebP) and PDFs. Keys, certificates, keystores and archives
 are never shown on screen, even if they're named like a photo. Use **Save to file** for those.
 
-For the details on the card itself, use the **Identity** type: number, name, date of birth, and when
-it was issued and expires.
+### Identity
+
+The **Identity** type keeps a person's name and address, with photos of their driver's license or
+state ID (front and back), passport and Social Security card. Each photo is a card you click to add a
+picture or drop one on. Keylo shrinks it to a sensible size.
+
+Only the photos are encrypted. The name and address can be searched. The photos show after Windows
+Hello or Touch ID, with a license's front and back side by side. On the phone you can view them; add
+or change them on your computer.
+
+In **Settings → Secret types**, your own types can have **Photo** fields too. Name a pair
+"Badge (front)" and "Badge (back)" to show them side by side.
 
 ## Pins and recent secrets
 

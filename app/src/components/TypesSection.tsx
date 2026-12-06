@@ -12,8 +12,9 @@ const KINDS: { kind: FieldKind; label: string; help: string }[] = [
   { kind: "Password", label: "Password", help: "Secret, one line" },
   { kind: "SecretText", label: "Secret text", help: "Secret, several lines (keys, certificates)" },
   { kind: "Totp", label: "One-time code", help: "A two-factor setup key; Keylo shows and copies its current code" },
+  { kind: "Image", label: "Photo", help: "Secret; a photo card. Name a front and back \"Card (front)\" and \"Card (back)\" to put them side by side" },
 ];
-const isSecret = (k: FieldKind) => k === "Password" || k === "SecretText" || k === "Totp";
+const isSecret = (k: FieldKind) => k === "Password" || k === "SecretText" || k === "Totp" || k === "Image";
 
 /** Settings → Secret types: the built-in types (icon and colour only) and your own. */
 export default function TypesSection({ types, secrets, run, onTypes }: {

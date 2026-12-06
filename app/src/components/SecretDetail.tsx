@@ -6,6 +6,7 @@ import { Modal, SecretIcon, useToast, shortcut } from "./ui";
 import { leaf } from "../categoryTree";
 import EgressSuggest from "./EgressSuggest";
 import { openPolicyReview } from "./PolicyReview";
+import { PhotoView, photoRows } from "./PhotoCard";
 
 /** File kinds the window can show (photos, PDFs). Keylo checks the bytes and name again before it
  *  sends any (see keylo_core::binary::preview_mime): keys and certificates are never shown. */
@@ -51,6 +52,8 @@ interface Row {
   url: boolean;
   /** A one-time code field: shows the current code with a countdown. */
   otp: boolean;
+  /** A photo field: shown as a card once revealed. */
+  image?: boolean;
   /** Known without unlocking (non-secret fields of Keylo's own secrets). */
   value: string | null;
 }
@@ -76,10 +79,11 @@ function rowsFor(secret: Secret, type: SecretType | undefined): Row[] {
       multiline: f.kind === "SecretText",
       url: f.kind === "Url",
       otp: f.kind === "Totp",
+      image: f.kind === "Image",
       value: f.secret ? null : f.kind === "Username" ? secret.username : secret.fields[f.id] ?? null,
     }))
-    // One-time code fields only when set (a visible marker says so; the key stays encrypted).
-    .filter((r) => (r.otp ? !!secret.fields[r.id] : r.secret || r.value));
+    // One-time code and photo fields only when set (a visible marker says so; the value stays encrypted).
+    .filter((r) => (r.otp || r.image ? !!secret.fields[r.id] : r.secret || r.value));
 }
 
 export default function SecretDetail(props: {
@@ -135,6 +139,8 @@ export default function SecretDetail(props: {
   const binaryKind = link ? null : secret.binary ?? (revealed && !type && !("value" in revealed) ? "Binary" : null);
   const rows = rowsFor(secret, type).filter((r) => !(binaryKind && r.id === mainId));
   const previewable = !link && canPreview(secret, binaryKind);
+  const photos = rows.filter((r) => r.image);
+  const mainIsPhoto = type?.fields.find((f) => f.main)?.kind === "Image";
   const env = link?.perEnvironment ? environment : null;
   const reference = `${secret.name}${env && env !== link?.defaultEnvironment ? `@${env}` : ""}`;
   const commands = binaryKind ? fileCommandsFor(secret, reference) : commandsFor(secret, reference);
@@ -253,14 +259,14 @@ export default function SecretDetail(props: {
           <button className="button primary" onClick={saveToFile} title="Write its exact bytes to a file (asks for the identity check)">
             <Download size={16} /> Save to file…
           </button>
-        ) : (
+        ) : mainIsPhoto ? null : (
           <button className="button primary" onClick={() => copy()} disabled={reading}>
             {copied === "main" ? <Check size={16} /> : <Copy size={16} />} Copy {mainLabel}
           </button>
         )}
         {rows.some((r) => r.secret) && (
-          <button className="button" onClick={reveal} disabled={reading}>
-            {revealed ? <EyeOff size={16} /> : <Eye size={16} />} {revealed ? "Hide" : "Show"}
+          <button className={mainIsPhoto ? "button primary" : "button"} onClick={reveal} disabled={reading}>
+            {revealed ? <EyeOff size={16} /> : <Eye size={16} />} {revealed ? "Hide" : mainIsPhoto ? "Show photos" : "Show"}
           </button>
         )}
         <button className="button" onClick={edit}><Pencil size={16} /> Edit</button>
@@ -349,7 +355,7 @@ export default function SecretDetail(props: {
             </dd>
           </div>
         )}
-        {rows.map((r) => {
+        {rows.filter((r) => !r.image).map((r) => {
           if (r.otp) return <OtpRow key={r.id} name={secret.name} field={r.id} label={r.label} run={run}
             copied={copied === r.id} onCopy={() => copy(r.id)} autoRefresh={props.autoRefreshCodes} />;
           const value = r.secret || link ? revealed?.[r.id] ?? null : r.value;
@@ -383,6 +389,21 @@ export default function SecretDetail(props: {
           </div>
         )}
       </dl>
+
+      {photos.length > 0 && (
+        <div className="photo-section">
+          {photoRows(photos).map((row) => (
+            <div className="photo-row" key={row.title}>
+              <span className="photo-row-title">{row.title}</span>
+              <div className="photo-row-cards">
+                {row.items.map(({ field, label }) => (
+                  <PhotoView key={field.id} label={label} value={revealed?.[field.id] ?? null} onReveal={reveal} />
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {!link && <AccessControl secret={secret} inherited={props.category?.inheritedEgress ?? []} inheritedCommands={props.category?.inheritedCommands ?? []} run={run} onChanged={props.onChanged} />}
 

@@ -7,6 +7,7 @@ import EgressSuggest from "./EgressSuggest";
 import TypeDropdown from "./TypeDropdown";
 import { ColorPicker, Drawer, IconPicker, Modal, SecretIcon, useToast } from "./ui";
 import { leaf } from "../categoryTree";
+import { PhotoInput, photoRows } from "./PhotoCard";
 
 const PLAIN = "";
 
@@ -162,7 +163,7 @@ export default function SecretEditor(props: {
     : Object.values(fields).some((v) => v !== "") || name !== "" || category !== (props.folder ?? "") || notes !== "");
   // A new secret, or one changing type, needs its main value; otherwise an empty secret field keeps the
   // stored one. A stored binary value is kept through a type change too.
-  const canSave = name.trim() !== "" && (!mainField || (fields[mainField.id] ?? "") !== "" || file !== null || (!!editing && (!typeChanged || !!storedBinary)));
+  const canSave = name.trim() !== "" && (!mainField || mainField.kind === "Image" || (fields[mainField.id] ?? "") !== "" || file !== null || (!!editing && (!typeChanged || !!storedBinary)));
 
   /** A file for the main value: a small text file fills the field as text; anything else is kept as bytes. */
   const useFile = (staged: StagedFile | null) => {
@@ -266,7 +267,7 @@ export default function SecretEditor(props: {
           </small>
         </label>
 
-        {formFields.map((f) => {
+        {formFields.filter((f) => f.kind !== "Image").map((f) => {
           const value = fields[f.id] ?? "";
           const listId = f.options ? `opts-${f.id}` : undefined;
           if (f.main && (file || (storedBinary && value === ""))) {
@@ -386,6 +387,23 @@ export default function SecretEditor(props: {
             </label>
           );
         })}
+
+        {formFields.some((f) => f.kind === "Image") && (
+          <div className="form-row">
+            <span>Photos</span>
+            {photoRows(formFields.filter((f) => f.kind === "Image")).map((row) => (
+              <div className="photo-row" key={row.title}>
+                <span className="photo-row-title">{row.title}</span>
+                <div className="photo-row-cards">
+                  {row.items.map(({ field, label }) => (
+                    <PhotoInput key={field.id} label={label} value={fields[field.id] ?? ""} onChange={(v) => set(field.id, v)} />
+                  ))}
+                </div>
+              </div>
+            ))}
+            <small className="muted">Photos are encrypted. Everything else here can be searched.</small>
+          </div>
+        )}
 
         <div className="form-row">
           <span>Folder</span>

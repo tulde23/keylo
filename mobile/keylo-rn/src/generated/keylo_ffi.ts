@@ -114,7 +114,11 @@ export enum FieldKind {
     /**
      * A two-factor setup key (otpauth:// link or base32); shown as its current code.
      */
-    Totp
+    Totp,
+    /**
+     * A photo (an ID card's front or back): secret, a `data:image/…;base64,` URL once revealed.
+     */
+    Image
 }
 
 const FfiConverterTypeFieldKind = (() => {
@@ -129,6 +133,7 @@ const FfiConverterTypeFieldKind = (() => {
                 case 5: return FieldKind.Password;
                 case 6: return FieldKind.SecretText;
                 case 7: return FieldKind.Totp;
+                case 8: return FieldKind.Image;
                 default: throw new UniffiInternalError.UnexpectedEnumCase();
             }
         }
@@ -141,6 +146,7 @@ const FfiConverterTypeFieldKind = (() => {
                 case FieldKind.Password: return c.writeI32(5);
                 case FieldKind.SecretText: return c.writeI32(6);
                 case FieldKind.Totp: return c.writeI32(7);
+                case FieldKind.Image: return c.writeI32(8);
             }
         }
         allocationSize(value: TypeName): number {

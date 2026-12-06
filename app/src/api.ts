@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 export type HelloMode = "session" | "always" | "never";
-export type FieldKind = "Text" | "Username" | "Url" | "Number" | "Password" | "SecretText" | "Totp";
+export type FieldKind = "Text" | "Username" | "Url" | "Number" | "Password" | "SecretText" | "Totp" | "Image";
 
 export interface AppInfo {
   platform: string;
