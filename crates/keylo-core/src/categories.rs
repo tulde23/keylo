@@ -39,6 +39,10 @@ pub struct CategorySummary {
     pub own_commands: Vec<String>,
     /// The effective command "floor": this folder's rules plus every ancestor's.
     pub inherited_commands: Vec<String>,
+    /// This folder itself is set to Keylo app only. See [`crate::visibility`].
+    pub own_app_only: bool,
+    /// This folder or one above it is app-only (a floor: nothing inside can opt out).
+    pub app_only: bool,
 }
 
 /// What `categories.json` stores per category: its style plus whether it's pinned. `style` is
@@ -63,6 +67,10 @@ pub struct CategoryMeta {
     /// policy. See [`crate::command`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commands: Vec<String>,
+    /// Only the Keylo app shows the secrets in this folder (and its subfolders): agents, the CLI and
+    /// headless vaults never see them. Signed, like the allowlists. See [`crate::visibility`].
+    #[serde(default, rename = "appOnly", skip_serializing_if = "is_false")]
+    pub app_only: bool,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -122,12 +130,12 @@ impl CategoryCatalog {
             let Some(c) = &s.category else { continue };
             match out.iter_mut().find(|x| eq_ic(&x.name, c)) {
                 Some(x) => x.count += 1,
-                None => out.push(CategorySummary { name: c.clone(), count: 1, icon: None, color: None, own_icon: None, own_color: None, pinned: false, description: None, own_egress: Vec::new(), inherited_egress: Vec::new(), own_commands: Vec::new(), inherited_commands: Vec::new() }),
+                None => out.push(CategorySummary { name: c.clone(), count: 1, icon: None, color: None, own_icon: None, own_color: None, pinned: false, description: None, own_egress: Vec::new(), inherited_egress: Vec::new(), own_commands: Vec::new(), inherited_commands: Vec::new(), own_app_only: false, app_only: false }),
             }
         }
         for name in self.entries.keys() {
             if !out.iter().any(|x| eq_ic(&x.name, name)) {
-                out.push(CategorySummary { name: name.clone(), count: 0, icon: None, color: None, own_icon: None, own_color: None, pinned: false, description: None, own_egress: Vec::new(), inherited_egress: Vec::new(), own_commands: Vec::new(), inherited_commands: Vec::new() });
+                out.push(CategorySummary { name: name.clone(), count: 0, icon: None, color: None, own_icon: None, own_color: None, pinned: false, description: None, own_egress: Vec::new(), inherited_egress: Vec::new(), own_commands: Vec::new(), inherited_commands: Vec::new(), own_app_only: false, app_only: false });
             }
         }
         for c in out.iter_mut() {
@@ -140,7 +148,9 @@ impl CategoryCatalog {
                 c.description = meta.description.clone();
                 c.own_egress = meta.egress.clone();
                 c.own_commands = meta.commands.clone();
+                c.own_app_only = meta.app_only;
             }
+            c.app_only = self.app_only_folder(&c.name).is_some();
         }
         out.sort_by_key(|c| c.name.to_lowercase());
         // Inherit the effective icon/colour from the nearest styled ancestor. Paths sort parents
@@ -230,7 +240,8 @@ impl CategoryCatalog {
 
     /// Adds a category from elsewhere (a backup). Its style and egress allowlist apply when
     /// `overwrite`, or when the existing category has none of its own. Returns whether it's new.
-    pub fn merge(&mut self, name: &str, style: &Style, egress: &[String], commands: &[String], overwrite: bool) -> Result<bool> {
+    /// `app_only` only ever turns the folder's app-only setting on: a restore never loosens it.
+    pub fn merge(&mut self, name: &str, style: &Style, egress: &[String], commands: &[String], app_only: bool, overwrite: bool) -> Result<bool> {
         let name = validate(name)?;
         let clean_egress: Vec<String> = egress.iter().map(|r| r.trim().to_string()).filter(|r| !r.is_empty()).collect();
         let clean_commands: Vec<String> = commands.iter().map(|r| r.trim().to_string()).filter(|r| !r.is_empty()).collect();
@@ -246,6 +257,9 @@ impl CategoryCatalog {
         }
         if !clean_commands.is_empty() && (overwrite || existing.commands.is_empty()) {
             existing.commands = clean_commands;
+        }
+        if app_only {
+            existing.app_only = true;
         }
         self.save()?;
         Ok(is_new)
@@ -304,6 +318,34 @@ impl CategoryCatalog {
         self.save()
     }
 
+    /// Sets or clears a folder's app-only flag (signed: needs an approval). Creates a bare entry for an
+    /// implicit (secrets-only) folder that didn't have one yet.
+    pub fn set_app_only(&mut self, name: &str, app_only: bool) -> Result<()> {
+        let name = validate(name)?;
+        let key = self.key(&name).unwrap_or(name);
+        self.entries.entry(key).or_default().app_only = app_only;
+        self.save()
+    }
+
+    /// The nearest folder at or above `category` that is app-only: `Some(Ok(folder))`; `Some(Err(()))`
+    /// when the catalog can't be trusted (everything is app-only then); `None` when no folder says so.
+    pub fn app_only_folder(&self, category: &str) -> Option<std::result::Result<String, ()>> {
+        if self.untrusted {
+            return Some(Err(()));
+        }
+        let mut found = None;
+        let mut node = Some(category.to_string());
+        while let Some(n) = node {
+            if let Some(k) = self.key(&n) {
+                if self.entries[&k].app_only {
+                    found = Some(Ok(k));
+                }
+            }
+            node = crate::category::parent(&n).map(str::to_string);
+        }
+        found
+    }
+
     /// Replaces a folder's command allowlist (empty clears it). Each rule is validated. Creates a bare
     /// entry for an implicit (secrets-only) folder that didn't have one yet.
     pub fn set_commands(&mut self, name: &str, rules: &[String]) -> Result<()> {
@@ -323,7 +365,7 @@ impl CategoryCatalog {
     /// unioned. Empty means no folder restricts this path. Used to enforce the limit on secrets.
     /// Whether this folder or one below it has an egress or command allowlist (signed policy).
     pub fn has_policy_under(&self, name: &str) -> bool {
-        self.entries.iter().any(|(k, m)| crate::category::is_under(k, name) && (!m.egress.is_empty() || !m.commands.is_empty()))
+        self.entries.iter().any(|(k, m)| crate::category::is_under(k, name) && (!m.egress.is_empty() || !m.commands.is_empty() || m.app_only))
     }
 
     pub fn effective_egress(&self, category: &str) -> Vec<String> {
@@ -757,6 +799,7 @@ mod tests {
 
     fn info(name: &str, category: Option<&str>, commands: &[&str]) -> SecretInfo {
         SecretInfo {
+            visibility: None,
             name: name.into(),
             category: category.map(str::to_string),
             username: None,

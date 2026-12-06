@@ -86,6 +86,9 @@ pub struct BackupSecret {
     pub egress: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commands: Vec<String>,
+    /// The secret's own app-only choice ("app" or "agents").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visibility: Option<String>,
 }
 
 /// A decrypted backup, held in memory only (values are wiped when it's dropped).
@@ -100,6 +103,9 @@ pub struct CategoryBackup {
     pub egress: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commands: Vec<String>,
+    /// The folder is set to Keylo app only.
+    #[serde(default, rename = "appOnly", skip_serializing_if = "std::ops::Not::not")]
+    pub app_only: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -207,6 +213,7 @@ pub fn collect(store: &SecretStore, catalog: &CategoryCatalog, types: &SecretTyp
             fields: (!info.fields.is_empty()).then(|| info.fields.clone()),
             egress: info.egress.clone(),
             commands: info.commands.clone(),
+            visibility: info.visibility.clone(),
         });
     }
     let categories: BTreeMap<String, CategoryBackup> = catalog
@@ -214,7 +221,12 @@ pub fn collect(store: &SecretStore, catalog: &CategoryCatalog, types: &SecretTyp
         .into_iter()
         // Style is the effective (displayed) icon/colour, as before; egress is this folder's OWN
         // rules only — inherited ones are reconstructed from ancestors on restore.
-        .map(|c| (c.name, CategoryBackup { style: Style { icon: c.icon, color: c.color }, egress: c.own_egress, commands: c.own_commands }))
+        .map(|c| (c.name, CategoryBackup {
+                    style: Style { icon: c.icon, color: c.color },
+                    egress: c.own_egress,
+                    commands: c.own_commands,
+                    app_only: c.own_app_only,
+                },))
         .collect();
 
     let mut images = BTreeMap::new();
@@ -326,7 +338,7 @@ pub fn restore(
 
     let mut categories_added = 0;
     for (name, cat) in &contents.categories {
-        if catalog.merge(name, &cat.style, &cat.egress, &cat.commands, overwrite)? {
+        if catalog.merge(name, &cat.style, &cat.egress, &cat.commands, cat.app_only, overwrite)? {
             categories_added += 1;
         }
     }
@@ -363,6 +375,7 @@ pub fn restore(
                 fields: s.fields.clone().unwrap_or_default(),
                 egress: Some(s.egress.clone()),
                 commands: Some(s.commands.clone()),
+                visibility: Some(s.visibility.clone().unwrap_or_default()),
             };
             store.save(&draft, found.as_ref().map(|f| f.name.as_str()))?;
             Ok(Some(found.is_some()))

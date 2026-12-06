@@ -50,6 +50,7 @@ pub mod totp;
 pub mod types;
 pub mod updates;
 pub mod version;
+pub mod visibility;
 
 pub use error::{Error, Result};
 

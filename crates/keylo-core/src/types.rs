@@ -500,6 +500,7 @@ pub fn typed_draft(
     }
 
     Ok(SecretDraft {
+        visibility: None,
         name: name.to_string(),
         value: Zeroizing::new(serde_json::to_vec(&secret).unwrap()),
         category,
@@ -683,6 +684,7 @@ mod tests {
         let fields: BTreeMap<String, String> = [("password".to_string(), "pw".to_string()), ("totp".to_string(), key.to_string())].into();
         let draft = typed_draft(&login, "github", &fields, None, None, None, None).unwrap();
         let info = SecretInfo {
+            visibility: None,
             name: "github".into(),
             category: None,
             username: None,
