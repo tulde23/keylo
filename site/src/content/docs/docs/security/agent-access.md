@@ -31,6 +31,9 @@ with a broad key can't pull a raw value out through Keylo.
   and a misused key can use anything. The security score flags all-scope keys and keys that never
   expire.
 - Commands started by the MCP server don't receive `KEYLO_ACCESS_KEY`.
+- Secrets set to [Keylo app only](/docs/app-only/) are outside every key, including scope **all**.
+  `search_secrets` doesn't list them and every use is refused. The setting is signed with each
+  secret's policy, and a secret whose policy fails its signature is treated as app only.
 - The same limits hold on every surface where a key is presented (the MCP tools and `keylo run`), so
   a key can't dodge a limit by dropping to the command line. `keylo run --reveal` is refused with a key.
 

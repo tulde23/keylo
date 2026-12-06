@@ -159,5 +159,7 @@ the desktop keeps using its own vault.
   replaced by your next publish. Change secrets on your desktop.
 - **Remove a secret** from the headless set, then publish again: Keylo removes it from the file.
 - **Large or file-backed secrets** (keystores, certificates) can't be published yet.
+- **[App-only secrets](/docs/app-only/)** can't be published. They're left out of a folder you
+  publish, and Keylo refuses to add one by name.
 - **WSL or a container with its own vault:** if the folder already has a `vault.json`, Keylo uses
   that instead. The published file is used only when there's no vault of its own.

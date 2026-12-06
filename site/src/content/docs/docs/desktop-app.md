@@ -16,10 +16,9 @@ when your screen locks, and when your session ends.
 ## The top bar
 
 - **Home**: search and browse your secrets.
-- **Activity**: the activity log of every use and change.
 - **Agents**: connect AI apps, manage access keys and sandboxes. See
   [Connect your AI apps](/docs/connect-agents/).
-- **Security**: your security score and what's behind it.
+- **Security**: your security score, a password check, the activity log and a password generator.
 - On the right: the command palette (**Ctrl+K**, or **⌘K** on a Mac), **New**, **Import** (files, a
   folder, or items from another vault), **Lock** (**Ctrl+L**) and **Settings**.
 
@@ -43,37 +42,41 @@ The footer shows how many secrets and folders you have, how many were used today
 [sync status](/docs/sync/#the-sync-status). On the right are the version (opens **About**) and your
 security score (opens **Security**).
 
-## Activity
-
-The **Activity** page lists every use of a secret and every change to your vault. Filter it by:
-
-- **All**, **Uses** or **Changes**;
-- who: **Everyone**, **You**, **Agents** or **Approved**;
-- an app or key, an action, and a time range;
-
-and group it by day, secret, who or program.
-
 ## Security
 
-The **Security** page gives a score from 0 to 100 and the settings behind it, each with a
-**Learn more** explanation. A lower score means a wider attack surface, not a mistake: many choices
-are a fair trade between safety and convenience. `keylo audit` shows the same score in a terminal.
+The **Security** page has five tabs.
+
+- **Score**: a score from 0 to 100, what helps it, and what to fix first. A lower score means a
+  wider attack surface, not a mistake: many choices are a fair trade between safety and convenience.
+  `keylo audit` shows the same score in a terminal.
+- **Setup**: each setting behind the score, with a **Learn more** explanation.
+- **Passwords**: checks every saved password for weak, reused and old ones (not changed in over a
+  year), and lists logins without one-time codes, ID documents agents can reach, and secrets agents
+  can use with no limits. It runs on this device and sends nothing anywhere. It asks for your
+  identity check first, because it reads every password.
+- **Activity**: every use of a secret and every change to your vault. Filter it by **All**,
+  **Uses** or **Changes**; by who (**Everyone**, **You**, **Agents** or **Approved**); by app or key,
+  action and time range. Group it by day, secret, who or program.
+- **Tools**: make a random password or passphrase.
 
 ## Settings
 
 | Tab | What's there |
 |---|---|
-| General | When to check it's you, session length, clipboard timeout, how long to keep the activity log, the master passphrase |
-| Appearance | Color theme; light, dark or match your system |
-| Access keys | Keys that let agents use secrets |
-| Secret types | Your own types, and icons and colors for built-in ones |
-| Vault providers | 1Password and AWS settings, and AWS environments |
+| General | The master passphrase and what it does to your score, when to check it's you, session length, clipboard timeout, how long to keep the activity log |
+| Appearance | Light, dark or match your system, and one of ten color themes |
+| Access keys | Keys that let agents use secrets, and how keys work |
+| Secret types | Your own types, icons and colors for built-in ones, and which types are [app only](/docs/app-only/) |
+| Vault providers | Connect 1Password or AWS, and set up AWS environments |
 | Sync | [Sync your devices](/docs/sync/) |
 | Headless access | Secrets and folders you publish for servers, WSL, containers and SSH sessions. See [Servers, WSL and containers](/docs/servers-and-containers/) |
 | Backup & import | Backups, and importing or exporting passwords |
-| Diagnostics | Keylo's own error log (never values) |
-| Help | How Keylo works, and a link to these docs |
-| About | Version, updates and where your data is |
+| Diagnostics | Keylo's own error log (never values), with a summary of the last 24 hours, search and filters |
+| Help | How Keylo works, in short topics that link to the right setting |
+| About | Version, updates, build details and where your data is |
+
+Changing when Keylo checks it's you always asks for your identity check first, even if it's set to
+never ask.
 
 ## Keyboard
 

@@ -88,7 +88,7 @@ never lets them read a value. See [Access keys](/docs/access-keys/).
 
 Keylo records every use of a secret and every change to your vault: who did it (you, the app, the
 command line, the mobile app, or an agent's key), what, and when. It records names, never values. See it
-on the app's **Activity** page or with `keylo audit --log`. Entries are kept for 90 days by default
+on the app's **Security → Activity** tab or with `keylo audit --log`. Entries are kept for 90 days by default
 (`keylo config audit-days`).
 
 The log stays on each device and isn't synced.

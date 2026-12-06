@@ -39,6 +39,7 @@ export default defineConfig({
             'docs/agents',
             'docs/connect-agents',
             'docs/access-keys',
+            'docs/app-only',
             'docs/egress-and-command-rules',
             'docs/keylo-shell',
             'docs/mcp-tools',

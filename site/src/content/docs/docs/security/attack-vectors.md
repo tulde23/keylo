@@ -56,8 +56,9 @@ An agent you gave a key misbehaves: prompt-injected, or buggy.
   environments can't be released by a key.
 - **Gap:** scope **all**, no expiry, or a reachable secret with no allowlist. Redaction catches an
   accidental echo, not a value a program is coaxed into writing to a file or a socket.
-- **Harden:** scope and expire the key; set allowlists on every secret it can reach. The security
-  score nudges you.
+- **Harden:** scope and expire the key; set allowlists on every secret it can reach; set cards, bank
+  details and ID documents to [Keylo app only](/docs/app-only/) so no key can reach them (they are by
+  default). The security score and the password check nudge you.
 
 ## Shoulder-surfing and the clipboard
 

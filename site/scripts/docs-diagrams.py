@@ -347,6 +347,29 @@ d.text(20, 200, 'The value goes straight to the command and is never written to 
 add('linked-vaults.md', 'never handles your sign-in for', d,
     'A linked secret behaves like any other: same names, rules, approvals, redaction and activity log.')
 
+# 13. app-only.md: the order Keylo decides in
+d = D('app-only-order', 300, "Keylo decides in order. If the secret's folder or any folder above it is app only, the secret is app only. Otherwise the secret's own choice applies, if it made one. Otherwise its type's default applies: credit cards, bank accounts and identity documents are app only.")
+d.box(20, 20, 220, 64, '1  A folder above it', sub=('set to app only?',), kind='check', fs=13, subfs=12)
+d.box(20, 118, 220, 64, '2  The secret itself', sub=('chose one way?',), kind='check', fs=13, subfs=12)
+d.box(20, 216, 220, 64, '3  Its type', sub=('app only by default?',), kind='check', fs=13, subfs=12)
+d.arrow([(130, 86), (130, 114)], at=(140, 104), label='no', anchor='start')
+d.arrow([(130, 184), (130, 212)], at=(140, 202), label='no', anchor='start')
+d.box(330, 26, 230, 52, 'App only', sub=('no secret inside can opt out',), kind='ok', fs=13, subfs=11.5)
+d.box(330, 124, 230, 52, 'Its own choice', sub=('app only, or agents can use',), kind='node', fs=13, subfs=11.5)
+d.box(330, 222, 230, 52, "The type's default", sub=('set in Settings → Secret types',), kind='node', fs=13, subfs=11.5)
+d.arrow([(242, 52), (326, 52)], at=(284, 44), label='yes')
+d.arrow([(242, 150), (326, 150)], at=(284, 142), label='yes')
+d.arrow([(242, 248), (326, 248)])
+d.text(590, 60, 'App only by default:', fs=12.5, col=C['ink'], bold=True)
+d.text(590, 82, 'credit cards', fs=12, col=C['muted'])
+d.text(590, 100, 'bank accounts', fs=12, col=C['muted'])
+d.text(590, 118, 'identity documents', fs=12, col=C['muted'])
+d.text(590, 170, 'Making anything reachable', fs=12, col=C['muted'])
+d.text(590, 188, 'again asks for your', fs=12, col=C['muted'])
+d.text(590, 206, 'identity check.', fs=12, col=C['muted'])
+add('app-only.md', "every secret of that type that hasn't chosen for itself.", d,
+    'A folder is a floor: once it says app only, nothing inside can opt out.')
+
 # ---- insert ----
 import os
 done = []
