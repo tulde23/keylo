@@ -4,7 +4,8 @@
 #
 #   dependencies  cargo-deny (deny.toml): RustSec advisories, licenses, banned crates and sources,
 #                 for the desktop workspace and the phone crate (crates/keylo-ffi, its own Cargo.lock).
-#   osv           OSV-Scanner (osv-scanner.toml): known vulnerabilities in both Cargo.lock files and
+#   osv           OSV-Scanner (osv-scanner.toml): known vulnerabilities in the three Cargo.lock files (desktop,
+#                 phone crate, phone binding generator) and
 #                 both package-lock.json files (desktop app and phone app).
 #   secrets       gitleaks over the full git history: no keys or passwords committed. Reviewed test
 #                 fixtures are listed in .gitleaksignore.

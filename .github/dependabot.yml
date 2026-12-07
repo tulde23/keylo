@@ -30,6 +30,16 @@ updates:
       phone-rust:
         update-types: [minor, patch]
 
+  # Phone: the tool that generates the Swift and Kotlin bindings (its own Cargo.lock).
+  - package-ecosystem: cargo
+    directory: /crates/keylo-ffi/bindgen
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      phone-bindgen:
+        update-types: [minor, patch]
+
   # Desktop app front end.
   - package-ecosystem: npm
     directory: /app
