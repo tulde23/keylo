@@ -1,0 +1,81 @@
+# Dependabot version updates: https://docs.github.com/code-security/dependabot/working-with-dependabot/dependabot-options-reference
+#
+# Weekly, with minor and patch updates grouped into one PR per folder, so there are a few PRs a
+# week, not one per package. Major versions still come one per PR, since they can need code
+# changes. Security updates are separate: they're on in the repository settings and open as soon
+# as an advisory is published.
+#
+# Merging a PR that changes Cargo.lock or app/package-lock.json starts a desktop release
+# (release.yml), so merge the week's Rust and app PRs together when you can.
+version: 2
+
+updates:
+  # Desktop: the Rust workspace (core, platform, CLI, Tauri app).
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      rust:
+        update-types: [minor, patch]
+
+  # Phone: the Rust core over UniFFI (its own Cargo.lock).
+  - package-ecosystem: cargo
+    directory: /crates/keylo-ffi
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      phone-rust:
+        update-types: [minor, patch]
+
+  # Desktop app front end.
+  - package-ecosystem: npm
+    directory: /app
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      app:
+        update-types: [minor, patch]
+
+  # Phone app. Expo and React Native versions move together with each Expo SDK, through
+  # `npx expo install --fix` or `npx expo upgrade`, so Dependabot leaves those alone.
+  - package-ecosystem: npm
+    directory: /mobile
+    schedule:
+      interval: weekly
+      day: monday
+    ignore:
+      - dependency-name: "expo"
+      - dependency-name: "expo-*"
+      - dependency-name: "@expo/*"
+      - dependency-name: "react"
+      - dependency-name: "react-native"
+      - dependency-name: "react-native-*"
+      - dependency-name: "@react-native/*"
+      - dependency-name: "@types/react"
+    groups:
+      mobile:
+        update-types: [minor, patch]
+
+  # keylo.dev docs site.
+  - package-ecosystem: npm
+    directory: /site
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      site:
+        update-types: [minor, patch]
+
+  # Versions of the actions used in .github/workflows.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        update-types: [minor, patch]
