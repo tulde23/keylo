@@ -62,6 +62,14 @@ it read, copy or export a value, even with `keylo get`.
 <figcaption>One key per agent. A folder in the key&#x27;s scope includes secrets you add to it later.</figcaption>
 </figure>
 
+A key also sets what happens when the agent calls an API to **change** something (any request but
+`GET` or `HEAD`):
+
+- **Allow:** changes work like reads. This is the default.
+- **Ask me each time:** you see the whole request (the address and what it sends) and allow that one
+  request. The next change asks again.
+- **Block:** the key is read-only.
+
 ## Make a key
 
 **App:** the **Agents** page, then **Connect an app** (or **Settings → Access keys**).
@@ -71,7 +79,9 @@ it read, copy or export a value, even with `keylo get`.
 ```bash
 keylo keys create "Claude Code" --category dev --secret stripe/test-key --expires-days 30
 keylo keys create "CI" --all
-keylo keys                    # list keys: names, what they cover, when they expire
+keylo keys create "Research" --all --changes block   # read-only
+keylo keys changes "Claude Code" ask                 # ask before each change
+keylo keys                    # list keys: names, what they cover, changes, when they expire
 keylo keys revoke "CI"
 ```
 
@@ -82,6 +92,8 @@ keylo keys revoke "CI"
 - **One key per agent**, so the activity log shows which agent did what, and you can revoke one
   without the others.
 - **Cover only what the agent needs.** Anything else asks you first.
+- **Ask before changes** for an agent that reads web pages, issues or email. Text it reads can try to
+  steer it. See [Agent access](/docs/security/agent-access/#what-the-broker-doesnt-stop-prompt-injection).
 - **Let keys expire** (`--expires-days`). An expired key stops working.
 - **Add rules** to the secrets an agent can reach, so they only go to the right sites and programs.
   See [Egress and command rules](/docs/egress-and-command-rules/).

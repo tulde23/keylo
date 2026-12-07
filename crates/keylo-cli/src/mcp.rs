@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local};
-use keylo_core::access::{self, AccessKey, SecretOperation};
+use keylo_core::access::{self, AccessKey, ChangePolicy, SecretOperation};
 use keylo_core::approval::{self, ApprovalRequest};
 use keylo_core::config::KeyloConfig;
 use keylo_core::visibility::Visibility;
@@ -60,6 +60,7 @@ fn instructions() -> String {
 - For a service reached over HTTP (an API) rather than a CLI, use call_with_secrets: Keylo makes the request with the secret injected (auth bearer/basic/header/query, or {{placeholder}} tokens), returns the response, and scrubs the secret from it. Prefer run_with_secrets when a CLI exists. If you omit auth.scheme for a secret Keylo recognises as a known service, Keylo uses that service's scheme (e.g. Anthropic's x-api-key header); otherwise it defaults to bearer.
 - Some secrets carry an \"egress\" allowlist in search_secrets: call_with_secrets will only send such a secret to a listed destination (host, optional path, optional methods) and denies any other — don't retry a denied call against a different URL; ask the user to widen the allowlist if needed.
 - Some secrets carry a \"commands\" allowlist in search_secrets: run_with_secrets will only hand such a secret to a listed program, and only as a single command (no pipes, ';', '&&', redirects or $(…)), which Keylo runs directly, not through a shell: name the program plainly (`aws`, not a path), reference variables as $VAR, ${{VAR}}, $env:VAR or %VAR%, and don't wrap or chain it. Anything else, such as \"$(…)\" inside quotes, is passed as plain text. Ask the user to widen the command allowlist if needed.
+- Your access key may limit changes: call_with_secrets with any method but GET or HEAD may show the user the whole request and wait for them to allow that one request, or be refused if the key is read-only. Send the request you mean, with a clear reason; if it's refused or denied, don't retry it another way, ask the user.
 - Keylo never returns secret values to agents. To use one, run a command with run_with_secrets or call an API with call_with_secrets.
 - Using a secret outside your key's scope asks the user to approve it (with {}); an approval
   lasts for their Keylo session (15 minutes by default). If they deny it, don't retry; ask them.
@@ -691,9 +692,6 @@ impl Server {
         refs.sort();
         refs.dedup();
         let uses: Vec<(String, SecretUse)> = refs.iter().map(|r| Ok((r.clone(), self.resolve(r)?))).collect::<Result<_, ToolError>>()?;
-        let use_list: Vec<SecretUse> = uses.iter().map(|(_, u)| u.clone()).collect();
-        self.authorize(&key, SecretOperation::Run, &use_list, reason.as_deref(), Some(&format!("{method} {}", clip(&url_in))))?;
-
         // Egress allowlist: deny before any value is read. Checked against the URL as given (before
         // placeholder substitution), so a value smuggled into the host can't match and fails closed.
         // The effective allowlist is the secret's own rules plus every folder it's under (the floor):
@@ -718,6 +716,20 @@ impl Server {
                     if from_folder { " Some of these come from its folder." } else { "" }
                 );
             }
+        }
+
+        // Authorize: the key's scope, a recent approval or the user. A change (any method but GET or
+        // HEAD) from a key that asks before changes is shown to the user in full and allowed for this
+        // one request only; a read-only key refuses it. Checked after the egress allowlist, so the
+        // user is never asked about a request that would be denied anyway.
+        let use_list: Vec<SecretUse> = uses.iter().map(|(_, u)| u.clone()).collect();
+        match (access::is_change(&method), key.changes) {
+            (true, ChangePolicy::Block) => tool_fail!(
+                "The access key '{}' is read-only: it can't send a {method} request. Don't retry; ask the user to allow changes for this key if it's intended.",
+                key.name
+            ),
+            (true, ChangePolicy::Ask) => self.approve_change(&key, &use_list, reason.as_deref(), &method, &url_in, args)?,
+            _ => self.authorize(&key, SecretOperation::Run, &use_list, reason.as_deref(), Some(&format!("{method} {}", clip(&url_in))))?,
         }
 
         // Read each secret's value (registered for response redaction as we go).
@@ -896,6 +908,39 @@ impl Server {
         Ok(redactor.redact(out.trim_end()))
     }
 
+    /// A change from a key that asks before changes: shows the user the whole request as the agent
+    /// wrote it (placeholders, never values) and allows this one request. Nothing is remembered, so
+    /// the next change asks again, whatever the key's scope. A sandboxed agent has nobody to ask.
+    fn approve_change(
+        &self,
+        key: &AccessKey,
+        uses: &[SecretUse],
+        reason: Option<&str>,
+        method: &str,
+        url: &str,
+        args: &Map<String, Value>,
+    ) -> Result<(), ToolError> {
+        let mut names: Vec<String> = Vec::new();
+        for u in uses {
+            if !names.iter().any(|n| eq_ic(n, &u.label())) {
+                names.push(u.label());
+            }
+        }
+        if keylo_core::gate::is_sealed_context() || key.sandboxed {
+            tool_fail!(
+                "The access key '{}' asks before changes, and a sealed agent can't ask: a {method} request isn't allowed here.",
+                key.name
+            );
+        }
+        let request = describe_request(method, url, args);
+        let choice = self.ask(key, "make a change with", &names, reason, Some(&request), false, false, true);
+        if choice == Approval::Denied {
+            tool_fail!("The user didn't allow this {method} request. Don't retry it; ask them what they want.");
+        }
+        access::audit(SecretOperation::Run.as_str(), &names, Some(key), &format!("you allowed this change ({method})"))?;
+        Ok(())
+    }
+
     fn request_access(&self, args: &Map<String, Value>) -> ToolResult {
         let (_, key) = load_key()?;
         let reason = req_str(args, "reason")?;
@@ -915,7 +960,7 @@ impl Server {
             let all: Vec<&str> = secrets.iter().map(|s| s.name.as_str()).collect();
             return Ok(format!("Your key already covers {}.", all.join(", ")));
         }
-        let choice = self.ask(&key, "permanent access to", &missing, Some(&reason), None, true, true);
+        let choice = self.ask(&key, "permanent access to", &missing, Some(&reason), None, true, true, false);
         if choice == Approval::Always {
             Ok(format!("Approved: {} added to the key '{}'.", missing.join(", "), key.name))
         } else {
@@ -974,7 +1019,7 @@ impl Server {
                 if names.len() == 1 { "is" } else { "are" }
             );
         }
-        let choice = self.ask(key, "use", &names, reason, command, !always_ask, false);
+        let choice = self.ask(key, "use", &names, reason, command, !always_ask, false, false);
         if choice == Approval::Denied {
             tool_fail!("The user denied access to {}. Don't retry; ask them if it's needed.", names.join(", "));
         }
@@ -1003,8 +1048,10 @@ impl Server {
         command: Option<&str>,
         can_always: bool,
         grant_only: bool,
+        change: bool,
     ) -> Approval {
         let _one = self.approval.lock().unwrap();
+        let can_always = can_always && !change;
 
         // The Keylo app's approval window, when the app is installed next to keylo: it verifies the
         // user and adds "always" grants itself, and answers with its exit code.
@@ -1018,6 +1065,7 @@ impl Server {
                 command: command.map(str::to_string),
                 can_always_allow: can_always,
                 grant_only,
+                change,
             };
             return match run_approval_app(&app, &request) {
                 Some(approval::ALLOWED_ALWAYS) => Approval::Always,
@@ -1027,10 +1075,14 @@ impl Server {
         }
 
         let what = if names.len() == 1 { "a secret".to_string() } else { format!("{} secrets", names.len()) };
-        let title = format!("{} wants {verb} {what}", if key.name.is_empty() { "An agent" } else { &key.name });
+        let to = if grant_only { "" } else { "to " };
+        let title = format!("{} wants {to}{verb} {what}", if key.name.is_empty() { "An agent" } else { &key.name });
         let mut message = names.join(", ");
         if let Some(c) = command.filter(|c| !c.is_empty()) {
-            message += &format!("\n\nCommand: {}", clip(c));
+            message += &format!("\n\n{}: {}", if change { "Request" } else { "Command" }, clip(c));
+        }
+        if change {
+            message += "\n\nAllowing sends this one request. The next change asks again.";
         }
         if let Some(r) = reason.filter(|r| !r.is_empty()) {
             message += &format!("\n\nReason given by the agent: “{}”", clip(r.trim()));
@@ -1341,6 +1393,33 @@ fn req_str(args: &Map<String, Value>, name: &str) -> Result<String, ToolError> {
 
 fn opt_int(args: &Map<String, Value>, name: &str) -> Option<i64> {
     args.get(name).and_then(Value::as_f64).map(|f| f as i64)
+}
+
+/// The request an agent asked `call_with_secrets` to send, as it wrote it: method and address, the
+/// query, the headers and the body, with `{{PLACEHOLDER}}` tokens left in (they stand for values,
+/// which are filled in only after you allow it). `auth` is shown by its secret's name and scheme.
+fn describe_request(method: &str, url: &str, args: &Map<String, Value>) -> String {
+    let mut out = format!("{method} {url}");
+    if let Some(q) = args.get("query").and_then(Value::as_object).filter(|q| !q.is_empty()) {
+        let pairs: Vec<String> = q.iter().map(|(k, v)| format!("{k}={}", v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()))).collect();
+        out += &format!("\nQuery: {}", pairs.join("&"));
+    }
+    if let Some(a) = args.get("auth").and_then(Value::as_object) {
+        let secret = a.get("secret").and_then(Value::as_str).unwrap_or("?");
+        let scheme = a.get("scheme").and_then(Value::as_str).unwrap_or("default");
+        out += &format!("\nAuth: {secret} ({scheme})");
+    }
+    if let Some(h) = args.get("headers").and_then(Value::as_object) {
+        for (k, v) in h {
+            out += &format!("\n{k}: {}", v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()));
+        }
+    }
+    match args.get("body") {
+        Some(Value::String(b)) if !b.is_empty() => out += &format!("\n\n{b}"),
+        Some(v) if !v.is_null() => out += &format!("\n\n{}", serde_json::to_string_pretty(v).unwrap_or_default()),
+        _ => {}
+    }
+    out
 }
 
 fn clip(text: &str) -> String {
@@ -1753,7 +1832,7 @@ pub fn definitions() -> Value {
       {
         "name": "call_with_secrets",
         "title": "Call an HTTP API with a secret",
-        "description": "Make an HTTP request with a secret injected into it, when a service is reached over HTTP rather than a CLI. Keylo performs the request, returns the status, selected headers and body, and NEVER returns the secret: it's scrubbed from the response and the use is logged. Use `auth` for the common cases, or declare {{PLACEHOLDER}} tokens in `secrets` and reference them in url/headers/query/body. Secrets your key doesn't cover ask the user first. Prefer run_with_secrets when a CLI exists.",
+        "description": "Make an HTTP request with a secret injected into it, when a service is reached over HTTP rather than a CLI. Keylo performs the request, returns the status, selected headers and body, and NEVER returns the secret: it's scrubbed from the response and the use is logged. Use `auth` for the common cases, or declare {{PLACEHOLDER}} tokens in `secrets` and reference them in url/headers/query/body. Secrets your key doesn't cover ask the user first. A key may also ask before changes (any method but GET or HEAD: the user sees the whole request and allows it once) or be read-only. Prefer run_with_secrets when a CLI exists.",
         "inputSchema": {
           "type": "object",
           "properties": {

@@ -44,6 +44,10 @@ Output over 30,000 characters is shortened in the middle.
 - `secrets`, which declares `{{PLACEHOLDER}}` tokens used in the URL, headers, query or body.
 - `timeout_seconds` (60 by default, at most 300) and `reason`.
 
+If the agent's key asks before changes, any method but `GET` or `HEAD` opens a window showing you the
+whole request, and goes ahead only if you allow it. A read-only key refuses those requests. See
+[Access keys](/docs/access-keys/).
+
 ## AWS
 
 | Tool | What it does |

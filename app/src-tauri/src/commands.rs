@@ -1215,6 +1215,8 @@ pub struct KeyDto {
     expired: bool,
     /// A sandbox's temporary key (`keylo shell`): use-only, and revoked when the sandbox ends.
     sandboxed: bool,
+    /// API calls that change something: allow, ask or block.
+    changes: access::ChangePolicy,
 }
 
 #[tauri::command]
@@ -1235,6 +1237,7 @@ pub async fn access_keys(state: State<'_, AppState>) -> Res<Vec<KeyDto>> {
             expires: k.expires.map(|e| e.to_rfc3339()),
             expired: k.is_expired(now),
             sandboxed: k.sandboxed,
+            changes: k.changes,
         })
         .collect())
 }
@@ -1247,6 +1250,8 @@ pub struct KeyInput {
     categories: Vec<String>,
     secrets: Vec<String>,
     expires_days: Option<i64>,
+    #[serde(default)]
+    changes: access::ChangePolicy,
 }
 
 /// Returns the key's token: shown once, never stored.
@@ -1265,6 +1270,7 @@ pub async fn create_key(window: WebviewWindow, input: KeyInput) -> Res<String> {
     key.scope = input.scope;
     key.categories = input.categories;
     key.secrets = input.secrets;
+    key.changes = input.changes;
     c.access_keys.push(key);
     c.save().map_err(err)?;
     Ok(token)
@@ -1279,6 +1285,7 @@ pub async fn update_key(window: WebviewWindow, id: String, input: KeyInput) -> R
     key.scope = input.scope;
     key.categories = input.categories;
     key.secrets = input.secrets;
+    key.changes = input.changes;
     c.save().map_err(err)
 }
 
@@ -1420,6 +1427,8 @@ pub struct ApprovalDto {
     command: Option<String>,
     can_always_allow: bool,
     grant_only: bool,
+    /// One API call that changes something: allowing it allows that request only.
+    change: bool,
     verifier_name: String,
 }
 
@@ -1431,8 +1440,9 @@ pub async fn approval_request(state: State<'_, AppState>) -> Res<Option<Approval
         key_name: r.key_name.clone(),
         reason: r.reason.clone(),
         command: r.command.clone(),
-        can_always_allow: r.can_always_allow && r.key_id.is_some() && !r.grant_only,
+        can_always_allow: r.can_always_allow && r.key_id.is_some() && !r.grant_only && !r.change,
         grant_only: r.grant_only,
+        change: r.change,
         verifier_name: platform::current().verifier_name(),
     }))
 }
@@ -1446,13 +1456,15 @@ pub async fn answer_approval(window: WebviewWindow, app: AppHandle, state: State
         app.exit(approval::DENIED);
         return Ok(());
     }
-    let always = choice == "always" || request.grant_only;
+    // A change is allowed for its one request: never added to the key, whatever the window sent.
+    let always = (choice == "always" || request.grant_only) && !request.change;
     let agent = request.key_name.clone().unwrap_or_else(|| "an agent".into());
     // The window opened always-on-top so it can't be missed; now it has to step back, or it covers
     // the Windows Hello / Touch ID dialog (on Windows that dialog has no owner window: see
     // keylo_platform's HelloInFront). The window shows "Confirm with …" meanwhile.
     let _ = window.set_always_on_top(false);
-    if let Err(e) = confirm(&window, &format!("Keylo: allow '{agent}' to use {}", request.secrets.join(", "))).await {
+    let what = if request.change { "make this change with" } else { "use" };
+    if let Err(e) = confirm(&window, &format!("Keylo: allow '{agent}' to {what} {}", request.secrets.join(", "))).await {
         // Cancelled or failed: back to the window, which says so and offers Try again or Deny.
         let _ = window.set_focus();
         return Err(e);

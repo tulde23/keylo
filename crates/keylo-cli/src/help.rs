@@ -76,7 +76,8 @@ const SECTIONS: &[Section] = &[
         title: "ACCESS KEYS",
         entries: &[
             e("keys", "", "List access keys (let tools use secrets without {v})"),
-            e("keys create", "NAME [--all | --category C... --secret S...] [--expires-days N] [--add-to-claude]", "Create an access key with a chosen scope"),
+            e("keys create", "NAME [--all | --category C... --secret S...] [--expires-days N] [--changes allow|ask|block] [--add-to-claude]", "Create an access key with a chosen scope. --changes sets what happens when an agent calls an API with any method but GET or HEAD: allow it (the default), ask you each time, showing the whole request, or block it (read-only)"),
+            e("keys changes", "NAME allow|ask|block", "Change what a key does with API calls that change something"),
             e("keys revoke", "NAME", "Revoke an access key"),
         ],
     },

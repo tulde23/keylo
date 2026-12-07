@@ -122,7 +122,9 @@ a key that needs the user present (`policy.rs`).
 
 ## The agent broker
 
-The MCP server (`keylo mcp`, stdio) and `keylo run` are the broker. Invariants:
+The MCP server (`keylo mcp`, stdio) and `keylo run` are the broker: **brokered execution** with
+**privilege separation**. The agent holds no credentials; Keylo performs the privileged action and
+asks the user out of band. Invariants:
 
 1. **No read primitive.** No tool returns a value; `search_secrets` returns field schemas.
 2. **Use, then redact.** `run_with_secrets` spawns a child with values in env vars or private temp
@@ -132,7 +134,16 @@ The MCP server (`keylo mcp`, stdio) and `keylo run` are the broker. Invariants:
 3. **Scoped delegation.** Access keys (`kyl_…`, stored as SHA-256) cover folders/secrets or all, with
    optional expiry. Out-of-scope use opens an approval (Deny / Allow once / Always allow); "always
    ask" environments ignore the key. Children don't get `KEYLO_ACCESS_KEY`.
-4. **Everything audited.**
+4. **Changes per key.** `AccessKey.changes` (`allow` | `ask` | `block`) gates `call_with_secrets`
+   with any method but GET/HEAD. `ask` sends an `ApprovalRequest { change: true }` with the request as
+   written (placeholders, not values); the answer covers that request only (no session cache, no
+   grant). `block` refuses. Egress is checked first. Sealed contexts can't ask, so `ask` refuses there.
+5. **Everything audited.**
+
+**Not covered: prompt injection.** A fooled agent within its key and allowlists is a confused deputy:
+Keylo can't tell intent. It bounds the blast radius (no value exfiltration to the agent, destination
+gates, change approvals, audit); isolating untrusted input from tool use (dual-LLM designs) is the
+agent's job.
 
 **Destination gates**, both checked before the value is read: the **egress allowlist** (host, path
 prefix, methods; placeholders in the host fail closed) for `call_with_secrets`, and the **command

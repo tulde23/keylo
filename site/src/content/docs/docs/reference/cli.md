@@ -234,10 +234,18 @@ List access keys (let tools use secrets without your identity check)
 ### `keylo keys create`
 
 ```
-keylo keys create NAME [--all | --category C... --secret S...] [--expires-days N] [--add-to-claude]
+keylo keys create NAME [--all | --category C... --secret S...] [--expires-days N] [--changes allow|ask|block] [--add-to-claude]
 ```
 
-Create an access key with a chosen scope
+Create an access key with a chosen scope. --changes sets what happens when an agent calls an API with any method but GET or HEAD: allow it (the default), ask you each time, showing the whole request, or block it (read-only)
+
+### `keylo keys changes`
+
+```
+keylo keys changes NAME allow|ask|block
+```
+
+Change what a key does with API calls that change something
 
 ### `keylo keys revoke`
 

@@ -2334,10 +2334,10 @@ fn keys(c: &mut Context, args: &Args) -> CliResult<i32> {
                         Some(e) => e.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string(),
                         None => "never".into(),
                     };
-                    vec![k.name.clone(), k.id.clone(), covers, expires]
+                    vec![k.name.clone(), k.id.clone(), covers, k.changes.as_str().into(), expires]
                 })
                 .collect();
-            terminal::print_table(&["NAME", "ID", "COVERS", "EXPIRES"], &rows);
+            terminal::print_table(&["NAME", "ID", "COVERS", "CHANGES", "EXPIRES"], &rows);
             println!();
             let var = access::ENVIRONMENT_VARIABLE;
             match c.key() {
@@ -2353,6 +2353,13 @@ fn keys(c: &mut Context, args: &Args) -> CliResult<i32> {
             let secrets = args.options("secret");
             let all = args.flag("all");
             let expires = args.option("expires-days");
+            let changes = match args.option("changes") {
+                None => access::ChangePolicy::Allow,
+                Some(v) => match access::ChangePolicy::parse(&v) {
+                    Some(p) => p,
+                    None => usage!("--changes must be allow, ask or block."),
+                },
+            };
             let add_to_claude = args.flag("add-to-claude");
             args.throw_on_unknown(Some(2))?;
             if name.is_empty() {
@@ -2373,6 +2380,7 @@ fn keys(c: &mut Context, args: &Args) -> CliResult<i32> {
             key.categories = dedup_ic(cats);
             key.secrets = dedup_ic(secrets);
             key.scope = if all { KeyScope::All } else { KeyScope::Selected };
+            key.changes = changes;
             c.config.access_keys.push(key);
             c.config.save()?;
             if add_to_claude {
@@ -2391,6 +2399,25 @@ fn keys(c: &mut Context, args: &Args) -> CliResult<i32> {
             info(&format!("  {}", keylo_core::claude_code::add_command(&self_path(), &token)));
             Ok(0)
         }
+        "changes" => {
+            let which = args.positional(1, "key name or id")?;
+            let word = args.positional(2, "allow, ask or block")?;
+            args.throw_on_unknown(Some(3))?;
+            let Some(policy) = access::ChangePolicy::parse(&word) else { usage!("Use allow, ask or block.") };
+            let Some(pos) = c.config.access_keys.iter().position(|k| k.id == which || eq_ic(&k.name, &which)) else {
+                fail!("No access key '{which}'. See 'keylo keys'.")
+            };
+            let key_name = c.config.access_keys[pos].name.clone();
+            c.gate.confirm(0, &format!("Keylo: change what '{key_name}' can change"))?;
+            c.config.access_keys[pos].changes = policy;
+            c.config.save()?;
+            info(&match policy {
+                access::ChangePolicy::Allow => format!("'{key_name}' can now call APIs with any method, like reads."),
+                access::ChangePolicy::Ask => format!("'{key_name}' now asks you before each API call that changes something (any method but GET or HEAD)."),
+                access::ChangePolicy::Block => format!("'{key_name}' is now read-only: API calls that change something are refused."),
+            });
+            Ok(0)
+        }
         "revoke" | "rm" | "delete" => {
             let which = args.positional(1, "key name or id")?;
             args.throw_on_unknown(Some(2))?;
@@ -2407,7 +2434,7 @@ fn keys(c: &mut Context, args: &Args) -> CliResult<i32> {
             ));
             Ok(0)
         }
-        _ => usage!("Usage: keylo keys [list | create NAME ... | revoke NAME]"),
+        _ => usage!("Usage: keylo keys [list | create NAME ... | changes NAME allow|ask|block | revoke NAME]"),
     }
 }
 

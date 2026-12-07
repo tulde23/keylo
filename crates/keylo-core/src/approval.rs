@@ -29,6 +29,11 @@ pub struct ApprovalRequest {
     /// request_access: only offers adding the secrets to the key.
     #[serde(default)]
     pub grant_only: bool,
+    /// An API call that changes something, from a key set to ask before changes: `command` holds
+    /// the whole request (method, address, headers, body, with `{{PLACEHOLDER}}` tokens, never
+    /// values). Allowing it allows that one request: never remembered, never added to the key.
+    #[serde(default)]
+    pub change: bool,
 }
 
 impl ApprovalRequest {

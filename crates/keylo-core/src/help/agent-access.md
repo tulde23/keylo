@@ -37,3 +37,11 @@ For perâ€‘environment links (dev/uat/**prod**), an environment marked **alwaysâ€
 ```
 keylo provider env <provider> set prod <profile> <region> --ask
 ```
+
+## Changes: allow, ask or block
+
+A key also sets what happens when an agent calls an API to **change** something (any method but GET or HEAD). **Ask each time** shows you the whole request and allows that one request; **block** makes the key read-only. Use it for agents that read web pages, issues or email: text they read can try to steer them, and Keylo can't tell a request the agent meant from one it was tricked into.
+
+```
+keylo keys changes <name> ask
+```

@@ -116,7 +116,7 @@ export default function ActivityView({ run, version }: { run: Run; version: numb
     },
     drop: async (k, secret) => {
       const ok = await run(async () => {
-        await api.updateKey(k.id, { name: k.name, scope: k.scope, categories: k.categories, secrets: k.secrets.filter((x) => x !== secret), expiresDays: null });
+        await api.updateKey(k.id, { name: k.name, scope: k.scope, categories: k.categories, secrets: k.secrets.filter((x) => x !== secret), expiresDays: null, changes: k.changes });
         return true;
       });
       if (!ok) return;
