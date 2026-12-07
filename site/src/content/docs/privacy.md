@@ -5,10 +5,11 @@ tableOfContents: true
 editUrl: false
 ---
 
-_Last updated: December 4, 2026_
+_Last updated: December 7, 2026_
 
 This policy covers the Keylo desktop app, the `keylo` command line, the Keylo mobile app ("Keylo
-Vault") and this website. "We" means the people who make Keylo.
+Vault") and this website. "We" means Admonis LLC, the company that makes Keylo. Using Keylo is also
+covered by the [Terms of use](/terms/).
 
 ## The short version
 

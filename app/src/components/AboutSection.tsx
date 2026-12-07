@@ -72,6 +72,13 @@ export default function AboutSection({ info }: { info: AppInfo }) {
         </dl>
         <button className="button small" onClick={copyDetails}><Copy size={14} /> Copy details</button>
       </details>
+
+      <p className="muted small-text about-legal">
+        © {new Date().getFullYear()} Admonis LLC ·{" "}
+        <button className="link-button" onClick={() => api.openLegal("terms").catch(() => {})}>Terms of use</button> ·{" "}
+        <button className="link-button" onClick={() => api.openLegal("privacy").catch(() => {})}>Privacy</button> ·{" "}
+        <button className="link-button" onClick={() => api.openLegal("license").catch(() => {})}>License</button>
+      </p>
     </>
   );
 }

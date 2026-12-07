@@ -4,7 +4,7 @@ description: Keylo is free to use and source available under the Business Source
 editUrl: false
 ---
 
-Keylo's source code is public, under the
+Keylo is made and owned by **Admonis LLC**. Its source code is public, under the
 [Business Source License 1.1](https://github.com/tulde23/keylo/blob/main/LICENSE) (BUSL-1.1). We
 publish it so anyone can read and check the code that protects their secrets.
 
@@ -36,7 +36,8 @@ standard open-source license.
 
 ## Contributions
 
-If you contribute code, you agree that it's licensed under the same terms. See
+If you contribute code, you agree that it's licensed under the same terms, and that Admonis LLC
+may also offer it under the Apache License and under commercial licenses. See
 [CONTRIBUTING.md](https://github.com/tulde23/keylo/blob/main/CONTRIBUTING.md).
 
 This page is a plain-language summary. The [LICENSE file](https://github.com/tulde23/keylo/blob/main/LICENSE)

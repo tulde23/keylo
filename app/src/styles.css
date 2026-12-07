@@ -1947,6 +1947,7 @@ button.score-card:hover { border-color: var(--accent); }
 .about-folder-path { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12.5px; background: none; }
 .about-build summary { cursor: pointer; font-weight: 600; }
 .about-build .about { margin-bottom: 12px; }
+.about-legal { text-align: center; margin: 4px 0 0; }
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (max-width: 720px) { .about-hero { flex-direction: column; } .about-tiles { grid-template-columns: 1fr; } }
