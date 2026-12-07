@@ -5,7 +5,8 @@ import { AppState, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, V
 
 import KeyloAutofill from '../../modules/keylo-autofill';
 import { refreshAutofillIndex } from '../autofill/autofillIndex';
-import { getVault } from '../keylo';
+import { canExportToApp, exportSummary, exportToApp, leftOutText } from '../exchange';
+import { authenticate, errorText, getVault } from '../keylo';
 import type { Routes } from '../navigation';
 import { useSession } from '../session';
 import { MODES, THEMES, useTheme } from '../theme';
@@ -40,6 +41,26 @@ const PROTECTION: Record<string, string> = {
   'ios-secure-enclave': 'Secure Enclave',
   'ios-keychain': 'Keychain, behind your passcode',
 };
+
+/**
+ * iOS 26: sends every login, passkey and note to the password manager the person picks in iOS's
+ * sheet, after confirming it's them.
+ */
+async function moveToAnotherApp() {
+  const ok = await authenticate('Send your logins to another app');
+  if (!ok.ok) {
+    if (!ok.canceled) showAlert('Couldn’t confirm it’s you', ok.message);
+    return;
+  }
+  try {
+    const sent = await exportToApp();
+    if (!sent) return;
+    const note = leftOutText(sent.leftOut);
+    showAlert('Sent', `Sent ${exportSummary(sent)}. They’re still in Keylo too.${note ? `\n\n${note}` : ''}`);
+  } catch (e) {
+    showAlert('Couldn’t send them', errorText(e));
+  }
+}
 
 export default function SettingsScreen() {
   const t = useTheme();
@@ -90,6 +111,9 @@ export default function SettingsScreen() {
         <Row first icon="shieldCheck" label="Check passwords" sub="Weak, reused and old passwords" onPress={() => navigation.navigate('Health')} testID="settings-health" />
         <Row icon="backup" label="Backup" value={lastBackup === undefined ? 'Never' : when(lastBackup)} onPress={() => navigation.navigate('Backup')} testID="settings-backup" />
         <Row icon="import" label="Import from another app" onPress={() => navigation.navigate('Import')} testID="settings-import" />
+        {canExportToApp && (
+          <Row icon="export" label="Send to another app" sub="Logins, passkeys and notes, to another password manager" onPress={() => void moveToAnotherApp()} testID="settings-export" />
+        )}
         <Row icon="shieldCheck" label="Set up Keylo again" sub="Unlock, AutoFill and where your passwords are" onPress={() => navigation.navigate('Setup', { again: true })} testID="settings-setup" />
         {conflicts > 0 && (
           <Row icon="merge" label="Sync conflicts" value={String(conflicts)} onPress={() => navigation.navigate('Conflicts')} testID="settings-conflicts" />

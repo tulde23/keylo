@@ -280,6 +280,35 @@ impl Vault {
         Ok(plan_record(pm_import::import(Path::new(&path), clean(folder.as_deref()), replace, &self.store)?))
     }
 
+    // -- credential exchange (CXF) ----------------------------------------------------------
+
+    /// What importing the logins, passkeys and notes another app handed over (CXF JSON, from the
+    /// phone's credential transfer) would do, without changing anything.
+    pub fn exchange_import_plan(&self, json: String, folder: Option<String>) -> Result<ImportPlan> {
+        ensure_unlocked()?;
+        Ok(plan_record(pm_import::plan_cxf(&json, clean(folder.as_deref()), &self.store)?))
+    }
+
+    /// Imports them. Secrets with the same name are skipped unless `replace`.
+    pub fn exchange_import(&self, json: String, folder: Option<String>, replace: bool) -> Result<ImportPlan> {
+        ensure_unlocked()?;
+        Ok(plan_record(pm_import::import_cxf(&json, clean(folder.as_deref()), replace, &self.store)?))
+    }
+
+    /// Every login, passkey and secure note, as CXF JSON for the phone to hand another app. Never
+    /// written to a file: the phone's credential transfer carries it.
+    pub fn exchange_export(&self) -> Result<ExchangeExport> {
+        ensure_unlocked()?;
+        let e = keylo_core::cxf::export(&self.store)?;
+        Ok(ExchangeExport {
+            json: e.json.to_string(),
+            logins: e.logins as u32,
+            passkeys: e.passkeys as u32,
+            notes: e.notes as u32,
+            left_out: e.left_out as u32,
+        })
+    }
+
     // -- sync conflicts ---------------------------------------------------------------------
 
     /// The sync conflict copies on this phone, by the secret they belong to.
@@ -360,6 +389,17 @@ impl Vault {
 
 fn clean(folder: Option<&str>) -> Option<&str> {
     folder.map(str::trim).filter(|f| !f.is_empty()).map(|f| f.trim_matches('/')).filter(|f| !category::segments(f).is_empty())
+}
+
+/// What the phone hands another app: the CXF JSON, and how many of each kind are in it.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ExchangeExport {
+    pub json: String,
+    pub logins: u32,
+    pub passkeys: u32,
+    pub notes: u32,
+    /// Secrets of other kinds, which aren't sent.
+    pub left_out: u32,
 }
 
 fn plan_record(p: pm_import::PasswordImport) -> ImportPlan {

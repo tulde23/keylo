@@ -442,6 +442,21 @@ const DEFINITIONS = {
       ret: FfiType.Int8,
       hasRustCallStatus: true,
     },
+    "uniffi_keylo_ffi_fn_method_vault_exchange_export": {
+      args: [FfiType.Handle],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_exchange_import": {
+      args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer, FfiType.Int8],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_exchange_import_plan": {
+      args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
     "uniffi_keylo_ffi_fn_method_vault_field_value": {
       args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer],
       ret: FfiType.RustBuffer,
@@ -808,6 +823,21 @@ const DEFINITIONS = {
       hasRustCallStatus: false,
     },
     "uniffi_keylo_ffi_checksum_method_vault_delete": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_exchange_export": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_exchange_import": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_exchange_import_plan": {
       args: [],
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
@@ -1238,6 +1268,9 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_fn_method_vault_backup_restore(uniffiSelf: bigint, path: Uint8Array, password: Uint8Array, replace: number, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_conflicts(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_delete(uniffiSelf: bigint, name: Uint8Array, uniffi_out_err: UniffiRustCallStatus): number;
+    uniffi_keylo_ffi_fn_method_vault_exchange_export(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_exchange_import(uniffiSelf: bigint, json: Uint8Array, folder: Uint8Array, replace: number, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_exchange_import_plan(uniffiSelf: bigint, json: Uint8Array, folder: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_field_value(uniffiSelf: bigint, name: Uint8Array, fieldId: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_folders(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_icon_image(uniffiSelf: bigint, name: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
@@ -1312,6 +1345,9 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_checksum_method_vault_backup_restore(): number;
     uniffi_keylo_ffi_checksum_method_vault_conflicts(): number;
     uniffi_keylo_ffi_checksum_method_vault_delete(): number;
+    uniffi_keylo_ffi_checksum_method_vault_exchange_export(): number;
+    uniffi_keylo_ffi_checksum_method_vault_exchange_import(): number;
+    uniffi_keylo_ffi_checksum_method_vault_exchange_import_plan(): number;
     uniffi_keylo_ffi_checksum_method_vault_field_value(): number;
     uniffi_keylo_ffi_checksum_method_vault_folders(): number;
     uniffi_keylo_ffi_checksum_method_vault_icon_image(): number;

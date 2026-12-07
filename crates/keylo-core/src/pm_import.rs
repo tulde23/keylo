@@ -21,18 +21,20 @@ use crate::{bail, Error, Result};
 
 /// One row, as read.
 #[derive(Clone, Default)]
-struct Entry {
-    title: String,
-    url: String,
-    username: String,
-    password: zeroize::Zeroizing<String>,
-    totp: zeroize::Zeroizing<String>,
-    notes: zeroize::Zeroizing<String>,
-    folder: String,
-    note_only: bool,
-    row: usize,
+pub(crate) struct Entry {
+    pub(crate) title: String,
+    pub(crate) url: String,
+    pub(crate) username: String,
+    pub(crate) password: zeroize::Zeroizing<String>,
+    pub(crate) totp: zeroize::Zeroizing<String>,
+    pub(crate) notes: zeroize::Zeroizing<String>,
+    pub(crate) folder: String,
+    /// `folder` is a full folder path ("Work/Cloud"), kept as it is: CXF's collections.
+    pub(crate) folder_is_path: bool,
+    pub(crate) note_only: bool,
+    pub(crate) row: usize,
     /// Passkeys saved with the login (Bitwarden's JSON export).
-    passkeys: Vec<Passkey>,
+    pub(crate) passkeys: Vec<Passkey>,
 }
 
 /// What a row becomes (no passwords).
@@ -99,14 +101,40 @@ pub fn detect(path: &Path) -> Option<String> {
 }
 
 fn run(path: &Path, category: Option<&str>, overwrite: bool, store: &SecretStore, write: bool) -> Result<PasswordImport> {
-    let (format, entries, mut skipped) = read(path)?;
+    run_entries(read(path)?, category, overwrite, store, write)
+}
+
+/// What importing a Credential Exchange (CXF) export would do, without touching the store.
+pub fn plan_cxf(json: &str, category: Option<&str>, store: &SecretStore) -> Result<PasswordImport> {
+    run_entries(crate::cxf::read(json)?, category, false, store, false)
+}
+
+/// Imports a Credential Exchange (CXF) export another app handed Keylo.
+pub fn import_cxf(json: &str, category: Option<&str>, overwrite: bool, store: &SecretStore) -> Result<PasswordImport> {
+    let _audit = crate::changes::Batch::begin(store.data_dir(), "import");
+    run_entries(crate::cxf::read(json)?, category, overwrite, store, true)
+}
+
+fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category: Option<&str>, overwrite: bool, store: &SecretStore, write: bool) -> Result<PasswordImport> {
+    let (format, entries, mut skipped) = read;
     let types = SecretTypeCatalog::default();
     let login = types.find(Some("login"))?.ok_or_else(|| Error::msg("The login type is missing."))?;
     let note = types.find(Some("note"))?.ok_or_else(|| Error::msg("The note type is missing."))?;
     let passkey_type = types.find(Some(passkey::TYPE_ID))?.ok_or_else(|| Error::msg("The passkey type is missing."))?;
     let default_category = category.map(str::trim).filter(|c| !c.is_empty()).map(str::to_string);
 
-    let existing: HashSet<String> = store.list()?.into_iter().map(|s| s.name.to_lowercase()).collect();
+    let listed = store.list()?;
+    // Passkeys Keylo already has, by site and id: the same passkey under another name isn't added twice.
+    let known_passkeys: HashMap<(String, String), String> = listed
+        .iter()
+        .filter(|s| s.type_id.as_deref().is_some_and(|t| t.eq_ignore_ascii_case(passkey::TYPE_ID)))
+        .filter_map(|s| {
+            let rp = s.fields.get("rp_id")?.trim().to_lowercase();
+            let id = s.fields.get("credential_id")?.trim().trim_end_matches('=').to_string();
+            Some(((rp, id), s.name.clone()))
+        })
+        .collect();
+    let existing: HashSet<String> = listed.into_iter().map(|s| s.name.to_lowercase()).collect();
     let mut used: HashSet<String> = HashSet::new();
     let mut items = Vec::new();
     let mut imported = 0;
@@ -115,13 +143,21 @@ fn run(path: &Path, category: Option<&str>, overwrite: bool, store: &SecretStore
         let mut warnings = Vec::new();
         let base = name_for(&e);
         let name = unique(&base, &e.username, &mut used);
-        let category = clean_category(&e.folder).or_else(|| default_category.clone());
+        let category = if e.folder_is_path { clean_path(&e.folder) } else { clean_category(&e.folder) }.or_else(|| default_category.clone());
         let exists = existing.contains(&name.to_lowercase());
 
         // Its passkeys, each a secret of its own beside the login.
         for p in &e.passkeys {
-            let pk_name = unique(&format!("{base} passkey"), &p.user_name, &mut used);
-            let pk_exists = existing.contains(&pk_name.to_lowercase());
+            use base64::Engine;
+            let key = (p.rp_id.to_lowercase(), base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&p.credential_id));
+            let (pk_name, pk_exists) = match known_passkeys.get(&key) {
+                Some(name) => (name.clone(), true),
+                None => {
+                    let n = unique(&format!("{base} passkey"), &p.user_name, &mut used);
+                    let exists = existing.contains(&n.to_lowercase());
+                    (n, exists)
+                }
+            };
             let item = ImportedLogin {
                 name: pk_name.clone(),
                 type_id: passkey::TYPE_ID.into(),
@@ -318,6 +354,7 @@ fn read(path: &Path) -> Result<(String, Vec<Entry>, Vec<SkippedRow>)> {
             notes: zeroize::Zeroizing::new(get(c.notes)),
             folder: get(c.folder),
             note_only: false,
+            folder_is_path: false,
             row,
             passkeys: Vec::new(),
         };
@@ -495,6 +532,17 @@ fn fit_url(url: &str) -> Option<String> {
     let (scheme, rest) = url.split_once("://").unwrap_or(("https", url));
     let site = rest.split(['/', '?', '#']).next().unwrap_or("");
     Some(format!("{scheme}://{site}/")).filter(|u| u.len() <= 250)
+}
+
+/// A full folder path as a category: "Work / Cloud" → "Work/Cloud".
+fn clean_path(path: &str) -> Option<String> {
+    let parts: Vec<String> = path
+        .split(['/', '\\'])
+        .map(|p| p.chars().filter(|c| !c.is_control()).collect::<String>().trim().to_string())
+        .filter(|p| !p.is_empty())
+        .collect();
+    let joined: String = parts.join("/").chars().take(MAX_CATEGORY_LENGTH).collect();
+    Some(joined.trim_end_matches('/').trim().to_string()).filter(|c| !c.is_empty())
 }
 
 /// A folder, group or tag as a category: KeePass "Root/Work/Cloud" → "Cloud"; "Root" alone → none.

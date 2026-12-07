@@ -188,7 +188,9 @@ and later and iOS 17 and later.
   your browser reports before it signs in.
 - Passkeys sync to your other devices like any secret, so a passkey you made on Android signs in on
   your iPhone too. Keylo on your computer keeps them, but can't sign in with them yet.
-- Moving from Bitwarden? Its JSON export brings your passkeys into Keylo. See
+- Moving from another password manager? On Android and on iOS 26 and later, passkeys come straight
+  across from another app (see [Move between apps](#move-between-apps-on-your-phone)). Bitwarden's
+  JSON export brings them in too. See
   [Import](/docs/import-export-backup/#import-from-another-password-manager).
 - You can't type in a passkey by hand: websites and apps make them. Delete one in Keylo like any
   secret, and remove it from the website's security settings too.
@@ -237,7 +239,8 @@ app. It's the same kind of backup as on your computer, so it restores there too.
 
 ## Import from another password manager
 
-**Settings → Import from another app** brings in a CSV export from 1Password, Bitwarden, LastPass,
+**Settings → Import from another app** brings in passwords from another app on your phone (see
+[Move between apps](#move-between-apps-on-your-phone)), or a CSV export from 1Password, Bitwarden, LastPass,
 KeePassXC, Apple Passwords, Chrome, Edge, Brave or Firefox. Choose a folder to put them in, choose the
 file, check the list, then import. Secrets you already have are left alone unless you choose to replace
 them. See [Import from another password manager](/docs/import-export-backup/#import-from-another-password-manager)
@@ -246,6 +249,30 @@ for where each app keeps its export.
 :::caution
 The export file holds every password in plain text. Delete it when you're done.
 :::
+
+## Move between apps on your phone
+
+Your phone can move logins straight from one password manager to another, with no file in between.
+Logins, passkeys, one-time codes and notes come across, with their folders. Both apps must support it.
+
+**Into Keylo**
+
+- Android: open **Settings → Import from another app → Choose an app**. Android lists the password
+  managers that can share. Pick one and confirm in that app. Keylo shows what it found before
+  anything is added.
+- iPhone (iOS 26 and later): in Apple Passwords or another password manager, choose **Export**, then
+  pick **Keylo**. Once you unlock, Keylo opens **Import** with what it found.
+
+**Out of Keylo**
+
+- Android: in the other password manager, choose to import from another app, then pick **Keylo**.
+  Keylo asks you to confirm it's you and shows what it will send. Tap **Send to** and the app's name.
+- iPhone (iOS 26 and later): open **Settings → Send to another app**, confirm it's you, then pick
+  the app in your iPhone's list.
+
+Keylo keeps its own copy when it sends. Only logins, passkeys and notes go: cards, keys and other
+types stay in Keylo, and it tells you how many. Use an [encrypted backup](#back-up-and-restore) to
+move everything to another Keylo.
 
 ## When a secret changed in two places
 
@@ -283,7 +310,8 @@ right. Tap it for a short note on what the screen is for, with a link to its par
 | Suggest before unlocking | Show your logins under a form (Android) or above the keyboard (iPhone), and offer your Web profiles (Android), before you unlock. On by default |
 | Check passwords | Weak, reused and old passwords, and logins without a one-time code |
 | Backup | Make an encrypted backup, or restore one. Shows when you last made one |
-| Import from another app | Bring in a CSV export from another password manager |
+| Import from another app | Bring in passwords from another app on your phone, or a CSV export |
+| Send to another app | iOS 26 and later: send your logins, passkeys and notes to another password manager |
 | Sync conflicts | Shows when a secret changed in two places (only when there are some) |
 | Theme | The desktop app's color themes: Quiet violet (the default), Graphite, Ocean, Evergreen, Ember, Rose, Teal, Gold, Plum or Sand |
 | Light or dark | Match your device (the default), light or dark |
@@ -295,5 +323,7 @@ right. Tap it for a short note on what the screen is for, with a link to its par
 - It doesn't work with AI agents. Agents, access keys, sandboxes and the `keylo` command are on your
   computer.
 - It has no linked vaults (1Password, AWS and the rest). Links stay on the computer that made them.
-- It doesn't export to plain-text CSV. Use a [backup](#back-up-and-restore) instead.
+- It doesn't export to plain-text CSV. To move to another password manager on the same phone, see
+  [Move between apps](#move-between-apps-on-your-phone). To keep a copy, use a
+  [backup](#back-up-and-restore).
 - You set icons, colors, custom types and app-only settings in the desktop app.

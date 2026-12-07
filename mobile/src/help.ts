@@ -36,7 +36,7 @@ export const HELP = {
   },
   Import: {
     title: 'Import',
-    text: 'Bring in passwords exported from another password manager. You see what was found before anything is added.',
+    text: 'Bring in passwords from another password manager: straight from another app on this phone, or from a file it exported. You see what was found before anything is added.',
     doc: 'mobile-app#import-from-another-password-manager',
   },
   Conflicts: {

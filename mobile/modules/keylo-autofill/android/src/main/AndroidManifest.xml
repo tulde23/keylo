@@ -35,5 +35,18 @@
       android:theme="@style/Theme.KeyloAutofill"
       android:windowSoftInputMode="adjustResize"
       android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode" />
+
+    <!-- Moving to another password manager: Android opens the fill screen when that app asks to bring in
+         Keylo's logins (credential transfer). The person confirms, then Keylo writes them to Android's file. -->
+    <activity-alias
+      android:name="dev.keylo.autofill.TransferActivity"
+      android:targetActivity="dev.keylo.autofill.AutofillActivity"
+      android:exported="true">
+      <intent-filter>
+        <action android:name="androidx.identitycredentials.action.IMPORT_CREDENTIALS" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <data android:scheme="content" />
+      </intent-filter>
+    </activity-alias>
   </application>
 </manifest>

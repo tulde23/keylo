@@ -21,6 +21,11 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialUnknownException
 import androidx.credentials.provider.CallingAppInfo
 import androidx.credentials.provider.PendingIntentHandler
+import androidx.credentials.providerevents.IntentHandler
+import androidx.credentials.providerevents.exception.ImportCredentialsCancellationException
+import androidx.credentials.providerevents.exception.ImportCredentialsUnknownErrorException
+import androidx.credentials.providerevents.transfer.ImportCredentialsResponse
+import androidx.credentials.providerevents.transfer.ProviderImportCredentialsRequest
 import java.security.MessageDigest
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
@@ -71,11 +76,16 @@ class AutofillActivity : ReactActivity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
+    transfer = null
     request = read(intent)
     answered = false
   }
 
+  /** "export": another app's request to bring in Keylo's logins (Android's credential transfer). */
+  private var transfer: ProviderImportCredentialsRequest? = null
+
   private fun read(intent: Intent): AutofillRequest? {
+    if (intent.action == ACTION_IMPORT_CREDENTIALS) return readTransfer(intent)
     val mode = intent.getStringExtra(EXTRA_MODE)
     if (mode == MODE_PASSKEY_CREATE || mode == MODE_PASSKEY_GET) return readPasskey(intent, mode)
     val pkg = intent.getStringExtra(EXTRA_PACKAGE) ?: return null
@@ -101,6 +111,36 @@ class AutofillActivity : ReactActivity() {
       val kind = runCatching { CardKind.valueOf(b.getString("kind") ?: "") }.getOrNull()
       if (id == null || kind == null) null else CardField(id, kind, b.getInt("max"), b.getStringArrayList("options"))
     }
+  }
+
+  /** Another password manager asking for Keylo's logins: who it is, checked by Android. */
+  private fun readTransfer(intent: Intent): AutofillRequest? {
+    val r = runCatching { IntentHandler.retrieveProviderImportCredentialsRequest(intent) }.getOrNull() ?: return null
+    transfer = r
+    val pkg = r.callingAppInfo.packageName
+    return AutofillRequest(
+      mode = MODE_EXPORT,
+      packageName = pkg,
+      webDomain = null,
+      appLabel = labelOf(pkg),
+      usernameId = null,
+      passwordId = null,
+      username = null,
+      password = null,
+      name = null,
+    )
+  }
+
+  /** Hands the other app Keylo's logins (CXF JSON), written to the file Android gave, and closes. */
+  fun exportSend(json: String) {
+    val t = transfer ?: return cancel()
+    val result = Intent()
+    try {
+      IntentHandler.setImportCredentialsResponse(this, t.uri, result, ImportCredentialsResponse(json))
+    } catch (e: Exception) {
+      IntentHandler.setImportCredentialsException(result, ImportCredentialsUnknownErrorException("Keylo couldn't send its logins."))
+    }
+    finishWith(Activity.RESULT_OK, result)
   }
 
   /** Hands Android the card for the payment form, each field in the shape it takes, and closes. */
@@ -187,6 +227,11 @@ class AutofillActivity : ReactActivity() {
   /** Ends a passkey request with an error Android passes on: canceled, or failed with `message`. */
   private fun passkeyEnd(message: String?) {
     val mode = request?.mode
+    if (mode == MODE_EXPORT) {
+      val result = Intent()
+      IntentHandler.setImportCredentialsException(result, if (message == null) ImportCredentialsCancellationException() else ImportCredentialsUnknownErrorException(message))
+      return finishWith(Activity.RESULT_OK, result)
+    }
     if (Build.VERSION.SDK_INT < 34 || (mode != MODE_PASSKEY_CREATE && mode != MODE_PASSKEY_GET)) return finishWith(Activity.RESULT_CANCELED, null)
     val result = Intent()
     if (mode == MODE_PASSKEY_CREATE) {
@@ -242,6 +287,9 @@ class AutofillActivity : ReactActivity() {
     const val MODE_CARD = "card"
     const val MODE_PASSKEY_CREATE = "passkey-create"
     const val MODE_PASSKEY_GET = "passkey-get"
+    const val MODE_EXPORT = "export"
+    /** Android's credential transfer: another app importing from Keylo (activity-alias in the manifest). */
+    const val ACTION_IMPORT_CREDENTIALS = "androidx.identitycredentials.action.IMPORT_CREDENTIALS"
     private const val EXTRA_MODE = "dev.keylo.autofill.MODE"
     private const val EXTRA_PACKAGE = "dev.keylo.autofill.PACKAGE"
     private const val EXTRA_DOMAIN = "dev.keylo.autofill.DOMAIN"

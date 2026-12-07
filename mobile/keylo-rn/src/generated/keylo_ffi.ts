@@ -907,6 +907,67 @@ const FfiConverterTypeConflictCopy = (() => {
 })();
 
 /**
+ * What the phone hands another app: the CXF JSON, and how many of each kind are in it.
+ */
+export type ExchangeExport = {
+    json: string,
+    logins: number,
+    passkeys: number,
+    notes: number,
+    /**
+     * Secrets of other kinds, which aren't sent.
+     */
+    leftOut: number
+}
+
+/**
+ * Generated factory for {@link ExchangeExport} record objects.
+ */
+export const ExchangeExport = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<ExchangeExport, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<ExchangeExport>,
+    });
+})();
+
+const FfiConverterTypeExchangeExport = (() => {
+    type TypeName = ExchangeExport;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                json: FfiConverterString.readFromCursor(c), 
+                logins: FfiConverterUInt32.readFromCursor(c), 
+                passkeys: FfiConverterUInt32.readFromCursor(c), 
+                notes: FfiConverterUInt32.readFromCursor(c), 
+                leftOut: FfiConverterUInt32.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.json, c);
+            FfiConverterUInt32.writeIntoCursor(value.logins, c);
+            FfiConverterUInt32.writeIntoCursor(value.passkeys, c);
+            FfiConverterUInt32.writeIntoCursor(value.notes, c);
+            FfiConverterUInt32.writeIntoCursor(value.leftOut, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.json) +
+             FfiConverterUInt32.allocationSize(value.logins) +
+             FfiConverterUInt32.allocationSize(value.passkeys) +
+             FfiConverterUInt32.allocationSize(value.notes) +
+             FfiConverterUInt32.allocationSize(value.leftOut);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
  * How a field is entered and shown.
  */
 export enum FieldKind {
@@ -3969,6 +4030,20 @@ export interface VaultLike {
  */
     delete_(name: string) /*throws*/: boolean;
 /**
+ * Every login, passkey and secure note, as CXF JSON for the phone to hand another app. Never
+ * written to a file: the phone's credential transfer carries it.
+ */
+    exchangeExport() /*throws*/: ExchangeExport;
+/**
+ * Imports them. Secrets with the same name are skipped unless `replace`.
+ */
+    exchangeImport(json: string, folder: string | undefined, replace: boolean) /*throws*/: ImportPlan;
+/**
+ * What importing the logins, passkeys and notes another app handed over (CXF JSON, from the
+ * phone's credential transfer) would do, without changing anything.
+ */
+    exchangeImportPlan(json: string, folder: string | undefined) /*throws*/: ImportPlan;
+/**
  * One field's value: the explicit reveal (or copy). A one-time code field gives its setup key;
  * use [`Vault::totp`] for the code.
  */
@@ -4496,6 +4571,73 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
             },
             /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     ));
+    }
+    
+/**
+ * Every login, passkey and secure note, as CXF JSON for the phone to hand another app. Never
+ * written to a file: the phone's credential transfer carries it.
+ */
+    exchangeExport(): ExchangeExport /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_exchange_export(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeExchangeExport.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Imports them. Secrets with the same name are skipped unless `replace`.
+ */
+    exchangeImport(json: string, folder: string | undefined, replace: boolean): ImportPlan /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_exchange_import(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(json, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(folder, nativeModule().rustbuffer_alloc),
+        FfiConverterBool.lower(replace, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeImportPlan.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * What importing the logins, passkeys and notes another app handed over (CXF JSON, from the
+ * phone's credential transfer) would do, without changing anything.
+ */
+    exchangeImportPlan(json: string, folder: string | undefined): ImportPlan /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_exchange_import_plan(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(json, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(folder, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeImportPlan.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
     }
     
 /**
@@ -5628,6 +5770,15 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_delete() !== 15721) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_delete");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_exchange_export() !== 64354) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_exchange_export");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_exchange_import() !== 54279) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_exchange_import");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_exchange_import_plan() !== 31224) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_exchange_import_plan");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_field_value() !== 37350) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_field_value");
     }
@@ -5783,6 +5934,7 @@ export default Object.freeze({
     FfiConverterTypeBackupPreview,
     FfiConverterTypeBackupResult,
     FfiConverterTypeConflictCopy,
+    FfiConverterTypeExchangeExport,
     FfiConverterTypeFieldDef,
     FfiConverterTypeFieldInfo,
     FfiConverterTypeFieldKind,

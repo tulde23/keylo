@@ -4,6 +4,15 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.view.autofill.AutofillManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.credentials.providerevents.ProviderEventsManager
+import androidx.credentials.providerevents.exception.ImportCredentialsCancellationException
+import androidx.credentials.providerevents.transfer.CredentialTypes
+import androidx.credentials.providerevents.transfer.ExportEntry
+import androidx.credentials.providerevents.transfer.ImportCredentialsRequest
+import androidx.credentials.providerevents.transfer.RegisterExportRequest
+import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
@@ -141,6 +150,47 @@ class KeyloAutofillModule : Module() {
       true
     }
 
+    /** Moving to another password manager: hands it Keylo's logins (CXF JSON) and closes. */
+    Function("exportSend") { json: String ->
+      val s = screen ?: return@Function false
+      s.runOnUiThread { s.exportSend(json) }
+      true
+    }
+
+    /**
+     * Lists Keylo among the apps another password manager can bring logins in from (Android's
+     * credential transfer). False where the phone can't (no Google Play services, or too old).
+     */
+    AsyncFunction("registerExport") Coroutine { ->
+      val ctx = appContext.reactContext ?: return@Coroutine false
+      try {
+        val drawable = ctx.packageManager.getApplicationIcon(ctx.packageName)
+        val icon = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+        drawable.setBounds(0, 0, 96, 96)
+        drawable.draw(Canvas(icon))
+        val entry = ExportEntry(EXPORT_ID, null, "Keylo", icon, EXPORT_TYPES)
+        ProviderEventsManager.create(ctx).registerExport(RegisterExportRequest.create(ctx, listOf(entry)))
+        true
+      } catch (_: Exception) {
+        false
+      }
+    }
+
+    /**
+     * Brings in logins from another password manager: Android asks which, that app confirms, and
+     * this returns its CXF JSON. Null when the person cancels; an error says why it failed.
+     */
+    AsyncFunction("importFromApp") Coroutine { ->
+      val activity = appContext.currentActivity ?: throw IllegalStateException("Open Keylo first.")
+      try {
+        ProviderEventsManager.create(activity)
+          .importCredentials(activity, ImportCredentialsRequest(EXPORT_TYPES, emptySet()))
+          .response.responseJson
+      } catch (_: ImportCredentialsCancellationException) {
+        null
+      }
+    }
+
     /** Closes the fill screen after saving. */
     Function("done") {
       val s = screen ?: return@Function false
@@ -154,5 +204,16 @@ class KeyloAutofillModule : Module() {
       s.runOnUiThread { s.cancel() }
       true
     }
+  }
+
+  companion object {
+    private const val EXPORT_ID = "keylo"
+    /** What Keylo sends and takes: logins, passkeys, one-time codes, notes. */
+    private val EXPORT_TYPES = setOf(
+      CredentialTypes.CREDENTIAL_TYPE_BASIC_AUTH,
+      CredentialTypes.CREDENTIAL_TYPE_PUBLIC_KEY,
+      CredentialTypes.CREDENTIAL_TYPE_TOTP,
+      CredentialTypes.CREDENTIAL_TYPE_NOTE,
+    )
   }
 }

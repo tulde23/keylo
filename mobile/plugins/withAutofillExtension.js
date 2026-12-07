@@ -41,6 +41,10 @@ const withAppInfo = (config) =>
   withInfoPlist(config, (c) => {
     c.modResults.KeyloAppGroup = APP_GROUP;
     c.modResults.KeyloKeychainGroup = KEYCHAIN_GROUP;
+    // iOS 26: another password manager's export sheet opens Keylo with this activity to hand over logins.
+    const types = c.modResults.NSUserActivityTypes ?? [];
+    if (!types.includes('ASCredentialExchangeActivity')) types.push('ASCredentialExchangeActivity');
+    c.modResults.NSUserActivityTypes = types;
     return c;
   });
 

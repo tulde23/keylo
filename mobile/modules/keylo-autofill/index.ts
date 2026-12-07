@@ -5,9 +5,10 @@ export interface AutofillRequest {
   /**
    * "fill": pick a login for a form; "save": keep the login the person just used; "card": pick a
    * card for a payment form. Passkeys (Android
-   * 14+): "passkey-create" makes one for a sign-up, "passkey-get" signs in with `name`.
+   * 14+): "passkey-create" makes one for a sign-up, "passkey-get" signs in with `name`. "export":
+   * another password manager (`appLabel`) asks to bring in Keylo's logins.
    */
-  mode: 'fill' | 'save' | 'card' | 'passkey-create' | 'passkey-get';
+  mode: 'fill' | 'save' | 'card' | 'passkey-create' | 'passkey-get' | 'export';
   /** The app asking (a browser, for a website). */
   packageName: string;
   /** The website, when it's a browser. */
@@ -62,6 +63,23 @@ interface KeyloAutofillNative {
   passkeySigned(responseJson: string): boolean;
   passkeyFailed(message: string): boolean;
   cancel(): boolean;
+  /** "export": hands the other app Keylo's logins (Vault.exchangeExport's CXF JSON) and closes. */
+  exportSend?(json: string): boolean;
+  /**
+   * Moving between password managers. Android: lists Keylo as an app others can bring logins in
+   * from (false where the phone can't). iOS 26+: nothing to register.
+   */
+  registerExport?(): Promise<boolean>;
+  /**
+   * Brings in logins from another password manager as CXF JSON (Android: the person picks the
+   * app; iOS 26: from the token iOS handed Keylo). Null when canceled.
+   */
+  importFromApp?(): Promise<string | null>;
+  /** iOS 26+: whether another app handed Keylo logins to bring in (it opened Keylo to do so). */
+  hasPendingImport?(): boolean;
+  addListener?(event: 'onImportRequest', listener: () => void): { remove(): void };
+  /** iOS 26+: sends Keylo's logins (CXF JSON) to a password manager the person picks. False when canceled. */
+  exportToApp?(json: string): Promise<boolean>;
 }
 
 export default requireOptionalNativeModule<KeyloAutofillNative>('KeyloAutofill');

@@ -22,5 +22,8 @@ dependencies {
   implementation 'com.facebook.react:react-android'
   implementation 'androidx.appcompat:appcompat:1.7.0'
   // Passkeys: Keylo as a Credential Manager provider (KeyloPasskeyService, Android 14+).
-  implementation 'androidx.credentials:credentials:1.5.0'
+  implementation 'androidx.credentials:credentials:1.6.0'
+  // Moving between password managers (FIDO Credential Exchange): Keylo as a source and a destination.
+  implementation 'androidx.credentials.providerevents:providerevents:1.0.0-beta01'
+  implementation 'androidx.credentials.providerevents:providerevents-play-services:1.0.0-beta01'
 }

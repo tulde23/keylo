@@ -626,6 +626,21 @@ RustBuffer uniffi_keylo_ffi_fn_method_vault_backup_restore(uint64_t ptr, RustBuf
 RustBuffer uniffi_keylo_ffi_fn_method_vault_conflicts(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_EXCHANGE_EXPORT
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_EXCHANGE_EXPORT
+RustBuffer uniffi_keylo_ffi_fn_method_vault_exchange_export(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_EXCHANGE_IMPORT
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_EXCHANGE_IMPORT
+RustBuffer uniffi_keylo_ffi_fn_method_vault_exchange_import(uint64_t ptr, RustBuffer json, RustBuffer folder, int8_t replace, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_EXCHANGE_IMPORT_PLAN
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_EXCHANGE_IMPORT_PLAN
+RustBuffer uniffi_keylo_ffi_fn_method_vault_exchange_import_plan(uint64_t ptr, RustBuffer json, RustBuffer folder, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_IMPORT_PLAN
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_IMPORT_PLAN
 RustBuffer uniffi_keylo_ffi_fn_method_vault_import_plan(uint64_t ptr, RustBuffer path, RustBuffer folder, RustCallStatus *_Nonnull out_status
@@ -1335,6 +1350,24 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_backup_restore(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_CONFLICTS
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_CONFLICTS
 uint16_t uniffi_keylo_ffi_checksum_method_vault_conflicts(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_EXCHANGE_EXPORT
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_EXCHANGE_EXPORT
+uint16_t uniffi_keylo_ffi_checksum_method_vault_exchange_export(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_EXCHANGE_IMPORT
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_EXCHANGE_IMPORT
+uint16_t uniffi_keylo_ffi_checksum_method_vault_exchange_import(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_EXCHANGE_IMPORT_PLAN
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_EXCHANGE_IMPORT_PLAN
+uint16_t uniffi_keylo_ffi_checksum_method_vault_exchange_import_plan(void
     
 );
 #endif

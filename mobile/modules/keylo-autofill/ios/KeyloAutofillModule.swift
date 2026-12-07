@@ -77,6 +77,70 @@ public class KeyloAutofillModule: Module {
     Function("fill") { (_: String, _: String?, _: String?) -> Bool in false }
     Function("done") { false }
     Function("cancel") { false }
+
+    // Moving between password managers (iOS 26, FIDO Credential Exchange).
+    Events("onImportRequest")
+
+    OnStartObserving {
+      self.observer = NotificationCenter.default.addObserver(forName: KeyloExchangeSubscriber.arrived, object: nil, queue: .main) { [weak self] _ in
+        self?.sendEvent("onImportRequest", [:])
+      }
+    }
+
+    OnStopObserving {
+      if let observer = self.observer { NotificationCenter.default.removeObserver(observer) }
+      self.observer = nil
+    }
+
+    /// Whether another app handed Keylo logins to bring in (the person picked Keylo in its export sheet).
+    Function("hasPendingImport") { KeyloExchangeSubscriber.pendingToken != nil }
+
+    /// The logins another app handed Keylo, as CXF JSON (once: the token is used up). Null with none.
+    AsyncFunction("importFromApp") { () async throws -> String? in
+      guard #available(iOS 26.0, *), let token = KeyloExchangeSubscriber.pendingToken else { return nil }
+      KeyloExchangeSubscriber.pendingToken = nil
+      do {
+        let data = try await ASCredentialImportManager().importCredentials(token: token)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .secondsSince1970
+        return String(data: try encoder.encode(data), encoding: .utf8)
+      } catch {
+        if KeyloAutofillModule.canceled(error) { return nil }
+        throw error
+      }
+    }
+
+    /// Sends Keylo's logins (keylo-ffi's exchangeExport, CXF JSON) to a password manager the person
+    /// picks in iOS's sheet. False when they cancel, or before iOS 26.
+    AsyncFunction("exportToApp") { (json: String) async throws -> Bool in
+      guard #available(iOS 26.0, *) else { return false }
+      let decoder = JSONDecoder()
+      decoder.dateDecodingStrategy = .secondsSince1970
+      let data = try decoder.decode(ASExportedCredentialData.self, from: Data(json.utf8))
+      let window = await MainActor.run { () -> UIWindow? in
+        self.appContext?.utilities?.currentViewController()?.view.window
+          ?? UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+      }
+      guard let window else { throw Exception(name: "NoWindow", description: "Open Keylo first.") }
+      let manager = ASCredentialExportManager(presentationAnchor: window)
+      do {
+        _ = try await manager.requestExport()
+        try await manager.exportCredentials(data)
+        return true
+      } catch {
+        if KeyloAutofillModule.canceled(error) { return false }
+        throw error
+      }
+    }
+  }
+
+  private var observer: NSObjectProtocol?
+
+  /// The person closed iOS's sheet: not an error to show.
+  static func canceled(_ error: Error) -> Bool {
+    if error is CancellationError { return true }
+    let e = error as NSError
+    return e.domain == ASAuthorizationError.errorDomain && e.code == ASAuthorizationError.canceled.rawValue
   }
 
   static let showKey = "keylo.autofill.showMatches"

@@ -139,6 +139,21 @@ party ID, username, credential ID, user handle and secret name, so iOS can offer
 locked. Never a private key. These identities stay listed when **Suggest before unlocking** is off,
 because iOS offers a provider's passkeys only from that store.
 
+### Moving between apps (Credential Exchange)
+
+On the phone, Keylo moves logins to and from other password managers with the FIDO Alliance's
+Credential Exchange Format (CXF 1.0), through the operating system. Nothing is written to a file you
+manage. On Android, the transfer goes through Android's credential transfer service (Jetpack
+`providerevents`): the importing app gets a file only it and Keylo can open, and Android tells Keylo
+which app is asking, so Keylo names it before you confirm. On iOS 26 and later, iOS's
+`ASCredentialExportManager` and `ASCredentialImportManager` hand the data between the apps' processes
+after you pick the other app.
+
+Keylo sends logins (with their one-time code setups and notes), passkeys (with their PKCS#8 private
+keys) and secure notes, grouped in collections by folder. It asks you to confirm it's you first.
+Other types stay behind. An incoming passkey Keylo already has (same site and
+credential ID) is kept, not doubled.
+
 ### The master passphrase
 
 On Windows and macOS you can add a **master passphrase**. Keylo stretches it with **Argon2id** and

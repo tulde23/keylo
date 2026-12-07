@@ -174,6 +174,7 @@ fn a_phone_vault_end_to_end() {
     phone_tools(&vault, &dir);
     autofill(&vault);
     passkeys(&vault);
+    exchange(&vault);
 
     // Settings are readable while locked.
     vault.lock();
@@ -530,4 +531,17 @@ fn passkeys(vault: &Vault) {
     assert!(!signed.signature.is_empty());
     assert!(vault.passkey_assert(mine[0].name.clone(), "other.test".into(), vec![4u8; 32], Vec::new()).is_err(), "only for its own site");
     assert!(vault.passkey_assert(mine[0].name.clone(), "shop.test".into(), vec![4u8; 32], vec![vec![1u8; 16]]).is_err(), "not one the site asked for");
+}
+
+/// Credential exchange: what the phone hands another app, and back in.
+fn exchange(vault: &Vault) {
+    let out = vault.exchange_export().unwrap();
+    assert!(out.logins >= 1 && out.passkeys >= 1, "{} logins, {} passkeys", out.logins, out.passkeys);
+    let doc: serde_json::Value = serde_json::from_str(&out.json).unwrap();
+    assert_eq!(doc["exporterDisplayName"], "Keylo");
+    // In again: everything's already there, so nothing new unless replacing.
+    let plan = vault.exchange_import_plan(out.json.clone(), None).unwrap();
+    assert!(!plan.items.is_empty());
+    let again = vault.exchange_import(out.json, None, false).unwrap();
+    assert_eq!(again.imported, 0);
 }
