@@ -20,7 +20,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "2"
 zeroize = "1"
-uniffi = "0.31"
+uniffi = "0.33"
 
 # Its own workspace, apart from the desktop one (see the root Cargo.toml): builds go to
 # crates/keylo-ffi/target and its dependencies are locked in crates/keylo-ffi/Cargo.lock.
