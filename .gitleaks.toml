@@ -1,0 +1,16 @@
+# gitleaks configuration: gitleaks's default rules, plus allowlists for known test data.
+# CI (.github/workflows/security.yml) scans the full git history with this file.
+#
+# Prefer an allowlist here over a fingerprint in .gitleaksignore for test data that gets edited:
+# a fingerprint names one commit, so the same fake value is flagged again whenever the test changes.
+# Keep each allowlist narrow (a path AND a value pattern) so it can't hide a real secret.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fake login passwords (e.g. gh-Pass-123456) in the phone crate's autofill tests"
+condition = "AND"
+paths = ['''^crates/keylo-ffi/src/tests\.rs$''']
+regexTarget = "match"
+regexes = ['''"[a-z]+-Pass-123456"''']
