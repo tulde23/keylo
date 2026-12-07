@@ -26,6 +26,17 @@ The Android app is in testing on Google Play. The iPhone app is coming soon.
 Your phone or tablet needs a screen lock (a PIN, pattern, password or passcode). Keylo keeps its key behind it,
 so it won't open without one. If you don't have one, Keylo shows you how to set it up.
 
+Then a short setup asks three things. Skip any of them; they're all in **Settings** later, and
+**Settings → Set up Keylo again** runs it again.
+
+- **Unlock with a touch.** Keylo unlocks with your fingerprint or face whenever the phone has one set
+  up, and with your screen lock otherwise. If there's none yet, this step shows you where to add it.
+- **Fill passwords in other apps.** Opens the phone's AutoFill setting so you can choose Keylo, and
+  shows when it's on.
+- **Where are your passwords now?** In Keylo on your computer ([sync](/docs/sync/)), in another
+  password manager ([import](#import-from-another-password-manager)), or nowhere yet (add your first
+  one). It also reminds you to make a [backup](#back-up-and-restore): nobody can recover a lost vault.
+
 ## What you can do
 
 - **Add secrets** with **+**. Pick a type (Login, API key, Credit card and the rest), a name, a
@@ -210,6 +221,9 @@ default). **Lock now** in Settings locks it at once.
 - Keylo keeps an activity log of changes made on mobile, as on your computer.
 
 ## Settings
+
+Settings, Sync, Backup, Check passwords, Import and Sync conflicts each have an **ⓘ** at the top
+right. Tap it for a short note on what the screen is for, with a link to its part of this guide.
 
 | Setting | What it does |
 |---|---|

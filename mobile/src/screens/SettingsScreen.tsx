@@ -9,6 +9,7 @@ import { getVault } from '../keylo';
 import type { Routes } from '../navigation';
 import { useSession } from '../session';
 import { MODES, THEMES, useTheme } from '../theme';
+import SelectRow from '../SelectRow';
 import { Button, Row } from '../ui';
 import { when } from './BackupScreen';
 
@@ -63,19 +64,13 @@ export default function SettingsScreen() {
     </View>
   );
 
-  const Choice = ({ label, on, first, onPress, swatch }: { label: string; on: boolean; first: boolean; onPress: () => void; swatch?: [string, string] }) => (
+  const Choice = ({ label, on, first, onPress }: { label: string; on: boolean; first: boolean; onPress: () => void }) => (
     <Pressable
       accessibilityRole="radio"
       accessibilityState={{ checked: on }}
       onPress={onPress}
       style={({ pressed }) => [styles.row, !first && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border }, pressed && { backgroundColor: t.accentSoft }]}
     >
-      {swatch && (
-        <View style={styles.swatch}>
-          <View style={[styles.swatchHalf, { backgroundColor: swatch[0] }]} />
-          <View style={[styles.swatchHalf, { backgroundColor: swatch[1] }]} />
-        </View>
-      )}
       <Text style={{ flex: 1, color: t.text, fontSize: 16 }}>{label}</Text>
       {on && <Text style={{ color: t.accent, fontSize: 18, fontWeight: '700' }}>✓</Text>}
     </Pressable>
@@ -87,6 +82,7 @@ export default function SettingsScreen() {
         <Row first icon="shieldCheck" label="Check passwords" sub="Weak, reused and old passwords" onPress={() => navigation.navigate('Health')} testID="settings-health" />
         <Row icon="backup" label="Backup" value={lastBackup === undefined ? 'Never' : when(lastBackup)} onPress={() => navigation.navigate('Backup')} testID="settings-backup" />
         <Row icon="import" label="Import from another app" onPress={() => navigation.navigate('Import')} testID="settings-import" />
+        <Row icon="shieldCheck" label="Set up Keylo again" sub="Unlock, AutoFill and where your passwords are" onPress={() => navigation.navigate('Setup', { again: true })} testID="settings-setup" />
         {conflicts > 0 && (
           <Row icon="merge" label="Sync conflicts" value={String(conflicts)} onPress={() => navigation.navigate('Conflicts')} testID="settings-conflicts" />
         )}
@@ -128,20 +124,17 @@ export default function SettingsScreen() {
         )}
         </>
       )}
-      <Group title="LOCK KEYLO" footer="When Keylo leaves the screen for this long, it locks. You unlock again with your fingerprint, face or screen lock.">
-        {LOCK_CHOICES.map((c, i) => (
-          <Choice key={c.seconds} first={i === 0} label={c.label} on={s.lockAfterSeconds === c.seconds} onPress={() => session.saveSettings({ ...s, lockAfterSeconds: c.seconds })} />
-        ))}
-      </Group>
-      <Group title="CLEAR COPIED VALUES" footer="A copied password or code is removed from the clipboard after this long, if it's still there. Copies never go to your other devices.">
-        {CLIP_CHOICES.map((c, i) => (
-          <Choice key={c.seconds} first={i === 0} label={c.label} on={s.clipboardClearSeconds === c.seconds} onPress={() => session.saveSettings({ ...s, clipboardClearSeconds: c.seconds })} />
-        ))}
+      <Group title="LOCKING AND COPYING" footer="Keylo locks when it's been off the screen this long; you unlock again with your fingerprint, face or screen lock. A copied password or code is removed from the clipboard after its time, if it's still there, and never goes to your other devices.">
+        <SelectRow first testID="lock-after" label="Lock Keylo" value={s.lockAfterSeconds}
+          options={LOCK_CHOICES.map((c) => ({ value: c.seconds, label: c.label }))}
+          onChange={(v) => session.saveSettings({ ...s, lockAfterSeconds: v })} />
+        <SelectRow testID="clear-after" label="Clear copied values" value={s.clipboardClearSeconds}
+          options={CLIP_CHOICES.map((c) => ({ value: c.seconds, label: c.label }))}
+          onChange={(v) => session.saveSettings({ ...s, clipboardClearSeconds: v })} />
       </Group>
       <Group title="THEME" footer="The same themes as Keylo on your computer. Each device keeps its own choice.">
-        {THEMES.map((c, i) => (
-          <Choice key={c.value} first={i === 0} label={c.label} swatch={c.swatch} on={(s.theme || 'quietviolet') === c.value} onPress={() => session.saveSettings({ ...s, theme: c.value })} />
-        ))}
+        <SelectRow first testID="theme" label="Theme" value={s.theme || 'quietviolet'} options={THEMES}
+          onChange={(v) => session.saveSettings({ ...s, theme: v })} />
       </Group>
       <Group title="LIGHT OR DARK">
         {MODES.map((c, i) => (
@@ -191,6 +184,4 @@ const styles = StyleSheet.create({
   footer: { fontSize: 13, marginHorizontal: 16, lineHeight: 18 },
   card: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, minHeight: 50 },
-  swatch: { flexDirection: 'row', width: 22, height: 22, borderRadius: 11, overflow: 'hidden', marginRight: 12 },
-  swatchHalf: { flex: 1 },
 });

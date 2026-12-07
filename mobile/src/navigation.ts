@@ -16,4 +16,6 @@ export type Routes = {
   Import: undefined;
   /** Secrets changed on two devices before they synced: choose a version. */
   Conflicts: undefined;
+  /** The short first-run setup (unlock, AutoFill, where your passwords are). `again`: from Settings. */
+  Setup: { again?: boolean } | undefined;
 };

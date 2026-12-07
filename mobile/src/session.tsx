@@ -13,7 +13,11 @@ interface Session {
   /** Bumped whenever secrets change, so lists reload. */
   revision: number;
   settings: MobileSettings;
-  markUnlocked(): void;
+  /** True right after this phone's vault was created, until setup is finished or skipped. */
+  justCreated: boolean;
+  /** `created`: the vault was just made (so the first-run setup shows). */
+  markUnlocked(created?: boolean): void;
+  setupDone(): void;
   lock(): void;
   changed(): void;
   saveSettings(s: MobileSettings): void;
@@ -29,6 +33,7 @@ const SessionContext = createContext<Session | undefined>(undefined);
 export function SessionProvider({ children, autoLock = true }: { children: React.ReactNode; autoLock?: boolean }) {
   const [unlocked, setUnlocked] = useState(() => getVault().status().unlocked);
   const [revision, setRevision] = useState(0);
+  const [justCreated, setJustCreated] = useState(false);
   const [settings, setSettings] = useState<MobileSettings>(() => getVault().settings());
   const leftAt = useRef<number | undefined>(undefined);
 
@@ -75,7 +80,9 @@ export function SessionProvider({ children, autoLock = true }: { children: React
       unlocked,
       revision,
       settings,
-      markUnlocked: () => setUnlocked(true),
+      justCreated,
+      markUnlocked: (created?: boolean) => { if (created) setJustCreated(true); setUnlocked(true); },
+      setupDone: () => setJustCreated(false),
       lock,
       changed: () => setRevision((r) => r + 1),
       saveSettings: (s) => {
@@ -83,7 +90,7 @@ export function SessionProvider({ children, autoLock = true }: { children: React
         setSettings(s);
       },
     }),
-    [unlocked, revision, settings, lock],
+    [unlocked, revision, settings, lock, justCreated],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

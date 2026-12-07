@@ -1,0 +1,54 @@
+/**
+ * The phone app's in-app help: a short note for each screen, shown by the ⓘ in its header (see
+ * `HelpButton`). Each says what the screen is for in a sentence or two and links to the part of the
+ * keylo.dev guide that covers it. Keep them short and plain; the guide has the detail. The desktop
+ * app keeps its own notes in app/src/help.ts.
+ */
+import type { Routes } from './navigation';
+
+export type HelpTopic = {
+  title: string;
+  text: string;
+  /** A keylo.dev docs path, with an optional #section, e.g. "mobile-app#back-up-and-restore". */
+  doc?: string;
+};
+
+export const HELP = {
+  Settings: {
+    title: 'Settings',
+    text: 'How Keylo locks, how long copied values stay on the clipboard, its look, AutoFill, and syncing with your computer.',
+    doc: 'mobile-app#settings',
+  },
+  Sync: {
+    title: 'Sync',
+    text: 'Keep the same secrets here and in Keylo on your computer, through a cloud drive you choose. They stay encrypted on the way and in the drive.',
+    doc: 'sync',
+  },
+  Backup: {
+    title: 'Backup',
+    text: 'Save all your secrets to one file locked with a password you choose, or bring them back from one. Keep the file somewhere other than this phone.',
+    doc: 'mobile-app#back-up-and-restore',
+  },
+  Health: {
+    title: 'Check passwords',
+    text: 'Finds passwords that are easy to guess, used in more than one place, or not changed in a year, and logins without a one-time code. The check runs on this phone.',
+    doc: 'mobile-app#check-your-passwords',
+  },
+  Import: {
+    title: 'Import',
+    text: 'Bring in passwords exported from another password manager. You see what was found before anything is added.',
+    doc: 'mobile-app#import-from-another-password-manager',
+  },
+  Conflicts: {
+    title: 'Sync conflicts',
+    text: 'A secret was changed here and on another device before they synced. Pick the version to keep, or keep both.',
+    doc: 'mobile-app#when-a-secret-changed-in-two-places',
+  },
+} satisfies Partial<Record<keyof Routes, HelpTopic>>;
+
+export type HelpKey = keyof typeof HELP;
+
+export const docsUrl = (doc: string) => {
+  const [page, section] = doc.split('#');
+  return `https://keylo.dev/docs/${page}/${section ? `#${section}` : ''}`;
+};
