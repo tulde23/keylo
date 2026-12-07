@@ -37,7 +37,7 @@ core-foundation-sys = "0.8"
 rusqlite = { version = "0.43", features = ["bundled"] }
 argon2.workspace = true
 hkdf = "0.12"
-hmac = "0.12"
+hmac = "0.13"
 
 [target.'cfg(windows)'.dependencies]
 windows-future = "0.3"

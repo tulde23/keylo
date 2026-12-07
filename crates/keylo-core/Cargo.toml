@@ -21,7 +21,7 @@ aes-gcm.workspace = true
 pbkdf2.workspace = true
 argon2.workspace = true
 flate2.workspace = true
-hmac = "0.12"
+hmac = "0.13"
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 sha1 = "0.10"
 csv = "1"
