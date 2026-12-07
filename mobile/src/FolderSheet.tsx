@@ -1,4 +1,8 @@
-/** Browse folders: a panel from the bottom with every folder as a tree, and how many secrets each holds. */
+/**
+ * Folders as a tree, with how many secrets each holds: a panel from the bottom (a page sheet on
+ * iOS). To browse ("All secrets" first), or, with `choosing`, to choose where a secret goes ("No
+ * folder" first, and a new folder from what's typed in the filter).
+ */
 import React, { useEffect, useState } from 'react';
 import { FlatList, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,6 +19,7 @@ export default function FolderSheet({
   current,
   onPick,
   onClose,
+  choosing = false,
 }: {
   visible: boolean;
   /** Every folder path, parents included, sorted, with its secret count (subfolders included). */
@@ -24,6 +29,8 @@ export default function FolderSheet({
   current?: string;
   onPick: (folder: string | undefined) => void;
   onClose: () => void;
+  /** Choose a folder for a secret, rather than browse: "No folder" first, and new folders allowed. */
+  choosing?: boolean;
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
@@ -35,9 +42,13 @@ export default function FolderSheet({
   // Filtering shows the matching folders flat, by full path; otherwise the whole tree.
   const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
   const flat = words.length > 0;
+  // What's typed, as a folder path: "Work / New " is "Work/New".
+  const typed = filter.split('/').map((p) => p.trim()).filter(Boolean).join('/');
+  const exists = folders.some((f) => f.path.toLowerCase() === typed.toLowerCase());
+  const create: FolderRow | undefined = choosing && typed && !exists ? { path: typed, count: -1 } : undefined;
   const rows: (FolderRow | null)[] = flat
-    ? folders.filter((f) => words.every((w) => f.path.toLowerCase().includes(w)))
-    : [null, ...folders]; // null: all secrets
+    ? [...(create ? [create] : []), ...folders.filter((f) => words.every((w) => f.path.toLowerCase().includes(w)))]
+    : [null, ...folders]; // null: all secrets (browsing), or no folder (choosing)
 
   const list = (
     <FlatList
@@ -47,22 +58,24 @@ export default function FolderSheet({
       ListEmptyComponent={<Text style={[styles.none, { color: t.muted }]}>No folder matches “{filter.trim()}”.</Text>}
       contentContainerStyle={{ paddingVertical: 8, paddingBottom: insets.bottom + 16 }}
       renderItem={({ item }) => {
+        const isNew = item?.count === -1;
         const depth = item && !flat ? item.path.split('/').length - 1 : 0;
-        const on = item ? item.path.toLowerCase() === current?.toLowerCase() : current === undefined;
-        const name = item ? (flat ? item.path : item.path.split('/').pop()) : 'All secrets';
+        const on = !isNew && (item ? item.path.toLowerCase() === current?.toLowerCase() : !current);
+        const none = choosing ? 'No folder' : 'All secrets';
+        const name = isNew ? `New folder “${item!.path}”` : item ? (flat ? item.path : item.path.split('/').pop()) : none;
         return (
           <Pressable
             accessibilityRole="button"
             accessibilityState={{ selected: on }}
-            accessibilityLabel={item ? `${item.path}, ${item.count} secrets` : `All secrets, ${total}`}
+            accessibilityLabel={isNew ? name : item ? `${item.path}, ${item.count} secrets` : choosing ? none : `All secrets, ${total}`}
             onPress={() => onPick(item?.path)}
             style={({ pressed }) => [styles.row, { paddingLeft: 20 + depth * 22, backgroundColor: on ? t.accentSoft : pressed ? t.surface : 'transparent' }]}
           >
-            <Icon name={item ? 'folder' : 'search'} size={18} color={on ? t.accent : t.muted} />
-            <Text style={[styles.name, { color: on ? t.accent : t.text, fontWeight: on || (depth === 0 && !flat) ? '600' : '400' }]} numberOfLines={1}>
+            <Icon name={isNew ? 'add' : item ? 'folder' : choosing ? 'close' : 'search'} size={18} color={on || isNew ? t.accent : t.muted} />
+            <Text style={[styles.name, { color: on || isNew ? t.accent : t.text, fontWeight: on || isNew || (depth === 0 && !flat) ? '600' : '400' }]} numberOfLines={1}>
               {name}
             </Text>
-            <Text style={[styles.count, { color: t.muted }]}>{item ? item.count : total}</Text>
+            {!isNew && !(choosing && !item) && <Text style={[styles.count, { color: t.muted }]}>{item ? item.count : total}</Text>}
             {on && <Icon name="check" size={18} color={t.accent} />}
           </Pressable>
         );
@@ -72,7 +85,7 @@ export default function FolderSheet({
 
   const header = (
     <View style={[styles.header, { borderBottomColor: t.border }]}>
-      <Text style={[styles.title, { color: t.text }]}>Folders</Text>
+      <Text style={[styles.title, { color: t.text }]}>{choosing ? 'Choose a folder' : 'Folders'}</Text>
       <Pressable accessibilityRole="button" onPress={onClose} hitSlop={10} style={styles.close}>
         <Text style={{ color: t.accent, fontSize: 17 }}>{ios ? 'Cancel' : 'Close'}</Text>
       </Pressable>
@@ -85,11 +98,13 @@ export default function FolderSheet({
       <TextInput
         value={filter}
         onChangeText={setFilter}
-        placeholder="Filter folders"
+        placeholder={choosing ? 'Find or create a folder' : 'Filter folders'}
         placeholderTextColor={t.muted}
         autoCapitalize="none"
         autoCorrect={false}
-        accessibilityLabel="Filter folders"
+        accessibilityLabel={choosing ? 'Find or create a folder' : 'Filter folders'}
+        returnKeyType={choosing ? 'done' : undefined}
+        onSubmitEditing={choosing && typed ? () => onPick(folders.find((f) => f.path.toLowerCase() === typed.toLowerCase())?.path ?? typed) : undefined}
         style={[styles.filterInput, { color: t.text }]}
       />
       {filter !== '' && (

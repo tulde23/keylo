@@ -28,8 +28,9 @@ so it won't open without one. If you don't have one, Keylo shows you how to set 
 
 ## What you can do
 
-- **Add secrets** with **+**. Pick a type (Login, API key, Credit card and the rest), a name, an
-  optional folder, the fields and notes.
+- **Add secrets** with **+**. Pick a type (Login, API key, Credit card and the rest), a name, a
+  folder, the fields and notes. Tap **Folder** to choose one from your folder tree, or type a new
+  name like `work/billing` to make it.
 - **Make a strong password**: under a password field, tap **Make a strong one**. Choose a random
   password (with or without symbols) or a passphrase of words, and how long. Tap the preview for
   another.

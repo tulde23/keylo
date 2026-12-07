@@ -13,6 +13,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import KeyloAutofill, { type AutofillRequest } from '../../modules/keylo-autofill';
 import { authenticate, errorText, getVault, lockVault, unlockVault } from '../keylo';
 import { SessionProvider } from '../session';
+import FolderField from '../FolderField';
 import { refreshAutofillIndex } from './autofillIndex';
 import { useTheme } from '../theme';
 import { Button, Icon, IconButton, SecretIcon } from '../ui';
@@ -278,7 +279,7 @@ function SaveLogin({ request, onDone }: { request: AutofillRequest; onDone: () =
       <Text style={[styles.label, { color: t.muted }]}>Username</Text>
       <TextInput style={input} value={username} onChangeText={setUsername} autoCapitalize="none" autoCorrect={false} importantForAutofill="no" />
       <Text style={[styles.label, { color: t.muted }]}>Folder</Text>
-      <TextInput style={input} value={folder} onChangeText={setFolder} placeholder="Optional" placeholderTextColor={t.muted} autoCapitalize="none" autoCorrect={false} importantForAutofill="no" />
+      <FolderField value={folder} onChange={setFolder} />
       <Text style={[styles.body, { color: t.muted }]}>The password you just used is saved too. It stays on this phone, and syncs if you sync.</Text>
       {error && <Text style={[styles.body, { color: t.danger }]}>{error}</Text>}
       <Button title="Save" onPress={save} style={{ marginTop: 8 }} />
