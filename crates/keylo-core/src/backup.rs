@@ -303,7 +303,7 @@ pub fn read(path: &Path, password: &str) -> Result<BackupContents> {
     let cipher = Aes256Gcm::new_from_slice(&key[..]).expect("32-byte key");
     let compressed = Zeroizing::new(
         cipher
-            .decrypt(Nonce::from_slice(nonce), AeadPayload { msg: &file[header_len..], aad: &file[..header_len] })
+            .decrypt(&Nonce::try_from(nonce).expect("12-byte nonce"), AeadPayload { msg: &file[header_len..], aad: &file[..header_len] })
             .map_err(|_| Error::msg(WRONG_PASSWORD))?,
     );
 
@@ -431,7 +431,7 @@ fn encrypt(plaintext: &[u8], password: &str) -> Result<Vec<u8>> {
     let cipher = Aes256Gcm::new_from_slice(&key[..]).expect("32-byte key");
     // aes-gcm appends the tag to the ciphertext, which is the file's layout.
     let sealed = cipher
-        .encrypt(Nonce::from_slice(&random[SALT..]), AeadPayload { msg: plaintext, aad: &header })
+        .encrypt(&Nonce::try_from(&random[SALT..]).expect("12-byte nonce"), AeadPayload { msg: plaintext, aad: &header })
         .map_err(|_| Error::msg("Encryption failed."))?;
     header.extend_from_slice(&sealed);
     Ok(header)
@@ -542,7 +542,7 @@ mod tests {
         let key = derive_pbkdf2("legacy pass phrase", &random[..SALT], iterations);
         let sealed = Aes256Gcm::new_from_slice(&key[..])
             .unwrap()
-            .encrypt(Nonce::from_slice(&random[SALT..]), AeadPayload { msg: &compressed, aad: &header })
+            .encrypt(&Nonce::try_from(&random[SALT..]).expect("12-byte nonce"), AeadPayload { msg: &compressed, aad: &header })
             .unwrap();
         header.extend_from_slice(&sealed);
         let path = dir.join("old.keylo");

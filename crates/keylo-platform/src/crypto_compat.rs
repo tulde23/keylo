@@ -25,7 +25,7 @@ fn sha256() {
 
 #[test]
 fn hmac_sha256() {
-    let mut m = <Hmac<Sha256> as Mac>::new_from_slice(&KEY).unwrap();
+    let mut m = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(&KEY).unwrap();
     m.update(b"keylo-vault:item");
     assert_eq!(hex(&m.finalize().into_bytes()), "9215a0734cc5f342c4847fe15f39615f36e826a523a16ec4aeb39f2f9aba0c27");
 }

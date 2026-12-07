@@ -1,62 +1,66 @@
 # Dependabot version updates: https://docs.github.com/code-security/dependabot/working-with-dependabot/dependabot-options-reference
 #
-# Weekly, with minor and patch updates grouped into one PR per folder, so there are a few PRs a
-# week, not one per package. Major versions still come one per PR, since they can need code
-# changes. Security updates are separate: they're on in the repository settings and open as soon
-# as an advisory is published.
+# Monthly, and every update for a folder (major, minor and patch) comes in one grouped PR, so there
+# are a handful of PRs a month, not one per package. A major version that needs code changes gets
+# fixed in that PR before it's merged. Crates that only work together, such as the RustCrypto
+# family (sha2, hmac, pbkdf2, argon2, aes-gcm, hkdf), arrive in the same PR, so they can't be
+# merged half-upgraded.
+#
+# Security updates are separate: they're on in the repository settings and open as soon as an
+# advisory is published.
 #
 # Merging a PR that changes Cargo.lock or app/package-lock.json starts a desktop release
-# (release.yml), so merge the week's Rust and app PRs together when you can.
+# (release.yml), so merge the month's Rust and app PRs together when you can.
 version: 2
 
 updates:
-  # Desktop: the Rust workspace (core, platform, CLI, Tauri app).
+  # The Rust workspaces: desktop (core, platform, CLI, Tauri app) and the phone crate
+  # (crates/keylo-ffi, its own Cargo.lock). They share most crates, so they're updated together.
   - package-ecosystem: cargo
-    directory: /
+    directories: ["/", "/crates/keylo-ffi"]
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
+    ignore:
+      # UniFFI moves in step with uniffi-bindgen-react-native in the phone app; upgrade them
+      # together by hand.
+      - dependency-name: "uniffi"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       rust:
-        update-types: [minor, patch]
+        patterns: ["*"]
+        update-types: [major, minor, patch]
 
-  # Phone: the Rust core over UniFFI (its own Cargo.lock).
-  - package-ecosystem: cargo
-    directory: /crates/keylo-ffi
-    schedule:
-      interval: weekly
-      day: monday
-    groups:
-      phone-rust:
-        update-types: [minor, patch]
-
-  # Phone: the tool that generates the Swift and Kotlin bindings (its own Cargo.lock).
+  # Phone: the tool that generates the Swift and Kotlin bindings (its own Cargo.lock). It's
+  # mostly UniFFI, which is upgraded by hand (see above).
   - package-ecosystem: cargo
     directory: /crates/keylo-ffi/bindgen
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
+    ignore:
+      - dependency-name: "uniffi"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       phone-bindgen:
-        update-types: [minor, patch]
+        patterns: ["*"]
+        update-types: [major, minor, patch]
 
   # Desktop app front end.
   - package-ecosystem: npm
     directory: /app
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
     groups:
       app:
-        update-types: [minor, patch]
+        patterns: ["*"]
+        update-types: [major, minor, patch]
 
   # Phone app. Expo and React Native versions move together with each Expo SDK, through
-  # `npx expo install --fix` or `npx expo upgrade`, so Dependabot leaves those alone.
+  # `npx expo install --fix` or `npx expo upgrade`, so Dependabot leaves those alone. The same goes
+  # for uniffi-bindgen-react-native, which moves with UniFFI.
   - package-ecosystem: npm
     directory: /mobile
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
     ignore:
       - dependency-name: "expo"
       - dependency-name: "expo-*"
@@ -66,26 +70,28 @@ updates:
       - dependency-name: "react-native-*"
       - dependency-name: "@react-native/*"
       - dependency-name: "@types/react"
+      - dependency-name: "uniffi-bindgen-react-native"
     groups:
       mobile:
-        update-types: [minor, patch]
+        patterns: ["*"]
+        update-types: [major, minor, patch]
 
   # keylo.dev docs site.
   - package-ecosystem: npm
     directory: /site
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
     groups:
       site:
-        update-types: [minor, patch]
+        patterns: ["*"]
+        update-types: [major, minor, patch]
 
   # Versions of the actions used in .github/workflows.
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
     groups:
       actions:
-        update-types: [minor, patch]
+        patterns: ["*"]
+        update-types: [major, minor, patch]
