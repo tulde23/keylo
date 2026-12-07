@@ -29,7 +29,7 @@ toml_edit = "0.25"
 ureq.workspace = true
 rustls.workspace = true
 semver = "1"
-minisign-verify = "0.2"
+minisign-verify = "0.3"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 # The Landlock fallback for `keylo shell` (sandbox_landlock.rs) when bubblewrap isn't installed.
