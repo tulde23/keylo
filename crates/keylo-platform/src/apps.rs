@@ -78,6 +78,42 @@ pub fn restore_shortcut(record: &ShortcutRecord) -> Result<()> {
     imp::restore_shortcut(record)
 }
 
+/// Gives the app's shortcuts that start it through Keylo one taskbar ID (Windows' AppUserModelID),
+/// and returns it, to start the app with (see [`spawn_and_wait`]). The taskbar groups a window with
+/// a pinned shortcut by that ID; without it, a pin that starts `keylo` and the app's own window are
+/// two different things to Windows, which shows them as two buttons, and pinning the app's button
+/// writes a plain pin back over Keylo's. The ID is `current` if the app has one, else one of its
+/// shortcuts' own (an installer's), else `fallback`. Shortcuts that already carry an ID keep it.
+/// Elsewhere there's no such ID: returns `current`.
+pub fn align_app_ids(program: &str, app_name: &str, current: Option<String>, fallback: &str) -> Option<String> {
+    imp::align_app_ids(program, app_name, current, fallback)
+}
+
+/// The taskbar ID this process was started with (Windows: from a shortcut that carries one), if any.
+pub fn own_app_id() -> Option<String> {
+    imp::own_app_id()
+}
+
+/// Runs `program` with `args`, this process's environment plus `set` and less `remove`, and waits
+/// for it: its exit code. On Windows, `app_id` (if any) is its taskbar ID, passed the way Explorer
+/// passes a shortcut's, so its window groups with the shortcut's pin.
+pub fn spawn_and_wait(program: &str, args: &[String], set: &[(&str, &str)], remove: &[&str], app_id: Option<&str>) -> std::io::Result<i32> {
+    #[cfg(windows)]
+    if let Some(id) = app_id.filter(|i| !i.trim().is_empty()) {
+        return imp::spawn_with_app_id(program, args, set, remove, id);
+    }
+    let _ = app_id;
+    let mut cmd = std::process::Command::new(program);
+    cmd.args(args);
+    for (k, v) in set {
+        cmd.env(k, v);
+    }
+    for k in remove {
+        cmd.env_remove(k);
+    }
+    Ok(cmd.status()?.code().unwrap_or(1))
+}
+
 /// Whether process `pid` is running.
 pub fn process_alive(pid: u32) -> bool {
     imp::process_alive(pid)
@@ -107,7 +143,15 @@ mod imp {
     use windows::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, HANDLE, STILL_ACTIVE};
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, STGM_READ};
     use windows::Win32::System::Registry::{RegCloseKey, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, RRF_RT_REG_SZ};
-    use windows::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
+    use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0};
+    use windows::Win32::System::Threading::{
+        CreateProcessW, GetExitCodeProcess, GetStartupInfoW, OpenProcess, WaitForSingleObject, CREATE_UNICODE_ENVIRONMENT, INFINITE, PROCESS_INFORMATION,
+        PROCESS_QUERY_LIMITED_INFORMATION, STARTF_TITLEISAPPID, STARTUPINFOW,
+    };
+    use windows::Win32::System::Variant::{VT_EMPTY, VT_LPWSTR};
+    use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
+    use windows::Win32::UI::Shell::SHStrDupW;
     use windows::Win32::UI::Shell::{FOLDERID_CommonPrograms, FOLDERID_Desktop, FOLDERID_Programs, FOLDERID_PublicDesktop, FOLDERID_RoamingAppData, IShellLinkW, SHGetKnownFolderPath, ShellLink, KF_FLAG_DEFAULT};
     use windows::Win32::UI::WindowsAndMessaging::{SHOW_WINDOW_CMD, SW_SHOWMINNOACTIVE};
 
@@ -163,6 +207,8 @@ mod imp {
         icon: String,
         icon_index: i32,
         show: i32,
+        /// Its taskbar ID (AppUserModelID); empty when it has none.
+        app_id: String,
     }
 
     fn text(buf: &[u16]) -> String {
@@ -192,7 +238,40 @@ mod imp {
             let mut icon_index = 0i32;
             let _ = link.GetIconLocation(&mut icon, &mut icon_index);
             let show = link.GetShowCmd().map(|s| s.0).unwrap_or(1);
-            Link { target: text(&target), args: text(&args), dir: text(&dir), icon: text(&icon), icon_index, show }
+            Link { target: text(&target), args: text(&args), dir: text(&dir), icon: text(&icon), icon_index, show, app_id: app_id_of(link) }
+        }
+    }
+
+    /// A shortcut's taskbar ID, from its property store ("" when it has none).
+    fn app_id_of(link: &IShellLinkW) -> String {
+        unsafe {
+            let Ok(store) = link.cast::<IPropertyStore>() else { return String::new() };
+            let Ok(v) = store.GetValue(&PKEY_AppUserModel_ID) else { return String::new() };
+            if v.Anonymous.Anonymous.vt != VT_LPWSTR {
+                return String::new();
+            }
+            let p = v.Anonymous.Anonymous.Anonymous.pwszVal;
+            if p.is_null() { String::new() } else { p.to_string().unwrap_or_default() }
+        }
+    }
+
+    /// Sets (or, with "", clears) a shortcut's taskbar ID. Saved with the shortcut.
+    fn set_app_id(link: &IShellLinkW, id: &str) -> Result<()> {
+        unsafe {
+            let store: IPropertyStore = link.cast().map_err(w)?;
+            // A string here must be VT_LPWSTR (PROPVARIANT's From<&str> makes a BSTR, which the
+            // shell ignores). Its Drop frees the copy with PropVariantClear.
+            let value = if id.is_empty() {
+                PROPVARIANT::default()
+            } else {
+                let mut v = PROPVARIANT_0_0 { vt: VT_EMPTY, wReserved1: 0, wReserved2: 0, wReserved3: 0, Anonymous: PROPVARIANT_0_0_0::default() };
+                v.Anonymous.pwszVal = SHStrDupW(&HSTRING::from(id)).map_err(w)?;
+                v.vt = VT_LPWSTR;
+                PROPVARIANT { Anonymous: PROPVARIANT_0 { Anonymous: std::mem::ManuallyDrop::new(v) } }
+            };
+            store.SetValue(&PKEY_AppUserModel_ID, &value).map_err(w)?;
+            store.Commit().map_err(w)?;
+            Ok(())
         }
     }
 
@@ -327,6 +406,7 @@ mod imp {
         let was = read(&link);
         let original = serde_json::json!({
             "target": was.target, "args": was.args, "dir": was.dir, "icon": was.icon, "iconIndex": was.icon_index, "show": was.show,
+            "appId": was.app_id,
         })
         .to_string();
         let (icon, index) = if was.icon.trim().is_empty() { (program.to_string(), 0) } else { (was.icon.clone(), was.icon_index) };
@@ -355,9 +435,133 @@ mod imp {
             link.SetWorkingDirectory(&HSTRING::from(s("dir"))).map_err(|e| denied(path, w(e)))?;
             link.SetIconLocation(&HSTRING::from(s("icon")), was.get("iconIndex").and_then(|v| v.as_i64()).unwrap_or(0) as i32).map_err(|e| denied(path, w(e)))?;
             link.SetShowCmd(SHOW_WINDOW_CMD(was.get("show").and_then(|v| v.as_i64()).unwrap_or(1) as i32)).map_err(|e| denied(path, w(e)))?;
+            // Records from before Keylo set taskbar IDs have none: leave the ID as it is then.
+            if let Some(id) = was.get("appId").and_then(|v| v.as_str()) {
+                set_app_id(&link, id).map_err(|e| denied(path, e))?;
+            }
             file.Save(PCWSTR::null(), true).map_err(|e| denied(path, w(e)))?;
         }
         Ok(())
+    }
+
+    pub fn align_app_ids(program: &str, app_name: &str, current: Option<String>, fallback: &str) -> Option<String> {
+        let _com = Com::init();
+        let found: Vec<(FoundShortcut, String)> = find_shortcuts(program, app_name)
+            .into_iter()
+            .map(|s| {
+                let id = read_path(&s.path).map(|l| l.app_id).unwrap_or_default();
+                (s, id)
+            })
+            .collect();
+        let id = current
+            .filter(|i| !i.trim().is_empty())
+            .or_else(|| found.iter().map(|(_, i)| i.clone()).find(|i| !i.trim().is_empty()))
+            .unwrap_or_else(|| fallback.to_string());
+        for (s, had) in &found {
+            if s.through_keylo && had.trim().is_empty() {
+                if let Ok((link, file)) = open(&s.path, true) {
+                    if set_app_id(&link, &id).is_ok() {
+                        let _ = unsafe { file.Save(PCWSTR::null(), true) };
+                    }
+                }
+            }
+        }
+        Some(id)
+    }
+
+    pub fn own_app_id() -> Option<String> {
+        unsafe {
+            let mut si = STARTUPINFOW { cb: std::mem::size_of::<STARTUPINFOW>() as u32, ..Default::default() };
+            GetStartupInfoW(&mut si);
+            if si.dwFlags.0 & STARTF_TITLEISAPPID.0 == 0 || si.lpTitle.is_null() {
+                return None;
+            }
+            si.lpTitle.to_string().ok().filter(|s| !s.trim().is_empty())
+        }
+    }
+
+    /// One argument for a Windows command line, quoted the way programs' C runtimes split it.
+    pub(super) fn quote_arg(a: &str, out: &mut String) {
+        if !a.is_empty() && !a.contains([' ', '\t', '\n', '\x0b', '"']) {
+            out.push_str(a);
+            return;
+        }
+        out.push('"');
+        let mut slashes = 0usize;
+        for c in a.chars() {
+            match c {
+                '\\' => slashes += 1,
+                '"' => {
+                    out.extend(std::iter::repeat_n('\\', slashes * 2 + 1));
+                    out.push('"');
+                    slashes = 0;
+                }
+                _ => {
+                    out.extend(std::iter::repeat_n('\\', slashes));
+                    slashes = 0;
+                    out.push(c);
+                }
+            }
+        }
+        out.extend(std::iter::repeat_n('\\', slashes * 2));
+        out.push('"');
+    }
+
+    pub fn spawn_with_app_id(program: &str, args: &[String], set: &[(&str, &str)], remove: &[&str], app_id: &str) -> std::io::Result<i32> {
+        use std::os::windows::ffi::OsStrExt;
+        let mut line = String::new();
+        quote_arg(program, &mut line);
+        for a in args {
+            line.push(' ');
+            quote_arg(a, &mut line);
+        }
+        let mut line: Vec<u16> = line.encode_utf16().chain([0]).collect();
+
+        // The environment: this process's, changed as asked, sorted (Windows wants it so), as one block.
+        let mut env: Vec<(std::ffi::OsString, std::ffi::OsString)> = std::env::vars_os()
+            .filter(|(k, _)| {
+                let k = k.to_string_lossy();
+                !remove.iter().any(|r| r.eq_ignore_ascii_case(&k)) && !set.iter().any(|(s, _)| s.eq_ignore_ascii_case(&k))
+            })
+            .collect();
+        env.extend(set.iter().map(|(k, v)| ((*k).into(), (*v).into())));
+        env.sort_by_key(|(k, _)| k.to_string_lossy().to_uppercase());
+        let mut block: Vec<u16> = Vec::new();
+        for (k, v) in &env {
+            block.extend(k.encode_wide());
+            block.push('=' as u16);
+            block.extend(v.encode_wide());
+            block.push(0);
+        }
+        block.push(0);
+
+        let title: Vec<u16> = app_id.encode_utf16().chain([0]).collect();
+        let program_w: Vec<u16> = std::ffi::OsStr::new(program).encode_wide().chain([0]).collect();
+        let mut si = STARTUPINFOW { cb: std::mem::size_of::<STARTUPINFOW>() as u32, ..Default::default() };
+        si.dwFlags = STARTF_TITLEISAPPID;
+        si.lpTitle = PWSTR(title.as_ptr() as *mut u16);
+        let mut pi = PROCESS_INFORMATION::default();
+        unsafe {
+            CreateProcessW(
+                PCWSTR(program_w.as_ptr()),
+                Some(PWSTR(line.as_mut_ptr())),
+                None,
+                None,
+                true,
+                CREATE_UNICODE_ENVIRONMENT,
+                Some(block.as_ptr() as *const _),
+                PCWSTR::null(),
+                &si,
+                &mut pi,
+            )
+            .map_err(|e| std::io::Error::from_raw_os_error(e.code().0 & 0xFFFF))?;
+            let _ = CloseHandle(pi.hThread);
+            WaitForSingleObject(pi.hProcess, INFINITE);
+            let mut code = 1u32;
+            let _ = GetExitCodeProcess(pi.hProcess, &mut code);
+            let _ = CloseHandle(pi.hProcess);
+            Ok(code as i32)
+        }
     }
 
     fn w(e: windows::core::Error) -> Error {
@@ -404,6 +608,20 @@ mod imp {
         let _com = Com::init();
         let l = read_path(path).unwrap();
         (l.target, l.args, l.dir, l.icon)
+    }
+
+    /// For tests: a shortcut's taskbar ID ("" for none), and setting it.
+    #[cfg(test)]
+    pub fn shortcut_app_id(path: &str) -> String {
+        let _com = Com::init();
+        read_path(path).unwrap().app_id
+    }
+    #[cfg(test)]
+    pub fn set_shortcut_app_id(path: &str, id: &str) {
+        let _com = Com::init();
+        let (link, file) = open(path, true).unwrap();
+        set_app_id(&link, id).unwrap();
+        unsafe { file.Save(PCWSTR::null(), true).unwrap() };
     }
 }
 
@@ -587,6 +805,14 @@ mod imp {
         Ok(())
     }
 
+    pub fn align_app_ids(_program: &str, _app_name: &str, current: Option<String>, _fallback: &str) -> Option<String> {
+        current
+    }
+
+    pub fn own_app_id() -> Option<String> {
+        None
+    }
+
     pub fn process_alive(pid: u32) -> bool {
         unsafe { libc::kill(pid as i32, 0) == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) }
     }
@@ -641,6 +867,14 @@ mod imp {
         Ok(())
     }
 
+    pub fn align_app_ids(_program: &str, _app_name: &str, current: Option<String>, _fallback: &str) -> Option<String> {
+        current
+    }
+
+    pub fn own_app_id() -> Option<String> {
+        None
+    }
+
     pub fn process_alive(pid: u32) -> bool {
         unsafe { libc::kill(pid as i32, 0) == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) }
     }
@@ -660,6 +894,14 @@ mod imp {
     }
     pub fn restore_shortcut(_record: &ShortcutRecord) -> Result<()> {
         Ok(())
+    }
+
+    pub fn align_app_ids(_program: &str, _app_name: &str, current: Option<String>, _fallback: &str) -> Option<String> {
+        current
+    }
+
+    pub fn own_app_id() -> Option<String> {
+        None
     }
     pub fn process_alive(_pid: u32) -> bool {
         true
@@ -710,5 +952,68 @@ mod tests {
         assert_eq!(args, "--fast");
         assert_eq!(wd, dir_s);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A pin with no taskbar ID gets one while it starts the app through Keylo (so the app's window
+    /// groups under it), and loses it again when put back. An installer's ID survives both.
+    #[cfg(windows)]
+    #[test]
+    fn a_shortcuts_taskbar_id_is_kept_or_put_back() {
+        let dir = std::env::temp_dir().join(format!("keylo-aumid-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let program = dir.join("app.exe");
+        std::fs::write(&program, b"MZ").unwrap();
+        let keylo = dir.join("keylo.exe");
+        std::fs::write(&keylo, b"MZ").unwrap();
+        let (prog_s, dir_s) = (program.to_string_lossy().into_owned(), dir.to_string_lossy().into_owned());
+
+        // A pin made by hand: no ID. Keylo gives it one; putting it back takes it away.
+        let pin = dir.join("Pin.lnk").to_string_lossy().into_owned();
+        imp::make_shortcut(&pin, &prog_s, "", &dir_s);
+        assert_eq!(imp::shortcut_app_id(&pin), "");
+        let rec = rewrite_shortcut(&pin, &keylo, "App", &prog_s).unwrap();
+        imp::set_shortcut_app_id(&pin, "Keylo.App.abcd1234");
+        assert_eq!(imp::shortcut_app_id(&pin), "Keylo.App.abcd1234");
+        restore_shortcut(&rec).unwrap();
+        assert_eq!(imp::shortcut_app_id(&pin), "");
+
+        // An installer's shortcut with its own ID keeps it, rewritten and put back.
+        let menu = dir.join("Menu.lnk").to_string_lossy().into_owned();
+        imp::make_shortcut(&menu, &prog_s, "", &dir_s);
+        imp::set_shortcut_app_id(&menu, "com.example.app");
+        let rec = rewrite_shortcut(&menu, &keylo, "App", &prog_s).unwrap();
+        assert_eq!(imp::shortcut_app_id(&menu), "com.example.app");
+        restore_shortcut(&rec).unwrap();
+        assert_eq!(imp::shortcut_app_id(&menu), "com.example.app");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn arguments_are_quoted_as_programs_split_them() {
+        let q = |a: &str| {
+            let mut s = String::new();
+            imp::quote_arg(a, &mut s);
+            s
+        };
+        assert_eq!(q("plain"), "plain");
+        assert_eq!(q(""), "\"\"");
+        assert_eq!(q("two words"), "\"two words\"");
+        assert_eq!(q(r#"say "hi""#), r#""say \"hi\"""#);
+        assert_eq!(q(r"C:\dir\"), r"C:\dir\");
+        assert_eq!(q(r"C:\my dir\"), r#""C:\my dir\\""#);
+    }
+
+    /// Started with a taskbar ID, the program runs with the environment it was given, and its exit
+    /// code comes back.
+    #[cfg(windows)]
+    #[test]
+    fn an_app_starts_with_a_taskbar_id_and_its_environment() {
+        let cmd = std::env::var("ComSpec").unwrap_or_else(|_| r"C:\Windows\System32\cmd.exe".into());
+        let args: Vec<String> = ["/d", "/c", r#"if "%KEYLO_TEST_VALUE%"=="two words" (exit 5) else (exit 6)"#].iter().map(|s| s.to_string()).collect();
+        assert_eq!(spawn_and_wait(&cmd, &args, &[("KEYLO_TEST_VALUE", "two words")], &[], Some("Keylo.App.test")).unwrap(), 5);
+        assert_eq!(spawn_and_wait(&cmd, &args, &[], &[], Some("Keylo.App.test")).unwrap(), 6);
+        // Without an ID, the plain way: same result.
+        assert_eq!(spawn_and_wait(&cmd, &args, &[("KEYLO_TEST_VALUE", "two words")], &[], None).unwrap(), 5);
     }
 }

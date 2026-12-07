@@ -141,7 +141,13 @@ the app with `keylo launch`.
 Shortcuts shared by every user on the computer can only be changed by an administrator. Keylo tells
 you which ones it couldn't change.
 
-Taskbar pins can keep their old target until you sign out or restart Explorer.
+On Windows, the app also runs under the same taskbar ID as its shortcuts. Its window then shares a
+button with its pinned shortcut, instead of appearing as a second Doughjo next to it. Keylo uses the
+ID the app's installer gave its shortcuts, or makes one when there's none. Putting a shortcut back
+puts back its own ID too.
+
+Taskbar pins can keep their old target until you sign out or restart Explorer. If you pinned the app
+again by hand and the pin starts it directly once more, run `keylo apps shortcuts Doughjo --rewrite`.
 
 ## What it doesn't protect
 

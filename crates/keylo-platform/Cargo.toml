@@ -71,4 +71,9 @@ features = [
   "Win32_System_Registry",
   "Win32_Storage_FileSystem",
   "Win32_UI_Shell",
+  # Shortcuts' taskbar IDs (AppUserModelID), and starting an app with one (apps.rs).
+  "Win32_UI_Shell_PropertiesSystem",
+  "Win32_Storage_EnhancedStorage",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Variant",
 ]
