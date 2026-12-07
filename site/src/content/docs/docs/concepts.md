@@ -38,7 +38,7 @@ agents whose key covers the secret can see them. Don't put a secret in a non-sec
 
 | Type | Fields (secret ones in **bold**) |
 |---|---|
-| Login | username, **password**, url, **one-time code** |
+| Login | username, **password**, websites (one or more), **one-time code** |
 | API key | key_id, **secret**, endpoint |
 | Password | **password**, url |
 | Database | engine, host, port, database, username, **password**, **connection_string** |

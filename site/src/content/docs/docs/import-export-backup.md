@@ -50,7 +50,8 @@ importing.
 | Bitwarden | Bitwarden, and other apps that import a Bitwarden CSV. Keeps folders, one-time codes, notes and other fields. |
 | Browser | Chrome, Edge, Firefox, Apple Passwords, KeePassXC and most other password managers. Name, website, username and password, with other details in the note. |
 
-Linked secrets and files aren't exported. The export holds every value in plain text, so save it
+A login with more than one website exports the first as its website and lists the others with its
+other details. Linked secrets and files aren't exported. The export holds every value in plain text, so save it
 somewhere that doesn't sync, and delete it after importing.
 
 ## Backups

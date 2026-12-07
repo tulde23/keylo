@@ -180,6 +180,49 @@ function Field({ def, value, wasSet, onChange, onGenerate }: { def: FieldDef; va
       : def.kind === FieldKind.Url
         ? 'https://'
         : '';
+  if (def.kind === FieldKind.Url && !def.secret) {
+    // Several addresses, one per line: a login used on more than one site or sign-in page.
+    const rows = value === '' ? [''] : value.split('\n');
+    const setRows = (next: string[]) => onChange(next.join('\n'));
+    return (
+      <View>
+        <Text style={[styles.section, { color: t.muted }]}>{rows.length > 1 ? `${def.label}s` : def.label}</Text>
+        {rows.map((r, i) => (
+          <View key={i} style={styles.urlRow}>
+            <TextInput
+              testID={i === 0 ? `field-${def.id}` : `field-${def.id}-${i + 1}`}
+              style={[input, { flex: 1 }]}
+              value={r}
+              onChangeText={(v) => setRows(rows.map((x, j) => (j === i ? v : x)))}
+              placeholder="https://"
+              placeholderTextColor={t.muted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoFocus={i > 0 && i === rows.length - 1 && r === ''}
+              keyboardType="url"
+              textContentType="none"
+              importantForAutofill="no"
+              accessibilityLabel={i === 0 ? def.label : `${def.label} ${i + 1}`}
+            />
+            {rows.length > 1 && (
+              <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${r.trim() || 'this address'}`} hitSlop={8}
+                onPress={() => setRows(rows.filter((_, j) => j !== i))}>
+                <Icon name="close" size={18} color={t.muted} />
+              </Pressable>
+            )}
+          </View>
+        ))}
+        {rows[rows.length - 1].trim() !== '' && (
+          <View style={styles.fieldActions}>
+            <Pressable testID={`add-${def.id}`} accessibilityRole="button" onPress={() => setRows([...rows, ''])} hitSlop={6} style={styles.fieldAction}>
+              <Icon name="add" size={16} color={t.accent} />
+              <Text style={{ color: t.accent, fontSize: 15, fontWeight: '600' }}>Add another {def.label.toLowerCase()}</Text>
+            </Pressable>
+          </View>
+        )}
+      </View>
+    );
+  }
   return (
     <View>
       <Text style={[styles.section, { color: t.muted }]}>{def.label}</Text>
@@ -313,6 +356,7 @@ const styles = StyleSheet.create({
   section: { fontSize: 13, marginTop: 12, marginBottom: 6 },
   input: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 12, fontSize: 16 },
   fieldActions: { flexDirection: 'row', gap: 20, paddingTop: 8, paddingHorizontal: 2 },
+  urlRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
   fieldAction: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   photo: { aspectRatio: 85.6 / 54, borderRadius: 10, borderWidth: 1, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   chip: { paddingHorizontal: 14, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth },

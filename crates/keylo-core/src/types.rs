@@ -478,6 +478,11 @@ impl SecretTypeCatalog {
 
 /// Builds the draft for a typed secret: the Username field becomes the item's user name, other
 /// non-secret fields attributes, secret fields the (JSON) value. Empty fields are dropped.
+/// The addresses in a website field: one per line, trimmed, blank lines skipped. Most hold one.
+pub fn addresses(value: &str) -> Vec<&str> {
+    value.lines().map(str::trim).filter(|a| !a.is_empty()).collect()
+}
+
 pub fn typed_draft(
     t: &SecretTypeDefinition,
     name: &str,
@@ -513,6 +518,18 @@ pub fn typed_draft(
             // two-factor codes without decrypting it. The key itself is only in the value.
             if f.kind == FieldKind::Totp || f.kind == FieldKind::Image {
                 visible.insert(f.id.clone(), TOTP_MARKER.into());
+            }
+        } else if f.kind == FieldKind::Url {
+            // A website field may list several addresses, one per line (a login used on more than one
+            // site or sign-in page). Kept tidy: trimmed, no blank lines, no repeats.
+            let mut list: Vec<&str> = Vec::new();
+            for a in addresses(v) {
+                if !list.iter().any(|x| eq_ic(x, a)) {
+                    list.push(a);
+                }
+            }
+            if !list.is_empty() {
+                visible.insert(f.id.clone(), list.join("\n"));
             }
         } else {
             visible.insert(f.id.clone(), v.trim().to_string());
@@ -694,6 +711,20 @@ pub fn connection_string(f: &BTreeMap<String, String>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_login_keeps_several_websites_tidy() {
+        let t = built_in().into_iter().find(|t| t.id == "login").unwrap();
+        let fields = BTreeMap::from([
+            ("password".to_string(), "pw".to_string()),
+            ("url".to_string(), " https://login.example.com \n\nhttps://sso.example.org\r\nHTTPS://login.example.com\n".to_string()),
+        ]);
+        let d = typed_draft(&t, "work", &fields, None, None, None, None).unwrap();
+        assert_eq!(d.fields["url"], "https://login.example.com\nhttps://sso.example.org");
+        assert_eq!(addresses(&d.fields["url"]), vec!["https://login.example.com", "https://sso.example.org"]);
+        let blank = BTreeMap::from([("password".to_string(), "pw".to_string()), ("url".to_string(), " \n ".to_string())]);
+        assert!(!typed_draft(&t, "work", &blank, None, None, None, None).unwrap().fields.contains_key("url"));
+    }
 
     #[test]
     fn a_profile_with_nothing_secret_stores_a_hidden_hash() {

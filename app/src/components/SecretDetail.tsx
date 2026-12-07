@@ -76,7 +76,7 @@ function rowsFor(secret: Secret, type: SecretType | undefined): Row[] {
       id: f.id,
       label: f.label,
       secret: f.secret,
-      multiline: f.kind === "SecretText",
+      multiline: f.kind === "SecretText" || (f.kind === "Url" && (secret.fields[f.id] ?? "").includes("\n")),
       url: f.kind === "Url",
       otp: f.kind === "Totp",
       image: f.kind === "Image",
