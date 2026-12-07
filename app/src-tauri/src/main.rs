@@ -10,6 +10,7 @@ mod files;
 mod headless;
 mod mfa;
 mod policy;
+mod processes;
 mod sandboxes;
 mod security;
 mod sync;
@@ -237,6 +238,9 @@ fn main() {
             diag::diag_clear,
             diag::diag_path,
             diag::diag_open_folder,
+            processes::keylo_processes,
+            processes::stop_keylo_processes,
+            processes::lock_and_disconnect_agents,
         ])
         .setup(move |app| {
             // Some Windows Hello dialogs can't show what they're for (unlocking, approving a rules
