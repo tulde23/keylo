@@ -16,7 +16,7 @@ import { useNavigation, useRoute, type RouteProp } from '@react-navigation/nativ
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as LocalAuthentication from 'expo-local-authentication';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, AppState, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import KeyloAutofill from '../../modules/keylo-autofill';
@@ -25,6 +25,7 @@ import type { Routes } from '../navigation';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
 import { Button, Icon, type IconName } from '../ui';
+import { showAlert } from '../Dialog';
 
 type Step = 'unlock' | 'autofill' | 'passwords';
 type Bio = { hardware: boolean; enrolled: boolean; face: boolean };
@@ -178,13 +179,13 @@ export default function SetupScreen() {
       <View style={styles.bottom}>
         {step === 'unlock' && !bio.enrolled && !IOS && (
           <Button title={`Set up ${bio.face ? 'face unlock' : 'a fingerprint'}`} icon="fingerprint" testID="setup-bio"
-            onPress={async () => { if (!(await openBiometricSetup())) Alert.alert('Fingerprint', 'Open Android’s Settings → Security to add one.'); }} />
+            onPress={async () => { if (!(await openBiometricSetup())) showAlert('Fingerprint', 'Open Android’s Settings → Security to add one.'); }} />
         )}
         {step === 'autofill' && !autofill && (
           <Button title={IOS ? 'Open AutoFill settings' : 'Choose Keylo'} icon="key" testID="setup-autofill"
             onPress={() => {
               if (KeyloAutofill?.openSettings()) return;
-              Alert.alert('AutoFill', 'Open the Settings app, go to Passwords → Password Options, and turn on Keylo.');
+              showAlert('AutoFill', 'Open the Settings app, go to Passwords → Password Options, and turn on Keylo.');
             }} />
         )}
         {step === 'passwords' ? (
