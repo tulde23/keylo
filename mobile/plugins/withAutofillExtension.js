@@ -142,6 +142,9 @@ const withTarget = (config) =>
         IPHONEOS_DEPLOYMENT_TARGET: appSettings.IPHONEOS_DEPLOYMENT_TARGET ?? '16.4',
         MARKETING_VERSION: appSettings.MARKETING_VERSION ?? `"${c.version ?? '1.0'}"`,
         PRODUCT_NAME: `"${NAME}"`,
+        // Not "KeyloAutofill": that's the module of the app's keylo-autofill pod, which Expo imports by
+        // name. Two modules with one name make that import find the extension instead.
+        PRODUCT_MODULE_NAME: 'KeyloAutofillExtension',
         SWIFT_OBJC_BRIDGING_HEADER: `"${NAME}/${NAME}-Bridging-Header.h"`,
         SWIFT_VERSION: '5.0',
         TARGETED_DEVICE_FAMILY: '"1"',
