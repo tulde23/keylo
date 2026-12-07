@@ -271,6 +271,10 @@ fn rewrite_shortcuts(app: &mut ConnectedApp) {
             Err(e) => info(&color::yellow(&format!("⚠ Couldn't change {}: {e}", s.path))),
         }
     }
+    // One taskbar ID on all of them, which `keylo launch` starts the app with: then a pinned
+    // shortcut and the app's window are one taskbar button.
+    let fallback = app.default_app_id();
+    app.app_id = os_apps::align_app_ids(&app.program, &app.name, app.app_id.take(), &fallback);
 }
 
 fn add(c: &mut Context, args: &Args) -> CliResult<i32> {
@@ -459,18 +463,20 @@ pub fn launch_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     let _ = access::audit("launch", &[], c.config.access_keys.iter().find(|k| k.id == key_id), "you (cli)");
 
     detach_console();
-    let mut cmd = std::process::Command::new(&app.program);
-    cmd.args(&args.rest)
-        .env(access::ENVIRONMENT_VARIABLE, &token)
-        .env("KEYLO_APP", &app.name)
-        .env("KEYLO_EXE", crate::self_path())
-        .env_remove("KEYLO_SHELL_KEY")
-        .env_remove(keylo_core::gate::SEALED_ENV);
-    let result = cmd.status();
+    // Windows: started with the taskbar ID its shortcuts carry, so it groups under a pinned one.
+    let app_id = app.app_id.clone().or_else(os_apps::own_app_id);
+    let me = crate::self_path();
+    let result = os_apps::spawn_and_wait(
+        &app.program,
+        &args.rest,
+        &[(access::ENVIRONMENT_VARIABLE, token.as_str()), ("KEYLO_APP", app.name.as_str()), ("KEYLO_EXE", me.as_str())],
+        &["KEYLO_SHELL_KEY", keylo_core::gate::SEALED_ENV],
+        app_id.as_deref(),
+    );
     // The run is over: its key goes, whatever happened.
     let _ = c.config.revoke_key(&key_id);
     match result {
-        Ok(status) => Ok(status.code().unwrap_or(1)),
+        Ok(code) => Ok(code),
         Err(e) => fail!("Couldn't start {}: {e}", app.program),
     }
 }

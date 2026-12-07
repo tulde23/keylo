@@ -183,6 +183,9 @@ fn rewrite(app: &mut ConnectedApp, report: &mut SaveReport) {
             Err(e) => report.problems.push(format!("Couldn't change {}: {e}", s.path)),
         }
     }
+    // One taskbar ID on all of them, which `keylo launch` starts the app with (see align_app_ids).
+    let fallback = app.default_app_id();
+    app.app_id = os_apps::align_app_ids(&app.program, &app.name, app.app_id.take(), &fallback);
 }
 
 fn restore(app: &mut ConnectedApp, report: &mut SaveReport) {

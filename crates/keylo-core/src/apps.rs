@@ -53,6 +53,11 @@ pub struct ConnectedApp {
     /// Shortcuts Keylo rewrote to start the app through it, with what they were, to put back.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shortcuts: Vec<ShortcutRecord>,
+    /// Windows: the taskbar ID (AppUserModelID) its shortcuts carry and it's started with, so its
+    /// window groups under a pinned shortcut that starts it through Keylo. The app's own when one of
+    /// its shortcuts has one, else [`ConnectedApp::default_app_id`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_id: Option<String>,
 }
 
 /// A shortcut Keylo changed. `original` is the platform's own record of what it was (on Windows the
@@ -101,7 +106,15 @@ impl ConnectedApp {
             changes: ChangePolicy::Allow,
             created: Local::now().fixed_offset(),
             shortcuts: Vec::new(),
+            app_id: None,
         }
+    }
+
+    /// A taskbar ID for an app whose shortcuts have none: stable, unique to this app, and within
+    /// Windows' rules (dotted, no spaces, at most 128 characters).
+    pub fn default_app_id(&self) -> String {
+        let id: String = self.id.chars().filter(|c| c.is_ascii_alphanumeric()).take(32).collect();
+        format!("Keylo.App.{id}")
     }
 
     /// What it may use, as a key (scope only), to ask "does it cover this secret?".
@@ -247,6 +260,17 @@ mod tests {
             policy_tampered: false,
             binary: None,
         }
+    }
+
+    #[test]
+    fn a_default_taskbar_id_is_stable_and_within_windows_rules() {
+        let a = ConnectedApp::new("Doughjo", r"C:\Apps\doughjo.exe", String::new());
+        let id = a.default_app_id();
+        assert_eq!(id, a.default_app_id());
+        assert!(id.starts_with("Keylo.App.") && id.len() <= 128 && !id.contains(' '));
+        assert_ne!(id, ConnectedApp::new("Doughjo", r"C:\Apps\doughjo.exe", String::new()).default_app_id());
+        // Saved only once set.
+        assert!(!serde_json::to_string(&a).unwrap().contains("appId"));
     }
 
     #[test]
