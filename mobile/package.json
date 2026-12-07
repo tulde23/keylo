@@ -43,5 +43,9 @@
     "typecheck": "node scripts/themes.mjs --check && tsc --noEmit",
     "themes": "node scripts/themes.mjs"
   },
-  "private": true
+  "overrides": {
+    "@expo/fingerprint": {
+      "minimatch": "^11.0.11"
+    }
+  }
 }

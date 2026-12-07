@@ -38,12 +38,3 @@ reason = "Alias of RUSTSEC-2024-0429 (glib); see above"
 id = "RUSTSEC-2026-0374"
 reason = "basic-toml is unmaintained; used by UniFFI's build tooling for the phone crate to read uniffi.toml at build time, not shipped"
 
-# --- npm (phone app) ---
-
-[[IgnoredVulns]]
-id = "GHSA-g3hv-75wg-m249"
-reason = "minimatch 10 via @expo/fingerprint (requires ^10), build-time hashing of our own project files; drop when Expo moves to minimatch 11"
-
-[[IgnoredVulns]]
-id = "GHSA-c859-jr93-m5j4"
-reason = "minimatch 10 via @expo/fingerprint (requires ^10), build-time hashing of our own project files; drop when Expo moves to minimatch 11"
