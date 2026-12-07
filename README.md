@@ -6,6 +6,9 @@
 [![License: BUSL-1.1](https://img.shields.io/badge/license-BUSL--1.1-blue.svg)](LICENSE)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-6D28D9)
 [![Docs](https://img.shields.io/badge/docs-keylo.dev-6D28D9)](https://keylo.dev/docs/)
+[![Build](https://img.shields.io/github/actions/workflow/status/tulde23/keylo/release.yml?branch=main&label=build)](https://github.com/tulde23/keylo/actions/workflows/release.yml)
+[![Security checks](https://img.shields.io/github/actions/workflow/status/tulde23/keylo/security.yml?branch=main&label=security%20checks)](https://keylo.dev/docs/security/#how-the-code-is-checked)
+[![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/tulde23/keylo?label=openssf%20scorecard)](https://scorecard.dev/viewer/?uri=github.com/tulde23/keylo)
 
 Keylo keeps your passwords, API keys and one-time codes in an encrypted vault on your computer and
 your phone. And it lets AI agents such as Claude Code use those secrets to run commands and call
