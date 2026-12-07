@@ -253,7 +253,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
 
   func searchBar(_ searchBar: UISearchBar, textDidChange searchText: String) {
     query = searchText.trimmingCharacters(in: .whitespaces)
-    results = query.isEmpty ? [] : (try? vault?.search(query: query, folder: nil)) ?? []
+    results = query.isEmpty ? [] : (try? vault?.autofillSearch(query: query)) ?? []
     table.reloadData()
   }
 
