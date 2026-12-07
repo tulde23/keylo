@@ -18,7 +18,7 @@ import { Button, Icon, IconButton, SecretIcon } from '../ui';
 export default function AutofillApp() {
   return (
     <SafeAreaProvider>
-      <SessionProvider>
+      <SessionProvider autoLock={false}>
         <AutofillScreen />
       </SessionProvider>
     </SafeAreaProvider>

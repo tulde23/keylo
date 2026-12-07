@@ -35,12 +35,7 @@ export default function SettingsScreen() {
   const t = useTheme();
   const session = useSession();
   const s = session.settings;
-  const status = getVault().status();
   const navigation = useNavigation<NativeStackNavigationProp<Routes>>();
-  const sync = getVault().syncStatus();
-  const syncLine = !sync ? 'Off' : !sync.last ? 'On' : sync.last.ok ? 'On' : 'Needs attention';
-  const lastBackup = getVault().lastBackupMs();
-  const conflicts = getVault().conflicts().length;
   // Whether Keylo is the phone's autofill service (Android) or turned on in AutoFill & Passwords (iOS);
   // looked at again on coming back from the system's settings.
   const [autofill, setAutofill] = useState(() => KeyloAutofill?.isEnabled() ?? false);
@@ -48,6 +43,15 @@ export default function SettingsScreen() {
     const sub = AppState.addEventListener('change', (st) => st === 'active' && setAutofill(KeyloAutofill?.isEnabled() ?? false));
     return () => sub.remove();
   }, []);
+
+  // Coming back from the system's settings can re-render this screen after Keylo locked itself in
+  // the background and before the lock screen replaces it: nothing can be read then.
+  const status = getVault().status();
+  if (!status.unlocked) return null;
+  const sync = getVault().syncStatus();
+  const syncLine = !sync ? 'Off' : !sync.last ? 'On' : sync.last.ok ? 'On' : 'Needs attention';
+  const lastBackup = getVault().lastBackupMs();
+  const conflicts = getVault().conflicts().length;
 
   const Group = ({ title, footer, children }: { title: string; footer?: string; children: React.ReactNode }) => (
     <View style={{ gap: 6 }}>
