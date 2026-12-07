@@ -24,7 +24,7 @@ zeroize = "1"
 dirs = "6"
 aes-gcm = "0.10"
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
-argon2 = "0.5"
+argon2 = "0.6"
 flate2 = "1"
 # ureq without its default TLS provider (ring, which has no ML-KEM): keylo_core::net gives every
 # agent rustls' aws-lc-rs provider, which negotiates the hybrid post-quantum X25519MLKEM768.
