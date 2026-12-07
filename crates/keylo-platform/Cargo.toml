@@ -36,7 +36,7 @@ core-foundation-sys = "0.8"
 [target.'cfg(any(windows, target_os = "macos", target_os = "linux", target_os = "android", target_os = "ios"))'.dependencies]
 rusqlite = { version = "0.43", features = ["bundled"] }
 argon2.workspace = true
-hkdf = "0.12"
+hkdf = "0.13"
 hmac = "0.12"
 
 [target.'cfg(windows)'.dependencies]
