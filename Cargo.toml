@@ -23,7 +23,7 @@ chrono = { version = "0.4", features = ["serde"] }
 zeroize = "1"
 dirs = "6"
 aes-gcm = "0.10"
-pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+pbkdf2 = { version = "0.13", default-features = false, features = ["hmac"] }
 argon2 = "0.5"
 flate2 = "1"
 # ureq without its default TLS provider (ring, which has no ML-KEM): keylo_core::net gives every
