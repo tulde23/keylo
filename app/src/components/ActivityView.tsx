@@ -99,6 +99,16 @@ export default function ActivityView({ run, version }: { run: Run; version: numb
     api.audit(2000).then((a) => setRows((prev) => (prev && prev.length === a.length && prev[0]?.time === a[0]?.time ? prev : a))).catch(() => {});
     api.keys().then(setKeys).catch(() => {});
   }, []);
+  // The Refresh button: always reloads, and a locked session shows the lock screen (the quiet
+  // refresh above can't, so a page left open past the session would just stop updating).
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshNow = async () => {
+    setRefreshing(true);
+    const a = await run(() => api.audit(2000));
+    if (a) setRows(a);
+    api.keys().then(setKeys).catch(() => {});
+    window.setTimeout(() => setRefreshing(false), 400);
+  };
 
   const actions: Actions = useMemo(() => ({
     keyOf: (e) => {
@@ -152,7 +162,13 @@ export default function ActivityView({ run, version }: { run: Run; version: numb
 
   return (
     <main className="page wide activity-page">
-      <h1 className="page-title"><Activity size={22} /> Activity</h1>
+      <h1 className="page-title">
+        <Activity size={22} /> Activity
+        <button className="icon-button page-refresh" onClick={refreshNow} disabled={refreshing}
+          aria-label="Refresh" title="Refresh (F5). The page also updates by itself every few seconds.">
+          <RefreshCw size={16} className={refreshing ? "spin" : undefined} />
+        </button>
+      </h1>
       <p className="muted activity-lede">Every use of a secret (by you, by an agent through its access key, or with your approval) and every change to your vault.</p>
 
       {rows !== null && rows.length > 0 && (
