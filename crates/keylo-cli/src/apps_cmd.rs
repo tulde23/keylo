@@ -52,6 +52,49 @@ pub fn check_app_read(config: &KeyloConfig, key: &AccessKey, secrets: &[SecretIn
     Ok(())
 }
 
+/// An app Keylo launched asked for secrets its entry in Keylo → Apps doesn't give it. Apps get only
+/// what you chose for them: Keylo refuses (no prompt), and says so in a window as well when the app
+/// was started from a shortcut and has no console to show it.
+pub fn refuse_app(config: &KeyloConfig, key: &AccessKey, secrets: &[SecretInfo]) -> CliResult<()> {
+    let Some(launch) = &key.app else { return Ok(()) };
+    let message = match config.apps.iter().find(|a| a.id == launch.id) {
+        None => "This app was removed from Keylo, so it can't use secrets any more.".to_string(),
+        Some(app) => {
+            let missing: Vec<&str> = secrets.iter().filter(|s| !key.covers(s)).map(|s| s.name.as_str()).collect();
+            let names = if missing.is_empty() { secrets.iter().map(|s| s.name.as_str()).collect() } else { missing };
+            format!(
+                "Keylo blocked {}: it doesn't have access to {}. To allow it, open Keylo, go to Apps, edit {} and add {}.",
+                app.name,
+                names.join(", "),
+                app.name,
+                if names.len() == 1 { "it" } else { "them" }
+            )
+        }
+    };
+    alert_app_user(&message);
+    fail!("{message}")
+}
+
+/// Shows an error in a window when `keylo` runs inside an app it launched (`KEYLO_APP` is set) and
+/// has no console to print it to: a shortcut-started app's error would otherwise go nowhere.
+pub fn alert_app_user(message: &str) {
+    use std::io::IsTerminal;
+    if std::env::var_os("KEYLO_APP").is_some() && !std::io::stderr().is_terminal() {
+        show_error_box(message);
+    }
+}
+
+#[cfg(windows)]
+fn show_error_box(message: &str) {
+    use windows::core::PCWSTR;
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    let t: Vec<u16> = "Keylo".encode_utf16().chain([0]).collect();
+    let m: Vec<u16> = message.encode_utf16().chain([0]).collect();
+    unsafe { MessageBoxW(None, PCWSTR(m.as_ptr()), PCWSTR(t.as_ptr()), MB_OK | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST) };
+}
+#[cfg(not(windows))]
+fn show_error_box(_message: &str) {}
+
 // ------------------------------------------------------------------------------ list / installed
 
 fn scope_text(app: &ConnectedApp) -> String {
@@ -60,7 +103,7 @@ fn scope_text(app: &ConnectedApp) -> String {
     }
     let mut parts: Vec<String> = app.categories.iter().map(|c| format!("{c}/")).collect();
     parts.extend(app.secrets.iter().cloned());
-    if parts.is_empty() { "nothing (asks you)".into() } else { parts.join(", ") }
+    if parts.is_empty() { "no secrets".into() } else { parts.join(", ") }
 }
 
 fn list(c: &mut Context, args: &Args) -> CliResult<i32> {
@@ -477,7 +520,14 @@ pub fn launch_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     let _ = c.config.revoke_key(&key_id);
     match result {
         Ok(code) => Ok(code),
-        Err(e) => fail!("Couldn't start {}: {e}", app.program),
+        Err(e) => {
+            // The console is gone (detach_console), so say it in a window as well.
+            let message = format!("Couldn't start {}: {e}", app.program);
+            if !std::io::IsTerminal::is_terminal(&std::io::stderr()) {
+                show_error_box(&message);
+            }
+            fail!("{message}")
+        }
     }
 }
 
@@ -567,4 +617,63 @@ pub fn call_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
         };
     }
     crate::mcp::call_once(m)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::args::CliError;
+    use keylo_core::access::SecretOperation;
+
+    fn info(name: &str, category: &str) -> SecretInfo {
+        SecretInfo {
+            visibility: None,
+            name: name.into(),
+            category: Some(category.into()),
+            username: None,
+            notes: None,
+            updated_at: chrono::Utc::now(),
+            size: 0,
+            storage: keylo_core::secrets::StorageKind::CredentialManager,
+            icon: None,
+            color: None,
+            type_id: None,
+            fields: Default::default(),
+            egress: Vec::new(),
+            commands: Vec::new(),
+            policy_tampered: false,
+            binary: None,
+        }
+    }
+
+    fn message(r: CliResult<()>) -> String {
+        match r {
+            Err(CliError::Keylo(e)) => e.to_string(),
+            Err(CliError::Usage(m)) => m,
+            Ok(()) => panic!("expected a refusal"),
+        }
+    }
+
+    #[test]
+    fn an_app_is_refused_secrets_it_was_not_given() {
+        let mut config = KeyloConfig::default();
+        let mut app = ConnectedApp::new("Doughjo", r"C:\Apps\doughjo.exe", String::new());
+        app.scope = KeyScope::Selected;
+        app.categories = vec!["Chrome".into()];
+        config.apps.push(app.clone());
+        let (key, _) = app.launch_key(1);
+
+        let chrome = info("Chrome/site", "Chrome");
+        let etrade = info("brokers/etrade", "brokers");
+        assert!(key.allows(SecretOperation::Run, std::slice::from_ref(&chrome)));
+        let both = [chrome, etrade];
+        assert!(!key.allows(SecretOperation::Run, &both));
+
+        let m = message(refuse_app(&config, &key, &both));
+        assert!(m.contains("Keylo blocked Doughjo: it doesn't have access to brokers/etrade."), "{m}");
+        assert!(!m.contains("Chrome/site"), "{m}");
+
+        config.apps.clear();
+        assert!(message(refuse_app(&config, &key, &both)).contains("was removed from Keylo"));
+    }
 }

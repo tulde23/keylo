@@ -148,7 +148,7 @@ export function AppEditor(props: {
           categories={props.categories} secrets={props.secrets} types={props.types} legend="It can use, while it runs" />
         <p className="muted small-text">
           It can read these values itself (<code>keylo get</code>, <code>keylo otp</code>), hand them to other programs
-          (<code>keylo run</code>) or have Keylo call an API with them (<code>keylo call</code>). Anything else asks you.
+          (<code>keylo run</code>) or have Keylo call an API with them (<code>keylo call</code>). Keylo refuses anything else.
         </p>
 
         <ChangesPicker changes={changes} setChanges={setChanges} />
@@ -267,7 +267,7 @@ export function AppDetail({ a, uses, secrets, verifier, onLaunch, onChange, onRe
         <section className="agent-panel">
           <h3 className="agent-label">Can use while it runs</h3>
           {a.scope === "all" ? <p className="small-text">Every secret in your vault ({secrets.length}).</p>
-            : a.categories.length + a.secrets.length === 0 ? <p className="muted small-text">Nothing; it asks you each time.</p> : (
+            : a.categories.length + a.secrets.length === 0 ? <p className="muted small-text">Nothing. It can't use any secrets.</p> : (
               <ul className="agent-reach">
                 {a.categories.map((c) => <li key={`c:${c}`}><Folder size={14} /><span className="mono" title={c}>{c}/</span><span className="muted small-text">{inFolder(c)} secrets</span></li>)}
                 {a.secrets.map((n) => <li key={`s:${n}`}><KeyRound size={14} /><span className="mono" title={n}>{n}</span></li>)}

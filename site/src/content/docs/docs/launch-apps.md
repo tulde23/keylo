@@ -61,7 +61,12 @@ The app runs with its key in `KEYLO_ACCESS_KEY`, its name in `KEYLO_APP`, and th
 Prefer `keylo call` when the service has an API. The app gets the response, and the secret never
 enters the app at all.
 
-A secret the app wasn't given asks you first, the same as it would for an agent.
+An app can use only the secrets you gave it. If it asks for any other secret, Keylo refuses: there's
+no prompt. When the app was started from a shortcut, Keylo also shows the reason in a window, for
+example "Keylo blocked Doughjo: it doesn't have access to brokers/etrade." To allow it, edit the app
+on the **Apps** page and add the secret or its folder.
+
+A secret the app was given in an "always ask" environment (such as `prod`) still asks you each time.
 
 ### Example: Python
 
