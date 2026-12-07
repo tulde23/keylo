@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Bot, ChevronDown, Command, FileDown, FolderDown, Home, Link2, Lock, Plus, Settings, ShieldCheck } from "lucide-react";
+import { AppWindow, Bot, ChevronDown, Command, FileDown, FolderDown, Home, Link2, Lock, Plus, Settings, ShieldCheck } from "lucide-react";
 import { IS_MAC, shortcut } from "./ui";
 
 export const TAGLINE = "Agents use them. Never see them.";
@@ -19,6 +19,8 @@ export default function TopBar(props: {
   onSettings: () => void;
   onSandboxes: () => void;
   sandboxesActive: boolean;
+  onApps: () => void;
+  appsActive: boolean;
   /** Opens the command palette. */
   onPalette: () => void;
   onSecurity: () => void;
@@ -63,8 +65,12 @@ export default function TopBar(props: {
           <Home size={16} /> Home
         </button>
         <button className={`topbar-tab${props.sandboxesActive ? " active" : ""}`} onClick={props.onSandboxes}
-          aria-current={props.sandboxesActive ? "page" : undefined} title="Apps and AI tools that can use your secrets">
+          aria-current={props.sandboxesActive ? "page" : undefined} title="AI apps and coding agents that can use your secrets">
           <Bot size={16} /> Agents
+        </button>
+        <button className={`topbar-tab${props.appsActive ? " active" : ""}`} onClick={props.onApps}
+          aria-current={props.appsActive ? "page" : undefined} title="Programs that sign in with your passwords and codes">
+          <AppWindow size={16} /> Apps
         </button>
         <button className={`topbar-tab${props.securityActive ? " active" : ""}`} onClick={props.onSecurity}
           aria-current={props.securityActive ? "page" : undefined} title="Your score, password check, activity and tools">

@@ -12,7 +12,7 @@ closes, its access ends.
 
 ## Add an app
 
-In the desktop app, open **Agents** and choose **Add an app**. It's all on one screen:
+In the desktop app, open **Apps** in the top bar and choose **Add an app**. It's all on one screen:
 
 1. **Pick the app** from the apps installed on your computer. Type in the filter to find it. If it's
    not listed, choose **Choose the program file…**.
@@ -39,7 +39,7 @@ keylo apps add Doughjo --program Doughjo --secret brokers/etrade --allow-command
 ## Start it
 
 - **From its shortcuts**, once Keylo has changed them.
-- **From Keylo:** select the app in **Agents** and choose **Start**.
+- **From Keylo:** select the app on the **Apps** page and choose **Start**.
 - **From a terminal:** `keylo launch Doughjo`. Arguments after `--` go to the app.
 
 Each start asks you to approve it. The app then runs with a key that works only for that run. The
@@ -153,5 +153,5 @@ Taskbar pins can keep their old target until you sign out or restart Explorer.
 
 ## Remove an app
 
-Select it in **Agents** and choose **Remove**, or run `keylo apps remove Doughjo`. Its shortcuts are
+Select it on the **Apps** page and choose **Remove**, or run `keylo apps remove Doughjo`. Its shortcuts are
 put back and a run in progress loses access right away.

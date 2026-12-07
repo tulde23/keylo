@@ -72,7 +72,7 @@ A key also sets what happens when the agent calls an API to **change** something
 
 ## Make a key
 
-**App:** the **Agents** page, then **Connect an app** (or **Settings → Access keys**).
+**App:** the **Agents** page, then **Add** (or **Settings → Access keys**).
 
 **Terminal:**
 

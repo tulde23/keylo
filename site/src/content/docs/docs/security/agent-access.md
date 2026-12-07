@@ -58,7 +58,7 @@ agent can make one:
   app's program as the command. A secret limited to `aws` can't be read by the app unless the list
   names it too.
 - **Short-lived.** The key is revoked when the app exits. If `keylo launch` is killed first, the
-  next launch (or the app's **Agents** page) revokes keys whose launcher is gone, and every launch
+  next launch (or opening the **Apps** page) revokes keys whose launcher is gone, and every launch
   key expires within 30 days.
 - **The limit.** The token lives in the app's environment, so programs the app starts inherit it, and
   other programs running as you can read it from the app's memory. That's the same-user ceiling every

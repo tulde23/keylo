@@ -1,5 +1,6 @@
 import { createElement, Fragment, useEffect, useState, type ReactNode } from "react";
 import { Atom, Bot, BookOpen, ChevronLeft, Crosshair, Fingerprint, HardDrive, Share2, ShieldAlert, ShieldCheck, ShieldQuestion, type LucideIcon } from "lucide-react";
+import InfoTip from "./InfoTip";
 import { api, bandClass, message, type PolicyStatus, type PostureCheck, type PostureLevel, type PostureReport } from "../api";
 import type { Run } from "../App";
 import { openPolicyReview } from "./PolicyReview";
@@ -62,7 +63,7 @@ export default function SecuritySection({ run }: { run: Run }) {
     <main className="page wide security-page">
       <div className="card-header security-head">
         <div>
-          <h1 className="page-title"><ShieldCheck size={22} /> Setup</h1>
+          <h1 className="page-title"><ShieldCheck size={22} /> Setup <InfoTip topic="security.setup" /></h1>
           <p className="muted">
             How this install is set up, scored 0–100. Advice, not a verdict — Keylo's choices (OS‑key vs passphrase,
             the identity check vs always‑ask) are legitimate, so a lower score means a wider attack surface, not a mistake.

@@ -84,10 +84,41 @@ pub async fn open_releases() -> Res<()> {
     open_with_shell(updates::RELEASES_PAGE)
 }
 
-/// Keylo's docs on keylo.dev, from Settings → Help. A fixed address: the window can't open others.
+/// Keylo's docs on keylo.dev, from Settings → Help or a page's ⓘ help. Always on keylo.dev: `page`
+/// is a docs path such as `launch-apps` or `security/unlocking` (lowercase letters, digits, '-' and
+/// '/'), so the window can't open any other site.
 #[tauri::command]
-pub async fn open_docs() -> Res<()> {
-    open_with_shell("https://keylo.dev/docs/")
+pub async fn open_docs(page: Option<String>) -> Res<()> {
+    open_with_shell(&docs_url(page.as_deref()))
+}
+
+fn docs_url(page: Option<&str>) -> String {
+    let ok = |p: &str| {
+        !p.is_empty()
+            && p.len() <= 64
+            && !p.starts_with('/')
+            && !p.contains("//")
+            && p.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '/')
+    };
+    match page {
+        Some(p) if ok(p) => format!("https://keylo.dev/docs/{}/", p.trim_end_matches('/')),
+        _ => "https://keylo.dev/docs/".into(),
+    }
+}
+
+#[cfg(test)]
+mod docs_tests {
+    use super::docs_url;
+
+    #[test]
+    fn docs_pages_stay_on_keylo_dev() {
+        assert_eq!(docs_url(None), "https://keylo.dev/docs/");
+        assert_eq!(docs_url(Some("launch-apps")), "https://keylo.dev/docs/launch-apps/");
+        assert_eq!(docs_url(Some("security/unlocking")), "https://keylo.dev/docs/security/unlocking/");
+        for bad in ["", "/evil", "//evil.com", "a/../b", "https://evil.com", "A", "x?y=1", "x#y", "x y"] {
+            assert_eq!(docs_url(Some(bad)), "https://keylo.dev/docs/", "{bad}");
+        }
+    }
 }
 
 /// Opens a web address or a folder with the system's default handler.

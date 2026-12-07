@@ -1,0 +1,123 @@
+/**
+ * Keylo's in-app help: a short note for each page and section, shown by the ⓘ beside its heading
+ * (see `InfoTip`). Each note says what the place is for in a sentence or two and links to the guide
+ * on keylo.dev that covers it. Keep them short and plain; the guides have the detail.
+ */
+export type HelpTopic = {
+  title: string;
+  text: string;
+  /** A keylo.dev docs path, e.g. "launch-apps". */
+  doc?: string;
+};
+
+export const HELP = {
+  agents: {
+    title: "Agents",
+    text: "AI apps and coding agents that use your secrets through Keylo. Each one gets only the secrets you pick, and never sees their values.",
+    doc: "connect-agents",
+  },
+  "agents.ai": {
+    title: "AI apps",
+    text: "Apps like Claude Code, Claude Desktop or Cursor. Each has its own access key, so you can see what it used and turn it off any time.",
+    doc: "connect-agents",
+  },
+  "agents.sandboxes": {
+    title: "Sandboxes",
+    text: "A coding agent started in a terminal with only the secrets you pick, kept away from your other logins and files.",
+    doc: "keylo-shell",
+  },
+  "agents.running": {
+    title: "Running now",
+    text: "Keylo programs running on this computer, such as an AI app's connection to Keylo. Stop one here if you don't recognize it.",
+    doc: "agents",
+  },
+  apps: {
+    title: "Apps",
+    text: "Programs on this computer that sign in with your passwords or one-time codes. Keylo starts the app and lets it use only the secrets you picked, for that run only.",
+    doc: "launch-apps",
+  },
+  security: {
+    title: "Security",
+    text: "How safe your vault is: a score, weak or reused passwords, what has used your secrets, and a password generator.",
+    doc: "security",
+  },
+  "security.score": {
+    title: "Score",
+    text: "One number for how well your secrets are protected, and the few things that would raise it most.",
+    doc: "security",
+  },
+  "security.setup": {
+    title: "Setup",
+    text: "How Keylo itself is protected on this computer: how it unlocks, when it locks, and what it asks before changes.",
+    doc: "security/unlocking",
+  },
+  "security.passwords": {
+    title: "Passwords",
+    text: "Passwords that are weak, used in more than one place, or not changed in a long time. Open one to fix it.",
+    doc: "security",
+  },
+  "security.activity": {
+    title: "Activity",
+    text: "Every time a secret was used or changed, and by whom: you, the command line, an AI app or an app Keylo started.",
+    doc: "access-keys",
+  },
+  "security.tools": {
+    title: "Tools",
+    text: "Make a strong password or passphrase.",
+  },
+  "settings.general": {
+    title: "General",
+    text: "How Keylo unlocks and locks, and how it checks it's you before showing or changing a secret.",
+    doc: "security/unlocking",
+  },
+  "settings.appearance": {
+    title: "Appearance",
+    text: "Theme, text size and how lists look.",
+    doc: "desktop-app",
+  },
+  "settings.agents": {
+    title: "Access keys",
+    text: "Every key that lets an app or script use your secrets. Each key covers only what you chose, and you can revoke it any time.",
+    doc: "access-keys",
+  },
+  "settings.types": {
+    title: "Secret types",
+    text: "The kinds of secrets you can save, like a login or an API key, and their fields. Add your own.",
+    doc: "concepts",
+  },
+  "settings.vaults": {
+    title: "Vault providers",
+    text: "Link secrets that live in another vault, such as 1Password or AWS Secrets Manager. Keylo reads them when they're used.",
+    doc: "linked-vaults",
+  },
+  "settings.sync": {
+    title: "Sync",
+    text: "Keep your vault the same on your computers and phone, through a folder or cloud drive you choose. It stays encrypted.",
+    doc: "sync",
+  },
+  "settings.headless": {
+    title: "Headless access",
+    text: "A separate vault for servers and containers with no one at the screen. Choose which secrets go there.",
+    doc: "servers-and-containers",
+  },
+  "settings.backup": {
+    title: "Backup & import",
+    text: "Save an encrypted backup, restore one, or bring in passwords from another password manager.",
+    doc: "import-export-backup",
+  },
+  "settings.diagnostics": {
+    title: "Diagnostics",
+    text: "Details that help when something isn't working.",
+    doc: "reference/troubleshooting",
+  },
+  "settings.help": {
+    title: "Help",
+    text: "Short guides to how Keylo works, and links to the full docs.",
+  },
+  "settings.about": {
+    title: "About",
+    text: "Keylo's version and updates.",
+  },
+} satisfies Record<string, HelpTopic>;
+
+export type HelpKey = keyof typeof HELP;

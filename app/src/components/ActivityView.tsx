@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Activity, Ban, Bot, ChevronDown, ChevronRight, KeyRound, MinusCircle, RefreshCw, Search, ShieldCheck, Terminal, User, X } from "lucide-react";
+import InfoTip from "./InfoTip";
 import { api, type AccessKey, type AuditRow, type McpClient } from "../api";
 import type { Run } from "../App";
 import UsesChart from "./UsesChart";
@@ -164,7 +165,7 @@ export default function ActivityView({ run, version }: { run: Run; version: numb
   return (
     <main className="page wide activity-page">
       <h1 className="page-title">
-        <Activity size={22} /> Activity
+        <Activity size={22} /> Activity <InfoTip topic="security.activity" />
         <button className="icon-button page-refresh" onClick={refreshNow} disabled={refreshing}
           aria-label="Refresh" title="Refresh (F5). The page also updates by itself every few seconds.">
           <RefreshCw size={16} className={refreshing ? "spin" : undefined} />

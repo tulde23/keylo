@@ -831,7 +831,8 @@ export const api = {
   checkUpdate: () => invoke<UpdateInfo>("check_update"),
   installUpdate: () => invoke<void>("install_update"),
   openReleases: () => invoke<void>("open_releases"),
-  openDocs: () => invoke<void>("open_docs"),
+  /** Opens keylo.dev/docs, or one page of it (e.g. "launch-apps"). */
+  openDocs: (page?: string) => invoke<void>("open_docs", { page: page ?? null }),
   otpCode: (name: string, field: string) => invoke<{ code: string; secondsLeft: number; period: number }>("otp_code", { name, field }),
   pickPasswordExport: () => invoke<string | null>("pick_password_export"),
   passwordExportFormat: (path: string) => invoke<string | null>("password_export_format", { path }),

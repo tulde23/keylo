@@ -2157,3 +2157,26 @@ button.score-card:hover { border-color: var(--accent); }
 .app-shortcuts { list-style: none; margin: 6px 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .app-shortcuts li { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .app-shortcuts li .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.agents-connect h4.agents-connect-kind { margin: 10px 0 -4px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+
+/* In-app help: the ⓘ beside a heading and its note (InfoTip). */
+.info-tip { display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; margin-left: 2px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; vertical-align: middle; flex: none; text-transform: none; letter-spacing: normal; }
+.info-tip:hover, .info-tip.open { color: var(--accent); background: var(--row-hover); }
+.info-tip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.info-tip svg { color: inherit !important; }
+.info-tip-panel { position: fixed; z-index: 80; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); font-size: 13px; font-weight: 400; line-height: 1.45; text-transform: none; letter-spacing: normal; }
+.info-tip-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.info-tip-head strong { font-size: 13.5px; }
+.info-tip-head .icon-button { width: 24px; height: 24px; }
+.info-tip-panel p { margin: 0 0 8px; color: var(--muted); }
+.info-tip-panel p:last-child { margin-bottom: 0; }
+.info-tip-link { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
+.info-tip-link:hover { text-decoration: underline; }
+.sandbox-group { display: flex; align-items: center; gap: 2px; }
+.settings-header h1 { display: flex; align-items: center; gap: 6px; }
+.apps-how { list-style: none; margin: 4px 0 8px; padding: 0; display: flex; flex-direction: column; gap: 8px; text-align: left; }
+.apps-how li { display: flex; align-items: center; gap: 10px; color: var(--muted); }
+.apps-how li svg { color: var(--accent); flex: none; }
+.agents-elsewhere { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--border); }
+.page-title .info-tip svg, .security-nav-title .info-tip svg { color: inherit; }
+.inline-icon { vertical-align: -2px; color: var(--accent); }

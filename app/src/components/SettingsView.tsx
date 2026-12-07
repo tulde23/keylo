@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Clock, Fingerprint, Folder, FolderSync, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Settings2, Shapes, ShieldCheck, ShieldOff, Stethoscope, TerminalSquare, type LucideIcon } from "lucide-react";
+import InfoTip from "./InfoTip";
 import { api, type CategorySummary, type ClaudeStatus, type AccessKey, type AppInfo, type ChangePolicy, type KeyInput, type KeyScope, type Secret, type SecretType, type Settings } from "../api";
 import { buildCategoryTree, isUnder, visibleNodes } from "../categoryTree";
 import TypesSection from "./TypesSection";
@@ -119,7 +120,7 @@ export default function SettingsView(props: {
       </nav>
       <div className="settings-main">
       <header className="settings-header">
-        <h1>{TABS.find((t) => t.id === tab)?.label}</h1>
+        <h1>{TABS.find((t) => t.id === tab)?.label} <InfoTip topic={`settings.${tab}`} /></h1>
       </header>
       <div className="settings-content" role="tabpanel" aria-label={TABS.find((t) => t.id === tab)?.label}>
 
