@@ -330,6 +330,10 @@ impl<'a> Relocator<'a> {
             r.grants += key.secrets.iter().filter(|s| moved(s)).count();
             r.folder_grants += key.categories.iter().filter(|c| under_folder(c)).count();
         }
+        for app in &config.apps {
+            r.grants += app.secrets.iter().filter(|s| moved(s)).count();
+            r.folder_grants += app.categories.iter().filter(|c| under_folder(c)).count();
+        }
         r.headless = HeadlessPlan::in_dir(&self.dir).entries().iter().filter(|e| moved(&e.name)).count();
         r.pins = Activity::in_dir(&self.dir).pins().iter().filter(|p| moved(p)).count();
         for p in sandbox_profiles::load_from(&self.dir) {

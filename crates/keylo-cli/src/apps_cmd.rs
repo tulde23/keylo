@@ -1,0 +1,564 @@
+//! keylo apps / keylo launch / keylo call: apps Keylo launches with access to chosen secrets. See
+//! keylo_core::apps for the model and keylo_platform::apps for installed apps and shortcuts.
+
+use std::path::Path;
+
+use keylo_core::access::{self, AccessKey, ChangePolicy, KeyScope};
+use keylo_core::apps::{self, ConnectedApp};
+use keylo_core::categories::CategoryCatalog;
+use keylo_core::config::KeyloConfig;
+use keylo_core::secrets::{SecretDraft, SecretInfo};
+use keylo_core::eq_ic;
+use keylo_platform::apps as os_apps;
+use serde_json::{json, Map, Value};
+
+use crate::args::{Args, CliResult};
+use crate::terminal::info;
+use crate::{color, fail, usage, Context};
+
+pub fn apps_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
+    let action = args.optional_positional(0).map(|a| a.to_lowercase()).unwrap_or_else(|| "list".into());
+    match action.as_str() {
+        "list" | "ls" => list(c, args),
+        "installed" => installed(args),
+        "add" => add(c, args),
+        "set" | "edit" | "change" => set(c, args),
+        "remove" | "rm" | "delete" => remove(c, args),
+        "shortcuts" => shortcuts(c, args),
+        "approve" => approve(c, args),
+        other => usage!("Unknown 'keylo apps' action '{other}'. Use list, installed, add, set, remove, shortcuts or approve (see keylo help)."),
+    }
+}
+
+/// When an app Keylo launched reads a value, the secret's command rules still apply: the app's
+/// program has to be on the list, as any other program would.
+pub fn check_app_read(config: &KeyloConfig, key: &AccessKey, secrets: &[SecretInfo]) -> CliResult<()> {
+    let Some(launch) = &key.app else { return Ok(()) };
+    let Some(app) = config.apps.iter().find(|a| a.id == launch.id) else {
+        fail!("This app was removed from Keylo, so it can't read secrets any more.")
+    };
+    let catalog = CategoryCatalog::default();
+    if let Some(d) = catalog.deny_command(secrets, std::slice::from_ref(&app.program)) {
+        fail!(
+            "'{}' may only go to: {}. The app '{}' isn't on that list, so it can't read it. To allow it: keylo apps set '{}' --allow-commands (or keylo set '{}' --allow-command {}).",
+            d.secret,
+            d.allowed,
+            app.name,
+            app.name,
+            d.secret,
+            app.command_rule()
+        );
+    }
+    Ok(())
+}
+
+// ------------------------------------------------------------------------------ list / installed
+
+fn scope_text(app: &ConnectedApp) -> String {
+    if app.scope == KeyScope::All {
+        return "every secret".into();
+    }
+    let mut parts: Vec<String> = app.categories.iter().map(|c| format!("{c}/")).collect();
+    parts.extend(app.secrets.iter().cloned());
+    if parts.is_empty() { "nothing (asks you)".into() } else { parts.join(", ") }
+}
+
+fn list(c: &mut Context, args: &Args) -> CliResult<i32> {
+    let json = args.flag("json");
+    args.throw_on_unknown(Some(1))?;
+    if json {
+        let rows: Vec<Value> = c
+            .config
+            .apps
+            .iter()
+            .map(|a| {
+                json!({
+                    "name": a.name, "program": a.program, "scope": a.scope, "categories": a.categories, "secrets": a.secrets,
+                    "changes": a.changes.as_str(), "shortcuts": a.shortcuts.iter().map(|s| s.path.clone()).collect::<Vec<_>>(),
+                    "running": apps::running(&c.config, &a.id),
+                })
+            })
+            .collect();
+        println!("{}", serde_json::to_string_pretty(&rows).unwrap_or_default());
+        return Ok(0);
+    }
+    if c.config.apps.is_empty() {
+        info("No apps yet. Add one with: keylo apps add NAME --program PATH --secret SECRET (keylo apps installed lists your apps).");
+        return Ok(0);
+    }
+    for a in &c.config.apps {
+        let running = apps::running(&c.config, &a.id);
+        println!("{}{}", color::bold(&a.name), if running > 0 { format!("  (running{})", if running > 1 { format!(" ×{running}") } else { String::new() }) } else { String::new() });
+        println!("  program    {}", a.program);
+        println!("  can use    {}", scope_text(a));
+        if a.changes != ChangePolicy::Allow {
+            println!("  changes    {}", if a.changes == ChangePolicy::Ask { "ask each time" } else { "blocked (read-only)" });
+        }
+        if !a.shortcuts.is_empty() {
+            println!("  shortcuts  {} start it through Keylo", a.shortcuts.len());
+        }
+        println!("  start it   keylo launch \"{}\"", a.name);
+    }
+    Ok(0)
+}
+
+fn installed(args: &Args) -> CliResult<i32> {
+    let json = args.flag("json");
+    let filter = args.positionals_from(1).join(" ");
+    args.throw_on_unknown(None)?;
+    let found: Vec<_> = os_apps::installed().into_iter().filter(|a| a.matches(&filter)).collect();
+    if json {
+        println!("{}", serde_json::to_string_pretty(&found).unwrap_or_default());
+        return Ok(0);
+    }
+    if found.is_empty() {
+        info(if filter.is_empty() { "Found no installed apps." } else { "No installed app matches that." });
+        return Ok(0);
+    }
+    let width = found.iter().map(|a| a.name.chars().count()).max().unwrap_or(0).min(40);
+    for a in &found {
+        println!("{:width$}  {}", a.name, a.program);
+    }
+    Ok(0)
+}
+
+// ------------------------------------------------------------------------------ add / set
+
+/// A program given as a path, or as the name of an installed app.
+fn resolve_program(text: &str) -> CliResult<String> {
+    let p = Path::new(text.trim().trim_matches('"'));
+    if p.is_file() {
+        let full = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let s = full.to_string_lossy().into_owned();
+        return Ok(s.strip_prefix(r"\\?\").map(str::to_string).unwrap_or(s));
+    }
+    if p.exists() {
+        usage!("{} is a folder; give the program file itself.", p.display());
+    }
+    let all = os_apps::installed();
+    if let Some(a) = all.iter().find(|a| eq_ic(&a.name, text.trim())) {
+        return Ok(a.program.clone());
+    }
+    let hits: Vec<_> = all.iter().filter(|a| a.matches(text)).collect();
+    match hits.as_slice() {
+        [one] => Ok(one.program.clone()),
+        [] => usage!("'{text}' isn't a file or an installed app. List them with: keylo apps installed [FILTER]."),
+        many => usage!(
+            "'{text}' matches {} installed apps: {}. Give the exact name or the program's path.",
+            many.len(),
+            many.iter().take(6).map(|a| a.name.as_str()).collect::<Vec<_>>().join(", ")
+        ),
+    }
+}
+
+/// --all / --secret / --category / --changes, as given (None: not given).
+struct ScopeArgs {
+    all: bool,
+    secrets: Vec<String>,
+    categories: Vec<String>,
+    changes: Option<ChangePolicy>,
+}
+
+fn scope_args(args: &Args) -> CliResult<ScopeArgs> {
+    let changes = match args.option("changes") {
+        None => None,
+        Some(t) => match ChangePolicy::parse(&t) {
+            Some(p) => Some(p),
+            None => usage!("--changes takes allow, ask or block."),
+        },
+    };
+    Ok(ScopeArgs { all: args.flag("all"), secrets: args.options("secret"), categories: args.options("category"), changes })
+}
+
+impl ScopeArgs {
+    fn given(&self) -> bool {
+        self.all || !self.secrets.is_empty() || !self.categories.is_empty()
+    }
+
+    /// Applies the scope, checking every secret and folder exists (secrets by their full path).
+    fn apply(&self, c: &mut Context, app: &mut ConnectedApp) -> CliResult<()> {
+        if self.given() {
+            let mut names = Vec::new();
+            for s in &self.secrets {
+                match c.store.resolve(s)? {
+                    Some(i) => {
+                        c.refuse_app_only(&i)?;
+                        if !names.iter().any(|n: &String| eq_ic(n, &i.name)) {
+                            names.push(i.name);
+                        }
+                    }
+                    None => usage!("No secret '{s}'."),
+                }
+            }
+            let catalog = CategoryCatalog::default();
+            let all = c.store.list()?;
+            for f in &self.categories {
+                if !catalog.exists(f.trim().trim_end_matches('/'), &all) {
+                    usage!("No folder '{f}'.");
+                }
+            }
+            app.scope = if self.all { KeyScope::All } else { KeyScope::Selected };
+            app.secrets = names;
+            app.categories = self.categories.iter().map(|f| f.trim().trim_end_matches('/').to_string()).collect();
+        }
+        if let Some(p) = self.changes {
+            app.changes = p;
+        }
+        Ok(())
+    }
+}
+
+/// The secrets an app covers.
+fn covered(c: &Context, app: &ConnectedApp) -> CliResult<Vec<SecretInfo>> {
+    let key = app.scope_key();
+    let v = c.visibility();
+    Ok(c.store.list()?.into_iter().filter(|s| key.covers(s) && !v.is_app_only(s)).collect())
+}
+
+/// Adds the app's program to the command rules that leave it out (for its covered secrets), or warns.
+fn fix_command_rules(c: &mut Context, app: &ConnectedApp, allow: bool) -> CliResult<()> {
+    let catalog = CategoryCatalog::default();
+    let blocked = app.blocked_by_command_rules(&covered(c, app)?, &catalog);
+    if blocked.is_empty() {
+        return Ok(());
+    }
+    if !allow {
+        info(&color::yellow(&format!(
+            "⚠ {} {} a command rule that doesn't list {}, so the app can't read {} directly (it can still hand {} to an allowed program with keylo run). Add --allow-commands to list it.",
+            blocked.join(", "),
+            if blocked.len() == 1 { "has" } else { "have" },
+            app.command_rule(),
+            if blocked.len() == 1 { "it" } else { "them" },
+            if blocked.len() == 1 { "it" } else { "them" },
+        )));
+        return Ok(());
+    }
+    let rule = app.command_rule();
+    for name in &blocked {
+        let secret = c.store.get(name)?;
+        let mut rules = secret.info.commands.clone();
+        rules.push(rule.clone());
+        let mut d = SecretDraft::from_secret(&secret);
+        d.commands = Some(rules);
+        c.store.save(&d, Some(name))?;
+        info(&format!("Added {rule} to the command rule of '{name}'."));
+    }
+    Ok(())
+}
+
+fn rewrite_shortcuts(app: &mut ConnectedApp) {
+    if !os_apps::shortcuts_supported() {
+        info("Shortcuts can't be changed on this system. Start the app with: keylo launch NAME.");
+        return;
+    }
+    let keylo = std::path::PathBuf::from(crate::self_path());
+    let found = os_apps::find_shortcuts(&app.program, &app.name);
+    if found.is_empty() {
+        info("Found no shortcuts that start it. Start it with: keylo launch NAME (or make a shortcut to that).");
+        return;
+    }
+    for s in found {
+        if s.through_keylo {
+            info(&format!("{} ({}) already starts it through Keylo.", s.path, s.place));
+            continue;
+        }
+        match os_apps::rewrite_shortcut(&s.path, &keylo, &app.name, &app.program) {
+            Ok(rec) => {
+                info(&format!("Changed {} ({}) to start it through Keylo.", s.path, s.place));
+                app.shortcuts.retain(|r| r.path != rec.path);
+                app.shortcuts.push(rec);
+            }
+            Err(e) => info(&color::yellow(&format!("⚠ Couldn't change {}: {e}", s.path))),
+        }
+    }
+}
+
+fn add(c: &mut Context, args: &Args) -> CliResult<i32> {
+    let name = args.positional(1, "app name")?;
+    let program = args.option("program");
+    let scope = scope_args(args)?;
+    let allow_commands = args.flag("allow-commands");
+    let with_shortcuts = args.flag("shortcuts");
+    args.throw_on_unknown(Some(2))?;
+    let Some(program) = program else { usage!("Say which program: keylo apps add NAME --program PATH (or the name of an installed app; keylo apps installed lists them).") };
+    apps::check_name(&c.config, &name, None)?;
+    let program = resolve_program(&program)?;
+    if let Some(other) = c.config.apps.iter().find(|a| apps::same_program(&a.program, &program)) {
+        usage!("{program} is already the app '{}'. Change it with: keylo apps set '{}' …", other.name, other.name);
+    }
+    let mut app = ConnectedApp::new(&name, &program, apps::fingerprint(Path::new(&program))?);
+    scope.apply(c, &mut app)?;
+    c.mutate(&format!("add the app '{}' ({program}), which may use {}", app.name, scope_text(&app)))?;
+    fix_command_rules(c, &app, allow_commands)?;
+    if with_shortcuts {
+        rewrite_shortcuts(&mut app);
+    }
+    let name = app.name.clone();
+    c.config.apps.push(app);
+    c.config.save()?;
+    info(&format!("Added '{name}'. Start it with: keylo launch \"{name}\"{}", if with_shortcuts { " (or its shortcuts)." } else { "." }));
+    Ok(0)
+}
+
+fn find_index(c: &Context, name: &str) -> CliResult<usize> {
+    match apps::find(&c.config, name) {
+        Some(a) => Ok(c.config.apps.iter().position(|x| x.id == a.id).unwrap_or(0)),
+        None => usage!("No app '{name}'. 'keylo apps' lists them."),
+    }
+}
+
+fn set(c: &mut Context, args: &Args) -> CliResult<i32> {
+    let name = args.positional(1, "app name")?;
+    let program = args.option("program");
+    let rename = args.option("rename");
+    let scope = scope_args(args)?;
+    let allow_commands = args.flag("allow-commands");
+    args.throw_on_unknown(Some(2))?;
+    let i = find_index(c, &name)?;
+    let mut app = c.config.apps[i].clone();
+    if let Some(r) = &rename {
+        apps::check_name(&c.config, r, Some(&app.id))?;
+        app.name = r.trim().to_string();
+    }
+    if let Some(p) = &program {
+        app.program = resolve_program(p)?;
+        app.fingerprint = apps::fingerprint(Path::new(&app.program))?;
+    }
+    scope.apply(c, &mut app)?;
+    if app == c.config.apps[i] && !allow_commands {
+        usage!("Nothing to change. Use --program, --rename, --secret/--category/--all, --changes or --allow-commands.");
+    }
+    c.mutate(&format!("change the app '{}'", c.config.apps[i].name))?;
+    fix_command_rules(c, &app, allow_commands)?;
+    if rename.is_some() && !app.shortcuts.is_empty() {
+        info("Its shortcuts use the old name: run keylo apps shortcuts NAME --rewrite to update them.");
+    }
+    c.config.apps[i] = app;
+    c.config.save()?;
+    info("Saved. A run that's already going keeps what it had; the next launch gets this.");
+    Ok(0)
+}
+
+// ------------------------------------------------------------------------------ remove / shortcuts / approve
+
+fn restore_all(app: &mut ConnectedApp) {
+    let mut kept = Vec::new();
+    for rec in app.shortcuts.drain(..) {
+        match os_apps::restore_shortcut(&rec) {
+            Ok(()) => info(&format!("Put back {}.", rec.path)),
+            Err(e) => {
+                info(&color::yellow(&format!("⚠ Couldn't put back {}: {e}", rec.path)));
+                kept.push(rec);
+            }
+        }
+    }
+    app.shortcuts = kept;
+}
+
+fn remove(c: &mut Context, args: &Args) -> CliResult<i32> {
+    let name = args.positional(1, "app name")?;
+    args.throw_on_unknown(Some(2))?;
+    let i = find_index(c, &name)?;
+    let mut app = c.config.apps[i].clone();
+    c.mutate(&format!("remove the app '{}'", app.name))?;
+    restore_all(&mut app);
+    let running: Vec<String> = c.config.access_keys.iter().filter(|k| k.app.as_ref().is_some_and(|a| a.id == app.id)).map(|k| k.id.clone()).collect();
+    c.config.apps.remove(i);
+    c.config.save()?;
+    for id in running {
+        let _ = c.config.revoke_key(&id);
+    }
+    info(&format!("Removed '{}'. It can't use your secrets any more, including a run that's still going.", app.name));
+    Ok(0)
+}
+
+fn shortcuts(c: &mut Context, args: &Args) -> CliResult<i32> {
+    let name = args.positional(1, "app name")?;
+    let rewrite = args.flag("rewrite");
+    let restore = args.flag("restore");
+    args.throw_on_unknown(Some(2))?;
+    if rewrite && restore {
+        usage!("Pick one: --rewrite or --restore.");
+    }
+    let i = find_index(c, &name)?;
+    let mut app = c.config.apps[i].clone();
+    if !rewrite && !restore {
+        if !os_apps::shortcuts_supported() {
+            info("Shortcuts can't be changed on this system.");
+            return Ok(0);
+        }
+        let found = os_apps::find_shortcuts(&app.program, &app.name);
+        if found.is_empty() {
+            info("Found no shortcuts that start it.");
+        }
+        for s in &found {
+            println!("{}  {}  ({})", if s.through_keylo { "through Keylo" } else { "direct       " }, s.path, s.place);
+        }
+        if found.iter().any(|s| !s.through_keylo) {
+            info(&format!("Change them with: keylo apps shortcuts \"{}\" --rewrite", app.name));
+        }
+        return Ok(0);
+    }
+    c.mutate(&format!("{} the shortcuts of '{}'", if rewrite { "change" } else { "put back" }, app.name))?;
+    if rewrite {
+        rewrite_shortcuts(&mut app);
+    } else {
+        restore_all(&mut app);
+    }
+    c.config.apps[i] = app;
+    c.config.save()?;
+    Ok(0)
+}
+
+fn approve(c: &mut Context, args: &Args) -> CliResult<i32> {
+    let name = args.positional(1, "app name")?;
+    args.throw_on_unknown(Some(2))?;
+    let i = find_index(c, &name)?;
+    let now = apps::fingerprint(Path::new(&c.config.apps[i].program))?;
+    if now == c.config.apps[i].fingerprint {
+        info("It hasn't changed since you approved it.");
+        return Ok(0);
+    }
+    c.mutate(&format!("allow the new version of '{}' ({})", c.config.apps[i].name, c.config.apps[i].program))?;
+    c.config.apps[i].fingerprint = now;
+    c.config.save()?;
+    info("Approved this version.");
+    Ok(0)
+}
+
+// ------------------------------------------------------------------------------ launch
+
+pub fn launch_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
+    let name = args.positional(0, "app name")?;
+    args.throw_on_unknown(Some(1))?;
+    if access::is_present_in_environment() || keylo_core::gate::is_sealed_context() {
+        usage!("An app or agent can't launch another app through Keylo; start it yourself.");
+    }
+    let i = find_index(c, &name)?;
+    let app = c.config.apps[i].clone();
+    if !Path::new(&app.program).is_file() {
+        fail!("{} isn't there any more. If the app moved, point Keylo at it: keylo apps set \"{}\" --program PATH", app.program, app.name);
+    }
+    // Clear out keys of earlier runs whose launcher was killed (revoking needs no approval).
+    for id in apps::stale_launch_keys(&c.config, &os_apps::process_alive) {
+        let _ = c.config.revoke_key(&id);
+    }
+    let now = apps::fingerprint(Path::new(&app.program))?;
+    let changed = now != app.fingerprint;
+    if changed {
+        info(&color::yellow(&format!("{} changed since you approved it (an update?). Approve this version to start it.", app.program)));
+        c.mutate(&format!("start '{}': its program changed since you approved it. Allow this version?", app.name))?;
+        c.config.apps[i].fingerprint = now;
+    } else {
+        c.mutate(&format!("start '{}', which may use {}", app.name, scope_text(&app)))?;
+    }
+    let (key, token) = app.launch_key(std::process::id());
+    let key_id = key.id.clone();
+    c.config.access_keys.push(key);
+    c.config.save()?;
+    let _ = access::audit("launch", &[], c.config.access_keys.iter().find(|k| k.id == key_id), "you (cli)");
+
+    detach_console();
+    let mut cmd = std::process::Command::new(&app.program);
+    cmd.args(&args.rest)
+        .env(access::ENVIRONMENT_VARIABLE, &token)
+        .env("KEYLO_APP", &app.name)
+        .env("KEYLO_EXE", crate::self_path())
+        .env_remove("KEYLO_SHELL_KEY")
+        .env_remove(keylo_core::gate::SEALED_ENV);
+    let result = cmd.status();
+    // The run is over: its key goes, whatever happened.
+    let _ = c.config.revoke_key(&key_id);
+    match result {
+        Ok(status) => Ok(status.code().unwrap_or(1)),
+        Err(e) => fail!("Couldn't start {}: {e}", app.program),
+    }
+}
+
+/// Started from a shortcut, keylo has a console window of its own: let it go, so only the app shows.
+/// (From a terminal, the console is shared and stays.)
+#[cfg(windows)]
+fn detach_console() {
+    use windows::Win32::System::Console::{FreeConsole, GetConsoleProcessList};
+    let mut pids = [0u32; 4];
+    if unsafe { GetConsoleProcessList(&mut pids) } == 1 {
+        let _ = unsafe { FreeConsole() };
+    }
+}
+#[cfg(not(windows))]
+fn detach_console() {}
+
+// ------------------------------------------------------------------------------ call
+
+/// keylo call [METHOD] URL --auth SECRET …: an API call with a secret, made by Keylo. For an app Keylo
+/// launched (or any holder of an access key); the app never sees the secret.
+pub fn call_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
+    let auth = args.option("auth");
+    let scheme = args.option("scheme");
+    let auth_name = args.option("auth-name");
+    let username = args.option("username");
+    let headers = args.options("header");
+    let query = args.options("query");
+    let uses = args.options("use");
+    let body = args.option("body");
+    let reason = args.option("reason");
+    let timeout = args.option("timeout");
+    args.throw_on_unknown(Some(2))?;
+    if c.key().is_none() {
+        usage!("keylo call is for apps Keylo starts and for agents: it needs their access key in {}. To call an API yourself, use keylo run with curl.", access::ENVIRONMENT_VARIABLE);
+    }
+    let (method, url) = match (args.optional_positional(0), args.optional_positional(1)) {
+        (Some(m), Some(u)) => (m.to_uppercase(), u),
+        (Some(u), None) => ("GET".to_string(), u),
+        _ => usage!("Use: keylo call [METHOD] URL --auth SECRET (see keylo help)."),
+    };
+    let mut m = Map::new();
+    m.insert("url".into(), json!(url));
+    m.insert("method".into(), json!(method));
+    if let Some(secret) = auth {
+        let mut a = Map::new();
+        a.insert("secret".into(), json!(secret));
+        if let Some(s) = scheme {
+            a.insert("scheme".into(), json!(s.to_lowercase()));
+        }
+        if let Some(n) = auth_name {
+            a.insert("name".into(), json!(n));
+        }
+        if let Some(u) = username {
+            a.insert("username".into(), json!(u));
+        }
+        m.insert("auth".into(), Value::Object(a));
+    }
+    let pairs = |list: &[String], sep: char, what: &str| -> CliResult<Map<String, Value>> {
+        let mut out = Map::new();
+        for item in list {
+            let Some((k, v)) = item.split_once(sep) else { usage!("{what} expects {}, got '{item}'.", if sep == ':' { "'Name: value'" } else { "NAME=VALUE" }) };
+            out.insert(k.trim().to_string(), json!(v.trim()));
+        }
+        Ok(out)
+    };
+    if !headers.is_empty() {
+        m.insert("headers".into(), Value::Object(pairs(&headers, ':', "--header")?));
+    }
+    if !query.is_empty() {
+        m.insert("query".into(), Value::Object(pairs(&query, '=', "--query")?));
+    }
+    if !uses.is_empty() {
+        m.insert("secrets".into(), Value::Object(pairs(&uses, '=', "--use")?));
+    }
+    if let Some(b) = body {
+        // JSON stays JSON (sent with Content-Type: application/json); anything else is sent as text.
+        let v = serde_json::from_str::<Value>(&b).ok().filter(|v| v.is_object() || v.is_array()).unwrap_or(Value::String(b));
+        m.insert("body".into(), v);
+    }
+    if let Some(r) = reason {
+        m.insert("reason".into(), json!(r));
+    }
+    if let Some(t) = timeout {
+        match t.parse::<i64>() {
+            Ok(n) => m.insert("timeout_seconds".into(), json!(n)),
+            Err(_) => usage!("--timeout takes a number of seconds."),
+        };
+    }
+    crate::mcp::call_once(m)
+}

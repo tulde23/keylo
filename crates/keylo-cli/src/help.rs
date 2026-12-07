@@ -82,6 +82,20 @@ const SECTIONS: &[Section] = &[
         ],
     },
     Section {
+        title: "APPS KEYLO STARTS",
+        entries: &[
+            e("apps", "[--json]", "List the apps Keylo starts with access to chosen secrets"),
+            e("apps installed", "[FILTER] [--json]", "The apps installed on this computer, from the system's own list (Start menu and installed programs on Windows, Applications on macOS, desktop entries on Linux)"),
+            e("apps add", "NAME --program PATH|APP [--all | --secret S... --category C...] [--changes allow|ask|block] [--allow-commands] [--shortcuts]", "Add an app: its program (a path, or the name of an installed app) is pinned by a fingerprint of the file. --allow-commands adds it to the command rules of its secrets that leave it out (otherwise it can't read those itself). --shortcuts changes its shortcuts to start it through Keylo"),
+            e("apps set", "NAME [--program PATH|APP] [--rename NEW] [--all | --secret S... --category C...] [--changes allow|ask|block] [--allow-commands]", "Change an app. Giving any of --all, --secret or --category replaces what it may use"),
+            e("apps shortcuts", "NAME [--rewrite | --restore]", "List the shortcuts that start an app; --rewrite starts them through Keylo (same icon and folder), --restore puts them back"),
+            e("apps approve", "NAME", "Approve a new version of an app's program (after an update) without starting it"),
+            e("apps remove", "NAME", "Remove an app: its shortcuts are put back, and a run in progress loses access"),
+            e("launch", "NAME [-- ARGS]", "Start an app with a key for this run only (asks {v} first; a changed program asks you to approve the new version). The app reads values with keylo get / keylo otp, hands them to programs with keylo run and calls APIs with keylo call. The key ends when the app closes"),
+            e("call", "[METHOD] URL --auth SECRET [--scheme bearer|basic|header|query] [--auth-name NAME] [--username U] [--header 'Name: value']... [--query K=V]... [--use PLACEHOLDER=SECRET]... [--body TEXT|JSON] [--reason TEXT]", "Call an API with a secret Keylo adds (an app it started, or another holder of an access key). The caller never sees the secret; egress allowlists, the key's change setting and approvals apply, as for call_with_secrets"),
+        ],
+    },
+    Section {
         title: "BACKUP",
         entries: &[
             e("backup", "FILE [--force] [--password-stdin]", "Encrypted, password-protected backup of everything"),

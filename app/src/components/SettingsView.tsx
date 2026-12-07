@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Clock, Fingerprint, Folder, FolderSync, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Settings2, Shapes, ShieldCheck, ShieldOff, Stethoscope, TerminalSquare, type LucideIcon } from "lucide-react";
-import { api, type CategorySummary, type ClaudeStatus, type AccessKey, type AppInfo, type ChangePolicy, type KeyInput, type Secret, type SecretType, type Settings } from "../api";
+import InfoTip from "./InfoTip";
+import { api, type CategorySummary, type ClaudeStatus, type AccessKey, type AppInfo, type ChangePolicy, type KeyInput, type KeyScope, type Secret, type SecretType, type Settings } from "../api";
 import { buildCategoryTree, isUnder, visibleNodes } from "../categoryTree";
 import TypesSection from "./TypesSection";
 import BackupSection from "./BackupSection";
@@ -119,7 +120,7 @@ export default function SettingsView(props: {
       </nav>
       <div className="settings-main">
       <header className="settings-header">
-        <h1>{TABS.find((t) => t.id === tab)?.label}</h1>
+        <h1>{TABS.find((t) => t.id === tab)?.label} <InfoTip topic={`settings.${tab}`} /></h1>
       </header>
       <div className="settings-content" role="tabpanel" aria-label={TABS.find((t) => t.id === tab)?.label}>
 
@@ -268,22 +269,6 @@ export function KeyEditor(props: {
   const [names, setNames] = useState<string[]>(e?.secrets ?? []);
   const [expires, setExpires] = useState<string>("");
   const [changes, setChanges] = useState<ChangePolicy>(e?.changes ?? "allow");
-  const [query, setQuery] = useState("");
-
-  const same = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" }) === 0;
-  const toggle = (list: string[], set: (l: string[]) => void, v: string) =>
-    set(list.some((x) => same(x, v)) ? list.filter((x) => !same(x, v)) : [...list, v]);
-  // What the key covers, as Keylo decides it: a chosen category (or any ancestor of it), or the
-  // secret by name. A category covers its whole subtree, so picking "Product Development" covers
-  // "Product Development/AWS".
-  const viaCategory = (s: Secret) => (s.category ? cats.find((c) => isUnder(s.category!, c)) : undefined);
-  const covered = props.secrets.filter((s) => viaCategory(s) || names.some((n) => same(n, s.name)));
-  const shown = props.secrets.filter((s) => {
-    const q = query.trim().toLowerCase();
-    return !q || s.name.toLowerCase().includes(q) || (s.category ?? "").toLowerCase().includes(q);
-  });
-  const typeOf = (s: Secret) => props.types.find((t) => t.id === s.type);
-  const categoryOf = (s: Secret) => props.categories.find((c) => s.category && same(c.name, s.category));
 
   const save = async () => {
     const input: KeyInput = { name, scope, categories: cats, secrets: names, expiresDays: expires ? Number(expires) : null, changes };
@@ -311,8 +296,48 @@ export function KeyEditor(props: {
             <input value={name} onChange={(ev) => setName(ev.target.value)} />
           </label>
         )}
+        <ScopePicker scope={scope} setScope={setScope} cats={cats} setCats={setCats} names={names} setNames={setNames}
+          categories={props.categories} secrets={props.secrets} types={props.types} />
+        <ChangesPicker changes={changes} setChanges={setChanges} />
+        {!e && (
+          <label className="form-row">
+            <span>Expires after (days, empty = never)</span>
+            <input type="number" min={1} value={expires} onChange={(ev) => setExpires(ev.target.value)} />
+          </label>
+        )}
+      </div>
+    </Drawer>
+  );
+}
+
+/** What a key or an app may use without asking: everything, or chosen folders and secrets. */
+export function ScopePicker(props: {
+  scope: KeyScope; setScope: (s: KeyScope) => void;
+  cats: string[]; setCats: (c: string[]) => void;
+  names: string[]; setNames: (n: string[]) => void;
+  categories: CategorySummary[]; secrets: Secret[]; types: SecretType[];
+  legend?: string;
+}) {
+  const { scope, setScope, cats, setCats, names, setNames } = props;
+  const [query, setQuery] = useState("");
+  const same = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" }) === 0;
+  const toggle = (list: string[], set: (l: string[]) => void, v: string) =>
+    set(list.some((x) => same(x, v)) ? list.filter((x) => !same(x, v)) : [...list, v]);
+  // What it covers, as Keylo decides it: a chosen category (or any ancestor of it), or the secret by
+  // name. A category covers its whole subtree, so picking "Product Development" covers
+  // "Product Development/AWS".
+  const viaCategory = (s: Secret) => (s.category ? cats.find((c) => isUnder(s.category!, c)) : undefined);
+  const covered = props.secrets.filter((s) => viaCategory(s) || names.some((n) => same(n, s.name)));
+  const shown = props.secrets.filter((s) => {
+    const q = query.trim().toLowerCase();
+    return !q || s.name.toLowerCase().includes(q) || (s.category ?? "").toLowerCase().includes(q);
+  });
+  const typeOf = (s: Secret) => props.types.find((t) => t.id === s.type);
+  const categoryOf = (s: Secret) => props.categories.find((c) => s.category && same(c.name, s.category));
+  return (
+    <>
         <fieldset className="radio-group">
-          <legend>It can use, without asking</legend>
+          <legend>{props.legend ?? "It can use, without asking"}</legend>
           <label className="radio">
             <input type="radio" checked={scope === "selected"} onChange={() => setScope("selected")} />
             <span><strong>Selected folders and secrets</strong><small className="muted">Anything else asks you first.</small></span>
@@ -389,6 +414,13 @@ export function KeyEditor(props: {
             </div>
           </>
         )}
+    </>
+  );
+}
+
+/** What happens to an API call that changes something: allow, ask or block. */
+export function ChangesPicker({ changes, setChanges }: { changes: ChangePolicy; setChanges: (c: ChangePolicy) => void }) {
+  return (
         <fieldset className="radio-group">
           <legend>When it calls an API to change something</legend>
           <label className="radio">
@@ -405,14 +437,6 @@ export function KeyEditor(props: {
           </label>
           <small className="muted">A change is any request but GET or HEAD. This covers API calls Keylo makes. It can't see inside commands, so limit those with a command allowlist.</small>
         </fieldset>
-        {!e && (
-          <label className="form-row">
-            <span>Expires after (days, empty = never)</span>
-            <input type="number" min={1} value={expires} onChange={(ev) => setExpires(ev.target.value)} />
-          </label>
-        )}
-      </div>
-    </Drawer>
   );
 }
 

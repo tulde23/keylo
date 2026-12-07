@@ -4,6 +4,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod apps;
 mod commands;
 mod diag;
 mod files;
@@ -144,6 +145,13 @@ fn main() {
             commands::create_key,
             commands::update_key,
             commands::revoke_key,
+            apps::connected_apps,
+            apps::installed_apps,
+            apps::pick_program,
+            apps::app_plan,
+            apps::save_app,
+            apps::remove_app,
+            apps::launch_app,
             commands::audit_log,
             commands::generate_password,
             commands::generate_passphrase,

@@ -67,8 +67,10 @@ pub(crate) fn rewrite_grants(config: &mut KeyloConfig, renames: &[(String, Strin
         return 0;
     }
     let mut changed = 0;
-    for key in &mut config.access_keys {
-        for entry in &mut key.secrets {
+    // Access keys and the apps Keylo launches grant secrets the same way.
+    let lists = config.access_keys.iter_mut().map(|k| &mut k.secrets).chain(config.apps.iter_mut().map(|a| &mut a.secrets));
+    for secrets in lists {
+        for entry in secrets.iter_mut() {
             if let Some((_, new)) = renames.iter().find(|(old, _)| eq_ic(old, entry)) {
                 if entry != new {
                     *entry = new.clone();
@@ -78,7 +80,7 @@ pub(crate) fn rewrite_grants(config: &mut KeyloConfig, renames: &[(String, Strin
         }
         // A move onto a name the key already granted leaves one entry.
         let mut seen: Vec<String> = Vec::new();
-        key.secrets.retain(|s| {
+        secrets.retain(|s| {
             let fresh = !seen.iter().any(|x| eq_ic(x, s));
             seen.push(s.clone());
             fresh
@@ -95,6 +97,9 @@ pub(crate) fn rewrite_folder_grants(config: &mut KeyloConfig, folders: &[(String
     let mut changed = 0;
     for key in &mut config.access_keys {
         changed += rewrite_paths(&mut key.categories, folders, keep_old);
+    }
+    for app in &mut config.apps {
+        changed += rewrite_paths(&mut app.categories, folders, keep_old);
     }
     changed
 }
@@ -147,6 +152,7 @@ mod tests {
             expires: None,
             sandboxed: false,
             changes: Default::default(),
+            app: None,
         }
     }
 

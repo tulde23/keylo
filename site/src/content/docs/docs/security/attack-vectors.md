@@ -29,7 +29,8 @@ vault is unlocked, Keylo **can't tell your own process from one you started**. T
 local secrets manager, and Keylo is built around it:
 
 - **Reveal is never ambient.** Showing or copying a value needs a fresh check every time. Access keys
-  can never read a value.
+  can never read a value. The one exception is a run of an [app Keylo starts](/docs/launch-apps/):
+  you approve each start, its program is pinned by a fingerprint, and its key ends when it closes.
 - **Bulk reveal isn't on the command line.** Plain-text export and bulk import are in the app only.
 - **Use is bounded.** Command allowlists apply to `keylo run` and `run_with_secrets` alike, before the
   value is read; output is redacted when it's captured.

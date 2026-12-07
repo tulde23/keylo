@@ -17,6 +17,7 @@ import SecretEditor from "./components/SecretEditor";
 import SettingsView from "./components/SettingsView";
 import { pendingText } from "./components/SyncSection";
 import AgentsView from "./components/AgentsView";
+import AppsView from "./components/AppsView";
 import type { LaunchRequest } from "./components/SandboxesView";
 import CommandPalette, { type PaletteActions } from "./components/CommandPalette";
 import type { SandboxProfile } from "./api";
@@ -358,6 +359,7 @@ function Shell() {
       setLaunch({ nonce: Date.now(), initial });
     },
     showAgents: () => go("agents"),
+    showApps: () => go("apps"),
     newSecret,
     openSecret: (name) => { if (!isSecretsView) setView("all"); setSelected(name); },
     lock,
@@ -390,6 +392,8 @@ function Shell() {
         onSettings={() => { if (view === "settings") { setView("home"); } else { openSettings("general"); } setQuery(""); setSelected(null); }}
         onSandboxes={() => { setView("agents"); setQuery(""); setSelected(null); }}
         sandboxesActive={view === "agents"}
+        onApps={() => go("apps")}
+        appsActive={view === "apps"}
         onPalette={() => setPaletteOpen(true)}
         onSecurity={() => showSecurity()}
         securityActive={view === "security" || view === "activity"}
@@ -449,7 +453,9 @@ function Shell() {
             onMoveSecrets={(names) => setMoving({ kind: "secrets", names })}
           />
         ) : view === "agents" ? (
-          <AgentsView info={info} secrets={secrets} types={types} categories={categories} categoryOf={categoryOf} run={run} version={dataVersion} launch={launch} onLock={lock} />
+          <AgentsView info={info} secrets={secrets} types={types} categories={categories} categoryOf={categoryOf} run={run} version={dataVersion} launch={launch} onApps={() => go("apps")} onLock={lock} />
+        ) : view === "apps" ? (
+          <AppsView info={info} secrets={secrets} types={types} categories={categories} run={run} version={dataVersion} />
         ) : view === "security" || view === "activity" ? (
           <SecurityView run={run} version={dataVersion} tab={view === "activity" ? "activity" : securityTab}
             onTab={(t) => { setSecurityTab(t); setView("security"); }} onOpenSecret={setSelected} />

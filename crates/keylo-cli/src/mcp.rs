@@ -179,6 +179,30 @@ pub fn serve(_c: Context) -> CliResult<i32> {
     Ok(0)
 }
 
+/// `keylo call`: one `call_with_secrets` request from the command line, for an app Keylo launched (or
+/// any holder of an access key). The same checks as the MCP tool: scope, egress allowlist, changes,
+/// approvals, response scrubbing. Prints what the tool returns; exit code 1 if it refused or failed.
+pub fn call_once(args: Map<String, Value>) -> CliResult<i32> {
+    let server = Server {
+        store: SecretStore::default(),
+        types: SecretTypeCatalog::default(),
+        out: Mutex::new(std::io::stdout()),
+        redactor: Mutex::new(OutputRedactor::new()),
+        approved: Mutex::new(HashMap::new()),
+        approval: Mutex::new(()),
+    };
+    match server.call(&args) {
+        Ok(text) => {
+            println!("{text}");
+            Ok(0)
+        }
+        Err(ToolError(m)) => {
+            crate::terminal::info(&format!("{} {m}", crate::color::red("keylo:")));
+            Ok(1)
+        }
+    }
+}
+
 fn error(id: Value, code: i32, message: &str) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
 }

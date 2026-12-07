@@ -42,6 +42,7 @@ export default defineConfig({
             'docs/app-only',
             'docs/egress-and-command-rules',
             'docs/keylo-shell',
+            'docs/launch-apps',
             'docs/mcp-tools',
             'docs/servers-and-containers',
           ],

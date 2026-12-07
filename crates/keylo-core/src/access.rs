@@ -135,6 +135,20 @@ pub struct AccessKey {
     /// What happens to an API call that changes something. See [`ChangePolicy`].
     #[serde(default, skip_serializing_if = "ChangePolicy::is_allow")]
     pub changes: ChangePolicy,
+    /// A key Keylo made for one run of an app it launched (`keylo launch`). It lives as long as that
+    /// run, and lets the app read the values it covers (see [`crate::apps`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<AppLaunch>,
+}
+
+/// Which app a launch key belongs to, and the `keylo launch` process that holds it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppLaunch {
+    /// The app's id in `config.apps`.
+    pub id: String,
+    /// The `keylo launch` process: the key is revoked when it ends (or found stale later).
+    pub pid: u32,
 }
 
 impl AccessKey {
@@ -151,11 +165,12 @@ impl AccessKey {
     }
 
     /// Whether this key alone allows `op` on every one of `secrets`. Browsing is always allowed;
-    /// reading values never is (that always needs the user).
+    /// reading values never is (that always needs the user), except for an app Keylo launched, which
+    /// may read what its key covers (the caller still checks command rules).
     pub fn allows(&self, op: SecretOperation, secrets: &[SecretInfo]) -> bool {
         match op {
             SecretOperation::Browse => true,
-            SecretOperation::Get => false,
+            SecretOperation::Get => self.app.is_some() && !secrets.is_empty() && secrets.iter().all(|s| self.covers(s)),
             SecretOperation::Run => !secrets.is_empty() && secrets.iter().all(|s| self.covers(s)),
         }
     }
@@ -184,6 +199,7 @@ pub fn create(name: &str, expires_days: Option<i64>) -> (AccessKey, String) {
         expires: expires_days.map(|d| created + Duration::days(d)),
         sandboxed: false,
         changes: ChangePolicy::Allow,
+        app: None,
     };
     (key, token)
 }
@@ -231,12 +247,21 @@ pub fn env_key_is_sandboxed(config: &KeyloConfig) -> bool {
     from_environment(config).is_some_and(|k| k.sandboxed)
 }
 
-/// Adds secrets to a key's scope, e.g. after "Always allow" in an approval.
+/// Adds secrets to a key's scope, e.g. after "Always allow" in an approval. For an app's launch key,
+/// the app gets them too, so the next launch has them.
 pub fn grant(config: &mut KeyloConfig, key_id: &str, secrets: &[String]) -> bool {
     let Some(key) = config.access_keys.iter_mut().find(|k| k.id == key_id) else { return false };
     for s in secrets {
         if !key.secrets.iter().any(|k| eq_ic(k, s)) {
             key.secrets.push(s.clone());
+        }
+    }
+    let app = key.app.as_ref().map(|a| a.id.clone());
+    if let Some(app) = config.apps.iter_mut().find(|a| Some(&a.id) == app.as_ref()) {
+        for s in secrets {
+            if !app.secrets.iter().any(|k| eq_ic(k, s)) {
+                app.secrets.push(s.clone());
+            }
         }
     }
     true

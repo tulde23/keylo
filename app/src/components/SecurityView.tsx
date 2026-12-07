@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Activity, Copy, Gauge, KeyRound, RefreshCw, ShieldCheck, Wrench, ListChecks, ChevronRight, CheckCircle2 } from "lucide-react";
+import InfoTip from "./InfoTip";
 import { api, bandClass, type HealthFinding, type HealthReport, type PostureReport } from "../api";
 import type { Run } from "../App";
 import SecuritySection from "./SecuritySection";
@@ -59,7 +60,7 @@ export default function SecurityView({ run, version, tab, onTab, onOpenSecret }:
   return (
     <div className="security-view">
       <nav className="security-nav" role="tablist" aria-label="Security" aria-orientation="vertical">
-        <h2 className="security-nav-title"><ShieldCheck size={18} aria-hidden /> Security</h2>
+        <h2 className="security-nav-title"><ShieldCheck size={18} aria-hidden /> Security <InfoTip topic="security" /></h2>
         {TABS.map((t) => {
           const b = badge(t.id);
           return (
@@ -109,7 +110,7 @@ function ScoreTab({ report, health, checking, onCheck, onTab }: {
   return (
     <main className="page wide security-page">
       <div className="security-head">
-        <h1 className="page-title"><ShieldCheck size={22} /> Score</h1>
+        <h1 className="page-title"><ShieldCheck size={22} /> Score <InfoTip topic="security.score" /></h1>
         <p className="muted">How safe your vault is, and what to fix first.</p>
       </div>
       <div className="score-cards">
@@ -172,7 +173,7 @@ function PasswordsTab({ health, checking, onCheck, onOpenSecret }: {
     <main className="page wide security-page">
       <div className="card-header security-head">
         <div>
-          <h1 className="page-title"><KeyRound size={22} /> Passwords</h1>
+          <h1 className="page-title"><KeyRound size={22} /> Passwords <InfoTip topic="security.passwords" /></h1>
           <p className="muted">Checks every saved password for weak, reused and old ones, and which secrets agents can reach. It runs on this device; nothing is sent anywhere.</p>
         </div>
         <button className="button primary" disabled={checking} onClick={onCheck}>
@@ -237,7 +238,7 @@ function ToolsTab() {
   return (
     <main className="page wide security-page">
       <div className="security-head">
-        <h1 className="page-title"><Wrench size={22} /> Tools</h1>
+        <h1 className="page-title"><Wrench size={22} /> Tools <InfoTip topic="security.tools" /></h1>
         <p className="muted">Make a strong password or passphrase. Nothing here is saved unless you paste it into a secret.</p>
       </div>
       <Generator kind="password" />

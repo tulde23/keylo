@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Activity, Bot, Box, Globe, KeyRound, Lock, Plus, Search, Settings, ShieldCheck } from "lucide-react";
+import { Activity, AppWindow, Bot, Box, Globe, KeyRound, Lock, Plus, Search, Settings, ShieldCheck } from "lucide-react";
 import type { Secret } from "../api";
 import { shortcut } from "./ui";
 
 export interface PaletteActions {
   newSandbox: (secrets?: string[]) => void;
   showAgents: () => void;
+  showApps: () => void;
   newSecret: () => void;
   openSecret: (name: string) => void;
   lock: () => void;
@@ -82,7 +83,8 @@ export default function CommandPalette({ secrets, actions, verifier, onClose }: 
 
     const commands: (Item & { words: string })[] = [
       { key: "new-sandbox", words: "sandbox new start run agent claude shell", icon: <Box size={16} />, title: "New sandbox…", sub: "Run an agent with only the secrets you pick", run: () => actions.newSandbox() },
-      { key: "agents", words: "agents apps connect claude desktop code cursor revoke keys sandboxes", icon: <Bot size={16} />, title: "Go to Agents", sub: "What each app may use; connect Claude Desktop", run: actions.showAgents },
+      { key: "agents", words: "agents ai connect claude desktop code cursor revoke keys sandboxes", icon: <Bot size={16} />, title: "Go to Agents", sub: "What each AI app may use; connect Claude Desktop", run: actions.showAgents },
+      { key: "apps", words: "apps launch start program sign in login password code shortcut trading", icon: <AppWindow size={16} />, title: "Go to Apps", sub: "Programs that sign in with your secrets", run: actions.showApps },
       { key: "allow", words: "allow egress limit send host network", icon: <Globe size={16} />, title: "Limit where a secret may be sent…", sub: "Type: allow NAME HOST", tag: "Change", run: () => setQ("allow ") },
       { key: "new-secret", words: "add new secret create", icon: <Plus size={16} />, title: "Add a secret…", sub: shortcut("N"), tag: "Change", run: actions.newSecret },
       { key: "lock", words: "lock", icon: <Lock size={16} />, title: "Lock Keylo now", sub: shortcut("L"), run: actions.lock },

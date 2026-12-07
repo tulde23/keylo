@@ -16,7 +16,7 @@ export default function AccessKeysSection({ keys, claude, platform, verifierName
   onRevoke: (k: AccessKey) => void;
   onOpenAgents?: () => void;
 }) {
-  const isTemporary = (k: AccessKey) => k.sandboxed || /^keylo (shell|sandbox) /.test(k.name);
+  const isTemporary = (k: AccessKey) => k.sandboxed || !!k.app || /^keylo (shell|sandbox) /.test(k.name);
   const own = keys.filter((k) => !isTemporary(k));
   const temporary = keys.filter(isTemporary);
   const claudeOk = !!(claude?.registered && claude.keyName && claude.pointsAt);
@@ -61,9 +61,9 @@ export default function AccessKeysSection({ keys, claude, platform, verifierName
 
       {temporary.length > 0 && (
         <section className="card">
-          <h3 className="key-group-title"><SquareTerminal size={16} aria-hidden /> Sandbox keys</h3>
+          <h3 className="key-group-title"><SquareTerminal size={16} aria-hidden /> Temporary keys</h3>
           <p className="muted small-text">
-            Each sandbox gets its own key, revoked when the sandbox ends. Revoking one now cuts that sandbox off from your secrets.
+            Each sandbox, and each run of an app Keylo starts, gets its own key, revoked when it ends. Revoking one now cuts it off from your secrets.
             {onOpenAgents && <> <button className="linklike" onClick={onOpenAgents}>See sandboxes</button></>}
           </p>
           <ul className="key-list">
@@ -74,7 +74,7 @@ export default function AccessKeysSection({ keys, claude, platform, verifierName
                   <strong>{k.name}</strong>
                   <span className="muted">{scopeText(k)} · started {timeAgo(k.created)}</span>
                 </div>
-                <button className="icon-button danger" onClick={() => onRevoke(k)} aria-label={`Revoke ${k.name}`} title="Revoke: cuts the sandbox off from your secrets"><Trash2 size={16} /></button>
+                <button className="icon-button danger" onClick={() => onRevoke(k)} aria-label={`Revoke ${k.name}`} title="Revoke: cuts it off from your secrets"><Trash2 size={16} /></button>
               </li>
             ))}
           </ul>

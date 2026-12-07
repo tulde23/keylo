@@ -72,7 +72,7 @@ A key also sets what happens when the agent calls an API to **change** something
 
 ## Make a key
 
-**App:** the **Agents** page, then **Connect an app** (or **Settings → Access keys**).
+**App:** the **Agents** page, then **Add** (or **Settings → Access keys**).
 
 **Terminal:**
 
@@ -86,6 +86,9 @@ keylo keys revoke "CI"
 ```
 
 `--add-to-claude` also connects Keylo to Claude Code with the new key.
+
+**Settings → Access keys** also lists temporary keys: one for each sandbox, and one for each run of an
+[app Keylo starts](/docs/launch-apps/). Each is revoked when its sandbox or app ends.
 
 ## Good habits
 

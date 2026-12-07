@@ -343,7 +343,53 @@ export interface AccessKey {
   sandboxed: boolean;
   /** API calls that change something (any method but GET or HEAD). */
   changes: ChangePolicy;
+  /** One run of an app Keylo launched (the app's id): revoked when the app exits. */
+  app: string | null;
 }
+
+/** An app Keylo launches with access to chosen secrets (`keylo launch`). */
+export interface ConnectedApp {
+  id: string;
+  name: string;
+  program: string;
+  scope: KeyScope;
+  categories: string[];
+  secrets: string[];
+  changes: ChangePolicy;
+  created: string;
+  /** Shortcuts Keylo changed to start it. */
+  shortcuts: string[];
+  /** Runs going on now. */
+  running: number;
+  /** The program isn't where it was. */
+  missing: boolean;
+  /** The program changed since it was approved (an update?): the next launch asks. */
+  changed: boolean;
+}
+
+/** An app from the system's list of installed apps. */
+export interface InstalledApp { name: string; program: string; publisher?: string }
+
+export interface AppInput {
+  id: string | null;
+  name: string;
+  program: string;
+  scope: KeyScope;
+  categories: string[];
+  secrets: string[];
+  changes: ChangePolicy;
+  /** Add the program to the command rules that leave it out. */
+  allowCommands: boolean;
+  /** Change its shortcuts to start it through Keylo (false puts changed ones back). */
+  shortcuts: boolean;
+}
+
+export interface FoundShortcut { path: string; place: string; throughKeylo: boolean }
+
+/** What saving an app would do: its shortcuts, and the secrets whose command rules leave it out. */
+export interface AppPlan { shortcuts: FoundShortcut[]; shortcutsSupported: boolean; blockedByCommands: string[]; commandRule: string }
+
+export interface AppSaveReport { id: string; rulesAdded: string[]; shortcutsChanged: string[]; problems: string[] }
 
 /** allow: like reads. ask: you allow each one, seeing the whole request. block: read-only. */
 export type ChangePolicy = "allow" | "ask" | "block";
@@ -785,7 +831,8 @@ export const api = {
   checkUpdate: () => invoke<UpdateInfo>("check_update"),
   installUpdate: () => invoke<void>("install_update"),
   openReleases: () => invoke<void>("open_releases"),
-  openDocs: () => invoke<void>("open_docs"),
+  /** Opens keylo.dev/docs, or one page of it (e.g. "launch-apps"). */
+  openDocs: (page?: string) => invoke<void>("open_docs", { page: page ?? null }),
   otpCode: (name: string, field: string) => invoke<{ code: string; secondsLeft: number; period: number }>("otp_code", { name, field }),
   pickPasswordExport: () => invoke<string | null>("pick_password_export"),
   passwordExportFormat: (path: string) => invoke<string | null>("password_export_format", { path }),
@@ -877,6 +924,13 @@ export const api = {
   createKey: (input: KeyInput) => invoke<string>("create_key", { input }),
   updateKey: (id: string, input: KeyInput) => invoke<void>("update_key", { id, input }),
   revokeKey: (id: string) => invoke<void>("revoke_key", { id }),
+  connectedApps: () => invoke<ConnectedApp[]>("connected_apps"),
+  installedApps: () => invoke<InstalledApp[]>("installed_apps"),
+  pickProgram: () => invoke<string | null>("pick_program"),
+  appPlan: (input: AppInput) => invoke<AppPlan>("app_plan", { input }),
+  saveApp: (input: AppInput) => invoke<AppSaveReport>("save_app", { input }),
+  removeApp: (id: string) => invoke<string[]>("remove_app", { id }),
+  launchApp: (id: string) => invoke<void>("launch_app", { id }),
   audit: (limit: number) => invoke<AuditRow[]>("audit_log", { limit }),
   generatePassword: (length: number, symbols: boolean) => invoke<string>("generate_password", { length, symbols }),
   generatePassphrase: (words: number) => invoke<string>("generate_passphrase", { words }),

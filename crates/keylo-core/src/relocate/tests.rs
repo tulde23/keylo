@@ -45,6 +45,7 @@ fn key(secrets: &[&str], categories: &[&str]) -> AccessKey {
         expires: None,
         sandboxed: false,
         changes: Default::default(),
+        app: None,
     }
 }
 

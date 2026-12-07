@@ -45,3 +45,7 @@ A key also sets what happens when an agent calls an API to **change** something 
 ```
 keylo keys changes <name> ask
 ```
+
+## Apps Keylo starts
+
+An app that signs in with your credentials (a trading tool, say) can be started by Keylo instead of keeping a password in its settings: `keylo launch <name>`, or its shortcuts once Keylo has changed them. Each start asks you with {{verifier}}, checks the program is the same file you approved, and gives the app a key for that run only. That key is the one kind that can read values (`keylo get`, `keylo otp`), for what it covers, and only where the secret's command allowlist also lists the app's program. It is revoked when the app closes. Add one in **Apps → Add an app**, or `keylo apps add`.

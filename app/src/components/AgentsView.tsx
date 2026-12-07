@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Blocks, Bot, Check, Code2, Copy, Cpu, Folder, KeyRound, MessageSquare, Plug, Plus, RefreshCw, SlidersHorizontal, SquareTerminal, Trash2, Unplug } from "lucide-react";
+import { AlertTriangle, AppWindow, Blocks, Bot, Check, Code2, Copy, Cpu, Folder, KeyRound, MessageSquare, Plug, Plus, RefreshCw, SlidersHorizontal, SquareTerminal, Trash2, Unplug } from "lucide-react";
 import { isUnder } from "../categoryTree";
 import { api, timeAgo, type AccessKey, type AppInfo, type AuditRow, type CategorySummary, type ClaudeStatus, type McpClient, type SandboxDefaults, type SandboxProfile, type SandboxSummary, type Secret, type SecretType } from "../api";
 import type { Run } from "../App";
@@ -7,6 +7,7 @@ import RunningProcesses from "./RunningProcesses";
 import SandboxLauncher from "./SandboxLauncher";
 import { ProfileDetail, SandboxDetail, SandboxItem, SandboxProfileRow, startProfile, useSandboxes, type LaunchRequest } from "./SandboxesView";
 import { KeyEditor } from "./SettingsView";
+import InfoTip from "./InfoTip";
 import UsesChart from "./UsesChart";
 import { Modal, useToast } from "./ui";
 
@@ -15,11 +16,12 @@ type Connect = { kind: "code" | "other"; existing: null } | { kind: "client"; cl
 type Selection = { kind: "key"; id: string } | { kind: "sandbox"; id: number } | { kind: "profile"; id: string } | { kind: "connect" } | { kind: "processes" };
 
 /**
- * Agents: every app or AI tool that can use your secrets through Keylo, as one list beside the
+ * Agents: every AI app or coding agent that can use your secrets through Keylo, as one list beside the
  * selected one's details — what it may use, what it has used lately, and how to change or end its
- * access. Apps connect from the "Connect an app" row; coding agents run in a terminal show up as
+ * access. Everything is added from the one "Add" row at the top; coding agents run in a terminal show up as
  * sandboxes in the same list (that group appears once one is installed, or a sandbox exists). "Running now"
  * lists Keylo's own processes on this computer (agents' MCP servers, keylo commands) and stops them.
+ * Programs that sign in with your secrets (apps Keylo starts) have their own page: Apps.
  */
 export default function AgentsView(props: {
   info: AppInfo;
@@ -30,6 +32,8 @@ export default function AgentsView(props: {
   run: Run;
   version: number;
   launch: LaunchRequest | null;
+  /** Opens the Apps page, for programs that sign in with your secrets. */
+  onApps: () => void;
   /** Locks Keylo (the app's lock flow), after "Lock and disconnect agents". */
   onLock: () => Promise<void>;
 }) {
@@ -79,12 +83,11 @@ export default function AgentsView(props: {
   }, [props.launch]);
 
   // The apps: your access keys, but not sandboxes' short-lived ones (those are the sandboxes).
-  const agents = useMemo(() => (keys ?? []).filter((k) => !k.sandboxed && !/^keylo (shell|sandbox) /.test(k.name)), [keys]);
+  const agents = useMemo(() => (keys ?? []).filter((k) => !k.sandboxed && !k.app && !/^keylo (shell|sandbox) /.test(k.name)), [keys]);
   const kindOf = (k: AccessKey): Kind =>
     clients.find((c) => c.registered && c.keyId === k.id) ?? (code?.keyId === k.id ? "code" : "key");
   const usesOf = (k: AccessKey) => audit.filter((r) => r.keyId === k.id);
   const canSandbox = !!defaults && defaults.agentsInstalled.length > 0;
-  const showSandboxes = canSandbox || profiles.length > 0 || sandboxes.length > 0;
 
   // Start on something useful: a running sandbox, else the first app, else how to connect one.
   useEffect(() => {
@@ -140,35 +143,39 @@ export default function AgentsView(props: {
     <main className="agents-view">
       <div className="sandboxes agents-shell">
         <aside className="sandbox-list security-nav agents-nav" aria-label="Agents">
-          <h2 className="security-nav-title"><Bot size={18} aria-hidden /> Agents</h2>
-          <div className="sandbox-group">Apps</div>
-          {keys !== null && agents.length === 0 && <div className="agents-empty muted small-text">None connected yet.</div>}
-          {agents.map((k) => (
-            <AppRow key={k.id} k={k} kind={kindOf(k)} uses={usesOf(k)} active={isSel({ kind: "key", id: k.id })}
-              reconnect={(() => { const s = staleOf(k); return !!s && s.registered && !s.pointsAt; })()}
-              onClick={() => setSelected({ kind: "key", id: k.id })} />
-          ))}
+          <h2 className="security-nav-title"><Bot size={18} aria-hidden /> Agents <InfoTip topic="agents" /></h2>
+          {/* One way in: "Add" opens a page that asks what you're adding. */}
           <button className={`sandbox-item agents-add${isSel({ kind: "connect" }) ? " active" : ""}`} onClick={() => setSelected({ kind: "connect" })}>
-            <span className="agents-row-icon"><Plus size={15} /></span> <span>Connect an app</span>
+            <span className="agents-row-icon"><Plus size={15} /></span> <span>Add</span>
           </button>
+          {keys !== null && agents.length === 0 && sandboxes.length === 0 && profiles.length === 0 && (
+            <div className="agents-empty muted small-text">Nothing added yet.</div>
+          )}
 
-          {showSandboxes && (
+          {agents.length > 0 && (
             <>
-              <div className="sandbox-group">Sandboxes</div>
+              <div className="sandbox-group">AI apps <InfoTip topic="agents.ai" /></div>
+              {agents.map((k) => (
+                <AppRow key={k.id} k={k} kind={kindOf(k)} uses={usesOf(k)} active={isSel({ kind: "key", id: k.id })}
+                  reconnect={(() => { const s = staleOf(k); return !!s && s.registered && !s.pointsAt; })()}
+                  onClick={() => setSelected({ kind: "key", id: k.id })} />
+              ))}
+            </>
+          )}
+
+
+          {(sandboxes.length > 0 || profiles.length > 0) && (
+            <>
+              <div className="sandbox-group">Sandboxes <InfoTip topic="agents.sandboxes" /></div>
               {running.map((s) => <SandboxItem key={s.id} s={s} active={isSel({ kind: "sandbox", id: s.id })} onClick={() => setSelected({ kind: "sandbox", id: s.id })} />)}
               {ended.map((s) => <SandboxItem key={s.id} s={s} active={isSel({ kind: "sandbox", id: s.id })} onClick={() => setSelected({ kind: "sandbox", id: s.id })} />)}
               {profiles.map((p) => (
                 <SandboxProfileRow key={p.name} p={p} active={isSel({ kind: "profile", id: p.name })} onClick={() => setSelected({ kind: "profile", id: p.name })} />
               ))}
-              {canSandbox && (
-                <button className="sandbox-item agents-add" onClick={() => setLauncher({ initial: null })}>
-                  <span className="agents-row-icon"><Plus size={15} /></span> <span>New sandbox</span>
-                </button>
-              )}
             </>
           )}
 
-          <div className="sandbox-group">This computer</div>
+          <div className="sandbox-group">This computer <InfoTip topic="agents.running" /></div>
           <button className={`sandbox-item${isSel({ kind: "processes" }) ? " active" : ""}`} onClick={() => setSelected({ kind: "processes" })}
             aria-current={isSel({ kind: "processes" }) ? "true" : undefined}>
             <span className="agents-row-icon"><Cpu size={15} /></span>
@@ -198,8 +205,10 @@ export default function AgentsView(props: {
               onReconnect={() => reconnect(currentKey)} />
           ) : selected?.kind === "connect" ? (
             <div className="agents-connect">
-              <h3>Connect an app</h3>
-              <p className="muted small-text">Each app gets its own key: it can use only the secrets you choose, never sees their values, and can't change anything.</p>
+              <h3>What do you want to add?</h3>
+
+              <h4 className="agents-connect-kind">An AI app or agent</h4>
+              <p className="muted small-text">It gets its own key: it can use only the secrets you choose, and never sees their values.</p>
               <ConnectCard icon={<Code2 size={20} />} title="Claude Code" done={codeConnected}
                 text={code?.cliInstalled === false ? "Claude Code ('claude') isn't installed." : "Let Claude Code use the secrets you choose, in every project."}
                 disabled={code?.cliInstalled === false}
@@ -209,7 +218,7 @@ export default function AgentsView(props: {
                   text={`Let ${c.name} use the secrets you choose.`}
                   onConnect={() => setEditing({ kind: "client", client: c, existing: null })} />
               ))}
-              <ConnectCard icon={<Blocks size={20} />} title="Another app"
+              <ConnectCard icon={<Blocks size={20} />} title="Another AI app"
                 text="Zed, Goose, opencode, Cline or any other app that runs MCP servers: get the settings to paste into it."
                 onConnect={() => setEditing({ kind: "other", existing: null })} />
               {clients.some((c) => !c.installed) && (
@@ -217,21 +226,30 @@ export default function AgentsView(props: {
                   Not found on this computer: {clients.filter((c) => !c.installed).map((c) => c.name).join(", ")}. Install one and open it once, and it shows up here.
                 </p>
               )}
+
               {canSandbox && (
-                <ConnectCard icon={<SquareTerminal size={20} />} title="A coding agent, in a sandbox" action="New sandbox"
-                  text="Run Claude Code (or another agent) from a terminal with only the secrets you pick, kept away from your other logins."
-                  onConnect={() => setLauncher({ initial: null })} />
+                <>
+                  <h4 className="agents-connect-kind">A coding agent in a sandbox</h4>
+                  <ConnectCard icon={<SquareTerminal size={20} />} title="New sandbox" action="Set up"
+                    text="Run Claude Code (or another agent) from a terminal with only the secrets you pick, kept away from your other logins."
+                    onConnect={() => setLauncher({ initial: null })} />
+                </>
               )}
+
+              <p className="muted small-text agents-elsewhere">
+                <AppWindow size={14} aria-hidden /> Want a program to sign in with your passwords or one-time codes?{" "}
+                <button type="button" className="link-button" onClick={props.onApps}>Add it in Apps</button>.
+              </p>
             </div>
           ) : (
             <div className="sandbox-pick agents-welcome">
               <span className="agents-welcome-icon"><Bot size={26} aria-hidden /></span>
-              <h2>Agents use your secrets without seeing them</h2>
+              <h2>AI agents use your secrets without seeing them</h2>
               <p className="muted">
-                Apps and AI tools reach your secrets through Keylo, and only the ones you allow. Pick one on the left to see what it
-                can use and what it's done, or connect a new one.
+                AI apps and coding agents reach your secrets through Keylo, and only the ones you allow. Pick one on the left to see what it
+                can use and what it's done, or add a new one.
               </p>
-              <button className="button primary" onClick={() => setSelected({ kind: "connect" })}><Plus size={16} /> Connect an app</button>
+              <button className="button primary" onClick={() => setSelected({ kind: "connect" })}><Plus size={16} /> Add</button>
             </div>
           )}
         </section>
@@ -285,6 +303,7 @@ export default function AgentsView(props: {
           }}
         />
       )}
+
 
       {snippet && <SnippetDialog info={props.info} name={snippet.name} token={snippet.token} onClose={() => { setSnippet(null); run(load); }} />}
     </main>

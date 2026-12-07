@@ -139,6 +139,12 @@ asks the user out of band. Invariants:
    written (placeholders, not values); the answer covers that request only (no session cache, no
    grant). `block` refuses. Egress is checked first. Sealed contexts can't ask, so `ask` refuses there.
 5. **Everything audited.**
+6. **Launched apps are the one read path.** `keylo launch` (after a fresh presence check, and never
+   with a key in its environment) mints an `AccessKey { app: Some(AppLaunch { id, pid }) }` for one
+   run of a `config.apps` entry, whose program is pinned by path and SHA-256. Only such a key passes
+   `allows(Get)`, for what it covers, and each read is also checked against the secret's command
+   allowlist with the app's program as argv. The key is revoked when the program exits; stale ones
+   (launcher pid gone) are revoked on the next launch, and all expire within 30 days.
 
 **Not covered: prompt injection.** A fooled agent within its key and allowlists is a confused deputy:
 Keylo can't tell intent. It bounds the blast radius (no value exfiltration to the agent, destination

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Activity, Ban, Bot, ChevronDown, ChevronRight, KeyRound, MinusCircle, RefreshCw, Search, ShieldCheck, Terminal, User, X } from "lucide-react";
+import InfoTip from "./InfoTip";
 import { api, type AccessKey, type AuditRow, type McpClient } from "../api";
 import type { Run } from "../App";
 import UsesChart from "./UsesChart";
@@ -44,6 +45,7 @@ const VERBS: Record<string, string> = {
   "folder-style": "Restyled folder", "folder-pin": "Pinned or unpinned folder", "folder-description": "Described folder",
   "folder-policy": "Changed the rules of folder", "key-create": "Created access key", "key-update": "Changed access key",
   "key-grant": "Granted access key", "key-revoke": "Revoked access key", settings: "Changed settings", types: "Changed types",
+  "app-add": "Added app", "app-update": "Changed app", "app-remove": "Removed app", launch: "Started",
   "headless-add": "Added to the headless set", "headless-remove": "Removed from the headless set", "headless-target": "Headless vault moved to",
 };
 
@@ -163,7 +165,7 @@ export default function ActivityView({ run, version }: { run: Run; version: numb
   return (
     <main className="page wide activity-page">
       <h1 className="page-title">
-        <Activity size={22} /> Activity
+        <Activity size={22} /> Activity <InfoTip topic="security.activity" />
         <button className="icon-button page-refresh" onClick={refreshNow} disabled={refreshing}
           aria-label="Refresh" title="Refresh (F5). The page also updates by itself every few seconds.">
           <RefreshCw size={16} className={refreshing ? "spin" : undefined} />
@@ -206,7 +208,7 @@ export default function ActivityView({ run, version }: { run: Run; version: numb
           <Summary entries={shown} range={range} />
 
           {actor && (() => {
-            const k = keys.find((x) => x.name === actor && !x.sandboxed);
+            const k = keys.find((x) => x.name === actor && !x.sandboxed && !x.app);
             return k ? (
               <div className="activity-banner">
                 <Bot size={16} />

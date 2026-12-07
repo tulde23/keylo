@@ -37,7 +37,8 @@ If you forget the passphrase, the vault can't be opened. Keep a [backup](/docs/i
 
 | Variable | What it's for |
 |---|---|
-| `KEYLO_ACCESS_KEY` | The access key for `keylo mcp` and `keylo run` (your AI app's settings set it) |
+| `KEYLO_ACCESS_KEY` | The access key for `keylo mcp` and `keylo run` (your AI app's settings set it). `keylo launch` sets it for an app's run |
+| `KEYLO_APP`, `KEYLO_EXE` | Set by `keylo launch` for the app: its name in Keylo, and the full path of `keylo` to call |
 | `KEYLO_HOME` | A different data folder, for tests and experiments |
 | `KEYLO_PREFIX` | Keeps a test vault's entries apart from your real ones |
 | `KEYLO_STORE` | Linux: `keyring` or `file`. macOS: `keychain` or `file`. Overrides the remembered choice |
@@ -61,7 +62,7 @@ The main files:
 |---|---|
 | `keylo.db` | The vault: values and details, all encrypted |
 | `vault.db`, `store.txt` | Linux without a keyring, or macOS over SSH: the passphrase-protected vault file, and which store is in use |
-| `config.json` | Settings, access keys (as hashes) and vault provider settings |
+| `config.json` | Settings, access keys (as hashes), apps Keylo starts and vault provider settings |
 | `categories.json` | Folders: icons, colors, descriptions and rules |
 | `secret-policy.json`, `sandboxes.json` | Each secret's rules, and saved sandbox setups |
 | `*.sig`, `*.good` | Signatures on the files above, and the last approved copies |
