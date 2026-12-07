@@ -15,6 +15,8 @@ export interface AutofillRequest {
   /** "save": what the person typed. */
   username?: string | null;
   password?: string | null;
+  /** "fill": the login the person tapped in the suggestions under the form, to fill without a list. */
+  name?: string | null;
 }
 
 /**
@@ -29,6 +31,15 @@ interface KeyloAutofillNative {
   /** False when there's no screen to open (iOS 16): say where the setting is instead. */
   openSettings(): boolean;
   request(): AutofillRequest | null;
+  /**
+   * Android: the index of logins the suggestions name while Keylo is locked (Vault.autofillIndex as
+   * JSON, no passwords), kept encrypted with a device key. Ignored when showsMatches() is false.
+   */
+  setIndex(json: string): boolean;
+  clearIndex(): boolean;
+  /** Whether the suggestions under a form name the matching logins (Android; off on iOS). */
+  showsMatches(): boolean;
+  setShowsMatches(show: boolean): boolean;
   fill(title: string, username: string | null, password: string | null): boolean;
   done(): boolean;
   cancel(): boolean;

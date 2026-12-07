@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use keylo_core::types::{self, FieldKind as CoreKind};
 use zeroize::Zeroizing;
 
-use crate::{ensure_unlocked, find_type, KeyloError, Result, SecretSummary, Vault, PLAIN_FIELD};
+use crate::{ensure_unlocked, find_type, KeyloError, Result, SecretSummary, Vault};
 
 /// A login that fits the request, and why.
 #[derive(Debug, Clone, uniffi::Record)]
@@ -22,6 +22,42 @@ pub struct AutofillMatch {
 pub struct AutofillValues {
     pub username: Option<String>,
     pub password: Option<String>,
+}
+
+/// A login as the phone's autofill service sees it while Keylo is locked: enough to offer it by
+/// name under a form, never its password. See [`Vault::autofill_index`].
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AutofillIndexLogin {
+    pub name: String,
+    pub title: String,
+    pub username: Option<String>,
+    /// The hosts of its web addresses ("github.com"), without "www.".
+    pub hosts: Vec<String>,
+    /// The Android apps it's for (its androidapp:// addresses), lowercase.
+    pub apps: Vec<String>,
+}
+
+/// The logins the person picked for an app or site, newest first. `key` is "web:<site>" or
+/// "app:<package>", as [`Vault::autofill_remember`] keeps them.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AutofillIndexPick {
+    pub key: String,
+    pub names: Vec<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AutofillIndex {
+    pub logins: Vec<AutofillIndexLogin>,
+    pub picks: Vec<AutofillIndexPick>,
+}
+
+/// The types autofill offers and fills: a Login, and a Password (a website's password without a
+/// username). API keys, databases, Wi-Fi, cards and the rest have passwords too, but they don't
+/// belong in a sign-in form, so they're never offered there, searched for, or filled.
+pub const FILLABLE_TYPES: &[&str] = &["login", "password"];
+
+pub(crate) fn fillable(type_id: Option<&str>) -> bool {
+    type_id.is_some_and(|t| FILLABLE_TYPES.iter().any(|f| f.eq_ignore_ascii_case(t)))
 }
 
 /// How well a login fits: lower is better.
@@ -74,7 +110,7 @@ fn key(domain: Option<&str>, package: Option<&str>) -> Option<String> {
 impl Vault {
     /// The logins that fit an app (`app_id`: its Android package) or website (`domain`), best first: ones the
     /// person picked for it before, then the same address, the same site, and a guess from the app's
-    /// name. Only secrets with a password field.
+    /// name. Only Logins and Passwords ([`FILLABLE_TYPES`]).
     pub fn autofill_matches(&self, domain: Option<String>, app_id: Option<String>) -> Result<Vec<AutofillMatch>> {
         ensure_unlocked()?;
         let types = self.catalog().all()?;
@@ -87,10 +123,10 @@ impl Vault {
 
         let mut found: Vec<(Fit, usize, String, SecretSummary)> = Vec::new();
         for s in &secrets {
-            let Some(t) = find_type(&types, s.type_id.as_deref()) else { continue };
-            if !t.fields.iter().any(|f| f.kind == CoreKind::Password) {
+            if !fillable(s.type_id.as_deref()) {
                 continue;
             }
+            let Some(t) = find_type(&types, s.type_id.as_deref()) else { continue };
             let urls: Vec<&String> = t.fields.iter().filter(|f| f.kind == CoreKind::Url).filter_map(|f| s.fields.get(&f.id)).collect();
             let picked = chosen.iter().position(|c| keylo_core::eq_ic(c, &s.name));
             let fit = if picked.is_some() {
@@ -128,6 +164,38 @@ impl Vault {
         Ok(found.into_iter().map(|(_, _, reason, summary)| AutofillMatch { summary, reason }).collect())
     }
 
+    /// What the phone's autofill service needs to offer logins by name under a form while Keylo is
+    /// locked: each login with a web or app address (or one picked before), and the picks. No
+    /// passwords, and no app-only secrets (the suggestions are drawn by the other app; they still
+    /// show in Keylo's own fill screen). The app keeps it encrypted with a device key that needs no fingerprint, and the
+    /// service matches it the way [`Vault::autofill_matches`] does (AutofillIndex.kt).
+    pub fn autofill_index(&self) -> Result<AutofillIndex> {
+        ensure_unlocked()?;
+        let types = self.catalog().all()?;
+        let picks: Vec<AutofillIndexPick> = self.lists().autofill.into_iter().map(|(key, names)| AutofillIndexPick { key, names }).collect();
+        let mut logins = Vec::new();
+        for s in &self.store.list()? {
+            if !fillable(s.type_id.as_deref()) {
+                continue;
+            }
+            let Some(t) = find_type(&types, s.type_id.as_deref()) else { continue };
+            let urls: Vec<&String> = t.fields.iter().filter(|f| f.kind == CoreKind::Url).filter_map(|f| s.fields.get(&f.id)).collect();
+            let apps: Vec<String> = urls.iter().filter_map(|u| u.strip_prefix("androidapp://")).map(|a| a.trim_end_matches('/').trim().to_lowercase()).filter(|a| !a.is_empty()).collect();
+            let hosts: Vec<String> = urls.iter().filter(|u| !u.starts_with("androidapp://")).filter_map(|u| host_of(u)).collect();
+            let picked = picks.iter().any(|p| p.names.iter().any(|n| keylo_core::eq_ic(n, &s.name)));
+            if hosts.is_empty() && apps.is_empty() && !picked {
+                continue;
+            }
+            let summary = self.summary(s, &types);
+            // App-only secrets show only inside Keylo; these suggestions are drawn in the other app.
+            if summary.app_only.is_some() {
+                continue;
+            }
+            logins.push(AutofillIndexLogin { name: summary.name, title: summary.title, username: summary.username, hosts, apps });
+        }
+        Ok(AutofillIndex { logins, picks })
+    }
+
     /// Remembers that the person filled `name` into this app or site, so it's offered first next time.
     pub fn autofill_remember(&self, name: String, domain: Option<String>, app_id: Option<String>) -> Result<()> {
         ensure_unlocked()?;
@@ -147,23 +215,26 @@ impl Vault {
         self.save_lists(&lists)
     }
 
-    /// The username and password to fill from a secret: its first username and password fields (a
-    /// one-value secret's value is the password). The app asks the person to confirm it's them first.
+    /// Logins and Passwords matching every word of `query`, for the fill screen's search: the same
+    /// search as the app's list, limited to [`FILLABLE_TYPES`].
+    pub fn autofill_search(&self, query: String) -> Result<Vec<SecretSummary>> {
+        Ok(self.search(Some(query), None)?.into_iter().filter(|s| fillable(s.type_id.as_deref())).collect())
+    }
+
+    /// The username and password to fill from a Login or Password: its first username and password
+    /// fields. Any other type is refused. The app asks the person to confirm it's them first.
     pub fn autofill_values(&self, name: String) -> Result<AutofillValues> {
         ensure_unlocked()?;
         let secret = self.store.get(&name)?;
-        let types = self.catalog().all()?;
-        match find_type(&types, secret.info.type_id.as_deref()) {
-            Some(t) => {
-                let values: BTreeMap<String, String> = types::read_fields(&t, &secret.info, &secret.value, false).into_iter().collect();
-                let pick = |kind: CoreKind| t.fields.iter().filter(|f| f.kind == kind).find_map(|f| values.get(&f.id).filter(|v| !v.is_empty()).cloned());
-                Ok(AutofillValues { username: pick(CoreKind::Username).or_else(|| secret.info.username.clone()), password: pick(CoreKind::Password) })
-            }
-            None => {
-                let value = Zeroizing::new(types::decode_text(&secret.value).ok_or_else(|| KeyloError::NotFound { message: format!("'{name}' has no {PLAIN_FIELD} to fill.") })?);
-                Ok(AutofillValues { username: secret.info.username.clone(), password: Some(value.to_string()) })
-            }
+        if !fillable(secret.info.type_id.as_deref()) {
+            return Err(KeyloError::Failed { message: format!("Only logins and passwords can be filled into a form, and '{name}' is neither.") });
         }
+        let types = self.catalog().all()?;
+        let t = find_type(&types, secret.info.type_id.as_deref()).ok_or_else(|| KeyloError::NotFound { message: format!("'{name}' has no type to fill from.") })?;
+        let values: BTreeMap<String, String> = types::read_fields(&t, &secret.info, &secret.value, false).into_iter().collect();
+        let pick = |kind: CoreKind| t.fields.iter().filter(|f| f.kind == kind).find_map(|f| values.get(&f.id).filter(|v| !v.is_empty()).cloned());
+        let password = pick(CoreKind::Password).map(Zeroizing::new);
+        Ok(AutofillValues { username: pick(CoreKind::Username).or_else(|| secret.info.username.clone()), password: password.map(|p| p.to_string()) })
     }
 
     /// Saves a login the phone offered to keep after the person signed in somewhere. Adds a Login

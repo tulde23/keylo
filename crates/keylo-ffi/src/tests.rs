@@ -404,6 +404,30 @@ fn autofill(vault: &Vault) {
     let m = vault.autofill_matches(None, Some("com.unknown.thing".into())).unwrap();
     assert_eq!(m[0].summary.name, "af/Google");
 
+    // The index the autofill service matches while locked: addresses and picks, no passwords.
+    let index = vault.autofill_index().unwrap();
+    let gh = index.logins.iter().find(|l| l.name == "af/GitHub").unwrap();
+    assert_eq!((gh.title.as_str(), gh.username.as_deref(), gh.hosts.clone()), ("GitHub", Some("octo"), vec!["github.com".to_string()]));
+    assert_eq!(index.logins.iter().find(|l| l.name == "af/Bank app").unwrap().apps, vec!["com.bank.mobile"]);
+    assert!(index.picks.iter().any(|p| p.key == "app:com.unknown.thing" && p.names == ["af/Google"]));
+    assert!(!index.logins.iter().any(|l| l.name == "af/note"));
+    // An app-only login is left out of the index, but still matches in Keylo's own fill screen.
+    vault.add(input("Payroll", Some("afprivate"), Some("login"), &[("username", "me"), ("password", "p-Pass-123456"), ("url", "https://payroll.example.org")])).unwrap();
+    keylo_core::categories::CategoryCatalog::in_dir(&vault.dir).set_app_only("afprivate", true).unwrap();
+    assert!(!vault.autofill_index().unwrap().logins.iter().any(|l| l.name == "afprivate/Payroll"));
+    assert_eq!(names(vault.autofill_matches(Some("payroll.example.org".into()), None).unwrap()), vec!["afprivate/Payroll"]);
+
+    // Only Logins and Passwords: an API key for the same site is never offered, searched or filled.
+    vault.add(input("GitHub token", Some("af"), Some("api_key"), &[("key_id", "octo"), ("secret", "ghp_123456"), ("endpoint", "https://github.com")])).unwrap();
+    vault.add(input("Router", Some("af"), Some("password"), &[("password", "r-Pass-123456"), ("url", "https://router.example.net")])).unwrap();
+    assert_eq!(names(vault.autofill_matches(Some("github.com".into()), None).unwrap()), vec!["af/GitHub"]);
+    assert_eq!(names(vault.autofill_matches(Some("router.example.net".into()), None).unwrap()), vec!["af/Router"]);
+    assert!(!vault.autofill_index().unwrap().logins.iter().any(|l| l.name == "af/GitHub token"));
+    let found: Vec<String> = vault.autofill_search("github".into()).unwrap().into_iter().map(|s| s.name).collect();
+    assert!(found.contains(&"af/GitHub".to_string()) && !found.contains(&"af/GitHub token".to_string()));
+    assert!(vault.autofill_values("af/GitHub token".into()).is_err());
+    assert_eq!(vault.autofill_values("af/Router".into()).unwrap().password.as_deref(), Some("r-Pass-123456"));
+
     let v = vault.autofill_values("af/GitHub".into()).unwrap();
     assert_eq!((v.username.as_deref(), v.password.as_deref()), (Some("octo"), Some("gh-Pass-123456")));
 

@@ -67,18 +67,25 @@ Keylo can fill sign-in forms in other apps and in your browser.
 1. Open **Settings → Fill passwords in other apps**. Android's autofill settings open.
 2. Choose **Keylo**.
 
-Then, when you tap a username or password field, **Fill with Keylo** shows under it. Tap it, confirm
-with your fingerprint, face or screen lock, and pick a login. The logins saved for that website or app
-are listed first. If none are, search for the one to use: Keylo remembers your choice for that app
-next time.
+Then, when you tap a username or password field, the logins saved for that website or app show
+under it by name, like **GitHub · octo**. Tap one and confirm with your fingerprint, face or screen
+lock: Keylo fills it. To use another login, tap **Fill with Keylo** (or **Another login from Keylo**)
+and search. Keylo remembers your choice for that site or app next time.
 
-- Keylo always asks it's you before it fills, even when it's already unlocked.
-- If Keylo was locked, it locks again when it's done.
+- Keylo asks it's you once for each fill. If Keylo was locked, that also unlocks it, for your usual
+  lock time, so opening Keylo right after doesn't ask again. If Keylo locks immediately, it locks again
+  when the fill is done.
+- Only **Login** and **Password** secrets are offered and filled. API keys, databases, Wi-Fi, cards
+  and other types aren't, even when they have a password.
+- To show logins by name before you unlock, Keylo keeps their names, usernames and websites on this
+  phone, encrypted with a key from the phone's secure hardware. It never keeps passwords there, and
+  leaves out [app-only](/docs/app-only/) secrets: those show only after you unlock.
+  To turn this off, open **Settings → Show matching logins**. Then only **Fill with Keylo** shows.
 - After you sign in somewhere new, Android may offer to **save** the login to Keylo (Android 9 and
   later). You can name it and choose a folder.
 - In Chrome, choose **Autofill using another service** in Chrome's settings, so Chrome lets Keylo
   fill.
-- Keylo only offers logins; it never fills cards or addresses.
+- Keylo only fills logins. It doesn't fill cards or addresses yet.
 
 ### On iPhone
 
@@ -91,6 +98,7 @@ tap the key icon). Confirm with Face ID, Touch ID or your passcode, and pick a l
 that website come first, and you can search for any other.
 
 - Keylo asks it's you every time, and locks again when it's done.
+- Only **Login** and **Password** secrets are offered.
 - Keylo doesn't put your logins in the iPhone's suggestions above the keyboard, so you always pick
   from Keylo itself.
 - The iPhone doesn't let other apps save new logins as you sign in. Add them in Keylo.
@@ -178,6 +186,7 @@ default). **Lock now** in Settings locks it at once.
 | Lock Keylo | How long Keylo can be off screen before it locks |
 | Clear copied values | 15 seconds, 30 seconds (the default), 1 minute or 2 minutes |
 | Fill passwords in other apps | Android: choose Keylo as the phone's autofill service. iPhone: turn on Keylo in AutoFill & Passwords |
+| Show matching logins | Android: name the matching logins under a form before you unlock. On by default |
 | Check passwords | Weak, reused and old passwords, and logins without a one-time code |
 | Backup | Make an encrypted backup, or restore one. Shows when you last made one |
 | Import from another app | Bring in a CSV export from another password manager |

@@ -24,6 +24,8 @@ data class AutofillRequest(
   val passwordId: AutofillId?,
   val username: String?,
   val password: String?,
+  /** "fill": the login the person tapped in the suggestions, to fill without a list. */
+  val name: String?,
 )
 
 /**
@@ -63,6 +65,7 @@ class AutofillActivity : ReactActivity() {
       passwordId = parcel(intent, EXTRA_PASSWORD_ID),
       username = intent.getStringExtra(EXTRA_USERNAME),
       password = intent.getStringExtra(EXTRA_PASSWORD),
+      name = intent.getStringExtra(EXTRA_NAME),
     )
   }
 
@@ -115,9 +118,11 @@ class AutofillActivity : ReactActivity() {
     private const val EXTRA_PASSWORD_ID = "dev.keylo.autofill.PASSWORD_ID"
     private const val EXTRA_USERNAME = "dev.keylo.autofill.USERNAME"
     private const val EXTRA_PASSWORD = "dev.keylo.autofill.PASSWORD"
+    private const val EXTRA_NAME = "dev.keylo.autofill.NAME"
 
-    fun fillIntent(context: Context, form: SignInForm): Intent = Intent(context, AutofillActivity::class.java).apply {
+    fun fillIntent(context: Context, form: SignInForm, name: String?): Intent = Intent(context, AutofillActivity::class.java).apply {
       putExtra(EXTRA_MODE, MODE_FILL)
+      putExtra(EXTRA_NAME, name)
       putExtra(EXTRA_PACKAGE, form.packageName)
       putExtra(EXTRA_DOMAIN, form.webDomain)
       putExtra(EXTRA_USERNAME_ID, form.username)

@@ -38,6 +38,11 @@ public class KeyloAutofillModule: Module {
     }
 
     Function("request") { () -> [String: Any]? in nil }
+    // Android's named suggestions: not on iOS (Keylo registers nothing with iOS's suggestion store).
+    Function("setIndex") { (_: String) -> Bool in false }
+    Function("clearIndex") { false }
+    Function("showsMatches") { false }
+    Function("setShowsMatches") { (_: Bool) -> Bool in false }
     Function("fill") { (_: String, _: String?, _: String?) -> Bool in false }
     Function("done") { false }
     Function("cancel") { false }

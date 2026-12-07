@@ -6,7 +6,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { AppState } from 'react-native';
 import type { MobileSettings } from 'keylo-rn';
 
-import { clearClipboardIfDue, getVault, lockVault } from './keylo';
+import { clearClipboardIfDue, getVault, lastUnlockAt, lockVault } from './keylo';
 
 interface Session {
   unlocked: boolean;
@@ -49,6 +49,13 @@ export function SessionProvider({ children, autoLock = true }: { children: React
         clearClipboardIfDue();
         const away = leftAt.current === undefined ? -1 : Date.now() - leftAt.current;
         leftAt.current = undefined;
+        // Unlocked while away (the autofill fill screen asked the person): that unlock counts here
+        // too, for the usual lock time, so coming back right after a fill doesn't ask again.
+        const fresh = settings.lockAfterSeconds > 0 && Date.now() - lastUnlockAt() < settings.lockAfterSeconds * 1000;
+        if (fresh && getVault().status().unlocked) {
+          setUnlocked(true);
+          return;
+        }
         if (away >= 0 && getVault().status().unlocked && away >= settings.lockAfterSeconds * 1000) lock();
         // The vault is shared with the autofill fill screen, which may have locked it, or left it
         // unlocked while this showed the lock screen. Agree with it, never by unlocking.

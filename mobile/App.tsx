@@ -22,6 +22,7 @@ import SyncScreen from './src/screens/SyncScreen';
 import { SessionProvider, useSession } from './src/session';
 import { onSynced, useBackgroundSync } from './src/sync/engine';
 import { useTheme } from './src/theme';
+import { refreshAutofillIndex } from './src/autofill/autofillIndex';
 
 // The native splash stays up until the intro's first frame, which matches it, is on screen. Then it
 // goes at once: a fade (Android's default) would ghost the still mark over the moving key.
@@ -55,6 +56,10 @@ function Main() {
 
   // Sync in the background while unlocked and on screen; lists reload when something arrived.
   useBackgroundSync(unlocked, revision);
+  // Android's autofill suggestions name logins from an index kept while unlocked.
+  useEffect(() => {
+    if (unlocked) refreshAutofillIndex();
+  }, [unlocked, revision]);
   useEffect(() => onSynced((r) => r && (r.received > 0 || r.conflicts.length > 0) && changed()), [changed]);
 
   // A link opens its screen once Keylo is unlocked (a join link: Settings → Sync with its code).

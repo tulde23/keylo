@@ -151,6 +151,161 @@ const stringConverter = (() => {
 const FfiConverterString = uniffiCreateFfiConverterString(stringConverter);
 
 /**
+ * A login as the phone's autofill service sees it while Keylo is locked: enough to offer it by
+ * name under a form, never its password. See [`Vault::autofill_index`].
+ */
+export type AutofillIndexLogin = {
+    name: string,
+    title: string,
+    username?: string,
+    /**
+     * The hosts of its web addresses ("github.com"), without "www.".
+     */
+    hosts: Array<string>,
+    /**
+     * The Android apps it's for (its androidapp:// addresses), lowercase.
+     */
+    apps: Array<string>
+}
+
+/**
+ * Generated factory for {@link AutofillIndexLogin} record objects.
+ */
+export const AutofillIndexLogin = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<AutofillIndexLogin, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<AutofillIndexLogin>,
+    });
+})();
+
+const FfiConverterTypeAutofillIndexLogin = (() => {
+    type TypeName = AutofillIndexLogin;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                name: FfiConverterString.readFromCursor(c), 
+                title: FfiConverterString.readFromCursor(c), 
+                username: FfiConverterOptionalString.readFromCursor(c), 
+                hosts: FfiConverterSequenceString.readFromCursor(c), 
+                apps: FfiConverterSequenceString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.name, c);
+            FfiConverterString.writeIntoCursor(value.title, c);
+            FfiConverterOptionalString.writeIntoCursor(value.username, c);
+            FfiConverterSequenceString.writeIntoCursor(value.hosts, c);
+            FfiConverterSequenceString.writeIntoCursor(value.apps, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.name) +
+             FfiConverterString.allocationSize(value.title) +
+             FfiConverterOptionalString.allocationSize(value.username) +
+             FfiConverterSequenceString.allocationSize(value.hosts) +
+             FfiConverterSequenceString.allocationSize(value.apps);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * The logins the person picked for an app or site, newest first. `key` is "web:<site>" or
+ * "app:<package>", as [`Vault::autofill_remember`] keeps them.
+ */
+export type AutofillIndexPick = {
+    key: string,
+    names: Array<string>
+}
+
+/**
+ * Generated factory for {@link AutofillIndexPick} record objects.
+ */
+export const AutofillIndexPick = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<AutofillIndexPick, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<AutofillIndexPick>,
+    });
+})();
+
+const FfiConverterTypeAutofillIndexPick = (() => {
+    type TypeName = AutofillIndexPick;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                key: FfiConverterString.readFromCursor(c), 
+                names: FfiConverterSequenceString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.key, c);
+            FfiConverterSequenceString.writeIntoCursor(value.names, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.key) +
+             FfiConverterSequenceString.allocationSize(value.names);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+export type AutofillIndex = {
+    logins: Array<AutofillIndexLogin>,
+    picks: Array<AutofillIndexPick>
+}
+
+/**
+ * Generated factory for {@link AutofillIndex} record objects.
+ */
+export const AutofillIndex = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<AutofillIndex, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<AutofillIndex>,
+    });
+})();
+
+const FfiConverterTypeAutofillIndex = (() => {
+    type TypeName = AutofillIndex;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                logins: FfiConverterSequenceTypeAutofillIndexLogin.readFromCursor(c), 
+                picks: FfiConverterSequenceTypeAutofillIndexPick.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterSequenceTypeAutofillIndexLogin.writeIntoCursor(value.logins, c);
+            FfiConverterSequenceTypeAutofillIndexPick.writeIntoCursor(value.picks, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterSequenceTypeAutofillIndexLogin.allocationSize(value.logins) +
+             FfiConverterSequenceTypeAutofillIndexPick.allocationSize(value.picks);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
  * A secret in a list: never its value.
  */
 export type SecretSummary = {
@@ -3217,9 +3372,17 @@ export interface VaultLike {
  */
     add(input: SecretInput) /*throws*/: SecretSummary;
 /**
+ * What the phone's autofill service needs to offer logins by name under a form while Keylo is
+ * locked: each login with a web or app address (or one picked before), and the picks. No
+ * passwords, and no app-only secrets (the suggestions are drawn by the other app; they still
+ * show in Keylo's own fill screen). The app keeps it encrypted with a device key that needs no fingerprint, and the
+ * service matches it the way [`Vault::autofill_matches`] does (AutofillIndex.kt).
+ */
+    autofillIndex() /*throws*/: AutofillIndex;
+/**
  * The logins that fit an app (`app_id`: its Android package) or website (`domain`), best first: ones the
  * person picked for it before, then the same address, the same site, and a guess from the app's
- * name. Only secrets with a password field.
+ * name. Only Logins and Passwords ([`FILLABLE_TYPES`]).
  */
     autofillMatches(domain: string | undefined, appId: string | undefined) /*throws*/: Array<AutofillMatch>;
 /**
@@ -3232,8 +3395,13 @@ export interface VaultLike {
  */
     autofillSave(title: string, username: string | undefined, password: string, domain: string | undefined, appId: string | undefined, folder: string | undefined) /*throws*/: SecretSummary;
 /**
- * The username and password to fill from a secret: its first username and password fields (a
- * one-value secret's value is the password). The app asks the person to confirm it's them first.
+ * Logins and Passwords matching every word of `query`, for the fill screen's search: the same
+ * search as the app's list, limited to [`FILLABLE_TYPES`].
+ */
+    autofillSearch(query: string) /*throws*/: Array<SecretSummary>;
+/**
+ * The username and password to fill from a Login or Password: its first username and password
+ * fields. Any other type is refused. The app asks the person to confirm it's them first.
  */
     autofillValues(name: string) /*throws*/: AutofillValues;
 /**
@@ -3465,9 +3633,33 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
+ * What the phone's autofill service needs to offer logins by name under a form while Keylo is
+ * locked: each login with a web or app address (or one picked before), and the picks. No
+ * passwords, and no app-only secrets (the suggestions are drawn by the other app; they still
+ * show in Keylo's own fill screen). The app keeps it encrypted with a device key that needs no fingerprint, and the
+ * service matches it the way [`Vault::autofill_matches`] does (AutofillIndex.kt).
+ */
+    autofillIndex(): AutofillIndex /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_autofill_index(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeAutofillIndex.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
  * The logins that fit an app (`app_id`: its Android package) or website (`domain`), best first: ones the
  * person picked for it before, then the same address, the same site, and a guess from the app's
- * name. Only secrets with a password field.
+ * name. Only Logins and Passwords ([`FILLABLE_TYPES`]).
  */
     autofillMatches(domain: string | undefined, appId: string | undefined): Array<AutofillMatch> /*throws*/ {
     const __rb: Uint8Array = uniffiCaller.rustCallWithError(
@@ -3532,8 +3724,30 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
- * The username and password to fill from a secret: its first username and password fields (a
- * one-value secret's value is the password). The app asks the person to confirm it's them first.
+ * Logins and Passwords matching every word of `query`, for the fill screen's search: the same
+ * search as the app's list, limited to [`FILLABLE_TYPES`].
+ */
+    autofillSearch(query: string): Array<SecretSummary> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_autofill_search(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(query, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterSequenceTypeSecretSummary.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * The username and password to fill from a Login or Password: its first username and password
+ * fields. Any other type is refused. The app asks the person to confirm it's them first.
  */
     autofillValues(name: string): AutofillValues /*throws*/ {
     const __rb: Uint8Array = uniffiCaller.rustCallWithError(
@@ -4414,6 +4628,12 @@ const FfiConverterOptionalString = new FfiConverterOptional(FfiConverterString);
 // FfiConverter for Array<string>
 const FfiConverterSequenceString = new FfiConverterArray(FfiConverterString);
 
+// FfiConverter for Array<AutofillIndexLogin>
+const FfiConverterSequenceTypeAutofillIndexLogin = new FfiConverterArray(FfiConverterTypeAutofillIndexLogin);
+
+// FfiConverter for Array<AutofillIndexPick>
+const FfiConverterSequenceTypeAutofillIndexPick = new FfiConverterArray(FfiConverterTypeAutofillIndexPick);
+
 // FfiConverter for Array<HealthFinding>
 const FfiConverterSequenceTypeHealthFinding = new FfiConverterArray(FfiConverterTypeHealthFinding);
 
@@ -4459,14 +4679,14 @@ const FfiConverterOptionalBytes = new FfiConverterOptional(FfiConverterArrayBuff
 // FfiConverter for Array<AutofillMatch>
 const FfiConverterSequenceTypeAutofillMatch = new FfiConverterArray(FfiConverterTypeAutofillMatch);
 
+// FfiConverter for Array<SecretSummary>
+const FfiConverterSequenceTypeSecretSummary = new FfiConverterArray(FfiConverterTypeSecretSummary);
+
 // FfiConverter for Array<ConflictCopy>
 const FfiConverterSequenceTypeConflictCopy = new FfiConverterArray(FfiConverterTypeConflictCopy);
 
 // FfiConverter for bigint | undefined
 const FfiConverterOptionalInt64 = new FfiConverterOptional(FfiConverterInt64);
-
-// FfiConverter for Array<SecretSummary>
-const FfiConverterSequenceTypeSecretSummary = new FfiConverterArray(FfiConverterTypeSecretSummary);
 
 // FfiConverter for SyncStatus | undefined
 const FfiConverterOptionalTypeSyncStatus = new FfiConverterOptional(FfiConverterTypeSyncStatus);
@@ -4538,7 +4758,10 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_add() !== 48316) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_add");
     }
-    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_matches() !== 54208) {
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_index() !== 41833) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_autofill_index");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_matches() !== 55643) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_autofill_matches");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_remember() !== 19111) {
@@ -4547,7 +4770,10 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_save() !== 10151) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_autofill_save");
     }
-    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_values() !== 56362) {
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_search() !== 2571) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_autofill_search");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_values() !== 18716) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_autofill_values");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_backup_create() !== 27374) {
@@ -4684,6 +4910,9 @@ function uniffiEnsureInitialized() {
 export default Object.freeze({
   initialize: uniffiEnsureInitialized,
   converters: {
+    FfiConverterTypeAutofillIndex,
+    FfiConverterTypeAutofillIndexLogin,
+    FfiConverterTypeAutofillIndexPick,
     FfiConverterTypeAutofillMatch,
     FfiConverterTypeAutofillValues,
     FfiConverterTypeBackupPreview,

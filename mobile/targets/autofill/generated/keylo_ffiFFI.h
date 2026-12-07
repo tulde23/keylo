@@ -456,6 +456,11 @@ void uniffi_keylo_ffi_fn_method_vault_unlock(uint64_t ptr, RustCallStatus *_Nonn
 RustBuffer uniffi_keylo_ffi_fn_method_vault_update(uint64_t ptr, RustBuffer original_name, RustBuffer input, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_INDEX
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_INDEX
+RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_index(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_MATCHES
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_MATCHES
 RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_matches(uint64_t ptr, RustBuffer domain, RustBuffer app_id, RustCallStatus *_Nonnull out_status
@@ -469,6 +474,11 @@ void uniffi_keylo_ffi_fn_method_vault_autofill_remember(uint64_t ptr, RustBuffer
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_SAVE
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_SAVE
 RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_save(uint64_t ptr, RustBuffer title, RustBuffer username, RustBuffer password, RustBuffer domain, RustBuffer app_id, RustBuffer folder, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_SEARCH
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_SEARCH
+RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_search(uint64_t ptr, RustBuffer query, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_VALUES
@@ -1074,6 +1084,12 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_update(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_INDEX
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_INDEX
+uint16_t uniffi_keylo_ffi_checksum_method_vault_autofill_index(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_MATCHES
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_MATCHES
 uint16_t uniffi_keylo_ffi_checksum_method_vault_autofill_matches(void
@@ -1089,6 +1105,12 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_autofill_remember(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_SAVE
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_SAVE
 uint16_t uniffi_keylo_ffi_checksum_method_vault_autofill_save(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_SEARCH
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_SEARCH
+uint16_t uniffi_keylo_ffi_checksum_method_vault_autofill_search(void
     
 );
 #endif

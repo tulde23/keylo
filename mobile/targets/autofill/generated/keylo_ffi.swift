@@ -1364,9 +1364,18 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func update(originalName: String, input: SecretInput) throws  -> SecretSummary
     
     /**
+     * What the phone's autofill service needs to offer logins by name under a form while Keylo is
+     * locked: each login with a web or app address (or one picked before), and the picks. No
+     * passwords, and no app-only secrets (the suggestions are drawn by the other app; they still
+     * show in Keylo's own fill screen). The app keeps it encrypted with a device key that needs no fingerprint, and the
+     * service matches it the way [`Vault::autofill_matches`] does (AutofillIndex.kt).
+     */
+    func autofillIndex() throws  -> AutofillIndex
+    
+    /**
      * The logins that fit an app (`app_id`: its Android package) or website (`domain`), best first: ones the
      * person picked for it before, then the same address, the same site, and a guess from the app's
-     * name. Only secrets with a password field.
+     * name. Only Logins and Passwords ([`FILLABLE_TYPES`]).
      */
     func autofillMatches(domain: String?, appId: String?) throws  -> [AutofillMatch]
     
@@ -1382,8 +1391,14 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func autofillSave(title: String, username: String?, password: String, domain: String?, appId: String?, folder: String?) throws  -> SecretSummary
     
     /**
-     * The username and password to fill from a secret: its first username and password fields (a
-     * one-value secret's value is the password). The app asks the person to confirm it's them first.
+     * Logins and Passwords matching every word of `query`, for the fill screen's search: the same
+     * search as the app's list, limited to [`FILLABLE_TYPES`].
+     */
+    func autofillSearch(query: String) throws  -> [SecretSummary]
+    
+    /**
+     * The username and password to fill from a Login or Password: its first username and password
+     * fields. Any other type is refused. The app asks the person to confirm it's them first.
      */
     func autofillValues(name: String) throws  -> AutofillValues
     
@@ -1779,9 +1794,24 @@ open func update(originalName: String, input: SecretInput)throws  -> SecretSumma
 }
     
     /**
+     * What the phone's autofill service needs to offer logins by name under a form while Keylo is
+     * locked: each login with a web or app address (or one picked before), and the picks. No
+     * passwords, and no app-only secrets (the suggestions are drawn by the other app; they still
+     * show in Keylo's own fill screen). The app keeps it encrypted with a device key that needs no fingerprint, and the
+     * service matches it the way [`Vault::autofill_matches`] does (AutofillIndex.kt).
+     */
+open func autofillIndex()throws  -> AutofillIndex  {
+    return try  FfiConverterTypeAutofillIndex_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_autofill_index(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
      * The logins that fit an app (`app_id`: its Android package) or website (`domain`), best first: ones the
      * person picked for it before, then the same address, the same site, and a guess from the app's
-     * name. Only secrets with a password field.
+     * name. Only Logins and Passwords ([`FILLABLE_TYPES`]).
      */
 open func autofillMatches(domain: String?, appId: String?)throws  -> [AutofillMatch]  {
     return try  FfiConverterSequenceTypeAutofillMatch.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
@@ -1825,8 +1855,21 @@ open func autofillSave(title: String, username: String?, password: String, domai
 }
     
     /**
-     * The username and password to fill from a secret: its first username and password fields (a
-     * one-value secret's value is the password). The app asks the person to confirm it's them first.
+     * Logins and Passwords matching every word of `query`, for the fill screen's search: the same
+     * search as the app's list, limited to [`FILLABLE_TYPES`].
+     */
+open func autofillSearch(query: String)throws  -> [SecretSummary]  {
+    return try  FfiConverterSequenceTypeSecretSummary.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_autofill_search(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(query),$0
+    )
+})
+}
+    
+    /**
+     * The username and password to fill from a Login or Password: its first username and password
+     * fields. Any other type is refused. The app asks the person to confirm it's them first.
      */
 open func autofillValues(name: String)throws  -> AutofillValues  {
     return try  FfiConverterTypeAutofillValues_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
@@ -2200,6 +2243,200 @@ public func FfiConverterTypeVault_lower(_ value: Vault) -> UInt64 {
 }
 
 
+
+
+public struct AutofillIndex: Equatable, Hashable {
+    public var logins: [AutofillIndexLogin]
+    public var picks: [AutofillIndexPick]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(logins: [AutofillIndexLogin], picks: [AutofillIndexPick]) {
+        self.logins = logins
+        self.picks = picks
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AutofillIndex: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAutofillIndex: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AutofillIndex {
+        return
+            try AutofillIndex(
+                logins: FfiConverterSequenceTypeAutofillIndexLogin.read(from: &buf), 
+                picks: FfiConverterSequenceTypeAutofillIndexPick.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AutofillIndex, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeAutofillIndexLogin.write(value.logins, into: &buf)
+        FfiConverterSequenceTypeAutofillIndexPick.write(value.picks, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAutofillIndex_lift(_ buf: RustBuffer) throws -> AutofillIndex {
+    return try FfiConverterTypeAutofillIndex.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAutofillIndex_lower(_ value: AutofillIndex) -> RustBuffer {
+    return FfiConverterTypeAutofillIndex.lower(value)
+}
+
+
+/**
+ * A login as the phone's autofill service sees it while Keylo is locked: enough to offer it by
+ * name under a form, never its password. See [`Vault::autofill_index`].
+ */
+public struct AutofillIndexLogin: Equatable, Hashable {
+    public var name: String
+    public var title: String
+    public var username: String?
+    /**
+     * The hosts of its web addresses ("github.com"), without "www.".
+     */
+    public var hosts: [String]
+    /**
+     * The Android apps it's for (its androidapp:// addresses), lowercase.
+     */
+    public var apps: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(name: String, title: String, username: String?, 
+        /**
+         * The hosts of its web addresses ("github.com"), without "www.".
+         */hosts: [String], 
+        /**
+         * The Android apps it's for (its androidapp:// addresses), lowercase.
+         */apps: [String]) {
+        self.name = name
+        self.title = title
+        self.username = username
+        self.hosts = hosts
+        self.apps = apps
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AutofillIndexLogin: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAutofillIndexLogin: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AutofillIndexLogin {
+        return
+            try AutofillIndexLogin(
+                name: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                username: FfiConverterOptionString.read(from: &buf), 
+                hosts: FfiConverterSequenceString.read(from: &buf), 
+                apps: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AutofillIndexLogin, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterOptionString.write(value.username, into: &buf)
+        FfiConverterSequenceString.write(value.hosts, into: &buf)
+        FfiConverterSequenceString.write(value.apps, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAutofillIndexLogin_lift(_ buf: RustBuffer) throws -> AutofillIndexLogin {
+    return try FfiConverterTypeAutofillIndexLogin.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAutofillIndexLogin_lower(_ value: AutofillIndexLogin) -> RustBuffer {
+    return FfiConverterTypeAutofillIndexLogin.lower(value)
+}
+
+
+/**
+ * The logins the person picked for an app or site, newest first. `key` is "web:<site>" or
+ * "app:<package>", as [`Vault::autofill_remember`] keeps them.
+ */
+public struct AutofillIndexPick: Equatable, Hashable {
+    public var key: String
+    public var names: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(key: String, names: [String]) {
+        self.key = key
+        self.names = names
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AutofillIndexPick: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAutofillIndexPick: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AutofillIndexPick {
+        return
+            try AutofillIndexPick(
+                key: FfiConverterString.read(from: &buf), 
+                names: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AutofillIndexPick, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.key, into: &buf)
+        FfiConverterSequenceString.write(value.names, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAutofillIndexPick_lift(_ buf: RustBuffer) throws -> AutofillIndexPick {
+    return try FfiConverterTypeAutofillIndexPick.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAutofillIndexPick_lower(_ value: AutofillIndexPick) -> RustBuffer {
+    return FfiConverterTypeAutofillIndexPick.lower(value)
+}
 
 
 /**
@@ -4924,6 +5161,56 @@ fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeAutofillIndexLogin: FfiConverterRustBuffer {
+    typealias SwiftType = [AutofillIndexLogin]
+
+    public static func write(_ value: [AutofillIndexLogin], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAutofillIndexLogin.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [AutofillIndexLogin] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [AutofillIndexLogin]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAutofillIndexLogin.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeAutofillIndexPick: FfiConverterRustBuffer {
+    typealias SwiftType = [AutofillIndexPick]
+
+    public static func write(_ value: [AutofillIndexPick], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAutofillIndexPick.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [AutofillIndexPick] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [AutofillIndexPick]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAutofillIndexPick.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeAutofillMatch: FfiConverterRustBuffer {
     typealias SwiftType = [AutofillMatch]
 
@@ -5423,7 +5710,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_update() != 50064) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_keylo_ffi_checksum_method_vault_autofill_matches() != 54208) {
+    if (uniffi_keylo_ffi_checksum_method_vault_autofill_index() != 41833) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_autofill_matches() != 55643) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_autofill_remember() != 19111) {
@@ -5432,7 +5722,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_autofill_save() != 10151) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_keylo_ffi_checksum_method_vault_autofill_values() != 56362) {
+    if (uniffi_keylo_ffi_checksum_method_vault_autofill_search() != 2571) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_autofill_values() != 18716) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_set_sync_location() != 32517) {

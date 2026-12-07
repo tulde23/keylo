@@ -45,6 +45,31 @@ class KeyloAutofillModule : Module() {
       false
     }
 
+    /**
+     * The index of logins the service offers by name while Keylo is locked (keylo-ffi's
+     * Vault.autofillIndex as JSON; no passwords). Ignored when "Show matching logins" is off.
+     */
+    Function("setIndex") { json: String ->
+      val ctx = appContext.reactContext ?: return@Function false
+      AutofillIndex.write(ctx, json)
+      true
+    }
+
+    Function("clearIndex") {
+      val ctx = appContext.reactContext ?: return@Function false
+      AutofillIndex.clear(ctx)
+      true
+    }
+
+    /** Whether the suggestions under a form name the matching logins. */
+    Function("showsMatches") { appContext.reactContext?.let(AutofillIndex::showsMatches) ?: false }
+
+    Function("setShowsMatches") { show: Boolean ->
+      val ctx = appContext.reactContext ?: return@Function false
+      AutofillIndex.setShowsMatches(ctx, show)
+      true
+    }
+
     /** The fill screen's request: what's asking and what for; null outside the fill screen. */
     Function("request") {
       val r = screen?.request ?: return@Function null
@@ -57,6 +82,7 @@ class KeyloAutofillModule : Module() {
         "hasPassword" to (r.passwordId != null),
         "username" to r.username,
         "password" to r.password,
+        "name" to r.name,
       )
     }
 

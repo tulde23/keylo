@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { Alert, AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import KeyloAutofill from '../../modules/keylo-autofill';
+import { refreshAutofillIndex } from '../autofill/autofillIndex';
 import { getVault } from '../keylo';
 import type { Routes } from '../navigation';
 import { useSession } from '../session';
@@ -39,6 +40,7 @@ export default function SettingsScreen() {
   // Whether Keylo is the phone's autofill service (Android) or turned on in AutoFill & Passwords (iOS);
   // looked at again on coming back from the system's settings.
   const [autofill, setAutofill] = useState(() => KeyloAutofill?.isEnabled() ?? false);
+  const [showMatches, setShowMatches] = useState(() => KeyloAutofill?.showsMatches() ?? false);
   useEffect(() => {
     const sub = AppState.addEventListener('change', (st) => st === 'active' && setAutofill(KeyloAutofill?.isEnabled() ?? false));
     return () => sub.remove();
@@ -90,12 +92,13 @@ export default function SettingsScreen() {
         )}
       </Group>
       {KeyloAutofill?.isSupported() && (
+        <>
         <Group title="AUTOFILL" footer={Platform.OS === 'ios'
           ? autofill
             ? 'Keylo fills passwords in apps and Safari. Tap a sign-in field, choose Keylo above the keyboard, then confirm it’s you.'
             : 'Let Keylo fill passwords in apps and Safari. Turn on Keylo in Settings → General → AutoFill & Passwords.'
           : autofill
-            ? 'Keylo fills sign-in forms in apps and browsers. Tap "Fill with Keylo" under a field, then confirm it’s you.'
+            ? 'Keylo fills sign-in forms in apps and browsers. Tap a login under a field, or "Fill with Keylo", then confirm it’s you.'
             : 'Let Keylo fill sign-in forms in other apps and in your browser. Choose Keylo in Android’s autofill settings.'}>
           <Row first icon="key" label="Fill passwords in other apps" value={autofill ? 'On' : 'Off'} testID="settings-autofill"
             onPress={() => {
@@ -104,7 +107,24 @@ export default function SettingsScreen() {
                 ? 'Open the Settings app, go to Passwords → Password Options, and turn on Keylo.'
                 : "This phone doesn't let apps fill passwords.");
             }} />
+          {Platform.OS === 'android' && (
+            <Row icon="eye" label="Show matching logins" value={showMatches ? 'On' : 'Off'} testID="settings-autofill-matches"
+              onPress={() => {
+                const next = !showMatches;
+                KeyloAutofill?.setShowsMatches(next);
+                if (next) refreshAutofillIndex();
+                setShowMatches(next);
+              }} />
+          )}
         </Group>
+        {Platform.OS === 'android' && autofill && (
+          <Text style={[styles.footer, { color: t.muted, marginTop: -12 }]}>
+            {showMatches
+              ? 'Logins for the site show by name under the field, before you unlock. Keylo keeps their names and usernames (never passwords, and no app-only secrets) encrypted on this phone for that.'
+              : 'Only "Fill with Keylo" shows under a field. Nothing about your logins is kept outside the vault.'}
+          </Text>
+        )}
+        </>
       )}
       <Group title="LOCK KEYLO" footer="When Keylo leaves the screen for this long, it locks. You unlock again with your fingerprint, face or screen lock.">
         {LOCK_CHOICES.map((c, i) => (
