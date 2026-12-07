@@ -6,7 +6,7 @@
  * Keylo if it's locked; Keylo then stays unlocked for the usual lock time (locks at once if that's
  * "immediately").
  */
-import type { AutofillMatch, PasskeyCaller, PasskeyRequestInfo, SecretSummary } from 'keylo-rn';
+import type { AutofillCardChoice, AutofillMatch, PasskeyCaller, PasskeyRequestInfo, SecretSummary } from 'keylo-rn';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -52,6 +52,8 @@ function heading(r: AutofillRequest, site?: string): string {
   switch (r.mode) {
     case 'save':
       return 'Save to Keylo';
+    case 'card':
+      return 'Fill a card';
     case 'passkey-create':
       return site ? `Create a passkey for ${site}` : 'Create a passkey';
     case 'passkey-get':
@@ -156,6 +158,8 @@ function AutofillScreen() {
             </>
           )}
         </View>
+      ) : request.mode === 'card' ? (
+        <PickCard request={request} onFilled={() => close('done')} />
       ) : request.mode === 'passkey-create' ? (
         <CreatePasskey request={request} onDone={() => close('done')} />
       ) : request.mode === 'passkey-get' ? (
@@ -269,6 +273,76 @@ function PickLogin({ request, onFilled }: { request: AutofillRequest; onFilled: 
         ListEmptyComponent={
           <Text style={[styles.body, { color: t.muted, marginHorizontal: 16 }]}>
             {searching ? 'Nothing matches.' : 'Search for the login to use. Keylo remembers your choice for next time.'}
+          </Text>
+        }
+      />
+    </View>
+  );
+}
+
+/** Cards for a payment form: the person's cards, by name, brand and last four digits. */
+function PickCard({ request, onFilled }: { request: AutofillRequest; onFilled: () => void }) {
+  const t = useTheme();
+  const [query, setQuery] = useState('');
+  const [error, setError] = useState<string>();
+  const cards = useMemo<AutofillCardChoice[]>(() => {
+    try {
+      return getVault().autofillCards(query.trim() || undefined);
+    } catch (e) {
+      setError(errorText(e));
+      return [];
+    }
+  }, [query]);
+
+  const pick = async (c: AutofillCardChoice) => {
+    setError(undefined);
+    if (!confirmedRecently()) {
+      const auth = await authenticate(`Fill a card in ${asking(request)}`);
+      if (!auth.ok) {
+        if (!auth.canceled) setError(auth.message);
+        return;
+      }
+      confirmedAt = Date.now();
+    }
+    try {
+      const v = getVault().autofillCard(c.summary.name);
+      KeyloAutofill?.fillCard(c.summary.title, v.number, v.cardholder ?? null, v.expiryMonth ?? null, v.expiryYear ?? null, v.securityCode ?? null);
+      onFilled();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  return (
+    <View style={{ flex: 1 }}>
+      <View style={[styles.search, { backgroundColor: t.surface, borderColor: t.border }]}>
+        <Icon name="search" size={18} color={t.muted} />
+        <TextInput value={query} onChangeText={setQuery} placeholder="Search cards" placeholderTextColor={t.muted}
+          autoCapitalize="none" autoCorrect={false} style={{ flex: 1, color: t.text, fontSize: 16, paddingVertical: 0 }}
+          importantForAutofill="no" accessibilityLabel="Search cards" />
+      </View>
+      {error && <Text style={[styles.body, { color: t.danger, marginHorizontal: 16 }]}>{error}</Text>}
+      <Text style={[styles.group, { color: t.muted }]}>YOUR CARDS</Text>
+      <FlatList
+        data={cards}
+        keyExtractor={(c) => c.summary.name}
+        keyboardShouldPersistTaps="handled"
+        ItemSeparatorComponent={() => <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: t.border, marginLeft: 70 }} />}
+        renderItem={({ item: c }) => (
+          <Pressable accessibilityRole="button" accessibilityLabel={`Fill ${c.summary.title}`} onPress={() => void pick(c)}
+            style={({ pressed }) => [styles.row, { backgroundColor: pressed ? t.accentSoft : t.surface }]}>
+            <SecretIcon icon={c.summary.icon} color={c.summary.color} />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.rowTitle, { color: t.text }]} numberOfLines={1}>{c.summary.title}</Text>
+              <Text style={{ color: t.muted, fontSize: 13 }} numberOfLines={1}>
+                {[c.brand, c.last4 && `•••• ${c.last4}`, c.summary.folder].filter(Boolean).join('  ·  ')}
+              </Text>
+            </View>
+          </Pressable>
+        )}
+        ListEmptyComponent={
+          <Text style={[styles.body, { color: t.muted, marginHorizontal: 16 }]}>
+            {query.trim() ? 'Nothing matches.' : 'No cards in Keylo yet. Add one with + in Keylo, as a Credit card.'}
           </Text>
         }
       />

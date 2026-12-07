@@ -452,6 +452,19 @@ fn autofill(vault: &Vault) {
     assert_eq!(again.name, "af/example.com 2");
     assert_eq!(names(vault.autofill_matches(Some("example.com".into()), None).unwrap())[0], "af/example.com 2", "the newest choice first");
     assert!(vault.autofill_save("x".into(), None, String::new(), None, None, None).is_err());
+
+    // Cards: listed with brand and last four, filled with the expiry split.
+    vault.add(input("Visa", Some("cards"), Some("credit_card"), &[("number", "4242 4242 4242 4242"), ("cardholder", "Ada Lovelace"), ("expiry", "4/29"), ("cvv", "123"), ("brand", "Visa")])).unwrap();
+    let cards = vault.autofill_cards(None).unwrap();
+    let visa = cards.iter().find(|c| c.summary.name == "cards/Visa").expect("the card is listed");
+    assert_eq!((visa.brand.as_deref(), visa.last4.as_deref()), (Some("Visa"), Some("4242")));
+    assert!(cards.iter().all(|c| c.summary.type_id.as_deref() == Some("credit_card")));
+    assert!(vault.autofill_cards(Some("nothing-like-it".into())).unwrap().is_empty());
+    let card = vault.autofill_card("cards/Visa".into()).unwrap();
+    assert_eq!(card.number, "4242424242424242");
+    assert_eq!((card.expiry_month.as_deref(), card.expiry_year.as_deref()), (Some("04"), Some("2029")));
+    assert_eq!((card.cardholder.as_deref(), card.security_code.as_deref()), (Some("Ada Lovelace"), Some("123")));
+    assert!(vault.autofill_card("af/GitHub".into()).is_err(), "only cards fill a payment form");
 }
 
 fn passkeys(vault: &Vault) {

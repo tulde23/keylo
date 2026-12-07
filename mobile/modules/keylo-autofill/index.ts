@@ -3,10 +3,11 @@ import { requireOptionalNativeModule } from 'expo-modules-core';
 /** What Keylo's fill screen was opened for (Android). */
 export interface AutofillRequest {
   /**
-   * "fill": pick a login for a form; "save": keep the login the person just used. Passkeys (Android
+   * "fill": pick a login for a form; "save": keep the login the person just used; "card": pick a
+   * card for a payment form. Passkeys (Android
    * 14+): "passkey-create" makes one for a sign-up, "passkey-get" signs in with `name`.
    */
-  mode: 'fill' | 'save' | 'passkey-create' | 'passkey-get';
+  mode: 'fill' | 'save' | 'card' | 'passkey-create' | 'passkey-get';
   /** The app asking (a browser, for a website). */
   packageName: string;
   /** The website, when it's a browser. */
@@ -53,6 +54,8 @@ interface KeyloAutofillNative {
   showsMatches(): boolean;
   setShowsMatches(show: boolean): boolean;
   fill(title: string, username: string | null, password: string | null): boolean;
+  /** Fills a payment form: the expiry as "MM" and "YYYY", written to suit each field. */
+  fillCard(title: string, number: string, name: string | null, month: string | null, year: string | null, code: string | null): boolean;
   done(): boolean;
   /** Passkeys: the reply to a sign-up or sign-in, as WebAuthn JSON; or why it failed. */
   passkeyCreated(responseJson: string): boolean;

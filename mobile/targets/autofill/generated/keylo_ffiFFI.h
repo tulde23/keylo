@@ -456,6 +456,16 @@ void uniffi_keylo_ffi_fn_method_vault_unlock(uint64_t ptr, RustCallStatus *_Nonn
 RustBuffer uniffi_keylo_ffi_fn_method_vault_update(uint64_t ptr, RustBuffer original_name, RustBuffer input, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_CARD
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_CARD
+RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_card(uint64_t ptr, RustBuffer name, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_CARDS
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_CARDS
+RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_cards(uint64_t ptr, RustBuffer query, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_INDEX
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_INDEX
 RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_index(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -1106,6 +1116,18 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_unlock(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_UPDATE
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_UPDATE
 uint16_t uniffi_keylo_ffi_checksum_method_vault_update(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_CARD
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_CARD
+uint16_t uniffi_keylo_ffi_checksum_method_vault_autofill_card(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_CARDS
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_CARDS
+uint16_t uniffi_keylo_ffi_checksum_method_vault_autofill_cards(void
     
 );
 #endif

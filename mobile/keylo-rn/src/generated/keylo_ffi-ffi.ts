@@ -377,6 +377,16 @@ const DEFINITIONS = {
       ret: FfiType.RustBuffer,
       hasRustCallStatus: true,
     },
+    "uniffi_keylo_ffi_fn_method_vault_autofill_card": {
+      args: [FfiType.Handle, FfiType.RustBuffer],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_autofill_cards": {
+      args: [FfiType.Handle, FfiType.RustBuffer],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
     "uniffi_keylo_ffi_fn_method_vault_autofill_index": {
       args: [FfiType.Handle],
       ret: FfiType.RustBuffer,
@@ -718,6 +728,16 @@ const DEFINITIONS = {
       hasRustCallStatus: false,
     },
     "uniffi_keylo_ffi_checksum_method_vault_add": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_autofill_card": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_autofill_cards": {
       args: [],
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
@@ -1175,6 +1195,8 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_fn_method_syncfolder_create_dir(uniffiSelf: bigint, dir: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_keylo_ffi_fn_constructor_vault_new(dataDir: Uint8Array, keys: bigint, uniffi_out_err: UniffiRustCallStatus): bigint;
     uniffi_keylo_ffi_fn_method_vault_add(uniffiSelf: bigint, input: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_autofill_card(uniffiSelf: bigint, name: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_autofill_cards(uniffiSelf: bigint, query: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_autofill_index(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_autofill_matches(uniffiSelf: bigint, domain: Uint8Array, appId: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_autofill_remember(uniffiSelf: bigint, name: Uint8Array, domain: Uint8Array, appId: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
@@ -1244,6 +1266,8 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_checksum_method_syncfolder_create_dir(): number;
     uniffi_keylo_ffi_checksum_constructor_vault_new(): number;
     uniffi_keylo_ffi_checksum_method_vault_add(): number;
+    uniffi_keylo_ffi_checksum_method_vault_autofill_card(): number;
+    uniffi_keylo_ffi_checksum_method_vault_autofill_cards(): number;
     uniffi_keylo_ffi_checksum_method_vault_autofill_index(): number;
     uniffi_keylo_ffi_checksum_method_vault_autofill_matches(): number;
     uniffi_keylo_ffi_checksum_method_vault_autofill_remember(): number;

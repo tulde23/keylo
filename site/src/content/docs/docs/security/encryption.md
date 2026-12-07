@@ -107,7 +107,8 @@ profile notes or app-only secrets. Each form in that record is keyed by a SHA-25
 and its fields, not by the site's name. The index lives in Keylo's private files and is excluded
 from backups. It's sealed with AES-256-GCM under an Android Keystore key that needs no fingerprint,
 because the service must read it while the vault is locked. Turning off **Suggest before unlocking**
-deletes it.
+deletes it. Cards are never in it: they're app-only, so a payment form only gets a **Fill a card from
+Keylo** suggestion, and the card is chosen and read inside Keylo after you confirm it's you.
 
 ### Passkeys
 

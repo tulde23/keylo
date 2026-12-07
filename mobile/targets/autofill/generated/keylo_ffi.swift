@@ -1364,6 +1364,18 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func update(originalName: String, input: SecretInput) throws  -> SecretSummary
     
     /**
+     * The details to fill from a Credit card. Any other type is refused. The app asks the person to
+     * confirm it's them first.
+     */
+    func autofillCard(name: String) throws  -> AutofillCard
+    
+    /**
+     * The cards to choose from in the fill screen, matching every word of `query` when there is one,
+     * by name. Each with its brand and last four digits (read from the card: Keylo is unlocked).
+     */
+    func autofillCards(query: String?) throws  -> [AutofillCardChoice]
+    
+    /**
      * What the phone's autofill service needs to offer logins by name under a form while Keylo is
      * locked: each login with a web or app address (or one picked before), and the picks. No
      * passwords, and no app-only secrets (the suggestions are drawn by the other app; they still
@@ -1820,6 +1832,32 @@ open func update(originalName: String, input: SecretInput)throws  -> SecretSumma
             self.uniffiCloneHandle(),
         FfiConverterString.lower(originalName),
         FfiConverterTypeSecretInput_lower(input),$0
+    )
+})
+}
+    
+    /**
+     * The details to fill from a Credit card. Any other type is refused. The app asks the person to
+     * confirm it's them first.
+     */
+open func autofillCard(name: String)throws  -> AutofillCard  {
+    return try  FfiConverterTypeAutofillCard_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_autofill_card(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(name),$0
+    )
+})
+}
+    
+    /**
+     * The cards to choose from in the fill screen, matching every word of `query` when there is one,
+     * by name. Each with its brand and last four digits (read from the card: Keylo is unlocked).
+     */
+open func autofillCards(query: String?)throws  -> [AutofillCardChoice]  {
+    return try  FfiConverterSequenceTypeAutofillCardChoice.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_autofill_cards(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionString.lower(query),$0
     )
 })
 }
@@ -2344,6 +2382,143 @@ public func FfiConverterTypeVault_lower(_ value: Vault) -> UInt64 {
 }
 
 
+
+
+/**
+ * What to fill into a payment form. The expiry is split so each form gets its own shape: "MM" and
+ * "YYYY" here, written as "MM/YY", "MMYY" or separate fields by the phone.
+ */
+public struct AutofillCard: Equatable, Hashable {
+    /**
+     * Digits only.
+     */
+    public var number: String
+    public var cardholder: String?
+    public var expiryMonth: String?
+    public var expiryYear: String?
+    public var securityCode: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Digits only.
+         */number: String, cardholder: String?, expiryMonth: String?, expiryYear: String?, securityCode: String?) {
+        self.number = number
+        self.cardholder = cardholder
+        self.expiryMonth = expiryMonth
+        self.expiryYear = expiryYear
+        self.securityCode = securityCode
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AutofillCard: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAutofillCard: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AutofillCard {
+        return
+            try AutofillCard(
+                number: FfiConverterString.read(from: &buf), 
+                cardholder: FfiConverterOptionString.read(from: &buf), 
+                expiryMonth: FfiConverterOptionString.read(from: &buf), 
+                expiryYear: FfiConverterOptionString.read(from: &buf), 
+                securityCode: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AutofillCard, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.number, into: &buf)
+        FfiConverterOptionString.write(value.cardholder, into: &buf)
+        FfiConverterOptionString.write(value.expiryMonth, into: &buf)
+        FfiConverterOptionString.write(value.expiryYear, into: &buf)
+        FfiConverterOptionString.write(value.securityCode, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAutofillCard_lift(_ buf: RustBuffer) throws -> AutofillCard {
+    return try FfiConverterTypeAutofillCard.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAutofillCard_lower(_ value: AutofillCard) -> RustBuffer {
+    return FfiConverterTypeAutofillCard.lower(value)
+}
+
+
+/**
+ * A card the fill screen lists: the secret, and enough to tell cards apart ("Visa", "4242").
+ */
+public struct AutofillCardChoice: Equatable, Hashable {
+    public var summary: SecretSummary
+    public var brand: String?
+    public var last4: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(summary: SecretSummary, brand: String?, last4: String?) {
+        self.summary = summary
+        self.brand = brand
+        self.last4 = last4
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AutofillCardChoice: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAutofillCardChoice: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AutofillCardChoice {
+        return
+            try AutofillCardChoice(
+                summary: FfiConverterTypeSecretSummary.read(from: &buf), 
+                brand: FfiConverterOptionString.read(from: &buf), 
+                last4: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AutofillCardChoice, into buf: inout [UInt8]) {
+        FfiConverterTypeSecretSummary.write(value.summary, into: &buf)
+        FfiConverterOptionString.write(value.brand, into: &buf)
+        FfiConverterOptionString.write(value.last4, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAutofillCardChoice_lift(_ buf: RustBuffer) throws -> AutofillCardChoice {
+    return try FfiConverterTypeAutofillCardChoice.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAutofillCardChoice_lower(_ value: AutofillCardChoice) -> RustBuffer {
+    return FfiConverterTypeAutofillCardChoice.lower(value)
+}
 
 
 public struct AutofillIndex: Equatable, Hashable {
@@ -5645,6 +5820,31 @@ fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeAutofillCardChoice: FfiConverterRustBuffer {
+    typealias SwiftType = [AutofillCardChoice]
+
+    public static func write(_ value: [AutofillCardChoice], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAutofillCardChoice.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [AutofillCardChoice] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [AutofillCardChoice]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAutofillCardChoice.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeAutofillIndexLogin: FfiConverterRustBuffer {
     typealias SwiftType = [AutofillIndexLogin]
 
@@ -6267,6 +6467,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_update() != 50064) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_autofill_card() != 11651) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_autofill_cards() != 59726) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_autofill_index() != 41833) {

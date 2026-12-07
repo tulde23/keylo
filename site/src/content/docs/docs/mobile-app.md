@@ -102,7 +102,21 @@ offered on each of them, on Android and iPhone.
   later). You can name it and choose a folder.
 - In Chrome, choose **Autofill using another service** in Chrome's settings, so Chrome lets Keylo
   fill.
-- Keylo doesn't fill cards yet.
+
+#### Fill cards
+
+Keep your cards in Keylo as **Credit card** secrets. On a checkout form, tap the card number field and
+choose **Fill a card from Keylo**. Confirm it's you, then pick a card: Keylo fills the number, the name
+on the card, the expiry date and the security code.
+
+- Cards are [app-only](/docs/app-only/), so their names don't show under the form. You pick the card
+  in Keylo, where each shows its brand and last four digits.
+- Keylo fills the expiry the way each form asks for it: one box like `04/29`, or separate month and
+  year boxes or lists.
+- Add new cards in Keylo. It doesn't offer to save a card you type into a form.
+- In Chrome, **Autofill using another service** hands cards and addresses to Keylo too, so Chrome
+  stops filling the cards it saved itself. Add those cards to Keylo first.
+- Card filling is on Android for now.
 
 #### Fill names and addresses
 

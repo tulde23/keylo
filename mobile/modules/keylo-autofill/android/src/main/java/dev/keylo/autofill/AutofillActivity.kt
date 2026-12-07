@@ -45,6 +45,8 @@ data class AutofillRequest(
   val origin: String? = null,
   /** Passkeys from a browser: the SHA-256 of its clientDataJSON, base64url. */
   val clientDataHash: String? = null,
+  /** "card": the payment form's fields. */
+  val card: List<CardField> = emptyList(),
 )
 
 /**
@@ -87,7 +89,33 @@ class AutofillActivity : ReactActivity() {
       username = intent.getStringExtra(EXTRA_USERNAME),
       password = intent.getStringExtra(EXTRA_PASSWORD),
       name = intent.getStringExtra(EXTRA_NAME),
+      card = readCard(intent),
     )
+  }
+
+  private fun readCard(intent: Intent): List<CardField> {
+    val list = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) intent.getParcelableArrayListExtra(EXTRA_CARD, Bundle::class.java)
+      else @Suppress("DEPRECATION") intent.getParcelableArrayListExtra(EXTRA_CARD)
+    return list.orEmpty().mapNotNull { b ->
+      val id = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) b.getParcelable("id", AutofillId::class.java) else @Suppress("DEPRECATION") b.getParcelable("id")
+      val kind = runCatching { CardKind.valueOf(b.getString("kind") ?: "") }.getOrNull()
+      if (id == null || kind == null) null else CardField(id, kind, b.getInt("max"), b.getStringArrayList("options"))
+    }
+  }
+
+  /** Hands Android the card for the payment form, each field in the shape it takes, and closes. */
+  fun fillCard(title: String, number: String, name: String?, month: String?, year: String?, code: String?) {
+    if (answered) return
+    val r = request ?: return cancel()
+    val builder = Dataset.Builder(KeyloAutofillService.presentation(this, title))
+    var any = false
+    for (f in r.card) {
+      val value = CardFill.value(f, number, name, month, year, code) ?: continue
+      builder.setValue(f.id, value)
+      any = true
+    }
+    if (!any) return cancel()
+    finishWith(Activity.RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, builder.build()))
   }
 
   /** A passkey request Android passed through the PendingIntent (KeyloPasskeyService). */
@@ -211,6 +239,7 @@ class AutofillActivity : ReactActivity() {
   companion object {
     const val MODE_FILL = "fill"
     const val MODE_SAVE = "save"
+    const val MODE_CARD = "card"
     const val MODE_PASSKEY_CREATE = "passkey-create"
     const val MODE_PASSKEY_GET = "passkey-get"
     private const val EXTRA_MODE = "dev.keylo.autofill.MODE"
@@ -221,6 +250,7 @@ class AutofillActivity : ReactActivity() {
     private const val EXTRA_USERNAME = "dev.keylo.autofill.USERNAME"
     private const val EXTRA_PASSWORD = "dev.keylo.autofill.PASSWORD"
     private const val EXTRA_NAME = "dev.keylo.autofill.NAME"
+    private const val EXTRA_CARD = "dev.keylo.autofill.CARD"
 
     fun fillIntent(context: Context, form: SignInForm, name: String?): Intent = Intent(context, AutofillActivity::class.java).apply {
       putExtra(EXTRA_MODE, MODE_FILL)
@@ -229,6 +259,20 @@ class AutofillActivity : ReactActivity() {
       putExtra(EXTRA_DOMAIN, form.webDomain)
       putExtra(EXTRA_USERNAME_ID, form.username)
       putExtra(EXTRA_PASSWORD_ID, form.password)
+    }
+
+    fun cardIntent(context: Context, form: SignInForm): Intent = Intent(context, AutofillActivity::class.java).apply {
+      putExtra(EXTRA_MODE, MODE_CARD)
+      putExtra(EXTRA_PACKAGE, form.packageName)
+      putExtra(EXTRA_DOMAIN, form.webDomain)
+      putParcelableArrayListExtra(EXTRA_CARD, ArrayList(form.card.map { f ->
+        Bundle().apply {
+          putParcelable("id", f.id)
+          putString("kind", f.kind.name)
+          putInt("max", f.maxLength)
+          f.options?.let { putStringArrayList("options", ArrayList(it)) }
+        }
+      }))
     }
 
     /** For KeyloPasskeyService: Android adds the request itself when the person picks the entry. */

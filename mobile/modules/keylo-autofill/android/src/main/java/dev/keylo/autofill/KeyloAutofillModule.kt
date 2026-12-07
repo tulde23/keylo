@@ -113,6 +113,13 @@ class KeyloAutofillModule : Module() {
       true
     }
 
+    /** Fills the payment form with a card and closes the fill screen. */
+    Function("fillCard") { title: String, number: String, name: String?, month: String?, year: String?, code: String? ->
+      val s = screen ?: return@Function false
+      s.runOnUiThread { s.fillCard(title, number, name, month, year, code) }
+      true
+    }
+
     /** Passkeys: hands Android the reply to a sign-up (registration JSON) and closes. */
     Function("passkeyCreated") { responseJson: String ->
       val s = screen ?: return@Function false

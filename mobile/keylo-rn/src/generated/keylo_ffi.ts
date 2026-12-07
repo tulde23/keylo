@@ -151,6 +151,231 @@ const stringConverter = (() => {
 const FfiConverterString = uniffiCreateFfiConverterString(stringConverter);
 
 /**
+ * What to fill into a payment form. The expiry is split so each form gets its own shape: "MM" and
+ * "YYYY" here, written as "MM/YY", "MMYY" or separate fields by the phone.
+ */
+export type AutofillCard = {
+    /**
+     * Digits only.
+     */
+    number: string,
+    cardholder?: string,
+    expiryMonth?: string,
+    expiryYear?: string,
+    securityCode?: string
+}
+
+/**
+ * Generated factory for {@link AutofillCard} record objects.
+ */
+export const AutofillCard = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<AutofillCard, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<AutofillCard>,
+    });
+})();
+
+const FfiConverterTypeAutofillCard = (() => {
+    type TypeName = AutofillCard;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                number: FfiConverterString.readFromCursor(c), 
+                cardholder: FfiConverterOptionalString.readFromCursor(c), 
+                expiryMonth: FfiConverterOptionalString.readFromCursor(c), 
+                expiryYear: FfiConverterOptionalString.readFromCursor(c), 
+                securityCode: FfiConverterOptionalString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.number, c);
+            FfiConverterOptionalString.writeIntoCursor(value.cardholder, c);
+            FfiConverterOptionalString.writeIntoCursor(value.expiryMonth, c);
+            FfiConverterOptionalString.writeIntoCursor(value.expiryYear, c);
+            FfiConverterOptionalString.writeIntoCursor(value.securityCode, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.number) +
+             FfiConverterOptionalString.allocationSize(value.cardholder) +
+             FfiConverterOptionalString.allocationSize(value.expiryMonth) +
+             FfiConverterOptionalString.allocationSize(value.expiryYear) +
+             FfiConverterOptionalString.allocationSize(value.securityCode);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * A secret in a list: never its value.
+ */
+export type SecretSummary = {
+    /**
+     * Its full path ("work/aws/console"): its identity.
+     */
+    name: string,
+    /**
+     * The last part of the path, how it reads in a list.
+     */
+    title: string,
+    folder?: string,
+    typeId?: string,
+    /**
+     * "Login", "API key"…; "Secret" for one without a type.
+     */
+    typeName: string,
+    username?: string,
+    /**
+     * A website or host to show under the title, where the type has one.
+     */
+    subtitle?: string,
+    hasTotp: boolean,
+    /**
+     * The icon to show, as the desktop shows it: the secret's own, else its folder's (or the nearest
+     * styled folder above it), else its type's. A Fluent name ("Key24") or an uploaded picture
+     * ("img…", see [`Vault::icon_image`]). A linked secret shows "Link24".
+     */
+    icon?: string,
+    /**
+     * Its tile colour ("#RRGGBB"), by the same order. None: the theme's accent tile.
+     */
+    color?: string,
+    /**
+     * Milliseconds since 1970.
+     */
+    updatedMs: bigint,
+    /**
+     * Why only the Keylo app shows it (agents, the command line and servers can't), if it's app only.
+     * The phone is the Keylo app, so it shows these; this is for a badge.
+     */
+    appOnly?: string
+}
+
+/**
+ * Generated factory for {@link SecretSummary} record objects.
+ */
+export const SecretSummary = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<SecretSummary, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<SecretSummary>,
+    });
+})();
+
+const FfiConverterTypeSecretSummary = (() => {
+    type TypeName = SecretSummary;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                name: FfiConverterString.readFromCursor(c), 
+                title: FfiConverterString.readFromCursor(c), 
+                folder: FfiConverterOptionalString.readFromCursor(c), 
+                typeId: FfiConverterOptionalString.readFromCursor(c), 
+                typeName: FfiConverterString.readFromCursor(c), 
+                username: FfiConverterOptionalString.readFromCursor(c), 
+                subtitle: FfiConverterOptionalString.readFromCursor(c), 
+                hasTotp: FfiConverterBool.readFromCursor(c), 
+                icon: FfiConverterOptionalString.readFromCursor(c), 
+                color: FfiConverterOptionalString.readFromCursor(c), 
+                updatedMs: FfiConverterInt64.readFromCursor(c), 
+                appOnly: FfiConverterOptionalString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.name, c);
+            FfiConverterString.writeIntoCursor(value.title, c);
+            FfiConverterOptionalString.writeIntoCursor(value.folder, c);
+            FfiConverterOptionalString.writeIntoCursor(value.typeId, c);
+            FfiConverterString.writeIntoCursor(value.typeName, c);
+            FfiConverterOptionalString.writeIntoCursor(value.username, c);
+            FfiConverterOptionalString.writeIntoCursor(value.subtitle, c);
+            FfiConverterBool.writeIntoCursor(value.hasTotp, c);
+            FfiConverterOptionalString.writeIntoCursor(value.icon, c);
+            FfiConverterOptionalString.writeIntoCursor(value.color, c);
+            FfiConverterInt64.writeIntoCursor(value.updatedMs, c);
+            FfiConverterOptionalString.writeIntoCursor(value.appOnly, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.name) +
+             FfiConverterString.allocationSize(value.title) +
+             FfiConverterOptionalString.allocationSize(value.folder) +
+             FfiConverterOptionalString.allocationSize(value.typeId) +
+             FfiConverterString.allocationSize(value.typeName) +
+             FfiConverterOptionalString.allocationSize(value.username) +
+             FfiConverterOptionalString.allocationSize(value.subtitle) +
+             FfiConverterBool.allocationSize(value.hasTotp) +
+             FfiConverterOptionalString.allocationSize(value.icon) +
+             FfiConverterOptionalString.allocationSize(value.color) +
+             FfiConverterInt64.allocationSize(value.updatedMs) +
+             FfiConverterOptionalString.allocationSize(value.appOnly);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * A card the fill screen lists: the secret, and enough to tell cards apart ("Visa", "4242").
+ */
+export type AutofillCardChoice = {
+    summary: SecretSummary,
+    brand?: string,
+    last4?: string
+}
+
+/**
+ * Generated factory for {@link AutofillCardChoice} record objects.
+ */
+export const AutofillCardChoice = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<AutofillCardChoice, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<AutofillCardChoice>,
+    });
+})();
+
+const FfiConverterTypeAutofillCardChoice = (() => {
+    type TypeName = AutofillCardChoice;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                summary: FfiConverterTypeSecretSummary.readFromCursor(c), 
+                brand: FfiConverterOptionalString.readFromCursor(c), 
+                last4: FfiConverterOptionalString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterTypeSecretSummary.writeIntoCursor(value.summary, c);
+            FfiConverterOptionalString.writeIntoCursor(value.brand, c);
+            FfiConverterOptionalString.writeIntoCursor(value.last4, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterTypeSecretSummary.allocationSize(value.summary) +
+             FfiConverterOptionalString.allocationSize(value.brand) +
+             FfiConverterOptionalString.allocationSize(value.last4);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
  * A login as the phone's autofill service sees it while Keylo is locked: enough to offer it by
  * name under a form, never its password. See [`Vault::autofill_index`].
  */
@@ -400,119 +625,6 @@ const FfiConverterTypeAutofillIndex = (() => {
             return FfiConverterSequenceTypeAutofillIndexLogin.allocationSize(value.logins) +
              FfiConverterSequenceTypeAutofillIndexPick.allocationSize(value.picks) +
              FfiConverterSequenceTypeAutofillIndexProfile.allocationSize(value.profiles);
-            
-        }
-    };
-    return new FFIConverter();
-})();
-
-/**
- * A secret in a list: never its value.
- */
-export type SecretSummary = {
-    /**
-     * Its full path ("work/aws/console"): its identity.
-     */
-    name: string,
-    /**
-     * The last part of the path, how it reads in a list.
-     */
-    title: string,
-    folder?: string,
-    typeId?: string,
-    /**
-     * "Login", "API key"…; "Secret" for one without a type.
-     */
-    typeName: string,
-    username?: string,
-    /**
-     * A website or host to show under the title, where the type has one.
-     */
-    subtitle?: string,
-    hasTotp: boolean,
-    /**
-     * The icon to show, as the desktop shows it: the secret's own, else its folder's (or the nearest
-     * styled folder above it), else its type's. A Fluent name ("Key24") or an uploaded picture
-     * ("img…", see [`Vault::icon_image`]). A linked secret shows "Link24".
-     */
-    icon?: string,
-    /**
-     * Its tile colour ("#RRGGBB"), by the same order. None: the theme's accent tile.
-     */
-    color?: string,
-    /**
-     * Milliseconds since 1970.
-     */
-    updatedMs: bigint,
-    /**
-     * Why only the Keylo app shows it (agents, the command line and servers can't), if it's app only.
-     * The phone is the Keylo app, so it shows these; this is for a badge.
-     */
-    appOnly?: string
-}
-
-/**
- * Generated factory for {@link SecretSummary} record objects.
- */
-export const SecretSummary = (() => {
-    const defaults = () => ({
-    });
-    const create = (() => {
-        return uniffiCreateRecord<SecretSummary, ReturnType<typeof defaults>>(defaults);
-    })();
-    return Object.freeze({
-        create,
-        new: create,
-        defaults: () => Object.freeze(defaults()) as Partial<SecretSummary>,
-    });
-})();
-
-const FfiConverterTypeSecretSummary = (() => {
-    type TypeName = SecretSummary;
-    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-        readFromCursor(c: UniffiCursor): TypeName {
-            return {
-                name: FfiConverterString.readFromCursor(c), 
-                title: FfiConverterString.readFromCursor(c), 
-                folder: FfiConverterOptionalString.readFromCursor(c), 
-                typeId: FfiConverterOptionalString.readFromCursor(c), 
-                typeName: FfiConverterString.readFromCursor(c), 
-                username: FfiConverterOptionalString.readFromCursor(c), 
-                subtitle: FfiConverterOptionalString.readFromCursor(c), 
-                hasTotp: FfiConverterBool.readFromCursor(c), 
-                icon: FfiConverterOptionalString.readFromCursor(c), 
-                color: FfiConverterOptionalString.readFromCursor(c), 
-                updatedMs: FfiConverterInt64.readFromCursor(c), 
-                appOnly: FfiConverterOptionalString.readFromCursor(c)
-            };
-        }
-        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
-            FfiConverterString.writeIntoCursor(value.name, c);
-            FfiConverterString.writeIntoCursor(value.title, c);
-            FfiConverterOptionalString.writeIntoCursor(value.folder, c);
-            FfiConverterOptionalString.writeIntoCursor(value.typeId, c);
-            FfiConverterString.writeIntoCursor(value.typeName, c);
-            FfiConverterOptionalString.writeIntoCursor(value.username, c);
-            FfiConverterOptionalString.writeIntoCursor(value.subtitle, c);
-            FfiConverterBool.writeIntoCursor(value.hasTotp, c);
-            FfiConverterOptionalString.writeIntoCursor(value.icon, c);
-            FfiConverterOptionalString.writeIntoCursor(value.color, c);
-            FfiConverterInt64.writeIntoCursor(value.updatedMs, c);
-            FfiConverterOptionalString.writeIntoCursor(value.appOnly, c);
-        }
-        allocationSize(value: TypeName): number {
-            return FfiConverterString.allocationSize(value.name) +
-             FfiConverterString.allocationSize(value.title) +
-             FfiConverterOptionalString.allocationSize(value.folder) +
-             FfiConverterOptionalString.allocationSize(value.typeId) +
-             FfiConverterString.allocationSize(value.typeName) +
-             FfiConverterOptionalString.allocationSize(value.username) +
-             FfiConverterOptionalString.allocationSize(value.subtitle) +
-             FfiConverterBool.allocationSize(value.hasTotp) +
-             FfiConverterOptionalString.allocationSize(value.icon) +
-             FfiConverterOptionalString.allocationSize(value.color) +
-             FfiConverterInt64.allocationSize(value.updatedMs) +
-             FfiConverterOptionalString.allocationSize(value.appOnly);
             
         }
     };
@@ -3682,6 +3794,16 @@ export interface VaultLike {
  */
     add(input: SecretInput) /*throws*/: SecretSummary;
 /**
+ * The details to fill from a Credit card. Any other type is refused. The app asks the person to
+ * confirm it's them first.
+ */
+    autofillCard(name: string) /*throws*/: AutofillCard;
+/**
+ * The cards to choose from in the fill screen, matching every word of `query` when there is one,
+ * by name. Each with its brand and last four digits (read from the card: Keylo is unlocked).
+ */
+    autofillCards(query: string | undefined) /*throws*/: Array<AutofillCardChoice>;
+/**
  * What the phone's autofill service needs to offer logins by name under a form while Keylo is
  * locked: each login with a web or app address (or one picked before), and the picks. No
  * passwords, and no app-only secrets (the suggestions are drawn by the other app; they still
@@ -3963,6 +4085,50 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     );
     try {
         return FfiConverterTypeSecretSummary.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * The details to fill from a Credit card. Any other type is refused. The app asks the person to
+ * confirm it's them first.
+ */
+    autofillCard(name: string): AutofillCard /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_autofill_card(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(name, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeAutofillCard.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * The cards to choose from in the fill screen, matching every word of `query` when there is one,
+ * by name. Each with its brand and last four digits (read from the card: Keylo is unlocked).
+ */
+    autofillCards(query: string | undefined): Array<AutofillCardChoice> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_autofill_cards(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterOptionalString.lower(query, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterSequenceTypeAutofillCardChoice.lift(__rb);
     } finally {
         nativeModule().rustbuffer_free(__rb);
     }
@@ -5133,6 +5299,9 @@ const FfiConverterSequenceTypeSyncFileInfo = new FfiConverterArray(FfiConverterT
 // FfiConverter for ArrayBuffer | undefined
 const FfiConverterOptionalBytes = new FfiConverterOptional(FfiConverterArrayBuffer);
 
+// FfiConverter for Array<AutofillCardChoice>
+const FfiConverterSequenceTypeAutofillCardChoice = new FfiConverterArray(FfiConverterTypeAutofillCardChoice);
+
 // FfiConverter for Array<AutofillMatch>
 const FfiConverterSequenceTypeAutofillMatch = new FfiConverterArray(FfiConverterTypeAutofillMatch);
 
@@ -5217,6 +5386,12 @@ function uniffiEnsureInitialized() {
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_add() !== 48316) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_add");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_card() !== 11651) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_autofill_card");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_cards() !== 59726) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_autofill_cards");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_index() !== 41833) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_autofill_index");
@@ -5385,6 +5560,8 @@ function uniffiEnsureInitialized() {
 export default Object.freeze({
   initialize: uniffiEnsureInitialized,
   converters: {
+    FfiConverterTypeAutofillCard,
+    FfiConverterTypeAutofillCardChoice,
     FfiConverterTypeAutofillIndex,
     FfiConverterTypeAutofillIndexLogin,
     FfiConverterTypeAutofillIndexPick,
