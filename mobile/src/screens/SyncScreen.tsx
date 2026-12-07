@@ -10,7 +10,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { syncCodeFromText, type SyncPendingDeletions, type SyncReport } from 'keylo-rn';
 
@@ -23,6 +23,7 @@ import * as engine from '../sync/engine';
 import { pickFilesFolder } from '../sync/files';
 import { useTheme, type Theme } from '../theme';
 import { Button, Icon } from '../ui';
+import { showAlert } from '../Dialog';
 
 // --------------------------------------------------------------------------- small pieces
 
@@ -359,7 +360,7 @@ function Synced({ state, reload, changed }: { state: engine.PhoneSyncState; relo
   };
 
   const stop = () =>
-    Alert.alert('Stop syncing on this phone?', "This phone's secrets stay here, and stay on your other devices. Changes stop going between them.", [
+    showAlert('Stop syncing on this phone?', "This phone's secrets stay here, and stay on your other devices. Changes stop going between them.", [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Stop syncing', style: 'destructive', onPress: () => void act('leave', engine.leave) },
     ]);

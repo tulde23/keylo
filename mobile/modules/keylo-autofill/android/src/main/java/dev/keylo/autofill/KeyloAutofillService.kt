@@ -22,7 +22,7 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Keylo as the phone's autofill service. When a sign-in form is on screen, Android shows "Fill with
  * Keylo" under the field; tapping it opens Keylo's fill screen (AutofillActivity), which asks the
- * person to confirm it's them and pick a login. Nothing is read from the vault here: the vault is
+ * person to confirm it's them and pick a login. A payment form gets "Fill a card from Keylo" the same way. Nothing is read from the vault here: the vault is
  * locked until then. After a sign-in, Android may offer to save the login to Keylo.
  */
 class KeyloAutofillService : AutofillService() {
@@ -40,9 +40,15 @@ class KeyloAutofillService : AutofillService() {
       return
     }
     val response = FillResponse.Builder()
+    // A payment form: one locked suggestion that opens Keylo's card list. Cards are app-only, so
+    // their names never go in the index the suggestions are drawn from.
+    if (form.hasCard) {
+      val ids = form.card.map { it.id }
+      response.addDataset(locked(ids, presentation(this, "Fill a card from Keylo"), AutofillActivity.cardIntent(this, form)))
+    }
     val profiles = addProfiles(form, response)
     if (!form.hasLogin) {
-      if (profiles == 0) callback.onSuccess(null) else callback.onSuccess(response.build())
+      if (profiles == 0 && !form.hasCard) callback.onSuccess(null) else callback.onSuccess(response.build())
       return
     }
     // The logins that fit, by name (from the index the app keeps; no passwords in it), then "Fill
@@ -52,10 +58,10 @@ class KeyloAutofillService : AutofillService() {
     val matches = AutofillIndex.matches(this, form.webDomain, form.packageName)
     for (login in matches) {
       val label = listOfNotNull(login.title, login.username).joinToString(" · ")
-      response.addDataset(locked(form, presentation(this, label), AutofillActivity.fillIntent(this, form, login.name)))
+      response.addDataset(locked(form.ids.toList(), presentation(this, label), AutofillActivity.fillIntent(this, form, login.name)))
     }
     val other = if (matches.isEmpty()) "Fill with Keylo" else "Another login from Keylo"
-    response.addDataset(locked(form, presentation(this, other), AutofillActivity.fillIntent(this, form, null)))
+    response.addDataset(locked(form.ids.toList(), presentation(this, other), AutofillActivity.fillIntent(this, form, null)))
     if (form.password != null) {
       val type = SaveInfo.SAVE_DATA_TYPE_PASSWORD or (if (form.username != null) SaveInfo.SAVE_DATA_TYPE_USERNAME else 0)
       response.setSaveInfo(SaveInfo.Builder(type, form.ids).build())
@@ -132,11 +138,11 @@ class KeyloAutofillService : AutofillService() {
     }
   }
 
-  /** A suggestion covering the form's fields whose values come from the fill screen. */
-  private fun locked(form: SignInForm, presentation: RemoteViews, intent: Intent): Dataset {
+  /** A suggestion covering these fields, whose values come from the fill screen. */
+  private fun locked(ids: List<android.view.autofill.AutofillId>, presentation: RemoteViews, intent: Intent): Dataset {
     val sender = PendingIntent.getActivity(this, codes.incrementAndGet(), intent, PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE).intentSender
     val dataset = Dataset.Builder(presentation)
-    for (id in form.ids) dataset.setValue(id, null)
+    for (id in ids) dataset.setValue(id, null)
     dataset.setAuthentication(sender)
     return dataset.build()
   }

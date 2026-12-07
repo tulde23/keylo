@@ -2,13 +2,14 @@ import { useNavigation, useRoute, type RouteProp } from '@react-navigation/nativ
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { FieldKind, type FieldInfo, type SecretDetail, type TotpCode } from 'keylo-rn';
 import React, { useCallback, useEffect, useLayoutEffect, useState } from 'react';
-import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { copySecret, errorText, getVault, isLockedError } from '../keylo';
 import type { Routes } from '../navigation';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
 import { Button, Icon, IconButton, SecretIcon, TotpRing } from '../ui';
+import { showAlert } from '../Dialog';
 
 const MASK = '••••••••••';
 
@@ -25,7 +26,7 @@ export default function DetailScreen() {
   const fail = useCallback(
     (e: unknown) => {
       if (isLockedError(e)) session.lock();
-      else Alert.alert('Keylo', errorText(e));
+      else showAlert('Keylo', errorText(e));
     },
     [session],
   );
@@ -105,7 +106,7 @@ export default function DetailScreen() {
   };
 
   const remove = () =>
-    Alert.alert(`Delete "${detail?.summary.title}"?`, 'It is removed from this phone. This can’t be undone.', [
+    showAlert(`Delete "${detail?.summary.title}"?`, 'It is removed from this phone. This can’t be undone.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
@@ -140,7 +141,7 @@ export default function DetailScreen() {
 
         {s.appOnly && (
           <Pressable accessibilityRole="button" accessibilityLabel={`App only. ${s.appOnly}`}
-            onPress={() => Alert.alert('App only', `${s.appOnly}
+            onPress={() => showAlert('App only', `${s.appOnly}
 
 Only the Keylo app shows it: on your computer and here. AI agents, the command line and servers can't use it. Change this in Keylo on your computer.`)}
             style={[styles.badge, { backgroundColor: t.accentSoft }]}>

@@ -107,7 +107,29 @@ profile notes or app-only secrets. Each form in that record is keyed by a SHA-25
 and its fields, not by the site's name. The index lives in Keylo's private files and is excluded
 from backups. It's sealed with AES-256-GCM under an Android Keystore key that needs no fingerprint,
 because the service must read it while the vault is locked. Turning off **Suggest before unlocking**
-deletes it.
+deletes it. Cards are never in it: they're app-only, so a payment form only gets a **Fill a card from
+Keylo** suggestion, and the card is chosen and read inside Keylo after you confirm it's you.
+
+### Passkeys
+
+A passkey is a secret of the built-in **Passkey** type, encrypted like any other. Keylo is the
+authenticator: it makes an ECDSA P-256 key pair (ES256, COSE algorithm -7) for each passkey, keeps
+the PKCS#8 private key as the secret's value, and gives the website only the public key. Passkeys
+use "none" attestation with Keylo's AAGUID (`af6784c1-1b77-4031-aee4-ce6a1cbb2503`), report a
+signature counter of 0, and set the backup-eligible and backed-up flags, because they sync. Every
+sign-in asks for user verification (fingerprint, face or screen lock) before Keylo signs.
+
+Passkeys are always [app-only](/docs/app-only/), ahead of any folder, secret or type setting, so no
+agent, command or headless vault can read or use one.
+
+On Android, Keylo is a Credential Manager provider. A browser on Android's list of trusted browsers
+passes the website's origin and its own client data hash. Keylo signs only when that origin is the
+passkey's site (its relying party ID) or a subdomain, over https. For an app, Keylo builds the client
+data itself, with the origin `android:apk-key-hash:` and the SHA-256 of the app's signing
+certificate, and the website checks that hash against the apps it trusts. To list passkeys while the
+vault is locked, Android's provider reads a second sealed index, stored like the autofill index:
+each passkey's name, website, username and credential ID. Websites already know all of those. It
+never holds a private key.
 
 ### The master passphrase
 

@@ -21,6 +21,7 @@ import LockScreen from './src/screens/LockScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
 import SetupScreen from './src/screens/SetupScreen';
 import SyncScreen from './src/screens/SyncScreen';
+import { DialogHost } from './src/Dialog';
 import { SessionProvider, useSession } from './src/session';
 import { onSynced, useBackgroundSync } from './src/sync/engine';
 import { useTheme } from './src/theme';
@@ -105,6 +106,7 @@ function Main() {
       ) : (
         <LockScreen />
       )}
+      <DialogHost />
     </>
   );
 }

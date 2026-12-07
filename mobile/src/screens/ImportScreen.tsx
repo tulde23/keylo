@@ -5,7 +5,7 @@
 import { useNavigation } from '@react-navigation/native';
 import type { ImportPlan } from 'keylo-rn';
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import FolderField from '../FolderField';
 import { forget, pickFile } from '../files';
@@ -13,6 +13,7 @@ import { errorText, getVault, isLockedError } from '../keylo';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
 import { Button, Group, Para, Row } from '../ui';
+import { showAlert } from '../Dialog';
 import { paint } from './BackupScreen';
 
 const SHOWN = 30;
@@ -73,7 +74,7 @@ export default function ImportScreen() {
       session.changed();
       forget(file.uri);
       picked.current = undefined;
-      Alert.alert(
+      showAlert(
         'Imported',
         `Added ${done.imported === 1 ? '1 secret' : `${done.imported} secrets`}${folder.trim() ? ` to ${folder.trim()}` : ''}.\n\nNow delete the CSV file you exported: it has your passwords in plain text.`,
         [{ text: 'OK', onPress: () => nav.goBack() }],

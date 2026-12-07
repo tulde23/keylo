@@ -6,13 +6,14 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { ConflictCopy, SecretDetail } from 'keylo-rn';
 import React, { useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { errorText, getVault, isLockedError } from '../keylo';
 import type { Routes } from '../navigation';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
 import { Button, Icon, Para, SecretIcon } from '../ui';
+import { showAlert } from '../Dialog';
 
 const leaf = (name: string) => name.split('/').pop() ?? name;
 
@@ -45,7 +46,7 @@ export default function ConflictsScreen() {
       if (list.length === 1) nav.goBack();
     } catch (e) {
       if (isLockedError(e)) session.lock();
-      else Alert.alert("Couldn't settle it", errorText(e));
+      else showAlert("Couldn't settle it", errorText(e));
     }
   };
 

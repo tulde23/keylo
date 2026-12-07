@@ -6,13 +6,14 @@
 import { useNavigation } from '@react-navigation/native';
 import { backupPasswordProblem, type BackupPreview } from 'keylo-rn';
 import React, { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { cacheFile, forget, pickFile, shareFile } from '../files';
 import { authenticate, errorText, getVault, isLockedError } from '../keylo';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
 import { Button, Group, Para, Row } from '../ui';
+import { showAlert } from '../Dialog';
 
 /** Lets a spinner draw before a long call into the core (the backup's key takes a moment to make). */
 export const paint = () => new Promise((r) => setTimeout(r, 60));
@@ -53,14 +54,14 @@ export default function BackupScreen() {
 
   const fail = (e: unknown) => {
     if (isLockedError(e)) session.lock();
-    else Alert.alert('Keylo', errorText(e));
+    else showAlert('Keylo', errorText(e));
   };
 
   const make = async () => {
     if (problem || mismatch || !password || password !== again) return;
     const auth = await authenticate('Back up your secrets');
     if (!auth.ok) {
-      if (!auth.canceled) Alert.alert('Keylo', auth.message);
+      if (!auth.canceled) showAlert('Keylo', auth.message);
       return;
     }
     setMaking(true);
@@ -73,7 +74,7 @@ export default function BackupScreen() {
       setAgain('');
       setMaking(false);
       await shareFile(out.uri, 'Save your Keylo backup');
-      Alert.alert(
+      showAlert(
         'Backup made',
         `${r.secrets === 1 ? '1 secret' : `${r.secrets} secrets`} in one encrypted file. Keep it somewhere other than this phone, and don't lose the password: without it, the backup can't be opened.`,
       );
@@ -130,7 +131,7 @@ export default function BackupScreen() {
         r.skipped && `Kept ${r.skipped} you already had.`,
         r.errors.length > 0 && `Couldn't restore ${r.errors.length}: ${r.errors.slice(0, 3).join('; ')}`,
       ].filter(Boolean);
-      Alert.alert('Restored', lines.join('\n') || 'Nothing to restore.', [{ text: 'OK', onPress: () => nav.goBack() }]);
+      showAlert('Restored', lines.join('\n') || 'Nothing to restore.', [{ text: 'OK', onPress: () => nav.goBack() }]);
     } catch (e) {
       fail(e);
     } finally {
@@ -183,7 +184,7 @@ export default function BackupScreen() {
               onPress={() => preview.existing < preview.secrets && void restore(false)} style={preview.existing === preview.secrets ? { opacity: 0.5 } : undefined} />
             {preview.existing > 0 && (
               <Button title={`Replace ${preview.existing} with the backup's`} kind="secondary" onPress={() =>
-                Alert.alert('Replace with the backup?', `${preview.existing} secrets on this phone will be overwritten with the backup's versions.`, [
+                showAlert('Replace with the backup?', `${preview.existing} secrets on this phone will be overwritten with the backup's versions.`, [
                   { text: 'Cancel', style: 'cancel' },
                   { text: 'Replace', style: 'destructive', onPress: () => void restore(true) },
                 ])} />

@@ -1,7 +1,7 @@
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useEffect, useState } from 'react';
-import { Alert, AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import KeyloAutofill from '../../modules/keylo-autofill';
 import { refreshAutofillIndex } from '../autofill/autofillIndex';
@@ -11,6 +11,7 @@ import { useSession } from '../session';
 import { MODES, THEMES, useTheme } from '../theme';
 import SelectRow from '../SelectRow';
 import { Button, Row } from '../ui';
+import { showAlert } from '../Dialog';
 import { when } from './BackupScreen';
 
 const LOCK_CHOICES = [
@@ -99,7 +100,7 @@ export default function SettingsScreen() {
           <Row first icon="key" label="Fill passwords in other apps" value={autofill ? 'On' : 'Off'} testID="settings-autofill"
             onPress={() => {
               if (KeyloAutofill?.openSettings()) return;
-              Alert.alert('Autofill', Platform.OS === 'ios'
+              showAlert('Autofill', Platform.OS === 'ios'
                 ? 'Open the Settings app, go to Passwords → Password Options, and turn on Keylo.'
                 : "This phone doesn't let apps fill passwords.");
             }} />
@@ -167,7 +168,7 @@ export default function SettingsScreen() {
             const { seedSampleVault } = require('../devSeed') as typeof import('../devSeed');
             const { added, error } = seedSampleVault();
             session.changed();
-            Alert.alert('Sample secrets', [added ? `Added ${added} sample secrets.` : 'No samples were added.', error && `Skipped: ${error}`].filter(Boolean).join('\n\n'));
+            showAlert('Sample secrets', [added ? `Added ${added} sample secrets.` : 'No samples were added.', error && `Skipped: ${error}`].filter(Boolean).join('\n\n'));
           }}>
             <Text style={{ color: t.accent, fontSize: 16 }}>Add 25 sample secrets</Text>
           </Pressable>
