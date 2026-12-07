@@ -85,7 +85,7 @@ or change them on your computer.
 
 A **Web profile** keeps the details you type into forms: your name, email, phone, company and
 address. They aren't secrets, so they aren't encrypted and can be searched. Only its **Private notes**
-are encrypted. On Android, Keylo [fills them into forms](/docs/mobile-app/#fill-names-and-addresses)
+are encrypted, and they're optional: you can save a profile with just a name or an address. On Android, Keylo [fills them into forms](/docs/mobile-app/#fill-names-and-addresses)
 without asking you to unlock. Keep one for home and one for work.
 
 In **Settings → Secret types**, your own types can have **Photo** fields too. Name a pair

@@ -436,6 +436,10 @@ fn autofill(vault: &Vault) {
     assert_eq!((home.title.as_str(), get("full_name"), get("city"), get("postal_code")), ("Home", Some("Alex Sample"), Some("Springfield"), Some("12345")));
     assert_eq!(get("notes"), None);
     assert!(vault.autofill_values("af/Home".into()).is_err(), "a profile isn't a login");
+    // A profile saves with plain fields alone; a login still needs its password.
+    vault.add(input("Work", Some("af"), Some("web_profile"), &[("full_name", "Alex Sample"), ("company", "Sample Co")])).unwrap();
+    assert!(vault.autofill_index().unwrap().profiles.iter().any(|p| p.name == "af/Work"));
+    assert!(vault.add(input("No password", Some("af"), Some("login"), &[("username", "alex")])).is_err());
 
     let v = vault.autofill_values("af/GitHub".into()).unwrap();
     assert_eq!((v.username.as_deref(), v.password.as_deref()), (Some("octo"), Some("gh-Pass-123456")));
