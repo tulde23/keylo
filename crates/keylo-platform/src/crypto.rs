@@ -16,7 +16,7 @@ pub fn seal(key: &[u8], plain: &[u8], aad: &[u8]) -> Result<Vec<u8>> {
     let mut nonce = [0u8; NONCE];
     rand::thread_rng().fill_bytes(&mut nonce);
     let body = cipher
-        .encrypt(Nonce::from_slice(&nonce), Payload { msg: plain, aad })
+        .encrypt(&Nonce::from(nonce), Payload { msg: plain, aad })
         .map_err(|_| Error::msg("Couldn't encrypt."))?;
     let mut out = Vec::with_capacity(NONCE + body.len());
     out.extend_from_slice(&nonce);
@@ -31,7 +31,7 @@ pub fn open(key: &[u8], sealed: &[u8], aad: &[u8]) -> Option<Zeroizing<Vec<u8>>>
     }
     let cipher = Aes256Gcm::new_from_slice(key).ok()?;
     cipher
-        .decrypt(Nonce::from_slice(&sealed[..NONCE]), Payload { msg: &sealed[NONCE..], aad })
+        .decrypt(&Nonce::try_from(&sealed[..NONCE]).expect("12-byte nonce"), Payload { msg: &sealed[NONCE..], aad })
         .ok()
         .map(Zeroizing::new)
 }

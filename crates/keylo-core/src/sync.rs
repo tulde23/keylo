@@ -655,7 +655,7 @@ fn seal(key: &[u8], device_id: &str, plain: &[u8]) -> Result<Vec<u8>> {
     let cipher = Aes256Gcm::new_from_slice(key).expect("32-byte key");
     let aad = device_aad(device_id);
     let sealed = cipher
-        .encrypt(Nonce::from_slice(&nonce), AeadPayload { msg: &packed, aad: &aad })
+        .encrypt(&Nonce::from(nonce), AeadPayload { msg: &packed, aad: &aad })
         .map_err(|_| Error::msg("Couldn't encrypt the sync file."))?;
     let mut out = Vec::with_capacity(MAGIC.len() + 1 + 12 + sealed.len());
     out.extend_from_slice(MAGIC);
@@ -676,7 +676,7 @@ fn open(key: &[u8], device_id: &str, data: &[u8]) -> Result<Zeroizing<Vec<u8>>> 
     let aad = device_aad(device_id);
     let packed = Zeroizing::new(
         cipher
-            .decrypt(Nonce::from_slice(&data[5..17]), AeadPayload { msg: &data[17..], aad: &aad })
+            .decrypt(&Nonce::try_from(&data[5..17]).expect("12-byte nonce"), AeadPayload { msg: &data[17..], aad: &aad })
             .map_err(|_| Error::msg("it doesn't decrypt with this vault's key (damaged, or from another vault)"))?,
     );
     let mut plain = Zeroizing::new(Vec::new());
@@ -1466,7 +1466,7 @@ fn secret_key(name: &str) -> String {
 }
 
 fn digest(key: &[u8], record_key: &str, content: &[u8]) -> String {
-    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(key).expect("any key length");
+    let mut mac = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(key).expect("any key length");
     mac.update(b"keylo-sync:content:");
     mac.update(record_key.as_bytes());
     mac.update(&[0]);
@@ -1585,7 +1585,7 @@ fn save_synced(dev: &Device, mut draft: SecretDraft, original: Option<&str>) -> 
 // ---------------------------------------------------------------------------- the join code
 
 fn key_check(key: &[u8], vault: &str) -> String {
-    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(key).expect("any key length");
+    let mut mac = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(key).expect("any key length");
     mac.update(b"keylo-sync:check:");
     mac.update(vault.as_bytes());
     hex::encode(mac.finalize().into_bytes())

@@ -66,7 +66,7 @@ impl Totp {
         let counter = (unix_seconds / self.period).to_be_bytes();
         macro_rules! mac {
             ($d:ty) => {{
-                let mut m = <Hmac<$d> as Mac>::new_from_slice(&self.secret).expect("any key length");
+                let mut m = <Hmac<$d> as hmac::KeyInit>::new_from_slice(&self.secret).expect("any key length");
                 m.update(&counter);
                 m.finalize().into_bytes().to_vec()
             }};

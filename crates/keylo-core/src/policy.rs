@@ -350,7 +350,7 @@ pub fn sign(dir: &Path, label: &str, bytes: &[u8]) -> Result<Signature> {
 }
 
 fn hmac(key: &[u8], msg: &[u8]) -> Vec<u8> {
-    let mut m = <Hmac<Sha256> as Mac>::new_from_slice(key).expect("any key length");
+    let mut m = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(key).expect("any key length");
     m.update(msg);
     m.finalize().into_bytes().to_vec()
 }

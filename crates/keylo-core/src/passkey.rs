@@ -88,7 +88,15 @@ impl Passkey {
         if user_handle.is_empty() || user_handle.len() > MAX_USER_HANDLE {
             return Err(Error::msg("The site's account id must be 1 to 64 bytes."));
         }
-        let signing = SigningKey::random(&mut rand::rngs::OsRng);
+        // A uniformly random private key: 32 bytes from the OS, drawn again in the vanishingly rare
+        // case they're zero or not below the curve order.
+        let signing = loop {
+            let mut bytes = Zeroizing::new([0u8; 32]);
+            rand::rngs::OsRng.fill_bytes(&mut bytes[..]);
+            if let Ok(key) = SigningKey::from_slice(&bytes[..]) {
+                break key;
+            }
+        };
         let key = signing.to_pkcs8_der().map_err(|e| Error::msg(format!("Couldn't save the passkey's key: {e}")))?;
         let mut credential_id = vec![0u8; 16];
         rand::rngs::OsRng.fill_bytes(&mut credential_id);
@@ -112,7 +120,7 @@ impl Passkey {
 
     /// The public key as COSE_Key (kty EC2, alg ES256, crv P-256, x, y), in CTAP2's canonical order.
     pub fn public_key_cose(&self) -> Result<Vec<u8>> {
-        let point = self.verifying_key()?.to_encoded_point(false);
+        let point = self.verifying_key()?.to_sec1_point(false);
         let (x, y) = (point.x().ok_or_else(bad_point)?, point.y().ok_or_else(bad_point)?);
         let mut c = Cbor::default();
         c.map(5);
@@ -503,7 +511,7 @@ mod tests {
         assert_eq!(cose.len(), 77);
         // The same point as the SPKI key.
         let spki = VerifyingKey::from_public_key_der(&p.public_key_spki().unwrap()).unwrap();
-        let point = spki.to_encoded_point(false);
+        let point = spki.to_sec1_point(false);
         assert_eq!(&cose[10..42], point.x().unwrap().as_slice());
         assert_eq!(&cose[45..77], point.y().unwrap().as_slice());
     }
@@ -629,5 +637,23 @@ mod tests {
         assert!(assertion_response(&p, &other, &ClientData::Hash(hash)).is_err());
         let not_this = GetOptions::parse(r#"{"rpId": "example.com", "challenge": "c2lnbi1pbg", "allowCredentials": [{"type": "public-key", "id": "AAECAw"}]}"#).unwrap();
         assert!(assertion_response(&p, &not_this, &ClientData::Hash(hash)).is_err());
+    }
+
+    /// A passkey key saved by Keylo's first passkey release (p256 0.13, PKCS#8) still loads, keeps
+    /// its public key, and its old signatures still verify. OpenSSL derives the same public key from
+    /// it. Never change these values to make the test pass: saved passkeys would stop working.
+    #[test]
+    fn passkeys_saved_by_p256_0_13_still_work() {
+        let unhex = |s: &str| (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect::<Vec<u8>>();
+        let key = unhex("308187020100301306072a8648ce3d020106082a8648ce3d030107046d306b0201010420e6364ba27c621cd6786abad0d63447a82a9fc494237a7cc730500f679a87257fa1440342000404e7459adc16896b1095095bb0d6a33ecaa9f95b4893440dcfd5b1f756d19ddcdf901bed84567bb9d3870cdcc5b7a021fba452fcd67d2a85c17d2abba66a46ca");
+        let spki = unhex("3059301306072a8648ce3d020106082a8648ce3d0301070342000404e7459adc16896b1095095bb0d6a33ecaa9f95b4893440dcfd5b1f756d19ddcdf901bed84567bb9d3870cdcc5b7a021fba452fcd67d2a85c17d2abba66a46ca");
+        let old_sig = unhex("3045022100d8d3d886e0b60bf0023c5aedfaf31d6a21f8d638210602da26054a98aec57fcf02204534ab0cf56ba2386d7dac5c2fba4857bff5ca693e3b8a59a1b24578a2d9df60");
+        let signing = SigningKey::from_pkcs8_der(&key).expect("an old passkey key loads");
+        let verifying = signing.verifying_key();
+        assert_eq!(verifying.to_public_key_der().unwrap().as_bytes(), &spki[..]);
+        let site_key = VerifyingKey::from_public_key_der(&spki).unwrap();
+        site_key.verify(b"keylo passkey compat", &Signature::from_der(&old_sig).unwrap()).unwrap();
+        let new_sig: Signature = signing.sign(b"signed after the upgrade");
+        site_key.verify(b"signed after the upgrade", &new_sig).unwrap();
     }
 }

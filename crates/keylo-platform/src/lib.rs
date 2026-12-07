@@ -3,6 +3,8 @@
 //! once at startup.
 
 mod crypto;
+#[cfg(all(test, any(windows, target_os = "linux", target_os = "macos")))]
+mod crypto_compat;
 /// Keylo's own processes on this computer (the app's Agents page lists and stops them).
 pub mod apps;
 pub mod processes;

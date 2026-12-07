@@ -34,9 +34,6 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "zvariant merged into zbus 6; waiting on tauri-plugin-single-instance" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names merged into zbus 6; waiting on tauri-plugin-single-instance" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive merged into zbus 6; waiting on tauri-plugin-single-instance" },
-    # proc-macro-error comes from glib-macros in Tauri's GTK stack on Linux. It runs only at build
-    # time, inside the compiler; nothing of it ships in Keylo.
-    { id = "RUSTSEC-2024-0370", reason = "build-time proc macro via Tauri's GTK stack (Linux); upstream" },
 ]
 
 [licenses]
