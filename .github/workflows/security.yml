@@ -1,0 +1,84 @@
+# Security checks on every pull request and merge to main, and weekly so a newly published advisory
+# against an existing dependency shows up even when nothing changes here. The README's "security"
+# badge shows this workflow's status on main.
+#
+#   dependencies  cargo-deny (deny.toml): RustSec advisories, licenses, banned crates and sources,
+#                 for the desktop workspace and the phone crate (crates/keylo-ffi, its own Cargo.lock).
+#   osv           OSV-Scanner (osv-scanner.toml): known vulnerabilities in both Cargo.lock files and
+#                 both package-lock.json files (desktop app and phone app).
+#   secrets       gitleaks over the full git history: no keys or passwords committed. Reviewed test
+#                 fixtures are listed in .gitleaksignore.
+#
+# Each exception in deny.toml, osv-scanner.toml and .gitleaksignore states why it's safe.
+name: security
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 6 * * 1" # Mondays 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dependencies:
+    name: dependencies (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: desktop
+            manifest: ./Cargo.toml
+          - name: phone
+            manifest: ./crates/keylo-ffi/Cargo.toml
+    steps:
+      - uses: actions/checkout@v7
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: ${{ matrix.manifest }}
+          command: check
+          arguments: --all-features
+
+  osv:
+    runs-on: ubuntu-latest
+    env:
+      OSV_SCANNER_VERSION: v2.7.1
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install OSV-Scanner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$OSV_SCANNER_VERSION" -R google/osv-scanner -p osv-scanner_linux_amd64 -O /usr/local/bin/osv-scanner
+          chmod +x /usr/local/bin/osv-scanner
+      - name: Scan lockfiles
+        run: |
+          osv-scanner scan source --config osv-scanner.toml \
+            -L Cargo.lock \
+            -L crates/keylo-ffi/Cargo.lock \
+            -L app/package-lock.json \
+            -L mobile/package-lock.json
+
+  secrets:
+    runs-on: ubuntu-latest
+    env:
+      GITLEAKS_VERSION: 8.30.1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the whole history, not just the latest commit
+      - name: Install gitleaks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "v$GITLEAKS_VERSION" -R gitleaks/gitleaks -p "gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -O - | tar -xz -C /usr/local/bin gitleaks
+      - name: Scan git history
+        run: gitleaks git . --redact --no-banner --verbose

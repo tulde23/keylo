@@ -81,6 +81,26 @@ download an icon from an address you paste, for sync on Android (Google Drive), 
 `aws` tools for linked vaults, and for the requests you or your agents ask it to make. See
 [Privacy](/privacy/).
 
+## How the code is checked
+
+Every change to Keylo, and every week even without changes, runs these checks in public on GitHub:
+
+- **Dependencies:** [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) checks every Rust
+  library against the [RustSec](https://rustsec.org) advisory database, and only allows known open
+  source licenses and libraries from crates.io.
+  [OSV-Scanner](https://google.github.io/osv-scanner/) checks the Rust and JavaScript libraries of
+  the desktop and phone apps against [OSV](https://osv.dev).
+- **Secrets:** [gitleaks](https://github.com/gitleaks/gitleaks) scans the whole git history for
+  committed keys and passwords.
+- **Practices:** [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/tulde23/keylo)
+  rates the project's security practices and publishes the score.
+
+A known issue that can't be fixed yet, usually one waiting on an upstream library, is listed with the
+reason it doesn't affect Keylo, in
+[`deny.toml`](https://github.com/tulde23/keylo/blob/main/deny.toml) and
+[`osv-scanner.toml`](https://github.com/tulde23/keylo/blob/main/osv-scanner.toml). The results are
+on the [security checks](https://github.com/tulde23/keylo/actions/workflows/security.yml) page.
+
 ## Reporting a problem
 
 Please report security problems privately. See

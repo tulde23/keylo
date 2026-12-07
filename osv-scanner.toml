@@ -1,0 +1,49 @@
+# OSV-Scanner exceptions: https://google.github.io/osv-scanner/configuration/
+#
+# CI (.github/workflows/security.yml) scans Cargo.lock, crates/keylo-ffi/Cargo.lock,
+# app/package-lock.json and mobile/package-lock.json with this file. Each exception says why it
+# doesn't affect Keylo and when to drop it; the Rust ones match deny.toml.
+
+# --- Rust ---
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+reason = "chrono is unmaintained with no fixed version; migration to time/jiff tracked separately"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0370"
+reason = "zvariant merged into zbus 6; Linux only, waiting on tauri-plugin-single-instance to move to zbus 6"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0371"
+reason = "zbus_names merged into zbus 6; Linux only, waiting on tauri-plugin-single-instance to move to zbus 6"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0372"
+reason = "zvariant_derive merged into zbus 6; Linux only, waiting on tauri-plugin-single-instance to move to zbus 6"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0370"
+reason = "proc-macro-error is a build-time proc macro from Tauri's GTK stack (Linux); nothing of it ships"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0429"
+reason = "glib 0.18 VariantStrIter is unsound; comes from Tauri's GTK stack (Linux), Keylo never calls it; fixed when Tauri moves to gtk-rs 0.20+"
+
+[[IgnoredVulns]]
+id = "GHSA-wrw7-89jp-8q8g"
+reason = "Alias of RUSTSEC-2024-0429 (glib); see above"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0374"
+reason = "basic-toml is unmaintained; used by UniFFI's build tooling for the phone crate to read uniffi.toml at build time, not shipped"
+
+# --- npm (phone app) ---
+
+[[IgnoredVulns]]
+id = "GHSA-g3hv-75wg-m249"
+reason = "minimatch 10 via @expo/fingerprint (requires ^10), build-time hashing of our own project files; drop when Expo moves to minimatch 11"
+
+[[IgnoredVulns]]
+id = "GHSA-c859-jr93-m5j4"
+reason = "minimatch 10 via @expo/fingerprint (requires ^10), build-time hashing of our own project files; drop when Expo moves to minimatch 11"

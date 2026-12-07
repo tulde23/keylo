@@ -1,0 +1,29 @@
+# gitleaks findings reviewed and confirmed NOT to be secrets (test fixtures and public keys).
+# One fingerprint per line: commit:file:rule:line. Add a line here only after checking the finding.
+
+# browser extension public key (public by design)
+34e69642f2c295c030c379eec6db66d21b91a24c:browser/extension/manifest.json:generic-api-key:31
+# placeholder PEM in a PEM-repair test
+b235e09295c0335f513b0844111093a8f989c8c0:crates/keylo-core/src/pem.rs:private-key:123
+# placeholder PEM in a PEM-repair test
+b235e09295c0335f513b0844111093a8f989c8c0:crates/keylo-core/src/pem.rs:private-key:126
+# placeholder PEM in a PEM-repair test
+b235e09295c0335f513b0844111093a8f989c8c0:crates/keylo-core/src/pem.rs:private-key:129
+# placeholder PEM in a PEM-repair test
+94150838bd47b83351f962d7eddb62d19492ab31:crates/keylo-core/src/pem.rs:private-key:123
+# placeholder PEM in a PEM-repair test
+94150838bd47b83351f962d7eddb62d19492ab31:crates/keylo-core/src/pem.rs:private-key:126
+# placeholder PEM in a PEM-repair test
+94150838bd47b83351f962d7eddb62d19492ab31:crates/keylo-core/src/pem.rs:private-key:129
+# RFC 4226/6238 test TOTP key
+00be4aad4faaf2368cd877ac9b15096c8da79391:crates/keylo-core/src/types.rs:generic-api-key:584
+# updater test PUBLIC key
+4a6a86bf94d4c9e152c006598a1b6cf3f5283423:crates/keylo-core/testdata/update-test.key.pub:generic-api-key:1
+# test password in an autofill test
+a4d2e97d3121b1f3996ebe0dcca7d52168092d06:crates/keylo-ffi/src/tests.rs:generic-api-key:390
+# placeholder PEM in a type-inference test
+65a24d8181fa080525b691edfa2cd660db77ed0a:rust/crates/keylo-core/src/inference.rs:private-key:199
+# library name libsecret-1.so.0, not a secret
+f4e728745f5b9f6785e5f7303417c5c9964c2a1c:src/Keylo.Platform.Linux/Interop/LibSecret.cs:generic-api-key:11
+# placeholder PEM in a type-inference test
+fb691c35ae0e8e9b0d70815a7f86e0b990834eed:tests/Keylo.Core.Tests/SecretTypeInferenceTests.cs:private-key:10
