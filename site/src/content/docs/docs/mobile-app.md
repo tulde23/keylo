@@ -28,8 +28,9 @@ so it won't open without one. If you don't have one, Keylo shows you how to set 
 
 ## What you can do
 
-- **Add secrets** with **+**. Pick a type (Login, API key, Credit card and the rest), a name, an
-  optional folder, the fields and notes.
+- **Add secrets** with **+**. Pick a type (Login, API key, Credit card and the rest), a name, a
+  folder, the fields and notes. Tap **Folder** to choose one from your folder tree, or type a new
+  name like `work/billing` to make it.
 - **Make a strong password**: under a password field, tap **Make a strong one**. Choose a random
   password (with or without symbols) or a passphrase of words, and how long. Tap the preview for
   another.
@@ -57,6 +58,86 @@ so it won't open without one. If you don't have one, Keylo shows you how to set 
 Secrets show the same icons and colors as on your computer: a secret's own, or else its folder's
 (see [Organize your vault](/docs/organize/)), or else its type's. Pictures you upload as icons on
 your computer arrive with [sync](/docs/sync/). You set icons and colors in the desktop app.
+
+## Fill passwords in other apps
+
+Keylo can fill sign-in forms in other apps and in your browser.
+
+### On Android
+
+1. Open **Settings → Fill passwords in other apps**. Android's autofill settings open.
+2. Choose **Keylo**.
+
+Then, when you tap a username or password field, the logins saved for that website or app show
+under it by name, like **GitHub · octo**. Tap one and confirm with your fingerprint, face or screen
+lock: Keylo fills it. To use another login, tap **Fill with Keylo** (or **Another login from Keylo**)
+and search. Keylo remembers your choice for that site or app next time.
+
+- Keylo asks it's you once for each fill. If Keylo was locked, that also unlocks it, for your usual
+  lock time, so opening Keylo right after doesn't ask again. If Keylo locks immediately, it locks again
+  when the fill is done.
+- Only **Login** and **Password** secrets are offered and filled. API keys, databases, Wi-Fi, cards
+  and other types aren't, even when they have a password.
+- To show logins by name before you unlock, Keylo keeps their names, usernames and websites on this
+  phone, encrypted with a key from the phone's secure hardware. It never keeps passwords there, and
+  leaves out [app-only](/docs/app-only/) secrets: those show only after you unlock.
+  To turn this off, open **Settings → Suggest before unlocking**. Then only **Fill with Keylo** shows.
+- After you sign in somewhere new, Android may offer to **save** the login to Keylo (Android 9 and
+  later). You can name it and choose a folder.
+- In Chrome, choose **Autofill using another service** in Chrome's settings, so Chrome lets Keylo
+  fill.
+- Keylo doesn't fill cards yet.
+
+#### Fill names and addresses
+
+Keep your name, email, phone and address in a [Web profile](/docs/organize/#web-profile). When you
+tap a field in a contact or address form, your profiles show under it, like **Home · Alex Sample**.
+Tap one and Keylo fills the whole form. It doesn't ask you to unlock: a profile's details aren't
+secrets.
+
+- Keylo remembers which profile you picked for each form and offers just that one next time. To
+  recognize the form, it keeps a hash of the form's fields and site, never the site's name, encrypted
+  on this phone.
+- Its **Private notes** are never filled.
+- Profiles in an [app-only](/docs/app-only/) folder aren't offered.
+- **Settings → Suggest before unlocking** turns this off, along with the logins shown by name.
+- Only on Android for now. The iPhone fills logins only.
+
+### On iPhone
+
+1. Open the Settings app, then **General → AutoFill & Passwords**. In Keylo, **Settings → Fill
+   passwords in other apps** takes you there.
+2. Turn on **Keylo**.
+
+Then, when you tap a sign-in field in an app or in Safari, your logins for that website show above
+the keyboard, like **alex · Keylo**. Tap one and confirm with Face ID, Touch ID or your passcode:
+Keylo fills it. To use another login, tap the key above the keyboard, choose **Keylo**, and search.
+
+- Keylo asks it's you every time, and locks again when it's done.
+- Only **Login** and **Password** secrets are offered.
+- To show your logins above the keyboard, Keylo gives iOS each login's username and website. It
+  never gives iOS a password, and leaves out [app-only](/docs/app-only/) secrets. To turn this off,
+  open **Settings → Suggest before unlocking**. Then choose Keylo from the key each time.
+- The iPhone doesn't let other apps save new logins as you sign in. Add them in Keylo.
+- Open Keylo once after you update it, before you use AutoFill.
+
+## Shortcuts and links
+
+Long-press Keylo's icon on Android for **Search**, **Add a secret** and **Check passwords**.
+
+Keylo also opens these links. You can use them from the iPhone's Shortcuts app, an assistant, or
+another app:
+
+| Link | Opens |
+|---|---|
+| `keylo://search?q=github` | Your list, searching for "github" |
+| `keylo://new` | A new secret |
+| `keylo://check` | Check passwords |
+| `keylo://backup` | Backup |
+| `keylo://autofill` | Settings |
+
+A link only opens a screen. Keylo still asks you to unlock first, and a link never gets a password
+or code back. Assistants can't read your secrets.
 
 ## Check your passwords
 
@@ -121,6 +202,8 @@ default). **Lock now** in Settings locks it at once.
 |---|---|
 | Lock Keylo | How long Keylo can be off screen before it locks |
 | Clear copied values | 15 seconds, 30 seconds (the default), 1 minute or 2 minutes |
+| Fill passwords in other apps | Android: choose Keylo as the phone's autofill service. iPhone: turn on Keylo in AutoFill & Passwords |
+| Suggest before unlocking | Show your logins under a form (Android) or above the keyboard (iPhone), and offer your Web profiles (Android), before you unlock. On by default |
 | Check passwords | Weak, reused and old passwords, and logins without a one-time code |
 | Backup | Make an encrypted backup, or restore one. Shows when you last made one |
 | Import from another app | Bring in a CSV export from another password manager |

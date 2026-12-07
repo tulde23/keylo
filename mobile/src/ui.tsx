@@ -43,6 +43,7 @@ const ICONS = {
   merge: GitMerge,
   shieldCheck: ShieldCheck,
   shield: Shield,
+  key: KeyRound,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

@@ -172,6 +172,7 @@ fn a_phone_vault_end_to_end() {
     assert!(!vault.delete("pin".into()).unwrap());
 
     phone_tools(&vault, &dir);
+    autofill(&vault);
 
     // Settings are readable while locked.
     vault.lock();
@@ -312,7 +313,7 @@ fn phone_tools(vault: &Vault, dir: &std::path::Path) {
     assert_eq!(generate_password(4, false).chars().count(), 8);
     assert_eq!(generate_password(24, true).chars().count(), 24);
     assert!(generate_password(30, false).chars().all(|c| c.is_ascii_alphanumeric()));
-    assert_eq!(generate_passphrase(1).split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).count() >= 3, true);
+    assert!(generate_passphrase(1).split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).count() >= 3);
     assert!(backup_password_problem("short".into()).is_some());
 
     // Pinned and recent: in order, deduplicated, and only secrets that still exist.
@@ -382,4 +383,72 @@ fn phone_tools(vault: &Vault, dir: &std::path::Path) {
     assert_eq!(vault.field_value("tools/api".into(), PLAIN_FIELD.into()).unwrap(), "newest");
     assert!(vault.conflicts().unwrap().is_empty());
     assert!(vault.resolve_conflict("tools/api".into(), false).is_err());
+}
+
+/// Autofill: logins that fit an app or site, what to fill, remembering a choice, and saving a new one.
+fn autofill(vault: &Vault) {
+    vault.add(input("GitHub", Some("af"), Some("login"), &[("username", "octo"), ("password", "gh-Pass-123456"), ("url", "https://github.com/login")])).unwrap();
+    vault.add(input("Google", Some("af"), Some("login"), &[("username", "me@gmail.com"), ("password", "g-Pass-123456"), ("url", "https://accounts.google.com")])).unwrap();
+    vault.add(input("Bank app", Some("af"), Some("login"), &[("username", "acct"), ("password", "b-Pass-123456"), ("url", "androidapp://com.bank.mobile")])).unwrap();
+    vault.add(input("note", Some("af"), Some("secure_note"), &[])).ok();
+
+    let names = |m: Vec<AutofillMatch>| m.into_iter().map(|m| m.summary.name).collect::<Vec<_>>();
+    assert_eq!(names(vault.autofill_matches(Some("github.com".into()), Some("com.android.chrome".into())).unwrap()), vec!["af/GitHub"]);
+    assert_eq!(names(vault.autofill_matches(Some("mail.google.com".into()), None).unwrap()), vec!["af/Google"], "same site, other subdomain");
+    assert_eq!(names(vault.autofill_matches(None, Some("com.github.android".into())).unwrap()), vec!["af/GitHub"], "guessed from the package");
+    assert_eq!(names(vault.autofill_matches(None, Some("com.bank.mobile".into())).unwrap()), vec!["af/Bank app"]);
+    assert!(vault.autofill_matches(None, Some("com.unknown.thing".into())).unwrap().is_empty());
+
+    // A choice is remembered and comes first.
+    vault.autofill_remember("af/Google".into(), None, Some("com.unknown.thing".into())).unwrap();
+    let m = vault.autofill_matches(None, Some("com.unknown.thing".into())).unwrap();
+    assert_eq!(m[0].summary.name, "af/Google");
+
+    // The index the autofill service matches while locked: addresses and picks, no passwords.
+    let index = vault.autofill_index().unwrap();
+    let gh = index.logins.iter().find(|l| l.name == "af/GitHub").unwrap();
+    assert_eq!((gh.title.as_str(), gh.username.as_deref(), gh.hosts.clone()), ("GitHub", Some("octo"), vec!["github.com".to_string()]));
+    assert_eq!(index.logins.iter().find(|l| l.name == "af/Bank app").unwrap().apps, vec!["com.bank.mobile"]);
+    assert!(index.picks.iter().any(|p| p.key == "app:com.unknown.thing" && p.names == ["af/Google"]));
+    assert!(!index.logins.iter().any(|l| l.name == "af/note"));
+    // An app-only login is left out of the index, but still matches in Keylo's own fill screen.
+    vault.add(input("Payroll", Some("afprivate"), Some("login"), &[("username", "me"), ("password", "p-Pass-123456"), ("url", "https://payroll.example.org")])).unwrap();
+    keylo_core::categories::CategoryCatalog::in_dir(&vault.dir).set_app_only("afprivate", true).unwrap();
+    assert!(!vault.autofill_index().unwrap().logins.iter().any(|l| l.name == "afprivate/Payroll"));
+    assert_eq!(names(vault.autofill_matches(Some("payroll.example.org".into()), None).unwrap()), vec!["afprivate/Payroll"]);
+
+    // Only Logins and Passwords: an API key for the same site is never offered, searched or filled.
+    vault.add(input("GitHub token", Some("af"), Some("api_key"), &[("key_id", "octo"), ("secret", "ghp_123456"), ("endpoint", "https://github.com")])).unwrap();
+    vault.add(input("Router", Some("af"), Some("password"), &[("password", "r-Pass-123456"), ("url", "https://router.example.net")])).unwrap();
+    assert_eq!(names(vault.autofill_matches(Some("github.com".into()), None).unwrap()), vec!["af/GitHub"]);
+    assert_eq!(names(vault.autofill_matches(Some("router.example.net".into()), None).unwrap()), vec!["af/Router"]);
+    assert!(!vault.autofill_index().unwrap().logins.iter().any(|l| l.name == "af/GitHub token"));
+    let found: Vec<String> = vault.autofill_search("github".into()).unwrap().into_iter().map(|s| s.name).collect();
+    assert!(found.contains(&"af/GitHub".to_string()) && !found.contains(&"af/GitHub token".to_string()));
+    assert!(vault.autofill_values("af/GitHub token".into()).is_err());
+    assert_eq!(vault.autofill_values("af/Router".into()).unwrap().password.as_deref(), Some("r-Pass-123456"));
+
+    // A Web profile goes into the index with its plain fields, never its private notes.
+    vault.add(input("Home", Some("af"), Some("web_profile"), &[("full_name", "Alex Sample"), ("city", "Springfield"), ("postal_code", "12345"), ("notes", "gate code 4321")])).unwrap();
+    let index = vault.autofill_index().unwrap();
+    let home = index.profiles.iter().find(|p| p.name == "af/Home").unwrap();
+    let get = |f: &str| home.values.iter().find(|v| v.field == f).map(|v| v.value.as_str());
+    assert_eq!((home.title.as_str(), get("full_name"), get("city"), get("postal_code")), ("Home", Some("Alex Sample"), Some("Springfield"), Some("12345")));
+    assert_eq!(get("notes"), None);
+    assert!(vault.autofill_values("af/Home".into()).is_err(), "a profile isn't a login");
+    // A profile saves with plain fields alone; a login still needs its password.
+    vault.add(input("Work", Some("af"), Some("web_profile"), &[("full_name", "Alex Sample"), ("company", "Sample Co")])).unwrap();
+    assert!(vault.autofill_index().unwrap().profiles.iter().any(|p| p.name == "af/Work"));
+    assert!(vault.add(input("No password", Some("af"), Some("login"), &[("username", "alex")])).is_err());
+
+    let v = vault.autofill_values("af/GitHub".into()).unwrap();
+    assert_eq!((v.username.as_deref(), v.password.as_deref()), (Some("octo"), Some("gh-Pass-123456")));
+
+    // Saving a new login names it after the site and links it to the app.
+    let saved = vault.autofill_save("example.com".into(), Some("new@example.com".into()), "n-Pass-123456".into(), Some("www.example.com".into()), None, Some("af".into())).unwrap();
+    assert_eq!(saved.name, "af/example.com");
+    let again = vault.autofill_save("example.com".into(), None, "x-Pass-123456".into(), Some("example.com".into()), None, Some("af".into())).unwrap();
+    assert_eq!(again.name, "af/example.com 2");
+    assert_eq!(names(vault.autofill_matches(Some("example.com".into()), None).unwrap())[0], "af/example.com 2", "the newest choice first");
+    assert!(vault.autofill_save("x".into(), None, String::new(), None, None, None).is_err());
 }

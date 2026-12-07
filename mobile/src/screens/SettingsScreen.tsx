@@ -1,8 +1,10 @@
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import React from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Alert, AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import KeyloAutofill from '../../modules/keylo-autofill';
+import { refreshAutofillIndex } from '../autofill/autofillIndex';
 import { getVault } from '../keylo';
 import type { Routes } from '../navigation';
 import { useSession } from '../session';
@@ -34,8 +36,20 @@ export default function SettingsScreen() {
   const t = useTheme();
   const session = useSession();
   const s = session.settings;
-  const status = getVault().status();
   const navigation = useNavigation<NativeStackNavigationProp<Routes>>();
+  // Whether Keylo is the phone's autofill service (Android) or turned on in AutoFill & Passwords (iOS);
+  // looked at again on coming back from the system's settings.
+  const [autofill, setAutofill] = useState(() => KeyloAutofill?.isEnabled() ?? false);
+  const [showMatches, setShowMatches] = useState(() => KeyloAutofill?.showsMatches() ?? false);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => st === 'active' && setAutofill(KeyloAutofill?.isEnabled() ?? false));
+    return () => sub.remove();
+  }, []);
+
+  // Coming back from the system's settings can re-render this screen after Keylo locked itself in
+  // the background and before the lock screen replaces it: nothing can be read then.
+  const status = getVault().status();
+  if (!status.unlocked) return null;
   const sync = getVault().syncStatus();
   const syncLine = !sync ? 'Off' : !sync.last ? 'On' : sync.last.ok ? 'On' : 'Needs attention';
   const lastBackup = getVault().lastBackupMs();
@@ -77,6 +91,43 @@ export default function SettingsScreen() {
           <Row icon="merge" label="Sync conflicts" value={String(conflicts)} onPress={() => navigation.navigate('Conflicts')} testID="settings-conflicts" />
         )}
       </Group>
+      {KeyloAutofill?.isSupported() && (
+        <>
+        <Group title="AUTOFILL" footer={Platform.OS === 'ios'
+          ? autofill
+            ? 'Keylo fills passwords in apps and Safari. Tap a sign-in field, tap your login above the keyboard (or the key, then Keylo), then confirm it’s you.'
+            : 'Let Keylo fill passwords in apps and Safari. Turn on Keylo in Settings → General → AutoFill & Passwords.'
+          : autofill
+            ? 'Keylo fills sign-in forms in apps and browsers. Tap a login under a field, or "Fill with Keylo", then confirm it’s you.'
+            : 'Let Keylo fill sign-in forms in other apps and in your browser. Choose Keylo in Android’s autofill settings.'}>
+          <Row first icon="key" label="Fill passwords in other apps" value={autofill ? 'On' : 'Off'} testID="settings-autofill"
+            onPress={() => {
+              if (KeyloAutofill?.openSettings()) return;
+              Alert.alert('Autofill', Platform.OS === 'ios'
+                ? 'Open the Settings app, go to Passwords → Password Options, and turn on Keylo.'
+                : "This phone doesn't let apps fill passwords.");
+            }} />
+          <Row icon="eye" label="Suggest before unlocking" value={showMatches ? 'On' : 'Off'} testID="settings-autofill-matches"
+            onPress={() => {
+              const next = !showMatches;
+              KeyloAutofill?.setShowsMatches(next);
+              if (next) refreshAutofillIndex();
+              setShowMatches(next);
+            }} />
+        </Group>
+        {autofill && (
+          <Text style={[styles.footer, { color: t.muted, marginTop: -12 }]}>
+            {Platform.OS === 'ios'
+              ? showMatches
+                ? 'Your logins show above the keyboard before you unlock. For that, Keylo gives iOS their usernames and websites (never passwords, and no app-only secrets).'
+                : 'Choose Keylo from the key above the keyboard. iOS knows nothing about your logins.'
+              : showMatches
+              ? 'Logins for the site show by name under the field, and Web profiles fill names and addresses, before you unlock. Keylo keeps their names, usernames and profile details (never passwords, and no app-only secrets) encrypted on this phone for that.'
+              : 'Only "Fill with Keylo" shows under a field, and Web profiles aren’t offered. Nothing from your vault is kept outside it.'}
+          </Text>
+        )}
+        </>
+      )}
       <Group title="LOCK KEYLO" footer="When Keylo leaves the screen for this long, it locks. You unlock again with your fingerprint, face or screen lock.">
         {LOCK_CHOICES.map((c, i) => (
           <Choice key={c.seconds} first={i === 0} label={c.label} on={s.lockAfterSeconds === c.seconds} onPress={() => session.saveSettings({ ...s, lockAfterSeconds: c.seconds })} />

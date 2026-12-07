@@ -283,6 +283,26 @@ pub fn built_in() -> Vec<SecretTypeDefinition> {
                 f("ssn_card", "Social Security card", Image),
             ],
         ),
+        // What a browser's address form asks for, filled without unlocking: every field but the
+        // notes is plain Text (readable while Keylo is locked). Not for ID numbers: that's Identity.
+        t(
+            "web_profile",
+            "Web profile",
+            "Globe24",
+            vec![
+                f("full_name", "Full name", Text),
+                f("email", "Email", Text),
+                f("phone", "Phone", Text),
+                f("company", "Company", Text),
+                f("address_line1", "Address", Text),
+                f("address_line2", "Address line 2", Text),
+                f("city", "City", Text),
+                f("region", "State or region", Text),
+                f("postal_code", "ZIP or postal code", Text),
+                f("country", "Country", Text),
+                f("notes", "Private notes", SecretText),
+            ],
+        ),
         t(
             "bank_account",
             "Bank account",
@@ -499,6 +519,9 @@ pub fn typed_draft(
         }
     }
 
+    if secret.is_empty() {
+        secret.insert(FIELDS_HASH.into(), fields_hash(username.as_deref(), &visible));
+    }
     Ok(SecretDraft {
         visibility: None,
         name: name.to_string(),
@@ -547,6 +570,29 @@ pub const TOTP_MARKER: &str = "on";
 
 /// Every field's value: attributes plus the decrypted secret fields, and (with `derive`) a database
 /// connection string built from the other fields when none is stored.
+/// The reserved key that stands in for a typed secret saved with no secret field filled (a Web
+/// profile with no private notes, an Identity with no photos): a SHA-256 of its plain fields, so the
+/// encrypted value is never empty. It's never shown: [`read_fields`] drops it.
+pub const FIELDS_HASH: &str = "_fields_hash";
+
+/// The hash [`FIELDS_HASH`] holds: every plain field (and the username), in field order.
+fn fields_hash(username: Option<&str>, visible: &BTreeMap<String, String>) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    if let Some(u) = username {
+        h.update(b"username\0");
+        h.update(u.as_bytes());
+        h.update(b"\0");
+    }
+    for (k, v) in visible {
+        h.update(k.as_bytes());
+        h.update(b"\0");
+        h.update(v.as_bytes());
+        h.update(b"\0");
+    }
+    hex::encode(h.finalize())
+}
+
 pub fn read_fields(t: &SecretTypeDefinition, info: &SecretInfo, value: &[u8], derive: bool) -> BTreeMap<String, String> {
     let mut fields = BTreeMap::new();
     if let (Some(u), Some(name)) = (t.username_field(), &info.username) {
@@ -559,7 +605,7 @@ pub fn read_fields(t: &SecretTypeDefinition, info: &SecretInfo, value: &[u8], de
         fields.insert(k.clone(), v.clone());
     }
     match serde_json::from_slice::<BTreeMap<String, String>>(value) {
-        Ok(secret) => fields.extend(secret),
+        Ok(secret) => fields.extend(secret.into_iter().filter(|(k, _)| k != FIELDS_HASH)),
         Err(_) => {
             // A value that isn't JSON (a plain secret whose type was set by hand) is the main field.
             if let (Some(p), Ok(raw)) = (t.primary(), std::str::from_utf8(value)) {
@@ -650,6 +696,43 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_profile_with_nothing_secret_stores_a_hidden_hash() {
+        let t = built_in().into_iter().find(|t| t.id == "web_profile").unwrap();
+        let fields = BTreeMap::from([("full_name".to_string(), "Alex Sample".to_string()), ("city".to_string(), "Springfield".to_string())]);
+        let d = typed_draft(&t, "home", &fields, None, None, None, None).unwrap();
+        let secret: BTreeMap<String, String> = serde_json::from_slice(&d.value).unwrap();
+        assert_eq!(secret.keys().collect::<Vec<_>>(), vec![FIELDS_HASH]);
+        assert_eq!(secret[FIELDS_HASH].len(), 64);
+        // Never read back as a field.
+        let info = SecretInfo {
+            visibility: None,
+            name: "home".into(),
+            category: None,
+            username: None,
+            notes: None,
+            updated_at: chrono::Utc::now(),
+            size: 0,
+            storage: crate::secrets::StorageKind::CredentialManager,
+            icon: None,
+            color: None,
+            type_id: Some("web_profile".into()),
+            fields: d.fields.clone(),
+            egress: Vec::new(),
+            commands: Vec::new(),
+            policy_tampered: false,
+            binary: None,
+        };
+        let read = read_fields(&t, &info, &d.value, true);
+        assert!(!read.contains_key(FIELDS_HASH) && read["full_name"] == "Alex Sample");
+        // With notes, the notes are the value and there's no hash.
+        let mut with_notes = fields.clone();
+        with_notes.insert("notes".into(), "gate 4321".into());
+        let d = typed_draft(&t, "home", &with_notes, None, None, None, None).unwrap();
+        let secret: BTreeMap<String, String> = serde_json::from_slice(&d.value).unwrap();
+        assert!(!secret.contains_key(FIELDS_HASH));
+    }
+
+    #[test]
     fn identity_keeps_names_visible_and_only_photos_encrypted() {
         use base64::Engine;
         let id = built_in().into_iter().find(|t| t.id == "identity").unwrap();
@@ -721,7 +804,7 @@ mod tests {
             assert!(t.fields.iter().filter(|f| f.kind == FieldKind::Username).count() <= 1, "{}", t.id);
             assert!(!all[..i].iter().any(|u| u.id == t.id), "duplicate {}", t.id);
         }
-        assert!(all.iter().any(|t| t.id == "credit_card") && all.iter().any(|t| t.id == "identity") && all.len() == 15);
+        assert!(all.iter().any(|t| t.id == "credit_card") && all.iter().any(|t| t.id == "identity") && all.iter().any(|t| t.id == "web_profile") && all.len() == 16);
     }
 
     #[test]

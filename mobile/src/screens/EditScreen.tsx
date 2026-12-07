@@ -10,6 +10,7 @@ import { takePhoto, type PhotoSource } from '../photos';
 import type { Routes } from '../navigation';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
+import FolderField from '../FolderField';
 import { PLAIN, TypeField, TypePicker } from '../TypePicker';
 import { Icon } from '../ui';
 
@@ -123,7 +124,7 @@ export default function EditScreen() {
         <Text style={[styles.section, { color: t.muted }]}>Name</Text>
         <TextInput testID="name" style={input} value={name} onChangeText={setName} placeholder="GitHub" placeholderTextColor={t.muted} autoCapitalize="sentences" />
         <Text style={[styles.section, { color: t.muted }]}>Folder</Text>
-        <TextInput testID="folder" style={input} value={folder} onChangeText={setFolder} placeholder="work/dev (optional)" placeholderTextColor={t.muted} autoCapitalize="none" autoCorrect={false} />
+        <FolderField value={folder} onChange={setFolder} />
 
         {/* Values are kept by field id, so switching type keeps the ones the new type also has. */}
         {type.fields.filter((f) => f.kind !== FieldKind.Image).map((f) => (

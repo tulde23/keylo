@@ -5,8 +5,9 @@
 import { useNavigation } from '@react-navigation/native';
 import type { ImportPlan } from 'keylo-rn';
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
+import FolderField from '../FolderField';
 import { forget, pickFile } from '../files';
 import { errorText, getVault, isLockedError } from '../keylo';
 import { useSession } from '../session';
@@ -96,8 +97,10 @@ export default function ImportScreen() {
 
       <View style={{ gap: 6 }}>
         <Text style={[styles.label, { color: t.muted }]}>Put them in this folder</Text>
-        <TextInput style={[styles.input, { color: t.text, backgroundColor: t.surface, borderColor: t.border }]} value={folder} onChangeText={setFolder}
-          onEndEditing={() => file && void read(file, folder)} placeholder="Optional" placeholderTextColor={t.muted} autoCapitalize="none" autoCorrect={false} />
+        <FolderField value={folder} onChange={(f) => {
+          setFolder(f);
+          if (file) void read(file, f);
+        }} />
       </View>
 
       <Group>
@@ -138,5 +141,4 @@ export default function ImportScreen() {
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 20, paddingBottom: 48 },
   label: { fontSize: 13, marginLeft: 4 },
-  input: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 12, fontSize: 16 },
 });

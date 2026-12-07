@@ -1,0 +1,18 @@
+[package]
+name = "keylo-ffi-bindgen"
+version = "0.1.0"
+edition = "2021"
+license = "BUSL-1.1"
+description = "UniFFI's binding generator, for the Swift bindings the iPhone AutoFill extension uses (mobile/scripts/build-rust.mjs runs it)."
+publish = false
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/main.rs"
+
+[dependencies]
+# Same UniFFI as keylo-ffi (its Cargo.lock): the generated bindings must match the library's scaffolding.
+uniffi = { version = "=0.31.2", features = ["cli"] }
+
+# Its own workspace, apart from keylo-ffi's.
+[workspace]

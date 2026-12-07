@@ -1690,7 +1690,7 @@ pub fn definitions() -> Value {
       {
         "name": "list_types",
         "title": "List secret types",
-        "description": "The secret types (login, api_key, database, ssh_key, note, password, server, email_account, software_license, wireless_router, crypto_wallet, document, credit_card, bank_account, and the user's custom ones) with their fields: which are secret and which is the main value.",
+        "description": "The secret types (login, api_key, database, ssh_key, note, password, server, email_account, software_license, wireless_router, crypto_wallet, document, credit_card, bank_account, web_profile, and the user's custom ones) with their fields: which are secret and which is the main value.",
         "inputSchema": { "type": "object", "properties": {} },
         "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
       },

@@ -26,6 +26,8 @@ mod sync;
 pub use sync::*;
 mod tools;
 pub use tools::*;
+mod autofill;
+pub use autofill::*;
 
 // ---------------------------------------------------------------------------------------------
 // Errors
@@ -619,7 +621,12 @@ fn draft(
                 .filter(|(k, v)| t.field(k).is_some() && !v.is_empty())
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect();
-            if !t.fields.iter().any(|f| f.is_secret() && input.fields.get(&f.id).is_some_and(|v| !v.is_empty())) {
+            // A type with a password (a login, an API key) needs one. Others (a Web profile, an
+            // Identity without photos) can be saved with plain fields alone: their encrypted value is
+            // then a hidden hash of those fields (keylo_core::types::FIELDS_HASH).
+            let filled = |f: &keylo_core::types::FieldDefinition| input.fields.get(&f.id).is_some_and(|v| !v.is_empty());
+            let needs_secret = t.fields.iter().any(|f| f.kind == CoreKind::Password) || !t.fields.iter().any(|f| !f.is_secret() && filled(f));
+            if needs_secret && !t.fields.iter().any(|f| f.is_secret() && filled(f)) {
                 return Err(KeyloError::Failed { message: format!("Enter at least one secret field for this {}.", t.name.to_lowercase()) });
             }
             Ok(types::typed_draft(&t, &input.name, &fields, folder, notes, style.0, style.1)?)

@@ -87,6 +87,24 @@ against.
 On mobile, the vault key is held in memory only while Keylo is unlocked. The key that wraps it
 never leaves the secure hardware. Removing the device's screen lock makes the Android key unusable.
 
+Autofill uses the same vault and key. On Android, the fill screen is part of the Keylo app. On
+iPhone, AutoFill is a separate extension that Keylo ships inside the app. It's signed by the same team
+and shares two things with the app: Keylo's Keychain access group (where the Secure Enclave key lives)
+and an App Group folder (where the encrypted vault lives). The extension asks for Face ID, Touch ID or
+the passcode on every fill, unwraps the vault key in its own process, and locks again when it closes.
+With **Suggest before unlocking** on, the app registers each login's username and website (never a
+password, never an app-only secret) with iOS's credential identity store, so iOS can suggest them
+above the keyboard. Turning the setting off empties that store.
+
+To make suggestions before you unlock, Android's autofill service reads a small index the app writes
+while it's unlocked. The index holds login names, usernames and websites, the plain fields of
+Web profiles, and a record of which profile you picked on each form. It never holds passwords,
+profile notes or app-only secrets. Each form in that record is keyed by a SHA-256 hash of its site
+and its fields, not by the site's name. The index lives in Keylo's private files and is excluded
+from backups. It's sealed with AES-256-GCM under an Android Keystore key that needs no fingerprint,
+because the service must read it while the vault is locked. Turning off **Suggest before unlocking**
+deletes it.
+
 ### The master passphrase
 
 On Windows and macOS you can add a **master passphrase**. Keylo stretches it with **Argon2id** and

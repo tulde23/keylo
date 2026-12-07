@@ -1,0 +1,26 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!-- Android's autofill asks this service when a sign-in form is on screen. -->
+    <service
+      android:name="dev.keylo.autofill.KeyloAutofillService"
+      android:label="Keylo"
+      android:exported="true"
+      android:permission="android.permission.BIND_AUTOFILL_SERVICE">
+      <intent-filter>
+        <action android:name="android.service.autofill.AutofillService" />
+      </intent-filter>
+      <meta-data android:name="android.autofill" android:resource="@xml/keylo_autofill_service" />
+    </service>
+
+    <!-- The fill screen: unlock, pick a login, fill. Its own task, so the app being filled stays put. -->
+    <activity
+      android:name="dev.keylo.autofill.AutofillActivity"
+      android:exported="false"
+      android:excludeFromRecents="true"
+      android:taskAffinity=""
+      android:launchMode="standard"
+      android:theme="@style/Theme.KeyloAutofill"
+      android:windowSoftInputMode="adjustResize"
+      android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode" />
+  </application>
+</manifest>

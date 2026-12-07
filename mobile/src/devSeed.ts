@@ -28,6 +28,7 @@ const SAMPLES: Sample[] = [
   { name: 'business-card', folder: 'work/payments', type: 'credit_card', fields: { number: '5555555555554444', cardholder: 'ALEX SAMPLE', expiry: '11/28', cvv: '456', brand: 'Mastercard' } },
   { name: 'checking', folder: 'personal/finance', type: 'bank_account', fields: { account_number: '000123456789', account_holder: 'Alex Sample', bank: 'Sample Bank', routing_number: '011000015' } },
   { name: 'alex', folder: 'personal/ids', type: 'identity', fields: { first_name: 'Alex', middle_name: 'Jordan', last_name: 'Sample', address: '123 Sample Street, Springfield, ST 00000', license_front: licenseFront, license_back: licenseBack, passport, ssn_card: ssnCard } },
+  { name: 'home', folder: 'personal', type: 'web_profile', fields: { full_name: 'Alex Sample', email: 'alex@example.com', phone: '555-0100', address_line1: '123 Sample Street', city: 'Springfield', region: 'ST', postal_code: '00000', country: 'United States' } },
   { name: 'sam', folder: 'personal/ids', type: 'identity', fields: { first_name: 'Sam', last_name: 'Sample', address: '123 Sample Street, Springfield, ST 00000', passport } },
   { name: 'door-code', folder: 'home', type: 'note', fields: { note: 'Front door: 4-8-1-5. Garage: hold the button for 3 seconds.' } },
   { name: 'recovery-codes', folder: 'work/dev', type: 'note', fields: { note: 'SAMPLE-0001\nSAMPLE-0002\nSAMPLE-0003\nSAMPLE-0004' } },

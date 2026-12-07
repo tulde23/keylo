@@ -6,7 +6,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { AppState } from 'react-native';
 import type { MobileSettings } from 'keylo-rn';
 
-import { clearClipboardIfDue, getVault, lockVault } from './keylo';
+import { clearClipboardIfDue, getVault, lastUnlockAt, lockVault } from './keylo';
 
 interface Session {
   unlocked: boolean;
@@ -21,7 +21,12 @@ interface Session {
 
 const SessionContext = createContext<Session | undefined>(undefined);
 
-export function SessionProvider({ children }: { children: React.ReactNode }) {
+/**
+ * `autoLock`: lock after the app has been away for the chosen time. Off for the autofill fill screen,
+ * which shares this JS runtime and this vault with the app: it locks (or not) on its own way out, and
+ * its AppState events are the whole app's.
+ */
+export function SessionProvider({ children, autoLock = true }: { children: React.ReactNode; autoLock?: boolean }) {
   const [unlocked, setUnlocked] = useState(() => getVault().status().unlocked);
   const [revision, setRevision] = useState(0);
   const [settings, setSettings] = useState<MobileSettings>(() => getVault().settings());
@@ -33,6 +38,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (!autoLock) return;
     const sub = AppState.addEventListener('change', (state) => {
       // Only "background" is leaving: "inactive" is a system prompt (Face ID) or a glance at the
       // app switcher.
@@ -43,11 +49,26 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         clearClipboardIfDue();
         const away = leftAt.current === undefined ? -1 : Date.now() - leftAt.current;
         leftAt.current = undefined;
+        // Unlocked while away (the autofill fill screen asked the person): that unlock counts here
+        // too, for the usual lock time, so coming back right after a fill doesn't ask again.
+        const fresh = settings.lockAfterSeconds > 0 && Date.now() - lastUnlockAt() < settings.lockAfterSeconds * 1000;
+        if (fresh && getVault().status().unlocked) {
+          setUnlocked(true);
+          return;
+        }
         if (away >= 0 && getVault().status().unlocked && away >= settings.lockAfterSeconds * 1000) lock();
+        // The vault is shared with the autofill fill screen, which may have locked it, or left it
+        // unlocked while this showed the lock screen. Agree with it, never by unlocking.
+        setUnlocked((shown) => {
+          const actual = getVault().status().unlocked;
+          if (shown && !actual) return false;
+          if (!shown && actual) lockVault();
+          return shown;
+        });
       }
     });
     return () => sub.remove();
-  }, [lock, settings.lockAfterSeconds]);
+  }, [autoLock, lock, settings.lockAfterSeconds]);
 
   const value = useMemo<Session>(
     () => ({

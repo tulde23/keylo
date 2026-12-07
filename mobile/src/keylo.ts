@@ -137,11 +137,19 @@ function describeAuthError(code: string): string {
 }
 
 /** Authenticates, then unlocks (making the vault the first time). */
+let unlockedAt = 0;
+
+/** When the vault was last unlocked in this app run, by the app or by the autofill fill screen. */
+export function lastUnlockAt(): number {
+  return unlockedAt;
+}
+
 export async function unlockVault(reason: string): Promise<AuthResult> {
   const auth = await authenticate(reason);
   if (!auth.ok) return auth;
   try {
     getVault().unlock();
+    unlockedAt = Date.now();
     return { ok: true };
   } catch (e) {
     return { ok: false, canceled: false, message: errorText(e) };

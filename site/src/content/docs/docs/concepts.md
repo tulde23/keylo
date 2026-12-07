@@ -53,6 +53,7 @@ agents whose key covers the secret can see them. Don't put a secret in a non-sec
 | Credit card | **number**, cardholder, expiry, **cvv**, **pin**, brand |
 | Bank account | **account_number**, account_holder, bank, routing_number, **iban**, swift, **pin** |
 | Identity | first_name, middle_name, last_name, address, and photos: **license_front**, **license_back**, **passport**, **ssn_card** |
+| Web profile | full_name, email, phone, company, address_line1, address_line2, city, region, postal_code, country, **notes** |
 
 - The first secret field is the **main** one. `prod-db` on its own means that field.
 - A database secret without its own connection string gets one built from its fields (for
