@@ -3,6 +3,8 @@
 //! once at startup.
 
 mod crypto;
+/// Keylo's own processes on this computer (the app's Agents page lists and stops them).
+pub mod processes;
 // The SQLite vault: Windows, macOS and phones always, Linux for the desktop-keyring store (the
 // headless file vault stays in linux/vault.rs).
 #[cfg(any(windows, target_os = "macos", target_os = "linux", target_os = "android", target_os = "ios"))]

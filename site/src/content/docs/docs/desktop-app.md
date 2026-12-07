@@ -16,8 +16,8 @@ when your screen locks, and when your session ends.
 ## The top bar
 
 - **Home**: search and browse your secrets.
-- **Agents**: connect AI apps, manage access keys and sandboxes. See
-  [Connect your AI apps](/docs/connect-agents/).
+- **Agents**: connect AI apps, manage access keys and sandboxes, and see or stop the Keylo programs
+  running on this computer. See [Connect your AI apps](/docs/connect-agents/).
 - **Security**: your security score, a password check, the activity log and a password generator.
 - On the right: the command palette (**Ctrl+K**, or **⌘K** on a Mac), **New**, **Import** (files, a
   folder, or items from another vault), **Lock** (**Ctrl+L**) and **Settings**.

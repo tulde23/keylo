@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Blocks, Bot, Check, Code2, Copy, Folder, KeyRound, MessageSquare, Plug, Plus, RefreshCw, SlidersHorizontal, SquareTerminal, Trash2, Unplug } from "lucide-react";
+import { AlertTriangle, Blocks, Bot, Check, Code2, Copy, Cpu, Folder, KeyRound, MessageSquare, Plug, Plus, RefreshCw, SlidersHorizontal, SquareTerminal, Trash2, Unplug } from "lucide-react";
 import { isUnder } from "../categoryTree";
 import { api, timeAgo, type AccessKey, type AppInfo, type AuditRow, type CategorySummary, type ClaudeStatus, type McpClient, type SandboxDefaults, type SandboxProfile, type SandboxSummary, type Secret, type SecretType } from "../api";
 import type { Run } from "../App";
+import RunningProcesses from "./RunningProcesses";
 import SandboxLauncher from "./SandboxLauncher";
 import { ProfileDetail, SandboxDetail, SandboxItem, SandboxProfileRow, startProfile, useSandboxes, type LaunchRequest } from "./SandboxesView";
 import { KeyEditor } from "./SettingsView";
@@ -11,13 +12,14 @@ import { Modal, useToast } from "./ui";
 
 type Connect = { kind: "code" | "other"; existing: null } | { kind: "client"; client: McpClient; existing: null } | { kind: "change"; existing: AccessKey };
 
-type Selection = { kind: "key"; id: string } | { kind: "sandbox"; id: number } | { kind: "profile"; id: string } | { kind: "connect" };
+type Selection = { kind: "key"; id: string } | { kind: "sandbox"; id: number } | { kind: "profile"; id: string } | { kind: "connect" } | { kind: "processes" };
 
 /**
  * Agents: every app or AI tool that can use your secrets through Keylo, as one list beside the
  * selected one's details — what it may use, what it has used lately, and how to change or end its
  * access. Apps connect from the "Connect an app" row; coding agents run in a terminal show up as
- * sandboxes in the same list (that group appears once one is installed, or a sandbox exists).
+ * sandboxes in the same list (that group appears once one is installed, or a sandbox exists). "Running now"
+ * lists Keylo's own processes on this computer (agents' MCP servers, keylo commands) and stops them.
  */
 export default function AgentsView(props: {
   info: AppInfo;
@@ -28,6 +30,8 @@ export default function AgentsView(props: {
   run: Run;
   version: number;
   launch: LaunchRequest | null;
+  /** Locks Keylo (the app's lock flow), after "Lock and disconnect agents". */
+  onLock: () => Promise<void>;
 }) {
   const { run } = props;
   const toast = useToast();
@@ -124,7 +128,7 @@ export default function AgentsView(props: {
   const codeConnected = !!code?.registered && !!code.keyName;
   // Whether the app's settings still point at this Keylo (null: not an app Keylo connected).
   const staleOf = (k: AccessKey) => { const w = kindOf(k); return typeof w === "object" ? w : w === "code" ? code : null; };
-  const isSel = (s: Selection) => !!selected && selected.kind === s.kind && (s.kind === "connect" || (selected as { id: unknown }).id === (s as { id: unknown }).id);
+  const isSel = (s: Selection) => !!selected && selected.kind === s.kind && (s.kind === "connect" || s.kind === "processes" || (selected as { id: unknown }).id === (s as { id: unknown }).id);
   const currentKey = selected?.kind === "key" ? agents.find((k) => k.id === selected.id) ?? null : null;
   const currentProfile = selected?.kind === "profile" ? profiles.find((p) => p.name === selected.id) ?? null : null;
   const started = (s: SandboxSummary) => { setSandboxes((l) => [...l, s]); setSelected({ kind: "sandbox", id: s.id }); };
@@ -163,10 +167,22 @@ export default function AgentsView(props: {
               )}
             </>
           )}
+
+          <div className="sandbox-group">This computer</div>
+          <button className={`sandbox-item${isSel({ kind: "processes" }) ? " active" : ""}`} onClick={() => setSelected({ kind: "processes" })}
+            aria-current={isSel({ kind: "processes" }) ? "true" : undefined}>
+            <span className="agents-row-icon"><Cpu size={15} /></span>
+            <span className="sandbox-item-text">
+              <span className="sandbox-item-title">Running now</span>
+              <span className="muted small-text">MCP servers and other Keylo programs</span>
+            </span>
+          </button>
         </aside>
 
         <section className="sandbox-detail">
-          {currentSandbox ? (
+          {selected?.kind === "processes" ? (
+            <RunningProcesses run={run} onLock={props.onLock} />
+          ) : currentSandbox ? (
             <SandboxDetail s={currentSandbox} run={run} onRemoved={() => { setSandboxes((l) => l.filter((x) => x.id !== currentSandbox.id)); setSelected(null); }} />
           ) : currentProfile && defaults ? (
             <ProfileDetail p={currentProfile} defaults={defaults} secrets={props.secrets} categoryOf={props.categoryOf} verifier={props.info.verifierName}

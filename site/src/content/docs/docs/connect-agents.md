@@ -63,6 +63,26 @@ command is `keylo mcp`, with your access key in the `KEYLO_ACCESS_KEY` environme
 The **Agents** page shows which apps are connected and with which key. Running `keylo mcp` in a
 terminal explains itself and shows the same.
 
+## See what's running
+
+Each connected app runs its own copy of `keylo mcp` while it's open. To see them, open the **Agents**
+page and choose **Running now** (under **This computer**). The list shows every Keylo program
+running as you, other than the window you're in:
+
+- **MCP server for agents**: an app's connection to Keylo.
+- **keylo run**, **keylo get** and other commands you started in a terminal.
+- **Sandbox**: an agent running in [Keylo shell](/docs/keylo-shell/).
+- Other Keylo windows, such as an approval window.
+
+Each row says when it started and which app started it (for example Claude Code, Cursor or Windows
+Terminal), with its process ID in small print. The list updates every few seconds.
+
+- **Stop** ends one program. **Stop all** ends everything in the list.
+- **Lock and disconnect agents** locks Keylo, then stops every MCP server. Agents can't use your
+  secrets until you unlock Keylo and restart them.
+
+Keylo asks before it stops anything. It only stops its own programs, run by you.
+
 ## Run an agent in a sandbox
 
 For more isolation, choose **A coding agent, in a sandbox** on the Agents page, or use

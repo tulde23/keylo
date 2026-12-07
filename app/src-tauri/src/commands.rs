@@ -231,6 +231,13 @@ pub async fn unlock(window: WebviewWindow, state: State<'_, AppState>) -> Res<()
 
 #[tauri::command]
 pub async fn lock(state: State<'_, AppState>) -> Res<()> {
+    lock_now(&state);
+    Ok(())
+}
+
+/// Locks Keylo: the session ends, for the keylo command too. (Lock, and the Agents page's "Lock and
+/// disconnect agents".)
+pub fn lock_now(state: &AppState) {
     state.gate.lock().unwrap().lock();
     // A master-passphrase vault locks too, so the session really ends.
     keylo_platform::lock_store();
@@ -238,7 +245,6 @@ pub async fn lock(state: State<'_, AppState>) -> Res<()> {
     *state.headless_pass.lock().unwrap() = None;
     // Files chosen in the editor but not saved are dropped (their bytes wiped).
     crate::files::clear();
-    Ok(())
 }
 
 /// Whether the vault is protected by a master passphrase (for Settings → Security).

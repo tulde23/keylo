@@ -64,4 +64,6 @@ features = [
   "Security_Cryptography_Core",
   "Storage_Streams",
   "Foundation",
+  # Reading another process's command line (processes.rs).
+  "Wdk_System_Threading",
 ]
