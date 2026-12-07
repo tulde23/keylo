@@ -71,7 +71,8 @@ Keylo can fill sign-in forms in other apps and in your browser.
 Then, when you tap a username or password field, the logins saved for that website or app show
 under it by name, like **GitHub · octo**. Tap one and confirm with your fingerprint, face or screen
 lock: Keylo fills it. To use another login, tap **Fill with Keylo** (or **Another login from Keylo**)
-and search. Keylo remembers your choice for that site or app next time.
+and search. Keylo remembers your choice for that site or app next time. A login saved for
+`github.com` also shows on the site's other addresses, like `gist.github.com`.
 
 - Keylo asks it's you once for each fill. If Keylo was locked, that also unlocks it, for your usual
   lock time, so opening Keylo right after doesn't ask again. If Keylo locks immediately, it locks again
@@ -112,6 +113,13 @@ secrets.
 Then, when you tap a sign-in field in an app or in Safari, your logins for that website show above
 the keyboard, like **alex · Keylo**. Tap one and confirm with Face ID, Touch ID or your passcode:
 Keylo fills it. To use another login, tap the key above the keyboard, choose **Keylo**, and search.
+
+- A login is suggested on its whole site: one saved for `github.com` also shows on `gist.github.com`.
+- When you pick a login from Keylo's list on a site it isn't saved for, Keylo suggests it above the
+  keyboard there from then on.
+- If you turn Keylo on after opening it, open Keylo again once, so iOS gets your logins.
+- With Apple's Passwords also turned on, the key asks which one to use each time. Turn Passwords off
+  in **AutoFill & Passwords** to go straight to Keylo.
 
 - Keylo asks it's you every time, and locks again when it's done.
 - Only **Login** and **Password** secrets are offered.
