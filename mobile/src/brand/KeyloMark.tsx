@@ -5,8 +5,11 @@
 import React, { useId } from 'react';
 import Svg, { ClipPath, Defs, G, LinearGradient, Path, Stop } from 'react-native-svg';
 
-/** The native splash's background: always dark, as a brand moment. */
+/** The native splash's background in dark mode (app.json). It's drawn before any app code runs, so it
+ * follows the phone's light or dark mode, not the theme; the intro then fades to the theme. */
 export const SPLASH_BG = '#14121B';
+/** The native splash's background in light mode (app.json). */
+export const SPLASH_BG_LIGHT = '#F5F4F8';
 /** The splash and intro draw the mark's 256-unit box this many points wide. */
 export const SPLASH_MARK_SIZE = 120;
 
