@@ -95,7 +95,7 @@ export default function SettingsScreen() {
         <>
         <Group title="AUTOFILL" footer={Platform.OS === 'ios'
           ? autofill
-            ? 'Keylo fills passwords in apps and Safari. Tap a sign-in field, choose Keylo above the keyboard, then confirm it’s you.'
+            ? 'Keylo fills passwords in apps and Safari. Tap a sign-in field, tap your login above the keyboard (or the key, then Keylo), then confirm it’s you.'
             : 'Let Keylo fill passwords in apps and Safari. Turn on Keylo in Settings → General → AutoFill & Passwords.'
           : autofill
             ? 'Keylo fills sign-in forms in apps and browsers. Tap a login under a field, or "Fill with Keylo", then confirm it’s you.'
@@ -107,19 +107,21 @@ export default function SettingsScreen() {
                 ? 'Open the Settings app, go to Passwords → Password Options, and turn on Keylo.'
                 : "This phone doesn't let apps fill passwords.");
             }} />
-          {Platform.OS === 'android' && (
-            <Row icon="eye" label="Suggest before unlocking" value={showMatches ? 'On' : 'Off'} testID="settings-autofill-matches"
-              onPress={() => {
-                const next = !showMatches;
-                KeyloAutofill?.setShowsMatches(next);
-                if (next) refreshAutofillIndex();
-                setShowMatches(next);
-              }} />
-          )}
+          <Row icon="eye" label="Suggest before unlocking" value={showMatches ? 'On' : 'Off'} testID="settings-autofill-matches"
+            onPress={() => {
+              const next = !showMatches;
+              KeyloAutofill?.setShowsMatches(next);
+              if (next) refreshAutofillIndex();
+              setShowMatches(next);
+            }} />
         </Group>
-        {Platform.OS === 'android' && autofill && (
+        {autofill && (
           <Text style={[styles.footer, { color: t.muted, marginTop: -12 }]}>
-            {showMatches
+            {Platform.OS === 'ios'
+              ? showMatches
+                ? 'Your logins show above the keyboard before you unlock. For that, Keylo gives iOS their usernames and websites (never passwords, and no app-only secrets).'
+                : 'Choose Keylo from the key above the keyboard. iOS knows nothing about your logins.'
+              : showMatches
               ? 'Logins for the site show by name under the field, and Web profiles fill names and addresses, before you unlock. Keylo keeps their names, usernames and profile details (never passwords, and no app-only secrets) encrypted on this phone for that.'
               : 'Only "Fill with Keylo" shows under a field, and Web profiles aren’t offered. Nothing from your vault is kept outside it.'}
           </Text>

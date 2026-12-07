@@ -109,14 +109,15 @@ secrets.
    passwords in other apps** takes you there.
 2. Turn on **Keylo**.
 
-Then, when you tap a sign-in field in an app or in Safari, choose **Keylo** above the keyboard (or
-tap the key icon). Confirm with Face ID, Touch ID or your passcode, and pick a login. The logins for
-that website come first, and you can search for any other.
+Then, when you tap a sign-in field in an app or in Safari, your logins for that website show above
+the keyboard, like **alex · Keylo**. Tap one and confirm with Face ID, Touch ID or your passcode:
+Keylo fills it. To use another login, tap the key above the keyboard, choose **Keylo**, and search.
 
 - Keylo asks it's you every time, and locks again when it's done.
 - Only **Login** and **Password** secrets are offered.
-- Keylo doesn't put your logins in the iPhone's suggestions above the keyboard, so you always pick
-  from Keylo itself.
+- To show your logins above the keyboard, Keylo gives iOS each login's username and website. It
+  never gives iOS a password, and leaves out [app-only](/docs/app-only/) secrets. To turn this off,
+  open **Settings → Suggest before unlocking**. Then choose Keylo from the key each time.
 - The iPhone doesn't let other apps save new logins as you sign in. Add them in Keylo.
 - Open Keylo once after you update it, before you use AutoFill.
 
@@ -202,7 +203,7 @@ default). **Lock now** in Settings locks it at once.
 | Lock Keylo | How long Keylo can be off screen before it locks |
 | Clear copied values | 15 seconds, 30 seconds (the default), 1 minute or 2 minutes |
 | Fill passwords in other apps | Android: choose Keylo as the phone's autofill service. iPhone: turn on Keylo in AutoFill & Passwords |
-| Suggest before unlocking | Android: name the matching logins under a form, and offer your Web profiles, before you unlock. On by default |
+| Suggest before unlocking | Show your logins under a form (Android) or above the keyboard (iPhone), and offer your Web profiles (Android), before you unlock. On by default |
 | Check passwords | Weak, reused and old passwords, and logins without a one-time code |
 | Backup | Make an encrypted backup, or restore one. Shows when you last made one |
 | Import from another app | Bring in a CSV export from another password manager |

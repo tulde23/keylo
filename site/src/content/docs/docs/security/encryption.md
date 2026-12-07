@@ -87,7 +87,9 @@ iPhone, AutoFill is a separate extension that Keylo ships inside the app. It's s
 and shares two things with the app: Keylo's Keychain access group (where the Secure Enclave key lives)
 and an App Group folder (where the encrypted vault lives). The extension asks for Face ID, Touch ID or
 the passcode on every fill, unwraps the vault key in its own process, and locks again when it closes.
-It never registers your logins with the system's suggestion store.
+With **Suggest before unlocking** on, the app registers each login's username and website (never a
+password, never an app-only secret) with iOS's credential identity store, so iOS can suggest them
+above the keyboard. Turning the setting off empties that store.
 
 To make suggestions before you unlock, Android's autofill service reads a small index the app writes
 while it's unlocked. The index holds login names, usernames and websites, the plain fields of

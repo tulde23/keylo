@@ -31,14 +31,18 @@ final class ExtensionKeys: PlatformKeys, @unchecked Sendable {
 /// separate process from the app, reading the same vault in the App Group container), lists the logins
 /// for the site first, and hands the one you pick back to iOS. The vault is locked again when it closes.
 ///
-/// No credential identities are registered with iOS (so nothing about your logins sits in the system's
-/// suggestion store); `provideCredentialWithoutUserInteraction` therefore always asks for the UI.
+/// With "Suggest before unlocking" on, the app registers each login's websites and username with iOS
+/// (never a password), so they show above the keyboard. Tapping one comes here with its record id (the
+/// login's name): `provideCredentialWithoutUserInteraction` asks for the UI, as the vault is locked,
+/// and after Face ID that login is filled at once, with no list.
 final class CredentialProviderViewController: ASCredentialProviderViewController,
   UITableViewDataSource, UITableViewDelegate, UISearchBarDelegate
 {
   private let hardwareKey = KeyloHardwareKey()
   private var vault: Vault?
   private var domain: String?
+  /// The login iOS suggested and the person tapped: filled straight after unlocking.
+  private var direct: String?
   private var matches: [AutofillMatch] = []
   private var results: [SecretSummary] = []
   private var query = ""
@@ -63,6 +67,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
 
   override func prepareInterfaceToProvideCredential(for credentialIdentity: ASPasswordCredentialIdentity) {
     domain = CredentialProviderViewController.host(credentialIdentity.serviceIdentifier)
+    direct = credentialIdentity.recordIdentifier
   }
 
   /// "https://accounts.example.com/login" or "example.com" → "accounts.example.com".
@@ -197,6 +202,11 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         return
       }
       try v.unlock()
+      if let name = direct {
+        direct = nil
+        fill(name: name, title: name)
+        if finished { return }
+      }
       matches = try v.autofillMatches(domain: domain, appId: nil)
       message.isHidden = true
       retry.isHidden = true
@@ -229,18 +239,20 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     extensionContext.cancelRequest(withError: NSError(domain: ASExtensionErrorDomain, code: ASExtensionError.userCanceled.rawValue))
   }
 
-  private func fill(_ summary: SecretSummary) {
+  private func fill(_ summary: SecretSummary) { fill(name: summary.name, title: summary.title) }
+
+  private func fill(name: String, title: String) {
     guard let vault, !finished else { return }
     do {
-      let values = try vault.autofillValues(name: summary.name)
+      let values = try vault.autofillValues(name: name)
       guard let password = values.password, !password.isEmpty else {
-        let alert = UIAlertController(title: "No password", message: "\(summary.title) has no password to fill.", preferredStyle: .alert)
+        let alert = UIAlertController(title: "No password", message: "\(title) has no password to fill.", preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "OK", style: .default))
         present(alert, animated: true)
         return
       }
       // Next time this site offers it first. Not worth failing the fill over.
-      try? vault.autofillRemember(name: summary.name, domain: domain, appId: nil)
+      try? vault.autofillRemember(name: name, domain: domain, appId: nil)
       finished = true
       close()
       extensionContext.completeRequest(withSelectedCredential: ASPasswordCredential(user: values.username ?? "", password: password))
