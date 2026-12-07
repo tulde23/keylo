@@ -152,8 +152,7 @@ fingerprint, face or screen lock. Keylo can keep your passkeys with your other s
 and later. iPhone support is coming.
 
 1. Choose Keylo as your autofill service ([On Android](#on-android) above). On Android 14 and later,
-   that same setting also lets Keylo keep passkeys. If Android lists passkey providers on their own,
-   turn on **Keylo** there too.
+   that one setting, Android's **Preferred service**, covers passkeys too.
 2. When a website or app offers to make a passkey, choose **Keylo**. Confirm it's you, pick a folder
    (**Passkeys** unless you change it) and tap **Save passkey**.
 3. Next time you sign in, Android lists your passkeys for that site, like **ada@example.com · Keylo**.
