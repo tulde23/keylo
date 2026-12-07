@@ -56,7 +56,8 @@ The **Security** page has five sections, listed down the left side. Score, Setup
   identity check first, because it reads every password.
 - **Activity**: every use of a secret and every change to your vault. Filter it by **All**,
   **Uses** or **Changes**; by who (**Everyone**, **You**, **Agents** or **Approved**); by app or key,
-  action and time range. Group it by day, secret, who or program.
+  action and time range. Group it by day, secret, who or program. It updates by itself every few
+  seconds while it's open. The refresh button next to the title updates it now.
 - **Tools**: make a random password or passphrase.
 
 ## Settings
@@ -83,4 +84,6 @@ never ask.
 - **Ctrl+N** (**⌘N**): new secret.
 - **Ctrl+K** (**⌘K**): command palette and search.
 - **Ctrl+L** (**⌘L**): lock.
+- **F5** or **Ctrl+R** (**⌘R**): refresh the screen. Keylo also picks up changes by itself, such as
+  when you come back to its window or a sync finishes.
 - **Esc**: close a panel or dialog.
