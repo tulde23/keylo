@@ -13,15 +13,20 @@ a SQLite database (`keylo.db`):
 - **Values** are each encrypted with **AES-256-GCM** and bound to their entry, under sub-keys derived
   with **HKDF-SHA256** from a random 256-bit vault key. A value is decrypted only when it's used, and
   wiped from memory afterwards. Listing and searching never decrypt one.
-- **Details** (name, folder, type, username, website and other non-secret fields, notes) are stored
-  readable, so anything that can read the data folder can see them. Never put a secret in a
-  non-secret field.
+- **Details** (name, folder, type, username, website and other non-secret fields, notes) are
+  encrypted too, with AES-256-GCM under their own sub-key. To find a secret by name, the vault stores
+  a keyed hash (HMAC-SHA256) of the name instead of the name. Searching and listing decrypt the
+  details in memory, never the values. Deleted entries are overwritten on disk
+  (`secure_delete`), and a vault from an older version is converted the first time it opens.
 - **Integrity.** Each entry carries an HMAC over its details and encrypted value, and the vault keeps
   one over the set of entries. A secret added, removed, changed or rolled back by anything without
   the key is refused. This assumes the attacker doesn't have the key: code running as you can read
   it, and replacing the whole file with an older complete copy can't be caught without an outside
   anchor.
 - **Large values** (over 64 KB) go in encrypted files under `blobs/`.
+- **What stays readable.** A few files next to the vault mention secrets by name, never by value:
+  the activity log, pins and recent secrets, per-secret rules and access-key grants. Anything that can
+  read your data folder can see those names and how many secrets you have.
 
 <figure class="diagram" data-diagram="key-hierarchy">
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 330" role="img" aria-label="The operating system&#x27;s protected store (DPAPI, the Keychain, the Secret Service keyring, the Android Keystore or the Secure Enclave) wraps a random 256-bit vault key. HKDF-SHA256 derives sub-keys from it, and each value is encrypted with AES-256-GCM and bound to its entry in keylo.db. An optional master passphrase, through Argon2id, also wraps the vault key.">
@@ -61,7 +66,7 @@ a SQLite database (`keylo.db`):
 <text x="130" y="178" font-size="11.5" fill="#B8B2C8" text-anchor="middle">TPM or Secure Enclave</text>
 <path d="M242,150 L286,150" fill="none" stroke="#8C869B" stroke-width="1.6" marker-end="url(#key-hierarchy-m)"/>
 </svg>
-<figcaption>Names and other details are stored readable; only values are encrypted. Never put a secret in a non-secret field.</figcaption>
+<figcaption>Values and details (names, usernames, notes and other fields) are both encrypted in keylo.db.</figcaption>
 </figure>
 
 ### Who holds the vault key

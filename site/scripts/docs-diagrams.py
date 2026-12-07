@@ -273,8 +273,8 @@ d.box(600, 122, 200, 70, 'Master passphrase', sub=('optional, Argon2id;', 'also 
 d.arrow([(598, 150), (534, 150)], col='faint')
 d.box(20, 122, 220, 70, 'Windows Hello, Touch ID', sub=('can release it from the', 'TPM or Secure Enclave'), kind='node', fs=12.5, subfs=11.5)
 d.arrow([(242, 150), (286, 150)], col='faint')
-add('security/encryption.md', '- **Large values** (over 64 KB) go in encrypted files under `blobs/`.', d,
-    'Names and other details are stored readable; only values are encrypted. Never put a secret in a non-secret field.')
+add('security/encryption.md', '  read your data folder can see those names and how many secrets you have.', d,
+    'Values and details (names, usernames, notes and other fields) are both encrypted in keylo.db.')
 
 # 9. security/unlocking.md: the session window
 d = D('session', 190, 'In session mode, one identity check opens a 15-minute window in which running commands and agent uses don\'t ask again. Showing a value and every change still ask, inside the window too. The window ends after 15 minutes or when your screen locks.')

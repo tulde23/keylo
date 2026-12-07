@@ -32,9 +32,9 @@ They're the same thing.
 
 ## Secret types
 
-A **type** gives a secret named fields. Fields marked secret are encrypted. The others are stored
-next to the secret so you can search them, and agents whose key covers the secret can see them. Don't
-put a secret in a non-secret field.
+A **type** gives a secret named fields. Fields marked secret are kept like the value: shown only
+when you ask, and never to agents. The others are encrypted at rest too, but you can search them, and
+agents whose key covers the secret can see them. Don't put a secret in a non-secret field.
 
 | Type | Fields (secret ones in **bold**) |
 |---|---|

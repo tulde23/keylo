@@ -2,10 +2,13 @@
 //!
 //! - **Values** are sealed one by one with AES-256-GCM, bound to their row's id, and decrypted only
 //!   when one is read (`read`); listing, searching and changing details never decrypt them.
-//! - **Details** (name, category, type, username, website and other non-secret fields, notes) are
-//!   stored readable, as Credential Manager and the Keychain stored them, so they can be listed and
-//!   searched without a key. Each row carries an HMAC over its details and its sealed value, so a
-//!   change made outside Keylo is detected when the row is read.
+//! - **Details** (name, folder, type, username, website and other non-secret fields, notes, time)
+//!   are sealed too, one AES-256-GCM blob per row bound to its id, so a copied file shows nothing
+//!   about what's in it. A row is found by a keyed hash of its lowercased name (meta-free: the hash
+//!   key is derived from the vault key), and listing decrypts the details (never the values). Each
+//!   row carries an HMAC over its id, name hash, sealed details and sealed value, so a change made
+//!   outside Keylo is detected when the row is read. Schema 2 vaults (readable details) are upgraded
+//!   on first open, and the file is then vacuumed (with secure_delete on) so the old text is gone.
 //! - **An integrity record** (meta `state`): an HMAC over a monotonic counter, the schema, the
 //!   key's protection and every row's id and HMAC. It's checked before every read, list and change
 //!   and re-signed after each change, so rows deleted, added, altered or put back from an older copy
@@ -41,8 +44,9 @@ use crate::crypto::{open, random_key, seal};
 
 /// The schema this build writes. Schema 1 (Keylo 2.0, a weaker manifest) is read and upgraded; a
 /// newer schema is refused rather than rewritten.
-const SCHEMA: i64 = 2;
+const SCHEMA: i64 = 3;
 const VALUE_AAD: &str = "keylo:vault:value:v1:";
+const DETAILS_AAD: &str = "keylo:vault:details:v1:";
 const GUARD_AAD: &[u8] = b"keylo:vault:guard:v1";
 /// AAD for the optional "unlock with Windows Hello" wrap (meta `hello`): the vault key sealed under a
 /// key the Hello-protected TPM credential derives. Sits beside the passphrase, never replacing it.
@@ -60,8 +64,15 @@ pub trait OsKey: Send + Sync {
 
 struct Opened {
     conn: Connection,
-    value_key: Zeroizing<Vec<u8>>,
-    mac_key: Zeroizing<Vec<u8>>,
+    keys: Keys,
+}
+
+/// The keys derived from the vault key (HKDF-SHA256).
+struct Keys {
+    value: Zeroizing<Vec<u8>>,
+    mac: Zeroizing<Vec<u8>>,
+    details: Zeroizing<Vec<u8>>,
+    index: Zeroizing<Vec<u8>>,
 }
 
 pub struct SqliteVault {
@@ -86,9 +97,11 @@ struct Row {
     summary: Vec<u8>,
     value: Vec<u8>,
     mac: Vec<u8>,
+    /// Schema 3: the sealed details. None only in a schema 2 row not yet upgraded.
+    details: Option<Vec<u8>>,
 }
 
-const COLUMNS: &str = "id, target, user_name, comment, last_written, attributes, summary, value, mac";
+const COLUMNS: &str = "id, target, user_name, comment, last_written, attributes, summary, value, mac, details";
 
 fn row(r: &rusqlite::Row) -> rusqlite::Result<Row> {
     Ok(Row {
@@ -101,7 +114,23 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Row> {
         summary: r.get(6)?,
         value: r.get(7)?,
         mac: r.get(8)?,
+        details: r.get(9)?,
     })
+}
+
+/// A row's details as sealed in schema 3.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Sealed {
+    target: String,
+    #[serde(default)]
+    user: Option<String>,
+    #[serde(default)]
+    comment: Option<String>,
+    when: String,
+    #[serde(default)]
+    attributes: BTreeMap<String, String>,
+    #[serde(default)]
+    summary: Vec<u8>,
 }
 
 impl SqliteVault {
@@ -131,6 +160,8 @@ impl SqliteVault {
         conn.busy_timeout(Duration::from_secs(30)).map_err(db_err)?;
         conn.set_db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true).map_err(db_err)?;
         conn.pragma_update(None, "trusted_schema", "OFF").map_err(db_err)?;
+        // Deleted and replaced content is zeroed, not left in free pages.
+        conn.pragma_update(None, "secure_delete", "ON").map_err(db_err)?;
         conn.pragma_update(None, "journal_mode", "WAL").map_err(db_err)?;
         conn.pragma_update(None, "synchronous", "FULL").map_err(db_err)?;
 
@@ -146,7 +177,8 @@ impl SqliteVault {
                  attributes TEXT NOT NULL,
                  summary BLOB NOT NULL,
                  value BLOB NOT NULL,
-                 mac BLOB NOT NULL
+                 mac BLOB NOT NULL,
+                 details BLOB
              );",
         )
         .map_err(db_err)?;
@@ -220,8 +252,13 @@ impl SqliteVault {
             Hkdf::<Sha256>::new(None, &vault_key).expand(info, &mut k).map_err(|_| Error::msg("HKDF failed."))?;
             Ok(k)
         };
-        let opened_keys = (derive(b"keylo:vault:value-key:v1")?, derive(b"keylo:vault:mac-key:v1")?);
-        let mac_key = &opened_keys.1;
+        let keys = Keys {
+            value: derive(b"keylo:vault:value-key:v1")?,
+            mac: derive(b"keylo:vault:mac-key:v1")?,
+            details: derive(b"keylo:vault:details-key:v1")?,
+            index: derive(b"keylo:vault:index-key:v1")?,
+        };
+        let mac_key = &keys.mac;
         let rows: i64 = tx.query_row("SELECT count(*) FROM items", [], |r| r.get(0)).map_err(db_err)?;
         match meta("state")? {
             // Already on the authenticated-state scheme: it must verify.
@@ -237,7 +274,7 @@ impl SqliteVault {
                         bail!("Keylo's vault ({}) was changed outside Keylo, so it isn't trusted.", self.path.display());
                     }
                     tx.execute("DELETE FROM meta WHERE key = 'manifest'", []).map_err(db_err)?;
-                    tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema', ?1)", [SCHEMA.to_string().into_bytes()]).map_err(db_err)?;
+                    tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema', ?1)", [b"2".to_vec()]).map_err(db_err)?;
                     sign_state(&tx, mac_key)?;
                 }
                 // No integrity record at all. Only a brand-new, empty vault is allowed to make one;
@@ -250,8 +287,21 @@ impl SqliteVault {
                 }
             },
         }
+        // Schema 2 (readable details): seal every row's details now, verified as they were.
+        let current: i64 = String::from_utf8_lossy(&meta("schema")?.unwrap_or_default()).parse().unwrap_or(SCHEMA);
+        let upgraded = current < 3;
+        if upgraded {
+            upgrade_to_3(&tx, &keys)?;
+            tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema', ?1)", [SCHEMA.to_string().into_bytes()]).map_err(db_err)?;
+            sign_state(&tx, &keys.mac)?;
+        }
         tx.commit().map_err(db_err)?;
-        Ok(Opened { conn, value_key: opened_keys.0, mac_key: opened_keys.1 })
+        if upgraded {
+            // Rewrite the file so no page (free, or in the journal) still holds the old readable text.
+            conn.execute_batch("VACUUM").map_err(db_err)?;
+            conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())).map_err(db_err)?;
+        }
+        Ok(Opened { conn, keys })
     }
 
     /// Adds `credentials` with their original times, keeping a vault item that's newer. Returns how
@@ -259,20 +309,17 @@ impl SqliteVault {
     pub fn import(&self, credentials: &[RawCredential]) -> Result<usize> {
         self.with(|o| {
             let tx = o.conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_err)?;
-            check_state(&tx, &o.mac_key)?;
+            check_state(&tx, &o.keys.mac)?;
             let mut written = 0;
             for c in credentials {
-                let existing: Option<String> = tx
-                    .query_row("SELECT last_written FROM items WHERE target = ?1", [&c.target], |r| r.get(0))
-                    .optional()
-                    .map_err(db_err)?;
-                let newer = existing.is_none_or(|t| parse_time(&t).is_none_or(|t| t < c.last_written));
+                let existing = find(&tx, &o.keys, &c.target)?;
+                let newer = existing.is_none_or(|(_, d)| parse_time(&d.when).is_none_or(|t| t < c.last_written));
                 if newer {
-                    put(&tx, &o.value_key, &o.mac_key, &c.target, &c.blob, c.user_name.as_deref(), c.comment.as_deref(), &c.attributes, c.last_written)?;
+                    put(&tx, &o.keys, &c.target, &c.blob, c.user_name.as_deref(), c.comment.as_deref(), &c.attributes, c.last_written)?;
                     written += 1;
                 }
             }
-            sign_state(&tx, &o.mac_key)?;
+            sign_state(&tx, &o.keys.mac)?;
             tx.commit().map_err(db_err)?;
             Ok(written)
         })
@@ -567,10 +614,133 @@ fn mac_of(mac_key: &[u8], id: &str, target: &str, user: Option<&str>, comment: O
     m.finalize().into_bytes().to_vec()
 }
 
-fn verify(mac_key: &[u8], r: &Row) -> Result<()> {
+/// Checks a schema 2 row (readable details), before it's upgraded.
+fn verify_v2(mac_key: &[u8], r: &Row) -> Result<()> {
     let expected = mac_of(mac_key, &r.id, &r.target, r.user_name.as_deref(), r.comment.as_deref(), &r.last_written, &r.attributes, &r.summary, &r.value);
     if !constant_eq(&expected, &r.mac) {
         bail!("Keylo's vault: '{}' was changed outside Keylo, so it isn't trusted.", r.target);
+    }
+    Ok(())
+}
+
+/// The HMAC over a schema 3 row: its id, name hash, sealed details and sealed value.
+fn mac_v3(mac_key: &[u8], id: &str, index: &str, details: &[u8], value: &[u8]) -> Vec<u8> {
+    let mut m = <Hmac<Sha256> as Mac>::new_from_slice(mac_key).expect("HMAC takes any key length");
+    let mut field = |b: &[u8]| {
+        m.update(&(b.len() as u64).to_le_bytes());
+        m.update(b);
+    };
+    field(b"keylo:vault:row:v3");
+    field(id.as_bytes());
+    field(index.as_bytes());
+    field(details);
+    field(&Sha256::digest(value));
+    m.finalize().into_bytes().to_vec()
+}
+
+/// Where a name is filed: a keyed hash of it, lowercased as SQLite's NOCASE does (ASCII only), so a
+/// lookup is case-insensitive as before and the file never shows the name.
+fn index_of(index_key: &[u8], target: &str) -> String {
+    let mut m = <Hmac<Sha256> as Mac>::new_from_slice(index_key).expect("HMAC takes any key length");
+    m.update(b"keylo:vault:name:v1\0");
+    m.update(target.to_ascii_lowercase().as_bytes());
+    let mut out = String::from("h");
+    for b in m.finalize().into_bytes() {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
+}
+
+/// A schema 3 row's details: its HMAC checked, its details opened, and its name matching its hash.
+fn unseal(keys: &Keys, r: &Row) -> Result<Sealed> {
+    let bad = || Error::msg("Keylo's vault: a secret was changed outside Keylo, so it isn't trusted.");
+    let Some(details) = &r.details else { return Err(bad()) };
+    if !constant_eq(&mac_v3(&keys.mac, &r.id, &r.target, details, &r.value), &r.mac) {
+        return Err(bad());
+    }
+    let plain = open(&keys.details, details, format!("{DETAILS_AAD}{}", r.id).as_bytes()).ok_or_else(bad)?;
+    let sealed: Sealed = serde_json::from_slice(&plain).map_err(|_| bad())?;
+    if index_of(&keys.index, &sealed.target) != r.target {
+        return Err(bad());
+    }
+    Ok(sealed)
+}
+
+/// Seals `d` into the row `id` (keeping `value`, already sealed to that id), replacing any row with
+/// the same name.
+fn store_row(conn: &Connection, keys: &Keys, id: &str, d: &Sealed, value: &[u8]) -> Result<()> {
+    let index = index_of(&keys.index, &d.target);
+    let plain = Zeroizing::new(serde_json::to_vec(d).map_err(|e| Error::msg(e.to_string()))?);
+    let details = seal(&keys.details, &plain, format!("{DETAILS_AAD}{id}").as_bytes())?;
+    let mac = mac_v3(&keys.mac, id, &index, &details, value);
+    conn.execute("DELETE FROM items WHERE target = ?1 OR id = ?2", params![index, id]).map_err(db_err)?;
+    conn.execute(
+        &format!("INSERT INTO items ({COLUMNS}) VALUES (?1, ?2, NULL, NULL, '', '', x'', ?3, ?4, ?5)"),
+        params![id, index, value, mac, details],
+    )
+    .map_err(db_err)?;
+    Ok(())
+}
+
+/// The row named `target` (case-insensitively), checked and opened.
+fn find(conn: &Connection, keys: &Keys, target: &str) -> Result<Option<(Row, Sealed)>> {
+    let r = conn
+        .query_row(&format!("SELECT {COLUMNS} FROM items WHERE target = ?1"), [index_of(&keys.index, target)], row)
+        .optional()
+        .map_err(db_err)?;
+    match r {
+        None => Ok(None),
+        Some(r) => {
+            let d = unseal(keys, &r)?;
+            Ok(Some((r, d)))
+        }
+    }
+}
+
+/// Every row, checked and opened, whose name starts with `prefix` (ASCII case-insensitively, as the
+/// old LIKE did), in name order.
+fn all_under(conn: &Connection, keys: &Keys, prefix: &str) -> Result<Vec<(Row, Sealed)>> {
+    let mut stmt = conn.prepare(&format!("SELECT {COLUMNS} FROM items")).map_err(db_err)?;
+    let rows = stmt.query_map([], row).map_err(db_err)?;
+    let mut out = Vec::new();
+    for r in rows {
+        let r = r.map_err(db_err)?;
+        let d = unseal(keys, &r)?;
+        let t = d.target.as_bytes();
+        if t.len() >= prefix.len() && t[..prefix.len()].eq_ignore_ascii_case(prefix.as_bytes()) {
+            out.push((r, d));
+        }
+    }
+    out.sort_by_key(|(_, d)| d.target.to_ascii_lowercase());
+    Ok(out)
+}
+
+/// Schema 2 to 3: seals each row's readable details, after checking its schema 2 HMAC. The row keeps
+/// its id, so its sealed value (bound to the id) stays as it is.
+fn upgrade_to_3(conn: &Connection, keys: &Keys) -> Result<()> {
+    let has_details: bool = conn
+        .query_row("SELECT count(*) FROM pragma_table_info('items') WHERE name = 'details'", [], |r| r.get::<_, i64>(0))
+        .map_err(db_err)?
+        > 0;
+    if !has_details {
+        conn.execute("ALTER TABLE items ADD COLUMN details BLOB", []).map_err(db_err)?;
+    }
+    let old: Vec<Row> = {
+        let mut stmt = conn.prepare(&format!("SELECT {COLUMNS} FROM items WHERE details IS NULL")).map_err(db_err)?;
+        let rows = stmt.query_map([], row).map_err(db_err)?.collect::<rusqlite::Result<Vec<_>>>().map_err(db_err)?;
+        rows
+    };
+    for r in old {
+        verify_v2(&keys.mac, &r)?;
+        let d = Sealed {
+            target: r.target.clone(),
+            user: r.user_name.clone(),
+            comment: r.comment.clone(),
+            when: r.last_written.clone(),
+            attributes: serde_json::from_str(&r.attributes).map_err(|_| Error::msg(format!("Keylo's vault: '{}' has unreadable details.", r.target)))?,
+            summary: r.summary.clone(),
+        };
+        store_row(conn, keys, &r.id, &d, &r.value)?;
     }
     Ok(())
 }
@@ -669,8 +839,7 @@ fn legacy_manifest(conn: &Connection, mac_key: &[u8]) -> Result<Vec<u8>> {
 #[allow(clippy::too_many_arguments)]
 fn put(
     conn: &Connection,
-    value_key: &[u8],
-    mac_key: &[u8],
+    keys: &Keys,
     target: &str,
     blob: &[u8],
     user: Option<&str>,
@@ -679,18 +848,16 @@ fn put(
     when: DateTime<Utc>,
 ) -> Result<()> {
     let id = uuid_v4();
-    let when = when.to_rfc3339_opts(chrono::SecondsFormat::Micros, true);
-    let attributes = serde_json::to_string(&clean(attributes)).map_err(|e| Error::msg(e.to_string()))?;
-    let summary = keylo_core::store::summarize(blob);
-    let value = seal(value_key, blob, format!("{VALUE_AAD}{id}").as_bytes())?;
-    let mac = mac_of(mac_key, &id, target, user, comment, &when, &attributes, &summary, &value);
-    conn.execute("DELETE FROM items WHERE target = ?1", [target]).map_err(db_err)?;
-    conn.execute(
-        &format!("INSERT INTO items ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)"),
-        params![id, target, user, comment, when, attributes, summary, value, mac],
-    )
-    .map_err(db_err)?;
-    Ok(())
+    let d = Sealed {
+        target: target.to_string(),
+        user: user.map(str::to_string),
+        comment: comment.map(str::to_string),
+        when: when.to_rfc3339_opts(chrono::SecondsFormat::Micros, true),
+        attributes: clean(attributes),
+        summary: keylo_core::store::summarize(blob),
+    };
+    let value = seal(&keys.value, blob, format!("{VALUE_AAD}{id}").as_bytes())?;
+    store_row(conn, keys, &id, &d, &value)
 }
 
 fn uuid_v4() -> String {
@@ -701,19 +868,28 @@ fn uuid_v4() -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-fn details_of(r: &Row) -> Result<CredentialDetails> {
-    Ok(CredentialDetails {
-        target: r.target.clone(),
-        user_name: r.user_name.clone(),
-        comment: r.comment.clone(),
-        last_written: parse_time(&r.last_written).unwrap_or_default(),
-        attributes: serde_json::from_str(&r.attributes).map_err(|_| Error::msg(format!("Keylo's vault: '{}' has unreadable details.", r.target)))?,
-        summary: r.summary.clone(),
-    })
+fn details_of(d: &Sealed) -> CredentialDetails {
+    CredentialDetails {
+        target: d.target.clone(),
+        user_name: d.user.clone(),
+        comment: d.comment.clone(),
+        last_written: parse_time(&d.when).unwrap_or_default(),
+        attributes: d.attributes.clone(),
+        summary: d.summary.clone(),
+    }
 }
 
-fn escape_like(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+fn raw_of(keys: &Keys, r: &Row, d: &Sealed) -> Result<RawCredential> {
+    let blob = open(&keys.value, &r.value, format!("{VALUE_AAD}{}", r.id).as_bytes())
+        .ok_or_else(|| Error::msg(format!("Keylo's vault: '{}' couldn't be decrypted.", d.target)))?;
+    Ok(RawCredential {
+        target: d.target.clone(),
+        user_name: d.user.clone(),
+        comment: d.comment.clone(),
+        last_written: parse_time(&d.when).unwrap_or_default(),
+        blob,
+        attributes: d.attributes.clone(),
+    })
 }
 
 impl CredentialStore for SqliteVault {
@@ -729,48 +905,27 @@ impl CredentialStore for SqliteVault {
 
     fn read(&self, target: &str) -> Result<Option<RawCredential>> {
         self.with(|o| {
-            let r = o
-                .conn
-                .query_row(&format!("SELECT {COLUMNS} FROM items WHERE target = ?1"), [target], row)
-                .optional()
-                .map_err(db_err)?;
-            check_state(&o.conn, &o.mac_key)?;
-            let Some(r) = r else { return Ok(None) };
-            verify(&o.mac_key, &r)?;
-            let d = details_of(&r)?;
-            let blob = open(&o.value_key, &r.value, format!("{VALUE_AAD}{}", r.id).as_bytes())
-                .ok_or_else(|| Error::msg(format!("Keylo's vault: '{}' couldn't be decrypted.", r.target)))?;
-            Ok(Some(RawCredential { target: d.target, user_name: d.user_name, comment: d.comment, last_written: d.last_written, blob, attributes: d.attributes }))
+            check_state(&o.conn, &o.keys.mac)?;
+            match find(&o.conn, &o.keys, target)? {
+                None => Ok(None),
+                Some((r, d)) => raw_of(&o.keys, &r, &d).map(Some),
+            }
         })
     }
 
     fn enumerate(&self, prefix: &str) -> Result<Vec<RawCredential>> {
         self.with(|o| {
-            check_state(&o.conn, &o.mac_key)?;
-            let mut stmt = o
-                .conn
-                .prepare(&format!("SELECT {COLUMNS} FROM items WHERE target LIKE ?1 ESCAPE '\\' ORDER BY target"))
-                .map_err(db_err)?;
-            let rows = stmt.query_map([format!("{}%", escape_like(prefix))], row).map_err(db_err)?;
-            let mut out = Vec::new();
-            for r in rows {
-                let r = r.map_err(db_err)?;
-                verify(&o.mac_key, &r)?;
-                let blob = open(&o.value_key, &r.value, format!("{VALUE_AAD}{}", r.id).as_bytes())
-                    .ok_or_else(|| Error::msg(format!("Keylo's vault: '{}' couldn't be decrypted.", r.target)))?;
-                let d = details_of(&r)?;
-                out.push(RawCredential { target: d.target, user_name: d.user_name, comment: d.comment, last_written: d.last_written, blob, attributes: d.attributes });
-            }
-            Ok(out)
+            check_state(&o.conn, &o.keys.mac)?;
+            all_under(&o.conn, &o.keys, prefix)?.iter().map(|(r, d)| raw_of(&o.keys, r, d)).collect()
         })
     }
 
     fn write(&self, target: &str, blob: &[u8], user_name: Option<&str>, comment: Option<&str>, attributes: &BTreeMap<String, String>) -> Result<()> {
         self.with(|o| {
             let tx = o.conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_err)?;
-            check_state(&tx, &o.mac_key)?;
-            put(&tx, &o.value_key, &o.mac_key, target, blob, user_name, comment, attributes, Utc::now())?;
-            sign_state(&tx, &o.mac_key)?;
+            check_state(&tx, &o.keys.mac)?;
+            put(&tx, &o.keys, target, blob, user_name, comment, attributes, Utc::now())?;
+            sign_state(&tx, &o.keys.mac)?;
             tx.commit().map_err(db_err)
         })
     }
@@ -778,9 +933,9 @@ impl CredentialStore for SqliteVault {
     fn delete(&self, target: &str) -> Result<bool> {
         self.with(|o| {
             let tx = o.conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_err)?;
-            check_state(&tx, &o.mac_key)?;
-            let n = tx.execute("DELETE FROM items WHERE target = ?1", [target]).map_err(db_err)?;
-            sign_state(&tx, &o.mac_key)?;
+            check_state(&tx, &o.keys.mac)?;
+            let n = tx.execute("DELETE FROM items WHERE target = ?1", [index_of(&o.keys.index, target)]).map_err(db_err)?;
+            sign_state(&tx, &o.keys.mac)?;
             tx.commit().map_err(db_err)?;
             Ok(n > 0)
         })
@@ -788,56 +943,30 @@ impl CredentialStore for SqliteVault {
 
     fn enumerate_details(&self, prefix: &str) -> Result<Vec<CredentialDetails>> {
         self.with(|o| {
-            check_state(&o.conn, &o.mac_key)?;
-            let mut stmt = o
-                .conn
-                .prepare(&format!("SELECT {COLUMNS} FROM items WHERE target LIKE ?1 ESCAPE '\\' ORDER BY target"))
-                .map_err(db_err)?;
-            let rows = stmt.query_map([format!("{}%", escape_like(prefix))], row).map_err(db_err)?;
-            let mut out = Vec::new();
-            for r in rows {
-                let r = r.map_err(db_err)?;
-                verify(&o.mac_key, &r)?;
-                out.push(details_of(&r)?);
-            }
-            Ok(out)
+            check_state(&o.conn, &o.keys.mac)?;
+            Ok(all_under(&o.conn, &o.keys, prefix)?.iter().map(|(_, d)| details_of(d)).collect())
         })
     }
 
     fn read_details(&self, target: &str) -> Result<Option<CredentialDetails>> {
         self.with(|o| {
-            let r = o
-                .conn
-                .query_row(&format!("SELECT {COLUMNS} FROM items WHERE target = ?1"), [target], row)
-                .optional()
-                .map_err(db_err)?;
-            check_state(&o.conn, &o.mac_key)?;
-            let Some(r) = r else { return Ok(None) };
-            verify(&o.mac_key, &r)?;
-            details_of(&r).map(Some)
+            check_state(&o.conn, &o.keys.mac)?;
+            Ok(find(&o.conn, &o.keys, target)?.map(|(_, d)| details_of(&d)))
         })
     }
 
     fn update_details(&self, target: &str, user_name: Option<&str>, comment: Option<&str>, attributes: &BTreeMap<String, String>) -> Result<bool> {
         self.with(|o| {
             let tx = o.conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_err)?;
-            check_state(&tx, &o.mac_key)?;
-            let r = tx
-                .query_row(&format!("SELECT {COLUMNS} FROM items WHERE target = ?1"), [target], row)
-                .optional()
-                .map_err(db_err)?;
-            let Some(r) = r else { return Ok(false) };
-            verify(&o.mac_key, &r)?;
+            check_state(&tx, &o.keys.mac)?;
+            let Some((r, mut d)) = find(&tx, &o.keys, target)? else { return Ok(false) };
             // The sealed value stays as it is (it's bound to the row's id, which doesn't change).
-            let when = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Micros, true);
-            let attributes = serde_json::to_string(&clean(attributes)).map_err(|e| Error::msg(e.to_string()))?;
-            let mac = mac_of(&o.mac_key, &r.id, &r.target, user_name, comment, &when, &attributes, &r.summary, &r.value);
-            tx.execute(
-                "UPDATE items SET user_name = ?2, comment = ?3, last_written = ?4, attributes = ?5, mac = ?6 WHERE id = ?1",
-                params![r.id, user_name, comment, when, attributes, mac],
-            )
-            .map_err(db_err)?;
-            sign_state(&tx, &o.mac_key)?;
+            d.user = user_name.map(str::to_string);
+            d.comment = comment.map(str::to_string);
+            d.attributes = clean(attributes);
+            d.when = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Micros, true);
+            store_row(&tx, &o.keys, &r.id, &d, &r.value)?;
+            sign_state(&tx, &o.keys.mac)?;
             tx.commit().map_err(db_err)?;
             Ok(true)
         })
@@ -953,7 +1082,7 @@ mod tests {
     }
 
     #[test]
-    fn values_are_sealed_and_details_are_readable() {
+    fn values_and_details_are_sealed() {
         let (dir, v) = temp("basic");
         v.write("Keylo:github", &inline(b"ghp_secretvalue"), Some("octocat"), Some("a note"), &attrs("dev")).unwrap();
         let d = v.read_details("keylo:GITHUB").unwrap().unwrap();
@@ -963,14 +1092,11 @@ mod tests {
         assert_eq!(d.summary, keylo_core::store::summarize(&inline(b"ghp_secretvalue")));
         assert_eq!(v.read("Keylo:github").unwrap().unwrap().blob.as_slice(), inline(b"ghp_secretvalue").as_slice());
         drop(v);
-        // The value never appears in the files; the name does (details are readable by design).
-        let mut all = Vec::new();
-        for f in std::fs::read_dir(&dir).unwrap() {
-            all.extend(std::fs::read(f.unwrap().path()).unwrap());
+        // Neither the value nor any detail (name, username, note) appears in the files.
+        let text = file_text(&dir);
+        for plain in ["ghp_secretvalue", "Keylo:github", "octocat", "a note", "KeyloCategory"] {
+            assert!(!text.contains(plain), "{plain} is readable in the vault file");
         }
-        let text = String::from_utf8_lossy(&all);
-        assert!(!text.contains("ghp_secretvalue"));
-        assert!(text.contains("Keylo:github"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1004,22 +1130,25 @@ mod tests {
     #[test]
     fn tampering_outside_keylo_is_detected() {
         let (dir, v) = temp("tamper");
+        let db = dir.join("keylo.db");
         v.write("Keylo:a", &inline(b"one"), None, None, &attrs("x")).unwrap();
         v.write("Keylo:b", &inline(b"two"), None, None, &attrs("x")).unwrap();
         drop(v);
-        let raw = Connection::open(dir.join("keylo.db")).unwrap();
-        // A changed detail.
-        raw.execute("UPDATE items SET attributes = '{\"KeyloCategory\":\"evil\"}' WHERE target = 'Keylo:a'", []).unwrap();
-        let v = SqliteVault::new(dir.join("keylo.db"), Box::new(TestKey));
+        let (a, b) = (index_in(&db, "Keylo:a"), index_in(&db, "Keylo:b"));
+        let raw = Connection::open(&db).unwrap();
+        let get = |col: &str, at: &str| -> Vec<u8> { raw.query_row(&format!("SELECT {col} FROM items WHERE target = ?1"), [at], |r| r.get(0)).unwrap() };
+        // Changed details: b's sealed details put on a.
+        let a_details = get("details", &a);
+        raw.execute("UPDATE items SET details = ?1 WHERE target = ?2", params![get("details", &b), a]).unwrap();
+        let v = SqliteVault::new(db.clone(), Box::new(TestKey));
         assert!(v.read_details("Keylo:a").is_err());
         assert!(v.read("Keylo:a").is_err());
         // Swapping one row's sealed value onto another.
-        raw.execute("UPDATE items SET attributes = '{\"KeyloCategory\":\"x\"}' WHERE target = 'Keylo:a'", []).unwrap();
-        let b_value: Vec<u8> = raw.query_row("SELECT value FROM items WHERE target = 'Keylo:b'", [], |r| r.get(0)).unwrap();
-        raw.execute("UPDATE items SET value = ?1 WHERE target = 'Keylo:a'", [b_value]).unwrap();
+        raw.execute("UPDATE items SET details = ?1 WHERE target = ?2", params![a_details, a]).unwrap();
+        raw.execute("UPDATE items SET value = ?1 WHERE target = ?2", params![get("value", &b), a]).unwrap();
         assert!(v.read("Keylo:a").is_err());
         // A deleted row.
-        raw.execute("DELETE FROM items WHERE target = 'Keylo:a'", []).unwrap();
+        raw.execute("DELETE FROM items WHERE target = ?1", [&a]).unwrap();
         assert!(v.enumerate_details("Keylo:").is_err());
         drop(raw);
         drop(v);
@@ -1028,13 +1157,31 @@ mod tests {
 
     // --- the three attacks from the security review: each must now be refused ---
 
-    fn mac_key_of(path: &std::path::Path) -> Vec<u8> {
+    fn derived_key_of(path: &std::path::Path, info: &[u8]) -> Vec<u8> {
         let c = Connection::open(path).unwrap();
         let blob: Vec<u8> = c.query_row("SELECT value FROM meta WHERE key = 'key'", [], |r| r.get(0)).unwrap();
         let vk = TestKey.unprotect(&blob).unwrap();
-        let mut mk = vec![0u8; 32];
-        Hkdf::<Sha256>::new(None, &vk).expand(b"keylo:vault:mac-key:v1", &mut mk).unwrap();
-        mk
+        let mut k = vec![0u8; 32];
+        Hkdf::<Sha256>::new(None, &vk).expand(info, &mut k).unwrap();
+        k
+    }
+
+    fn mac_key_of(path: &std::path::Path) -> Vec<u8> {
+        derived_key_of(path, b"keylo:vault:mac-key:v1")
+    }
+
+    /// Where `target` is filed in the vault at `path` (its name hash).
+    fn index_in(path: &std::path::Path, target: &str) -> String {
+        index_of(&derived_key_of(path, b"keylo:vault:index-key:v1"), target)
+    }
+
+    /// Every file in `dir`, as text (lossy), to look for anything readable.
+    fn file_text(dir: &std::path::Path) -> String {
+        let mut all = Vec::new();
+        for f in std::fs::read_dir(dir).unwrap() {
+            all.extend(std::fs::read(f.unwrap().path()).unwrap());
+        }
+        String::from_utf8_lossy(&all).to_string()
     }
 
     #[test]
@@ -1048,7 +1195,7 @@ mod tests {
         {
             let c = Connection::open(&db).unwrap();
             c.execute("DELETE FROM meta WHERE key = 'state'", []).unwrap();
-            c.execute("DELETE FROM items WHERE target = 'Keylo:a'", []).unwrap();
+            c.execute("DELETE FROM items WHERE target = ?1", [index_in(&db, "Keylo:a")]).unwrap();
         }
         let v = SqliteVault::new(db, Box::new(TestKey));
         assert!(v.read("Keylo:b").is_err());
@@ -1064,24 +1211,21 @@ mod tests {
         let (dir, v) = temp("rollback");
         let db = dir.join("keylo.db");
         v.write("Keylo:a", &inline(b"v1"), None, None, &attrs("x")).unwrap();
-        let old: (String, Vec<u8>, Vec<u8>, String) = {
+        let a = index_in(&db, "Keylo:a");
+        let old: (String, Vec<u8>, Vec<u8>, Vec<u8>) = {
             let c = Connection::open(&db).unwrap();
-            c.query_row("SELECT id, value, mac, last_written FROM items WHERE target = 'Keylo:a'", [], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
-            })
-            .unwrap()
+            c.query_row("SELECT id, value, mac, details FROM items WHERE target = ?1", [&a], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+                .unwrap()
         };
         v.write("Keylo:a", &inline(b"v2"), None, None, &attrs("x")).unwrap(); // rotate
         assert_eq!(v.read("Keylo:a").unwrap().unwrap().blob.as_slice(), inline(b"v2").as_slice());
         {
             let c = Connection::open(&db).unwrap();
             c.busy_timeout(Duration::from_secs(5)).unwrap();
-            c.execute("DELETE FROM items WHERE target = 'Keylo:a'", []).unwrap();
-            let summary = keylo_core::store::summarize(&inline(b"v1"));
+            c.execute("DELETE FROM items WHERE target = ?1", [&a]).unwrap();
             c.execute(
-                "INSERT INTO items (id, target, user_name, comment, last_written, attributes, summary, value, mac) \
-                 VALUES (?1, 'Keylo:a', NULL, NULL, ?4, '{\"KeyloCategory\":\"x\"}', ?5, ?2, ?3)",
-                params![old.0, old.1, old.2, old.3, summary],
+                &format!("INSERT INTO items ({COLUMNS}) VALUES (?1, ?2, NULL, NULL, '', '', x'', ?3, ?4, ?5)"),
+                params![old.0, a, old.1, old.2, old.3],
             )
             .unwrap();
         }
@@ -1257,9 +1401,71 @@ mod tests {
         to_2_0(&mk);
         {
             let c = Connection::open(&db).unwrap();
-            c.execute("UPDATE items SET mac = x'00' WHERE target = 'Keylo:a'", []).unwrap();
+            c.execute("UPDATE items SET mac = x'00' WHERE target = ?1", [index_in(&db, "Keylo:a")]).unwrap();
         }
         assert!(SqliteVault::new(db, Box::new(TestKey)).read("Keylo:a").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_schema_2_vault_is_upgraded_to_sealed_details_and_scrubbed() {
+        let (dir, v) = temp("upgrade-3");
+        let db = dir.join("keylo.db");
+        v.write("Keylo:seed", &inline(b"x"), None, None, &BTreeMap::new()).unwrap(); // makes the key
+        v.delete("Keylo:seed").unwrap();
+        drop(v);
+        let mk = mac_key_of(&db);
+        let vk = derived_key_of(&db, b"keylo:vault:value-key:v1");
+        // Rewrite the file as a schema 2 vault: readable details, the schema 2 row HMAC, no details column.
+        {
+            let c = Connection::open(&db).unwrap();
+            c.execute("ALTER TABLE items DROP COLUMN details", []).unwrap();
+            let blob = inline(b"ghp_old");
+            let id = uuid_v4();
+            let when = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Micros, true);
+            let attributes = r#"{"KeyloCategory":"dev"}"#;
+            let summary = keylo_core::store::summarize(&blob);
+            let value = seal(&vk, &blob, format!("{VALUE_AAD}{id}").as_bytes()).unwrap();
+            let mac = mac_of(&mk, &id, "Keylo:GitHub", Some("octocat"), Some("old note"), &when, attributes, &summary, &value);
+            c.execute(
+                "INSERT INTO items (id, target, user_name, comment, last_written, attributes, summary, value, mac) VALUES (?1, 'Keylo:GitHub', 'octocat', 'old note', ?2, ?3, ?4, ?5, ?6)",
+                params![id, when, attributes, summary, value, mac],
+            )
+            .unwrap();
+            c.execute("UPDATE meta SET value = CAST('2' AS BLOB) WHERE key = 'schema'", []).unwrap();
+            sign_state(&c, &mk).unwrap();
+        }
+        assert!(file_text(&dir).contains("octocat"));
+        // Opening it upgrades it: everything still reads, by any case of its name...
+        let v = SqliteVault::new(db.clone(), Box::new(TestKey));
+        let r = v.read("keylo:github").unwrap().unwrap();
+        assert_eq!((r.target.as_str(), r.user_name.as_deref(), r.comment.as_deref()), ("Keylo:GitHub", Some("octocat"), Some("old note")));
+        assert_eq!(r.blob.as_slice(), inline(b"ghp_old").as_slice());
+        assert_eq!(v.enumerate_details("Keylo:").unwrap().len(), 1);
+        drop(v);
+        // ...and the file no longer shows the old details anywhere (rows, free pages or journal).
+        let text = file_text(&dir);
+        for plain in ["octocat", "old note", "Keylo:GitHub", "KeyloCategory"] {
+            assert!(!text.contains(plain), "{plain} is still readable after the upgrade");
+        }
+        let c = Connection::open(&db).unwrap();
+        let schema: Vec<u8> = c.query_row("SELECT value FROM meta WHERE key = 'schema'", [], |r| r.get(0)).unwrap();
+        assert_eq!(schema, b"3");
+        drop(c);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn listing_filters_by_prefix_case_insensitively_in_name_order() {
+        let (dir, v) = temp("order");
+        for t in ["Keylo:b", "keylo:A", "Other:z", "KEYLO:c"] {
+            v.write(t, &inline(b"x"), None, None, &BTreeMap::new()).unwrap();
+        }
+        let names: Vec<String> = v.enumerate_details("Keylo:").unwrap().into_iter().map(|d| d.target).collect();
+        assert_eq!(names, vec!["keylo:A", "Keylo:b", "KEYLO:c"]);
+        // Writing a name in another case replaces it, as before.
+        v.write("KEYLO:B", &inline(b"y"), None, None, &BTreeMap::new()).unwrap();
+        assert_eq!(v.enumerate("keylo:").unwrap().len(), 3);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1290,9 +1496,9 @@ mod tests {
         v.write("Keylo:a", &inline(b"one"), None, None, &BTreeMap::new()).unwrap();
         drop(v);
         let raw = Connection::open(dir.join("keylo.db")).unwrap();
-        raw.execute("UPDATE meta SET value = CAST('3' AS BLOB) WHERE key = 'schema'", []).unwrap();
+        raw.execute("UPDATE meta SET value = CAST('4' AS BLOB) WHERE key = 'schema'", []).unwrap();
         assert!(SqliteVault::new(dir.join("keylo.db"), Box::new(TestKey)).read("Keylo:a").is_err());
-        raw.execute("UPDATE meta SET value = CAST('2' AS BLOB) WHERE key = 'schema'", []).unwrap();
+        raw.execute("UPDATE meta SET value = CAST('3' AS BLOB) WHERE key = 'schema'", []).unwrap();
         raw.execute("UPDATE meta SET value = CAST('other' AS BLOB) WHERE key = 'protection'", []).unwrap();
         assert!(SqliteVault::new(dir.join("keylo.db"), Box::new(TestKey)).read("Keylo:a").is_err());
         drop(raw);

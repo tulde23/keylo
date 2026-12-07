@@ -109,8 +109,8 @@ default). **Lock now** in Settings locks it at once.
 
 - The vault's key is kept in the device's secure hardware: the **Android Keystore** (hardware-backed)
   or the iPhone's **Secure Enclave**. It's released only after your fingerprint, face or screen lock.
-- Secret values are encrypted with AES-256-GCM. A secret's name, folder, type, username and other
-  non-secret fields are stored unencrypted inside the app's private storage, so the app can list them.
+- Secrets are encrypted with AES-256-GCM: the values, and the name, folder, type, username, notes
+  and other fields too.
 - The vault isn't included in device backups. To move to a new device, use [sync](/docs/sync/) or a
   [Keylo backup](#back-up-and-restore).
 - Keylo keeps an activity log of changes made on mobile, as on your computer.

@@ -59,7 +59,7 @@ The main files:
 
 | File | Holds |
 |---|---|
-| `keylo.db` | The vault: values encrypted, details readable |
+| `keylo.db` | The vault: values and details, all encrypted |
 | `vault.json`, `store.txt` | Linux without a keyring, or macOS over SSH: the passphrase-protected vault file, and which store is in use |
 | `config.json` | Settings, access keys (as hashes) and vault provider settings |
 | `categories.json` | Folders: icons, colors, descriptions and rules |
