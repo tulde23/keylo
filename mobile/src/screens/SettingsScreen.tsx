@@ -1,7 +1,7 @@
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useEffect, useState } from 'react';
-import { AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import KeyloAutofill from '../../modules/keylo-autofill';
 import { refreshAutofillIndex } from '../autofill/autofillIndex';
@@ -26,6 +26,13 @@ const CLIP_CHOICES = [
   { seconds: 30, label: '30 seconds' },
   { seconds: 60, label: '1 minute' },
   { seconds: 120, label: '2 minutes' },
+];
+
+/** keylo.dev's legal pages, under Settings → About. */
+const LEGAL = [
+  { page: 'terms', label: 'Terms of use' },
+  { page: 'privacy', label: 'Privacy' },
+  { page: 'license', label: 'License' },
 ];
 
 const PROTECTION: Record<string, string> = {
@@ -159,6 +166,19 @@ export default function SettingsScreen() {
           <Text style={{ color: t.text, fontSize: 16, marginRight: 12 }}>Vault key</Text>
           <Text style={{ flex: 1, textAlign: 'right', color: t.muted, fontSize: 15 }}>{PROTECTION[status.protection] ?? status.protection}</Text>
         </View>
+      </Group>
+      <Group title="ABOUT" footer={`© ${new Date().getFullYear()} Admonis LLC. Keylo is free to use and source available.`}>
+        {LEGAL.map((l, i) => (
+          <Pressable
+            key={l.page}
+            accessibilityRole="link"
+            onPress={() => void Linking.openURL(`https://keylo.dev/${l.page}/`)}
+            style={({ pressed }) => [styles.row, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border }, pressed && { backgroundColor: t.accentSoft }]}
+          >
+            <Text style={{ flex: 1, color: t.text, fontSize: 16 }}>{l.label}</Text>
+            <Text style={{ color: t.muted, fontSize: 16 }}>↗</Text>
+          </Pressable>
+        ))}
       </Group>
       {__DEV__ && (
         <Group title="DEVELOPER" footer="Debug builds only. Adds made-up secrets of every type, for trying out screens.">

@@ -106,9 +106,34 @@ fn docs_url(page: Option<&str>) -> String {
     }
 }
 
+/// One of keylo.dev's legal pages, from Settings → About: only `terms`, `privacy` or `license`.
+#[tauri::command]
+pub async fn open_legal(page: String) -> Res<()> {
+    open_with_shell(legal_url(&page).ok_or("not a legal page")?)
+}
+
+fn legal_url(page: &str) -> Option<&'static str> {
+    match page {
+        "terms" => Some("https://keylo.dev/terms/"),
+        "privacy" => Some("https://keylo.dev/privacy/"),
+        "license" => Some("https://keylo.dev/license/"),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod docs_tests {
-    use super::docs_url;
+    use super::{docs_url, legal_url};
+
+    #[test]
+    fn legal_pages_are_a_fixed_list() {
+        assert_eq!(legal_url("terms"), Some("https://keylo.dev/terms/"));
+        assert_eq!(legal_url("privacy"), Some("https://keylo.dev/privacy/"));
+        assert_eq!(legal_url("license"), Some("https://keylo.dev/license/"));
+        for bad in ["", "docs", "https://evil.com", "terms/../x"] {
+            assert_eq!(legal_url(bad), None, "{bad}");
+        }
+    }
 
     #[test]
     fn docs_pages_stay_on_keylo_dev() {

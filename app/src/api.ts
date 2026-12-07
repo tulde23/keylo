@@ -831,6 +831,8 @@ export const api = {
   checkUpdate: () => invoke<UpdateInfo>("check_update"),
   installUpdate: () => invoke<void>("install_update"),
   openReleases: () => invoke<void>("open_releases"),
+  /** Opens keylo.dev's Terms of use, Privacy or License page. */
+  openLegal: (page: "terms" | "privacy" | "license") => invoke<void>("open_legal", { page }),
   /** Opens keylo.dev/docs, or one page of it (e.g. "launch-apps"). */
   openDocs: (page?: string) => invoke<void>("open_docs", { page: page ?? null }),
   otpCode: (name: string, field: string) => invoke<{ code: string; secondsLeft: number; period: number }>("otp_code", { name, field }),
