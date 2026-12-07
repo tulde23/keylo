@@ -58,6 +58,12 @@ On your phone, yes: the mobile app fills passwords in other apps and in your bro
 iPhone. See [Fill passwords in other apps](/docs/mobile-app/#fill-passwords-in-other-apps). A desktop
 browser extension isn't available yet.
 
+## Does Keylo support passkeys?
+
+Yes, on Android 14 and later: Keylo makes and keeps passkeys when a website or app offers one, and
+signs you in with them. iPhone and desktop support are coming. See
+[Passkeys](/docs/mobile-app/#passkeys).
+
 ## What happens if I lose my computer?
 
 If you [sync](/docs/sync/), your other devices still have your secrets. Otherwise, restore your

@@ -102,7 +102,21 @@ offered on each of them, on Android and iPhone.
   later). You can name it and choose a folder.
 - In Chrome, choose **Autofill using another service** in Chrome's settings, so Chrome lets Keylo
   fill.
-- Keylo doesn't fill cards yet.
+
+#### Fill cards
+
+Keep your cards in Keylo as **Credit card** secrets. On a checkout form, tap the card number field and
+choose **Fill a card from Keylo**. Confirm it's you, then pick a card: Keylo fills the number, the name
+on the card, the expiry date and the security code.
+
+- Cards are [app-only](/docs/app-only/), so their names don't show under the form. You pick the card
+  in Keylo, where each shows its brand and last four digits.
+- Keylo fills the expiry the way each form asks for it: one box like `04/29`, or separate month and
+  year boxes or lists.
+- Add new cards in Keylo. It doesn't offer to save a card you type into a form.
+- In Chrome, **Autofill using another service** hands cards and addresses to Keylo too, so Chrome
+  stops filling the cards it saved itself. Add those cards to Keylo first.
+- Card filling is on Android for now.
 
 #### Fill names and addresses
 
@@ -144,6 +158,30 @@ Keylo fills it. To use another login, tap the key above the keyboard, choose **K
   open **Settings → Suggest before unlocking**. Then choose Keylo from the key each time.
 - The iPhone doesn't let other apps save new logins as you sign in. Add them in Keylo.
 - Open Keylo once after you update it, before you use AutoFill.
+
+## Passkeys
+
+A passkey signs you in to a website or app without a password. Your phone proves it's you with your
+fingerprint, face or screen lock. Keylo can keep your passkeys with your other secrets, on Android 14
+and later. iPhone support is coming.
+
+1. Choose Keylo as your autofill service ([On Android](#on-android) above). On Android 14 and later,
+   that one setting, Android's **Preferred service**, covers passkeys too.
+2. When a website or app offers to make a passkey, choose **Keylo**. Confirm it's you, pick a folder
+   (**Passkeys** unless you change it) and tap **Save passkey**.
+3. Next time you sign in, Android lists your passkeys for that site, like **ada@example.com · Keylo**.
+   Tap one and confirm it's you.
+
+- Passkeys are always [app-only](/docs/app-only/). Agents, the `keylo` command and headless machines
+  can never use them.
+- A passkey works only on the site it was made for and its subdomains. Keylo checks the address
+  your browser reports before it signs in.
+- Passkeys sync to your other devices like any secret. For now, only the Android app signs in with
+  them.
+- You can't type in a passkey by hand: websites and apps make them. Delete one in Keylo like any
+  secret, and remove it from the website's security settings too.
+- To list your passkeys before you unlock, Keylo gives Android each passkey's website and username.
+  It never gives Android the passkey itself.
 
 ## Shortcuts and links
 

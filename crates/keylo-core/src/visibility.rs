@@ -10,6 +10,9 @@
 //! 3. **Its type's default**: Identity, Credit card and Bank account are app-only unless you change
 //!    that in Settings → Types ([`crate::config::KeyloConfig::app_only_types`]).
 //!
+//! Before all three, a **passkey** is always app-only ([`ALWAYS_APP_ONLY_TYPES`]): its private key
+//! only ever signs inside Keylo, so neither a setting nor the secret can make it reachable.
+//!
 //! All three live in signed policy (`categories.json`, `config.json`, and each secret's signed rules),
 //! so a program running as you can't quietly make a secret reachable. A secret whose rules fail their
 //! signature is treated as app-only, and so is everything when the folder catalog can't be trusted.
@@ -25,6 +28,10 @@ use crate::secrets::SecretInfo;
 pub const APP: &str = "app";
 /// A secret's own choice, as stored: agents and the CLI can use it (within its other rules).
 pub const AGENTS: &str = "agents";
+
+/// Types that are app-only whatever the settings or the secret say: a passkey's key only ever signs
+/// inside Keylo (crate::passkey).
+pub const ALWAYS_APP_ONLY_TYPES: &[&str] = &[crate::passkey::TYPE_ID];
 
 /// The built-in types that are app-only unless the type's default is changed.
 pub const DEFAULT_APP_ONLY_TYPES: &[&str] = &["identity", "credit_card", "bank_account"];
@@ -72,6 +79,9 @@ impl Visibility {
         if info.policy_tampered {
             return Some(Reason::Untrusted);
         }
+        if let Some(t) = info.type_id.as_deref().filter(|t| always_app_only(t)) {
+            return Some(Reason::Type(t.to_string()));
+        }
         if let Some(cat) = &info.category {
             match self.catalog.app_only_folder(cat) {
                 Some(Ok(folder)) => return Some(Reason::Folder(folder)),
@@ -101,8 +111,13 @@ impl Visibility {
 
     /// Whether a type defaults to app-only.
     pub fn type_is_app_only(&self, type_id: &str) -> bool {
-        self.app_only_types.iter().any(|a| a.eq_ignore_ascii_case(type_id))
+        always_app_only(type_id) || self.app_only_types.iter().any(|a| a.eq_ignore_ascii_case(type_id))
     }
+}
+
+/// Whether a type is app-only whatever the settings say.
+pub fn always_app_only(type_id: &str) -> bool {
+    ALWAYS_APP_ONLY_TYPES.iter().any(|a| a.eq_ignore_ascii_case(type_id))
 }
 
 /// The types that default to app-only under these settings.
@@ -187,6 +202,18 @@ mod tests {
         assert!(!v.is_app_only(&info("x", None, Some("identity"), None)));
         let none = KeyloConfig { app_only_types: Some(Vec::new()), ..Default::default() };
         assert!(!rules(&dir, &none).is_app_only(&info("x", None, Some("credit_card"), None)));
+    }
+
+    #[test]
+    fn a_passkey_is_always_app_only() {
+        let dir = testing::setup();
+        // Settings make no type app-only, and the secret itself asks to be reachable: still app-only.
+        let none = KeyloConfig { app_only_types: Some(Vec::new()), ..Default::default() };
+        let v = rules(&dir, &none);
+        assert!(v.is_app_only(&info("bank/passkey", None, Some("passkey"), Some(AGENTS))));
+        assert_eq!(v.app_only(&info("p", None, Some("Passkey"), None)), Some(Reason::Type("Passkey".into())));
+        assert!(v.type_is_app_only("passkey"));
+        assert!(!v.type_is_app_only("login"));
     }
 
     #[test]

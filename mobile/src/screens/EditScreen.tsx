@@ -2,7 +2,7 @@ import { useNavigation, useRoute, type RouteProp } from '@react-navigation/nativ
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { FieldKind, type FieldDef } from 'keylo-rn';
 import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Generator } from '../Generator';
 import { errorText, getVault, isLockedError } from '../keylo';
@@ -13,6 +13,7 @@ import { useTheme } from '../theme';
 import FolderField from '../FolderField';
 import { PLAIN, TypeField, TypePicker } from '../TypePicker';
 import { Icon } from '../ui';
+import { showAlert } from '../Dialog';
 
 export default function EditScreen() {
   const t = useTheme();
@@ -54,7 +55,7 @@ export default function EditScreen() {
       setValues(v);
       setIsSet(set);
     } catch (e) {
-      Alert.alert('Keylo', errorText(e));
+      showAlert('Keylo', errorText(e));
     }
   }, [editing]);
 
@@ -74,7 +75,7 @@ export default function EditScreen() {
     }
     const input = { name: name.trim(), folder: folder.trim() || undefined, typeId: type.id || undefined, fields, notes: notes.trim() || undefined };
     if (!input.name) {
-      Alert.alert('Keylo', 'Give it a name.');
+      showAlert('Keylo', 'Give it a name.');
       return;
     }
     setBusy(true);
@@ -91,7 +92,7 @@ export default function EditScreen() {
       }
     } catch (e) {
       if (isLockedError(e)) session.lock();
-      else Alert.alert("Couldn't save", errorText(e));
+      else showAlert("Couldn't save", errorText(e));
     } finally {
       setBusy(false);
     }
@@ -149,7 +150,8 @@ export default function EditScreen() {
       </ScrollView>
       <TypePicker
         visible={picking}
-        types={types}
+        // Passkeys come from signing up on a website or app, never by hand.
+        types={types.filter((x) => x.id !== 'passkey' || x.id === type.id)}
         selected={type.id}
         onSelect={(x) => {
           setTypeId(x.id);
@@ -292,13 +294,13 @@ function PhotoInput({ label, def, secretName, value, wasSet, onChange }: {
       const url = await takePhoto(source);
       if (url) onChange(url);
     } catch (e) {
-      Alert.alert("Couldn't add the photo", errorText(e));
+      showAlert("Couldn't add the photo", errorText(e));
     } finally {
       setBusy(false);
     }
   };
   const choose = () =>
-    Alert.alert(def.label, undefined, [
+    showAlert(def.label, undefined, [
       { text: 'Take a photo', onPress: () => void pick('camera') },
       { text: 'Choose from photos', onPress: () => void pick('library') },
       ...(has ? [{ text: 'Remove', style: 'destructive' as const, onPress: () => onChange('') }] : []),
@@ -309,7 +311,7 @@ function PhotoInput({ label, def, secretName, value, wasSet, onChange }: {
       try {
         setSaved(getVault().fieldValue(secretName, def.id));
       } catch (e) {
-        Alert.alert('Keylo', errorText(e));
+        showAlert('Keylo', errorText(e));
       }
       return;
     }

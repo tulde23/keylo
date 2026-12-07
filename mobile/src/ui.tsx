@@ -62,7 +62,7 @@ const SECRET_ICONS: Record<string, LucideIcon> = {
   Person: User, Key: KeyRound, Database, Server, Note: StickyNote, Cloud, Globe, Mail, Lock, Shield,
   Payment: CreditCard, Wallet, Document: FileText, Code: Terminal, WindowConsole: Terminal, Link: Link2,
   Apps: LayoutGrid, LockClosed: Lock, Building: Building2, Phone: Smartphone, Wifi1: Wifi, Wifi,
-  ContactCard: IdCard,
+  ContactCard: IdCard, Fingerprint,
 };
 
 function secretIcon(name: string | undefined): LucideIcon {

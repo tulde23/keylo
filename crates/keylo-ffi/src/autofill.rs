@@ -68,6 +68,53 @@ pub struct AutofillIndex {
     pub profiles: Vec<AutofillIndexProfile>,
 }
 
+/// A card the fill screen lists: the secret, and enough to tell cards apart ("Visa", "4242").
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AutofillCardChoice {
+    pub summary: SecretSummary,
+    pub brand: Option<String>,
+    pub last4: Option<String>,
+}
+
+/// What to fill into a payment form. The expiry is split so each form gets its own shape: "MM" and
+/// "YYYY" here, written as "MM/YY", "MMYY" or separate fields by the phone.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AutofillCard {
+    /// Digits only.
+    pub number: String,
+    pub cardholder: Option<String>,
+    pub expiry_month: Option<String>,
+    pub expiry_year: Option<String>,
+    pub security_code: Option<String>,
+}
+
+/// The type autofill fills into payment forms.
+pub const CARD_TYPE: &str = "credit_card";
+
+fn is_card(type_id: Option<&str>) -> bool {
+    type_id.is_some_and(|t| t.eq_ignore_ascii_case(CARD_TYPE))
+}
+
+/// A card's expiry as written ("04/27", "4/2027", "04-27", "0427") as ("04", "2027").
+pub(crate) fn split_expiry(text: &str) -> Option<(String, String)> {
+    let digits: Vec<&str> = text.split(|c: char| !c.is_ascii_digit()).filter(|p| !p.is_empty()).collect();
+    let (m, y) = match digits.as_slice() {
+        [m, y] => (m.to_string(), y.to_string()),
+        [all] if all.len() == 4 || all.len() == 6 => (all[..2].to_string(), all[2..].to_string()),
+        _ => return None,
+    };
+    let month: u32 = m.parse().ok()?;
+    if !(1..=12).contains(&month) {
+        return None;
+    }
+    let year = match y.len() {
+        2 => format!("20{y}"),
+        4 => y,
+        _ => return None,
+    };
+    Some((format!("{month:02}"), year))
+}
+
 /// The type of contact and address details that fill forms without unlocking.
 pub const PROFILE_TYPE: &str = "web_profile";
 
@@ -279,6 +326,50 @@ impl Vault {
         Ok(AutofillValues { username: pick(CoreKind::Username).or_else(|| secret.info.username.clone()), password: password.map(|p| p.to_string()) })
     }
 
+    /// The cards to choose from in the fill screen, matching every word of `query` when there is one,
+    /// by name. Each with its brand and last four digits (read from the card: Keylo is unlocked).
+    pub fn autofill_cards(&self, query: Option<String>) -> Result<Vec<AutofillCardChoice>> {
+        ensure_unlocked()?;
+        let types = self.catalog().all()?;
+        let Some(t) = find_type(&types, Some(CARD_TYPE)) else { return Ok(vec![]) };
+        let mut found = Vec::new();
+        for s in self.search(query.filter(|q| !q.trim().is_empty()), None)?.into_iter().filter(|s| is_card(s.type_id.as_deref())) {
+            let secret = self.store.get(&s.name)?;
+            let values = types::read_fields(&t, &secret.info, &secret.value, false);
+            let digits: String = values.get("number").map(|n| n.chars().filter(char::is_ascii_digit).collect()).unwrap_or_default();
+            let last4 = (digits.len() >= 4).then(|| digits[digits.len() - 4..].to_string());
+            let brand = values.get("brand").map(|b| b.trim().to_string()).filter(|b| !b.is_empty());
+            found.push(AutofillCardChoice { summary: s, brand, last4 });
+        }
+        Ok(found)
+    }
+
+    /// The details to fill from a Credit card. Any other type is refused. The app asks the person to
+    /// confirm it's them first.
+    pub fn autofill_card(&self, name: String) -> Result<AutofillCard> {
+        ensure_unlocked()?;
+        let secret = self.store.get(&name)?;
+        if !is_card(secret.info.type_id.as_deref()) {
+            return Err(KeyloError::Failed { message: format!("'{name}' isn't a card.") });
+        }
+        let types = self.catalog().all()?;
+        let t = find_type(&types, Some(CARD_TYPE)).ok_or_else(|| KeyloError::NotFound { message: "Keylo is missing its Credit card type.".into() })?;
+        let values = types::read_fields(&t, &secret.info, &secret.value, false);
+        let get = |k: &str| values.get(k).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+        let number: String = get("number").unwrap_or_default().chars().filter(char::is_ascii_digit).collect();
+        if number.is_empty() {
+            return Err(KeyloError::Failed { message: format!("'{name}' has no card number to fill.") });
+        }
+        let expiry = get("expiry").as_deref().and_then(split_expiry);
+        Ok(AutofillCard {
+            number,
+            cardholder: get("cardholder").or_else(|| secret.info.username.clone()),
+            expiry_month: expiry.as_ref().map(|e| e.0.clone()),
+            expiry_year: expiry.map(|e| e.1),
+            security_code: get("cvv"),
+        })
+    }
+
     /// Saves a login the phone offered to keep after the person signed in somewhere. Adds a Login
     /// (in `folder`, if given) named after the site or app; an existing name gets " 2", " 3"….
     pub fn autofill_save(&self, title: String, username: Option<String>, password: String, domain: Option<String>, app_id: Option<String>, folder: Option<String>) -> Result<SecretSummary> {
@@ -319,6 +410,18 @@ impl Vault {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expiry_dates_read_every_common_way() {
+        let e = |s: &str| split_expiry(s);
+        assert_eq!(e("04/27"), Some(("04".into(), "2027".into())));
+        assert_eq!(e("4/2027"), Some(("04".into(), "2027".into())));
+        assert_eq!(e("04-27"), Some(("04".into(), "2027".into())));
+        assert_eq!(e("0427"), Some(("04".into(), "2027".into())));
+        assert_eq!(e("12 / 2030"), Some(("12".into(), "2030".into())));
+        assert_eq!(e("13/27"), None);
+        assert_eq!(e("soon"), None);
+    }
 
     #[test]
     fn sites_group_subdomains() {

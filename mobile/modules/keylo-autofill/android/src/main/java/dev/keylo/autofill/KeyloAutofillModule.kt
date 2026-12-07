@@ -61,6 +61,23 @@ class KeyloAutofillModule : Module() {
       true
     }
 
+    /**
+     * The passkeys Android's passkey screen offers while Keylo is locked (keylo-ffi's
+     * Vault.passkeyEntries as JSON: names and sites, never keys). Kept whatever "Show matching
+     * logins" says.
+     */
+    Function("setPasskeys") { json: String ->
+      val ctx = appContext.reactContext ?: return@Function false
+      PasskeyIndex.write(ctx, json)
+      true
+    }
+
+    Function("clearPasskeys") {
+      val ctx = appContext.reactContext ?: return@Function false
+      PasskeyIndex.clear(ctx)
+      true
+    }
+
     /** Whether the suggestions under a form name the matching logins. */
     Function("showsMatches") { appContext.reactContext?.let(AutofillIndex::showsMatches) ?: false }
 
@@ -83,6 +100,9 @@ class KeyloAutofillModule : Module() {
         "username" to r.username,
         "password" to r.password,
         "name" to r.name,
+        "passkeyRequest" to r.passkeyRequest,
+        "origin" to r.origin,
+        "clientDataHash" to r.clientDataHash,
       )
     }
 
@@ -90,6 +110,34 @@ class KeyloAutofillModule : Module() {
     Function("fill") { title: String, username: String?, password: String? ->
       val s = screen ?: return@Function false
       s.runOnUiThread { s.fill(title, username, password) }
+      true
+    }
+
+    /** Fills the payment form with a card and closes the fill screen. */
+    Function("fillCard") { title: String, number: String, name: String?, month: String?, year: String?, code: String? ->
+      val s = screen ?: return@Function false
+      s.runOnUiThread { s.fillCard(title, number, name, month, year, code) }
+      true
+    }
+
+    /** Passkeys: hands Android the reply to a sign-up (registration JSON) and closes. */
+    Function("passkeyCreated") { responseJson: String ->
+      val s = screen ?: return@Function false
+      s.runOnUiThread { s.passkeyCreated(responseJson) }
+      true
+    }
+
+    /** Passkeys: hands Android the reply to a sign-in (assertion JSON) and closes. */
+    Function("passkeySigned") { responseJson: String ->
+      val s = screen ?: return@Function false
+      s.runOnUiThread { s.passkeySigned(responseJson) }
+      true
+    }
+
+    /** Passkeys: tells the app or website it failed, and why, and closes. */
+    Function("passkeyFailed") { message: String ->
+      val s = screen ?: return@Function false
+      s.runOnUiThread { s.passkeyFailed(message) }
       true
     }
 

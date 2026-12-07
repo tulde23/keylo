@@ -193,6 +193,21 @@ pub fn built_in() -> Vec<SecretTypeDefinition> {
             ],
         ),
         t("note", "Secure note", "Note24", vec![f("note", "Note", SecretText)]),
+        // A passkey (crate::passkey): made and used by Keylo when a site asks, never typed in. The
+        // private key is its secret value; a passkey is always app-only (crate::visibility).
+        t(
+            crate::passkey::TYPE_ID,
+            "Passkey",
+            "Fingerprint24",
+            vec![
+                f("username", "Username", Username),
+                f("rp_id", "Website", Text),
+                f("display_name", "Display name", Text),
+                f("private_key", "Private key", SecretText),
+                f("user_handle", "Account id", Text),
+                f("credential_id", "Passkey id", Text),
+            ],
+        ),
         // After 1Password's categories.
         t("password", "Password", "LockClosed24", vec![f("password", "Password", Password), f("url", "Website", Url)]),
         t(
@@ -835,7 +850,7 @@ mod tests {
             assert!(t.fields.iter().filter(|f| f.kind == FieldKind::Username).count() <= 1, "{}", t.id);
             assert!(!all[..i].iter().any(|u| u.id == t.id), "duplicate {}", t.id);
         }
-        assert!(all.iter().any(|t| t.id == "credit_card") && all.iter().any(|t| t.id == "identity") && all.iter().any(|t| t.id == "web_profile") && all.len() == 16);
+        assert!(all.iter().any(|t| t.id == "credit_card") && all.iter().any(|t| t.id == "identity") && all.iter().any(|t| t.id == "web_profile") && all.iter().any(|t| t.id == "passkey") && all.len() == 17);
     }
 
     #[test]

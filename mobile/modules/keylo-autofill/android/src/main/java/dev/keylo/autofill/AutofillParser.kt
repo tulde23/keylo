@@ -18,11 +18,23 @@ data class SignInForm(
   val profile: List<ProfileField> = emptyList(),
   /** The form's shape: each text field's attributes, in order (hashed before it's ever stored). */
   val shape: List<String> = emptyList(),
+  /** A payment form's card fields (none unless there's a card number field). */
+  val card: List<CardField> = emptyList(),
 ) {
   val ids: Array<AutofillId> get() = listOfNotNull(username, password).toTypedArray()
-  val isEmpty: Boolean get() = password == null && username == null && profile.isEmpty()
+  val isEmpty: Boolean get() = password == null && username == null && profile.isEmpty() && card.isEmpty()
   val hasLogin: Boolean get() = password != null || username != null
+  val hasCard: Boolean get() = card.isNotEmpty()
 }
+
+/** What a payment form field holds. */
+enum class CardKind { Number, Name, Expiry, ExpMonth, ExpYear, Code }
+
+/**
+ * A card field: its kind, the most characters it takes (0: no limit), and for a drop-down (a web
+ * page's select), its options, so the expiry month or year can be picked by position.
+ */
+data class CardField(val id: AutofillId, val kind: CardKind, val maxLength: Int, val options: List<String>?)
 
 /** What a contact or address field holds. */
 enum class ProfileKind { Name, Given, Family, Email, Phone, Company, Street, Line1, Line2, City, Region, Postal, Country }
@@ -47,10 +59,18 @@ object AutofillParser {
     var webDomain: String? = null
     val candidates = mutableListOf<Pair<AssistStructure.ViewNode, Pair<ProfileKind, Boolean>>>()
     val shape = mutableListOf<String>()
+    val card = mutableListOf<CardField>()
 
     fun visit(node: AssistStructure.ViewNode) {
       if (webDomain == null && !node.webDomain.isNullOrBlank()) webDomain = node.webDomain
-      if (isTextField(node)) {
+      // A card field first: a security code is often a password-style field, but it's not a login.
+      val cardKind = if (isTextField(node) || isListField(node)) cardKind(node) else null
+      if (cardKind != null) {
+        if (card.none { it.kind == cardKind }) {
+          val options = if (isListField(node)) node.autofillOptions?.map { it.toString() } else null
+          card += CardField(node.autofillId!!, cardKind, node.maxTextLength.coerceAtLeast(0), options)
+        }
+      } else if (isTextField(node)) {
         shape += describe(node)
         if (kind(node) != Kind.Password) profileKind(node)?.let { candidates += node to it }
         when (kind(node)) {
@@ -88,8 +108,54 @@ object AutofillParser {
       passwordValue = password?.let(::text),
       profile = profile,
       shape = shape,
+      // Only a form with a card number is a payment form.
+      card = if (card.any { it.kind == CardKind.Number }) card else emptyList(),
     )
   }
+
+  /** The card field a node holds, by hint, then autocomplete, then its name, id and label. */
+  private fun cardKind(node: AssistStructure.ViewNode): CardKind? {
+    node.autofillHints?.map { it.lowercase() }?.forEach { hint ->
+      when (hint) {
+        "creditcardnumber" -> return CardKind.Number
+        "creditcardsecuritycode" -> return CardKind.Code
+        "creditcardexpirationdate" -> return CardKind.Expiry
+        "creditcardexpirationmonth" -> return CardKind.ExpMonth
+        "creditcardexpirationyear" -> return CardKind.ExpYear
+      }
+    }
+    val html = node.htmlInfo?.attributes?.associate { (it.first ?: "").lowercase() to (it.second ?: "").lowercase() }
+    if (html != null) {
+      if (html["type"] in setOf("hidden", "submit", "button", "checkbox", "radio", "search")) return null
+      when (html["autocomplete"].orEmpty().trim().split(' ').lastOrNull()) {
+        "cc-number" -> return CardKind.Number
+        "cc-name" -> return CardKind.Name
+        "cc-exp" -> return CardKind.Expiry
+        "cc-exp-month" -> return CardKind.ExpMonth
+        "cc-exp-year" -> return CardKind.ExpYear
+        "cc-csc" -> return CardKind.Code
+      }
+    }
+    val words = listOfNotNull(html?.get("name"), html?.get("id"), html?.get("placeholder"), html?.get("label"), html?.get("aria-label"), node.idEntry, node.hint?.toString())
+      .joinToString(" ").lowercase()
+    if (words.isBlank()) return null
+    val compact = words.replace(Regex("[^a-z0-9/]+"), "")
+    val tokens = words.split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }.toSet()
+    fun has(vararg w: String) = w.any { compact.contains(it) }
+    val expiry = has("expir", "expdate", "validthru", "validuntil") || "exp" in tokens || tokens.any { it.startsWith("exp") && it.length <= 6 }
+    return when {
+      has("cvv", "cvc", "csc", "cvn", "securitycode", "cardverification", "cardcode") -> CardKind.Code
+      has("cardnumber", "ccnumber", "cardnum", "creditcard", "debitcard") && !has("holder", "name") -> CardKind.Number
+      has("cardholder", "nameoncard", "ccname", "cardname") -> CardKind.Name
+      expiry && (has("month") || "mm" in tokens) && !has("yy") -> CardKind.ExpMonth
+      expiry && (has("year") || "yy" in tokens || "yyyy" in tokens) && !has("mm") -> CardKind.ExpYear
+      expiry || has("mm/yy", "mmyy") -> CardKind.Expiry
+      else -> null
+    }
+  }
+
+  private fun isListField(node: AssistStructure.ViewNode): Boolean =
+    node.autofillId != null && node.autofillType == View.AUTOFILL_TYPE_LIST && node.visibility == View.VISIBLE
 
   /** A field's attributes as one line: what makes a form recognizable the next time. */
   private fun describe(node: AssistStructure.ViewNode): String {

@@ -173,6 +173,7 @@ fn a_phone_vault_end_to_end() {
 
     phone_tools(&vault, &dir);
     autofill(&vault);
+    passkeys(&vault);
 
     // Settings are readable while locked.
     vault.lock();
@@ -451,4 +452,57 @@ fn autofill(vault: &Vault) {
     assert_eq!(again.name, "af/example.com 2");
     assert_eq!(names(vault.autofill_matches(Some("example.com".into()), None).unwrap())[0], "af/example.com 2", "the newest choice first");
     assert!(vault.autofill_save("x".into(), None, String::new(), None, None, None).is_err());
+
+    // Cards: listed with brand and last four, filled with the expiry split.
+    vault.add(input("Visa", Some("cards"), Some("credit_card"), &[("number", "4242 4242 4242 4242"), ("cardholder", "Ada Lovelace"), ("expiry", "4/29"), ("cvv", "123"), ("brand", "Visa")])).unwrap();
+    let cards = vault.autofill_cards(None).unwrap();
+    let visa = cards.iter().find(|c| c.summary.name == "cards/Visa").expect("the card is listed");
+    assert_eq!((visa.brand.as_deref(), visa.last4.as_deref()), (Some("Visa"), Some("4242")));
+    assert!(cards.iter().all(|c| c.summary.type_id.as_deref() == Some("credit_card")));
+    assert!(vault.autofill_cards(Some("nothing-like-it".into())).unwrap().is_empty());
+    let card = vault.autofill_card("cards/Visa".into()).unwrap();
+    assert_eq!(card.number, "4242424242424242");
+    assert_eq!((card.expiry_month.as_deref(), card.expiry_year.as_deref()), (Some("04"), Some("2029")));
+    assert_eq!((card.cardholder.as_deref(), card.security_code.as_deref()), (Some("Ada Lovelace"), Some("123")));
+    assert!(vault.autofill_card("af/GitHub".into()).is_err(), "only cards fill a payment form");
+}
+
+fn passkeys(vault: &Vault) {
+    use base64::Engine;
+    const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    // b64url("challenge-1") and b64url("user-77"): what a website sends.
+    let create = r#"{"rp":{"id":"Example.com","name":"Example"},"user":{"id":"dXNlci03Nw","name":"ada@example.com","displayName":"Ada"},
+        "challenge":"Y2hhbGxlbmdlLTE","pubKeyCredParams":[{"type":"public-key","alg":-7}]}"#;
+    let app = PasskeyCaller { origin: "android:apk-key-hash:abc".into(), client_data_hash: None };
+    let info = vault.passkey_request_info(create.into(), true).unwrap();
+    assert_eq!((info.rp_id.as_str(), info.user_name.as_deref()), ("example.com", Some("ada@example.com")));
+
+    let made = vault.passkey_create(create.into(), app.clone(), Some("Passkeys".into())).unwrap();
+    assert_eq!(made.summary.name, "Passkeys/example.com");
+    assert!(made.summary.app_only.is_some(), "a passkey never reaches an agent");
+    let reply: serde_json::Value = serde_json::from_str(&made.response_json).unwrap();
+    assert!(reply["response"]["clientDataJSON"].is_string(), "Keylo makes clientDataJSON for an app");
+    let id = reply["id"].as_str().unwrap().to_string();
+
+    // Not from a website that isn't the site.
+    let elsewhere = PasskeyCaller { origin: "https://evil.net".into(), client_data_hash: Some(B64.encode([7u8; 32])) };
+    assert!(vault.passkey_create(create.into(), elsewhere.clone(), None).is_err());
+    // A site that says "not again" for the passkey it has.
+    let again = create.replace(r#""pubKeyCredParams""#, &format!(r#""excludeCredentials":[{{"type":"public-key","id":"{id}"}}],"pubKeyCredParams""#));
+    assert!(matches!(vault.passkey_create(again, app.clone(), Some("Passkeys".into())), Err(KeyloError::Exists { .. })));
+
+    let get = format!(r#"{{"rpId":"example.com","challenge":"Y2hhbGxlbmdlLTI","allowCredentials":[{{"type":"public-key","id":"{id}"}}]}}"#);
+    let found = vault.passkey_matches(get.clone()).unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!((found[0].user_name.as_str(), found[0].credential_id.as_str()), ("ada@example.com", id.as_str()));
+    assert!(vault.passkey_matches(r#"{"rpId":"other.com","challenge":"AA"}"#.into()).unwrap().is_empty());
+    assert_eq!(vault.passkey_entries().unwrap().len(), 1);
+
+    let browser = PasskeyCaller { origin: "https://login.example.com".into(), client_data_hash: Some(B64.encode([9u8; 32])) };
+    let signed: serde_json::Value = serde_json::from_str(&vault.passkey_get(found[0].name.clone(), get.clone(), browser).unwrap()).unwrap();
+    assert_eq!(signed["id"].as_str(), Some(id.as_str()));
+    assert_eq!(signed["response"]["userHandle"].as_str(), Some("dXNlci03Nw"));
+    assert!(signed["response"]["clientDataJSON"].is_null(), "a browser keeps its own clientDataJSON");
+    assert!(vault.passkey_get(found[0].name.clone(), get.clone(), elsewhere).is_err());
+    assert!(vault.passkey_get("af/GitHub".into(), get, app).is_err(), "only passkeys sign in");
 }
