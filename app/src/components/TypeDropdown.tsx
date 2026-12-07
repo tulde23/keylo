@@ -33,7 +33,9 @@ export default function TypeDropdown({ types, value, onChange }: {
 
   const groups = useMemo(() => {
     const item = (t: SecretType): Item => ({ id: t.id, name: t.name, icon: t.icon, color: t.color });
-    const builtIn = types.filter((t) => t.builtIn);
+    // Passkeys are made by websites and apps signing you up, never by hand: keep them out of the list
+    // unless the secret open in the editor already is one.
+    const builtIn = types.filter((t) => t.builtIn && (t.id !== "passkey" || t.id === value));
     const result: { label: string; items: Item[] }[] = [
       { label: "Common", items: COMMON.map((id) => builtIn.find((t) => t.id === id)).filter((t): t is SecretType => !!t).map(item) },
       { label: "More", items: builtIn.filter((t) => !COMMON.includes(t.id)).map(item) },
@@ -42,7 +44,7 @@ export default function TypeDropdown({ types, value, onChange }: {
     if (custom.length) result.push({ label: "Your types", items: custom.map(item) });
     result.push({ label: "", items: [{ id: PLAIN, name: "Plain value", icon: null, color: null }] });
     return result.filter((g) => g.items.length > 0);
-  }, [types]);
+  }, [types, value]);
   const flat = groups.flatMap((g) => g.items);
   const current = flat.find((i) => i.id === value) ?? flat[flat.length - 1];
 

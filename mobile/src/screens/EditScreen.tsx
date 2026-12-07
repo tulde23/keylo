@@ -149,7 +149,8 @@ export default function EditScreen() {
       </ScrollView>
       <TypePicker
         visible={picking}
-        types={types}
+        // Passkeys come from signing up on a website or app, never by hand.
+        types={types.filter((x) => x.id !== 'passkey' || x.id === type.id)}
         selected={type.id}
         onSelect={(x) => {
           setTypeId(x.id);

@@ -1,7 +1,7 @@
 // Small shared pieces: secret icons, toasts, modals.
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
-  Building2, Cloud, CreditCard, Database, FileText, Globe, IdCard, ImagePlus, KeyRound, LayoutGrid, Link2, Lock, Mail, Server,
+  Building2, Cloud, CreditCard, Database, FileText, Fingerprint, Globe, IdCard, ImagePlus, KeyRound, LayoutGrid, Link2, Lock, Mail, Server,
   Shield, Smartphone, StickyNote, Terminal, User, Wallet, Wifi, X, type LucideIcon,
 } from "lucide-react";
 import type { CategorySummary, Secret, SecretType } from "../api";
@@ -14,7 +14,7 @@ const ICONS: Record<string, LucideIcon> = {
   Person: User, Key: KeyRound, Database, Server, Note: StickyNote, Cloud, Globe, Mail, Lock, Shield,
   Payment: CreditCard, Wallet, Document: FileText, Code: Terminal, WindowConsole: Terminal, Link: Link2,
   Apps: LayoutGrid, LockClosed: Lock, Building: Building2, Phone: Smartphone, Wifi1: Wifi, Wifi,
-  ContactCard: IdCard,
+  ContactCard: IdCard, Fingerprint,
 };
 
 /** Icons to choose from, by their stored Fluent names. */
