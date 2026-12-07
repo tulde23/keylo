@@ -145,6 +145,31 @@ Keylo fills it. To use another login, tap the key above the keyboard, choose **K
 - The iPhone doesn't let other apps save new logins as you sign in. Add them in Keylo.
 - Open Keylo once after you update it, before you use AutoFill.
 
+## Passkeys
+
+A passkey signs you in to a website or app without a password. Your phone proves it's you with your
+fingerprint, face or screen lock. Keylo can keep your passkeys with your other secrets, on Android 14
+and later. iPhone support is coming.
+
+1. Choose Keylo as your autofill service ([On Android](#on-android) above). On Android 14 and later,
+   that same setting also lets Keylo keep passkeys. If Android lists passkey providers on their own,
+   turn on **Keylo** there too.
+2. When a website or app offers to make a passkey, choose **Keylo**. Confirm it's you, pick a folder
+   (**Passkeys** unless you change it) and tap **Save passkey**.
+3. Next time you sign in, Android lists your passkeys for that site, like **ada@example.com · Keylo**.
+   Tap one and confirm it's you.
+
+- Passkeys are always [app-only](/docs/app-only/). Agents, the `keylo` command and headless machines
+  can never use them.
+- A passkey works only on the site it was made for and its subdomains. Keylo checks the address
+  your browser reports before it signs in.
+- Passkeys sync to your other devices like any secret. For now, only the Android app signs in with
+  them.
+- You can't type in a passkey by hand: websites and apps make them. Delete one in Keylo like any
+  secret, and remove it from the website's security settings too.
+- To list your passkeys before you unlock, Keylo gives Android each passkey's website and username.
+  It never gives Android the passkey itself.
+
 ## Shortcuts and links
 
 Long-press Keylo's icon on Android for **Search**, **Add a secret** and **Check passwords**.

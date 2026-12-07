@@ -1,11 +1,12 @@
 /**
  * Keylo's fill screen (Android): opened by the phone's autofill when a sign-in form is on screen, or
- * after a sign-in to save it. Its own React root in its own activity (AutofillActivity), sharing the
+ * after a sign-in to save it. On Android 14+ it's also Keylo's passkey screen: the system's passkey
+ * sheet opens it to make a passkey for a sign-up, or to sign in with one. Its own React root in its own activity (AutofillActivity), sharing the
  * app's vault. Every fill asks once for the fingerprint, face or screen lock, which also unlocks
  * Keylo if it's locked; Keylo then stays unlocked for the usual lock time (locks at once if that's
  * "immediately").
  */
-import type { AutofillMatch, SecretSummary } from 'keylo-rn';
+import type { AutofillMatch, PasskeyCaller, PasskeyRequestInfo, SecretSummary } from 'keylo-rn';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -31,6 +32,35 @@ export default function AutofillApp() {
 /** Who's asking, in words: the website, or the app's name. */
 const asking = (r: AutofillRequest) => r.webDomain?.replace(/^www\./, '') || r.appLabel;
 
+const isPasskey = (r: AutofillRequest | null) => r?.mode === 'passkey-create' || r?.mode === 'passkey-get';
+
+/** The site a passkey request is for ("example.com"), read without unlocking. */
+function passkeySite(r: AutofillRequest): PasskeyRequestInfo | undefined {
+  if (!r.passkeyRequest) return undefined;
+  try {
+    return getVault().passkeyRequestInfo(r.passkeyRequest, r.mode === 'passkey-create');
+  } catch {
+    return undefined;
+  }
+}
+
+/** Who's asking for the passkey, as Android reported it. */
+const caller = (r: AutofillRequest): PasskeyCaller => ({ origin: r.origin ?? '', clientDataHash: r.clientDataHash ?? undefined });
+
+/** The screen's title and the prompt's reason. */
+function heading(r: AutofillRequest, site?: string): string {
+  switch (r.mode) {
+    case 'save':
+      return 'Save to Keylo';
+    case 'passkey-create':
+      return site ? `Create a passkey for ${site}` : 'Create a passkey';
+    case 'passkey-get':
+      return site ? `Sign in to ${site}` : 'Sign in with a passkey';
+    default:
+      return 'Fill with Keylo';
+  }
+}
+
 /**
  * When the person last confirmed it's them for a fill. Module-level, not component state: one
  * confirmation covers this fill even if the screen re-mounts (a reload in development).
@@ -41,6 +71,7 @@ const confirmedRecently = () => Date.now() - confirmedAt < 60_000;
 function AutofillScreen() {
   const t = useTheme();
   const [request] = useState(() => KeyloAutofill?.request() ?? null);
+  const [site] = useState(() => (request && isPasskey(request) ? passkeySite(request)?.rpId : undefined));
   // Whether the vault was locked when this opened. It stays unlocked afterwards for the app's usual
   // lock time, so opening Keylo right after doesn't ask again; with "lock immediately" it locks.
   const wasLocked = useRef(!getVault().status().unlocked);
@@ -73,14 +104,14 @@ function AutofillScreen() {
   const confirm = useCallback(async () => {
     setBusy(true);
     setError(undefined);
-    const reason = request?.mode === 'save' ? 'Save to Keylo' : `Fill ${request ? asking(request) : ''} with Keylo`;
+    const reason = !request ? 'Keylo' : request.mode === 'fill' ? `Fill ${asking(request)} with Keylo` : heading(request, site);
     const r = getVault().status().unlocked ? await authenticate(reason) : await unlockVault(reason);
     setBusy(false);
     if (r.ok) {
       confirmedAt = Date.now();
       setReady(true);
     } else if (!r.canceled) setError(r.message);
-  }, [request]);
+  }, [request, site]);
 
   // Ask at once: that's why the person tapped the suggestion.
   useEffect(() => {
@@ -93,7 +124,7 @@ function AutofillScreen() {
   if (!request) {
     return (
       <SafeAreaView style={[styles.center, { backgroundColor: t.bg }]}>
-        <Text style={{ color: t.muted }}>Nothing to fill.</Text>
+        <Text style={{ color: t.muted }}>{isPasskey(request) ? 'This phone can’t use Keylo for passkeys.' : 'Nothing to fill.'}</Text>
         <Button title="Close" kind="secondary" onPress={() => close('cancel')} />
       </SafeAreaView>
     );
@@ -103,7 +134,7 @@ function AutofillScreen() {
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
       <View style={[styles.header, { borderBottomColor: t.border }]}>
         <View style={{ flex: 1 }}>
-          <Text style={[styles.title, { color: t.text }]}>{request.mode === 'save' ? 'Save to Keylo' : 'Fill with Keylo'}</Text>
+          <Text style={[styles.title, { color: t.text }]} numberOfLines={2}>{heading(request, site)}</Text>
           <Text style={{ color: t.muted, fontSize: 14 }} numberOfLines={1}>
             {request.webDomain ? `${asking(request)} in ${request.appLabel}` : request.appLabel}
           </Text>
@@ -125,6 +156,10 @@ function AutofillScreen() {
             </>
           )}
         </View>
+      ) : request.mode === 'passkey-create' ? (
+        <CreatePasskey request={request} onDone={() => close('done')} />
+      ) : request.mode === 'passkey-get' ? (
+        <UsePasskey request={request} onDone={() => close('done')} />
       ) : request.mode === 'save' ? (
         <SaveLogin request={request} onDone={() => close('done')} />
       ) : (
@@ -237,6 +272,84 @@ function PickLogin({ request, onFilled }: { request: AutofillRequest; onFilled: 
           </Text>
         }
       />
+    </View>
+  );
+}
+
+/** Sends Android the reply, or why there's none, then closes. */
+function answer(onDone: () => void, reply: () => void) {
+  reply();
+  onDone();
+}
+
+function CreatePasskey({ request, onDone }: { request: AutofillRequest; onDone: () => void }) {
+  const t = useTheme();
+  const info = useMemo(() => passkeySite(request), [request]);
+  const [folder, setFolder] = useState('Passkeys');
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+
+  const save = () => {
+    setError(undefined);
+    setBusy(true);
+    try {
+      const made = getVault().passkeyCreate(request.passkeyRequest ?? '', caller(request), folder.trim() || undefined);
+      refreshAutofillIndex();
+      answer(onDone, () => KeyloAutofill?.passkeyCreated(made.responseJson));
+    } catch (e) {
+      setBusy(false);
+      setError(errorText(e));
+    }
+  };
+
+  if (!info) {
+    return <Failed message="Keylo can’t read this passkey request." onDone={onDone} />;
+  }
+  const who = info.displayName && info.displayName !== info.userName ? `${info.displayName} (${info.userName})` : info.userName;
+  return (
+    <View style={{ padding: 16, gap: 8 }}>
+      <Text style={[styles.body, { color: t.text, textAlign: 'left' }]}>
+        {who ? `Keylo will keep a passkey for ${who} on ${info.rpId}.` : `Keylo will keep a passkey for ${info.rpId}.`}
+      </Text>
+      <Text style={[styles.label, { color: t.muted }]}>Folder</Text>
+      <FolderField value={folder} onChange={setFolder} />
+      <Text style={[styles.body, { color: t.muted, textAlign: 'left' }]}>
+        Only Keylo can use it: never an agent or the command line. It syncs if you sync.
+      </Text>
+      {error && <Text style={[styles.body, { color: t.danger }]}>{error}</Text>}
+      <Button title="Save passkey" icon="fingerprint" busy={busy} onPress={save} style={{ marginTop: 8 }} />
+      {error && <Button title="Close" kind="secondary" onPress={() => answer(onDone, () => KeyloAutofill?.passkeyFailed(error))} />}
+    </View>
+  );
+}
+
+/** Signs in with the passkey the person picked in Android's sheet: nothing to choose, so it answers at once. */
+function UsePasskey({ request, onDone }: { request: AutofillRequest; onDone: () => void }) {
+  const t = useTheme();
+  const [error, setError] = useState<string>();
+  useEffect(() => {
+    try {
+      if (!request.name) throw new Error('Choose a passkey in the list first.');
+      const reply = getVault().passkeyGet(request.name, request.passkeyRequest ?? '', caller(request));
+      answer(onDone, () => KeyloAutofill?.passkeySigned(reply));
+    } catch (e) {
+      setError(errorText(e));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return error ? <Failed message={error} onDone={onDone} /> : (
+    <View style={styles.center}>
+      <ActivityIndicator color={t.accent} size="large" />
+    </View>
+  );
+}
+
+function Failed({ message, onDone }: { message: string; onDone: () => void }) {
+  const t = useTheme();
+  return (
+    <View style={styles.center}>
+      <Text style={[styles.body, { color: t.danger }]}>{message}</Text>
+      <Button title="Close" kind="secondary" onPress={() => answer(onDone, () => KeyloAutofill?.passkeyFailed(message))} />
     </View>
   );
 }

@@ -1402,6 +1402,37 @@ public protocol VaultProtocol: AnyObject, Sendable {
      */
     func autofillValues(name: String) throws  -> AutofillValues
     
+    /**
+     * Makes a passkey for a sign-up and saves it (in `folder`, if given) as a Passkey secret named
+     * after the site, with " 2", " 3"… when that's taken. Refused when the site already has one of
+     * the passkeys it listed as "don't make another".
+     */
+    func passkeyCreate(requestJson: String, caller: PasskeyCaller, folder: String?) throws  -> PasskeyCreated
+    
+    /**
+     * Every passkey in the vault, by name and site, for the system's list while Keylo is locked
+     * (the phone keeps it with the autofill index).
+     */
+    func passkeyEntries() throws  -> [PasskeyEntry]
+    
+    /**
+     * Signs in with the passkey `name`: the reply the website or app expects. The phone asks the
+     * person to confirm it's them first.
+     */
+    func passkeyGet(name: String, requestJson: String, caller: PasskeyCaller) throws  -> String
+    
+    /**
+     * The passkeys that fit a sign-in request: this site's, and only the ones it asked for when it
+     * named any.
+     */
+    func passkeyMatches(requestJson: String) throws  -> [PasskeyEntry]
+    
+    /**
+     * Reads a sign-up (`create` true) or sign-in request enough to show the person what it's for.
+     * Needs no unlocking: the request carries nothing secret.
+     */
+    func passkeyRequestInfo(requestJson: String, create: Bool) throws  -> PasskeyRequestInfo
+    
     func setSyncLocation(location: String?) throws 
     
     /**
@@ -1876,6 +1907,76 @@ open func autofillValues(name: String)throws  -> AutofillValues  {
     uniffi_keylo_ffi_fn_method_vault_autofill_values(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(name),$0
+    )
+})
+}
+    
+    /**
+     * Makes a passkey for a sign-up and saves it (in `folder`, if given) as a Passkey secret named
+     * after the site, with " 2", " 3"… when that's taken. Refused when the site already has one of
+     * the passkeys it listed as "don't make another".
+     */
+open func passkeyCreate(requestJson: String, caller: PasskeyCaller, folder: String?)throws  -> PasskeyCreated  {
+    return try  FfiConverterTypePasskeyCreated_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_passkey_create(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(requestJson),
+        FfiConverterTypePasskeyCaller_lower(caller),
+        FfiConverterOptionString.lower(folder),$0
+    )
+})
+}
+    
+    /**
+     * Every passkey in the vault, by name and site, for the system's list while Keylo is locked
+     * (the phone keeps it with the autofill index).
+     */
+open func passkeyEntries()throws  -> [PasskeyEntry]  {
+    return try  FfiConverterSequenceTypePasskeyEntry.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_passkey_entries(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * Signs in with the passkey `name`: the reply the website or app expects. The phone asks the
+     * person to confirm it's them first.
+     */
+open func passkeyGet(name: String, requestJson: String, caller: PasskeyCaller)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_passkey_get(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(name),
+        FfiConverterString.lower(requestJson),
+        FfiConverterTypePasskeyCaller_lower(caller),$0
+    )
+})
+}
+    
+    /**
+     * The passkeys that fit a sign-in request: this site's, and only the ones it asked for when it
+     * named any.
+     */
+open func passkeyMatches(requestJson: String)throws  -> [PasskeyEntry]  {
+    return try  FfiConverterSequenceTypePasskeyEntry.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_passkey_matches(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(requestJson),$0
+    )
+})
+}
+    
+    /**
+     * Reads a sign-up (`create` true) or sign-in request enough to show the person what it's for.
+     * Needs no unlocking: the request carries nothing secret.
+     */
+open func passkeyRequestInfo(requestJson: String, create: Bool)throws  -> PasskeyRequestInfo  {
+    return try  FfiConverterTypePasskeyRequestInfo_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_passkey_request_info(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(requestJson),
+        FfiConverterBool.lower(create),$0
     )
 })
 }
@@ -3502,6 +3603,266 @@ public func FfiConverterTypeMobileSettings_lift(_ buf: RustBuffer) throws -> Mob
 #endif
 public func FfiConverterTypeMobileSettings_lower(_ value: MobileSettings) -> RustBuffer {
     return FfiConverterTypeMobileSettings.lower(value)
+}
+
+
+/**
+ * Where the request came from, as the phone reports it.
+ */
+public struct PasskeyCaller: Equatable, Hashable {
+    /**
+     * "https://example.com" from a browser the phone trusts, or "android:apk-key-hash:…" for an app.
+     */
+    public var origin: String
+    /**
+     * A browser makes its own clientDataJSON and passes only its SHA-256 (32 bytes, base64url).
+     * None for an app: Keylo then makes clientDataJSON from the request and `origin`.
+     */
+    public var clientDataHash: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * "https://example.com" from a browser the phone trusts, or "android:apk-key-hash:…" for an app.
+         */origin: String, 
+        /**
+         * A browser makes its own clientDataJSON and passes only its SHA-256 (32 bytes, base64url).
+         * None for an app: Keylo then makes clientDataJSON from the request and `origin`.
+         */clientDataHash: String?) {
+        self.origin = origin
+        self.clientDataHash = clientDataHash
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PasskeyCaller: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePasskeyCaller: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PasskeyCaller {
+        return
+            try PasskeyCaller(
+                origin: FfiConverterString.read(from: &buf), 
+                clientDataHash: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PasskeyCaller, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.origin, into: &buf)
+        FfiConverterOptionString.write(value.clientDataHash, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePasskeyCaller_lift(_ buf: RustBuffer) throws -> PasskeyCaller {
+    return try FfiConverterTypePasskeyCaller.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePasskeyCaller_lower(_ value: PasskeyCaller) -> RustBuffer {
+    return FfiConverterTypePasskeyCaller.lower(value)
+}
+
+
+/**
+ * A passkey Keylo just made: the new secret, and the reply to hand back to the website or app.
+ */
+public struct PasskeyCreated: Equatable, Hashable {
+    public var summary: SecretSummary
+    public var responseJson: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(summary: SecretSummary, responseJson: String) {
+        self.summary = summary
+        self.responseJson = responseJson
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PasskeyCreated: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePasskeyCreated: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PasskeyCreated {
+        return
+            try PasskeyCreated(
+                summary: FfiConverterTypeSecretSummary.read(from: &buf), 
+                responseJson: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PasskeyCreated, into buf: inout [UInt8]) {
+        FfiConverterTypeSecretSummary.write(value.summary, into: &buf)
+        FfiConverterString.write(value.responseJson, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePasskeyCreated_lift(_ buf: RustBuffer) throws -> PasskeyCreated {
+    return try FfiConverterTypePasskeyCreated.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePasskeyCreated_lower(_ value: PasskeyCreated) -> RustBuffer {
+    return FfiConverterTypePasskeyCreated.lower(value)
+}
+
+
+/**
+ * A passkey the system can offer under "Sign in with", while Keylo is locked: names only, never
+ * the key. `credential_id` is base64url, the way the website knows it.
+ */
+public struct PasskeyEntry: Equatable, Hashable {
+    public var name: String
+    public var rpId: String
+    public var userName: String
+    public var displayName: String
+    public var credentialId: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(name: String, rpId: String, userName: String, displayName: String, credentialId: String) {
+        self.name = name
+        self.rpId = rpId
+        self.userName = userName
+        self.displayName = displayName
+        self.credentialId = credentialId
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PasskeyEntry: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePasskeyEntry: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PasskeyEntry {
+        return
+            try PasskeyEntry(
+                name: FfiConverterString.read(from: &buf), 
+                rpId: FfiConverterString.read(from: &buf), 
+                userName: FfiConverterString.read(from: &buf), 
+                displayName: FfiConverterString.read(from: &buf), 
+                credentialId: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PasskeyEntry, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.rpId, into: &buf)
+        FfiConverterString.write(value.userName, into: &buf)
+        FfiConverterString.write(value.displayName, into: &buf)
+        FfiConverterString.write(value.credentialId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePasskeyEntry_lift(_ buf: RustBuffer) throws -> PasskeyEntry {
+    return try FfiConverterTypePasskeyEntry.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePasskeyEntry_lower(_ value: PasskeyEntry) -> RustBuffer {
+    return FfiConverterTypePasskeyEntry.lower(value)
+}
+
+
+/**
+ * The site a request is for (its "rp id"), so the phone can say "Create a passkey for example.com?"
+ * before anything is unlocked.
+ */
+public struct PasskeyRequestInfo: Equatable, Hashable {
+    public var rpId: String
+    public var userName: String?
+    public var displayName: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(rpId: String, userName: String?, displayName: String?) {
+        self.rpId = rpId
+        self.userName = userName
+        self.displayName = displayName
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PasskeyRequestInfo: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePasskeyRequestInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PasskeyRequestInfo {
+        return
+            try PasskeyRequestInfo(
+                rpId: FfiConverterString.read(from: &buf), 
+                userName: FfiConverterOptionString.read(from: &buf), 
+                displayName: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PasskeyRequestInfo, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.rpId, into: &buf)
+        FfiConverterOptionString.write(value.userName, into: &buf)
+        FfiConverterOptionString.write(value.displayName, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePasskeyRequestInfo_lift(_ buf: RustBuffer) throws -> PasskeyRequestInfo {
+    return try FfiConverterTypePasskeyRequestInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePasskeyRequestInfo_lower(_ value: PasskeyRequestInfo) -> RustBuffer {
+    return FfiConverterTypePasskeyRequestInfo.lower(value)
 }
 
 
@@ -5559,6 +5920,31 @@ fileprivate struct FfiConverterSequenceTypeImportSkipped: FfiConverterRustBuffer
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypePasskeyEntry: FfiConverterRustBuffer {
+    typealias SwiftType = [PasskeyEntry]
+
+    public static func write(_ value: [PasskeyEntry], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePasskeyEntry.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PasskeyEntry] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PasskeyEntry]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePasskeyEntry.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeSecretSummary: FfiConverterRustBuffer {
     typealias SwiftType = [SecretSummary]
 
@@ -5899,6 +6285,21 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_autofill_values() != 18716) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_passkey_create() != 5314) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_passkey_entries() != 41742) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_passkey_get() != 38648) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_passkey_matches() != 52854) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_passkey_request_info() != 55103) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_set_sync_location() != 32517) {

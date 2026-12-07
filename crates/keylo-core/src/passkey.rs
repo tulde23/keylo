@@ -216,6 +216,21 @@ fn bad_point() -> Error {
     Error::msg("This passkey's public key is damaged.")
 }
 
+/// Whether a passkey for `rp_id` may be used from `origin`. A website must be the site itself or one
+/// of its subdomains, over https ("https://login.example.com" for "example.com"). An Android app's
+/// origin ("android:apk-key-hash:…") is passed through: the site checks that hash against the apps
+/// it trusts, and the phone has already confirmed which app is asking.
+pub fn origin_fits(rp_id: &str, origin: &str) -> bool {
+    if origin.starts_with("android:apk-key-hash:") {
+        return true;
+    }
+    let Some(rest) = origin.strip_prefix("https://") else { return false };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = host.rsplit_once(':').filter(|(_, port)| port.chars().all(|c| c.is_ascii_digit())).map_or(host, |(h, _)| h);
+    let (host, rp) = (host.to_ascii_lowercase(), rp_id.to_ascii_lowercase());
+    !rp.is_empty() && (host == rp || host.ends_with(&format!(".{rp}")))
+}
+
 /// A relying party id is a domain name: letters, digits, '-' and '.', no scheme or path.
 fn check_rp_id(rp_id: &str) -> Result<()> {
     let ok = !rp_id.is_empty()
@@ -439,6 +454,17 @@ mod tests {
     use super::*;
     use p256::ecdsa::signature::Verifier;
     use p256::pkcs8::DecodePublicKey;
+
+    #[test]
+    fn origins_must_belong_to_the_site() {
+        assert!(origin_fits("example.com", "https://example.com"));
+        assert!(origin_fits("example.com", "https://login.Example.com:8443/path"));
+        assert!(origin_fits("example.com", "android:apk-key-hash:abc"));
+        assert!(!origin_fits("example.com", "http://example.com"));
+        assert!(!origin_fits("example.com", "https://badexample.com"));
+        assert!(!origin_fits("example.com", "https://example.com.evil.net"));
+        assert!(!origin_fits("login.example.com", "https://example.com"));
+    }
 
     fn sample() -> Passkey {
         Passkey::generate("example.com", b"user-1234", "ada@example.com", "Ada").unwrap()

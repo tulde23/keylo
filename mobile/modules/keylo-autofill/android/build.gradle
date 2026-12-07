@@ -21,4 +21,6 @@ dependencies {
   // The fill screen is a second React Native activity in the same app (one JS runtime, one vault).
   implementation 'com.facebook.react:react-android'
   implementation 'androidx.appcompat:appcompat:1.7.0'
+  // Passkeys: Keylo as a Credential Manager provider (KeyloPasskeyService, Android 14+).
+  implementation 'androidx.credentials:credentials:1.5.0'
 }

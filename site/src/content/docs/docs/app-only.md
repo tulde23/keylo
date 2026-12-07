@@ -24,6 +24,10 @@ If something asks for one, Keylo refuses with a message like this:
 **Credit cards**, **bank accounts** and **identity documents** are app only from the start. Every
 other type can be used by agents, within their [access keys](/docs/access-keys/).
 
+**Passkeys** are always app only. Nothing can change that: not a folder, the secret, or its type.
+A passkey signs you in to websites, so only the Keylo app uses it. See
+[Passkeys](/docs/mobile-app/#passkeys).
+
 ## Three ways to set it
 
 Keylo checks these in order. The first one that applies decides.

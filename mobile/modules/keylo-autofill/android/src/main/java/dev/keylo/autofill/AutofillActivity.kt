@@ -9,6 +9,19 @@ import android.service.autofill.Dataset
 import android.view.autofill.AutofillId
 import android.view.autofill.AutofillManager
 import android.view.autofill.AutofillValue
+import android.util.Base64
+import androidx.credentials.CreatePublicKeyCredentialRequest
+import androidx.credentials.CreatePublicKeyCredentialResponse
+import androidx.credentials.GetCredentialResponse
+import androidx.credentials.GetPublicKeyCredentialOption
+import androidx.credentials.PublicKeyCredential
+import androidx.credentials.exceptions.CreateCredentialCancellationException
+import androidx.credentials.exceptions.CreateCredentialUnknownException
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialUnknownException
+import androidx.credentials.provider.CallingAppInfo
+import androidx.credentials.provider.PendingIntentHandler
+import java.security.MessageDigest
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
@@ -24,8 +37,14 @@ data class AutofillRequest(
   val passwordId: AutofillId?,
   val username: String?,
   val password: String?,
-  /** "fill": the login the person tapped in the suggestions, to fill without a list. */
+  /** "fill": the login the person tapped in the suggestions, to fill without a list. Passkey sign-in: the passkey. */
   val name: String?,
+  /** Passkeys: the website's request (WebAuthn options as JSON). */
+  val passkeyRequest: String? = null,
+  /** Passkeys: "https://site" from a browser Android trusts, else the app's "android:apk-key-hash:…". */
+  val origin: String? = null,
+  /** Passkeys from a browser: the SHA-256 of its clientDataJSON, base64url. */
+  val clientDataHash: String? = null,
 )
 
 /**
@@ -55,6 +74,8 @@ class AutofillActivity : ReactActivity() {
   }
 
   private fun read(intent: Intent): AutofillRequest? {
+    val mode = intent.getStringExtra(EXTRA_MODE)
+    if (mode == MODE_PASSKEY_CREATE || mode == MODE_PASSKEY_GET) return readPasskey(intent, mode)
     val pkg = intent.getStringExtra(EXTRA_PACKAGE) ?: return null
     return AutofillRequest(
       mode = intent.getStringExtra(EXTRA_MODE) ?: MODE_FILL,
@@ -67,6 +88,85 @@ class AutofillActivity : ReactActivity() {
       password = intent.getStringExtra(EXTRA_PASSWORD),
       name = intent.getStringExtra(EXTRA_NAME),
     )
+  }
+
+  /** A passkey request Android passed through the PendingIntent (KeyloPasskeyService). */
+  private fun readPasskey(intent: Intent, mode: String): AutofillRequest? {
+    if (Build.VERSION.SDK_INT < 34) return null
+    val (json, hash, app) = if (mode == MODE_PASSKEY_CREATE) {
+      val r = PendingIntentHandler.retrieveProviderCreateCredentialRequest(intent) ?: return null
+      val req = r.callingRequest as? CreatePublicKeyCredentialRequest ?: return null
+      Triple(req.requestJson, req.clientDataHash, r.callingAppInfo)
+    } else {
+      val r = PendingIntentHandler.retrieveProviderGetCredentialRequest(intent) ?: return null
+      val option = r.credentialOptions.filterIsInstance<GetPublicKeyCredentialOption>().firstOrNull() ?: return null
+      Triple(option.requestJson, option.clientDataHash, r.callingAppInfo)
+    }
+    val browser = browserOrigin(app)
+    return AutofillRequest(
+      mode = mode,
+      packageName = app.packageName,
+      webDomain = browser?.removePrefix("https://")?.substringBefore('/'),
+      appLabel = labelOf(app.packageName),
+      usernameId = null,
+      passwordId = null,
+      username = null,
+      password = null,
+      name = intent.getStringExtra(EXTRA_NAME),
+      passkeyRequest = json,
+      origin = browser ?: appOrigin(app),
+      // Only a browser Android vouches for makes its own client data; an app's is Keylo's to make.
+      clientDataHash = if (browser != null) hash?.let(::b64url) else null,
+    )
+  }
+
+  /** The website, when the caller is a browser on Android's trusted list (res/raw/keylo_privileged_browsers.json). */
+  private fun browserOrigin(app: CallingAppInfo): String? = try {
+    val allowlist = resources.openRawResource(R.raw.keylo_privileged_browsers).bufferedReader().use { it.readText() }
+    app.getOrigin(allowlist)?.trimEnd('/')
+  } catch (_: Exception) {
+    null
+  }
+
+  /** An app's origin: "android:apk-key-hash:" and the SHA-256 of its signing certificate, which the site checks. */
+  private fun appOrigin(app: CallingAppInfo): String? {
+    val info = app.signingInfo
+    val cert = (if (info.hasMultipleSigners()) info.apkContentsSigners else info.signingCertificateHistory)?.firstOrNull() ?: return null
+    return "android:apk-key-hash:" + b64url(MessageDigest.getInstance("SHA-256").digest(cert.toByteArray()))
+  }
+
+  private fun b64url(bytes: ByteArray) = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+
+  /** Hands Android the new passkey's reply (WebAuthn registration JSON), and closes. */
+  fun passkeyCreated(responseJson: String) {
+    if (Build.VERSION.SDK_INT < 34) return cancel()
+    val result = Intent()
+    PendingIntentHandler.setCreateCredentialResponse(result, CreatePublicKeyCredentialResponse(responseJson))
+    finishWith(Activity.RESULT_OK, result)
+  }
+
+  /** Hands Android the sign-in reply (WebAuthn assertion JSON), and closes. */
+  fun passkeySigned(responseJson: String) {
+    if (Build.VERSION.SDK_INT < 34) return cancel()
+    val result = Intent()
+    PendingIntentHandler.setGetCredentialResponse(result, GetCredentialResponse(PublicKeyCredential(responseJson)))
+    finishWith(Activity.RESULT_OK, result)
+  }
+
+  /** Tells the app or website why there's no passkey (a message for people), and closes. */
+  fun passkeyFailed(message: String?) = passkeyEnd(message)
+
+  /** Ends a passkey request with an error Android passes on: canceled, or failed with `message`. */
+  private fun passkeyEnd(message: String?) {
+    val mode = request?.mode
+    if (Build.VERSION.SDK_INT < 34 || (mode != MODE_PASSKEY_CREATE && mode != MODE_PASSKEY_GET)) return finishWith(Activity.RESULT_CANCELED, null)
+    val result = Intent()
+    if (mode == MODE_PASSKEY_CREATE) {
+      PendingIntentHandler.setCreateCredentialException(result, if (message == null) CreateCredentialCancellationException() else CreateCredentialUnknownException(message))
+    } else {
+      PendingIntentHandler.setGetCredentialException(result, if (message == null) GetCredentialCancellationException() else GetCredentialUnknownException(message))
+    }
+    finishWith(Activity.RESULT_OK, result)
   }
 
   private fun labelOf(pkg: String): String = try {
@@ -95,7 +195,7 @@ class AutofillActivity : ReactActivity() {
 
   fun done() = finishWith(Activity.RESULT_OK, null)
 
-  fun cancel() = finishWith(Activity.RESULT_CANCELED, null)
+  fun cancel() = passkeyEnd(null)
 
   /** The first answer wins: the JS side closes after filling too, which must not replace the login. */
   private var answered = false
@@ -111,6 +211,8 @@ class AutofillActivity : ReactActivity() {
   companion object {
     const val MODE_FILL = "fill"
     const val MODE_SAVE = "save"
+    const val MODE_PASSKEY_CREATE = "passkey-create"
+    const val MODE_PASSKEY_GET = "passkey-get"
     private const val EXTRA_MODE = "dev.keylo.autofill.MODE"
     private const val EXTRA_PACKAGE = "dev.keylo.autofill.PACKAGE"
     private const val EXTRA_DOMAIN = "dev.keylo.autofill.DOMAIN"
@@ -127,6 +229,13 @@ class AutofillActivity : ReactActivity() {
       putExtra(EXTRA_DOMAIN, form.webDomain)
       putExtra(EXTRA_USERNAME_ID, form.username)
       putExtra(EXTRA_PASSWORD_ID, form.password)
+    }
+
+    /** For KeyloPasskeyService: Android adds the request itself when the person picks the entry. */
+    fun passkeyIntent(context: Context, mode: String, packageName: String?, name: String?): Intent = Intent(context, AutofillActivity::class.java).apply {
+      putExtra(EXTRA_MODE, mode)
+      putExtra(EXTRA_PACKAGE, packageName)
+      putExtra(EXTRA_NAME, name)
     }
 
     fun saveIntent(context: Context, form: SignInForm): Intent = Intent(context, AutofillActivity::class.java).apply {

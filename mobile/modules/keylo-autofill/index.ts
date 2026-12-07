@@ -2,8 +2,11 @@ import { requireOptionalNativeModule } from 'expo-modules-core';
 
 /** What Keylo's fill screen was opened for (Android). */
 export interface AutofillRequest {
-  /** "fill": pick a login for a form; "save": keep the login the person just used. */
-  mode: 'fill' | 'save';
+  /**
+   * "fill": pick a login for a form; "save": keep the login the person just used. Passkeys (Android
+   * 14+): "passkey-create" makes one for a sign-up, "passkey-get" signs in with `name`.
+   */
+  mode: 'fill' | 'save' | 'passkey-create' | 'passkey-get';
   /** The app asking (a browser, for a website). */
   packageName: string;
   /** The website, when it's a browser. */
@@ -17,6 +20,12 @@ export interface AutofillRequest {
   password?: string | null;
   /** "fill": the login the person tapped in the suggestions under the form, to fill without a list. */
   name?: string | null;
+  /** Passkeys: the website's request, WebAuthn options as JSON. */
+  passkeyRequest?: string | null;
+  /** Passkeys: "https://site" from a trusted browser, or the app's "android:apk-key-hash:…". */
+  origin?: string | null;
+  /** Passkeys from a browser: its client data hash, base64url. */
+  clientDataHash?: string | null;
 }
 
 /**
@@ -37,11 +46,18 @@ interface KeyloAutofillNative {
    */
   setIndex(json: string): boolean;
   clearIndex(): boolean;
+  /** Android: the passkeys the system offers while Keylo is locked (Vault.passkeyEntries as JSON). */
+  setPasskeys(json: string): boolean;
+  clearPasskeys(): boolean;
   /** Whether the suggestions under a form name the matching logins (Android; off on iOS). */
   showsMatches(): boolean;
   setShowsMatches(show: boolean): boolean;
   fill(title: string, username: string | null, password: string | null): boolean;
   done(): boolean;
+  /** Passkeys: the reply to a sign-up or sign-in, as WebAuthn JSON; or why it failed. */
+  passkeyCreated(responseJson: string): boolean;
+  passkeySigned(responseJson: string): boolean;
+  passkeyFailed(message: string): boolean;
   cancel(): boolean;
 }
 

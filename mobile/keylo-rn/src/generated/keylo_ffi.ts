@@ -1320,6 +1320,215 @@ const FfiConverterTypeMobileSettings = (() => {
     return new FFIConverter();
 })();
 
+/**
+ * Where the request came from, as the phone reports it.
+ */
+export type PasskeyCaller = {
+    /**
+     * "https://example.com" from a browser the phone trusts, or "android:apk-key-hash:…" for an app.
+     */
+    origin: string,
+    /**
+     * A browser makes its own clientDataJSON and passes only its SHA-256 (32 bytes, base64url).
+     * None for an app: Keylo then makes clientDataJSON from the request and `origin`.
+     */
+    clientDataHash?: string
+}
+
+/**
+ * Generated factory for {@link PasskeyCaller} record objects.
+ */
+export const PasskeyCaller = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<PasskeyCaller, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<PasskeyCaller>,
+    });
+})();
+
+const FfiConverterTypePasskeyCaller = (() => {
+    type TypeName = PasskeyCaller;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                origin: FfiConverterString.readFromCursor(c), 
+                clientDataHash: FfiConverterOptionalString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.origin, c);
+            FfiConverterOptionalString.writeIntoCursor(value.clientDataHash, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.origin) +
+             FfiConverterOptionalString.allocationSize(value.clientDataHash);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * A passkey Keylo just made: the new secret, and the reply to hand back to the website or app.
+ */
+export type PasskeyCreated = {
+    summary: SecretSummary,
+    responseJson: string
+}
+
+/**
+ * Generated factory for {@link PasskeyCreated} record objects.
+ */
+export const PasskeyCreated = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<PasskeyCreated, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<PasskeyCreated>,
+    });
+})();
+
+const FfiConverterTypePasskeyCreated = (() => {
+    type TypeName = PasskeyCreated;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                summary: FfiConverterTypeSecretSummary.readFromCursor(c), 
+                responseJson: FfiConverterString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterTypeSecretSummary.writeIntoCursor(value.summary, c);
+            FfiConverterString.writeIntoCursor(value.responseJson, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterTypeSecretSummary.allocationSize(value.summary) +
+             FfiConverterString.allocationSize(value.responseJson);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * A passkey the system can offer under "Sign in with", while Keylo is locked: names only, never
+ * the key. `credential_id` is base64url, the way the website knows it.
+ */
+export type PasskeyEntry = {
+    name: string,
+    rpId: string,
+    userName: string,
+    displayName: string,
+    credentialId: string
+}
+
+/**
+ * Generated factory for {@link PasskeyEntry} record objects.
+ */
+export const PasskeyEntry = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<PasskeyEntry, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<PasskeyEntry>,
+    });
+})();
+
+const FfiConverterTypePasskeyEntry = (() => {
+    type TypeName = PasskeyEntry;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                name: FfiConverterString.readFromCursor(c), 
+                rpId: FfiConverterString.readFromCursor(c), 
+                userName: FfiConverterString.readFromCursor(c), 
+                displayName: FfiConverterString.readFromCursor(c), 
+                credentialId: FfiConverterString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.name, c);
+            FfiConverterString.writeIntoCursor(value.rpId, c);
+            FfiConverterString.writeIntoCursor(value.userName, c);
+            FfiConverterString.writeIntoCursor(value.displayName, c);
+            FfiConverterString.writeIntoCursor(value.credentialId, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.name) +
+             FfiConverterString.allocationSize(value.rpId) +
+             FfiConverterString.allocationSize(value.userName) +
+             FfiConverterString.allocationSize(value.displayName) +
+             FfiConverterString.allocationSize(value.credentialId);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * The site a request is for (its "rp id"), so the phone can say "Create a passkey for example.com?"
+ * before anything is unlocked.
+ */
+export type PasskeyRequestInfo = {
+    rpId: string,
+    userName?: string,
+    displayName?: string
+}
+
+/**
+ * Generated factory for {@link PasskeyRequestInfo} record objects.
+ */
+export const PasskeyRequestInfo = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<PasskeyRequestInfo, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<PasskeyRequestInfo>,
+    });
+})();
+
+const FfiConverterTypePasskeyRequestInfo = (() => {
+    type TypeName = PasskeyRequestInfo;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                rpId: FfiConverterString.readFromCursor(c), 
+                userName: FfiConverterOptionalString.readFromCursor(c), 
+                displayName: FfiConverterOptionalString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.rpId, c);
+            FfiConverterOptionalString.writeIntoCursor(value.userName, c);
+            FfiConverterOptionalString.writeIntoCursor(value.displayName, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.rpId) +
+             FfiConverterOptionalString.allocationSize(value.userName) +
+             FfiConverterOptionalString.allocationSize(value.displayName);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
 export type RestoreReport = {
     added: number,
     replaced: number,
@@ -3565,6 +3774,32 @@ export interface VaultLike {
  */
     opened(name: string) /*throws*/: void;
 /**
+ * Makes a passkey for a sign-up and saves it (in `folder`, if given) as a Passkey secret named
+ * after the site, with " 2", " 3"… when that's taken. Refused when the site already has one of
+ * the passkeys it listed as "don't make another".
+ */
+    passkeyCreate(requestJson: string, caller: PasskeyCaller, folder: string | undefined) /*throws*/: PasskeyCreated;
+/**
+ * Every passkey in the vault, by name and site, for the system's list while Keylo is locked
+ * (the phone keeps it with the autofill index).
+ */
+    passkeyEntries() /*throws*/: Array<PasskeyEntry>;
+/**
+ * Signs in with the passkey `name`: the reply the website or app expects. The phone asks the
+ * person to confirm it's them first.
+ */
+    passkeyGet(name: string, requestJson: string, caller: PasskeyCaller) /*throws*/: string;
+/**
+ * The passkeys that fit a sign-in request: this site's, and only the ones it asked for when it
+ * named any.
+ */
+    passkeyMatches(requestJson: string) /*throws*/: Array<PasskeyEntry>;
+/**
+ * Reads a sign-up (`create` true) or sign-in request enough to show the person what it's for.
+ * Needs no unlocking: the request carries nothing secret.
+ */
+    passkeyRequestInfo(requestJson: string, create: boolean) /*throws*/: PasskeyRequestInfo;
+/**
  * Checks every saved password: weak, reused, old, and logins without one-time codes. Reads every
  * value, so the app asks the person to authenticate first. Runs on the phone; nothing is sent.
  */
@@ -4144,6 +4379,121 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
             },
             /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     );
+    }
+    
+/**
+ * Makes a passkey for a sign-up and saves it (in `folder`, if given) as a Passkey secret named
+ * after the site, with " 2", " 3"… when that's taken. Refused when the site already has one of
+ * the passkeys it listed as "don't make another".
+ */
+    passkeyCreate(requestJson: string, caller: PasskeyCaller, folder: string | undefined): PasskeyCreated /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_passkey_create(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(requestJson, nativeModule().rustbuffer_alloc),
+        FfiConverterTypePasskeyCaller.lower(caller, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(folder, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypePasskeyCreated.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Every passkey in the vault, by name and site, for the system's list while Keylo is locked
+ * (the phone keeps it with the autofill index).
+ */
+    passkeyEntries(): Array<PasskeyEntry> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_passkey_entries(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterSequenceTypePasskeyEntry.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Signs in with the passkey `name`: the reply the website or app expects. The phone asks the
+ * person to confirm it's them first.
+ */
+    passkeyGet(name: string, requestJson: string, caller: PasskeyCaller): string /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_passkey_get(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(name, nativeModule().rustbuffer_alloc),
+        FfiConverterString.lower(requestJson, nativeModule().rustbuffer_alloc),
+        FfiConverterTypePasskeyCaller.lower(caller, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterString.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * The passkeys that fit a sign-in request: this site's, and only the ones it asked for when it
+ * named any.
+ */
+    passkeyMatches(requestJson: string): Array<PasskeyEntry> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_passkey_matches(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(requestJson, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterSequenceTypePasskeyEntry.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Reads a sign-up (`create` true) or sign-in request enough to show the person what it's for.
+ * Needs no unlocking: the request carries nothing secret.
+ */
+    passkeyRequestInfo(requestJson: string, create: boolean): PasskeyRequestInfo /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_passkey_request_info(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(requestJson, nativeModule().rustbuffer_alloc),
+        FfiConverterBool.lower(create, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypePasskeyRequestInfo.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
     }
     
 /**
@@ -4795,6 +5145,9 @@ const FfiConverterSequenceTypeConflictCopy = new FfiConverterArray(FfiConverterT
 // FfiConverter for bigint | undefined
 const FfiConverterOptionalInt64 = new FfiConverterOptional(FfiConverterInt64);
 
+// FfiConverter for Array<PasskeyEntry>
+const FfiConverterSequenceTypePasskeyEntry = new FfiConverterArray(FfiConverterTypePasskeyEntry);
+
 // FfiConverter for SyncStatus | undefined
 const FfiConverterOptionalTypeSyncStatus = new FfiConverterOptional(FfiConverterTypeSyncStatus);
 
@@ -4925,6 +5278,21 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_opened() !== 77) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_opened");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_passkey_create() !== 5314) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_passkey_create");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_passkey_entries() !== 41742) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_passkey_entries");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_passkey_get() !== 38648) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_passkey_get");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_passkey_matches() !== 52854) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_passkey_matches");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_passkey_request_info() !== 55103) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_passkey_request_info");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_password_check() !== 61881) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_password_check");
     }
@@ -5038,6 +5406,10 @@ export default Object.freeze({
     FfiConverterTypeKeyError,
     FfiConverterTypeKeyloError,
     FfiConverterTypeMobileSettings,
+    FfiConverterTypePasskeyCaller,
+    FfiConverterTypePasskeyCreated,
+    FfiConverterTypePasskeyEntry,
+    FfiConverterTypePasskeyRequestInfo,
     FfiConverterTypePlatformKeys,
     FfiConverterTypeRestoreReport,
     FfiConverterTypeSecretDetail,

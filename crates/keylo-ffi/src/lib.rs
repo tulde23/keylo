@@ -28,6 +28,8 @@ mod tools;
 pub use tools::*;
 mod autofill;
 pub use autofill::*;
+mod passkey;
+pub use passkey::*;
 
 // ---------------------------------------------------------------------------------------------
 // Errors

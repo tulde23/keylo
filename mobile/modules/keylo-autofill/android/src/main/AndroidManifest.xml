@@ -12,7 +12,20 @@
       <meta-data android:name="android.autofill" android:resource="@xml/keylo_autofill_service" />
     </service>
 
-    <!-- The fill screen: unlock, pick a login, fill. Its own task, so the app being filled stays put. -->
+    <!-- Android 14+'s passkey screen asks this service to make passkeys and sign in with them. -->
+    <service
+      android:name="dev.keylo.autofill.KeyloPasskeyService"
+      android:label="Keylo"
+      android:enabled="@bool/keylo_passkeys_enabled"
+      android:exported="true"
+      android:permission="android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE">
+      <intent-filter>
+        <action android:name="android.service.credentials.CredentialProviderService" />
+      </intent-filter>
+      <meta-data android:name="android.credentials.provider" android:resource="@xml/keylo_credential_provider" />
+    </service>
+
+    <!-- The fill screen (also the passkey screen): unlock, pick a login, fill. Its own task, so the app being filled stays put. -->
     <activity
       android:name="dev.keylo.autofill.AutofillActivity"
       android:exported="false"

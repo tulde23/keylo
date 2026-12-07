@@ -486,6 +486,31 @@ RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_search(uint64_t ptr, RustBu
 RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_values(uint64_t ptr, RustBuffer name, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSKEY_CREATE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSKEY_CREATE
+RustBuffer uniffi_keylo_ffi_fn_method_vault_passkey_create(uint64_t ptr, RustBuffer request_json, RustBuffer caller, RustBuffer folder, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSKEY_ENTRIES
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSKEY_ENTRIES
+RustBuffer uniffi_keylo_ffi_fn_method_vault_passkey_entries(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSKEY_GET
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSKEY_GET
+RustBuffer uniffi_keylo_ffi_fn_method_vault_passkey_get(uint64_t ptr, RustBuffer name, RustBuffer request_json, RustBuffer caller, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSKEY_MATCHES
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSKEY_MATCHES
+RustBuffer uniffi_keylo_ffi_fn_method_vault_passkey_matches(uint64_t ptr, RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSKEY_REQUEST_INFO
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSKEY_REQUEST_INFO
+RustBuffer uniffi_keylo_ffi_fn_method_vault_passkey_request_info(uint64_t ptr, RustBuffer request_json, int8_t create, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SET_SYNC_LOCATION
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SET_SYNC_LOCATION
 void uniffi_keylo_ffi_fn_method_vault_set_sync_location(uint64_t ptr, RustBuffer location, RustCallStatus *_Nonnull out_status
@@ -1117,6 +1142,36 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_autofill_search(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_VALUES
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_VALUES
 uint16_t uniffi_keylo_ffi_checksum_method_vault_autofill_values(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PASSKEY_CREATE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PASSKEY_CREATE
+uint16_t uniffi_keylo_ffi_checksum_method_vault_passkey_create(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PASSKEY_ENTRIES
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PASSKEY_ENTRIES
+uint16_t uniffi_keylo_ffi_checksum_method_vault_passkey_entries(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PASSKEY_GET
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PASSKEY_GET
+uint16_t uniffi_keylo_ffi_checksum_method_vault_passkey_get(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PASSKEY_MATCHES
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PASSKEY_MATCHES
+uint16_t uniffi_keylo_ffi_checksum_method_vault_passkey_matches(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PASSKEY_REQUEST_INFO
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PASSKEY_REQUEST_INFO
+uint16_t uniffi_keylo_ffi_checksum_method_vault_passkey_request_info(void
     
 );
 #endif
