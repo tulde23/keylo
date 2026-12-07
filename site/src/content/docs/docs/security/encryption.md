@@ -26,7 +26,9 @@ a SQLite database (`keylo.db`):
 - **Large values** (over 64 KB) go in encrypted files under `blobs/`.
 - **What stays readable.** A few files next to the vault mention secrets by name, never by value:
   the activity log, pins and recent secrets, per-secret rules and access-key grants. Anything that can
-  read your data folder can see those names and how many secrets you have.
+  read your data folder can see those names and how many secrets you have. On a phone, **Suggest
+  before unlocking** keeps a short list of logins outside the vault; see
+  [Autofill](#autofill-on-the-phone) below.
 
 <figure class="diagram" data-diagram="key-hierarchy">
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 330" role="img" aria-label="The operating system&#x27;s protected store (DPAPI, the Keychain, the Secret Service keyring, the Android Keystore or the Secure Enclave) wraps a random 256-bit vault key. HKDF-SHA256 derives sub-keys from it, and each value is encrypted with AES-256-GCM and bound to its entry in keylo.db. An optional master passphrase, through Argon2id, also wraps the vault key.">
@@ -86,6 +88,8 @@ against.
 
 On mobile, the vault key is held in memory only while Keylo is unlocked. The key that wraps it
 never leaves the secure hardware. Removing the device's screen lock makes the Android key unusable.
+
+### Autofill on the phone
 
 Autofill uses the same vault and key. On Android, the fill screen is part of the Keylo app. On
 iPhone, AutoFill is a separate extension that Keylo ships inside the app. It's signed by the same team
