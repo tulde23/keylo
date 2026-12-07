@@ -3,7 +3,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Linking } from 'react-native';
+import { AppState, Linking } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { IntroProvider } from './src/brand/Intro';
@@ -56,9 +56,15 @@ function Main() {
 
   // Sync in the background while unlocked and on screen; lists reload when something arrived.
   useBackgroundSync(unlocked, revision);
-  // Android's autofill suggestions name logins from an index kept while unlocked.
+  // Autofill suggestions name logins from an index kept while unlocked (Android's sealed index; iOS's
+  // credential identity store). Rewritten on unlock, on a change, and on coming back to Keylo: iOS
+  // only takes the logins while Keylo is turned on in AutoFill & Passwords, which is often done in
+  // the Settings app after unlocking.
   useEffect(() => {
-    if (unlocked) refreshAutofillIndex();
+    if (!unlocked) return;
+    refreshAutofillIndex();
+    const sub = AppState.addEventListener('change', (state) => state === 'active' && refreshAutofillIndex());
+    return () => sub.remove();
   }, [unlocked, revision]);
   useEffect(() => onSynced((r) => r && (r.received > 0 || r.conflicts.length > 0) && changed()), [changed]);
 

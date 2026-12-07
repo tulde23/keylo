@@ -55,6 +55,7 @@ public class KeyloAutofillModule: Module {
     }
     Function("showsMatches") { KeyloAutofillModule.showsMatches }
     Function("setShowsMatches") { (show: Bool) -> Bool in
+      KeyloAutofillModule.shared?.set(show, forKey: KeyloAutofillModule.showKey)
       UserDefaults.standard.set(show, forKey: KeyloAutofillModule.showKey)
       if !show {
         ASCredentialIdentityStore.shared.removeAllCredentialIdentities { _, _ in }
@@ -67,13 +68,32 @@ public class KeyloAutofillModule: Module {
   }
 
   static let showKey = "keylo.autofill.showMatches"
+  /// Settings the AutoFill extension reads too (it can't see the app's own defaults).
+  static let shared = UserDefaults(suiteName: "group.dev.keylo.app")
 
   static var showsMatches: Bool {
-    UserDefaults.standard.object(forKey: showKey) as? Bool ?? true
+    if let show = shared?.object(forKey: showKey) as? Bool { return show }
+    // Set before it moved to the shared settings: move it there.
+    let show = UserDefaults.standard.object(forKey: showKey) as? Bool ?? true
+    shared?.set(show, forKey: showKey)
+    return show
+  }
+
+  /// "www.github.com" → "github.com"; "app.example.co.uk" → "example.co.uk", as keylo-ffi's
+  /// site_of (and siteOf on Android): a login is suggested on its site's other addresses too.
+  static func siteOf(_ host: String) -> String {
+    let labels = host.trimmingCharacters(in: .whitespaces).lowercased().split(separator: ".").map(String.init)
+    if labels.count <= 2 { return labels.joined(separator: ".") }
+    let n = labels.count
+    let twoPart = ["co", "com", "org", "net", "ac", "gov", "edu", "ne", "or"]
+    let take = labels[n - 1].count == 2 && twoPart.contains(labels[n - 2]) ? 3 : 2
+    return labels.suffix(take).joined(separator: ".")
   }
 
   /// Replaces iOS's suggestions with the logins in `json` (keylo-ffi's AutofillIndex): one identity
-  /// per login and website, its record id the login's name, so the extension fills that one directly.
+  /// per login and website, and one for that website's site ("gist.github.com" → "github.com") so its
+  /// other addresses suggest it too. Its record id is the login's name, so the extension fills that
+  /// one directly.
   static func register(_ json: String) {
     guard let data = json.data(using: .utf8),
       let index = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -85,9 +105,11 @@ public class KeyloAutofillModule: Module {
       guard let name = login["name"] as? String else { continue }
       let user = login["username"] as? String ?? ""
       for host in login["hosts"] as? [String] ?? [] where !host.isEmpty {
-        guard seen.insert("\(name)\u{0}\(host)").inserted else { continue }
-        let service = ASCredentialServiceIdentifier(identifier: host, type: .domain)
-        identities.append(ASPasswordCredentialIdentity(serviceIdentifier: service, user: user, recordIdentifier: name))
+        for domain in [host, siteOf(host)] {
+          guard seen.insert("\(name)\u{0}\(domain)").inserted else { continue }
+          let service = ASCredentialServiceIdentifier(identifier: domain, type: .domain)
+          identities.append(ASPasswordCredentialIdentity(serviceIdentifier: service, user: user, recordIdentifier: name))
+        }
       }
     }
     // The logins picked for a site come first there.
