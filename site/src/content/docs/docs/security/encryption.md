@@ -82,6 +82,13 @@ against.
 On mobile, the vault key is held in memory only while Keylo is unlocked. The key that wraps it
 never leaves the secure hardware. Removing the device's screen lock makes the Android key unusable.
 
+Autofill uses the same vault and key. On Android, the fill screen is part of the Keylo app. On
+iPhone, AutoFill is a separate extension that Keylo ships inside the app. It's signed by the same team
+and shares two things with the app: Keylo's Keychain access group (where the Secure Enclave key lives)
+and an App Group folder (where the encrypted vault lives). The extension asks for Face ID, Touch ID or
+the passcode on every fill, unwraps the vault key in its own process, and locks again when it closes.
+It never registers your logins with the system's suggestion store.
+
 ### The master passphrase
 
 On Windows and macOS you can add a **master passphrase**. Keylo stretches it with **Argon2id** and

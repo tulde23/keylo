@@ -60,7 +60,9 @@ your computer arrive with [sync](/docs/sync/). You set icons and colors in the d
 
 ## Fill passwords in other apps
 
-On Android, Keylo can fill sign-in forms in other apps and in your browser.
+Keylo can fill sign-in forms in other apps and in your browser.
+
+### On Android
 
 1. Open **Settings → Fill passwords in other apps**. Android's autofill settings open.
 2. Choose **Keylo**.
@@ -78,7 +80,21 @@ next time.
   fill.
 - Keylo only offers logins; it never fills cards or addresses.
 
-On iPhone, AutoFill from Keylo is coming soon.
+### On iPhone
+
+1. Open the Settings app, then **General → AutoFill & Passwords**. In Keylo, **Settings → Fill
+   passwords in other apps** takes you there.
+2. Turn on **Keylo**.
+
+Then, when you tap a sign-in field in an app or in Safari, choose **Keylo** above the keyboard (or
+tap the key icon). Confirm with Face ID, Touch ID or your passcode, and pick a login. The logins for
+that website come first, and you can search for any other.
+
+- Keylo asks it's you every time, and locks again when it's done.
+- Keylo doesn't put your logins in the iPhone's suggestions above the keyboard, so you always pick
+  from Keylo itself.
+- The iPhone doesn't let other apps save new logins as you sign in. Add them in Keylo.
+- Open Keylo once after you update it, before you use AutoFill.
 
 ## Shortcuts and links
 
@@ -161,7 +177,7 @@ default). **Lock now** in Settings locks it at once.
 |---|---|
 | Lock Keylo | How long Keylo can be off screen before it locks |
 | Clear copied values | 15 seconds, 30 seconds (the default), 1 minute or 2 minutes |
-| Fill passwords in other apps | Android: choose Keylo as the phone's autofill service |
+| Fill passwords in other apps | Android: choose Keylo as the phone's autofill service. iPhone: turn on Keylo in AutoFill & Passwords |
 | Check passwords | Weak, reused and old passwords, and logins without a one-time code |
 | Backup | Make an encrypted backup, or restore one. Shows when you last made one |
 | Import from another app | Bring in a CSV export from another password manager |

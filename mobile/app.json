@@ -89,7 +89,8 @@
         }
       ],
       "expo-sharing",
-      "./plugins/withAppShortcuts"
+      "./plugins/withAppShortcuts",
+      "./plugins/withAutofillExtension"
     ],
     "web": {
       "favicon": "./assets/favicon.png"

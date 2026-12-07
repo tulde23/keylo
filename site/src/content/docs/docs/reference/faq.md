@@ -54,9 +54,9 @@ Yes, for phones and tablets. The Android app is in testing, and the iPhone app i
 
 ## Is there a browser extension or autofill?
 
-On Android, yes: the mobile app fills passwords in other apps and in your browser. See
-[Fill passwords in other apps](/docs/mobile-app/#fill-passwords-in-other-apps). AutoFill on iPhone
-and a desktop browser extension aren't available yet.
+On your phone, yes: the mobile app fills passwords in other apps and in your browser, on Android and
+iPhone. See [Fill passwords in other apps](/docs/mobile-app/#fill-passwords-in-other-apps). A desktop
+browser extension isn't available yet.
 
 ## What happens if I lose my computer?
 

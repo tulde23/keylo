@@ -18,12 +18,15 @@ export interface AutofillRequest {
 }
 
 /**
- * Autofill on Android: Keylo as the phone's autofill service (modules/keylo-autofill/android). On
- * iOS the module isn't there (AutoFill there is a separate extension), so this is null.
+ * Autofill: on Android, Keylo as the phone's autofill service (modules/keylo-autofill/android); on
+ * iOS, whether Keylo is turned on in AutoFill & Passwords (the filling there is the KeyloAutofill
+ * extension, mobile/targets/autofill, so request/fill/done/cancel do nothing). Null in a build
+ * without the module.
  */
 interface KeyloAutofillNative {
   isSupported(): boolean;
   isEnabled(): boolean;
+  /** False when there's no screen to open (iOS 16): say where the setting is instead. */
   openSettings(): boolean;
   request(): AutofillRequest | null;
   fill(title: string, username: string | null, password: string | null): boolean;
