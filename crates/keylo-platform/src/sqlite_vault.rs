@@ -621,7 +621,7 @@ fn clean(attributes: &BTreeMap<String, String>) -> BTreeMap<String, String> {
 
 /// The HMAC over a row's details and its sealed value (length-prefixed, so fields can't run together).
 fn mac_of(mac_key: &[u8], id: &str, target: &str, user: Option<&str>, comment: Option<&str>, when: &str, attributes: &str, summary: &[u8], value: &[u8]) -> Vec<u8> {
-    let mut m = <Hmac<Sha256> as Mac>::new_from_slice(mac_key).expect("HMAC takes any key length");
+    let mut m = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(mac_key).expect("HMAC takes any key length");
     let mut field = |b: &[u8]| {
         m.update(&(b.len() as u64).to_le_bytes());
         m.update(b);
@@ -649,7 +649,7 @@ fn verify_v2(mac_key: &[u8], r: &Row) -> Result<()> {
 
 /// The HMAC over a schema 3 row: its id, name hash, sealed details and sealed value.
 fn mac_v3(mac_key: &[u8], id: &str, index: &str, details: &[u8], value: &[u8]) -> Vec<u8> {
-    let mut m = <Hmac<Sha256> as Mac>::new_from_slice(mac_key).expect("HMAC takes any key length");
+    let mut m = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(mac_key).expect("HMAC takes any key length");
     let mut field = |b: &[u8]| {
         m.update(&(b.len() as u64).to_le_bytes());
         m.update(b);
@@ -665,7 +665,7 @@ fn mac_v3(mac_key: &[u8], id: &str, index: &str, details: &[u8], value: &[u8]) -
 /// Where a name is filed: a keyed hash of it, lowercased as SQLite's NOCASE does (ASCII only), so a
 /// lookup is case-insensitive as before and the file never shows the name.
 fn index_of(index_key: &[u8], target: &str) -> String {
-    let mut m = <Hmac<Sha256> as Mac>::new_from_slice(index_key).expect("HMAC takes any key length");
+    let mut m = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(index_key).expect("HMAC takes any key length");
     m.update(b"keylo:vault:name:v1\0");
     m.update(target.to_ascii_lowercase().as_bytes());
     let mut out = String::from("h");
@@ -804,7 +804,7 @@ pub(crate) fn meta_value(conn: &Connection, key: &str) -> Result<Vec<u8>> {
 /// every row's id and HMAC (in id order). The counter lets a spliced-in older row be told from the
 /// current one; binding schema and protection stops them being downgraded unnoticed.
 fn state_mac(conn: &Connection, mac_key: &[u8]) -> Result<Vec<u8>> {
-    let mut m = <Hmac<Sha256> as Mac>::new_from_slice(mac_key).expect("HMAC takes any key length");
+    let mut m = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(mac_key).expect("HMAC takes any key length");
     let mut field = |b: &[u8]| {
         m.update(&(b.len() as u64).to_le_bytes());
         m.update(b);
@@ -846,7 +846,7 @@ fn check_state(conn: &Connection, mac_key: &[u8]) -> Result<()> {
 
 /// Keylo 2.0's record, kept only to verify a 2.0 vault before upgrading it.
 fn legacy_manifest(conn: &Connection, mac_key: &[u8]) -> Result<Vec<u8>> {
-    let mut m = <Hmac<Sha256> as Mac>::new_from_slice(mac_key).expect("HMAC takes any key length");
+    let mut m = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(mac_key).expect("HMAC takes any key length");
     m.update(b"keylo:vault:manifest:v1");
     let mut stmt = conn.prepare("SELECT id, mac FROM items ORDER BY id").map_err(db_err)?;
     let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?))).map_err(db_err)?;
