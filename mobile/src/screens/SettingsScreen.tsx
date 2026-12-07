@@ -108,7 +108,7 @@ export default function SettingsScreen() {
                 : "This phone doesn't let apps fill passwords.");
             }} />
           {Platform.OS === 'android' && (
-            <Row icon="eye" label="Show matching logins" value={showMatches ? 'On' : 'Off'} testID="settings-autofill-matches"
+            <Row icon="eye" label="Suggest before unlocking" value={showMatches ? 'On' : 'Off'} testID="settings-autofill-matches"
               onPress={() => {
                 const next = !showMatches;
                 KeyloAutofill?.setShowsMatches(next);
@@ -120,8 +120,8 @@ export default function SettingsScreen() {
         {Platform.OS === 'android' && autofill && (
           <Text style={[styles.footer, { color: t.muted, marginTop: -12 }]}>
             {showMatches
-              ? 'Logins for the site show by name under the field, before you unlock. Keylo keeps their names and usernames (never passwords, and no app-only secrets) encrypted on this phone for that.'
-              : 'Only "Fill with Keylo" shows under a field. Nothing about your logins is kept outside the vault.'}
+              ? 'Logins for the site show by name under the field, and Web profiles fill names and addresses, before you unlock. Keylo keeps their names, usernames and profile details (never passwords, and no app-only secrets) encrypted on this phone for that.'
+              : 'Only "Fill with Keylo" shows under a field, and Web profiles aren’t offered. Nothing from your vault is kept outside it.'}
           </Text>
         )}
         </>

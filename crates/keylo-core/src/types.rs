@@ -283,6 +283,26 @@ pub fn built_in() -> Vec<SecretTypeDefinition> {
                 f("ssn_card", "Social Security card", Image),
             ],
         ),
+        // What a browser's address form asks for, filled without unlocking: every field but the
+        // notes is plain Text (readable while Keylo is locked). Not for ID numbers: that's Identity.
+        t(
+            "web_profile",
+            "Web profile",
+            "Globe24",
+            vec![
+                f("full_name", "Full name", Text),
+                f("email", "Email", Text),
+                f("phone", "Phone", Text),
+                f("company", "Company", Text),
+                f("address_line1", "Address", Text),
+                f("address_line2", "Address line 2", Text),
+                f("city", "City", Text),
+                f("region", "State or region", Text),
+                f("postal_code", "ZIP or postal code", Text),
+                f("country", "Country", Text),
+                f("notes", "Private notes", SecretText),
+            ],
+        ),
         t(
             "bank_account",
             "Bank account",
@@ -721,7 +741,7 @@ mod tests {
             assert!(t.fields.iter().filter(|f| f.kind == FieldKind::Username).count() <= 1, "{}", t.id);
             assert!(!all[..i].iter().any(|u| u.id == t.id), "duplicate {}", t.id);
         }
-        assert!(all.iter().any(|t| t.id == "credit_card") && all.iter().any(|t| t.id == "identity") && all.len() == 15);
+        assert!(all.iter().any(|t| t.id == "credit_card") && all.iter().any(|t| t.id == "identity") && all.iter().any(|t| t.id == "web_profile") && all.len() == 16);
     }
 
     #[test]

@@ -63,7 +63,7 @@ export default function VaultUnlock({ info, onUnlocked }: { info: AppInfo; onUnl
           </button>
         )}
         {error && <p className="error-text">{error}</p>}
-        <p className="lock-footer">Agents never see your secrets' values.<br />Keylo {info.version}</p>
+        <p className="lock-footer">Encrypted on your devices. Only you see your secrets.<br />Keylo {info.version}</p>
       </div>
     </main>
   );

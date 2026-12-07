@@ -262,9 +262,107 @@ const FfiConverterTypeAutofillIndexPick = (() => {
     return new FFIConverter();
 })();
 
+/**
+ * One field of a Web profile: its id ("full_name", "postal_code"…) and value.
+ */
+export type AutofillProfileValue = {
+    field: string,
+    value: string
+}
+
+/**
+ * Generated factory for {@link AutofillProfileValue} record objects.
+ */
+export const AutofillProfileValue = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<AutofillProfileValue, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<AutofillProfileValue>,
+    });
+})();
+
+const FfiConverterTypeAutofillProfileValue = (() => {
+    type TypeName = AutofillProfileValue;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                field: FfiConverterString.readFromCursor(c), 
+                value: FfiConverterString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.field, c);
+            FfiConverterString.writeIntoCursor(value.value, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.field) +
+             FfiConverterString.allocationSize(value.value);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * A Web profile, for address and contact forms. Its fields are plain Text (readable without
+ * unlocking), so the phone fills them without asking. The private notes are never included.
+ */
+export type AutofillIndexProfile = {
+    name: string,
+    title: string,
+    values: Array<AutofillProfileValue>
+}
+
+/**
+ * Generated factory for {@link AutofillIndexProfile} record objects.
+ */
+export const AutofillIndexProfile = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<AutofillIndexProfile, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<AutofillIndexProfile>,
+    });
+})();
+
+const FfiConverterTypeAutofillIndexProfile = (() => {
+    type TypeName = AutofillIndexProfile;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                name: FfiConverterString.readFromCursor(c), 
+                title: FfiConverterString.readFromCursor(c), 
+                values: FfiConverterSequenceTypeAutofillProfileValue.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.name, c);
+            FfiConverterString.writeIntoCursor(value.title, c);
+            FfiConverterSequenceTypeAutofillProfileValue.writeIntoCursor(value.values, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.name) +
+             FfiConverterString.allocationSize(value.title) +
+             FfiConverterSequenceTypeAutofillProfileValue.allocationSize(value.values);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
 export type AutofillIndex = {
     logins: Array<AutofillIndexLogin>,
-    picks: Array<AutofillIndexPick>
+    picks: Array<AutofillIndexPick>,
+    profiles: Array<AutofillIndexProfile>
 }
 
 /**
@@ -289,16 +387,19 @@ const FfiConverterTypeAutofillIndex = (() => {
         readFromCursor(c: UniffiCursor): TypeName {
             return {
                 logins: FfiConverterSequenceTypeAutofillIndexLogin.readFromCursor(c), 
-                picks: FfiConverterSequenceTypeAutofillIndexPick.readFromCursor(c)
+                picks: FfiConverterSequenceTypeAutofillIndexPick.readFromCursor(c), 
+                profiles: FfiConverterSequenceTypeAutofillIndexProfile.readFromCursor(c)
             };
         }
         writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             FfiConverterSequenceTypeAutofillIndexLogin.writeIntoCursor(value.logins, c);
             FfiConverterSequenceTypeAutofillIndexPick.writeIntoCursor(value.picks, c);
+            FfiConverterSequenceTypeAutofillIndexProfile.writeIntoCursor(value.profiles, c);
         }
         allocationSize(value: TypeName): number {
             return FfiConverterSequenceTypeAutofillIndexLogin.allocationSize(value.logins) +
-             FfiConverterSequenceTypeAutofillIndexPick.allocationSize(value.picks);
+             FfiConverterSequenceTypeAutofillIndexPick.allocationSize(value.picks) +
+             FfiConverterSequenceTypeAutofillIndexProfile.allocationSize(value.profiles);
             
         }
     };
@@ -4634,6 +4735,12 @@ const FfiConverterSequenceTypeAutofillIndexLogin = new FfiConverterArray(FfiConv
 // FfiConverter for Array<AutofillIndexPick>
 const FfiConverterSequenceTypeAutofillIndexPick = new FfiConverterArray(FfiConverterTypeAutofillIndexPick);
 
+// FfiConverter for Array<AutofillProfileValue>
+const FfiConverterSequenceTypeAutofillProfileValue = new FfiConverterArray(FfiConverterTypeAutofillProfileValue);
+
+// FfiConverter for Array<AutofillIndexProfile>
+const FfiConverterSequenceTypeAutofillIndexProfile = new FfiConverterArray(FfiConverterTypeAutofillIndexProfile);
+
 // FfiConverter for Array<HealthFinding>
 const FfiConverterSequenceTypeHealthFinding = new FfiConverterArray(FfiConverterTypeHealthFinding);
 
@@ -4913,7 +5020,9 @@ export default Object.freeze({
     FfiConverterTypeAutofillIndex,
     FfiConverterTypeAutofillIndexLogin,
     FfiConverterTypeAutofillIndexPick,
+    FfiConverterTypeAutofillIndexProfile,
     FfiConverterTypeAutofillMatch,
+    FfiConverterTypeAutofillProfileValue,
     FfiConverterTypeAutofillValues,
     FfiConverterTypeBackupPreview,
     FfiConverterTypeBackupResult,

@@ -2248,12 +2248,14 @@ public func FfiConverterTypeVault_lower(_ value: Vault) -> UInt64 {
 public struct AutofillIndex: Equatable, Hashable {
     public var logins: [AutofillIndexLogin]
     public var picks: [AutofillIndexPick]
+    public var profiles: [AutofillIndexProfile]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(logins: [AutofillIndexLogin], picks: [AutofillIndexPick]) {
+    public init(logins: [AutofillIndexLogin], picks: [AutofillIndexPick], profiles: [AutofillIndexProfile]) {
         self.logins = logins
         self.picks = picks
+        self.profiles = profiles
     }
 
     
@@ -2273,13 +2275,15 @@ public struct FfiConverterTypeAutofillIndex: FfiConverterRustBuffer {
         return
             try AutofillIndex(
                 logins: FfiConverterSequenceTypeAutofillIndexLogin.read(from: &buf), 
-                picks: FfiConverterSequenceTypeAutofillIndexPick.read(from: &buf)
+                picks: FfiConverterSequenceTypeAutofillIndexPick.read(from: &buf), 
+                profiles: FfiConverterSequenceTypeAutofillIndexProfile.read(from: &buf)
         )
     }
 
     public static func write(_ value: AutofillIndex, into buf: inout [UInt8]) {
         FfiConverterSequenceTypeAutofillIndexLogin.write(value.logins, into: &buf)
         FfiConverterSequenceTypeAutofillIndexPick.write(value.picks, into: &buf)
+        FfiConverterSequenceTypeAutofillIndexProfile.write(value.profiles, into: &buf)
     }
 }
 
@@ -2440,6 +2444,68 @@ public func FfiConverterTypeAutofillIndexPick_lower(_ value: AutofillIndexPick) 
 
 
 /**
+ * A Web profile, for address and contact forms. Its fields are plain Text (readable without
+ * unlocking), so the phone fills them without asking. The private notes are never included.
+ */
+public struct AutofillIndexProfile: Equatable, Hashable {
+    public var name: String
+    public var title: String
+    public var values: [AutofillProfileValue]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(name: String, title: String, values: [AutofillProfileValue]) {
+        self.name = name
+        self.title = title
+        self.values = values
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AutofillIndexProfile: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAutofillIndexProfile: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AutofillIndexProfile {
+        return
+            try AutofillIndexProfile(
+                name: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                values: FfiConverterSequenceTypeAutofillProfileValue.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AutofillIndexProfile, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterSequenceTypeAutofillProfileValue.write(value.values, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAutofillIndexProfile_lift(_ buf: RustBuffer) throws -> AutofillIndexProfile {
+    return try FfiConverterTypeAutofillIndexProfile.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAutofillIndexProfile_lower(_ value: AutofillIndexProfile) -> RustBuffer {
+    return FfiConverterTypeAutofillIndexProfile.lower(value)
+}
+
+
+/**
  * A login that fits the request, and why.
  */
 public struct AutofillMatch: Equatable, Hashable {
@@ -2499,6 +2565,63 @@ public func FfiConverterTypeAutofillMatch_lift(_ buf: RustBuffer) throws -> Auto
 #endif
 public func FfiConverterTypeAutofillMatch_lower(_ value: AutofillMatch) -> RustBuffer {
     return FfiConverterTypeAutofillMatch.lower(value)
+}
+
+
+/**
+ * One field of a Web profile: its id ("full_name", "postal_code"…) and value.
+ */
+public struct AutofillProfileValue: Equatable, Hashable {
+    public var field: String
+    public var value: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(field: String, value: String) {
+        self.field = field
+        self.value = value
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AutofillProfileValue: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAutofillProfileValue: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AutofillProfileValue {
+        return
+            try AutofillProfileValue(
+                field: FfiConverterString.read(from: &buf), 
+                value: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AutofillProfileValue, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.field, into: &buf)
+        FfiConverterString.write(value.value, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAutofillProfileValue_lift(_ buf: RustBuffer) throws -> AutofillProfileValue {
+    return try FfiConverterTypeAutofillProfileValue.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAutofillProfileValue_lower(_ value: AutofillProfileValue) -> RustBuffer {
+    return FfiConverterTypeAutofillProfileValue.lower(value)
 }
 
 
@@ -5211,6 +5334,31 @@ fileprivate struct FfiConverterSequenceTypeAutofillIndexPick: FfiConverterRustBu
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeAutofillIndexProfile: FfiConverterRustBuffer {
+    typealias SwiftType = [AutofillIndexProfile]
+
+    public static func write(_ value: [AutofillIndexProfile], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAutofillIndexProfile.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [AutofillIndexProfile] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [AutofillIndexProfile]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAutofillIndexProfile.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeAutofillMatch: FfiConverterRustBuffer {
     typealias SwiftType = [AutofillMatch]
 
@@ -5228,6 +5376,31 @@ fileprivate struct FfiConverterSequenceTypeAutofillMatch: FfiConverterRustBuffer
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeAutofillMatch.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeAutofillProfileValue: FfiConverterRustBuffer {
+    typealias SwiftType = [AutofillProfileValue]
+
+    public static func write(_ value: [AutofillProfileValue], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAutofillProfileValue.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [AutofillProfileValue] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [AutofillProfileValue]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAutofillProfileValue.read(from: &buf))
         }
         return seq
     }

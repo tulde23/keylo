@@ -89,6 +89,15 @@ and an App Group folder (where the encrypted vault lives). The extension asks fo
 the passcode on every fill, unwraps the vault key in its own process, and locks again when it closes.
 It never registers your logins with the system's suggestion store.
 
+To make suggestions before you unlock, Android's autofill service reads a small index the app writes
+while it's unlocked. The index holds login names, usernames and websites, the plain fields of
+Web profiles, and a record of which profile you picked on each form. It never holds passwords,
+profile notes or app-only secrets. Each form in that record is keyed by a SHA-256 hash of its site
+and its fields, not by the site's name. The index lives in Keylo's private files and is excluded
+from backups. It's sealed with AES-256-GCM under an Android Keystore key that needs no fingerprint,
+because the service must read it while the vault is locked. Turning off **Suggest before unlocking**
+deletes it.
+
 ### The master passphrase
 
 On Windows and macOS you can add a **master passphrase**. Keylo stretches it with **Argon2id** and

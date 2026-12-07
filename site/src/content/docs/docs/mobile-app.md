@@ -80,12 +80,27 @@ and search. Keylo remembers your choice for that site or app next time.
 - To show logins by name before you unlock, Keylo keeps their names, usernames and websites on this
   phone, encrypted with a key from the phone's secure hardware. It never keeps passwords there, and
   leaves out [app-only](/docs/app-only/) secrets: those show only after you unlock.
-  To turn this off, open **Settings → Show matching logins**. Then only **Fill with Keylo** shows.
+  To turn this off, open **Settings → Suggest before unlocking**. Then only **Fill with Keylo** shows.
 - After you sign in somewhere new, Android may offer to **save** the login to Keylo (Android 9 and
   later). You can name it and choose a folder.
 - In Chrome, choose **Autofill using another service** in Chrome's settings, so Chrome lets Keylo
   fill.
-- Keylo only fills logins. It doesn't fill cards or addresses yet.
+- Keylo doesn't fill cards yet.
+
+#### Fill names and addresses
+
+Keep your name, email, phone and address in a [Web profile](/docs/organize/#web-profile). When you
+tap a field in a contact or address form, your profiles show under it, like **Home · Alex Sample**.
+Tap one and Keylo fills the whole form. It doesn't ask you to unlock: a profile's details aren't
+secrets.
+
+- Keylo remembers which profile you picked for each form and offers just that one next time. To
+  recognize the form, it keeps a hash of the form's fields and site, never the site's name, encrypted
+  on this phone.
+- Its **Private notes** are never filled.
+- Profiles in an [app-only](/docs/app-only/) folder aren't offered.
+- **Settings → Suggest before unlocking** turns this off, along with the logins shown by name.
+- Only on Android for now. The iPhone fills logins only.
 
 ### On iPhone
 
@@ -186,7 +201,7 @@ default). **Lock now** in Settings locks it at once.
 | Lock Keylo | How long Keylo can be off screen before it locks |
 | Clear copied values | 15 seconds, 30 seconds (the default), 1 minute or 2 minutes |
 | Fill passwords in other apps | Android: choose Keylo as the phone's autofill service. iPhone: turn on Keylo in AutoFill & Passwords |
-| Show matching logins | Android: name the matching logins under a form before you unlock. On by default |
+| Suggest before unlocking | Android: name the matching logins under a form, and offer your Web profiles, before you unlock. On by default |
 | Check passwords | Weak, reused and old passwords, and logins without a one-time code |
 | Backup | Make an encrypted backup, or restore one. Shows when you last made one |
 | Import from another app | Bring in a CSV export from another password manager |

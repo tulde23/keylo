@@ -16,6 +16,9 @@ import javax.crypto.spec.GCMParameterSpec
 /** A login the service can offer by name: never its password. */
 data class IndexedLogin(val name: String, val title: String, val username: String?, val hosts: List<String>, val apps: List<String>)
 
+/** A Web profile: its plain fields by id ("full_name", "postal_code"…). Never its private notes. */
+data class IndexedProfile(val name: String, val title: String, val values: Map<String, String>)
+
 /**
  * What the autofill service knows while Keylo is locked, so it can offer matching logins by name
  * under a form: each login's name, username and addresses, and the logins picked for each app or
@@ -43,35 +46,52 @@ object AutofillIndex {
 
   fun write(context: Context, json: String) {
     if (!showsMatches(context)) return
+    seal(context, FILE, json)
+  }
+
+  /** Writes `text` to a private file, encrypted with the Keystore key. */
+  internal fun seal(context: Context, name: String, text: String) {
     try {
       val cipher = Cipher.getInstance("AES/GCM/NoPadding")
       cipher.init(Cipher.ENCRYPT_MODE, key())
-      val sealed = cipher.doFinal(json.toByteArray(Charsets.UTF_8))
+      val sealed = cipher.doFinal(text.toByteArray(Charsets.UTF_8))
       val iv = cipher.iv
-      val tmp = File(context.noBackupFilesDir, "$FILE.tmp")
+      val tmp = File(context.noBackupFilesDir, "$name.tmp")
       tmp.writeBytes(byteArrayOf(iv.size.toByte()) + iv + sealed)
-      tmp.renameTo(File(context.noBackupFilesDir, FILE))
+      tmp.renameTo(File(context.noBackupFilesDir, name))
     } catch (e: Exception) {
-      Log.w(TAG, "Couldn't keep the autofill index", e)
+      Log.w(TAG, "Couldn't write $name", e)
     }
   }
 
-  fun clear(context: Context) {
-    File(context.noBackupFilesDir, FILE).delete()
-  }
-
-  private class Index(val logins: List<IndexedLogin>, val picks: Map<String, List<String>>)
-
-  private fun read(context: Context): Index? {
-    if (!showsMatches(context)) return null
-    val file = File(context.noBackupFilesDir, FILE)
+  /** Reads a file [seal] wrote; null when there's none or it can't be read. */
+  internal fun unseal(context: Context, name: String): String? {
+    val file = File(context.noBackupFilesDir, name)
     if (!file.exists()) return null
     return try {
       val bytes = file.readBytes()
       val ivLen = bytes[0].toInt()
       val cipher = Cipher.getInstance("AES/GCM/NoPadding")
       cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 1, ivLen))
-      val json = JSONObject(String(cipher.doFinal(bytes, 1 + ivLen, bytes.size - 1 - ivLen), Charsets.UTF_8))
+      String(cipher.doFinal(bytes, 1 + ivLen, bytes.size - 1 - ivLen), Charsets.UTF_8)
+    } catch (e: Exception) {
+      Log.w(TAG, "Couldn't read $name", e)
+      null
+    }
+  }
+
+  fun clear(context: Context) {
+    File(context.noBackupFilesDir, FILE).delete()
+    FormMemory.clear(context)
+  }
+
+  private class Index(val logins: List<IndexedLogin>, val picks: Map<String, List<String>>, val profiles: List<IndexedProfile>)
+
+  private fun read(context: Context): Index? {
+    if (!showsMatches(context)) return null
+    val text = unseal(context, FILE) ?: return null
+    return try {
+      val json = JSONObject(text)
       val logins = json.optJSONArray("logins").objects().map {
         IndexedLogin(
           name = it.getString("name"),
@@ -82,12 +102,22 @@ object AutofillIndex {
         )
       }
       val picks = json.optJSONArray("picks").objects().associate { it.getString("key") to it.optJSONArray("names").strings() }
-      Index(logins, picks)
+      val profiles = json.optJSONArray("profiles").objects().map {
+        IndexedProfile(
+          name = it.getString("name"),
+          title = it.optString("title", it.getString("name")),
+          values = it.optJSONArray("values").objects().associate { v -> v.getString("field") to v.optString("value") }.filterValues { v -> v.isNotEmpty() },
+        )
+      }.filter { it.values.isNotEmpty() }
+      Index(logins, picks, profiles)
     } catch (e: Exception) {
       Log.w(TAG, "Couldn't read the autofill index", e)
       null
     }
   }
+
+  /** The Web profiles, for address and contact forms. */
+  fun profiles(context: Context): List<IndexedProfile> = read(context)?.profiles.orEmpty()
 
   /** The logins that fit this form, best first, at most `limit`. */
   fun matches(context: Context, webDomain: String?, packageName: String, limit: Int = 3): List<IndexedLogin> {

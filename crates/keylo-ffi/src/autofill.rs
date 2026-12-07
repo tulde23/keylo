@@ -45,11 +45,31 @@ pub struct AutofillIndexPick {
     pub names: Vec<String>,
 }
 
+/// One field of a Web profile: its id ("full_name", "postal_code"…) and value.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AutofillProfileValue {
+    pub field: String,
+    pub value: String,
+}
+
+/// A Web profile, for address and contact forms. Its fields are plain Text (readable without
+/// unlocking), so the phone fills them without asking. The private notes are never included.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AutofillIndexProfile {
+    pub name: String,
+    pub title: String,
+    pub values: Vec<AutofillProfileValue>,
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct AutofillIndex {
     pub logins: Vec<AutofillIndexLogin>,
     pub picks: Vec<AutofillIndexPick>,
+    pub profiles: Vec<AutofillIndexProfile>,
 }
+
+/// The type of contact and address details that fill forms without unlocking.
+pub const PROFILE_TYPE: &str = "web_profile";
 
 /// The types autofill offers and fills: a Login, and a Password (a website's password without a
 /// username). API keys, databases, Wi-Fi, cards and the rest have passwords too, but they don't
@@ -174,7 +194,26 @@ impl Vault {
         let types = self.catalog().all()?;
         let picks: Vec<AutofillIndexPick> = self.lists().autofill.into_iter().map(|(key, names)| AutofillIndexPick { key, names }).collect();
         let mut logins = Vec::new();
+        let mut profiles = Vec::new();
         for s in &self.store.list()? {
+            if s.type_id.as_deref().is_some_and(|t| t.eq_ignore_ascii_case(PROFILE_TYPE)) {
+                let Some(t) = find_type(&types, s.type_id.as_deref()) else { continue };
+                let summary = self.summary(s, &types);
+                if summary.app_only.is_some() {
+                    continue;
+                }
+                // Only the plain Text fields: never a secret one (the notes).
+                let values: Vec<AutofillProfileValue> = t
+                    .fields
+                    .iter()
+                    .filter(|f| f.kind == CoreKind::Text)
+                    .filter_map(|f| s.fields.get(&f.id).filter(|v| !v.trim().is_empty()).map(|v| AutofillProfileValue { field: f.id.clone(), value: v.trim().to_string() }))
+                    .collect();
+                if !values.is_empty() {
+                    profiles.push(AutofillIndexProfile { name: summary.name, title: summary.title, values });
+                }
+                continue;
+            }
             if !fillable(s.type_id.as_deref()) {
                 continue;
             }
@@ -193,7 +232,7 @@ impl Vault {
             }
             logins.push(AutofillIndexLogin { name: summary.name, title: summary.title, username: summary.username, hosts, apps });
         }
-        Ok(AutofillIndex { logins, picks })
+        Ok(AutofillIndex { logins, picks, profiles })
     }
 
     /// Remembers that the person filled `name` into this app or site, so it's offered first next time.

@@ -14,10 +14,21 @@ data class SignInForm(
   /** What the person typed, when Android asks to save. */
   val usernameValue: String? = null,
   val passwordValue: String? = null,
+  /** Contact and address fields a Web profile can fill (none on a plain sign-in form). */
+  val profile: List<ProfileField> = emptyList(),
+  /** The form's shape: each text field's attributes, in order (hashed before it's ever stored). */
+  val shape: List<String> = emptyList(),
 ) {
   val ids: Array<AutofillId> get() = listOfNotNull(username, password).toTypedArray()
-  val isEmpty: Boolean get() = password == null && username == null
+  val isEmpty: Boolean get() = password == null && username == null && profile.isEmpty()
+  val hasLogin: Boolean get() = password != null || username != null
 }
+
+/** What a contact or address field holds. */
+enum class ProfileKind { Name, Given, Family, Email, Phone, Company, Street, Line1, Line2, City, Region, Postal, Country }
+
+/** A field a Web profile can fill: its kind, and `key`, its attributes (to remember how a form maps). */
+data class ProfileField(val id: AutofillId, val kind: ProfileKind, val key: String)
 
 /**
  * Finds a username and a password field in a screen's view tree: by the autofill hints the app gave,
@@ -34,10 +45,14 @@ object AutofillParser {
     var lastText: AssistStructure.ViewNode? = null
     var beforePassword: AssistStructure.ViewNode? = null
     var webDomain: String? = null
+    val candidates = mutableListOf<Pair<AssistStructure.ViewNode, Pair<ProfileKind, Boolean>>>()
+    val shape = mutableListOf<String>()
 
     fun visit(node: AssistStructure.ViewNode) {
       if (webDomain == null && !node.webDomain.isNullOrBlank()) webDomain = node.webDomain
       if (isTextField(node)) {
+        shape += describe(node)
+        if (kind(node) != Kind.Password) profileKind(node)?.let { candidates += node to it }
         when (kind(node)) {
           Kind.Password -> if (password == null) {
             password = node
@@ -52,7 +67,18 @@ object AutofillParser {
     }
     for (i in 0 until structure.windowNodeCount) visit(structure.getWindowNodeAt(i).rootViewNode)
 
-    val user = username ?: if (password != null) beforePassword else null
+    // A contact or address form: two or more such fields, or one the page names outright (by an
+    // autofill hint or an HTML autocomplete value). Its email field is then the profile's, not a login.
+    var user = username ?: if (password != null) beforePassword else null
+    var profiled = candidates.filter { it.first !== user }
+    val isProfileForm = password == null && candidates.size >= 2
+    if (isProfileForm) {
+      profiled = candidates
+      user = null
+    }
+    val profile = if (profiled.size >= 2 || profiled.any { it.second.second }) {
+      profiled.map { (node, k) -> ProfileField(node.autofillId!!, k.first, describe(node)) }
+    } else emptyList()
     return SignInForm(
       packageName = structure.activityComponent.packageName,
       webDomain = webDomain,
@@ -60,8 +86,96 @@ object AutofillParser {
       password = password?.autofillId,
       usernameValue = user?.let(::text),
       passwordValue = password?.let(::text),
+      profile = profile,
+      shape = shape,
     )
   }
+
+  /** A field's attributes as one line: what makes a form recognizable the next time. */
+  private fun describe(node: AssistStructure.ViewNode): String {
+    val html = node.htmlInfo?.attributes?.associate { (it.first ?: "").lowercase() to (it.second ?: "") }.orEmpty()
+    return listOf(
+      node.idEntry.orEmpty(), node.autofillHints?.joinToString(",").orEmpty(), node.inputType.toString(),
+      html["name"].orEmpty(), html["id"].orEmpty(), html["type"].orEmpty(), html["autocomplete"].orEmpty(),
+    ).joinToString("|")
+  }
+
+  /** The profile field a node holds, and whether the app or page said so outright. */
+  private fun profileKind(node: AssistStructure.ViewNode): Pair<ProfileKind, Boolean>? {
+    // 1. Hints the app set (Android's, and androidx's HintConstants).
+    node.autofillHints?.map { it.lowercase() }?.forEach { hint ->
+      hintKinds[hint]?.let { return it to true }
+    }
+    val html = node.htmlInfo?.takeIf { it.tag.equals("input", ignoreCase = true) || it.tag.equals("textarea", ignoreCase = true) }
+      ?.attributes?.associate { (it.first ?: "").lowercase() to (it.second ?: "").lowercase() }
+    if (html != null) {
+      if (html["type"] in setOf("hidden", "submit", "button", "checkbox", "radio", "search", "password")) return null
+      // 2. The page's autocomplete value: its last word ("shipping address-line1" is a line 1).
+      val auto = html["autocomplete"].orEmpty().trim().split(' ').lastOrNull().orEmpty()
+      autocompleteKinds[auto]?.let { return it to true }
+      if (auto.contains("password") || auto == "username" || auto.startsWith("cc-") || auto == "one-time-code") return null
+      when (html["type"]) {
+        "email" -> return ProfileKind.Email to false
+        "tel" -> return ProfileKind.Phone to false
+      }
+    }
+    // 3. The input type.
+    val type = node.inputType
+    if (type and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_PHONE) return ProfileKind.Phone to false
+    if (type and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT) {
+      when (type and InputType.TYPE_MASK_VARIATION) {
+        InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS -> return ProfileKind.Email to false
+        InputType.TYPE_TEXT_VARIATION_PERSON_NAME -> return ProfileKind.Name to false
+        InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS -> return ProfileKind.Street to false
+      }
+    }
+    // 4. Its name, id, placeholder and label.
+    val words = listOfNotNull(html?.get("name"), html?.get("id"), html?.get("placeholder"), html?.get("label"), html?.get("aria-label"), node.idEntry, node.hint)
+      .joinToString(" ").lowercase()
+    return wordKind(words)?.let { it to false }
+  }
+
+  private fun wordKind(words: String): ProfileKind? {
+    if (words.isBlank() || words.contains("user") || words.contains("search") || words.contains("coupon") || words.contains("card")) return null
+    val tokens = words.split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }.toSet()
+    fun has(vararg w: String) = w.any { words.contains(it) }
+    fun token(vararg w: String) = w.any { it in tokens }
+    return when {
+      has("company", "organization", "organisation", "business") -> ProfileKind.Company
+      has("email", "e-mail") -> ProfileKind.Email
+      has("phone", "mobile") || token("tel", "telephone", "cell") -> ProfileKind.Phone
+      has("address2", "address_2", "address-2", "addressline2", "address_line2", "line2", "line_2", "suite") || token("apt", "apartment", "unit") -> ProfileKind.Line2
+      has("address", "street", "addr") -> ProfileKind.Line1
+      has("city", "town", "locality", "suburb") -> ProfileKind.City
+      has("state", "province", "region", "county") -> ProfileKind.Region
+      has("zip", "postal", "postcode") -> ProfileKind.Postal
+      has("country") -> ProfileKind.Country
+      has("firstname", "first_name", "first-name", "fname", "given") || token("first") -> ProfileKind.Given
+      has("lastname", "last_name", "last-name", "lname", "surname", "family") || token("last") -> ProfileKind.Family
+      has("fullname", "full_name", "full-name") || token("name") -> ProfileKind.Name
+      else -> null
+    }
+  }
+
+  private val hintKinds = mapOf(
+    "name" to ProfileKind.Name, "personname" to ProfileKind.Name,
+    "persongivenname" to ProfileKind.Given, "personfamilyname" to ProfileKind.Family,
+    "emailaddress" to ProfileKind.Email,
+    "phone" to ProfileKind.Phone, "phonenumber" to ProfileKind.Phone, "phonenational" to ProfileKind.Phone,
+    "postaladdress" to ProfileKind.Street, "postaladdressstreetaddress" to ProfileKind.Street,
+    "postaladdressextendedaddress" to ProfileKind.Line2, "postaladdressaptnumber" to ProfileKind.Line2,
+    "postaladdresslocality" to ProfileKind.City, "postaladdressregion" to ProfileKind.Region,
+    "postalcode" to ProfileKind.Postal, "postaladdresscountry" to ProfileKind.Country,
+  )
+
+  private val autocompleteKinds = mapOf(
+    "name" to ProfileKind.Name, "given-name" to ProfileKind.Given, "family-name" to ProfileKind.Family,
+    "email" to ProfileKind.Email, "tel" to ProfileKind.Phone, "tel-national" to ProfileKind.Phone,
+    "organization" to ProfileKind.Company,
+    "street-address" to ProfileKind.Street, "address-line1" to ProfileKind.Line1, "address-line2" to ProfileKind.Line2,
+    "address-level2" to ProfileKind.City, "address-level1" to ProfileKind.Region,
+    "postal-code" to ProfileKind.Postal, "country" to ProfileKind.Country, "country-name" to ProfileKind.Country,
+  )
 
   private enum class Kind { Username, Password, Other }
 

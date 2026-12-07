@@ -428,6 +428,15 @@ fn autofill(vault: &Vault) {
     assert!(vault.autofill_values("af/GitHub token".into()).is_err());
     assert_eq!(vault.autofill_values("af/Router".into()).unwrap().password.as_deref(), Some("r-Pass-123456"));
 
+    // A Web profile goes into the index with its plain fields, never its private notes.
+    vault.add(input("Home", Some("af"), Some("web_profile"), &[("full_name", "Alex Sample"), ("city", "Springfield"), ("postal_code", "12345"), ("notes", "gate code 4321")])).unwrap();
+    let index = vault.autofill_index().unwrap();
+    let home = index.profiles.iter().find(|p| p.name == "af/Home").unwrap();
+    let get = |f: &str| home.values.iter().find(|v| v.field == f).map(|v| v.value.as_str());
+    assert_eq!((home.title.as_str(), get("full_name"), get("city"), get("postal_code")), ("Home", Some("Alex Sample"), Some("Springfield"), Some("12345")));
+    assert_eq!(get("notes"), None);
+    assert!(vault.autofill_values("af/Home".into()).is_err(), "a profile isn't a login");
+
     let v = vault.autofill_values("af/GitHub".into()).unwrap();
     assert_eq!((v.username.as_deref(), v.password.as_deref()), (Some("octo"), Some("gh-Pass-123456")));
 
