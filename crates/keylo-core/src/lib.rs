@@ -40,6 +40,7 @@ pub mod policy;
 pub mod sandbox_landlock;
 pub mod sandbox_lock;
 pub mod sandbox_profiles;
+pub mod cxf;
 pub mod pm_import;
 pub mod redactor;
 pub mod refs;

@@ -2,7 +2,7 @@
 import React from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import {
-  Archive, BookOpen, Building2, Camera, Check, ChevronDown, ChevronRight, Clock, Cloud, Copy, CreditCard, Database, Dices, Eye, EyeOff, FileText, FileUp,
+  Archive, BookOpen, Building2, Camera, Check, ChevronDown, ChevronRight, Clock, Cloud, Copy, CreditCard, Database, Dices, Eye, EyeOff, FileDown, FileText, FileUp,
   Fingerprint, Folder, GitMerge, Globe, IdCard, Info, Image as ImageGlyph, KeyRound, LayoutGrid, Link2, Lock, Mail, Pin, PinOff, Plus, QrCode,
   RefreshCw, Server, Settings, Shield, ShieldCheck, Smartphone, StickyNote, Search, Terminal, Timer, Trash2, TriangleAlert, User, Wallet,
   Wifi, X, type LucideIcon,
@@ -40,6 +40,7 @@ const ICONS = {
   warning: TriangleAlert,
   backup: Archive,
   import: FileUp,
+  export: FileDown,
   merge: GitMerge,
   shieldCheck: ShieldCheck,
   shield: Shield,

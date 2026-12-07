@@ -1,7 +1,8 @@
 /**
  * Keylo's fill screen (Android): opened by the phone's autofill when a sign-in form is on screen, or
  * after a sign-in to save it. On Android 14+ it's also Keylo's passkey screen: the system's passkey
- * sheet opens it to make a passkey for a sign-up, or to sign in with one. Its own React root in its own activity (AutofillActivity), sharing the
+ * sheet opens it to make a passkey for a sign-up, or to sign in with one. And when another password
+ * manager asks to bring in Keylo's logins (Android's credential transfer), it confirms and sends them. Its own React root in its own activity (AutofillActivity), sharing the
  * app's vault. Every fill asks once for the fingerprint, face or screen lock, which also unlocks
  * Keylo if it's locked; Keylo then stays unlocked for the usual lock time (locks at once if that's
  * "immediately").
@@ -16,6 +17,7 @@ import { authenticate, errorText, getVault, lockVault, unlockVault } from '../ke
 import { SessionProvider } from '../session';
 import FolderField from '../FolderField';
 import { refreshAutofillIndex } from './autofillIndex';
+import { exportSummary, leftOutText } from '../exchange';
 import { useTheme } from '../theme';
 import { Button, Icon, IconButton, SecretIcon } from '../ui';
 
@@ -58,6 +60,8 @@ function heading(r: AutofillRequest, site?: string): string {
       return site ? `Create a passkey for ${site}` : 'Create a passkey';
     case 'passkey-get':
       return site ? `Sign in to ${site}` : 'Sign in with a passkey';
+    case 'export':
+      return `Send your logins to ${r.appLabel}`;
     default:
       return 'Fill with Keylo';
   }
@@ -160,6 +164,8 @@ function AutofillScreen() {
         </View>
       ) : request.mode === 'card' ? (
         <PickCard request={request} onFilled={() => close('done')} />
+      ) : request.mode === 'export' ? (
+        <SendLogins request={request} onDone={() => close('done')} onCancel={() => close('cancel')} />
       ) : request.mode === 'passkey-create' ? (
         <CreatePasskey request={request} onDone={() => close('done')} />
       ) : request.mode === 'passkey-get' ? (
@@ -393,6 +399,54 @@ function CreatePasskey({ request, onDone }: { request: AutofillRequest; onDone: 
       {error && <Text style={[styles.body, { color: t.danger }]}>{error}</Text>}
       <Button title="Save passkey" icon="fingerprint" busy={busy} onPress={save} style={{ marginTop: 8 }} />
       {error && <Button title="Close" kind="secondary" onPress={() => answer(onDone, () => KeyloAutofill?.passkeyFailed(error))} />}
+    </View>
+  );
+}
+
+/**
+ * Another password manager asked for Keylo's logins: say what goes, then hand it over. Keylo keeps
+ * its copy; nothing else leaves (cards, keys and the other types stay).
+ */
+function SendLogins({ request, onDone, onCancel }: { request: AutofillRequest; onDone: () => void; onCancel: () => void }) {
+  const t = useTheme();
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const counts = useMemo(() => {
+    try {
+      const e = getVault().exchangeExport();
+      return { logins: e.logins, passkeys: e.passkeys, notes: e.notes, leftOut: e.leftOut };
+    } catch (e) {
+      setError(errorText(e));
+      return undefined;
+    }
+  }, []);
+
+  const send = () => {
+    setError(undefined);
+    setBusy(true);
+    try {
+      // Made again here rather than kept from the count, so the JSON lives only as long as the send.
+      const json = getVault().exchangeExport().json;
+      answer(onDone, () => KeyloAutofill?.exportSend?.(json));
+    } catch (e) {
+      setBusy(false);
+      setError(errorText(e));
+    }
+  };
+
+  const total = counts ? counts.logins + counts.passkeys + counts.notes : 0;
+  const note = counts && leftOutText(counts.leftOut);
+  return (
+    <View style={{ padding: 16, gap: 12 }}>
+      {counts && (
+        <Text style={[styles.body, { color: t.text, textAlign: 'left' }]}>
+          {total === 0 ? 'Keylo has no logins, passkeys or notes to send.' : `${request.appLabel} gets a copy of ${exportSummary(counts)}. They stay in Keylo too.`}
+        </Text>
+      )}
+      {note && <Text style={[styles.body, { color: t.muted, textAlign: 'left' }]}>{note}</Text>}
+      {error && <Text style={[styles.body, { color: t.danger }]}>{error}</Text>}
+      {total > 0 && <Button title={`Send to ${request.appLabel}`} icon="fingerprint" busy={busy} onPress={send} style={{ marginTop: 8 }} />}
+      <Button title="Cancel" kind="secondary" onPress={onCancel} />
     </View>
   );
 }

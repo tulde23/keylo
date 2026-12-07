@@ -26,6 +26,8 @@ import { SessionProvider, useSession } from './src/session';
 import { onSynced, useBackgroundSync } from './src/sync/engine';
 import { useTheme } from './src/theme';
 import { refreshAutofillIndex } from './src/autofill/autofillIndex';
+import KeyloAutofill from './modules/keylo-autofill';
+import { iosExchange, registerExport } from './src/exchange';
 
 // The native splash stays up until the intro's first frame, which matches it, is on screen. Then it
 // goes at once: a fade (Android's default) would ghost the still mark over the moving key.
@@ -69,6 +71,27 @@ function Main() {
     const sub = AppState.addEventListener('change', (state) => state === 'active' && refreshAutofillIndex());
     return () => sub.remove();
   }, [unlocked, revision]);
+  // Moving between password managers. Android: list Keylo as an app others can bring logins in from.
+  useEffect(() => {
+    if (unlocked) registerExport();
+  }, [unlocked]);
+  // iOS 26: another app's export sheet opened Keylo to hand over its logins: show them on Import.
+  const [importWaiting, setImportWaiting] = useState(() => iosExchange && !!KeyloAutofill?.hasPendingImport?.());
+  useEffect(() => {
+    if (!iosExchange || !KeyloAutofill?.addListener) return;
+    const sub = KeyloAutofill.addListener('onImportRequest', () => setImportWaiting(true));
+    const active = AppState.addEventListener('change', (state) => state === 'active' && KeyloAutofill?.hasPendingImport?.() && setImportWaiting(true));
+    return () => {
+      sub.remove();
+      active.remove();
+    };
+  }, []);
+  useEffect(() => {
+    if (unlocked && navReady && importWaiting && nav.isReady()) {
+      setImportWaiting(false);
+      nav.navigate('Import', { fromApp: Date.now() });
+    }
+  }, [unlocked, navReady, importWaiting]);
   useEffect(() => onSynced((r) => r && (r.received > 0 || r.conflicts.length > 0) && changed()), [changed]);
 
   // A link opens its screen once Keylo is unlocked (a join link: Settings → Sync with its code).

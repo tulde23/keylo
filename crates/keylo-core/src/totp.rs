@@ -96,6 +96,11 @@ impl Totp {
         Code { code: self.code_at(t), seconds_left: self.period - t % self.period, period: self.period }
     }
 
+    /// The setup key, in base32 (what an export hands another app).
+    pub fn secret_base32(&self) -> Zeroizing<String> {
+        Zeroizing::new(encode_base32(&self.secret))
+    }
+
     /// As an otpauth:// link (what 1Password and authenticator apps import).
     pub fn to_uri(&self, label: &str) -> String {
         let alg = match self.algorithm {

@@ -12,8 +12,8 @@ export type Routes = {
   Backup: undefined;
   /** Weak, reused and old passwords, and logins without a one-time code. */
   Health: undefined;
-  /** Bring in a CSV export from another password manager. */
-  Import: undefined;
+  /** Bring in an export from another password manager. `fromApp`: when another app handed Keylo its logins (iOS 26). */
+  Import: { fromApp?: number } | undefined;
   /** Secrets changed on two devices before they synced: choose a version. */
   Conflicts: undefined;
   /** The short first-run setup (unlock, AutoFill, where your passwords are). `again`: from Settings. */
