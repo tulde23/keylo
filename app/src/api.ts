@@ -341,7 +341,12 @@ export interface AccessKey {
   expired: boolean;
   /** A sandbox's temporary key: use-only, revoked when the sandbox ends. */
   sandboxed: boolean;
+  /** API calls that change something (any method but GET or HEAD). */
+  changes: ChangePolicy;
 }
+
+/** allow: like reads. ask: you allow each one, seeing the whole request. block: read-only. */
+export type ChangePolicy = "allow" | "ask" | "block";
 
 export interface KeyInput {
   name: string;
@@ -349,6 +354,7 @@ export interface KeyInput {
   categories: string[];
   secrets: string[];
   expiresDays: number | null;
+  changes: ChangePolicy;
 }
 
 export interface AuditRow {
@@ -381,6 +387,8 @@ export interface Approval {
   command: string | null;
   canAlwaysAllow: boolean;
   grantOnly: boolean;
+  /** One API call that changes something; command holds the whole request. */
+  change: boolean;
   verifierName: string;
 }
 

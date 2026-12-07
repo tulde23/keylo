@@ -44,6 +44,7 @@ fn key(secrets: &[&str], categories: &[&str]) -> AccessKey {
         created: chrono::Local::now().fixed_offset(),
         expires: None,
         sandboxed: false,
+        changes: Default::default(),
     }
 }
 

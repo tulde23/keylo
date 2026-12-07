@@ -43,6 +43,8 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
   private var domain: String?
   /// The login iOS suggested and the person tapped: filled straight after unlocking.
   private var direct: String?
+  /// The fill under way is that suggestion (already registered), not a pick from the list.
+  private var filledDirectly = false
   private var matches: [AutofillMatch] = []
   private var results: [SecretSummary] = []
   private var query = ""
@@ -68,6 +70,24 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
   override func prepareInterfaceToProvideCredential(for credentialIdentity: ASPasswordCredentialIdentity) {
     domain = CredentialProviderViewController.host(credentialIdentity.serviceIdentifier)
     direct = credentialIdentity.recordIdentifier
+  }
+
+  /// Tells iOS at once that this login goes with `domain`, so it shows above the keyboard there next
+  /// time. The app re-registers every login on its next refresh, picks included; this is so the next
+  /// visit doesn't wait for that. Only while "Suggest before unlocking" is on.
+  static func suggest(name: String, user: String, on domain: String?) {
+    guard let domain, !domain.isEmpty else { return }
+    let shared = UserDefaults(suiteName: "group.dev.keylo.app")
+    guard shared?.object(forKey: "keylo.autofill.showMatches") as? Bool ?? true else { return }
+    let identity = ASPasswordCredentialIdentity(
+      serviceIdentifier: ASCredentialServiceIdentifier(identifier: domain, type: .domain), user: user, recordIdentifier: name)
+    identity.rank = 100
+    ASCredentialIdentityStore.shared.getState { state in
+      guard state.isEnabled, state.supportsIncrementalUpdates else { return }
+      ASCredentialIdentityStore.shared.saveCredentialIdentities([identity]) { _, error in
+        if let error { NSLog("Keylo: couldn't add an AutoFill suggestion: \(error)") }
+      }
+    }
   }
 
   /// "https://accounts.example.com/login" or "example.com" → "accounts.example.com".
@@ -204,7 +224,9 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
       try v.unlock()
       if let name = direct {
         direct = nil
+        filledDirectly = true
         fill(name: name, title: name)
+        filledDirectly = false
         if finished { return }
       }
       matches = try v.autofillMatches(domain: domain, appId: nil)
@@ -253,6 +275,9 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
       }
       // Next time this site offers it first. Not worth failing the fill over.
       try? vault.autofillRemember(name: name, domain: domain, appId: nil)
+      // Picked from the list (not a suggestion iOS already had): suggest it above the keyboard here
+      // from now on.
+      if !filledDirectly { CredentialProviderViewController.suggest(name: name, user: values.username ?? "", on: domain) }
       finished = true
       close()
       extensionContext.completeRequest(withSelectedCredential: ASPasswordCredential(user: values.username ?? "", password: password))

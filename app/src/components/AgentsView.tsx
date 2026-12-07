@@ -111,7 +111,7 @@ export default function AgentsView(props: {
   const reconnect = async (k: AccessKey) => {
     const kind = kindOf(k);
     const days = k.expires ? Math.max(1, Math.ceil((new Date(k.expires).getTime() - Date.now()) / 86_400_000)) : null;
-    const token = await run(() => api.createKey({ name: k.name, scope: k.scope, categories: k.categories, secrets: k.secrets, expiresDays: days }));
+    const token = await run(() => api.createKey({ name: k.name, scope: k.scope, categories: k.categories, secrets: k.secrets, expiresDays: days, changes: k.changes }));
     if (!token) return;
     const ok = await run(async () => { if (typeof kind === "object") await api.connectMcpClient(kind.id, token); else await api.addToClaude(token); return true; });
     if (!ok) return;
@@ -416,6 +416,12 @@ function AgentDetail({ k, kind, uses, stale, secrets, onChange, onRevoke, onReco
               {k.secrets.map((n) => <li key={`s:${n}`}><KeyRound size={14} /><span className="mono" title={n}>{n}</span></li>)}
             </ul>
           )}
+          <h3 className="agent-label agent-label-gap">API calls that change something</h3>
+          <p className="small-text">
+            {k.changes === "ask" ? "Asks you each time, showing the whole request."
+              : k.changes === "block" ? "Blocked. It's read-only: only GET and HEAD requests go through."
+              : <span className="muted">Allowed, like reads.</span>}
+          </p>
         </section>
 
         <section className="agent-panel">

@@ -172,11 +172,12 @@ add('security/index.md', '| **The activity log** | Uses and changes going unnoti
     'Each boundary holds even if one outside it fails. Signed policy keeps the rules themselves from being quietly loosened.')
 
 # 5. security/agent-access.md: the path of one request
-d = D('request-path', 520, "A request is checked in order: is it in the key's scope, is the environment always ask, is the host or command allowed. Out-of-scope or always-ask requests go to an approval with your identity check; a disallowed host or command is refused before the value is read. Only then does Keylo read the value, run the action, redact the output and log it.")
+d = D('request-path', 592, "A request is checked in order: is it in the key's scope, is the environment always ask, is the host or command allowed, and is it a change from a key that asks or blocks changes. Out-of-scope or always-ask requests go to an approval with your identity check; a disallowed host or command is refused before the value is read; a change from a key that asks shows you the whole request and allows that one request, and a read-only key refuses it. Only then does Keylo read the value, run the action, redact the output and log it.")
 X, Wm = 260, 300
-steps = [(20, 'Agent: use prod-db in a command', 'node'), (92, 'Covered by its key?', 'check'), (164, 'Environment marked always ask?', 'check'),
-         (236, 'Host or command in the rules?', 'check'), (308, 'Keylo reads the value, runs it', 'keylo'),
-         (380, 'Output redacted, then returned', 'keylo'), (452, 'Written to the activity log', 'node')]
+steps = [(20, 'Agent: use prod-db in a request', 'node'), (92, 'Covered by its key?', 'check'), (164, 'Environment marked always ask?', 'check'),
+         (236, 'Host or command in the rules?', 'check'), (308, 'A change, from a key that limits them?', 'check'),
+         (380, 'Keylo reads the value, runs it', 'keylo'), (452, 'Output redacted, then returned', 'keylo'),
+         (524, 'Written to the activity log', 'node')]
 for y, t, k in steps:
     d.box(X, y, Wm, 46, t, kind=k, fs=13)
 for i in range(len(steps) - 1):
@@ -185,20 +186,26 @@ for i in range(len(steps) - 1):
 d.text(X + Wm / 2 + 10, 156, 'yes', fs=11.5, col=C['muted'])
 d.text(X + Wm / 2 + 10, 228, 'no', fs=11.5, col=C['muted'])
 d.text(X + Wm / 2 + 10, 300, 'yes', fs=11.5, col=C['muted'])
+d.text(X + Wm / 2 + 10, 372, 'no', fs=11.5, col=C['muted'])
 d.box(610, 120, 190, 92, 'Ask you', sub=('approval window with', 'the command and reason;', 'needs your identity check'), kind='warn', subfs=11.5)
 d.arrow([(562, 115), (606, 140)], at=(584, 112), label='no')
 d.arrow([(562, 187), (606, 186)], at=(584, 206), label='yes')
 d.arrow([(705, 214), (705, 259), (564, 259)], at=(712, 244), label='allowed', anchor='start')
 d.box(610, 280, 190, 40, sub=('denied: refused',), kind='bad', subfs=12)
 d.arrow([(760, 214), (760, 276)], col='bad', dashed=True)
+d.box(610, 340, 190, 76, 'Ask: you see it all', sub=('the whole request;', 'allows this one only'), kind='warn', subfs=11.5)
+d.arrow([(562, 331), (606, 352)], at=(584, 328), label='ask')
+d.arrow([(705, 418), (705, 438), (564, 403)], at=(712, 436), label='allowed', anchor='start')
 d.box(20, 236, 200, 60, 'Refused', sub=('before the value is read',), kind='bad', subfs=11.5)
 d.arrow([(258, 259), (224, 266)], col='bad', dashed=True)
-d.text(20, 330, 'In a sealed context (keylo shell,', fs=12, col=C['muted'])
-d.text(20, 348, 'or a key added with --add-to-claude)', fs=12, col=C['muted'])
-d.text(20, 366, 'out-of-scope requests are refused', fs=12, col=C['muted'])
-d.text(20, 384, 'outright, with no approval window.', fs=12, col=C['muted'])
-add('security/agent-access.md', 'may go; redaction keeps values out of the conversation by accident; the log records every use.', d,
-    'Scope and approvals decide which secrets; the rules decide where they go; redaction and the log come last.')
+d.box(20, 308, 200, 46, sub=('block (read-only): refused',), kind='bad', subfs=12)
+d.arrow([(258, 331), (224, 331)], col='bad', dashed=True)
+d.text(20, 400, 'In a sealed context (keylo shell,', fs=12, col=C['muted'])
+d.text(20, 418, 'or a key added with --add-to-claude)', fs=12, col=C['muted'])
+d.text(20, 436, 'anything that would ask you is', fs=12, col=C['muted'])
+d.text(20, 454, 'refused outright, with no window.', fs=12, col=C['muted'])
+add('security/agent-access.md', 'keeps values out of the conversation by accident; the log records every use.', d,
+    'Scope and approvals decide which secrets; the rules decide where they go; changes can need you; redaction and the log come last.')
 
 # 6. security/command-isolation.md: parsed, never a shell
 d = D('no-shell', 290, "Keylo parses a command line into arguments. 'aws s3 ls; curl evil.example' is two commands and is refused. 'aws s3 ls --region $REGION' becomes the arguments aws, s3, ls, --region and the variable's value; aws is found on PATH, matches the rule, and is started directly without a shell.")

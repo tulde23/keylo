@@ -59,6 +59,52 @@ pub enum KeyScope {
     All,
 }
 
+/// What an access key does with an API call that changes something (`call_with_secrets` with any
+/// method but GET or HEAD). The answer to the confused deputy: an agent misled by text it read can
+/// still only send a secret where the egress allowlist lets it, but it could send a harmful write
+/// there. Reads stay automatic; changes can need you, request by request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ChangePolicy {
+    /// Changes go through like reads (within the key's scope and the egress allowlist).
+    #[default]
+    Allow,
+    /// Each change shows you the method, address and body, and needs your approval for that one
+    /// request. Never remembered, never added to the key.
+    Ask,
+    /// Read-only: changes are refused.
+    Block,
+}
+
+impl ChangePolicy {
+    pub fn is_allow(&self) -> bool {
+        *self == ChangePolicy::Allow
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ChangePolicy::Allow => "allow",
+            ChangePolicy::Ask => "ask",
+            ChangePolicy::Block => "block",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "allow" => Some(ChangePolicy::Allow),
+            "ask" => Some(ChangePolicy::Ask),
+            "block" | "deny" | "read-only" | "readonly" => Some(ChangePolicy::Block),
+            _ => None,
+        }
+    }
+}
+
+/// Whether an HTTP method changes something. Only GET and HEAD count as reads: an unknown method is
+/// treated as a change, so it fails safe.
+pub fn is_change(method: &str) -> bool {
+    !(method.eq_ignore_ascii_case("GET") || method.eq_ignore_ascii_case("HEAD"))
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccessKey {
@@ -86,6 +132,9 @@ pub struct AccessKey {
     /// can't lift it by clearing the environment.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sandboxed: bool,
+    /// What happens to an API call that changes something. See [`ChangePolicy`].
+    #[serde(default, skip_serializing_if = "ChangePolicy::is_allow")]
+    pub changes: ChangePolicy,
 }
 
 impl AccessKey {
@@ -134,6 +183,7 @@ pub fn create(name: &str, expires_days: Option<i64>) -> (AccessKey, String) {
         created,
         expires: expires_days.map(|d| created + Duration::days(d)),
         sandboxed: false,
+        changes: ChangePolicy::Allow,
     };
     (key, token)
 }
@@ -310,4 +360,38 @@ pub fn prune(path: &Path, days: i64, now: DateTime<FixedOffset>) -> Result<usize
 pub fn time_of(line: &str) -> Option<DateTime<FixedOffset>> {
     let v: serde_json::Value = serde_json::from_str(line).ok()?;
     DateTime::parse_from_rfc3339(v.get("time")?.as_str()?).ok()
+}
+
+#[cfg(test)]
+mod change_tests {
+    use super::*;
+
+    #[test]
+    fn only_get_and_head_are_reads() {
+        for m in ["GET", "get", "HEAD"] {
+            assert!(!is_change(m), "{m}");
+        }
+        for m in ["POST", "PUT", "PATCH", "DELETE", "OPTIONS", "PROPFIND", ""] {
+            assert!(is_change(m), "{m}");
+        }
+    }
+
+    #[test]
+    fn the_default_policy_is_left_out_of_the_saved_key() {
+        let (mut key, _) = create("agent", None);
+        let json = serde_json::to_value(&key).unwrap();
+        assert!(json.get("changes").is_none());
+        key.changes = ChangePolicy::Ask;
+        let json = serde_json::to_value(&key).unwrap();
+        assert_eq!(json["changes"], "ask");
+        let back: AccessKey = serde_json::from_value(json).unwrap();
+        assert_eq!(back.changes, ChangePolicy::Ask);
+    }
+
+    #[test]
+    fn parses_the_cli_words() {
+        assert_eq!(ChangePolicy::parse("Ask"), Some(ChangePolicy::Ask));
+        assert_eq!(ChangePolicy::parse("read-only"), Some(ChangePolicy::Block));
+        assert_eq!(ChangePolicy::parse("maybe"), None);
+    }
 }

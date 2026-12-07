@@ -107,7 +107,8 @@ pub(crate) fn host_of(url: &str) -> Option<String> {
     let rest = url.split_once("://").map(|(_, r)| r).unwrap_or(url);
     let host = rest.split(['/', '?', '#']).next()?.rsplit('@').next()?.split(':').next()?;
     let host = host.trim().trim_start_matches("www.").to_lowercase();
-    (!host.is_empty() && host.contains('.')).then_some(host)
+    // A dotted name, or localhost (a site under development).
+    (!host.is_empty() && (host.contains('.') || host == "localhost")).then_some(host)
 }
 
 /// An app's likely website from its package: "com.github.android" → "github.com". Only a guess,
@@ -147,12 +148,13 @@ impl Vault {
                 continue;
             }
             let Some(t) = find_type(&types, s.type_id.as_deref()) else { continue };
-            let urls: Vec<&String> = t.fields.iter().filter(|f| f.kind == CoreKind::Url).filter_map(|f| s.fields.get(&f.id)).collect();
+            let urls: Vec<&str> = t.fields.iter().filter(|f| f.kind == CoreKind::Url).filter_map(|f| s.fields.get(&f.id)).flat_map(|v| keylo_core::types::addresses(v)).collect();
             let picked = chosen.iter().position(|c| keylo_core::eq_ic(c, &s.name));
             let fit = if picked.is_some() {
                 Some((Fit::Chosen, "You chose it here before".to_string()))
             } else {
-                urls.iter().find_map(|u| {
+                // The best fit among its websites: an exact address on any of them beats a site match.
+                urls.iter().filter_map(|u| {
                     if let (Some(p), Some(app)) = (&package, u.strip_prefix("androidapp://")) {
                         if keylo_core::eq_ic(app.trim_end_matches('/'), p) {
                             return Some((Fit::Exact, "This app".to_string()));
@@ -174,6 +176,7 @@ impl Vault {
                     }
                     None
                 })
+                .min_by_key(|(fit, _)| *fit)
             };
             if let Some((fit, reason)) = fit {
                 found.push((fit, picked.unwrap_or(0), reason, self.summary(s, &types)));
@@ -218,7 +221,7 @@ impl Vault {
                 continue;
             }
             let Some(t) = find_type(&types, s.type_id.as_deref()) else { continue };
-            let urls: Vec<&String> = t.fields.iter().filter(|f| f.kind == CoreKind::Url).filter_map(|f| s.fields.get(&f.id)).collect();
+            let urls: Vec<&str> = t.fields.iter().filter(|f| f.kind == CoreKind::Url).filter_map(|f| s.fields.get(&f.id)).flat_map(|v| keylo_core::types::addresses(v)).collect();
             let apps: Vec<String> = urls.iter().filter_map(|u| u.strip_prefix("androidapp://")).map(|a| a.trim_end_matches('/').trim().to_lowercase()).filter(|a| !a.is_empty()).collect();
             let hosts: Vec<String> = urls.iter().filter(|u| !u.starts_with("androidapp://")).filter_map(|u| host_of(u)).collect();
             let picked = picks.iter().any(|p| p.names.iter().any(|n| keylo_core::eq_ic(n, &s.name)));
@@ -323,6 +326,9 @@ mod tests {
         assert_eq!(site_of("github.com"), "github.com");
         assert_eq!(site_of("login.bank.co.uk"), "bank.co.uk");
         assert_eq!(host_of("https://www.GitHub.com/login?x=1").as_deref(), Some("github.com"));
+        assert_eq!(host_of("http://localhost:8099/login.html").as_deref(), Some("localhost"));
+        assert_eq!(site_of("localhost"), "localhost");
+        assert_eq!(host_of("notes"), None, "a bare word isn't a website");
         assert_eq!(host_of("androidapp://com.foo"), Some("com.foo".into()), "a package looks like a host; matching checks the scheme first");
         assert_eq!(site_from_package("com.github.android").as_deref(), Some("github.com"));
         assert_eq!(site_from_package("org.mozilla.firefox").as_deref(), Some("mozilla.org"));

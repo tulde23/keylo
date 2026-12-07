@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Clock, Fingerprint, Folder, FolderSync, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Settings2, Shapes, ShieldCheck, ShieldOff, Stethoscope, TerminalSquare, type LucideIcon } from "lucide-react";
-import { api, type CategorySummary, type ClaudeStatus, type AccessKey, type AppInfo, type KeyInput, type Secret, type SecretType, type Settings } from "../api";
+import { api, type CategorySummary, type ClaudeStatus, type AccessKey, type AppInfo, type ChangePolicy, type KeyInput, type Secret, type SecretType, type Settings } from "../api";
 import { buildCategoryTree, isUnder, visibleNodes } from "../categoryTree";
 import TypesSection from "./TypesSection";
 import BackupSection from "./BackupSection";
@@ -267,6 +267,7 @@ export function KeyEditor(props: {
   const [cats, setCats] = useState<string[]>(e?.categories ?? []);
   const [names, setNames] = useState<string[]>(e?.secrets ?? []);
   const [expires, setExpires] = useState<string>("");
+  const [changes, setChanges] = useState<ChangePolicy>(e?.changes ?? "allow");
   const [query, setQuery] = useState("");
 
   const same = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" }) === 0;
@@ -285,7 +286,7 @@ export function KeyEditor(props: {
   const categoryOf = (s: Secret) => props.categories.find((c) => s.category && same(c.name, s.category));
 
   const save = async () => {
-    const input: KeyInput = { name, scope, categories: cats, secrets: names, expiresDays: expires ? Number(expires) : null };
+    const input: KeyInput = { name, scope, categories: cats, secrets: names, expiresDays: expires ? Number(expires) : null, changes };
     if (e) {
       const ok = await props.run(async () => { await api.updateKey(e.id, input); return true; });
       if (ok) props.onSaved(null);
@@ -297,7 +298,7 @@ export function KeyEditor(props: {
 
   return (
     <Drawer title={e ? `Change ${e.name}` : "New access key"} onClose={props.onClose}
-      dirty={!!e && (scope !== e.scope || JSON.stringify(cats) !== JSON.stringify(e.categories) || JSON.stringify(names) !== JSON.stringify(e.secrets))}
+      dirty={!!e && (scope !== e.scope || changes !== e.changes || JSON.stringify(cats) !== JSON.stringify(e.categories) || JSON.stringify(names) !== JSON.stringify(e.secrets))}
       footer={<>
         <button className="button" onClick={props.onClose}>Cancel</button>
         <button className="button primary" onClick={save} disabled={!name.trim()}>{e ? "Save" : "Create key"}</button>
@@ -388,6 +389,22 @@ export function KeyEditor(props: {
             </div>
           </>
         )}
+        <fieldset className="radio-group">
+          <legend>When it calls an API to change something</legend>
+          <label className="radio">
+            <input type="radio" checked={changes === "allow"} onChange={() => setChanges("allow")} />
+            <span><strong>Allow</strong><small className="muted">Changes work like reads, within what it can use.</small></span>
+          </label>
+          <label className="radio">
+            <input type="radio" checked={changes === "ask"} onChange={() => setChanges("ask")} />
+            <span><strong>Ask me each time</strong><small className="muted">You see the whole request and allow it once. Reads don't ask.</small></span>
+          </label>
+          <label className="radio">
+            <input type="radio" checked={changes === "block"} onChange={() => setChanges("block")} />
+            <span><strong>Block (read-only)</strong><small className="muted">Only GET and HEAD requests go through.</small></span>
+          </label>
+          <small className="muted">A change is any request but GET or HEAD. This covers API calls Keylo makes. It can't see inside commands, so limit those with a command allowlist.</small>
+        </fieldset>
         {!e && (
           <label className="form-row">
             <span>Expires after (days, empty = never)</span>

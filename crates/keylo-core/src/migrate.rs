@@ -146,6 +146,7 @@ mod tests {
             created: Local::now().fixed_offset(),
             expires: None,
             sandboxed: false,
+            changes: Default::default(),
         }
     }
 

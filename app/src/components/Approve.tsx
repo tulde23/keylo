@@ -30,7 +30,9 @@ export default function Approve() {
 
   const agent = request.keyName || "An agent";
   const count = request.secrets.length === 1 ? "a secret" : `${request.secrets.length} secrets`;
-  const title = request.grantOnly ? `${agent} wants permanent access to ${count}` : `${agent} wants to use ${count}`;
+  const title = request.grantOnly ? `${agent} wants permanent access to ${count}`
+    : request.change ? `${agent} wants to make a change with ${count}`
+    : `${agent} wants to use ${count}`;
 
   const answer = async (c: "deny" | "once" | "always") => {
     if (c !== "deny") {
@@ -57,7 +59,7 @@ export default function Approve() {
       </ul>
       {request.command && (
         <section>
-          <h2>Command</h2>
+          <h2>{request.change ? "Request" : "Command"}</h2>
           <pre className="approve-text">{request.command}</pre>
         </section>
       )}
@@ -68,7 +70,9 @@ export default function Approve() {
         </section>
       )}
       <p className="muted small-text">
-        The agent won't see the values: they go to the command as environment variables. Allowing asks for {request.verifierName}.
+        {request.change
+          ? <>Check the address and the body: this request changes something. Allowing sends this one request; the next change asks again. Names in {"{{braces}}"} are filled in with the secret's value, which the agent never sees. Allowing asks for {request.verifierName}.</>
+          : <>The agent won't see the values: they go to the command as environment variables. Allowing asks for {request.verifierName}.</>}
       </p>
       {phase === "verifying" ? (
         <div className="approve-waiting" role="status" aria-live="polite">
@@ -102,7 +106,7 @@ export default function Approve() {
                   Always allow
                 </button>
               )}
-              <button className="button primary" onClick={() => answer("once")} disabled={busy || !ready}>Allow once</button>
+              <button className="button primary" onClick={() => answer("once")} disabled={busy || !ready}>{request.change ? "Allow this request" : "Allow once"}</button>
             </>
           )}
         </footer>

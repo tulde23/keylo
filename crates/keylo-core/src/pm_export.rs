@@ -184,7 +184,14 @@ fn item_for(info: &SecretInfo, t: Option<&SecretTypeDefinition>, value: &[u8]) -
         let v = Zeroizing::new(v.clone());
         match f.kind {
             FieldKind::Username if item.username.is_empty() => item.username = v.to_string(),
-            FieldKind::Url if item.url.is_empty() => item.url = v.to_string(),
+            FieldKind::Url if item.url.is_empty() => {
+                // The first website is the item's address; any others go with the extra fields.
+                let all = crate::types::addresses(&v);
+                item.url = all.first().map(|a| a.to_string()).unwrap_or_default();
+                if all.len() > 1 {
+                    item.extras.push((format!("More {}s", f.label.to_lowercase()), Zeroizing::new(all[1..].join("\n"))));
+                }
+            }
             FieldKind::Totp if item.totp.is_empty() => item.totp = v,
             _ if Some(&f.id) == primary.as_ref() && f.kind == FieldKind::Password => item.password = v,
             FieldKind::SecretText => multi_line.push((f.label.clone(), v)),

@@ -301,6 +301,34 @@ export default function SecretEditor(props: {
               </div>
             );
           }
+          if (f.kind === "Url" && !f.secret) {
+            // Several addresses, one per line: a login used on more than one site or sign-in page.
+            const rows = value === "" ? [""] : value.split("\n");
+            const setRows = (next: string[]) => set(f.id, next.join("\n"));
+            return (
+              <div className="form-row" key={f.id}>
+                <span>{f.label}{rows.length > 1 ? "s" : ""}</span>
+                {rows.map((r, i) => (
+                  <div className="input-group" key={i}>
+                    <input type="text" value={r} onChange={(e) => setRows(rows.map((x, j) => (j === i ? e.target.value : x)))}
+                      spellCheck={false} autoComplete="off" placeholder="https://"
+                      aria-label={i === 0 ? f.label : `${f.label} ${i + 1}`} autoFocus={i > 0 && i === rows.length - 1 && r === ""} />
+                    {rows.length > 1 && (
+                      <button type="button" className="icon-button" onClick={() => setRows(rows.filter((_, j) => j !== i))}
+                        aria-label={`Remove ${r.trim() || "this address"}`} title="Remove">
+                        <X size={16} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+                <button type="button" className="button small add-row" onClick={() => setRows([...rows, ""])}
+                  disabled={rows[rows.length - 1].trim() === ""}>
+                  <Plus size={14} /> Add another {f.label.toLowerCase()}
+                </button>
+                {rows.length > 1 && <small className="muted">Phone AutoFill offers this login on each of them.</small>}
+              </div>
+            );
+          }
           return (
             <label className={`form-row${f.main && f.kind === "SecretText" && dropping ? " file-drop-active" : ""}`} key={f.id}
               {...(f.main && f.kind === "SecretText" ? {
