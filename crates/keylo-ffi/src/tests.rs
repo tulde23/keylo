@@ -505,4 +505,29 @@ fn passkeys(vault: &Vault) {
     assert!(signed["response"]["clientDataJSON"].is_null(), "a browser keeps its own clientDataJSON");
     assert!(vault.passkey_get(found[0].name.clone(), get.clone(), elsewhere).is_err());
     assert!(vault.passkey_get("af/GitHub".into(), get, app).is_err(), "only passkeys sign in");
+
+    // iOS asks with the request's parts and wants raw bytes back.
+    let made = vault.passkey_register("shop.test".into(), "bo@shop.test".into(), b"user-9".to_vec(), vec![3u8; 32], Vec::new(), Some("Passkeys".into())).unwrap();
+    assert_eq!(made.summary.name, "Passkeys/shop.test");
+    assert_eq!(made.credential_id.len(), 16);
+    assert_eq!(made.attestation_object[0], 0xa3, "a CBOR map of fmt, attStmt and authData");
+    assert!(vault.passkey_register("shop.test".into(), "bo".into(), b"u".to_vec(), vec![3u8; 32], Vec::new(), None).unwrap().summary.name == "shop.test");
+    assert!(matches!(
+        vault.passkey_register("shop.test".into(), "bo".into(), b"u".to_vec(), vec![3u8; 32], vec![made.credential_id.clone()], None),
+        Err(KeyloError::Exists { .. })
+    ));
+    assert!(vault.passkey_register("shop.test".into(), "bo".into(), b"u".to_vec(), vec![3u8; 31], Vec::new(), None).is_err(), "a hash is 32 bytes");
+
+    let id = B64.encode(&made.credential_id);
+    let mine = vault.passkeys_for_site("shop.test".into(), vec![id.clone()]).unwrap();
+    assert_eq!(mine.len(), 1);
+    assert_eq!((mine[0].user_handle.as_str(), mine[0].name.as_str()), (B64.encode(b"user-9").as_str(), "Passkeys/shop.test"));
+    assert_eq!(vault.passkeys_for_site("shop.test".into(), Vec::new()).unwrap().len(), 2);
+
+    let signed = vault.passkey_assert(mine[0].name.clone(), "shop.test".into(), vec![4u8; 32], vec![made.credential_id.clone()]).unwrap();
+    assert_eq!((signed.credential_id, signed.user_handle), (made.credential_id.clone(), b"user-9".to_vec()));
+    assert_eq!(signed.authenticator_data.len(), 37, "rp hash, flags, counter");
+    assert!(!signed.signature.is_empty());
+    assert!(vault.passkey_assert(mine[0].name.clone(), "other.test".into(), vec![4u8; 32], Vec::new()).is_err(), "only for its own site");
+    assert!(vault.passkey_assert(mine[0].name.clone(), "shop.test".into(), vec![4u8; 32], vec![vec![1u8; 16]]).is_err(), "not one the site asked for");
 }
