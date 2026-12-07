@@ -211,6 +211,9 @@ default). **Lock now** in Settings locks it at once.
 
 ## Settings
 
+Settings, Sync, Backup, Check passwords, Import and Sync conflicts each have an **ⓘ** at the top
+right. Tap it for a short note on what the screen is for, with a link to its part of this guide.
+
 | Setting | What it does |
 |---|---|
 | Lock Keylo | How long Keylo can be off screen before it locks |

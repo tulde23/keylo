@@ -7,6 +7,7 @@ import { AppState, Linking } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { IntroProvider } from './src/brand/Intro';
+import HelpButton from './src/HelpButton';
 import { linkTarget, type LinkTarget } from './src/links';
 import type { Routes } from './src/navigation';
 import BackupScreen from './src/screens/BackupScreen';
@@ -91,12 +92,12 @@ function Main() {
             <Stack.Screen name="List" component={ListScreen} options={{ title: 'Keylo', headerLargeTitle: true }} />
             <Stack.Screen name="Detail" component={DetailScreen} options={{ title: '' }} />
             <Stack.Screen name="Edit" component={EditScreen} options={{ presentation: 'modal' }} />
-            <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: 'Settings' }} />
-            <Stack.Screen name="Sync" component={SyncScreen} options={{ title: 'Sync' }} />
-            <Stack.Screen name="Backup" component={BackupScreen} options={{ title: 'Backup' }} />
-            <Stack.Screen name="Health" component={HealthScreen} options={{ title: 'Check passwords' }} />
-            <Stack.Screen name="Import" component={ImportScreen} options={{ title: 'Import' }} />
-            <Stack.Screen name="Conflicts" component={ConflictsScreen} options={{ title: 'Sync conflicts' }} />
+            <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: 'Settings', headerRight: () => <HelpButton topic="Settings" /> }} />
+            <Stack.Screen name="Sync" component={SyncScreen} options={{ title: 'Sync', headerRight: () => <HelpButton topic="Sync" /> }} />
+            <Stack.Screen name="Backup" component={BackupScreen} options={{ title: 'Backup', headerRight: () => <HelpButton topic="Backup" /> }} />
+            <Stack.Screen name="Health" component={HealthScreen} options={{ title: 'Check passwords', headerRight: () => <HelpButton topic="Health" /> }} />
+            <Stack.Screen name="Import" component={ImportScreen} options={{ title: 'Import', headerRight: () => <HelpButton topic="Import" /> }} />
+            <Stack.Screen name="Conflicts" component={ConflictsScreen} options={{ title: 'Sync conflicts', headerRight: () => <HelpButton topic="Conflicts" /> }} />
           </Stack.Navigator>
         </NavigationContainer>
       ) : (
