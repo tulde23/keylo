@@ -2,9 +2,11 @@
  * The cold-start intro: the native splash (a still of the mark on SPLASH_BG) hands over to this
  * animation, which plays once and then reveals the app (the lock screen) beneath it.
  *
- * The hand-off is invisible because the intro's first frame is the native splash: same colour, and
- * the mark's 120 pt box centred in the window, as expo-splash-screen draws it (app.json). The
- * native splash stays up (preventAutoHideAsync in App.tsx) until that frame is on screen.
+ * The hand-off is invisible because the intro's first frame is the native splash: same colour (dark
+ * or light, as the phone is), and the mark's 120 pt box centred in the window, as expo-splash-screen
+ * draws it (app.json). The native splash stays up (preventAutoHideAsync in App.tsx) until that frame
+ * is on screen. From there it takes the theme chosen in Settings: the background fades to the theme's,
+ * and the aurora, glow and words use its colours. The mark itself stays violet: it's the logo.
  *
  * Timeline (seconds), after the approved prototype:
  *   0      aurora fades in and drifts, for 1.9 s
@@ -22,10 +24,11 @@
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, Text, useColorScheme, View, type LayoutChangeEvent } from 'react-native';
 import Svg, { Defs, Ellipse, G, Line, Path, Pattern, RadialGradient, Rect, ClipPath, LinearGradient, Stop, Circle } from 'react-native-svg';
 
-import { FacetHighlight, KEY_PIVOT, KeyloMark, LOCK_FACETS, LOCK_OUTLINE, SPLASH_BG, SPLASH_MARK_SIZE, useSvgId } from './KeyloMark';
+import { useTheme, type Theme } from '../theme';
+import { brighten, FacetHighlight, KEY_PIVOT, KeyloMark, LOCK_FACETS, LOCK_OUTLINE, SPLASH_BG, SPLASH_BG_LIGHT, SPLASH_MARK_SIZE, useSvgId } from './KeyloMark';
 
 /** Where a screen's own mark sits, in window coordinates: the intro's mark lands on it. */
 export interface MarkFrame {
@@ -94,11 +97,13 @@ export function IntroProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const value = useMemo(() => ({ done, setLandingMark }), [done, setLandingMark]);
+  const t = useTheme();
   return (
     <IntroContext.Provider value={value}>
-      <View style={[styles.fill, { backgroundColor: SPLASH_BG }]}>
+      <View style={[styles.fill, { backgroundColor: t.bg }]}>
         {showStage && (
           <Stage
+            theme={t}
             landing={landing}
             appOpacity={appOpacity}
             appScale={appScale}
@@ -120,12 +125,14 @@ export function IntroProvider({ children }: { children: React.ReactNode }) {
 }
 
 function Stage({
+  theme: t,
   landing,
   appOpacity,
   appScale,
   onDone,
   onGone,
 }: {
+  theme: Theme;
   landing: React.RefObject<MarkFrame | undefined>;
   appOpacity: Animated.Value;
   appScale: Animated.Value;
@@ -133,6 +140,8 @@ function Stage({
   onGone(): void;
 }) {
   const [size, setSize] = useState<{ w: number; h: number }>();
+  // The native splash's colour, as the phone's light or dark mode picked it.
+  const nativeBg = useColorScheme() === 'dark' ? SPLASH_BG : SPLASH_BG_LIGHT;
   const [skippable, setSkippable] = useState(true);
   const root = useRef<View>(null);
   const running = useRef<Animated.CompositeAnimation | undefined>(undefined);
@@ -140,6 +149,7 @@ function Stage({
 
   const v = useRef({
     aurora: new Animated.Value(0), // opacity
+    themed: new Animated.Value(0), // the theme's background over the native splash's
     drift: new Animated.Value(0), // 0..1: scale 1.1 -> 1, turn 0 -> 8 deg
     key: new Animated.Value(0), // 0..1 (overshooting): out of the notch and turned
     click: new Animated.Value(1), // the mark's pulse
@@ -213,6 +223,7 @@ function Stage({
       appScale.setValue(1.02);
       const anim = Animated.parallel([
         track(v.aurora, 0, [[0.76, 1, EASE_OUT], [1.14, 0.9, EASE_OUT]]),
+        track(v.themed, 0, [[0.6, 1, EASE_OUT]]),
         track(v.drift, 0, [[1.9, 1, EASE_OUT]]),
         track(v.key, 0.12, [[0.217, 1, KEY_EASE], [0.403, 0, KEY_EASE]]),
         track(v.click, 0.66, [[0.136, 1.06, EASE_OUT], [0.204, 1, EASE_OUT]]),
@@ -262,8 +273,9 @@ function Stage({
   const turn = v.drift.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '8deg'] });
 
   return (
-    <Animated.View ref={root} style={[styles.fill, { opacity: v.stage }]} onLayout={onLayout}>
-      <StatusBar style="light" />
+    <Animated.View ref={root} style={[styles.fill, { opacity: v.stage, backgroundColor: nativeBg }]} onLayout={onLayout}>
+      <StatusBar style={t.dark ? 'light' : 'dark'} />
+      <Animated.View pointerEvents="none" style={[styles.fill, { backgroundColor: t.bg, opacity: v.themed }]} />
       {size && (
         <>
           <Animated.View
@@ -278,10 +290,10 @@ function Stage({
               transform: [{ scale: v.drift.interpolate({ inputRange: [0, 1], outputRange: [1.1, 1] }) }, { rotate: turn }],
             }}
           >
-            <Aurora w={1.6 * size.w} h={1.6 * size.h} />
+            <Aurora w={1.6 * size.w} h={1.6 * size.h} theme={t} />
           </Animated.View>
           <Animated.View pointerEvents="none" style={[styles.fill, { opacity: Animated.multiply(v.aurora, 0.5) }]}>
-            <Grain w={size.w} h={size.h} />
+            <Grain w={size.w} h={size.h} color={t.dark ? '#fff' : '#000'} />
           </Animated.View>
 
           {/* The glow stays behind as the mark lifts away. */}
@@ -292,7 +304,7 @@ function Stage({
               { left: size.w / 2 - S, top: size.h / 2 - S, width: 2 * S, height: 2 * S, opacity: v.glow, transform: [{ scale: v.glowScale }] },
             ]}
           >
-            <Glow size={2 * S} />
+            <Glow size={2 * S} color={t.accent} />
           </Animated.View>
 
           <Animated.View
@@ -356,10 +368,10 @@ function Stage({
               },
             ]}
           >
-            <Text style={styles.title} accessibilityRole="header">
-              Keylo <Text style={styles.vault}>Vault</Text>
+            <Text style={[styles.title, { color: t.text }]} accessibilityRole="header">
+              Keylo <Text style={[styles.vault, { color: t.accent }]}>Vault</Text>
             </Text>
-            <Text style={styles.tagline}>Your secrets, in hand.</Text>
+            <Text style={[styles.tagline, { color: t.muted }]}>Your secrets, in hand.</Text>
           </Animated.View>
 
           {skippable && (
@@ -378,13 +390,15 @@ function Stage({
   );
 }
 
-/** Blurred violet glows, approximated by soft radial gradients (no blur filter in RN without new native deps). */
-function Aurora({ w, h }: { w: number; h: number }) {
+/** Blurred glows in the theme's accent, approximated by soft radial gradients (no blur filter in RN without new native deps). */
+function Aurora({ w, h, theme: t }: { w: number; h: number; theme: Theme }) {
   const id = useSvgId();
+  // Softer on a light background, where full-strength colour would look muddy.
+  const k = t.dark ? 1 : 0.55;
   const glows: [number, number, number, number, string, number][] = [
-    [0.3, 0.38, 0.4, 0.32, '#9333EA', 0.55],
-    [0.72, 0.58, 0.36, 0.3, '#6D28D9', 0.5],
-    [0.5, 0.9, 0.5, 0.4, '#A78BFA', 0.25],
+    [0.3, 0.38, 0.4, 0.32, t.accent, 0.55 * k],
+    [0.72, 0.58, 0.36, 0.3, brighten(t.accent, 0.75), 0.5 * k],
+    [0.5, 0.9, 0.5, 0.4, brighten(t.accent, 1.35), 0.25 * k],
   ];
   return (
     <Svg width={w} height={h}>
@@ -406,12 +420,12 @@ function Aurora({ w, h }: { w: number; h: number }) {
 }
 
 /** The prototype's faint crossed-line texture. */
-function Grain({ w, h }: { w: number; h: number }) {
+function Grain({ w, h, color }: { w: number; h: number; color: string }) {
   const id = useSvgId();
   // Lines 22 px apart, perpendicular to the CSS gradient angles of 60 and -60 degrees.
   const lines = (angle: number, pid: string) => (
     <Pattern id={pid} patternUnits="userSpaceOnUse" width={22} height={22} patternTransform={`rotate(${angle})`}>
-      <Line x1={0.5} y1={0} x2={0.5} y2={22} stroke="#fff" strokeWidth={1} />
+      <Line x1={0.5} y1={0} x2={0.5} y2={22} stroke={color} strokeWidth={1} />
     </Pattern>
   );
   return (
@@ -428,15 +442,15 @@ function Grain({ w, h }: { w: number; h: number }) {
   );
 }
 
-function Glow({ size }: { size: number }) {
+function Glow({ size, color }: { size: number; color: string }) {
   const id = useSvgId();
   return (
     <Svg width={size} height={size}>
       <Defs>
         <RadialGradient id={id} cx="50%" cy="50%" r="50%">
-          <Stop offset="0" stopColor="#A855F7" stopOpacity={0.55} />
-          <Stop offset="0.6" stopColor="#6D28D9" stopOpacity={0.15} />
-          <Stop offset="1" stopColor="#6D28D9" stopOpacity={0} />
+          <Stop offset="0" stopColor={brighten(color, 1.15)} stopOpacity={0.55} />
+          <Stop offset="0.6" stopColor={color} stopOpacity={0.15} />
+          <Stop offset="1" stopColor={color} stopOpacity={0} />
         </RadialGradient>
       </Defs>
       <Circle cx={size / 2} cy={size / 2} r={size / 2} fill={`url(#${id})`} />
@@ -475,7 +489,7 @@ const styles = StyleSheet.create({
   abs: { position: 'absolute', left: 0, top: 0 },
   box: { width: S, height: S },
   word: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
-  title: { color: '#F4F2FA', fontSize: 30, fontWeight: '600', letterSpacing: 0.5 },
-  vault: { color: '#C4B5FD', fontWeight: '500' },
-  tagline: { color: '#A9A3B8', fontSize: 13.5, letterSpacing: 0.2, marginTop: 6 },
+  title: { fontSize: 30, fontWeight: '600', letterSpacing: 0.5 },
+  vault: { fontWeight: '500' },
+  tagline: { fontSize: 13.5, letterSpacing: 0.2, marginTop: 6 },
 });
