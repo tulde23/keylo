@@ -192,6 +192,35 @@ function Shell() {
     return () => window.removeEventListener("keydown", key);
   }, []);
 
+  // F5 or Ctrl+R (⌘R) refreshes whatever is on screen: the list, the open page and the lock state.
+  // Keylo picks up outside changes by itself (focus, file changes, sync); this is for when you want
+  // it now. It replaces the web view's own reload, which would restart the app's screens.
+  const refreshNow = useCallback(async () => {
+    try {
+      const s = await api.status();
+      setStatus(s);
+      if (!s.unlocked) return;
+      await refresh();
+      setTypes(await api.types());
+      setDataVersion((v) => v + 1);
+      toast("Refreshed.");
+    } catch (e) {
+      toast(message(e), true);
+    }
+  }, [refresh, toast]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const mac = /mac/i.test(navigator.platform || navigator.userAgent);
+      const ctrl = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+      if (e.key === "F5" || (ctrl && e.key.toLowerCase() === "r")) {
+        e.preventDefault();
+        refreshNow();
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [refreshNow]);
+
   // Esc clears the selection (back to "Select a secret"), unless something else wants it.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {

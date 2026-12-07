@@ -1052,6 +1052,8 @@ select {
 /* ---------------------------------------------------------------- Page title with its toolbar icon (Activity, Security) */
 .page-title { display: flex; align-items: center; gap: 10px; }
 .page-title svg { color: var(--accent); flex: none; }
+.page-title .page-refresh svg { color: var(--muted); }
+.page-title .page-refresh:hover svg { color: var(--text); }
 
 /* ---------------------------------------------------------------- Security view (top-level) + inline help */
 .security-head h1 { font-size: 22px; }
