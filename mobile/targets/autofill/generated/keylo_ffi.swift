@@ -1415,6 +1415,12 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func autofillValues(name: String) throws  -> AutofillValues
     
     /**
+     * iOS's sign-in with the passkey `name`, for `rp_id`; `allow` is the site's list of passkeys it
+     * will take (empty: any of its own).
+     */
+    func passkeyAssert(name: String, rpId: String, clientDataHash: Data, allow: [Data]) throws  -> PasskeyAssertion
+    
+    /**
      * Makes a passkey for a sign-up and saves it (in `folder`, if given) as a Passkey secret named
      * after the site, with " 2", " 3"… when that's taken. Refused when the site already has one of
      * the passkeys it listed as "don't make another".
@@ -1440,10 +1446,21 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func passkeyMatches(requestJson: String) throws  -> [PasskeyEntry]
     
     /**
+     * iOS's sign-up: as [`Vault::passkey_create`], from the request's parts. iOS has already checked
+     * the website or app may use `rp_id`, and gives the client data's SHA-256 (32 bytes).
+     */
+    func passkeyRegister(rpId: String, userName: String, userHandle: Data, clientDataHash: Data, exclude: [Data], folder: String?) throws  -> PasskeyRegistration
+    
+    /**
      * Reads a sign-up (`create` true) or sign-in request enough to show the person what it's for.
      * Needs no unlocking: the request carries nothing secret.
      */
     func passkeyRequestInfo(requestJson: String, create: Bool) throws  -> PasskeyRequestInfo
+    
+    /**
+     * The passkeys for `rp_id`, only those in `allow` (base64url) when it names any.
+     */
+    func passkeysForSite(rpId: String, allow: [String]) throws  -> [PasskeyEntry]
     
     func setSyncLocation(location: String?) throws 
     
@@ -1950,6 +1967,22 @@ open func autofillValues(name: String)throws  -> AutofillValues  {
 }
     
     /**
+     * iOS's sign-in with the passkey `name`, for `rp_id`; `allow` is the site's list of passkeys it
+     * will take (empty: any of its own).
+     */
+open func passkeyAssert(name: String, rpId: String, clientDataHash: Data, allow: [Data])throws  -> PasskeyAssertion  {
+    return try  FfiConverterTypePasskeyAssertion_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_passkey_assert(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(name),
+        FfiConverterString.lower(rpId),
+        FfiConverterData.lower(clientDataHash),
+        FfiConverterSequenceData.lower(allow),$0
+    )
+})
+}
+    
+    /**
      * Makes a passkey for a sign-up and saves it (in `folder`, if given) as a Passkey secret named
      * after the site, with " 2", " 3"… when that's taken. Refused when the site already has one of
      * the passkeys it listed as "don't make another".
@@ -2006,6 +2039,24 @@ open func passkeyMatches(requestJson: String)throws  -> [PasskeyEntry]  {
 }
     
     /**
+     * iOS's sign-up: as [`Vault::passkey_create`], from the request's parts. iOS has already checked
+     * the website or app may use `rp_id`, and gives the client data's SHA-256 (32 bytes).
+     */
+open func passkeyRegister(rpId: String, userName: String, userHandle: Data, clientDataHash: Data, exclude: [Data], folder: String?)throws  -> PasskeyRegistration  {
+    return try  FfiConverterTypePasskeyRegistration_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_passkey_register(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(rpId),
+        FfiConverterString.lower(userName),
+        FfiConverterData.lower(userHandle),
+        FfiConverterData.lower(clientDataHash),
+        FfiConverterSequenceData.lower(exclude),
+        FfiConverterOptionString.lower(folder),$0
+    )
+})
+}
+    
+    /**
      * Reads a sign-up (`create` true) or sign-in request enough to show the person what it's for.
      * Needs no unlocking: the request carries nothing secret.
      */
@@ -2015,6 +2066,19 @@ open func passkeyRequestInfo(requestJson: String, create: Bool)throws  -> Passke
             self.uniffiCloneHandle(),
         FfiConverterString.lower(requestJson),
         FfiConverterBool.lower(create),$0
+    )
+})
+}
+    
+    /**
+     * The passkeys for `rp_id`, only those in `allow` (base64url) when it names any.
+     */
+open func passkeysForSite(rpId: String, allow: [String])throws  -> [PasskeyEntry]  {
+    return try  FfiConverterSequenceTypePasskeyEntry.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_passkeys_for_site(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(rpId),
+        FfiConverterSequenceString.lower(allow),$0
     )
 })
 }
@@ -3782,6 +3846,71 @@ public func FfiConverterTypeMobileSettings_lower(_ value: MobileSettings) -> Rus
 
 
 /**
+ * A sign-in for iOS: the raw parts of the assertion.
+ */
+public struct PasskeyAssertion: Equatable, Hashable {
+    public var credentialId: Data
+    public var userHandle: Data
+    public var authenticatorData: Data
+    public var signature: Data
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(credentialId: Data, userHandle: Data, authenticatorData: Data, signature: Data) {
+        self.credentialId = credentialId
+        self.userHandle = userHandle
+        self.authenticatorData = authenticatorData
+        self.signature = signature
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PasskeyAssertion: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePasskeyAssertion: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PasskeyAssertion {
+        return
+            try PasskeyAssertion(
+                credentialId: FfiConverterData.read(from: &buf), 
+                userHandle: FfiConverterData.read(from: &buf), 
+                authenticatorData: FfiConverterData.read(from: &buf), 
+                signature: FfiConverterData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PasskeyAssertion, into buf: inout [UInt8]) {
+        FfiConverterData.write(value.credentialId, into: &buf)
+        FfiConverterData.write(value.userHandle, into: &buf)
+        FfiConverterData.write(value.authenticatorData, into: &buf)
+        FfiConverterData.write(value.signature, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePasskeyAssertion_lift(_ buf: RustBuffer) throws -> PasskeyAssertion {
+    return try FfiConverterTypePasskeyAssertion.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePasskeyAssertion_lower(_ value: PasskeyAssertion) -> RustBuffer {
+    return FfiConverterTypePasskeyAssertion.lower(value)
+}
+
+
+/**
  * Where the request came from, as the phone reports it.
  */
 public struct PasskeyCaller: Equatable, Hashable {
@@ -3919,15 +4048,23 @@ public struct PasskeyEntry: Equatable, Hashable {
     public var userName: String
     public var displayName: String
     public var credentialId: String
+    /**
+     * The site's id for the account, base64url (iOS lists a passkey with it).
+     */
+    public var userHandle: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(name: String, rpId: String, userName: String, displayName: String, credentialId: String) {
+    public init(name: String, rpId: String, userName: String, displayName: String, credentialId: String, 
+        /**
+         * The site's id for the account, base64url (iOS lists a passkey with it).
+         */userHandle: String) {
         self.name = name
         self.rpId = rpId
         self.userName = userName
         self.displayName = displayName
         self.credentialId = credentialId
+        self.userHandle = userHandle
     }
 
     
@@ -3950,7 +4087,8 @@ public struct FfiConverterTypePasskeyEntry: FfiConverterRustBuffer {
                 rpId: FfiConverterString.read(from: &buf), 
                 userName: FfiConverterString.read(from: &buf), 
                 displayName: FfiConverterString.read(from: &buf), 
-                credentialId: FfiConverterString.read(from: &buf)
+                credentialId: FfiConverterString.read(from: &buf), 
+                userHandle: FfiConverterString.read(from: &buf)
         )
     }
 
@@ -3960,6 +4098,7 @@ public struct FfiConverterTypePasskeyEntry: FfiConverterRustBuffer {
         FfiConverterString.write(value.userName, into: &buf)
         FfiConverterString.write(value.displayName, into: &buf)
         FfiConverterString.write(value.credentialId, into: &buf)
+        FfiConverterString.write(value.userHandle, into: &buf)
     }
 }
 
@@ -3976,6 +4115,67 @@ public func FfiConverterTypePasskeyEntry_lift(_ buf: RustBuffer) throws -> Passk
 #endif
 public func FfiConverterTypePasskeyEntry_lower(_ value: PasskeyEntry) -> RustBuffer {
     return FfiConverterTypePasskeyEntry.lower(value)
+}
+
+
+/**
+ * A passkey Keylo just made for iOS, which asks with the request's parts and wants the raw reply.
+ */
+public struct PasskeyRegistration: Equatable, Hashable {
+    public var summary: SecretSummary
+    public var credentialId: Data
+    public var attestationObject: Data
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(summary: SecretSummary, credentialId: Data, attestationObject: Data) {
+        self.summary = summary
+        self.credentialId = credentialId
+        self.attestationObject = attestationObject
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PasskeyRegistration: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePasskeyRegistration: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PasskeyRegistration {
+        return
+            try PasskeyRegistration(
+                summary: FfiConverterTypeSecretSummary.read(from: &buf), 
+                credentialId: FfiConverterData.read(from: &buf), 
+                attestationObject: FfiConverterData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PasskeyRegistration, into buf: inout [UInt8]) {
+        FfiConverterTypeSecretSummary.write(value.summary, into: &buf)
+        FfiConverterData.write(value.credentialId, into: &buf)
+        FfiConverterData.write(value.attestationObject, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePasskeyRegistration_lift(_ buf: RustBuffer) throws -> PasskeyRegistration {
+    return try FfiConverterTypePasskeyRegistration.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePasskeyRegistration_lower(_ value: PasskeyRegistration) -> RustBuffer {
+    return FfiConverterTypePasskeyRegistration.lower(value)
 }
 
 
@@ -5820,6 +6020,31 @@ fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceData: FfiConverterRustBuffer {
+    typealias SwiftType = [Data]
+
+    public static func write(_ value: [Data], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterData.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Data] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [Data]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterData.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeAutofillCardChoice: FfiConverterRustBuffer {
     typealias SwiftType = [AutofillCardChoice]
 
@@ -6493,6 +6718,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_autofill_values() != 18716) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_keylo_ffi_checksum_method_vault_passkey_assert() != 30052) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_keylo_ffi_checksum_method_vault_passkey_create() != 5314) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6505,7 +6733,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_passkey_matches() != 52854) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_keylo_ffi_checksum_method_vault_passkey_register() != 15475) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_keylo_ffi_checksum_method_vault_passkey_request_info() != 55103) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_passkeys_for_site() != 17298) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_set_sync_location() != 32517) {

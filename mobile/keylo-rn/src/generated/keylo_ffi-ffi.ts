@@ -487,6 +487,11 @@ const DEFINITIONS = {
       ret: FfiType.Void,
       hasRustCallStatus: true,
     },
+    "uniffi_keylo_ffi_fn_method_vault_passkey_assert": {
+      args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer, FfiType.RustBuffer, FfiType.RustBuffer],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
     "uniffi_keylo_ffi_fn_method_vault_passkey_create": {
       args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer, FfiType.RustBuffer],
       ret: FfiType.RustBuffer,
@@ -507,8 +512,18 @@ const DEFINITIONS = {
       ret: FfiType.RustBuffer,
       hasRustCallStatus: true,
     },
+    "uniffi_keylo_ffi_fn_method_vault_passkey_register": {
+      args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer, FfiType.RustBuffer, FfiType.RustBuffer, FfiType.RustBuffer, FfiType.RustBuffer],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
     "uniffi_keylo_ffi_fn_method_vault_passkey_request_info": {
       args: [FfiType.Handle, FfiType.RustBuffer, FfiType.Int8],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_passkeys_for_site": {
+      args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer],
       ret: FfiType.RustBuffer,
       hasRustCallStatus: true,
     },
@@ -842,6 +857,11 @@ const DEFINITIONS = {
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
     },
+    "uniffi_keylo_ffi_checksum_method_vault_passkey_assert": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
     "uniffi_keylo_ffi_checksum_method_vault_passkey_create": {
       args: [],
       ret: FfiType.UInt16,
@@ -862,7 +882,17 @@ const DEFINITIONS = {
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
     },
+    "uniffi_keylo_ffi_checksum_method_vault_passkey_register": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
     "uniffi_keylo_ffi_checksum_method_vault_passkey_request_info": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_passkeys_for_site": {
       args: [],
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
@@ -1217,11 +1247,14 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_fn_method_vault_list(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_lock(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_keylo_ffi_fn_method_vault_opened(uniffiSelf: bigint, name: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
+    uniffi_keylo_ffi_fn_method_vault_passkey_assert(uniffiSelf: bigint, name: Uint8Array, rpId: Uint8Array, clientDataHash: Uint8Array, allow: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_passkey_create(uniffiSelf: bigint, requestJson: Uint8Array, caller: Uint8Array, folder: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_passkey_entries(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_passkey_get(uniffiSelf: bigint, name: Uint8Array, requestJson: Uint8Array, caller: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_passkey_matches(uniffiSelf: bigint, requestJson: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_passkey_register(uniffiSelf: bigint, rpId: Uint8Array, userName: Uint8Array, userHandle: Uint8Array, clientDataHash: Uint8Array, exclude: Uint8Array, folder: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_passkey_request_info(uniffiSelf: bigint, requestJson: Uint8Array, create: number, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_passkeys_for_site(uniffiSelf: bigint, rpId: Uint8Array, allow: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_password_check(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_pinned(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_recent(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
@@ -1288,11 +1321,14 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_checksum_method_vault_list(): number;
     uniffi_keylo_ffi_checksum_method_vault_lock(): number;
     uniffi_keylo_ffi_checksum_method_vault_opened(): number;
+    uniffi_keylo_ffi_checksum_method_vault_passkey_assert(): number;
     uniffi_keylo_ffi_checksum_method_vault_passkey_create(): number;
     uniffi_keylo_ffi_checksum_method_vault_passkey_entries(): number;
     uniffi_keylo_ffi_checksum_method_vault_passkey_get(): number;
     uniffi_keylo_ffi_checksum_method_vault_passkey_matches(): number;
+    uniffi_keylo_ffi_checksum_method_vault_passkey_register(): number;
     uniffi_keylo_ffi_checksum_method_vault_passkey_request_info(): number;
+    uniffi_keylo_ffi_checksum_method_vault_passkeys_for_site(): number;
     uniffi_keylo_ffi_checksum_method_vault_password_check(): number;
     uniffi_keylo_ffi_checksum_method_vault_pinned(): number;
     uniffi_keylo_ffi_checksum_method_vault_recent(): number;

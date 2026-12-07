@@ -65,6 +65,7 @@ export default function PasswordImportDialog({ initialPath, categories, run, onC
       <p className="muted">
         Export your passwords as CSV from Chrome, Edge, Firefox, Bitwarden, 1Password, LastPass, KeePassXC or Apple Passwords,
         then choose the file. Logins keep their website, username, notes and one-time codes; folders become categories.
+        To bring your passkeys from Bitwarden too, export as <strong>JSON</strong> (not the encrypted kind).
       </p>
       <div className="import-pick">
         <button className="button" onClick={pick}><FileUp size={15} /> {path ? "Choose another file…" : "Choose the export…"}</button>

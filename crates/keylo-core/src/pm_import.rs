@@ -3,6 +3,9 @@
 //! names, and each row becomes a login (with its one-time code when the export has one) or, for
 //! secure notes, a note. Folders and groups become categories.
 //!
+//! Bitwarden's JSON export (not the encrypted one) is read too: it's the only Bitwarden export that
+//! carries passkeys, and each becomes a Passkey secret beside its login.
+//!
 //! Exports are plain text with every password in it: the preview never returns passwords, and
 //! the CLI and app offer to delete the file afterwards.
 
@@ -11,6 +14,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use crate::passkey::{self, Passkey};
 use crate::store::{SecretStore, MAX_CATEGORY_LENGTH, MAX_NAME_LENGTH, MAX_NOTES_LENGTH};
 use crate::types::{typed_draft, SecretTypeCatalog};
 use crate::{bail, Error, Result};
@@ -27,6 +31,8 @@ struct Entry {
     folder: String,
     note_only: bool,
     row: usize,
+    /// Passkeys saved with the login (Bitwarden's JSON export).
+    passkeys: Vec<Passkey>,
 }
 
 /// What a row becomes (no passwords).
@@ -34,7 +40,7 @@ struct Entry {
 #[serde(rename_all = "camelCase")]
 pub struct ImportedLogin {
     pub name: String,
-    /// "login" or "note".
+    /// "login", "note" or "passkey".
     #[serde(rename = "type")]
     pub type_id: String,
     pub url: Option<String>,
@@ -81,6 +87,11 @@ pub fn import(path: &Path, category: Option<&str>, overwrite: bool, store: &Secr
 
 /// Whether a file looks like a password manager's CSV export (by its header), and from which app.
 pub fn detect(path: &Path) -> Option<String> {
+    if is_json(path) {
+        // Bitwarden's, by its "encrypted" flag and items: not just any JSON file.
+        let doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+        return (doc["items"].is_array() && doc["encrypted"].is_boolean()).then(|| "Bitwarden".into());
+    }
     let mut reader = csv::ReaderBuilder::new().flexible(true).from_path(path).ok()?;
     let headers = reader.headers().ok()?.clone();
     let columns = Columns::from(&headers);
@@ -92,6 +103,7 @@ fn run(path: &Path, category: Option<&str>, overwrite: bool, store: &SecretStore
     let types = SecretTypeCatalog::default();
     let login = types.find(Some("login"))?.ok_or_else(|| Error::msg("The login type is missing."))?;
     let note = types.find(Some("note"))?.ok_or_else(|| Error::msg("The note type is missing."))?;
+    let passkey_type = types.find(Some(passkey::TYPE_ID))?.ok_or_else(|| Error::msg("The passkey type is missing."))?;
     let default_category = category.map(str::trim).filter(|c| !c.is_empty()).map(str::to_string);
 
     let existing: HashSet<String> = store.list()?.into_iter().map(|s| s.name.to_lowercase()).collect();
@@ -105,6 +117,41 @@ fn run(path: &Path, category: Option<&str>, overwrite: bool, store: &SecretStore
         let name = unique(&base, &e.username, &mut used);
         let category = clean_category(&e.folder).or_else(|| default_category.clone());
         let exists = existing.contains(&name.to_lowercase());
+
+        // Its passkeys, each a secret of its own beside the login.
+        for p in &e.passkeys {
+            let pk_name = unique(&format!("{base} passkey"), &p.user_name, &mut used);
+            let pk_exists = existing.contains(&pk_name.to_lowercase());
+            let item = ImportedLogin {
+                name: pk_name.clone(),
+                type_id: passkey::TYPE_ID.into(),
+                url: Some(format!("https://{}", p.rp_id)),
+                username: Some(p.user_name.clone()).filter(|u| !u.is_empty()),
+                category: category.clone(),
+                has_one_time_code: false,
+                exists: pk_exists,
+                warnings: Vec::new(),
+            };
+            if write && (!pk_exists || overwrite) {
+                let fields = p.to_fields();
+                let result = typed_draft(&passkey_type, &pk_name, &fields, category.clone(), None, None, None).and_then(|draft| {
+                    let original = if pk_exists { store.find(&pk_name)?.map(|s| s.name) } else { None };
+                    store.save(&draft, original.as_deref())
+                });
+                match result {
+                    Ok(_) => imported += 1,
+                    Err(err) => {
+                        skipped.push(SkippedRow { row: e.row, title: pk_name, reason: err.to_string() });
+                        continue;
+                    }
+                }
+            }
+            items.push(item);
+        }
+        // A login that holds only passkeys: they're in, nothing else to add.
+        if !e.note_only && !e.passkeys.is_empty() && e.password.is_empty() && e.totp.trim().is_empty() {
+            continue;
+        }
 
         let (type_def, fields) = if e.note_only {
             if e.notes.trim().is_empty() {
@@ -234,6 +281,9 @@ impl Columns {
 }
 
 fn read(path: &Path) -> Result<(String, Vec<Entry>, Vec<SkippedRow>)> {
+    if is_json(path) {
+        return read_bitwarden_json(path);
+    }
     let mut reader = csv::ReaderBuilder::new()
         .flexible(true)
         .from_path(path)
@@ -269,6 +319,7 @@ fn read(path: &Path) -> Result<(String, Vec<Entry>, Vec<SkippedRow>)> {
             folder: get(c.folder),
             note_only: false,
             row,
+            passkeys: Vec::new(),
         };
         match get(c.kind).trim().to_lowercase().as_str() {
             "" | "login" => {}
@@ -290,6 +341,106 @@ fn read(path: &Path) -> Result<(String, Vec<Entry>, Vec<SkippedRow>)> {
         entries.push(e);
     }
     Ok((c.format, entries, skipped))
+}
+
+/// A JSON file (its first character is "{"), rather than a CSV.
+fn is_json(path: &Path) -> bool {
+    use std::io::Read;
+    let mut start = [0u8; 64];
+    let n = std::fs::File::open(path).and_then(|mut f| f.read(&mut start)).unwrap_or(0);
+    String::from_utf8_lossy(&start[..n]).trim_start_matches('\u{feff}').trim_start().starts_with('{')
+}
+
+/// Bitwarden's JSON export: logins (with their passkeys) and secure notes, in their folders.
+fn read_bitwarden_json(path: &Path) -> Result<(String, Vec<Entry>, Vec<SkippedRow>)> {
+    use serde_json::Value;
+    let text = zeroize::Zeroizing::new(std::fs::read_to_string(path).map_err(|e| Error::msg(format!("Couldn't open {}: {e}", path.display())))?);
+    let doc: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
+        .map_err(|_| Error::msg(format!("{} isn't an export Keylo can read. Export \"JSON\" from Bitwarden.", path.display())))?;
+    if doc["encrypted"].as_bool() == Some(true) || doc["passwordProtected"].as_bool() == Some(true) {
+        bail!("This Bitwarden export is encrypted, so Keylo can't read it. In Bitwarden, export again as \"JSON\" (not \"JSON (Encrypted)\"), then delete the file after importing.");
+    }
+    let Some(list) = doc["items"].as_array() else {
+        bail!("{} doesn't look like a Bitwarden export: it has no items.", path.display());
+    };
+    let folders: HashMap<String, String> = doc["folders"]
+        .as_array()
+        .map(|f| f.iter().filter_map(|f| Some((f["id"].as_str()?.to_string(), f["name"].as_str()?.to_string()))).collect())
+        .unwrap_or_default();
+    let text_of = |v: &Value| v.as_str().unwrap_or("").to_string();
+
+    let mut entries = Vec::new();
+    let mut skipped = Vec::new();
+    for (i, item) in list.iter().enumerate() {
+        let row = i + 1;
+        let title = text_of(&item["name"]).trim().to_string();
+        let folder = item["folderId"].as_str().and_then(|id| folders.get(id)).cloned().unwrap_or_default();
+        let mut e = Entry {
+            title: title.clone(),
+            notes: zeroize::Zeroizing::new(text_of(&item["notes"])),
+            folder,
+            row,
+            ..Default::default()
+        };
+        match item["type"].as_i64() {
+            Some(1) => {
+                let login = &item["login"];
+                e.username = text_of(&login["username"]).trim().to_string();
+                e.password = zeroize::Zeroizing::new(text_of(&login["password"]));
+                e.totp = zeroize::Zeroizing::new(text_of(&login["totp"]));
+                e.url = login["uris"].as_array().and_then(|u| u.iter().find_map(|u| u["uri"].as_str())).unwrap_or("").trim().to_string();
+                for c in login["fido2Credentials"].as_array().into_iter().flatten() {
+                    match bitwarden_passkey(c) {
+                        Ok(p) => e.passkeys.push(p),
+                        Err(err) => skipped.push(SkippedRow { row, title: format!("{title} (passkey)"), reason: err.to_string() }),
+                    }
+                }
+            }
+            Some(2) => e.note_only = true,
+            other => {
+                let kind = match other {
+                    Some(3) => "card",
+                    Some(4) => "identity",
+                    Some(5) => "SSH key",
+                    _ => "kind of item Keylo doesn't know",
+                };
+                skipped.push(SkippedRow { row, title, reason: format!("Not imported: it's a {kind}, and only logins, passkeys and notes are") });
+                continue;
+            }
+        }
+        entries.push(e);
+    }
+    Ok(("Bitwarden".into(), entries, skipped))
+}
+
+/// One of Bitwarden's `fido2Credentials`: a P-256 key (PKCS#8, base64url), and ids. Its credential
+/// id is a GUID when the passkey's id was 16 bytes, else "b64." and the id in base64url.
+fn bitwarden_passkey(c: &serde_json::Value) -> Result<Passkey> {
+    let text = |k: &str| c[k].as_str().unwrap_or("").trim().to_string();
+    if !text("keyAlgorithm").eq_ignore_ascii_case("ECDSA") || !text("keyCurve").eq_ignore_ascii_case("P-256") {
+        bail!("It isn't a P-256 passkey, the kind Keylo uses.");
+    }
+    let id = text("credentialId");
+    let credential_id = if let Some(b) = id.strip_prefix("b64.") {
+        b64(b)?
+    } else if id.len() == 36 && id.matches('-').count() == 4 {
+        hex::decode(id.replace('-', "")).map_err(|_| Error::msg("Its id is damaged."))?
+    } else {
+        b64(&id)?
+    };
+    let key = zeroize::Zeroizing::new(b64(&text("keyValue"))?);
+    Passkey::from_parts(&text("rpId"), &text("userName"), &text("userDisplayName"), &b64(&text("userHandle"))?, &credential_id, &key)
+}
+
+/// Base64 in either alphabet, padded or not.
+fn b64(s: &str) -> Result<Vec<u8>> {
+    use base64::Engine;
+    let normal: String = s.trim().trim_end_matches('=').chars().map(|c| match c {
+        '+' => '-',
+        '/' => '_',
+        c => c,
+    }).collect();
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(normal).map_err(|_| Error::msg("A value in it is damaged."))
 }
 
 /// A name from the title, else the site, else the username.
@@ -419,6 +570,63 @@ mod tests {
         assert!(r.skipped.iter().any(|x| x.reason.contains("card")), "{:?}", r.skipped.iter().map(|x| &x.reason).collect::<Vec<_>>());
         let broken = r.items.iter().find(|i| i.name == "Broken code").unwrap();
         assert!(!broken.has_one_time_code && broken.warnings.iter().any(|w| w.contains("one-time code")));
+    }
+
+    #[test]
+    fn bitwarden_json_brings_passkeys() {
+        let s = store();
+        let made = Passkey::generate("github.com", b"user-1", "octo", "Octo Cat").unwrap();
+        let f = made.to_fields();
+        let guid = {
+            let h = hex::encode(&made.credential_id);
+            format!("{}-{}-{}-{}-{}", &h[0..8], &h[8..12], &h[12..16], &h[16..20], &h[20..32])
+        };
+        let only = Passkey::generate("shop.test", b"u-2", "bo", "Bo").unwrap();
+        let g = only.to_fields();
+        let json = serde_json::json!({
+            "encrypted": false,
+            "folders": [{ "id": "f1", "name": "Work" }],
+            "items": [
+                { "type": 1, "name": "GitHub", "folderId": "f1", "notes": null, "login": {
+                    "username": "octo", "password": "pw", "totp": null, "uris": [{ "uri": "https://github.com/login" }],
+                    "fido2Credentials": [{ "credentialId": guid, "keyType": "public-key", "keyAlgorithm": "ECDSA", "keyCurve": "P-256",
+                        "keyValue": f["private_key"], "rpId": "github.com", "userHandle": f["user_handle"], "userName": "octo",
+                        "userDisplayName": "Octo Cat", "counter": "0", "discoverable": "true" }] } },
+                { "type": 1, "name": "Shop", "folderId": null, "login": { "username": "bo", "password": null, "uris": [],
+                    "fido2Credentials": [{ "credentialId": format!("b64.{}", g["credential_id"]), "keyAlgorithm": "ECDSA", "keyCurve": "P-256",
+                        "keyValue": g["private_key"], "rpId": "shop.test", "userHandle": g["user_handle"], "userName": "bo" }] } },
+                { "type": 1, "name": "Odd", "login": { "username": "x", "password": "pw3",
+                    "fido2Credentials": [{ "credentialId": "AAAA", "keyAlgorithm": "EdDSA", "keyCurve": "Ed25519", "keyValue": "AA", "rpId": "odd.test", "userHandle": "AA" }] } },
+                { "type": 2, "name": "Wifi", "notes": "in the drawer" },
+                { "type": 3, "name": "Visa" }
+            ]
+        });
+        let file = std::env::temp_dir().join(format!("keylo-pm-{}.json", uuid::Uuid::new_v4().simple()));
+        std::fs::write(&file, json.to_string()).unwrap();
+        assert_eq!(detect(&file).as_deref(), Some("Bitwarden"));
+
+        let r = import(&file, None, false, &s).unwrap();
+        assert_eq!(r.format, "Bitwarden");
+        let names: Vec<&str> = r.items.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, ["GitHub passkey", "GitHub", "Shop passkey", "Odd", "Wifi"], "a passkey-only login adds just its passkey");
+        assert_eq!(r.imported, 5);
+        assert!(r.skipped.iter().any(|x| x.title == "Odd (passkey)" && x.reason.contains("P-256")));
+        assert!(r.skipped.iter().any(|x| x.reason.contains("card")));
+
+        let pk = s.find("Work/GitHub passkey").unwrap().unwrap();
+        assert_eq!(pk.type_id.as_deref(), Some(passkey::TYPE_ID));
+        let secret = s.get("Work/GitHub passkey").unwrap();
+        let types = SecretTypeCatalog::default();
+        let t = types.find(Some(passkey::TYPE_ID)).unwrap().unwrap();
+        let fields = crate::types::read_fields(&t, &secret.info, &secret.value, false);
+        let back = Passkey::from_fields(&fields).unwrap();
+        assert_eq!((back.credential_id.clone(), back.user_handle.clone()), (made.credential_id.clone(), b"user-1".to_vec()));
+        // It signs as the original would.
+        assert_eq!(back.public_key_cose().unwrap(), made.public_key_cose().unwrap());
+        assert_eq!(s.find("Shop passkey").unwrap().unwrap().fields.get("rp_id").map(String::as_str), Some("shop.test"));
+
+        std::fs::write(&file, r#"{"encrypted": true, "encKeyValidation_DO_NOT_EDIT": "x", "items": []}"#).unwrap();
+        assert!(plan(&file, None, &s).unwrap_err().to_string().contains("encrypted"));
     }
 
     #[test]

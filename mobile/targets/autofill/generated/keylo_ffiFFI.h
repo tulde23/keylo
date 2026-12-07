@@ -496,6 +496,11 @@ RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_search(uint64_t ptr, RustBu
 RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_values(uint64_t ptr, RustBuffer name, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSKEY_ASSERT
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSKEY_ASSERT
+RustBuffer uniffi_keylo_ffi_fn_method_vault_passkey_assert(uint64_t ptr, RustBuffer name, RustBuffer rp_id, RustBuffer client_data_hash, RustBuffer allow, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSKEY_CREATE
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSKEY_CREATE
 RustBuffer uniffi_keylo_ffi_fn_method_vault_passkey_create(uint64_t ptr, RustBuffer request_json, RustBuffer caller, RustBuffer folder, RustCallStatus *_Nonnull out_status
@@ -516,9 +521,19 @@ RustBuffer uniffi_keylo_ffi_fn_method_vault_passkey_get(uint64_t ptr, RustBuffer
 RustBuffer uniffi_keylo_ffi_fn_method_vault_passkey_matches(uint64_t ptr, RustBuffer request_json, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSKEY_REGISTER
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSKEY_REGISTER
+RustBuffer uniffi_keylo_ffi_fn_method_vault_passkey_register(uint64_t ptr, RustBuffer rp_id, RustBuffer user_name, RustBuffer user_handle, RustBuffer client_data_hash, RustBuffer exclude, RustBuffer folder, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSKEY_REQUEST_INFO
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSKEY_REQUEST_INFO
 RustBuffer uniffi_keylo_ffi_fn_method_vault_passkey_request_info(uint64_t ptr, RustBuffer request_json, int8_t create, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSKEYS_FOR_SITE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSKEYS_FOR_SITE
+RustBuffer uniffi_keylo_ffi_fn_method_vault_passkeys_for_site(uint64_t ptr, RustBuffer rp_id, RustBuffer allow, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SET_SYNC_LOCATION
@@ -1167,6 +1182,12 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_autofill_values(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PASSKEY_ASSERT
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PASSKEY_ASSERT
+uint16_t uniffi_keylo_ffi_checksum_method_vault_passkey_assert(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PASSKEY_CREATE
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PASSKEY_CREATE
 uint16_t uniffi_keylo_ffi_checksum_method_vault_passkey_create(void
@@ -1191,9 +1212,21 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_passkey_matches(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PASSKEY_REGISTER
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PASSKEY_REGISTER
+uint16_t uniffi_keylo_ffi_checksum_method_vault_passkey_register(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PASSKEY_REQUEST_INFO
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PASSKEY_REQUEST_INFO
 uint16_t uniffi_keylo_ffi_checksum_method_vault_passkey_request_info(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PASSKEYS_FOR_SITE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PASSKEYS_FOR_SITE
+uint16_t uniffi_keylo_ffi_checksum_method_vault_passkeys_for_site(void
     
 );
 #endif

@@ -196,18 +196,19 @@ pub async fn pick_password_export(window: WebviewWindow) -> Option<String> {
         .file()
         .set_parent(&window)
         .set_title("Choose the export from your other password manager")
-        .add_filter("CSV export", &["csv"])
+        .add_filter("Password export (CSV, or Bitwarden JSON)", &["csv", "json"])
         .blocking_pick_file()
         .and_then(|p| p.into_path().ok())
         .map(|p| p.display().to_string())
 }
 
-/// The app a CSV was exported from, if it's a password export (for the Import panel to offer it).
+/// The app a CSV (or Bitwarden JSON) was exported from, if it's a password export (for the Import
+/// panel to offer it).
 #[tauri::command]
 pub async fn password_export_format(path: String) -> Option<String> {
     let path = PathBuf::from(path);
-    let is_csv = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("csv"));
-    if !is_csv {
+    let is_export = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("csv") || e.eq_ignore_ascii_case("json"));
+    if !is_export {
         return None;
     }
     tauri::async_runtime::spawn_blocking(move || keylo_core::pm_import::detect(&path)).await.ok().flatten()
