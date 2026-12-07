@@ -350,12 +350,18 @@ impl Context {
     pub fn authorize_uses(&mut self, op: SecretOperation, secrets: &[SecretInfo], what: &str, always_ask: bool, logged: &[String]) -> CliResult<()> {
         self.refuse_any_app_only(secrets)?;
         if let Some(key) = self.key() {
-            if !always_ask && key.allows(op, secrets) {
+            let allowed = key.allows(op, secrets);
+            if !always_ask && allowed {
                 if op == SecretOperation::Get {
                     apps_cmd::check_app_read(&self.config, &key, secrets)?;
                 }
                 access::audit(op.as_str(), logged, Some(&key), if key.app.is_some() { "app" } else { "access key" })?;
                 return Ok(());
+            }
+            // An app gets only the secrets you gave it in Keylo → Apps; anything else is refused, not
+            // asked about. (A secret it has in an "always ask" environment still asks, below.)
+            if key.app.is_some() && !allowed {
+                apps_cmd::refuse_app(&self.config, &key, secrets)?;
             }
         } else if access::refused_by_sandbox(&self.config) {
             fail!("this runs inside a Keylo sandbox (keylo shell), where only the sandbox's own access key works; {} holds a different one.", access::ENVIRONMENT_VARIABLE);

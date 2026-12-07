@@ -11,6 +11,8 @@
 #
 # Merging a PR that changes Cargo.lock or app/package-lock.json starts a desktop release
 # (release.yml), so merge the month's Rust and app PRs together when you can.
+# Version updates are paused (open-pull-requests-limit: 0 on each entry) while a lot is changing.
+# Remove those lines to turn them back on.
 version: 2
 
 updates:
@@ -20,6 +22,7 @@ updates:
     directories: ["/", "/crates/keylo-ffi"]
     schedule:
       interval: monthly
+    open-pull-requests-limit: 0 # paused: no version-update PRs
     ignore:
       # UniFFI moves in step with uniffi-bindgen-react-native in the phone app; upgrade them
       # together by hand.
@@ -36,6 +39,7 @@ updates:
     directory: /crates/keylo-ffi/bindgen
     schedule:
       interval: monthly
+    open-pull-requests-limit: 0 # paused: no version-update PRs
     ignore:
       - dependency-name: "uniffi"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
@@ -49,6 +53,7 @@ updates:
     directory: /app
     schedule:
       interval: monthly
+    open-pull-requests-limit: 0 # paused: no version-update PRs
     groups:
       app:
         patterns: ["*"]
@@ -61,6 +66,7 @@ updates:
     directory: /mobile
     schedule:
       interval: monthly
+    open-pull-requests-limit: 0 # paused: no version-update PRs
     ignore:
       - dependency-name: "expo"
       - dependency-name: "expo-*"
@@ -81,6 +87,7 @@ updates:
     directory: /site
     schedule:
       interval: monthly
+    open-pull-requests-limit: 0 # paused: no version-update PRs
     groups:
       site:
         patterns: ["*"]
@@ -91,6 +98,7 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    open-pull-requests-limit: 0 # paused: no version-update PRs
     groups:
       actions:
         patterns: ["*"]

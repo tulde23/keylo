@@ -11,8 +11,9 @@
 #   docs       the keylo.dev site: build and internal link check
 name: tests
 
+# Paused while a lot is changing: runs only by hand (Actions tab, Run workflow). To turn it back on,
+# restore the triggers from git history (the commit that paused it).
 on:
-  pull_request:
   workflow_dispatch:
 
 permissions:

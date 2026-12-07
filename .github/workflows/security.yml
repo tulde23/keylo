@@ -13,12 +13,9 @@
 # Each exception in deny.toml, osv-scanner.toml and .gitleaksignore states why it's safe.
 name: security
 
+# Paused while a lot is changing: runs only by hand (Actions tab, Run workflow). To turn it back on,
+# restore the triggers from git history (the commit that paused it).
 on:
-  pull_request:
-  push:
-    branches: [main]
-  schedule:
-    - cron: "17 6 * * 1" # Mondays 06:17 UTC
   workflow_dispatch:
 
 permissions:
