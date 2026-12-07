@@ -17,7 +17,7 @@ hex.workspace = true
 chrono.workspace = true
 zeroize.workspace = true
 # Passkeys (passkey.rs): P-256 keys and ES256 signatures, pure Rust so it builds for the phones too.
-p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
+p256 = { version = "0.14", features = ["ecdsa", "pkcs8"] }
 dirs.workspace = true
 aes-gcm.workspace = true
 pbkdf2.workspace = true
