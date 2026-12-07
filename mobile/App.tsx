@@ -19,6 +19,7 @@ import ImportScreen from './src/screens/ImportScreen';
 import ListScreen from './src/screens/ListScreen';
 import LockScreen from './src/screens/LockScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
+import SetupScreen from './src/screens/SetupScreen';
 import SyncScreen from './src/screens/SyncScreen';
 import { SessionProvider, useSession } from './src/session';
 import { onSynced, useBackgroundSync } from './src/sync/engine';
@@ -51,7 +52,7 @@ function useLink(): [LinkTarget | undefined, () => void] {
 
 function Main() {
   const t = useTheme();
-  const { unlocked, revision, changed } = useSession();
+  const { unlocked, revision, changed, justCreated } = useSession();
   const [navReady, setNavReady] = useState(false);
   const [link, clearLink] = useLink();
 
@@ -88,7 +89,7 @@ function Main() {
       <StatusBar style={t.dark ? 'light' : 'dark'} />
       {unlocked ? (
         <NavigationContainer ref={nav} theme={navTheme} onReady={() => setNavReady(true)}>
-          <Stack.Navigator screenOptions={{ headerTintColor: t.accent, headerTitleStyle: { color: t.text }, headerShadowVisible: false }}>
+          <Stack.Navigator initialRouteName={justCreated ? 'Setup' : 'List'} screenOptions={{ headerTintColor: t.accent, headerTitleStyle: { color: t.text }, headerShadowVisible: false }}>
             <Stack.Screen name="List" component={ListScreen} options={{ title: 'Keylo', headerLargeTitle: true }} />
             <Stack.Screen name="Detail" component={DetailScreen} options={{ title: '' }} />
             <Stack.Screen name="Edit" component={EditScreen} options={{ presentation: 'modal' }} />
@@ -97,6 +98,7 @@ function Main() {
             <Stack.Screen name="Backup" component={BackupScreen} options={{ title: 'Backup', headerRight: () => <HelpButton topic="Backup" /> }} />
             <Stack.Screen name="Health" component={HealthScreen} options={{ title: 'Check passwords', headerRight: () => <HelpButton topic="Health" /> }} />
             <Stack.Screen name="Import" component={ImportScreen} options={{ title: 'Import', headerRight: () => <HelpButton topic="Import" /> }} />
+            <Stack.Screen name="Setup" component={SetupScreen} options={{ headerShown: false, gestureEnabled: false }} />
             <Stack.Screen name="Conflicts" component={ConflictsScreen} options={{ title: 'Sync conflicts', headerRight: () => <HelpButton topic="Conflicts" /> }} />
           </Stack.Navigator>
         </NavigationContainer>

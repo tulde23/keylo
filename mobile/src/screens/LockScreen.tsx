@@ -46,7 +46,7 @@ export default function LockScreen() {
     setError(undefined);
     const r = await unlockVault(status.exists ? 'Unlock Keylo' : 'Set up Keylo on this phone');
     setBusy(false);
-    if (r.ok) session.markUnlocked();
+    if (r.ok) session.markUnlocked(!status.exists);
     else if (r.needsScreenLock) setLocked(false);
     else if (!r.canceled) setError(r.message);
   }, [session, status.exists]);
