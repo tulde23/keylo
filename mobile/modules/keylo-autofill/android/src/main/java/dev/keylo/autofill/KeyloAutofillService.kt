@@ -1,0 +1,177 @@
+package dev.keylo.autofill
+
+import android.app.PendingIntent
+import android.content.Intent
+import android.os.Build
+import android.os.CancellationSignal
+import android.service.autofill.AutofillService
+import android.os.Bundle
+import android.service.autofill.Dataset
+import android.service.autofill.FillEventHistory
+import android.service.autofill.FillCallback
+import android.service.autofill.FillRequest
+import android.service.autofill.FillResponse
+import android.service.autofill.SaveCallback
+import android.service.autofill.SaveInfo
+import android.service.autofill.SaveRequest
+import android.view.autofill.AutofillValue
+import android.widget.RemoteViews
+import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Keylo as the phone's autofill service. When a sign-in form is on screen, Android shows "Fill with
+ * Keylo" under the field; tapping it opens Keylo's fill screen (AutofillActivity), which asks the
+ * person to confirm it's them and pick a login. Nothing is read from the vault here: the vault is
+ * locked until then. After a sign-in, Android may offer to save the login to Keylo.
+ */
+class KeyloAutofillService : AutofillService() {
+  override fun onFillRequest(request: FillRequest, cancellationSignal: CancellationSignal, callback: FillCallback) {
+    val structure = request.fillContexts.lastOrNull()?.structure
+    if (structure == null) {
+      callback.onSuccess(null)
+      return
+    }
+    learnFromLastFill()
+    val form = AutofillParser.parse(structure)
+    // Not Keylo itself, and only a form with something to fill.
+    if (form.isEmpty || form.packageName == packageName) {
+      callback.onSuccess(null)
+      return
+    }
+    val response = FillResponse.Builder()
+    val profiles = addProfiles(form, response)
+    if (!form.hasLogin) {
+      if (profiles == 0) callback.onSuccess(null) else callback.onSuccess(response.build())
+      return
+    }
+    // The logins that fit, by name (from the index the app keeps; no passwords in it), then "Fill
+    // with Keylo" to search or choose another. Every one is locked: tapping it opens the fill screen,
+    // which asks it's the person, and answers with the login as a Dataset that Android fills at once.
+    // (Locking the whole response instead would need a new FillResponse back, and another tap.)
+    val matches = AutofillIndex.matches(this, form.webDomain, form.packageName)
+    for (login in matches) {
+      val label = listOfNotNull(login.title, login.username).joinToString(" · ")
+      response.addDataset(locked(form, presentation(this, label), AutofillActivity.fillIntent(this, form, login.name)))
+    }
+    val other = if (matches.isEmpty()) "Fill with Keylo" else "Another login from Keylo"
+    response.addDataset(locked(form, presentation(this, other), AutofillActivity.fillIntent(this, form, null)))
+    if (form.password != null) {
+      val type = SaveInfo.SAVE_DATA_TYPE_PASSWORD or (if (form.username != null) SaveInfo.SAVE_DATA_TYPE_USERNAME else 0)
+      response.setSaveInfo(SaveInfo.Builder(type, form.ids).build())
+    }
+    callback.onSuccess(response.build())
+  }
+
+  override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
+    val structure = request.fillContexts.lastOrNull()?.structure
+    val form = structure?.let(AutofillParser::parse)
+    if (form?.passwordValue == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+      // Android 8 can't open a screen from here, and saving needs Keylo unlocked.
+      callback.onSuccess()
+      return
+    }
+    val intent = AutofillActivity.saveIntent(this, form)
+    val sender = PendingIntent.getActivity(this, codes.incrementAndGet(), intent, PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_IMMUTABLE).intentSender
+    callback.onSuccess(sender)
+  }
+
+  /**
+   * The Web profiles, for a contact or address form. Their fields are plain text, so they fill at
+   * once, with no unlock. A form filled with a profile before offers just that one, mapped the same
+   * way (FormMemory). Returns how many were added.
+   */
+  private fun addProfiles(form: SignInForm, response: FillResponse.Builder): Int {
+    if (form.profile.isEmpty()) return 0
+    val all = AutofillIndex.profiles(this)
+    if (all.isEmpty()) return 0
+    val formKey = FormMemory.formKey(form)
+    val remembered = FormMemory.recall(this, formKey)
+    val chosen = all.filter { it.name.equals(remembered?.profile, ignoreCase = true) }.ifEmpty { all.take(5) }
+    // Which profile field each form field gets: as remembered, or as the parser read it.
+    val kinds = form.profile.associate { f ->
+      val key = FormMemory.fieldKey(f)
+      key to (remembered?.fields?.get(key)?.let { runCatching { ProfileKind.valueOf(it) }.getOrNull() } ?: f.kind)
+    }
+    var added = 0
+    for (p in chosen) {
+      val title = listOfNotNull(p.title, p.values["full_name"]).distinct().joinToString(" · ")
+      val dataset = Dataset.Builder(presentation(this, title)).setId("profile:${p.name}")
+      var any = false
+      for (f in form.profile) {
+        val value = valueOf(p, kinds.getValue(FormMemory.fieldKey(f))) ?: continue
+        dataset.setValue(f.id, AutofillValue.forText(value))
+        any = true
+      }
+      if (any) {
+        response.addDataset(dataset.build())
+        added++
+      }
+    }
+    if (added > 0) {
+      response.setClientState(Bundle().apply {
+        putString(STATE_FORM, formKey)
+        putString(STATE_FIELDS, JSONObject(kinds.mapValues { it.value.name }).toString())
+      })
+    }
+    return added
+  }
+
+  /** Remembers the profile the person picked on the last form we answered (Android's fill history). */
+  private fun learnFromLastFill() {
+    val history = runCatching { fillEventHistory }.getOrNull() ?: return
+    for (event in history.events.orEmpty()) {
+      if (event.type != FillEventHistory.Event.TYPE_DATASET_SELECTED) continue
+      val id = event.datasetId ?: continue
+      if (!id.startsWith("profile:")) continue
+      @Suppress("DEPRECATION")
+      val state = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) event.clientState else history.clientState) ?: continue
+      val formKey = state.getString(STATE_FORM) ?: continue
+      val fields = runCatching { JSONObject(state.getString(STATE_FIELDS) ?: "{}") }.getOrNull() ?: continue
+      FormMemory.remember(this, formKey, RememberedForm(id.removePrefix("profile:"), fields.keys().asSequence().associateWith { fields.optString(it) }))
+    }
+  }
+
+  /** A suggestion covering the form's fields whose values come from the fill screen. */
+  private fun locked(form: SignInForm, presentation: RemoteViews, intent: Intent): Dataset {
+    val sender = PendingIntent.getActivity(this, codes.incrementAndGet(), intent, PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE).intentSender
+    val dataset = Dataset.Builder(presentation)
+    for (id in form.ids) dataset.setValue(id, null)
+    dataset.setAuthentication(sender)
+    return dataset.build()
+  }
+
+  companion object {
+    private val codes = AtomicInteger(0x4b00)
+    private const val STATE_FORM = "dev.keylo.autofill.form"
+    private const val STATE_FIELDS = "dev.keylo.autofill.fields"
+
+    /** What a profile puts in a field of this kind; null when it has nothing for it. */
+    fun valueOf(p: IndexedProfile, kind: ProfileKind): String? {
+      val v = p.values
+      val words = v["full_name"]?.trim()?.split(Regex("\\s+")).orEmpty()
+      return when (kind) {
+        ProfileKind.Name -> v["full_name"]
+        ProfileKind.Given -> words.firstOrNull()
+        ProfileKind.Family -> words.takeIf { it.size > 1 }?.last()
+        ProfileKind.Email -> v["email"]
+        ProfileKind.Phone -> v["phone"]
+        ProfileKind.Company -> v["company"]
+        ProfileKind.Street -> listOfNotNull(v["address_line1"], v["address_line2"]).joinToString(", ").ifEmpty { null }
+        ProfileKind.Line1 -> v["address_line1"]
+        ProfileKind.Line2 -> v["address_line2"]
+        ProfileKind.City -> v["city"]
+        ProfileKind.Region -> v["region"]
+        ProfileKind.Postal -> v["postal_code"]
+        ProfileKind.Country -> v["country"]
+      }?.takeIf { it.isNotBlank() }
+    }
+
+    /** A row in Android's suggestion list. */
+    fun presentation(service: android.content.Context, text: String): RemoteViews =
+      RemoteViews(service.packageName, R.layout.keylo_autofill_item).apply {
+        setTextViewText(R.id.keylo_autofill_text, text)
+        setImageViewResource(R.id.keylo_autofill_icon, service.applicationInfo.icon)
+      }
+  }
+}

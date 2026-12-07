@@ -63,7 +63,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#14121B",
+          "backgroundColor": "#F5F4F8",
           "image": "./assets/splash-icon.png",
           "imageWidth": 120,
           "resizeMode": "contain",
@@ -88,7 +88,9 @@
           }
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      "./plugins/withAppShortcuts",
+      "./plugins/withAutofillExtension"
     ],
     "web": {
       "favicon": "./assets/favicon.png"

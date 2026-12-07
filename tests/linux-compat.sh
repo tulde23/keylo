@@ -55,8 +55,10 @@ suite() { # the same checks, in whichever store this environment selects
   printf 'x1234' | $rust set probe >/dev/null
   $rust lock >/dev/null   # forget the cached vault key, so the passphrase is what's checked
   check "vault: wrong passphrase refused" "doesn't unlock" "$(KEYLO_PASSPHRASE='wrong passphrase!!' $rust get probe 2>&1 || true)"
-  check "vault: file is sealed" "0" "$(grep -c x1234 "$KEYLO_HOME/vault.json" || true)"
-  check "vault: the vault file exists" "keylo-vault" "$(head -c 200 "$KEYLO_HOME/vault.json")"
+  check "vault: values are sealed" "0" "$(grep -c x1234 "$KEYLO_HOME/vault.db" || true)"
+  check "vault: names are sealed" "0" "$(grep -c probe "$KEYLO_HOME/vault.db" || true)"
+  check "vault: the vault file exists" "SQLite format 3" "$(head -c 15 "$KEYLO_HOME/vault.db")"
+  check "vault: one self-contained file" "none" "$(ls "$KEYLO_HOME" | grep -E 'vault\.(json|db-wal)' || echo none)"
 )
 
 # 2. A desktop keyring (gnome-keyring on a private session bus, unlocked with a test password).

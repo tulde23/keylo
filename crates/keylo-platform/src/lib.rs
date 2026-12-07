@@ -3,6 +3,8 @@
 //! once at startup.
 
 mod crypto;
+/// Keylo's own processes on this computer (the app's Agents page lists and stops them).
+pub mod processes;
 // The SQLite vault: Windows, macOS and phones always, Linux for the desktop-keyring store (the
 // headless file vault stays in linux/vault.rs).
 #[cfg(any(windows, target_os = "macos", target_os = "linux", target_os = "android", target_os = "ios"))]
@@ -245,11 +247,12 @@ pub struct HeadlessPublish {
     pub removed: usize,
 }
 
-/// Publishes a chosen subset of secrets into the headless vault file (`headless-vault.json` in
+/// Publishes a chosen subset of secrets into the headless vault file (`headless-vault.db` in
 /// `dir`), encrypted under `passphrase`, so an SSH/headless session on this machine can use them.
 /// The file is created on first publish. Afterwards it mirrors `creds`: each is written, and any
 /// item under `prefix` that is no longer in `creds` is removed. This is a separate file from the
-/// store-selection `vault.json`, so it never changes which store a desktop session uses.
+/// store-selection `vault.db`, so it never changes which store a desktop session uses. Any value
+/// fits, files and large values included.
 ///
 /// Windows, macOS and Linux. Returns an error elsewhere (phones).
 #[cfg_attr(not(any(windows, target_os = "linux", target_os = "macos")), allow(unused_variables))]
@@ -265,7 +268,7 @@ pub fn publish_headless(
     keylo_core::bail!("Publishing a headless vault needs Keylo on Windows, macOS or Linux.")
 }
 
-/// Auto-sync: rewrites just `creds` into an existing headless vault (`headless-vault.json` in `dir`)
+/// Auto-sync: rewrites just `creds` into an existing headless vault (`headless-vault.db` in `dir`)
 /// under `passphrase`, without reconciling — every other published secret is left as it is. Use this
 /// to propagate a drifted keep-in-sync secret; use [`publish_headless`] to (re)mirror the whole set.
 /// Errors if the headless vault doesn't exist yet. Returns how many were written. Windows, macOS and

@@ -1,4 +1,4 @@
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { ConflictCopy, SecretSummary } from 'keylo-rn';
 import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
@@ -31,6 +31,15 @@ export default function ListScreen() {
   const session = useSession();
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState('');
+  // A search handed in by a link (an assistant, an app shortcut).
+  const asked = useRoute<RouteProp<Routes, 'List'>>().params?.query;
+  useEffect(() => {
+    if (asked !== undefined) {
+      setQuery(asked);
+      setFolder(undefined);
+      setTypeId(undefined);
+    }
+  }, [asked]);
   const [folder, setFolder] = useState<string | undefined>();
   const [typeId, setTypeId] = useState<string | undefined>();
   const [all, setAll] = useState<SecretSummary[]>([]);

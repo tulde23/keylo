@@ -13,15 +13,22 @@ a SQLite database (`keylo.db`):
 - **Values** are each encrypted with **AES-256-GCM** and bound to their entry, under sub-keys derived
   with **HKDF-SHA256** from a random 256-bit vault key. A value is decrypted only when it's used, and
   wiped from memory afterwards. Listing and searching never decrypt one.
-- **Details** (name, folder, type, username, website and other non-secret fields, notes) are stored
-  readable, so anything that can read the data folder can see them. Never put a secret in a
-  non-secret field.
+- **Details** (name, folder, type, username, website and other non-secret fields, notes) are
+  encrypted too, with AES-256-GCM under their own sub-key. To find a secret by name, the vault stores
+  a keyed hash (HMAC-SHA256) of the name instead of the name. Searching and listing decrypt the
+  details in memory, never the values. Deleted entries are overwritten on disk
+  (`secure_delete`), and a vault from an older version is converted the first time it opens.
 - **Integrity.** Each entry carries an HMAC over its details and encrypted value, and the vault keeps
   one over the set of entries. A secret added, removed, changed or rolled back by anything without
   the key is refused. This assumes the attacker doesn't have the key: code running as you can read
   it, and replacing the whole file with an older complete copy can't be caught without an outside
   anchor.
 - **Large values** (over 64 KB) go in encrypted files under `blobs/`.
+- **What stays readable.** A few files next to the vault mention secrets by name, never by value:
+  the activity log, pins and recent secrets, per-secret rules and access-key grants. Anything that can
+  read your data folder can see those names and how many secrets you have. On a phone, **Suggest
+  before unlocking** keeps a short list of logins outside the vault; see
+  [Autofill](#autofill-on-the-phone) below.
 
 <figure class="diagram" data-diagram="key-hierarchy">
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 330" role="img" aria-label="The operating system&#x27;s protected store (DPAPI, the Keychain, the Secret Service keyring, the Android Keystore or the Secure Enclave) wraps a random 256-bit vault key. HKDF-SHA256 derives sub-keys from it, and each value is encrypted with AES-256-GCM and bound to its entry in keylo.db. An optional master passphrase, through Argon2id, also wraps the vault key.">
@@ -61,7 +68,7 @@ a SQLite database (`keylo.db`):
 <text x="130" y="178" font-size="11.5" fill="#B8B2C8" text-anchor="middle">TPM or Secure Enclave</text>
 <path d="M242,150 L286,150" fill="none" stroke="#8C869B" stroke-width="1.6" marker-end="url(#key-hierarchy-m)"/>
 </svg>
-<figcaption>Names and other details are stored readable; only values are encrypted. Never put a secret in a non-secret field.</figcaption>
+<figcaption>Values and details (names, usernames, notes and other fields) are both encrypted in keylo.db.</figcaption>
 </figure>
 
 ### Who holds the vault key
@@ -81,6 +88,26 @@ against.
 
 On mobile, the vault key is held in memory only while Keylo is unlocked. The key that wraps it
 never leaves the secure hardware. Removing the device's screen lock makes the Android key unusable.
+
+### Autofill on the phone
+
+Autofill uses the same vault and key. On Android, the fill screen is part of the Keylo app. On
+iPhone, AutoFill is a separate extension that Keylo ships inside the app. It's signed by the same team
+and shares two things with the app: Keylo's Keychain access group (where the Secure Enclave key lives)
+and an App Group folder (where the encrypted vault lives). The extension asks for Face ID, Touch ID or
+the passcode on every fill, unwraps the vault key in its own process, and locks again when it closes.
+With **Suggest before unlocking** on, the app registers each login's username and website (never a
+password, never an app-only secret) with iOS's credential identity store, so iOS can suggest them
+above the keyboard. Turning the setting off empties that store.
+
+To make suggestions before you unlock, Android's autofill service reads a small index the app writes
+while it's unlocked. The index holds login names, usernames and websites, the plain fields of
+Web profiles, and a record of which profile you picked on each form. It never holds passwords,
+profile notes or app-only secrets. Each form in that record is keyed by a SHA-256 hash of its site
+and its fields, not by the site's name. The index lives in Keylo's private files and is excluded
+from backups. It's sealed with AES-256-GCM under an Android Keystore key that needs no fingerprint,
+because the service must read it while the vault is locked. Turning off **Suggest before unlocking**
+deletes it.
 
 ### The master passphrase
 
@@ -103,10 +130,16 @@ stays your recovery key: a reset PIN or a new machine loses only the shortcut, n
 ### The vault file (servers and SSH)
 
 On Linux without a keyring (servers, containers, WSL), and on macOS over SSH, Keylo uses a vault file
-(`vault.json`) encrypted with AES-256-GCM under a random key, wrapped with your passphrase through
-**PBKDF2-HMAC-SHA256 (600,000 iterations)**. Here the passphrase is the only lock, so choose a strong
-one. After unlocking, the key is cached in the kernel keyring for 15 minutes
-(`KEYLO_VAULT_CACHE_MINUTES`).
+(`vault.db`). The [headless vault](/docs/servers-and-containers/) you publish (`headless-vault.db`)
+is the same kind of file. It's built like `keylo.db`: values and details are each encrypted with
+AES-256-GCM, names are stored as keyed hashes, and an HMAC covers the whole set. The difference is
+the lock. The vault key is wrapped with your passphrase through **Argon2id** (19 MiB, 2 passes),
+not by the operating system, so the passphrase is the only lock. Choose a strong one. The vault
+stays a single file, large values included, so it can be copied to a server whole. After unlocking,
+the passphrase key is cached in the kernel keyring for 15 minutes (`KEYLO_VAULT_CACHE_MINUTES`).
+
+Older versions kept this vault as `vault.json` (PBKDF2-HMAC-SHA256). Keylo converts it the first time
+it's unlocked, keeping the same vault key, then deletes the old file.
 
 ## Sync
 

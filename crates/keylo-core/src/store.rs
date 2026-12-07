@@ -255,17 +255,20 @@ impl SecretStore {
         Ok(value)
     }
 
-    /// The raw stored record for a secret, for copying it into another store (e.g. the headless
-    /// vault). The bool is true when the value is **inline** — its blob is the whole value and can be
-    /// written verbatim into another store. It is false for a **file-backed** (large or binary) value,
-    /// whose blob is only a reference to an encrypted file under `blobs/`; that reference means
-    /// nothing in another store, so such secrets can't be copied this way yet. `None` if there's no
-    /// such secret.
-    pub fn raw_for_publish(&self, name: &str) -> Result<Option<(RawCredential, bool)>> {
-        Ok(creds().read(&self.target(name))?.map(|c| {
-            let inline = c.blob.first() == Some(&KIND_INLINE);
-            (c, inline)
-        }))
+    /// The stored record for a secret, for copying it into another store (the headless vault), with
+    /// its value always **inline**: a file-backed (large or binary) value is read from its encrypted
+    /// file under `blobs/`, since that reference means nothing in another store. The headless vault
+    /// keeps any size inline. `None` if there's no such secret.
+    pub fn raw_for_publish(&self, name: &str) -> Result<Option<RawCredential>> {
+        let Some(mut c) = creds().read(&self.target(name))? else { return Ok(None) };
+        if c.blob.first() != Some(&KIND_INLINE) {
+            let value = self.value_of(&c, name)?;
+            let mut inline = Zeroizing::new(Vec::with_capacity(value.len() + 1));
+            inline.push(KIND_INLINE);
+            inline.extend_from_slice(&value);
+            c.blob = inline;
+        }
+        Ok(Some(c))
     }
 
     /// Adds a secret, or updates one when `original_name` is given (which may differ from the draft's

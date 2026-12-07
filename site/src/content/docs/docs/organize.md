@@ -81,6 +81,14 @@ reach them. Only the photos are encrypted. The name and address can be searched.
 Hello or Touch ID, with a license's front and back side by side. On the phone you can view them; add
 or change them on your computer.
 
+### Web profile
+
+A **Web profile** keeps the details you type into forms: your name, email, phone, company and
+address. They aren't secrets, so you can search them, but they're still encrypted in the vault like
+everything else. Its **Private notes** are kept like a password: shown only when you ask. They're
+optional: you can save a profile with just a name or an address. On Android, Keylo [fills them into forms](/docs/mobile-app/#fill-names-and-addresses)
+without asking you to unlock. Keep one for home and one for work.
+
 In **Settings → Secret types**, your own types can have **Photo** fields too. Name a pair
 "Badge (front)" and "Badge (back)" to show them side by side.
 

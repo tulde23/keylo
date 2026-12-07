@@ -75,22 +75,27 @@ console.log(`build-rust: ${platform}, ${release ? 'release (optimized)' : 'debug
 if (!existsSync(join(ubrnTarget, 'debug'))) console.log(`build-rust: compiling uniffi-bindgen-react-native once, kept in ${ubrnTarget}`);
 const cargoArgs = ['run', '--quiet', '--manifest-path', manifest, '--target-dir', ubrnTarget, '--', ...args];
 
-let command = 'cargo';
-let commandArgs = cargoArgs;
-if (process.platform === 'win32' && !env.VCINSTALLDIR) {
-  const vswhere = 'C:\\Program Files (x86)\\Microsoft Visual Studio\\Installer\\vswhere.exe';
-  const found = existsSync(vswhere)
-    ? spawnSync(vswhere, ['-latest', '-products', '*', '-requires', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-version', '[17.0,18.0)', '-property', 'installationPath'], { encoding: 'utf8' }).stdout.trim()
-    : '';
-  const vcvars = found && join(found, 'VC', 'Auxiliary', 'Build', 'vcvars64.bat');
-  if (vcvars && existsSync(vcvars)) {
-    const quoted = cargoArgs.map((a) => (/[\s"]/.test(a) ? `"${a}"` : a)).join(' ');
-    command = 'cmd.exe';
-    commandArgs = ['/d', '/s', '/c', `""${vcvars}" >nul && cargo ${quoted}"`];
-  } else {
+/** cargo with these arguments, inside the MSVC environment on Windows (host build scripts link). */
+function cargoCommand(cargoArgs) {
+  if (process.platform === 'win32' && !env.VCINSTALLDIR) {
+    const vswhere = 'C:\\Program Files (x86)\\Microsoft Visual Studio\\Installer\\vswhere.exe';
+    const found = existsSync(vswhere)
+      ? spawnSync(vswhere, ['-latest', '-products', '*', '-requires', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-version', '[17.0,18.0)', '-property', 'installationPath'], { encoding: 'utf8' }).stdout.trim()
+      : '';
+    const vcvars = found && join(found, 'VC', 'Auxiliary', 'Build', 'vcvars64.bat');
+    if (vcvars && existsSync(vcvars)) {
+      const quoted = cargoArgs.map((a) => (/[\s"]/.test(a) ? `"${a}"` : a)).join(' ');
+      return ['cmd.exe', ['/d', '/s', '/c', `""${vcvars}" >nul && cargo ${quoted}"`]];
+    }
     console.warn('No Visual Studio 2022 C++ tools found; run from a VS developer prompt if the build fails to link.');
   }
+  return ['cargo', cargoArgs];
 }
+
+const runCargo = (cargoArgs, cwd) => {
+  const [command, commandArgs] = cargoCommand(cargoArgs);
+  return spawnSync(command, commandArgs, { cwd, env, stdio: 'inherit', windowsVerbatimArguments: command === 'cmd.exe' });
+};
 
 // The libraries go to keylo-rn/android/src/main/jniLibs/<abi>, and Gradle packages every ABI there: a
 // release for arm64-v8a alone would otherwise also ship the x86_64 library a debug build left behind.
@@ -102,7 +107,7 @@ if (platform === 'android' && targets) {
   }
 }
 
-const r = spawnSync(command, commandArgs, { cwd: lib, env, stdio: 'inherit', windowsVerbatimArguments: command === 'cmd.exe' });
+const r = runCargo(cargoArgs, lib);
 if (r.status !== 0) process.exit(r.status ?? 1);
 
 // Fail the build here, not on the phone, if the bindings came out empty.
@@ -111,3 +116,26 @@ if (!existsSync(index) || !readFileSync(index, 'utf8').includes("from './keylo_f
   console.error(`build-rust: ${index} does not export keylo_ffi; ubrn found no UniFFI metadata in the library (was it stripped?).`);
   process.exit(1);
 }
+
+// The Swift bindings the iPhone AutoFill extension compiles (targets/autofill/generated), from the
+// library just built: the extension calls the same keylo_ffi framework the app embeds, so they must
+// match it. UniFFI reads the library's metadata whatever platform it was built for.
+const ffi = join(here, '..', '..', 'crates', 'keylo-ffi');
+const abiTriple = { 'arm64-v8a': 'aarch64-linux-android', 'armeabi-v7a': 'armv7-linux-androideabi', x86_64: 'x86_64-linux-android', x86: 'i686-linux-android' };
+const triples = platform === 'android'
+  ? (targets ?? 'arm64-v8a,x86_64').split(',').map((abi) => abiTriple[abi] ?? abi)
+  : ['aarch64-apple-ios', 'aarch64-apple-ios-sim', 'x86_64-apple-ios'];
+const built = triples
+  .flatMap((t) => ['libkeylo_ffi.so', 'libkeylo_ffi.dylib', 'libkeylo_ffi.a'].map((f) => join(ffi, 'target', t, release ? 'release' : 'debug', f)))
+  .find(existsSync);
+if (!built) {
+  console.error('build-rust: found no built keylo_ffi library to generate the Swift bindings from.');
+  process.exit(1);
+}
+const swiftOut = join(here, '..', 'targets', 'autofill', 'generated');
+const bindgenTarget = env.KEYLO_BINDGEN_TARGET || join(homedir(), '.cache', 'keylo-build', 'bindgen');
+const g = runCargo(['run', '--quiet', '--manifest-path', join(ffi, 'bindgen', 'Cargo.toml'), '--target-dir', bindgenTarget, '--',
+  'generate', '--library', built, '--language', 'swift', '--out-dir', swiftOut], ffi);
+if (g.status !== 0) process.exit(g.status ?? 1);
+// The extension reads the C header through its bridging header, not a module map.
+rmSync(join(swiftOut, 'keylo_ffiFFI.modulemap'), { force: true });

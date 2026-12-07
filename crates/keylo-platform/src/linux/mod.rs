@@ -80,10 +80,10 @@ fn choose_store(data_dir: &Path) -> std::result::Result<StoreKind, String> {
         Some("file") => return Ok(StoreKind::File),
         _ => {}
     }
-    // An own vault.json stays the store. A published headless-vault.json alone doesn't decide it: on
+    // An own passphrase vault stays the store. A published headless vault alone doesn't decide it: on
     // a desktop that published one locally the keyring stays the store; with no keyring (a server,
     // WSL, a container) the file store below opens the published vault.
-    if data_dir.join("vault.json").is_file() {
+    if crate::file_vault::own_vault_exists(data_dir) {
         return Ok(StoreKind::File);
     }
     Ok(if SecretServiceStore::probe().is_ok() { StoreKind::Keyring } else { StoreKind::File })

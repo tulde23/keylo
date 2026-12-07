@@ -1,6 +1,6 @@
 //! The app's side of headless provisioning (see keylo_core::headless and
 //! keylo_platform::publish_headless): Settings → Headless access. Choose a subset of secrets to
-//! publish into the headless vault file (`headless-vault.json`) for use over SSH, and publish them.
+//! publish into the headless vault file (`headless-vault.db`) for use over SSH, and publish them.
 //!
 //! The chosen set lives in `headless.json` (intent only, no values). Publishing reads the chosen
 //! secrets from the main vault and writes them into the separate headless vault, encrypted under a
@@ -34,7 +34,7 @@ fn destination(plan: &HeadlessPlan) -> Option<std::path::PathBuf> {
 }
 
 fn headless_file_exists(plan: &HeadlessPlan) -> bool {
-    destination(plan).is_some_and(|d| d.join("headless-vault.json").exists())
+    destination(plan).is_some_and(|d| keylo_core::headless::headless_vault_exists(&d))
 }
 
 #[derive(Serialize)]
@@ -42,7 +42,7 @@ fn headless_file_exists(plan: &HeadlessPlan) -> bool {
 pub struct HeadlessEntryDto {
     name: String,
     keep_in_sync: bool,
-    /// "pending" | "inSync" | "drifted" | "missing" | "fileBacked" | "unknown".
+    /// "pending" | "inSync" | "drifted" | "missing" | "unknown".
     state: String,
     /// The folder entry it's published through, when it wasn't chosen by name.
     folder: Option<String>,
@@ -130,8 +130,7 @@ pub async fn headless_status(state: State<'_, AppState>) -> Res<HeadlessStatusDt
             let e = &m.entry;
             let st = if live {
                 match store.raw_for_publish(&e.name)? {
-                    Some((_, false)) => "fileBacked".to_string(),
-                    Some((cred, true)) => state_name(classify(e, Some(&cred))).to_string(),
+                    Some(cred) => state_name(classify(e, Some(&cred))).to_string(),
                     None => "missing".to_string(),
                 }
             } else if e.published_hash.is_empty() {
@@ -203,12 +202,11 @@ pub struct HeadlessPublishDto {
     written: usize,
     removed: usize,
     skipped_missing: Vec<String>,
-    skipped_file_backed: Vec<String>,
 }
 
 /// Publishes the chosen set into the headless vault, encrypted under `passphrase` (the one the SSH
-/// session will enter). Reads the chosen values, so it runs an identity check first. Missing and
-/// file-backed secrets are skipped and reported. macOS/Linux only.
+/// session will enter). Reads the chosen values, so it runs an identity check first. Secrets no
+/// longer in the vault are skipped and reported. macOS/Linux only.
 #[tauri::command]
 pub async fn headless_publish(window: WebviewWindow, state: State<'_, AppState>, passphrase: String) -> Res<HeadlessPublishDto> {
     if destination(&HeadlessPlan::default()).is_none() {
@@ -226,20 +224,18 @@ pub async fn headless_publish(window: WebviewWindow, state: State<'_, AppState>,
         let mut creds: Vec<RawCredential> = Vec::new();
         let mut hashes: Vec<(String, String)> = Vec::new();
         let mut missing = Vec::new();
-        let mut file_backed = Vec::new();
         for m in plan.publishable(&scope(&store)) {
             let e = &m.entry;
             match store.raw_for_publish(&e.name)? {
                 None => missing.push(e.name.clone()),
-                Some((_, false)) => file_backed.push(e.name.clone()),
-                Some((cred, true)) => {
+                Some(cred) => {
                     hashes.push((e.name.clone(), content_hash(&cred)));
                     creds.push(cred);
                 }
             }
         }
         if creds.is_empty() {
-            keylo_core::bail!("None of the chosen secrets can be published yet (they're missing from the vault or file-backed).");
+            keylo_core::bail!("None of the chosen secrets can be published: they're no longer in the vault.");
         }
         let dir = destination(&plan).ok_or_else(|| keylo_core::Error::msg("Choose the folder to publish to first."))?;
         // A server's copy comes down first: its passphrase is the one to match.
@@ -252,7 +248,7 @@ pub async fn headless_publish(window: WebviewWindow, state: State<'_, AppState>,
         }
         // Record what each secret was published with, so later drift is measured from here.
         HeadlessPlan::default().record_publish(&hashes)?;
-        Ok(HeadlessPublishDto { written: result.written, removed: result.removed, skipped_missing: missing, skipped_file_backed: file_backed })
+        Ok(HeadlessPublishDto { written: result.written, removed: result.removed, skipped_missing: missing })
     })
     .await?;
     *state.headless_pass.lock().unwrap() = Some(zeroize::Zeroizing::new(session_pass));
@@ -271,7 +267,7 @@ pub async fn headless_set_target(state: State<'_, AppState>, target: Option<Stri
     let changed = blocking(move || {
         if let Some(t) = &target {
             if t.is_file() {
-                keylo_core::bail!("Choose a folder: Keylo writes headless-vault.json inside it.");
+                keylo_core::bail!("Choose a folder: Keylo writes {} inside it.", keylo_core::headless::HEADLESS_VAULT_FILE);
             }
             std::fs::create_dir_all(t).map_err(|e| keylo_core::Error::msg(format!("Couldn't use {}: {e}", t.display())))?;
         }
@@ -335,7 +331,7 @@ fn auto_sync_once(passphrase: &str) -> keylo_core::Result<usize> {
         if !e.keep_in_sync {
             continue;
         }
-        if let Some((cred, true)) = store.raw_for_publish(&e.name)? {
+        if let Some(cred) = store.raw_for_publish(&e.name)? {
             // A changed secret, or a new one in a kept-in-sync folder.
             let state = classify(e, Some(&cred));
             if state == HeadlessState::Drifted || (m.folder.is_some() && state == HeadlessState::Pending) {

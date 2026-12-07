@@ -163,7 +163,10 @@ export default function SecretEditor(props: {
     : Object.values(fields).some((v) => v !== "") || name !== "" || category !== (props.folder ?? "") || notes !== "");
   // A new secret, or one changing type, needs its main value; otherwise an empty secret field keeps the
   // stored one. A stored binary value is kept through a type change too.
-  const canSave = name.trim() !== "" && (!mainField || mainField.kind === "Image" || (fields[mainField.id] ?? "") !== "" || file !== null || (!!editing && (!typeChanged || !!storedBinary)));
+  // A type without a password (a Web profile, an Identity) saves with plain fields alone: Keylo then
+  // keeps a hidden hash of them as its encrypted value.
+  const plainOnly = !!type && !formFields.some((f) => f.kind === "Password") && formFields.some((f) => !f.secret && (fields[f.id] ?? "") !== "");
+  const canSave = name.trim() !== "" && (!mainField || mainField.kind === "Image" || plainOnly || (fields[mainField.id] ?? "") !== "" || file !== null || (!!editing && (!typeChanged || !!storedBinary)));
 
   /** A file for the main value: a small text file fills the field as text; anything else is kept as bytes. */
   const useFile = (staged: StagedFile | null) => {

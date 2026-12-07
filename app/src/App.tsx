@@ -420,7 +420,7 @@ function Shell() {
             onMoveSecrets={(names) => setMoving({ kind: "secrets", names })}
           />
         ) : view === "agents" ? (
-          <AgentsView info={info} secrets={secrets} types={types} categories={categories} categoryOf={categoryOf} run={run} version={dataVersion} launch={launch} />
+          <AgentsView info={info} secrets={secrets} types={types} categories={categories} categoryOf={categoryOf} run={run} version={dataVersion} launch={launch} onLock={lock} />
         ) : view === "security" || view === "activity" ? (
           <SecurityView run={run} version={dataVersion} tab={view === "activity" ? "activity" : securityTab}
             onTab={(t) => { setSecurityTab(t); setView("security"); }} onOpenSecret={setSelected} />

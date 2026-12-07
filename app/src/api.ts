@@ -667,7 +667,7 @@ export interface SandboxSummary {
 
 export const LOCKED = "locked";
 
-export type HeadlessState = "pending" | "inSync" | "drifted" | "missing" | "fileBacked" | "unknown";
+export type HeadlessState = "pending" | "inSync" | "drifted" | "missing" | "unknown";
 
 export interface HeadlessEntry {
   name: string;
@@ -715,7 +715,6 @@ export interface HeadlessPublishResult {
   written: number;
   removed: number;
   skippedMissing: string[];
-  skippedFileBacked: string[];
 }
 
 export type MfaFieldKind = "text" | "choice";
@@ -943,7 +942,36 @@ export const api = {
   diagClear: () => invoke<number>("diag_clear"),
   diagPath: () => invoke<string>("diag_path"),
   diagOpenFolder: () => invoke<void>("diag_open_folder"),
+  keyloProcesses: () => invoke<KeyloProcess[]>("keylo_processes"),
+  stopKeyloProcesses: (targets: { pid: number; startedMs: number }[]) => invoke<StopReport>("stop_keylo_processes", { targets }),
+  lockAndDisconnectAgents: () => invoke<StopReport>("lock_and_disconnect_agents"),
 };
+
+/** What a running Keylo process is doing (keylo_platform::processes::Role). */
+export type ProcessRole =
+  | { kind: "mcp" }
+  | { kind: "sandbox" }
+  | { kind: "cli"; command: string }
+  | { kind: "helper" }
+  | { kind: "approval" }
+  | { kind: "app" };
+
+/** A Keylo process running on this computer as you (not this window). */
+export interface KeyloProcess {
+  pid: number;
+  role: ProcessRole;
+  /** When it started, in ms since 1970. Stopping checks it, so a reused process id is never hit. */
+  startedMs: number;
+  /** The app that started it ("Claude Code", "cmd.exe"); null when that app has ended. */
+  parent: string | null;
+  parentPid: number | null;
+}
+
+export interface StopReport {
+  stopped: number;
+  /** Why the others weren't stopped. */
+  failed: string[];
+}
 
 /** The diagnostic log's levels, most severe first. */
 export type DiagLevel = "error" | "warn" | "info";

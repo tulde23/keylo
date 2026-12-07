@@ -2,12 +2,12 @@ import { createNavigationContainerRef, DarkTheme, DefaultTheme, NavigationContai
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { syncCodeFromText } from 'keylo-rn';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Linking } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { IntroProvider } from './src/brand/Intro';
+import { linkTarget, type LinkTarget } from './src/links';
 import type { Routes } from './src/navigation';
 import BackupScreen from './src/screens/BackupScreen';
 import ConflictsScreen from './src/screens/ConflictsScreen';
@@ -22,6 +22,7 @@ import SyncScreen from './src/screens/SyncScreen';
 import { SessionProvider, useSession } from './src/session';
 import { onSynced, useBackgroundSync } from './src/sync/engine';
 import { useTheme } from './src/theme';
+import { refreshAutofillIndex } from './src/autofill/autofillIndex';
 
 // The native splash stays up until the intro's first frame, which matches it, is on screen. Then it
 // goes at once: a fade (Android's default) would ghost the still mark over the moving key.
@@ -31,43 +32,44 @@ SplashScreen.setOptions({ fade: false, duration: 0 });
 const Stack = createNativeStackNavigator<Routes>();
 const nav = createNavigationContainerRef<Routes>();
 
-/** A join code from a keylo://sync/join link (the desktop's QR code, opened by the phone's camera). */
-function useJoinLink(): [string | undefined, () => void] {
-  const [code, setCode] = useState<string>();
+/** Where a keylo:// link wants to go: a join code from the desktop's QR code, an app shortcut, an assistant. */
+function useLink(): [LinkTarget | undefined, () => void] {
+  const [target, setTarget] = useState<LinkTarget>();
   useEffect(() => {
     const handle = (url: string | null) => {
-      if (!url || !/^keylo:\/\/sync\/join/i.test(url)) return;
-      try {
-        setCode(syncCodeFromText(url));
-      } catch {
-        // Not a usable code: the Sync screen's scanner says why when it's scanned there.
-      }
+      const t = linkTarget(url);
+      if (t) setTarget(t);
     };
     void Linking.getInitialURL().then(handle);
     const sub = Linking.addEventListener('url', (e) => handle(e.url));
     return () => sub.remove();
   }, []);
-  const clear = useCallback(() => setCode(undefined), []);
-  return [code, clear];
+  const clear = useCallback(() => setTarget(undefined), []);
+  return [target, clear];
 }
 
 function Main() {
   const t = useTheme();
   const { unlocked, revision, changed } = useSession();
   const [navReady, setNavReady] = useState(false);
-  const [joinCode, clearJoinCode] = useJoinLink();
+  const [link, clearLink] = useLink();
 
   // Sync in the background while unlocked and on screen; lists reload when something arrived.
   useBackgroundSync(unlocked, revision);
+  // Android's autofill suggestions name logins from an index kept while unlocked.
+  useEffect(() => {
+    if (unlocked) refreshAutofillIndex();
+  }, [unlocked, revision]);
   useEffect(() => onSynced((r) => r && (r.received > 0 || r.conflicts.length > 0) && changed()), [changed]);
 
-  // A join link opens Settings → Sync with its code, once Keylo is unlocked.
+  // A link opens its screen once Keylo is unlocked (a join link: Settings → Sync with its code).
   useEffect(() => {
-    if (unlocked && navReady && joinCode && nav.isReady()) {
-      nav.navigate('Sync', { code: joinCode });
-      clearJoinCode();
+    if (unlocked && navReady && link && nav.isReady()) {
+      if (link.screen === 'List') nav.navigate('List', link.params);
+      else (nav.navigate as (screen: string, params?: object) => void)(link.screen, link.params ?? undefined);
+      clearLink();
     }
-  }, [unlocked, navReady, joinCode, clearJoinCode]);
+  }, [unlocked, navReady, link, clearLink]);
   useEffect(() => {
     if (!unlocked) setNavReady(false);
   }, [unlocked]);

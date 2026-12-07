@@ -22,7 +22,7 @@ use crate::{bail, Error, Result};
 /// Where Keylo looks for its files on Linux (and WSL) when `KEYLO_HOME` isn't set.
 pub const DEFAULT_DIR: &str = "~/.local/share/Keylo";
 
-const FILE: &str = "headless-vault.json";
+use crate::headless::{HEADLESS_VAULT_FILE as FILE, LEGACY_HEADLESS_VAULT_FILE as LEGACY};
 
 /// A machine to publish to over SSH.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,31 +81,34 @@ impl SshTarget {
         self.run(&format!("mkdir -p {d} && test -w {d}"), None).map(|_| ())
     }
 
-    /// Fetches the server's `headless-vault.json` into `staging` (removing the staged copy when the
-    /// server has none). Returns whether the server had one.
+    /// Fetches the server's headless vault into `staging`, replacing any staged copy (removing it
+    /// when the server has none). An earlier version's `headless-vault.json` comes down as it is, and
+    /// is moved into the SQLite file when the publish unlocks it. Returns whether the server had one.
     pub fn fetch(&self, staging: &Path) -> Result<bool> {
-        let f = format!("{}/{FILE}", quote_dir(&self.dir));
-        let out = self.run(&format!("if [ -f {f} ]; then cat {f}; else exit 3; fi"), None);
-        let local = staging.join(FILE);
-        match out {
-            Ok(bytes) => {
-                std::fs::create_dir_all(staging)?;
-                std::fs::write(&local, bytes)?;
-                Ok(true)
-            }
-            Err(e) if e.to_string() == MISSING => {
-                let _ = std::fs::remove_file(&local);
-                Ok(false)
-            }
-            Err(e) => Err(e),
+        for name in [FILE, LEGACY] {
+            let _ = std::fs::remove_file(staging.join(name));
         }
+        for name in [FILE, LEGACY] {
+            let f = format!("{}/{name}", quote_dir(&self.dir));
+            match self.run(&format!("if [ -f {f} ]; then cat {f}; else exit 3; fi"), None) {
+                Ok(bytes) => {
+                    std::fs::create_dir_all(staging)?;
+                    std::fs::write(staging.join(name), bytes)?;
+                    return Ok(true);
+                }
+                Err(e) if e.to_string() == MISSING => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(false)
     }
 
-    /// Sends `staging`'s `headless-vault.json` to the server, replacing its copy in one step.
+    /// Sends `staging`'s headless vault to the server, replacing its copy in one step, and removes an
+    /// earlier version's JSON file there (its secrets are in the new file).
     pub fn upload(&self, staging: &Path) -> Result<()> {
         let bytes = std::fs::read(staging.join(FILE)).map_err(|e| Error::msg(format!("There's no headless vault to send: {e}")))?;
         let d = quote_dir(&self.dir);
-        let script = format!("umask 077 && mkdir -p {d} && cat > {d}/.{FILE}.tmp && mv -f {d}/.{FILE}.tmp {d}/{FILE}");
+        let script = format!("umask 077 && mkdir -p {d} && cat > {d}/.{FILE}.tmp && mv -f {d}/.{FILE}.tmp {d}/{FILE} && rm -f {d}/{LEGACY}");
         self.run(&script, Some(&bytes)).map(|_| ())
     }
 

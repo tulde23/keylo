@@ -30,12 +30,11 @@ Keylo keeps your vault in the app's own data folder on each device:
 | Android | the app's private storage, excluded from Android backups |
 | iPhone | the app's private storage, excluded from iCloud and device backups |
 
-Secret **values** are encrypted (AES-256-GCM). The key is held by your operating system or your
-device's secure hardware (Android Keystore, the iPhone's Secure Enclave). A secret's **details**
-(its name, folder, type, username, website, other non-secret fields and notes) are stored
-unencrypted next to the values, so Keylo can list and search them without unlocking. Don't put a
-secret in a non-secret field or a note. See [Encryption at rest](/docs/security/encryption/) for the
-details.
+Secrets are encrypted (AES-256-GCM): their values, and their **details** too (name, folder, type,
+username, website, other fields and notes). The key is held by your operating system or your
+device's secure hardware (Android Keystore, the iPhone's Secure Enclave). A few files, such as the
+activity log and your pins, still name the secrets they're about, but never hold a value. See
+[Encryption at rest](/docs/security/encryption/) for the details.
 
 Keylo also keeps an activity log on each device. It records which secret was used or changed, when,
 and by what. It never records values. It stays on the device and isn't synced.
