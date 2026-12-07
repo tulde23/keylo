@@ -39,6 +39,25 @@ pub struct PasskeyEntry {
     pub user_name: String,
     pub display_name: String,
     pub credential_id: String,
+    /// The site's id for the account, base64url (iOS lists a passkey with it).
+    pub user_handle: String,
+}
+
+/// A passkey Keylo just made for iOS, which asks with the request's parts and wants the raw reply.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PasskeyRegistration {
+    pub summary: SecretSummary,
+    pub credential_id: Vec<u8>,
+    pub attestation_object: Vec<u8>,
+}
+
+/// A sign-in for iOS: the raw parts of the assertion.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PasskeyAssertion {
+    pub credential_id: Vec<u8>,
+    pub user_handle: Vec<u8>,
+    pub authenticator_data: Vec<u8>,
+    pub signature: Vec<u8>,
 }
 
 /// The site a request is for (its "rp id"), so the phone can say "Create a passkey for example.com?"
@@ -89,7 +108,12 @@ pub(crate) fn entry(s: &keylo_core::secrets::SecretInfo) -> Option<PasskeyEntry>
         user_name: s.username.clone().unwrap_or_else(|| field("username")),
         display_name: field("display_name"),
         credential_id,
+        user_handle: field("user_handle"),
     })
+}
+
+fn hash32(bytes: &[u8]) -> Result<[u8; 32]> {
+    bytes.try_into().map_err(|_| failed("The sign-in request is damaged."))
 }
 
 #[uniffi::export]
@@ -142,9 +166,86 @@ impl Vault {
         }
         let p = Passkey::generate(&options.rp_id, &options.user_handle, &options.user_name, &options.display_name)?;
         let response_json = core_passkey::registration_response(&p, &options, &data)?;
+        let summary = self.save_passkey(&p, &secrets, folder)?;
+        Ok(PasskeyCreated { summary, response_json })
+    }
 
+    /// iOS's sign-up: as [`Vault::passkey_create`], from the request's parts. iOS has already checked
+    /// the website or app may use `rp_id`, and gives the client data's SHA-256 (32 bytes).
+    pub fn passkey_register(
+        &self,
+        rp_id: String,
+        user_name: String,
+        user_handle: Vec<u8>,
+        client_data_hash: Vec<u8>,
+        exclude: Vec<Vec<u8>>,
+        folder: Option<String>,
+    ) -> Result<PasskeyRegistration> {
+        ensure_unlocked()?;
+        hash32(&client_data_hash)?;
+        let secrets = self.store.list()?;
+        let excluded: Vec<String> = exclude.iter().map(|id| B64.encode(id)).collect();
+        if let Some(e) = secrets.iter().filter_map(entry).find(|e| e.rp_id.eq_ignore_ascii_case(&rp_id) && excluded.contains(&e.credential_id)) {
+            return Err(KeyloError::Exists { message: format!("Keylo already has a passkey for {rp_id} ({}).", e.name) });
+        }
+        let p = Passkey::generate(&rp_id, &user_handle, &user_name, &user_name)?;
+        let attestation_object = p.attestation_object()?;
+        let summary = self.save_passkey(&p, &secrets, folder)?;
+        Ok(PasskeyRegistration { summary, credential_id: p.credential_id.clone(), attestation_object })
+    }
+
+    /// iOS's sign-in with the passkey `name`, for `rp_id`; `allow` is the site's list of passkeys it
+    /// will take (empty: any of its own).
+    pub fn passkey_assert(&self, name: String, rp_id: String, client_data_hash: Vec<u8>, allow: Vec<Vec<u8>>) -> Result<PasskeyAssertion> {
+        ensure_unlocked()?;
+        let hash = hash32(&client_data_hash)?;
+        let p = self.read_passkey(&name)?;
+        if !p.is_allowed(&rp_id, &allow) {
+            return Err(failed("That passkey isn't one this site asked for."));
+        }
+        let (authenticator_data, signature) = p.sign(&hash)?;
+        Ok(PasskeyAssertion { credential_id: p.credential_id.clone(), user_handle: p.user_handle.clone(), authenticator_data, signature })
+    }
+
+    /// The passkeys for `rp_id`, only those in `allow` (base64url) when it names any.
+    pub fn passkeys_for_site(&self, rp_id: String, allow: Vec<String>) -> Result<Vec<PasskeyEntry>> {
+        let allow: Vec<String> = allow.iter().map(|a| a.trim_end_matches('=').to_string()).collect();
+        Ok(self
+            .passkey_entries()?
+            .into_iter()
+            .filter(|e| e.rp_id.eq_ignore_ascii_case(&rp_id) && (allow.is_empty() || allow.contains(&e.credential_id)))
+            .collect())
+    }
+
+    /// Signs in with the passkey `name`: the reply the website or app expects. The phone asks the
+    /// person to confirm it's them first.
+    pub fn passkey_get(&self, name: String, request_json: String, caller: PasskeyCaller) -> Result<String> {
+        ensure_unlocked()?;
+        let options = GetOptions::parse(&request_json)?;
+        let data = client_data(&caller, &options.rp_id)?;
+        let p = self.read_passkey(&name)?;
+        Ok(core_passkey::assertion_response(&p, &options, &data)?)
+    }
+}
+
+impl Vault {
+    /// The passkey secret `name`, with its key.
+    fn read_passkey(&self, name: &str) -> Result<Passkey> {
+        let secret = self.store.get(name)?;
+        if !is_passkey(secret.info.type_id.as_deref()) {
+            return Err(failed(format!("'{name}' isn't a passkey.")));
+        }
+        let all = self.catalog().all()?;
+        let t = find_type(&all, secret.info.type_id.as_deref()).ok_or_else(|| KeyloError::NotFound { message: "Keylo is missing its Passkey type.".into() })?;
+        let fields: BTreeMap<String, String> = types::read_fields(&t, &secret.info, &secret.value, false);
+        Ok(Passkey::from_fields(&fields)?)
+    }
+
+    /// Saves a new passkey (in `folder`, if given) as a Passkey secret named after the site, with
+    /// " 2", " 3"… when that's taken.
+    fn save_passkey(&self, p: &Passkey, secrets: &[keylo_core::secrets::SecretInfo], folder: Option<String>) -> Result<SecretSummary> {
         let folder = folder.map(|f| f.trim().to_string()).filter(|f| !f.is_empty());
-        let base = options.rp_id.replace('/', "-");
+        let base = p.rp_id.replace('/', "-");
         let taken: Vec<String> = secrets.iter().map(|s| s.name.to_lowercase()).collect();
         let full = |n: &str| match &folder {
             Some(f) => format!("{f}/{n}").to_lowercase(),
@@ -157,24 +258,6 @@ impl Vault {
             i += 1;
         }
         let fields: HashMap<String, String> = p.to_fields().into_iter().collect();
-        let summary = self.add(SecretInput { name, folder, type_id: Some(core_passkey::TYPE_ID.into()), fields, notes: None })?;
-        Ok(PasskeyCreated { summary, response_json })
-    }
-
-    /// Signs in with the passkey `name`: the reply the website or app expects. The phone asks the
-    /// person to confirm it's them first.
-    pub fn passkey_get(&self, name: String, request_json: String, caller: PasskeyCaller) -> Result<String> {
-        ensure_unlocked()?;
-        let options = GetOptions::parse(&request_json)?;
-        let data = client_data(&caller, &options.rp_id)?;
-        let secret = self.store.get(&name)?;
-        if !is_passkey(secret.info.type_id.as_deref()) {
-            return Err(failed(format!("'{name}' isn't a passkey.")));
-        }
-        let all = self.catalog().all()?;
-        let t = find_type(&all, secret.info.type_id.as_deref()).ok_or_else(|| KeyloError::NotFound { message: "Keylo is missing its Passkey type.".into() })?;
-        let fields: BTreeMap<String, String> = types::read_fields(&t, &secret.info, &secret.value, false);
-        let p = Passkey::from_fields(&fields)?;
-        Ok(core_passkey::assertion_response(&p, &options, &data)?)
+        self.add(SecretInput { name, folder, type_id: Some(core_passkey::TYPE_ID.into()), fields, notes: None })
     }
 }

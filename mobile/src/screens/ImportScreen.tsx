@@ -54,7 +54,7 @@ export default function ImportScreen() {
 
   const choose = async () => {
     try {
-      const f = await pickFile(['text/csv', 'text/comma-separated-values', 'text/plain', 'application/vnd.ms-excel', 'public.comma-separated-values-text']);
+      const f = await pickFile(['text/csv', 'text/comma-separated-values', 'text/plain', 'application/vnd.ms-excel', 'public.comma-separated-values-text', 'application/json', 'public.json']);
       if (!f) return;
       forget(picked.current);
       picked.current = f.uri;
@@ -76,7 +76,7 @@ export default function ImportScreen() {
       picked.current = undefined;
       showAlert(
         'Imported',
-        `Added ${done.imported === 1 ? '1 secret' : `${done.imported} secrets`}${folder.trim() ? ` to ${folder.trim()}` : ''}.\n\nNow delete the CSV file you exported: it has your passwords in plain text.`,
+        `Added ${done.imported === 1 ? '1 secret' : `${done.imported} secrets`}${folder.trim() ? ` to ${folder.trim()}` : ''}.\n\nNow delete the file you exported: it has your passwords in plain text.`,
         [{ text: 'OK', onPress: () => nav.goBack() }],
       );
     } catch (e) {
@@ -93,7 +93,7 @@ export default function ImportScreen() {
     <ScrollView style={{ backgroundColor: t.bg }} contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
       <Para>
         Export your passwords as a CSV file from your old password manager or browser, then choose it here. Keylo reads exports from 1Password, Bitwarden, LastPass, KeePassXC, Apple Passwords, Chrome, Edge,
-        Brave and Firefox.
+        Brave and Firefox. To bring your passkeys from Bitwarden too, export as JSON (not the encrypted kind).
       </Para>
 
       <View style={{ gap: 6 }}>
@@ -105,7 +105,7 @@ export default function ImportScreen() {
       </View>
 
       <Group>
-        <Row first icon="import" label={file ? file.name : 'Choose a CSV file'} onPress={choose} testID="import-choose" />
+        <Row first icon="import" label={file ? file.name : 'Choose the export'} onPress={choose} testID="import-choose" />
       </Group>
       {error && <Para danger>{error}</Para>}
 

@@ -131,6 +131,14 @@ vault is locked, Android's provider reads a second sealed index, stored like the
 each passkey's name, website, username and credential ID. Websites already know all of those. It
 never holds a private key.
 
+On iPhone, Keylo is a credential provider extension (iOS 17 and later). iOS checks which website or
+app is asking, using the site's associated domains, and gives Keylo the relying party ID and the
+client data hash. Keylo signs only with a passkey for that relying party, and only one the site
+listed when it names any. The app gives iOS's credential identity store each passkey's relying
+party ID, username, credential ID, user handle and secret name, so iOS can offer it while Keylo is
+locked. Never a private key. These identities stay listed when **Suggest before unlocking** is off,
+because iOS offers a provider's passkeys only from that store.
+
 ### The master passphrase
 
 On Windows and macOS you can add a **master passphrase**. Keylo stretches it with **Argon2id** and

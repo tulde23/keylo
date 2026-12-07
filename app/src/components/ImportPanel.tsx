@@ -28,12 +28,12 @@ export default function ImportPanel({ initialPaths, types, categories, run, onCl
   const [chosenTypes, setChosenTypes] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<(ImportResult & { deleted: number }) | null>(null);
-  // One CSV exported from another password manager: offer to import its logins instead.
+  // One CSV (or Bitwarden JSON) exported from another password manager: offer to import its logins instead.
   const [exportFormat, setExportFormat] = useState<string | null>(null);
   const [passwordImport, setPasswordImport] = useState(false);
   useEffect(() => {
     setExportFormat(null);
-    if (paths.length !== 1 || !paths[0].toLowerCase().endsWith(".csv")) return;
+    if (paths.length !== 1 || !/\.(csv|json)$/i.test(paths[0])) return;
     let current = true;
     api.passwordExportFormat(paths[0]).then((f) => current && setExportFormat(f)).catch(() => {});
     return () => { current = false; };

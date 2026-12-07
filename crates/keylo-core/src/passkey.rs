@@ -110,6 +110,28 @@ impl Passkey {
         })
     }
 
+    /// A passkey another app made, from an export: its P-256 private key as PKCS#8 DER.
+    pub fn from_parts(rp_id: &str, user_name: &str, display_name: &str, user_handle: &[u8], credential_id: &[u8], pkcs8: &[u8]) -> Result<Passkey> {
+        let rp_id = rp_id.trim().to_lowercase();
+        check_rp_id(&rp_id)?;
+        if user_handle.is_empty() || user_handle.len() > MAX_USER_HANDLE {
+            return Err(Error::msg("The site's account id must be 1 to 64 bytes."));
+        }
+        if credential_id.is_empty() || credential_id.len() > 1023 {
+            return Err(Error::msg("The passkey's id is missing or too long."));
+        }
+        let p = Passkey {
+            rp_id,
+            user_name: user_name.to_string(),
+            display_name: display_name.to_string(),
+            user_handle: user_handle.to_vec(),
+            credential_id: credential_id.to_vec(),
+            key: Zeroizing::new(pkcs8.to_vec()),
+        };
+        p.signing_key().map_err(|_| Error::msg("The passkey's key isn't a P-256 key Keylo can use."))?;
+        Ok(p)
+    }
+
     fn signing_key(&self) -> Result<SigningKey> {
         SigningKey::from_pkcs8_der(&self.key).map_err(|_| Error::msg("This passkey's key is damaged."))
     }

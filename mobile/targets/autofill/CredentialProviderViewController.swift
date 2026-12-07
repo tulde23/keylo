@@ -26,6 +26,24 @@ final class ExtensionKeys: PlatformKeys, @unchecked Sendable {
   }
 }
 
+/// A passkey sign-up iOS asked for (iOS 17 and later): the request's parts, kept until Face ID.
+struct PasskeyMake {
+  let rp: String
+  let user: String
+  let handle: Data
+  let hash: Data
+  let exclude: [Data]
+}
+
+/// A passkey sign-in: the passkey (by name, or by its id when iOS didn't keep the name) and the
+/// request. From iOS's list of passkeys, or from Keylo's own list for the site.
+struct PasskeyAsk {
+  var name: String?
+  let rp: String
+  let hash: Data
+  let allow: [Data]
+}
+
 /// Keylo in iOS's password AutoFill: when you tap a sign-in field and choose Keylo, iOS opens this.
 /// It asks for Face ID (or the passcode) every time, unlocks its own copy of the vault (this is a
 /// separate process from the app, reading the same vault in the App Group container), lists the logins
@@ -46,6 +64,12 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
   /// The fill under way is that suggestion (already registered), not a pick from the list.
   private var filledDirectly = false
   private var matches: [AutofillMatch] = []
+  /// A passkey to make, or to sign in with, after Face ID.
+  private var make: PasskeyMake?
+  private var ask: PasskeyAsk?
+  /// A site asked for a passkey and the person chose Keylo: its passkeys head the list.
+  private var passkeySite: PasskeyAsk?
+  private var passkeys: [PasskeyEntry] = []
   private var results: [SecretSummary] = []
   private var query = ""
   private var started = false
@@ -70,6 +94,103 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
   override func prepareInterfaceToProvideCredential(for credentialIdentity: ASPasswordCredentialIdentity) {
     domain = CredentialProviderViewController.host(credentialIdentity.serviceIdentifier)
     direct = credentialIdentity.recordIdentifier
+  }
+
+  // MARK: - Passkeys (iOS 17 and later)
+
+  @available(iOS 17.0, *)
+  override func prepareCredentialList(for serviceIdentifiers: [ASCredentialServiceIdentifier], requestParameters: ASPasskeyCredentialRequestParameters) {
+    domain = serviceIdentifiers.lazy.compactMap(CredentialProviderViewController.host).first ?? requestParameters.relyingPartyIdentifier
+    passkeySite = PasskeyAsk(name: nil, rp: requestParameters.relyingPartyIdentifier, hash: requestParameters.clientDataHash, allow: requestParameters.allowedCredentials)
+  }
+
+  @available(iOS 17.0, *)
+  override func provideCredentialWithoutUserInteraction(for credentialRequest: any ASCredentialRequest) {
+    // Keylo always asks for Face ID first.
+    extensionContext.cancelRequest(withError: NSError(domain: ASExtensionErrorDomain, code: ASExtensionError.userInteractionRequired.rawValue))
+  }
+
+  @available(iOS 17.0, *)
+  override func prepareInterfaceToProvideCredential(for credentialRequest: any ASCredentialRequest) {
+    if let request = credentialRequest as? ASPasskeyCredentialRequest, let id = request.credentialIdentity as? ASPasskeyCredentialIdentity {
+      domain = id.relyingPartyIdentifier
+      ask = PasskeyAsk(name: id.recordIdentifier, rp: id.relyingPartyIdentifier, hash: request.clientDataHash, allow: [id.credentialID])
+    } else if let password = credentialRequest.credentialIdentity as? ASPasswordCredentialIdentity {
+      prepareInterfaceToProvideCredential(for: password)
+    }
+  }
+
+  @available(iOS 17.0, *)
+  override func prepareInterface(forPasskeyRegistration registrationRequest: any ASCredentialRequest) {
+    guard let request = registrationRequest as? ASPasskeyCredentialRequest,
+      let id = request.credentialIdentity as? ASPasskeyCredentialIdentity
+    else { return }
+    domain = id.relyingPartyIdentifier
+    // Keylo's passkeys are ES256, the one every site accepts; a site that wants another gets none.
+    guard request.supportedAlgorithms.contains(ASCOSEAlgorithmIdentifier.ES256) else {
+      refusal = "\(id.relyingPartyIdentifier) needs a kind of passkey Keylo doesn't make."
+      return
+    }
+    var exclude: [Data] = []
+    if #available(iOS 18.0, *) { exclude = request.excludedCredentials?.map(\.credentialID) ?? [] }
+    make = PasskeyMake(rp: id.relyingPartyIdentifier, user: id.userName, handle: id.userHandle, hash: request.clientDataHash, exclude: exclude)
+  }
+
+  /// Why a passkey request can't go ahead, said once the screen is up.
+  private var refusal: String?
+
+  private func makePasskey(_ m: PasskeyMake, in vault: Vault) {
+    guard #available(iOS 17.0, *) else { return }
+    do {
+      let made = try vault.passkeyRegister(rpId: m.rp, userName: m.user, userHandle: m.handle, clientDataHash: m.hash, exclude: m.exclude, folder: "Passkeys")
+      CredentialProviderViewController.listPasskey(name: made.summary.name, rp: m.rp, user: m.user, id: made.credentialId, handle: m.handle)
+      finished = true
+      close()
+      extensionContext.completeRegistrationRequest(using: ASPasskeyRegistrationCredential(
+        relyingParty: m.rp, clientDataHash: m.hash, credentialID: made.credentialId, attestationObject: made.attestationObject))
+    } catch {
+      show(CredentialProviderViewController.words(error), canRetry: false)
+    }
+  }
+
+  private func signIn(_ a: PasskeyAsk, in vault: Vault) {
+    guard #available(iOS 17.0, *) else { return }
+    do {
+      var name = a.name ?? ""
+      if name.isEmpty {
+        // iOS knows the passkey only by its id: find it.
+        guard let found = try vault.passkeysForSite(rpId: a.rp, allow: a.allow.map(CredentialProviderViewController.base64url)).first else {
+          show("Keylo doesn't have that passkey for \(a.rp) any more.", canRetry: false)
+          return
+        }
+        name = found.name
+      }
+      let signed = try vault.passkeyAssert(name: name, rpId: a.rp, clientDataHash: a.hash, allow: a.allow)
+      finished = true
+      close()
+      extensionContext.completeAssertionRequest(using: ASPasskeyAssertionCredential(
+        userHandle: signed.userHandle, relyingParty: a.rp, signature: signed.signature, clientDataHash: a.hash,
+        authenticatorData: signed.authenticatorData, credentialID: signed.credentialId))
+    } catch {
+      show(CredentialProviderViewController.words(error), canRetry: false)
+    }
+  }
+
+  /// Adds a passkey Keylo just made to iOS's list, so the site offers it next time without waiting
+  /// for the app to refresh the list.
+  static func listPasskey(name: String, rp: String, user: String, id: Data, handle: Data) {
+    guard #available(iOS 17.0, *) else { return }
+    let identity = ASPasskeyCredentialIdentity(relyingPartyIdentifier: rp, userName: user, credentialID: id, userHandle: handle, recordIdentifier: name)
+    ASCredentialIdentityStore.shared.getState { state in
+      guard state.isEnabled, state.supportsIncrementalUpdates else { return }
+      ASCredentialIdentityStore.shared.saveCredentialIdentities([identity]) { _, error in
+        if let error { NSLog("Keylo: couldn't list the new passkey: \(error)") }
+      }
+    }
+  }
+
+  static func base64url(_ data: Data) -> String {
+    data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
   }
 
   /// Tells iOS at once that this login goes with `domain`, so it shows above the keyboard there next
@@ -199,7 +320,12 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
       show("Open the Keylo app once, then try again.", canRetry: false)
       return
     }
-    hardwareKey.authenticate(reason: "Fill a password from Keylo") { result in
+    if let refusal {
+      show(refusal, canRetry: false)
+      return
+    }
+    let reason = make != nil ? "Save a passkey in Keylo" : ask != nil ? "Sign in with a passkey from Keylo" : "Fill a password from Keylo"
+    hardwareKey.authenticate(reason: reason) { result in
       DispatchQueue.main.async {
         switch result {
         case .failure(.canceled):
@@ -222,6 +348,17 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         return
       }
       try v.unlock()
+      if let m = make {
+        makePasskey(m, in: v)
+        return
+      }
+      if let a = ask {
+        signIn(a, in: v)
+        return
+      }
+      if let site = passkeySite {
+        passkeys = try v.passkeysForSite(rpId: site.rp, allow: site.allow.map(CredentialProviderViewController.base64url))
+      }
       if let name = direct {
         direct = nil
         filledDirectly = true
@@ -304,20 +441,39 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     query.isEmpty ? matches.map { ($0.summary, $0.reason) } : results.map { ($0, nil) }
   }
 
-  func numberOfSections(in tableView: UITableView) -> Int { 1 }
+  /// A site that asked for a passkey gets a section of its passkeys first.
+  private var showsPasskeys: Bool { passkeySite != nil && query.isEmpty }
+
+  func numberOfSections(in tableView: UITableView) -> Int { showsPasskeys ? 2 : 1 }
 
   func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+    if showsPasskeys && section == 0 {
+      let site = passkeySite?.rp ?? ""
+      return passkeys.isEmpty ? "No passkeys for \(site) in Keylo" : "Passkeys for \(site)"
+    }
     if !query.isEmpty { return results.isEmpty ? "Nothing matches" : "Results" }
     if matches.isEmpty { return domain.map { "No logins for \($0) yet. Search above." } ?? "Search above." }
     return domain.map { "For \($0)" } ?? "Logins"
   }
 
-  func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { rows.count }
+  func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+    showsPasskeys && section == 0 ? passkeys.count : rows.count
+  }
 
   func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
     let cell = tableView.dequeueReusableCell(withIdentifier: "login") ?? UITableViewCell(style: .subtitle, reuseIdentifier: "login")
-    let (s, reason) = rows[indexPath.row]
     var content = cell.defaultContentConfiguration()
+    if showsPasskeys && indexPath.section == 0 {
+      let p = passkeys[indexPath.row]
+      content.text = p.userName.isEmpty ? p.name : p.userName
+      content.secondaryText = "Passkey · \(p.name)"
+      content.secondaryTextProperties.color = .secondaryLabel
+      content.image = UIImage(systemName: "person.badge.key.fill")
+      content.imageProperties.tintColor = .systemPurple
+      cell.contentConfiguration = content
+      return cell
+    }
+    let (s, reason) = rows[indexPath.row]
     content.text = s.title
     content.secondaryText = [s.username, s.subtitle ?? s.folder, reason].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     content.secondaryTextProperties.color = .secondaryLabel
@@ -330,6 +486,12 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
 
   func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
     tableView.deselectRow(at: indexPath, animated: true)
+    if showsPasskeys && indexPath.section == 0, let site = passkeySite, let vault {
+      var a = site
+      a.name = passkeys[indexPath.row].name
+      signIn(a, in: vault)
+      return
+    }
     fill(rows[indexPath.row].0)
   }
 }

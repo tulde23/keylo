@@ -48,9 +48,20 @@ public class KeyloAutofillModule: Module {
       return true
     }
     Function("clearIndex") { () -> Bool in
-      ASCredentialIdentityStore.shared.removeAllCredentialIdentities { _, error in
-        if let error { NSLog("Keylo: couldn't clear AutoFill suggestions: \(error)") }
-      }
+      KeyloAutofillModule.passwords = []
+      KeyloAutofillModule.push()
+      return true
+    }
+    // Passkeys (iOS 17 and later): each one's site, username and id go to the identity store, so iOS
+    // offers it when a site asks for a passkey. Never the key. Kept whatever "Suggest before
+    // unlocking" says: iOS offers a provider's passkeys only from this list.
+    Function("setPasskeys") { (json: String) -> Bool in
+      KeyloAutofillModule.setPasskeys(json)
+      return true
+    }
+    Function("clearPasskeys") { () -> Bool in
+      KeyloAutofillModule.passkeys = []
+      KeyloAutofillModule.push()
       return true
     }
     Function("showsMatches") { KeyloAutofillModule.showsMatches }
@@ -58,7 +69,8 @@ public class KeyloAutofillModule: Module {
       KeyloAutofillModule.shared?.set(show, forKey: KeyloAutofillModule.showKey)
       UserDefaults.standard.set(show, forKey: KeyloAutofillModule.showKey)
       if !show {
-        ASCredentialIdentityStore.shared.removeAllCredentialIdentities { _, _ in }
+        KeyloAutofillModule.passwords = []
+        KeyloAutofillModule.push()
       }
       return true
     }
@@ -125,10 +137,48 @@ public class KeyloAutofillModule: Module {
         identities.append(identity)
       }
     }
+    passwords = identities
+    push()
+  }
+
+  /// What iOS has now: the logins' suggestions and the passkeys, replaced together (iOS keeps one list).
+  static var passwords: [ASPasswordCredentialIdentity] = []
+  /// ASPasskeyCredentialIdentity on iOS 17 and later.
+  static var passkeys: [Any] = []
+
+  /// Replaces iOS's list with `json` (keylo-ffi's PasskeyEntry list).
+  static func setPasskeys(_ json: String) {
+    guard #available(iOS 17.0, *) else { return }
+    guard let data = json.data(using: .utf8), let entries = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return }
+    passkeys = entries.compactMap { e -> ASPasskeyCredentialIdentity? in
+      guard let name = e["name"] as? String, let rp = e["rp_id"] as? String ?? e["rpId"] as? String,
+        let id = base64url(e["credential_id"] as? String ?? e["credentialId"] as? String),
+        let handle = base64url(e["user_handle"] as? String ?? e["userHandle"] as? String)
+      else { return nil }
+      let user = e["user_name"] as? String ?? e["userName"] as? String ?? ""
+      return ASPasskeyCredentialIdentity(relyingPartyIdentifier: rp, userName: user, credentialID: id, userHandle: handle, recordIdentifier: name)
+    }
+    push()
+  }
+
+  static func base64url(_ text: String?) -> Data? {
+    guard var t = text?.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/"), !t.isEmpty else { return nil }
+    while t.count % 4 != 0 { t += "=" }
+    return Data(base64Encoded: t)
+  }
+
+  static func push() {
     ASCredentialIdentityStore.shared.getState { state in
       guard state.isEnabled else { return }
-      ASCredentialIdentityStore.shared.replaceCredentialIdentities(with: identities) { _, error in
+      let done: (Bool, Error?) -> Void = { _, error in
         if let error { NSLog("Keylo: couldn't update AutoFill suggestions: \(error)") }
+      }
+      if #available(iOS 17.0, *) {
+        var all: [any ASCredentialIdentity] = passwords.map { $0 as any ASCredentialIdentity }
+        all += passkeys.compactMap { $0 as? ASPasskeyCredentialIdentity }
+        ASCredentialIdentityStore.shared.replaceCredentialIdentities(all, completion: done)
+      } else {
+        ASCredentialIdentityStore.shared.replaceCredentialIdentities(with: passwords, completion: done)
       }
     }
   }

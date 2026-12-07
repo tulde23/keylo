@@ -9,7 +9,8 @@ on the command line, so a script or agent can't quietly dump your vault. Backups
 
 ## Import from another password manager
 
-1. Export your passwords as a CSV file from the other app.
+1. Export your passwords as a CSV file from the other app. From Bitwarden, export as JSON to bring
+   your passkeys too.
 2. In Keylo, open **Settings → Backup & import → Import passwords**, or drop the file on the window.
 3. Check the preview, then import.
 
@@ -17,7 +18,7 @@ on the command line, so a script or agent can't quietly dump your vault. Backups
 |---|---|
 | Chrome, Edge, Brave | the browser's password settings, "Export passwords" |
 | Firefox | `about:logins`, the ⋯ menu, export |
-| Bitwarden | Export vault, as `.csv` |
+| Bitwarden | Export vault, as `.json` (brings passkeys too; not "JSON (Encrypted)") or `.csv` |
 | 1Password | the desktop app's Export, as CSV |
 | LastPass | Advanced options, Export |
 | KeePassXC | Database, Export to CSV |
@@ -26,6 +27,9 @@ on the command line, so a script or agent can't quietly dump your vault. Backups
 - Keylo recognizes the format from the file's columns. Any CSV with a password column works.
 - Each row becomes a login, or a secure note. Folders, groups and tags become folders.
 - One-time code setups come across where the other app exports them.
+- Passkeys come across from Bitwarden's JSON export. Each becomes a passkey beside its login, and
+  works on your phone like one Keylo made. Keylo uses P-256 passkeys, the kind nearly every site
+  uses; any other kind is listed as skipped.
 - Cards, identities and rows without a password aren't imported. The preview lists them with the
   reason.
 
