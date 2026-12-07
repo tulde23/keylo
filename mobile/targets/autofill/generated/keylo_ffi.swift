@@ -1554,6 +1554,23 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func conflicts() throws  -> [ConflictCopy]
     
     /**
+     * Every login, passkey and secure note, as CXF JSON for the phone to hand another app. Never
+     * written to a file: the phone's credential transfer carries it.
+     */
+    func exchangeExport() throws  -> ExchangeExport
+    
+    /**
+     * Imports them. Secrets with the same name are skipped unless `replace`.
+     */
+    func exchangeImport(json: String, folder: String?, replace: Bool) throws  -> ImportPlan
+    
+    /**
+     * What importing the logins, passkeys and notes another app handed over (CXF JSON, from the
+     * phone's credential transfer) would do, without changing anything.
+     */
+    func exchangeImportPlan(json: String, folder: String?) throws  -> ImportPlan
+    
+    /**
      * What importing a password manager's CSV export would do, without changing anything.
      */
     func importPlan(path: String, folder: String?) throws  -> ImportPlan
@@ -2286,6 +2303,46 @@ open func conflicts()throws  -> [ConflictCopy]  {
     return try  FfiConverterSequenceTypeConflictCopy.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
     uniffi_keylo_ffi_fn_method_vault_conflicts(
             self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * Every login, passkey and secure note, as CXF JSON for the phone to hand another app. Never
+     * written to a file: the phone's credential transfer carries it.
+     */
+open func exchangeExport()throws  -> ExchangeExport  {
+    return try  FfiConverterTypeExchangeExport_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_exchange_export(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * Imports them. Secrets with the same name are skipped unless `replace`.
+     */
+open func exchangeImport(json: String, folder: String?, replace: Bool)throws  -> ImportPlan  {
+    return try  FfiConverterTypeImportPlan_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_exchange_import(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(json),
+        FfiConverterOptionString.lower(folder),
+        FfiConverterBool.lower(replace),$0
+    )
+})
+}
+    
+    /**
+     * What importing the logins, passkeys and notes another app handed over (CXF JSON, from the
+     * phone's credential transfer) would do, without changing anything.
+     */
+open func exchangeImportPlan(json: String, folder: String?)throws  -> ImportPlan  {
+    return try  FfiConverterTypeImportPlan_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_exchange_import_plan(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(json),
+        FfiConverterOptionString.lower(folder),$0
     )
 })
 }
@@ -3253,6 +3310,81 @@ public func FfiConverterTypeConflictCopy_lift(_ buf: RustBuffer) throws -> Confl
 #endif
 public func FfiConverterTypeConflictCopy_lower(_ value: ConflictCopy) -> RustBuffer {
     return FfiConverterTypeConflictCopy.lower(value)
+}
+
+
+/**
+ * What the phone hands another app: the CXF JSON, and how many of each kind are in it.
+ */
+public struct ExchangeExport: Equatable, Hashable {
+    public var json: String
+    public var logins: UInt32
+    public var passkeys: UInt32
+    public var notes: UInt32
+    /**
+     * Secrets of other kinds, which aren't sent.
+     */
+    public var leftOut: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(json: String, logins: UInt32, passkeys: UInt32, notes: UInt32, 
+        /**
+         * Secrets of other kinds, which aren't sent.
+         */leftOut: UInt32) {
+        self.json = json
+        self.logins = logins
+        self.passkeys = passkeys
+        self.notes = notes
+        self.leftOut = leftOut
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ExchangeExport: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeExchangeExport: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ExchangeExport {
+        return
+            try ExchangeExport(
+                json: FfiConverterString.read(from: &buf), 
+                logins: FfiConverterUInt32.read(from: &buf), 
+                passkeys: FfiConverterUInt32.read(from: &buf), 
+                notes: FfiConverterUInt32.read(from: &buf), 
+                leftOut: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ExchangeExport, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.json, into: &buf)
+        FfiConverterUInt32.write(value.logins, into: &buf)
+        FfiConverterUInt32.write(value.passkeys, into: &buf)
+        FfiConverterUInt32.write(value.notes, into: &buf)
+        FfiConverterUInt32.write(value.leftOut, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExchangeExport_lift(_ buf: RustBuffer) throws -> ExchangeExport {
+    return try FfiConverterTypeExchangeExport.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExchangeExport_lower(_ value: ExchangeExport) -> RustBuffer {
+    return FfiConverterTypeExchangeExport.lower(value)
 }
 
 
@@ -6794,6 +6926,15 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_conflicts() != 15308) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_exchange_export() != 64354) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_exchange_import() != 54279) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_exchange_import_plan() != 31224) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_import_plan() != 59762) {

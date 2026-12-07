@@ -5,7 +5,9 @@ description: Bring your passwords in from another password manager, take them ou
 
 Importing and exporting passwords happen in the Keylo app, behind your identity check. They're not
 on the command line, so a script or agent can't quietly dump your vault. Backups work in both. The
-[mobile app](/docs/mobile-app/) can import, back up and restore too, but not export.
+[mobile app](/docs/mobile-app/) can import, back up and restore too. It can also move logins
+straight to and from another password manager on the same phone: see
+[Move between apps on your phone](/docs/mobile-app/#move-between-apps-on-your-phone).
 
 ## Import from another password manager
 
@@ -32,6 +34,9 @@ on the command line, so a script or agent can't quietly dump your vault. Backups
   uses; any other kind is listed as skipped.
 - Cards, identities and rows without a password aren't imported. The preview lists them with the
   reason.
+- On your phone, you can skip the file: Android and iOS 26 can move logins, passkeys, one-time codes
+  and notes straight from another password manager. See
+  [Move between apps on your phone](/docs/mobile-app/#move-between-apps-on-your-phone).
 
 :::caution
 The export file holds every password in plain text. Delete it when you're done, and empty the
