@@ -107,7 +107,8 @@ pub(crate) fn host_of(url: &str) -> Option<String> {
     let rest = url.split_once("://").map(|(_, r)| r).unwrap_or(url);
     let host = rest.split(['/', '?', '#']).next()?.rsplit('@').next()?.split(':').next()?;
     let host = host.trim().trim_start_matches("www.").to_lowercase();
-    (!host.is_empty() && host.contains('.')).then_some(host)
+    // A dotted name, or localhost (a site under development).
+    (!host.is_empty() && (host.contains('.') || host == "localhost")).then_some(host)
 }
 
 /// An app's likely website from its package: "com.github.android" → "github.com". Only a guess,
@@ -323,6 +324,9 @@ mod tests {
         assert_eq!(site_of("github.com"), "github.com");
         assert_eq!(site_of("login.bank.co.uk"), "bank.co.uk");
         assert_eq!(host_of("https://www.GitHub.com/login?x=1").as_deref(), Some("github.com"));
+        assert_eq!(host_of("http://localhost:8099/login.html").as_deref(), Some("localhost"));
+        assert_eq!(site_of("localhost"), "localhost");
+        assert_eq!(host_of("notes"), None, "a bare word isn't a website");
         assert_eq!(host_of("androidapp://com.foo"), Some("com.foo".into()), "a package looks like a host; matching checks the scheme first");
         assert_eq!(site_from_package("com.github.android").as_deref(), Some("github.com"));
         assert_eq!(site_from_package("org.mozilla.firefox").as_deref(), Some("mozilla.org"));

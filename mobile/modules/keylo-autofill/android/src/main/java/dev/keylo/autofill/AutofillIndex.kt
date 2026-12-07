@@ -160,7 +160,8 @@ object AutofillIndex {
   fun hostOf(url: String): String? {
     val rest = url.substringAfter("://", url)
     val host = rest.split('/', '?', '#').first().substringAfterLast('@').substringBefore(':').trim().removePrefix("www.").lowercase()
-    return host.takeIf { it.isNotEmpty() && it.contains('.') }
+    // A dotted name, or localhost (a site under development), as keylo-ffi's host_of.
+    return host.takeIf { it.isNotEmpty() && (it.contains('.') || it == "localhost") }
   }
 
   fun siteFromPackage(pkg: String): String? {
