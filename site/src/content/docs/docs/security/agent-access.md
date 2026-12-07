@@ -42,6 +42,28 @@ with a broad key can't pull a raw value out through Keylo.
 - The same limits hold on every surface where a key is presented (the MCP tools and `keylo run`), so
   a key can't dodge a limit by dropping to the command line. `keylo run --reveal` is refused with a key.
 
+### The one exception: a run of an app Keylo starts
+
+An [app Keylo starts](/docs/launch-apps/) signs in to services itself, so it has to read some values
+(a password, a one-time code). `keylo launch` makes a key for that one run, and only that key type
+can read (`keylo get`, `keylo otp`) what it covers. It is never one of your standing keys, and no
+agent can make one:
+
+- **You approve each start.** Making the key is a policy change, so it takes a fresh check with your
+  verifier. `keylo launch` refuses to run with an access key in its environment, so an agent can't
+  start an app to borrow its reach.
+- **Pinned program.** The app is recorded by full path and the SHA-256 of the file. A changed file
+  needs your approval before it starts; another file with the same name never matches.
+- **Command rules bind reads.** A read is checked against the secret's command allowlist with the
+  app's program as the command. A secret limited to `aws` can't be read by the app unless the list
+  names it too.
+- **Short-lived.** The key is revoked when the app exits. If `keylo launch` is killed first, the
+  next launch (or the app's **Agents** page) revokes keys whose launcher is gone, and every launch
+  key expires within 30 days.
+- **The limit.** The token lives in the app's environment, so programs the app starts inherit it, and
+  other programs running as you can read it from the app's memory. That's the same-user ceiling every
+  local secrets manager has.
+
 ## Approvals and the production guard
 
 When a tool asks for a secret outside its key, Keylo asks you (with your identity check). **Always

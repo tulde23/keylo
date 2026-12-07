@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ArrowRight, BookOpen, Bot, ChevronDown, ExternalLink, EyeOff, KeyRound, LifeBuoy, Lock, MonitorSmartphone, ScanFace, ShieldCheck, Sparkles, Stethoscope, type LucideIcon } from "lucide-react";
+import { AppWindow, ArrowRight, BookOpen, Bot, ChevronDown, ExternalLink, EyeOff, KeyRound, LifeBuoy, Lock, MonitorSmartphone, ScanFace, ShieldCheck, Sparkles, Stethoscope, type LucideIcon } from "lucide-react";
 import { api, type AppInfo } from "../api";
 
 type Go = "general" | "agents" | "types" | "sync" | "backup" | "diagnostics";
@@ -42,6 +42,18 @@ export default function HelpSection({ info, onGo }: { info: AppInfo; onGo?: (tab
               to the Activity log.</p>
           </>,
           go: { tab: "agents", label: "Access keys" },
+        },
+        {
+          id: "apps", icon: AppWindow, title: "Apps that sign in with your credentials",
+          summary: "Keylo starts the app with the secrets you pick, for that run only.",
+          body: <>
+            <p>Add an app in <strong>Agents → Add an app</strong>: pick it from your installed apps, choose what it may use, and
+              Keylo can change its shortcuts to start it through Keylo. Each start asks you with {v}.</p>
+            <p>While it runs, the app asks Keylo for what it needs: <code>keylo get</code> or <code>keylo otp</code> for a value
+              or a one-time code, <code>keylo call</code> to call an API without seeing the secret. Its key ends when it closes.</p>
+            <p>Your other rules still apply. A secret with a command rule goes only to programs on that list, the app included,
+              and Keylo checks the app's program is the same file you approved.</p>
+          </>,
         },
         {
           id: "apponly", icon: EyeOff, title: "App-only secrets stay out of reach",

@@ -1,5 +1,6 @@
 //! keylo: the command line for Keylo's secrets, and (keylo mcp) the MCP server for AI agents.
 
+mod apps_cmd;
 mod args;
 mod color;
 mod headless_cmd;
@@ -39,7 +40,7 @@ const FLAGS: &[&str] = &[
     "clip", "yes", "overwrite", "delete-originals", "flat", "plain", "all", "json", "force", "dry-run",
     "password-stdin", "both", "add-to-claude", "help", "stdio", "ask", "no-ask", "check", "set",
     "sync", "off", "verbose", "allow-clear", "clear", "allow-command-clear", "no-scrub-env", "no-shield-fs", "isolate-fs", "isolate-net", "no-isolate-fs", "no-isolate-net", "reveal",
-    "follow", "path", "delete-missing", "restore-missing", "local",
+    "follow", "path", "delete-missing", "restore-missing", "local", "allow-commands", "shortcuts", "rewrite", "restore",
 ];
 
 /// De-duplicates rules case-insensitively, keeping first-seen order.
@@ -221,6 +222,9 @@ fn run(argv: &[String]) -> CliResult<i32> {
         "rm" | "delete" | "remove" => remove(&mut c, &args),
         "mv" | "move" | "rename" => move_cmd(&mut c, &args),
         "run" => run_cmd(&mut c, &args),
+        "apps" | "app" => apps_cmd::apps_cmd(&mut c, &args),
+        "launch" => apps_cmd::launch_cmd(&mut c, &args),
+        "call" => apps_cmd::call_cmd(&mut c, &args),
         "shell" | "sandbox" => shell_cmd(&mut c, &args),
         "keys" | "key" => keys(&mut c, &args),
         "mcp" => {
@@ -347,7 +351,10 @@ impl Context {
         self.refuse_any_app_only(secrets)?;
         if let Some(key) = self.key() {
             if !always_ask && key.allows(op, secrets) {
-                access::audit(op.as_str(), logged, Some(&key), "access key")?;
+                if op == SecretOperation::Get {
+                    apps_cmd::check_app_read(&self.config, &key, secrets)?;
+                }
+                access::audit(op.as_str(), logged, Some(&key), if key.app.is_some() { "app" } else { "access key" })?;
                 return Ok(());
             }
         } else if access::refused_by_sandbox(&self.config) {

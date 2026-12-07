@@ -47,6 +47,9 @@ pub struct KeyloConfig {
     pub audit_retention_days: i64,
     #[serde(default)]
     pub access_keys: Vec<AccessKey>,
+    /// Apps Keylo launches with access to chosen secrets (see [`crate::apps`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub apps: Vec<crate::apps::ConnectedApp>,
     /// Set once the vault has been upgraded from name-only identity to path identity (a secret's
     /// name is its full category path). Keeps the one-time migration from re-scanning the store on
     /// every launch. See [`crate::migrate`].
@@ -217,5 +220,37 @@ fn audit_config_changes(dir: &Path, before: &KeyloConfig, after: &KeyloConfig) {
     }
     for old in before.access_keys.iter().filter(|o| !after.access_keys.iter().any(|k| k.id == o.id)) {
         record(dir, Change::new("key-revoke").target(&key_label(&old.name, &old.id)));
+    }
+
+    for app in &after.apps {
+        let label = key_label(&app.name, &app.id);
+        let Some(old) = before.apps.iter().find(|a| a.id == app.id) else {
+            let mut c = Change::new("app-add").target(&label).secrets(&app.secrets);
+            c.folders = app.categories.clone();
+            record(dir, c);
+            continue;
+        };
+        let mut fields: Vec<&str> = Vec::new();
+        for (changed, field) in [
+            (old.name != app.name, "name"),
+            (old.program != app.program, "program"),
+            (old.fingerprint != app.fingerprint, "fingerprint"),
+            (old.scope != app.scope, "scope"),
+            (old.categories != app.categories, "categories"),
+            (old.secrets != app.secrets, "secrets"),
+            (old.changes != app.changes, "changes"),
+            (old.shortcuts != app.shortcuts, "shortcuts"),
+        ] {
+            if changed {
+                fields.push(field);
+            }
+        }
+        if !fields.is_empty() {
+            let added: Vec<String> = app.secrets.iter().filter(|s| !old.secrets.iter().any(|o| crate::eq_ic(o, s))).cloned().collect();
+            record(dir, Change::new("app-update").target(&label).secrets(&added).fields(&fields));
+        }
+    }
+    for old in before.apps.iter().filter(|o| !after.apps.iter().any(|a| a.id == o.id)) {
+        record(dir, Change::new("app-remove").target(&key_label(&old.name, &old.id)));
     }
 }

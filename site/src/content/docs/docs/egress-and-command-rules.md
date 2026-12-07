@@ -80,6 +80,9 @@ A secret with command rules can only be used by **one plain command**:
 - the program must be a plain name found on your PATH (`aws`, not `./aws`);
 - Keylo starts the program directly, never through a shell.
 
+Command rules also bind [apps Keylo starts](/docs/launch-apps/). An app reading a value itself counts
+as handing it to the app's program, so the app has to be on the list too.
+
 ## Rules for a whole folder
 
 Set a rule on a folder, and every secret inside it (and in its subfolders) gets it. A secret can add

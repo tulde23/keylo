@@ -1217,6 +1217,8 @@ pub struct KeyDto {
     sandboxed: bool,
     /// API calls that change something: allow, ask or block.
     changes: access::ChangePolicy,
+    /// One run of an app Keylo launched (its id): revoked when the app exits.
+    app: Option<String>,
 }
 
 #[tauri::command]
@@ -1238,6 +1240,7 @@ pub async fn access_keys(state: State<'_, AppState>) -> Res<Vec<KeyDto>> {
             expired: k.is_expired(now),
             sandboxed: k.sandboxed,
             changes: k.changes,
+            app: k.app.as_ref().map(|a| a.id.clone()),
         })
         .collect())
 }

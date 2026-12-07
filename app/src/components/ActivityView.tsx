@@ -44,6 +44,7 @@ const VERBS: Record<string, string> = {
   "folder-style": "Restyled folder", "folder-pin": "Pinned or unpinned folder", "folder-description": "Described folder",
   "folder-policy": "Changed the rules of folder", "key-create": "Created access key", "key-update": "Changed access key",
   "key-grant": "Granted access key", "key-revoke": "Revoked access key", settings: "Changed settings", types: "Changed types",
+  "app-add": "Added app", "app-update": "Changed app", "app-remove": "Removed app", launch: "Started",
   "headless-add": "Added to the headless set", "headless-remove": "Removed from the headless set", "headless-target": "Headless vault moved to",
 };
 
@@ -206,7 +207,7 @@ export default function ActivityView({ run, version }: { run: Run; version: numb
           <Summary entries={shown} range={range} />
 
           {actor && (() => {
-            const k = keys.find((x) => x.name === actor && !x.sandboxed);
+            const k = keys.find((x) => x.name === actor && !x.sandboxed && !x.app);
             return k ? (
               <div className="activity-banner">
                 <Bot size={16} />

@@ -28,6 +28,9 @@ and Keylo adds itself to that app's settings. Keylo can connect:
 Restart the app (in Claude Code, run `/mcp`) to load Keylo's tools.
 
 Connected apps are listed down the left side of the **Agents** page, with your sandboxes below them.
+
+A program that isn't an AI app but signs in with your credentials, such as a trading tool, goes under
+**Launched by Keylo** instead. See [Apps Keylo starts](/docs/launch-apps/).
 A badge marks an app that needs you:
 
 - **Expired**: its key has ended. Connect the app again to give it a new one.

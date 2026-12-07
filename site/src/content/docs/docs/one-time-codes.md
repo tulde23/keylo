@@ -22,6 +22,8 @@ like an authenticator app.
 - **In a command or for an agent:** `github:totp` means the current code. For example,
   `keylo run --env GITHUB_OTP=github:totp -- ./deploy.sh`. An agent gets a fresh code without ever
   seeing the key.
+- **In an app that signs in for you:** have Keylo start it, and the app runs `keylo otp NAME` when it
+  needs a code. See [Apps Keylo starts](/docs/launch-apps/).
 
 ## Set up AWS sign-in codes for you
 

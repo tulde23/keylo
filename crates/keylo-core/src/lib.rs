@@ -3,6 +3,7 @@
 
 pub mod access;
 pub mod activity;
+pub mod apps;
 pub mod approval;
 pub mod backup;
 pub mod binary;

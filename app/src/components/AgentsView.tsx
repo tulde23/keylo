@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Blocks, Bot, Check, Code2, Copy, Cpu, Folder, KeyRound, MessageSquare, Plug, Plus, RefreshCw, SlidersHorizontal, SquareTerminal, Trash2, Unplug } from "lucide-react";
+import { AlertTriangle, AppWindow, Blocks, Bot, Check, Code2, Copy, Cpu, Folder, KeyRound, MessageSquare, Plug, Plus, RefreshCw, SlidersHorizontal, SquareTerminal, Trash2, Unplug } from "lucide-react";
 import { isUnder } from "../categoryTree";
-import { api, timeAgo, type AccessKey, type AppInfo, type AuditRow, type CategorySummary, type ClaudeStatus, type McpClient, type SandboxDefaults, type SandboxProfile, type SandboxSummary, type Secret, type SecretType } from "../api";
+import { api, timeAgo, type AccessKey, type AppInfo, type AuditRow, type ConnectedApp, type CategorySummary, type ClaudeStatus, type McpClient, type SandboxDefaults, type SandboxProfile, type SandboxSummary, type Secret, type SecretType } from "../api";
 import type { Run } from "../App";
 import RunningProcesses from "./RunningProcesses";
 import SandboxLauncher from "./SandboxLauncher";
 import { ProfileDetail, SandboxDetail, SandboxItem, SandboxProfileRow, startProfile, useSandboxes, type LaunchRequest } from "./SandboxesView";
 import { KeyEditor } from "./SettingsView";
+import { AppDetail, AppEditor, AppItem } from "./AppEditor";
 import UsesChart from "./UsesChart";
 import { Modal, useToast } from "./ui";
 
 type Connect = { kind: "code" | "other"; existing: null } | { kind: "client"; client: McpClient; existing: null } | { kind: "change"; existing: AccessKey };
 
-type Selection = { kind: "key"; id: string } | { kind: "sandbox"; id: number } | { kind: "profile"; id: string } | { kind: "connect" } | { kind: "processes" };
+type Selection = { kind: "key"; id: string } | { kind: "app"; id: string } | { kind: "sandbox"; id: number } | { kind: "profile"; id: string } | { kind: "connect" } | { kind: "processes" };
 
 /**
  * Agents: every app or AI tool that can use your secrets through Keylo, as one list beside the
@@ -46,12 +47,15 @@ export default function AgentsView(props: {
   const [launcher, setLauncher] = useState<{ initial: Partial<SandboxProfile> | null; edit?: boolean } | null>(null);
   const [editing, setEditing] = useState<Connect | null>(null);
   const [snippet, setSnippet] = useState<{ name: string; token: string } | null>(null);
+  const [apps, setApps] = useState<ConnectedApp[]>([]);
+  const [appEditor, setAppEditor] = useState<{ existing: ConnectedApp | null } | null>(null);
 
   const load = useCallback(async () => {
-    const [k, a, c, d] = await Promise.all([
+    const [k, a, c, d, p] = await Promise.all([
       api.keys(), api.audit(2000), api.claudeStatus().catch(() => null), api.mcpClients().catch(() => [] as McpClient[]),
+      api.connectedApps().catch(() => [] as ConnectedApp[]),
     ]);
-    setKeys(k); setAudit(a); setCode(c); setClients(d);
+    setKeys(k); setAudit(a); setCode(c); setClients(d); setApps(p);
   }, []);
   useEffect(() => { run(load); }, [run, load, props.version]);
   // Apps use secrets through their own `keylo mcp` process, which only writes the audit log: nothing
@@ -60,8 +64,9 @@ export default function AgentsView(props: {
   useEffect(() => {
     const quick = () => {
       if (document.visibilityState !== "visible") return;
-      Promise.all([api.keys(), api.audit(2000)]).then(([k, a]) => {
+      Promise.all([api.keys(), api.audit(2000), api.connectedApps().catch(() => null)]).then(([k, a, p]) => {
         setKeys(k);
+        if (p) setApps(p);
         setAudit((prev) => (prev.length === a.length && prev[0]?.time === a[0]?.time ? prev : a));
       }).catch(() => {});
     };
@@ -79,7 +84,9 @@ export default function AgentsView(props: {
   }, [props.launch]);
 
   // The apps: your access keys, but not sandboxes' short-lived ones (those are the sandboxes).
-  const agents = useMemo(() => (keys ?? []).filter((k) => !k.sandboxed && !/^keylo (shell|sandbox) /.test(k.name)), [keys]);
+  const agents = useMemo(() => (keys ?? []).filter((k) => !k.sandboxed && !k.app && !/^keylo (shell|sandbox) /.test(k.name)), [keys]);
+  // An app's uses are logged under its name, by the keys of its runs (not a standing key's).
+  const appUses = (a: ConnectedApp) => audit.filter((r) => r.key === a.name && !agents.some((k) => k.id === r.keyId));
   const kindOf = (k: AccessKey): Kind =>
     clients.find((c) => c.registered && c.keyId === k.id) ?? (code?.keyId === k.id ? "code" : "key");
   const usesOf = (k: AccessKey) => audit.filter((r) => r.keyId === k.id);
@@ -91,12 +98,13 @@ export default function AgentsView(props: {
     if (keys === null) return;
     const gone = selected === null
       || (selected.kind === "key" && !agents.some((k) => k.id === selected.id))
+      || (selected.kind === "app" && !apps.some((a) => a.id === selected.id))
       || (selected.kind === "sandbox" && !sandboxes.some((s) => s.id === selected.id))
       || (selected.kind === "profile" && !profiles.some((p) => p.name === selected.id));
     if (!gone) return;
     const live = sandboxes.find((s) => s.running);
     setSelected(live ? { kind: "sandbox", id: live.id } : agents[0] ? { kind: "key", id: agents[0].id } : { kind: "connect" });
-  }, [keys, agents, sandboxes, profiles, selected]);
+  }, [keys, agents, apps, sandboxes, profiles, selected]);
 
   const revoke = async (k: AccessKey) => {
     const kind = kindOf(k);
@@ -130,6 +138,20 @@ export default function AgentsView(props: {
   const staleOf = (k: AccessKey) => { const w = kindOf(k); return typeof w === "object" ? w : w === "code" ? code : null; };
   const isSel = (s: Selection) => !!selected && selected.kind === s.kind && (s.kind === "connect" || s.kind === "processes" || (selected as { id: unknown }).id === (s as { id: unknown }).id);
   const currentKey = selected?.kind === "key" ? agents.find((k) => k.id === selected.id) ?? null : null;
+  const currentApp = selected?.kind === "app" ? apps.find((a) => a.id === selected.id) ?? null : null;
+  const launchApp = async (a: ConnectedApp) => {
+    const ok = await run(async () => { await api.launchApp(a.id); return true; });
+    if (ok) toast(`Starting ${a.name}. Approve it with ${props.info.verifierName}.`);
+    setTimeout(() => run(load), 4000);
+  };
+  const removeApp = async (a: ConnectedApp) => {
+    const problems = await run(() => api.removeApp(a.id));
+    if (!problems) return;
+    toast(`Removed ${a.name}. It can't use your secrets any more.`);
+    if (problems.length) toast(problems.join(" "), true);
+    setSelected(null);
+    run(load);
+  };
   const currentProfile = selected?.kind === "profile" ? profiles.find((p) => p.name === selected.id) ?? null : null;
   const started = (s: SandboxSummary) => { setSandboxes((l) => [...l, s]); setSelected({ kind: "sandbox", id: s.id }); };
   const currentSandbox = selected?.kind === "sandbox" ? sandboxes.find((s) => s.id === selected.id) ?? null : null;
@@ -150,6 +172,14 @@ export default function AgentsView(props: {
           ))}
           <button className={`sandbox-item agents-add${isSel({ kind: "connect" }) ? " active" : ""}`} onClick={() => setSelected({ kind: "connect" })}>
             <span className="agents-row-icon"><Plus size={15} /></span> <span>Connect an app</span>
+          </button>
+
+          <div className="sandbox-group">Launched by Keylo</div>
+          {apps.map((a) => (
+            <AppItem key={a.id} a={a} uses={appUses(a)} active={isSel({ kind: "app", id: a.id })} onClick={() => setSelected({ kind: "app", id: a.id })} />
+          ))}
+          <button className="sandbox-item agents-add" onClick={() => setAppEditor({ existing: null })}>
+            <span className="agents-row-icon"><Plus size={15} /></span> <span>Add an app</span>
           </button>
 
           {showSandboxes && (
@@ -189,6 +219,11 @@ export default function AgentsView(props: {
               onStart={async (inTerminal) => { const s = await startProfile(currentProfile, inTerminal, defaults.home, run); if (s) started(s); }}
               onEdit={() => setLauncher({ initial: currentProfile, edit: true })}
               onDelete={() => removeProfile(currentProfile.name)} />
+          ) : currentApp ? (
+            <AppDetail a={currentApp} uses={appUses(currentApp)} secrets={props.secrets} verifier={props.info.verifierName}
+              onLaunch={() => launchApp(currentApp)}
+              onChange={() => setAppEditor({ existing: currentApp })}
+              onRemove={() => removeApp(currentApp)} />
           ) : currentKey ? (
             <AgentDetail k={currentKey} kind={kindOf(currentKey)} uses={usesOf(currentKey)}
               stale={staleOf(currentKey)}
@@ -209,6 +244,9 @@ export default function AgentsView(props: {
                   text={`Let ${c.name} use the secrets you choose.`}
                   onConnect={() => setEditing({ kind: "client", client: c, existing: null })} />
               ))}
+              <ConnectCard icon={<AppWindow size={20} />} title="An app on this computer" action="Add an app"
+                text="A program that signs in with your credentials, such as a trading tool. Keylo starts it with the secrets you pick, for that run only."
+                onConnect={() => setAppEditor({ existing: null })} />
               <ConnectCard icon={<Blocks size={20} />} title="Another app"
                 text="Zed, Goose, opencode, Cline or any other app that runs MCP servers: get the settings to paste into it."
                 onConnect={() => setEditing({ kind: "other", existing: null })} />
@@ -284,6 +322,13 @@ export default function AgentsView(props: {
             run(load);
           }}
         />
+      )}
+
+      {appEditor && (
+        <AppEditor existing={appEditor.existing} categories={props.categories} secrets={props.secrets} types={props.types}
+          verifier={props.info.verifierName} run={run}
+          onClose={() => setAppEditor(null)}
+          onSaved={(id) => { setAppEditor(null); setSelected({ kind: "app", id }); run(load); }} />
       )}
 
       {snippet && <SnippetDialog info={props.info} name={snippet.name} token={snippet.token} onClose={() => { setSnippet(null); run(load); }} />}

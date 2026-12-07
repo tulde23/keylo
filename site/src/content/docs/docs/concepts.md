@@ -85,6 +85,10 @@ your secrets, folders, rules or access keys.
 An **access key** lets an AI agent or script use some secrets without asking you each time. It
 never lets them read a value. See [Access keys](/docs/access-keys/).
 
+An app that signs in with your credentials, such as a trading tool, can instead be started by Keylo.
+It gets a key for that run only, and can read the secrets you picked while it runs. See
+[Apps Keylo starts](/docs/launch-apps/).
+
 ## The activity log
 
 Keylo records every use of a secret and every change to your vault: who did it (you, the app, the

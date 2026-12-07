@@ -87,6 +87,9 @@ keylo keys revoke "CI"
 
 `--add-to-claude` also connects Keylo to Claude Code with the new key.
 
+**Settings → Access keys** also lists temporary keys: one for each sandbox, and one for each run of an
+[app Keylo starts](/docs/launch-apps/). Each is revoked when its sandbox or app ends.
+
 ## Good habits
 
 - **One key per agent**, so the activity log shows which agent did what, and you can revoke one
