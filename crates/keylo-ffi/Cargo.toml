@@ -3,6 +3,7 @@ name = "keylo-ffi"
 version = "2.5.0"
 edition = "2021"
 license = "BUSL-1.1"
+publish = false
 description = "Keylo's phone API: the vault, secrets and one-time codes over UniFFI, for the phone app (and later its autofill extensions)."
 
 [lib]

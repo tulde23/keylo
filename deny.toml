@@ -1,0 +1,77 @@
+# cargo-deny policy for Keylo's Rust dependencies: https://embarkstudios.github.io/cargo-deny/
+#
+# CI (.github/workflows/security.yml) runs `cargo deny check` against this file for the desktop
+# workspace (root Cargo.lock) and the phone crate (crates/keylo-ffi, its own Cargo.lock).
+# Run it locally the same way: `cargo deny check`, and `cargo deny --manifest-path
+# crates/keylo-ffi/Cargo.toml check`.
+
+[graph]
+# Check every target Keylo ships, not just the host this runs on.
+targets = [
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "aarch64-apple-ios",
+    "aarch64-apple-ios-sim",
+    "aarch64-linux-android",
+]
+all-features = true
+
+[advisories]
+# Fail on any RustSec advisory: vulnerabilities, unmaintained, unsound and yanked crates.
+unmaintained = "all"
+yanked = "deny"
+# Every ignore needs a reason and should be revisited. Remove it once it's fixed.
+ignore = [
+    # chrono is marked unmaintained, with no fixed version. Keylo only formats and parses
+    # timestamps with it (no time zone database, no untrusted parsing). Replacing it with `time`
+    # or `jiff` is tracked as its own change.
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; no replacement yet, migration tracked separately" },
+    # zvariant, zbus_names and zvariant_derive were folded into zbus 6. Linux only: Keylo reaches
+    # zbus 5 through secret-service (the keyring) and Tauri's single-instance plugin, which hasn't
+    # moved to zbus 6 yet. Drop these once it has.
+    { id = "RUSTSEC-2026-0370", reason = "zvariant merged into zbus 6; waiting on tauri-plugin-single-instance" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names merged into zbus 6; waiting on tauri-plugin-single-instance" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive merged into zbus 6; waiting on tauri-plugin-single-instance" },
+    # proc-macro-error comes from glib-macros in Tauri's GTK stack on Linux. It runs only at build
+    # time, inside the compiler; nothing of it ships in Keylo.
+    { id = "RUSTSEC-2024-0370", reason = "build-time proc macro via Tauri's GTK stack (Linux); upstream" },
+]
+
+[licenses]
+# Licenses allowed for third-party crates. Keylo's own crates are BUSL-1.1 and skipped below.
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.9
+
+[licenses.private]
+# Keylo's own crates (publish = false) aren't checked against the allow list.
+ignore = true
+
+[bans]
+# Two versions of one crate are common in a Tauri tree; report them, don't fail.
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+# Dependencies may come only from crates.io: no git repositories or other registries.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
