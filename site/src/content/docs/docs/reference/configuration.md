@@ -60,7 +60,7 @@ The main files:
 | File | Holds |
 |---|---|
 | `keylo.db` | The vault: values and details, all encrypted |
-| `vault.json`, `store.txt` | Linux without a keyring, or macOS over SSH: the passphrase-protected vault file, and which store is in use |
+| `vault.db`, `store.txt` | Linux without a keyring, or macOS over SSH: the passphrase-protected vault file, and which store is in use |
 | `config.json` | Settings, access keys (as hashes) and vault provider settings |
 | `categories.json` | Folders: icons, colors, descriptions and rules |
 | `secret-policy.json`, `sandboxes.json` | Each secret's rules, and saved sandbox setups |
@@ -70,7 +70,7 @@ The main files:
 | `pins.json`, `recent.json`, `ui.json` | Pins, recent secrets, theme and window layout |
 | `blobs/`, `icons/` | Large values (encrypted) and uploaded icons |
 | `sync.json`, `sync.key`, `sync-state.bin`, `sync-backups/` | Sync: the folder, the sync key (protected), what the last sync saw, and backups made before mass deletions |
-| `headless.json`, `headless-vault.json` | Secrets published for servers and SSH sessions |
+| `headless.json`, `headless-vault.db` | Secrets published for servers and SSH sessions |
 
 None of these hold a secret's value in readable form. Copy secrets to another computer with a
 [backup](/docs/import-export-backup/#backups) or [sync](/docs/sync/), not by copying this folder.
@@ -82,8 +82,9 @@ its own vault file protected by a passphrase. Keylo asks for it in the terminal,
 `KEYLO_PASSPHRASE` or `KEYLO_PASSPHRASE_FILE`.
 
 `keylo headless` publishes a chosen set of secrets into a separate vault file,
-`headless-vault.json`, so a server, WSL, a container or an SSH session holds only what it needs.
-When a folder has no `vault.json` of its own, Keylo opens `headless-vault.json` there. See
+`headless-vault.db`, so a server, WSL, a container or an SSH session holds only what it needs.
+When a folder has no `vault.db` of its own, Keylo opens `headless-vault.db` there. Older
+`.json` versions of either file are converted the first time they're unlocked. See
 [Servers, WSL and containers](/docs/servers-and-containers/).
 
 ```bash

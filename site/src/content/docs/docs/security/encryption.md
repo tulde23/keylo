@@ -108,10 +108,16 @@ stays your recovery key: a reset PIN or a new machine loses only the shortcut, n
 ### The vault file (servers and SSH)
 
 On Linux without a keyring (servers, containers, WSL), and on macOS over SSH, Keylo uses a vault file
-(`vault.json`) encrypted with AES-256-GCM under a random key, wrapped with your passphrase through
-**PBKDF2-HMAC-SHA256 (600,000 iterations)**. Here the passphrase is the only lock, so choose a strong
-one. After unlocking, the key is cached in the kernel keyring for 15 minutes
-(`KEYLO_VAULT_CACHE_MINUTES`).
+(`vault.db`). The [headless vault](/docs/servers-and-containers/) you publish (`headless-vault.db`)
+is the same kind of file. It's built like `keylo.db`: values and details are each encrypted with
+AES-256-GCM, names are stored as keyed hashes, and an HMAC covers the whole set. The difference is
+the lock. The vault key is wrapped with your passphrase through **Argon2id** (19 MiB, 2 passes),
+not by the operating system, so the passphrase is the only lock. Choose a strong one. The vault
+stays a single file, large values included, so it can be copied to a server whole. After unlocking,
+the passphrase key is cached in the kernel keyring for 15 minutes (`KEYLO_VAULT_CACHE_MINUTES`).
+
+Older versions kept this vault as `vault.json` (PBKDF2-HMAC-SHA256). Keylo converts it the first time
+it's unlocked, keeping the same vault key, then deletes the old file.
 
 ## Sync
 

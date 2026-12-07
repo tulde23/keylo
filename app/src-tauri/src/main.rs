@@ -329,7 +329,7 @@ fn import_args(args: &[String]) -> Vec<String> {
 /// beyond file metadata.
 fn watch_data_files(app: tauri::AppHandle) {
     const FILES: &[&str] = &[
-        "config.json", "types.json", "categories.json", "pins.json", "recent.json", "audit.log", "session.bin", "vault.json",
+        "config.json", "types.json", "categories.json", "pins.json", "recent.json", "audit.log", "session.bin", "vault.json", "vault.db",
     ];
     std::thread::spawn(move || {
         let stamp = || -> Vec<Option<(std::time::SystemTime, u64)>> {

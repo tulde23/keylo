@@ -316,14 +316,14 @@ add('sync.md', '(iPhone), so the device can reach it too.', d,
     'No Keylo server is involved. Solid arrows write a device\'s own file; dashed arrows read the others.')
 
 # 11. servers-and-containers.md: publish a subset
-d = D('headless', 290, 'From your desktop vault you choose secrets and folders. keylo headless publish writes only those into headless-vault.json, locked with a passphrase, in the folder you choose. WSL, a container or a server reads it with the passphrase.')
+d = D('headless', 290, 'From your desktop vault you choose secrets and folders. keylo headless publish writes only those into headless-vault.db, locked with a passphrase, in the folder you choose. WSL, a container or a server reads it with the passphrase.')
 d.box(20, 20, 220, 250, kind='keylo')
 d.text(130, 42, 'Your desktop vault', fs=13, col=C['ink'], bold=True, anchor='middle')
 items = [('deploy-key', True), ('work/ci/build-token', True), ('work/ci/registry', True), ('bank/login', False), ('personal/email', False), ('dev/github-token', False)]
 for i, (n, on) in enumerate(items):
     d.box(34, 56 + i * 34, 192, 28, sub=(n,), kind='ok' if on else 'plain', mono=True, subfs=11, tcol=C['ok'] if on else C['faint'])
 d.arrow([(244, 120), (296, 120)], at=(270, 108), label='only these')
-d.box(300, 70, 230, 100, 'headless-vault.json', sub=('locked with a passphrase', 'written by keylo headless', 'publish --to FOLDER'), kind='warn', fs=13, subfs=11.5)
+d.box(300, 70, 230, 100, 'headless-vault.db', sub=('locked with a passphrase', 'written by keylo headless', 'publish --to FOLDER'), kind='warn', fs=13, subfs=11.5)
 for i, (t, s) in enumerate((('WSL', '\\\\wsl$\\…\\Keylo'), ('Docker container', 'KEYLO_HOME=/keylo'), ('Server or SSH', '~/.local/share/Keylo'))):
     y = 20 + i * 86
     d.box(590, y, 210, 66, t, sub=(s,), kind='node', subfs=11.5)

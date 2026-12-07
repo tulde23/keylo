@@ -12,14 +12,12 @@ const STATE: Record<HeadlessState, { label: string; tone: Tone }> = {
   inSync: { label: "Published", tone: "ok" },
   drifted: { label: "Changed", tone: "warn" },
   missing: { label: "Deleted", tone: "bad" },
-  fileBacked: { label: "Can't publish", tone: "bad" },
   unknown: { label: "Published", tone: "ok" },
 };
 
 const STATE_HINT: Partial<Record<HeadlessState, string>> = {
   drifted: "Changed since it was published. Publish again to update it.",
   missing: "No longer in your vault. The next publish removes it.",
-  fileBacked: "Files and large values can't be published yet.",
   unknown: "Unlock Keylo to check whether it changed.",
 };
 
@@ -59,7 +57,7 @@ export default function HeadlessSection({ run, secrets, verifierName }: { run: R
   const saved: Where | null = status.ssh ? "server" : status.target ? "folder" : status.localTarget ? "machine" : null;
   const shown = where ?? saved;
   const entries = status.entries;
-  const publishable = entries.filter((e) => e.state !== "fileBacked" && e.state !== "missing");
+  const publishable = entries.filter((e) => e.state !== "missing");
   const changed = entries.filter((e) => e.state === "drifted").length;
   const pending = entries.filter((e) => e.state === "pending").length;
   const anySync = entries.some((e) => e.keepInSync) || status.folders.some((f) => f.keepInSync);
@@ -233,7 +231,7 @@ export default function HeadlessSection({ run, secrets, verifierName }: { run: R
             setDialog(null);
             const parts = [`Published ${r.written} secret${r.written === 1 ? "" : "s"}`];
             if (r.removed) parts.push(`removed ${r.removed}`);
-            const skipped = r.skippedMissing.length + r.skippedFileBacked.length;
+            const skipped = r.skippedMissing.length;
             if (skipped) parts.push(`skipped ${skipped}`);
             toast(parts.join(", ") + ".");
             load();
@@ -487,11 +485,11 @@ function AddDialog({ secrets, chosen, chosenFolders, run, onClose, onAdded }: {
           const on = picked.includes(s.name);
           return (
             <li key={s.name}>
-              <label className={`pick-row${on ? " on" : ""}`} title={s.appOnly ? "Set to Keylo app only: it can't be published" : s.fileBacked ? "File-backed: can't be published yet" : undefined}>
-                <input type="checkbox" checked={on} disabled={s.fileBacked || !!s.appOnly} onChange={() => toggle(s.name)} />
+              <label className={`pick-row${on ? " on" : ""}`} title={s.appOnly ? "Set to Keylo app only: it can't be published" : undefined}>
+                <input type="checkbox" checked={on} disabled={!!s.appOnly} onChange={() => toggle(s.name)} />
                 <SecretIcon secret={s} size={22} />
                 <span className="pick-name">{s.name}</span>
-                {s.appOnly ? <small className="muted">app only</small> : s.fileBacked ? <small className="muted">file-backed</small> : s.category && <small className="muted">{s.category}</small>}
+                {s.appOnly ? <small className="muted">app only</small> : s.category && <small className="muted">{s.category}</small>}
               </label>
             </li>
           );
@@ -512,7 +510,7 @@ function PublishDialog({ creating, count, place, verifierName, onClose, onDone }
   place: string;
   verifierName: string;
   onClose: () => void;
-  onDone: (r: { written: number; removed: number; skippedMissing: string[]; skippedFileBacked: string[] }) => void;
+  onDone: (r: { written: number; removed: number; skippedMissing: string[] }) => void;
 }) {
   const [pass, setPass] = useState("");
   const [confirm, setConfirm] = useState("");

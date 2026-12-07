@@ -71,7 +71,7 @@ impl Shared {
 }
 
 /// Keychain-sealed vault in a desktop session, else the passphrase vault file. KEYLO_STORE
-/// (keychain|file) or store.txt override; an existing vault.json or keylo.db stays the store it is.
+/// (keychain|file) or store.txt override; an existing passphrase vault or keylo.db stays the store it is.
 fn choose_store(data_dir: &Path, file: &FileVault) -> std::result::Result<StoreKind, String> {
     let setting = std::env::var("KEYLO_STORE").ok().filter(|s| !s.is_empty()).or_else(|| std::fs::read_to_string(data_dir.join("store.txt")).ok());
     match setting.as_deref().map(|s| s.trim().to_lowercase()).as_deref() {
@@ -89,10 +89,10 @@ fn choose_store(data_dir: &Path, file: &FileVault) -> std::result::Result<StoreK
         _ => {}
     }
     // Stick with whichever store already holds secrets.
-    if data_dir.join("vault.json").is_file() {
+    if crate::file_vault::own_vault_exists(data_dir) {
         return Ok(StoreKind::File);
     }
-    // A published headless-vault.json (`keylo headless publish`) is for sessions without the Keychain
+    // A published headless vault (`keylo headless publish`) is for sessions without the Keychain
     // (SSH); a desktop session keeps the Keychain vault.
     if file.exists() && !has_graphic_access() {
         return Ok(StoreKind::File);

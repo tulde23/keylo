@@ -107,10 +107,12 @@ impl PostureEnv {
     pub fn detect(data_dir: &Path, has_master_passphrase: bool, biometric_unlock: bool, store_detail: Option<String>) -> Self {
         let p = crate::platform::current();
 
-        let vault_path = data_dir.join("vault.json");
-        let backend = if vault_path.exists() { StoreBackend::Passphrase } else { StoreBackend::OsSealed };
+        // The passphrase vault: vault.db (Argon2id), or an earlier version's vault.json (PBKDF2, whose
+        // iteration count is worth checking) not moved in yet.
+        let legacy_vault = data_dir.join("vault.json");
+        let backend = if data_dir.join("vault.db").exists() || legacy_vault.exists() { StoreBackend::Passphrase } else { StoreBackend::OsSealed };
         let vault_kdf_iterations = match backend {
-            StoreBackend::Passphrase => read_kdf_iterations(&vault_path),
+            StoreBackend::Passphrase => read_kdf_iterations(&legacy_vault),
             StoreBackend::OsSealed => None,
         };
 

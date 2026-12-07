@@ -60,6 +60,11 @@ pub trait OsKey: Send + Sync {
     fn protect(&self, key: &[u8]) -> Result<Vec<u8>>;
     /// The vault key from what [`OsKey::protect`] returned.
     fn unprotect(&self, stored: &[u8]) -> Result<Zeroizing<Vec<u8>>>;
+    /// The key a new vault starts with: random, unless the key source carries one over (moving an
+    /// older vault in, so files sealed with its key still open).
+    fn new_key(&self) -> Zeroizing<Vec<u8>> {
+        random_key()
+    }
 }
 
 struct Opened {
@@ -80,6 +85,10 @@ pub struct SqliteVault {
     os_key: Box<dyn OsKey>,
     /// Opened on first use; a failure isn't remembered, so the next call tries again.
     opened: Mutex<Option<Opened>>,
+    /// A self-contained file (the passphrase vault for servers, and the published headless vault):
+    /// a rollback journal instead of WAL, so the one file is always complete to copy, and no shared
+    /// session file (its key source isn't the OS, so there's nothing to seal one with).
+    single_file: bool,
 }
 
 fn db_err(e: rusqlite::Error) -> Error {
@@ -135,7 +144,17 @@ struct Sealed {
 
 impl SqliteVault {
     pub fn new(path: PathBuf, os_key: Box<dyn OsKey>) -> Self {
-        SqliteVault { path, os_key, opened: Mutex::new(None) }
+        SqliteVault { path, os_key, opened: Mutex::new(None), single_file: false }
+    }
+
+    /// A vault kept in one self-contained file (see `single_file`).
+    pub fn single_file(path: PathBuf, os_key: Box<dyn OsKey>) -> Self {
+        SqliteVault { path, os_key, opened: Mutex::new(None), single_file: true }
+    }
+
+    /// Whether the vault is open (its key unlocked) in this process.
+    pub fn is_open(&self) -> bool {
+        self.opened.lock().unwrap().is_some()
     }
 
     fn with<T>(&self, f: impl FnOnce(&mut Opened) -> Result<T>) -> Result<T> {
@@ -162,7 +181,7 @@ impl SqliteVault {
         conn.pragma_update(None, "trusted_schema", "OFF").map_err(db_err)?;
         // Deleted and replaced content is zeroed, not left in free pages.
         conn.pragma_update(None, "secure_delete", "ON").map_err(db_err)?;
-        conn.pragma_update(None, "journal_mode", "WAL").map_err(db_err)?;
+        conn.pragma_update(None, "journal_mode", if self.single_file { "DELETE" } else { "WAL" }).map_err(db_err)?;
         conn.pragma_update(None, "synchronous", "FULL").map_err(db_err)?;
 
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_err)?;
@@ -238,7 +257,10 @@ impl SqliteVault {
                 if count > 0 {
                     bail!("Keylo's vault ({}) is damaged: it has secrets but no key.", self.path.display());
                 }
-                let key = random_key();
+                let key = self.os_key.new_key();
+                if key.len() != 32 {
+                    bail!("Keylo's vault ({}) couldn't be created: its key isn't valid.", self.path.display());
+                }
                 tx.execute("INSERT INTO meta (key, value) VALUES ('schema', ?1)", [SCHEMA.to_string().into_bytes()]).map_err(db_err)?;
                 tx.execute("INSERT INTO meta (key, value) VALUES ('protection', ?1)", [self.os_key.kind().as_bytes().to_vec()]).map_err(db_err)?;
                 tx.execute("INSERT INTO meta (key, value) VALUES ('key', ?1)", [self.os_key.protect(&key)?]).map_err(db_err)?;
@@ -375,7 +397,9 @@ impl SqliteVault {
     /// Forgets the unlocked key here and removes the shared session, so the vault locks everywhere.
     pub fn lock(&self) {
         *self.opened.lock().unwrap() = None;
-        let _ = std::fs::remove_file(self.session_path());
+        if !self.single_file {
+            let _ = std::fs::remove_file(self.session_path());
+        }
     }
 
     /// Sets, changes or removes the master passphrase. When one is already set, `current` must be
@@ -749,7 +773,7 @@ fn constant_eq(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-fn has_meta_table(conn: &Connection) -> Result<bool> {
+pub(crate) fn has_meta_table(conn: &Connection) -> Result<bool> {
     conn.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'meta'", [], |r| r.get::<_, i64>(0))
         .map(|n| n > 0)
         .map_err(db_err)
@@ -768,7 +792,7 @@ pub(crate) fn is_set_up(path: &std::path::Path) -> bool {
         && conn.query_row("SELECT count(*) FROM meta WHERE key = 'key'", [], |r| r.get::<_, i64>(0)).map(|n| n > 0).unwrap_or(false)
 }
 
-fn meta_value(conn: &Connection, key: &str) -> Result<Vec<u8>> {
+pub(crate) fn meta_value(conn: &Connection, key: &str) -> Result<Vec<u8>> {
     Ok(conn
         .query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get::<_, Vec<u8>>(0))
         .optional()
@@ -975,24 +999,24 @@ impl CredentialStore for SqliteVault {
 
 /// Argon2id parameters for wrapping the vault key with a passphrase. Stored as the text
 /// "argon2id,<m>,<t>,<p>" in meta `kdf`, with the salt in meta `kdf_salt`.
-struct Kdf {
+pub(crate) struct Kdf {
     m: u32,
     t: u32,
     p: u32,
-    salt: Vec<u8>,
+    pub(crate) salt: Vec<u8>,
 }
 
 impl Kdf {
     /// OWASP's Argon2id baseline (19 MiB, 2 passes).
-    fn new(salt: Vec<u8>) -> Self {
+    pub(crate) fn new(salt: Vec<u8>) -> Self {
         Kdf { m: 19_456, t: 2, p: 1, salt }
     }
 
-    fn spec(&self) -> String {
+    pub(crate) fn spec(&self) -> String {
         format!("argon2id,{},{},{}", self.m, self.t, self.p)
     }
 
-    fn parse(spec: &[u8], salt: &[u8]) -> Result<Self> {
+    pub(crate) fn parse(spec: &[u8], salt: &[u8]) -> Result<Self> {
         let spec = String::from_utf8_lossy(spec);
         let parts: Vec<&str> = spec.split(',').collect();
         let bad = || Error::msg("Keylo's vault uses a key derivation this Keylo doesn't support.");
@@ -1008,7 +1032,7 @@ impl Kdf {
     }
 }
 
-fn derive_kek(passphrase: &[u8], kdf: &Kdf) -> Result<Zeroizing<Vec<u8>>> {
+pub(crate) fn derive_kek(passphrase: &[u8], kdf: &Kdf) -> Result<Zeroizing<Vec<u8>>> {
     use argon2::{Algorithm, Argon2, Params, Version};
     let params = Params::new(kdf.m, kdf.t, kdf.p, Some(32)).map_err(|e| Error::msg(format!("Argon2 parameters: {e}")))?;
     let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);

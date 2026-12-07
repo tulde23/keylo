@@ -5,11 +5,11 @@ description: Give a server, WSL or a container only the secrets it needs, in a v
 
 Your desktop vault is locked by your computer's own keychain and Windows Hello or Touch ID. A
 server, WSL, a Docker container or an SSH session can't use those. For them, Keylo publishes a
-**headless vault**: a separate file, `headless-vault.json`, that unlocks with a passphrase and holds
-only the secrets you choose.
+**headless vault**: a separate file, `headless-vault.db`, that unlocks with a passphrase and holds
+only the secrets you choose. Files and large values go in too, such as keystores and certificates.
 
 <figure class="diagram" data-diagram="headless">
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 290" role="img" aria-label="From your desktop vault you choose secrets and folders. keylo headless publish writes only those into headless-vault.json, locked with a passphrase, in the folder you choose. WSL, a container or a server reads it with the passphrase.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 290" role="img" aria-label="From your desktop vault you choose secrets and folders. keylo headless publish writes only those into headless-vault.db, locked with a passphrase, in the folder you choose. WSL, a container or a server reads it with the passphrase.">
 <defs><marker id="headless-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C4B5FD"/></marker><marker id="headless-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#F87171"/></marker><marker id="headless-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8C869B"/></marker></defs>
 <rect x="20" y="20" width="220" height="250" rx="10" fill="#241B3A" stroke="#6D28D9" stroke-width="1.5"/>
 <text x="130" y="42" font-size="13" fill="#F4F2FA" text-anchor="middle" font-weight="600">Your desktop vault</text>
@@ -28,7 +28,7 @@ only the secrets you choose.
 <path d="M244,120 L296,120" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#headless-a)"/>
 <text x="270" y="108" font-size="12" fill="#D0CBDD" text-anchor="middle" stroke="#17151F" stroke-width="4" paint-order="stroke">only these</text>
 <rect x="300" y="70" width="230" height="100" rx="10" fill="#14121B" stroke="#6B5A22" stroke-width="1"/>
-<text x="415" y="99" font-size="13" fill="#FCD34D" text-anchor="middle" font-weight="600">headless-vault.json</text>
+<text x="415" y="99" font-size="13" fill="#FCD34D" text-anchor="middle" font-weight="600">headless-vault.db</text>
 <text x="415" y="117" font-size="11.5" fill="#FCD34D" text-anchor="middle">locked with a passphrase</text>
 <text x="415" y="133" font-size="11.5" fill="#FCD34D" text-anchor="middle">written by keylo headless</text>
 <text x="415" y="150" font-size="11.5" fill="#FCD34D" text-anchor="middle">publish --to FOLDER</text>
@@ -66,7 +66,7 @@ keylo headless                                  # what's published, and whether 
 A folder includes every secret in it, subfolders too, each time you publish. Add a secret to the
 folder later and the next publish includes it; move one out and the next publish removes it.
 
-`--to` sets the folder Keylo writes `headless-vault.json` into, and `--ssh` sets a server. Keylo
+`--to` sets the folder Keylo writes `headless-vault.db` into, and `--ssh` sets a server. Keylo
 remembers either, so the next `keylo headless publish` goes there too. `--local` switches back to
 this machine. With no folder
 set, macOS and Linux publish for SSH sessions on the same machine; Windows always needs a folder.
@@ -158,8 +158,12 @@ the desktop keeps using its own vault.
 - **The file holds a copy.** Changes made on the server or in the container stay there and are
   replaced by your next publish. Change secrets on your desktop.
 - **Remove a secret** from the headless set, then publish again: Keylo removes it from the file.
-- **Large or file-backed secrets** (keystores, certificates) can't be published yet.
+- **Files and large values** (keystores, certificates) are published like any other secret. They
+  stay inside `headless-vault.db`, so it's still one file to copy.
+- **Older headless vaults** (`headless-vault.json`) are converted to `headless-vault.db` the first
+  time they're unlocked, by a publish or on the server. Update Keylo on the server too: older
+  versions can't open the new file.
 - **[App-only secrets](/docs/app-only/)** can't be published. They're left out of a folder you
   publish, and Keylo refuses to add one by name.
-- **WSL or a container with its own vault:** if the folder already has a `vault.json`, Keylo uses
-  that instead. The published file is used only when there's no vault of its own.
+- **WSL or a container with its own vault:** if the folder already has a `vault.db` (or an older
+  `vault.json`), Keylo uses that instead. The published file is used only when there's no vault of its own.

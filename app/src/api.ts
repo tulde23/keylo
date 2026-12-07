@@ -667,7 +667,7 @@ export interface SandboxSummary {
 
 export const LOCKED = "locked";
 
-export type HeadlessState = "pending" | "inSync" | "drifted" | "missing" | "fileBacked" | "unknown";
+export type HeadlessState = "pending" | "inSync" | "drifted" | "missing" | "unknown";
 
 export interface HeadlessEntry {
   name: string;
@@ -715,7 +715,6 @@ export interface HeadlessPublishResult {
   written: number;
   removed: number;
   skippedMissing: string[];
-  skippedFileBacked: string[];
 }
 
 export type MfaFieldKind = "text" | "choice";

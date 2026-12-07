@@ -1,5 +1,5 @@
 //! keylo headless: choose a subset of secrets to publish into the headless vault file
-//! (`headless-vault.json`) for use over SSH, and publish/update them. See
+//! (`headless-vault.db`) for use over SSH, and publish/update them. See
 //! keylo_core::headless and keylo_platform::publish_headless.
 //!
 //! The chosen set lives in `headless.json` (intent only, no values). A publish reads the chosen
@@ -7,7 +7,7 @@
 //! passphrase the SSH session supplies — least privilege: the headless box only ever holds the
 //! secrets you pick.
 
-use keylo_core::headless::{classify, content_hash, is_folder, HeadlessPlan, HeadlessState, VaultScope};
+use keylo_core::headless::{classify, content_hash, is_folder, HeadlessPlan, HeadlessState, VaultScope, HEADLESS_VAULT_FILE};
 use std::path::{Path, PathBuf};
 
 use keylo_core::{paths, platform::RawCredential};
@@ -115,8 +115,7 @@ fn status(c: &mut Context, args: &Args) -> CliResult<i32> {
         let e = &m.entry;
         let state = if unlocked {
             match c.store.raw_for_publish(&e.name)? {
-                Some((_, false)) => "file-backed (not supported)".to_string(),
-                Some((cred, true)) => describe(classify(e, Some(&cred))),
+                Some(cred) => describe(classify(e, Some(&cred))),
                 None => describe(HeadlessState::Missing),
             }
         } else if e.published_hash.is_empty() {
@@ -132,8 +131,8 @@ fn status(c: &mut Context, args: &Args) -> CliResult<i32> {
     }
     print_table(&["Secret", "Headless status", "Keep in sync"], &rows);
     match (plan.ssh(), plan.target()) {
-        (Some(s), _) => info(&format!("Publishes over SSH to {}/headless-vault.json", s.display())),
-        (None, Some(t)) => info(&format!("Publishes to {}", t.join("headless-vault.json").display())),
+        (Some(s), _) => info(&format!("Publishes over SSH to {}/{HEADLESS_VAULT_FILE}", s.display())),
+        (None, Some(t)) => info(&format!("Publishes to {}", t.join(HEADLESS_VAULT_FILE).display())),
         (None, None) => info("Publishes to this machine's headless vault"),
     }
     Ok(0)
@@ -201,11 +200,10 @@ or a server: keylo headless publish --ssh you@server"
     // fresh presence check — never a standing session unlock.
     c.mutate("publish secrets to the headless vault")?;
 
-    // Gather the inline secrets to publish; note what can't go.
+    // Gather the secrets to publish (files and large values included); note what's gone.
     let mut creds: Vec<RawCredential> = Vec::new();
     let mut hashes: Vec<(String, String)> = Vec::new();
     let mut missing = Vec::new();
-    let mut file_backed = Vec::new();
     let scope = scope(c)?;
     for e in plan.entries().iter().filter(|e| !is_folder(&e.name) && scope.is_app_only(&e.name)) {
         info(&format!("Skipped '{}': it's set to Keylo app only.", e.name));
@@ -214,8 +212,7 @@ or a server: keylo headless publish --ssh you@server"
         let e = &m.entry;
         match c.store.raw_for_publish(&e.name)? {
             None => missing.push(e.name.clone()),
-            Some((_, false)) => file_backed.push(e.name.clone()),
-            Some((cred, true)) => {
+            Some(cred) => {
                 hashes.push((e.name.clone(), content_hash(&cred)));
                 creds.push(cred);
             }
@@ -224,9 +221,6 @@ or a server: keylo headless publish --ssh you@server"
 
     for n in &missing {
         info(&format!("Skipped '{n}': no longer in the main vault."));
-    }
-    for n in &file_backed {
-        info(&format!("Skipped '{n}': file-backed or large values can't be published to the headless vault yet."));
     }
     if creds.is_empty() {
         usage!("Nothing to publish: none of the chosen secrets are publishable.");
@@ -243,7 +237,7 @@ or a server: keylo headless publish --ssh you@server"
     if let Some(s) = plan.ssh() {
         s.fetch(&dir)?;
     }
-    let creating = !dir.join("headless-vault.json").exists();
+    let creating = !keylo_core::headless::headless_vault_exists(&dir);
     let prompt = if creating {
         "Set a passphrase for the headless vault (whoever uses it will enter it): "
     } else {
@@ -261,7 +255,7 @@ or a server: keylo headless publish --ssh you@server"
     if let Some(s) = plan.ssh() {
         let home = if s.dir == keylo_core::headless_ssh::DEFAULT_DIR { String::new() } else { format!(" with KEYLO_HOME={}", s.dir) };
         info(&format!(
-            "Published {} secret(s) to {}/headless-vault.json{stale}.
+            "Published {} secret(s) to {}/{HEADLESS_VAULT_FILE}{stale}.
 On that server, run keylo{home} and give the passphrase in KEYLO_PASSPHRASE_FILE, KEYLO_PASSPHRASE or at the prompt.",
             result.written,
             s.display()
@@ -276,7 +270,7 @@ On that server, run keylo{home} and give the passphrase in KEYLO_PASSPHRASE_FILE
         Some(t) => info(&format!(
             "Published {} secret(s) to {}{stale}.\nOn the machine that reads it, point KEYLO_HOME at that folder (or put the file in ~/.local/share/Keylo) and give the passphrase in KEYLO_PASSPHRASE_FILE, KEYLO_PASSPHRASE or at the prompt.",
             result.written,
-            t.join("headless-vault.json").display()
+            t.join(HEADLESS_VAULT_FILE).display()
         )),
     }
     Ok(0)
@@ -285,8 +279,8 @@ On that server, run keylo{home} and give the passphrase in KEYLO_PASSPHRASE_FILE
 /// The folder `--to` names, created if it's missing (WSL's ~/.local/share/Keylo often is).
 fn target_folder(dir: &str) -> CliResult<PathBuf> {
     let path = PathBuf::from(dir);
-    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")) {
-        usage!("--to takes a folder, not a file: Keylo writes headless-vault.json inside it.");
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json") || e.eq_ignore_ascii_case("db")) {
+        usage!("--to takes a folder, not a file: Keylo writes {HEADLESS_VAULT_FILE} inside it.");
     }
     if path.is_file() {
         usage!("--to takes a folder; '{dir}' is a file.");

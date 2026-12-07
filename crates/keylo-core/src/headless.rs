@@ -1,5 +1,5 @@
 //! The "headless access" plan: which secrets the user chose to publish into the headless vault file
-//! (`headless-vault.json`) for use over SSH, and whether to keep each one in sync. This is intent
+//! (`headless-vault.db`) for use over SSH, and whether to keep each one in sync. This is intent
 //! metadata — a plain file (`headless.json`) — not a store: the secret values themselves are only
 //! ever written into the headless vault by a publish, never kept here. The file records just a name,
 //! a content hash from the last publish (so drift can be shown without the value), and the
@@ -20,6 +20,17 @@ use std::collections::BTreeMap;
 use crate::headless_ssh::SshTarget;
 use crate::platform::RawCredential;
 use crate::{eq_ic, paths, Result};
+
+/// The headless vault a publish writes: a self-contained, passphrase-protected SQLite vault.
+pub const HEADLESS_VAULT_FILE: &str = "headless-vault.db";
+/// The sealed JSON file earlier versions published instead. It's moved into the SQLite file the
+/// first time it's unlocked (a publish, or a session on the server).
+pub const LEGACY_HEADLESS_VAULT_FILE: &str = "headless-vault.json";
+
+/// Whether `dir` holds a published headless vault, in either format.
+pub fn headless_vault_exists(dir: &Path) -> bool {
+    dir.join(HEADLESS_VAULT_FILE).is_file() || dir.join(LEGACY_HEADLESS_VAULT_FILE).is_file()
+}
 
 /// One secret chosen for headless access.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -153,11 +164,11 @@ fn canonical(name: &str) -> Result<String> {
 struct PlanFile {
     #[serde(default)]
     secrets: Vec<HeadlessEntry>,
-    /// The folder publishing writes `headless-vault.json` into, when it isn't this machine's own
+    /// The folder publishing writes `headless-vault.db` into, when it isn't this machine's own
     /// data folder: WSL's data folder, a folder a container mounts, a share a server reads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     target: Option<PathBuf>,
-    /// A machine publishing sends `headless-vault.json` to over SSH (instead of `target`).
+    /// A machine publishing sends `headless-vault.db` to over SSH (instead of `target`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ssh: Option<SshTarget>,
     /// Publish hashes of the secrets chosen through folder entries (lower-cased name → hash).
@@ -342,7 +353,7 @@ impl HeadlessPlan {
         self.target.as_deref()
     }
 
-    /// Where a publish writes `headless-vault.json`: the chosen target, else this machine's own data
+    /// Where a publish writes `headless-vault.db`: the chosen target, else this machine's own data
     /// folder (where an SSH session here reads it).
     /// For an SSH target, it's the local staging folder the file is built in before it's sent.
     pub fn destination(&self) -> PathBuf {
