@@ -49,6 +49,7 @@ class AutofillActivity : ReactActivity() {
     super.onNewIntent(intent)
     setIntent(intent)
     request = read(intent)
+    answered = false
   }
 
   private fun read(intent: Intent): AutofillRequest? {
@@ -73,6 +74,7 @@ class AutofillActivity : ReactActivity() {
 
   /** Hands Android the login for the form, and closes. */
   fun fill(title: String, username: String?, password: String?) {
+    if (answered) return
     val r = request ?: return cancel()
     val builder = Dataset.Builder(KeyloAutofillService.presentation(this, title))
     var any = false
@@ -85,20 +87,21 @@ class AutofillActivity : ReactActivity() {
       any = true
     }
     if (!any) return cancel()
-    setResult(Activity.RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, builder.build()))
-    request = null
-    finish()
+    finishWith(Activity.RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, builder.build()))
   }
 
-  fun done() {
-    request = null
-    setResult(Activity.RESULT_OK)
-    finish()
-  }
+  fun done() = finishWith(Activity.RESULT_OK, null)
 
-  fun cancel() {
+  fun cancel() = finishWith(Activity.RESULT_CANCELED, null)
+
+  /** The first answer wins: the JS side closes after filling too, which must not replace the login. */
+  private var answered = false
+
+  private fun finishWith(code: Int, data: Intent?) {
+    if (answered) return
+    answered = true
     request = null
-    setResult(Activity.RESULT_CANCELED)
+    setResult(code, data)
     finish()
   }
 

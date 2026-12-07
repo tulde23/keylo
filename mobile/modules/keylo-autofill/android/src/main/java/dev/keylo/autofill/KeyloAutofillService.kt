@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.CancellationSignal
 import android.service.autofill.AutofillService
+import android.service.autofill.Dataset
 import android.service.autofill.FillCallback
 import android.service.autofill.FillRequest
 import android.service.autofill.FillResponse
@@ -35,7 +36,13 @@ class KeyloAutofillService : AutofillService() {
     }
     val intent = AutofillActivity.fillIntent(this, form)
     val sender = PendingIntent.getActivity(this, codes.incrementAndGet(), intent, PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE).intentSender
-    val response = FillResponse.Builder().setAuthentication(form.ids, sender, presentation(this, "Fill with Keylo"))
+    // One locked suggestion, "Fill with Keylo", covering the form's fields: the fill screen answers it
+    // with the chosen login as a Dataset, which Android fills at once. (Locking the whole response
+    // instead would need a new FillResponse back, and another tap.)
+    val locked = Dataset.Builder(presentation(this, "Fill with Keylo"))
+    for (id in form.ids) locked.setValue(id, null)
+    locked.setAuthentication(sender)
+    val response = FillResponse.Builder().addDataset(locked.build())
     if (form.password != null) {
       val type = SaveInfo.SAVE_DATA_TYPE_PASSWORD or (if (form.username != null) SaveInfo.SAVE_DATA_TYPE_USERNAME else 0)
       response.setSaveInfo(SaveInfo.Builder(type, form.ids).build())
