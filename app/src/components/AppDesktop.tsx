@@ -208,7 +208,17 @@ function AppPanel({ a, uses, log, secrets, verifier, onClose, onLaunch, onChange
         )}
         <div>
           <div className="apps-info-label">Starts</div>
-          <div className="apps-info-path mono" title={a.program}>{a.program}</div>
+          {(() => {
+            const cut = Math.max(a.program.lastIndexOf("\\"), a.program.lastIndexOf("/"));
+            const file = cut >= 0 ? a.program.slice(cut + 1) : a.program;
+            const folder = cut >= 0 ? a.program.slice(0, cut) : "";
+            return (
+              <div className="apps-info-path" title={a.program}>
+                <span className="apps-info-file">{file}</span>
+                {folder && <span className="apps-info-folder mono">{folder}</span>}
+              </div>
+            );
+          })()}
           {iconLine && <div className="muted small-text">{iconLine}</div>}
         </div>
         <div>
