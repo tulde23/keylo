@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Log
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -13,8 +14,11 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** A login the service can offer by name: never its password. */
-data class IndexedLogin(val name: String, val title: String, val username: String?, val hosts: List<String>, val apps: List<String>)
+/** A login the service can offer by name: never its password. `sites`: its hosts' sites, by the Public Suffix List. */
+data class IndexedLogin(val name: String, val title: String, val username: String?, val hosts: List<String>, val apps: List<String>, val sites: List<String>)
+
+/** A login that fits a form. `possible`: only guessed from the app's package name, which any app can take. */
+data class IndexedMatch(val login: IndexedLogin, val possible: Boolean)
 
 /** A Web profile: its plain fields by id ("full_name", "postal_code"…). Never its private notes. */
 data class IndexedProfile(val name: String, val title: String, val values: Map<String, String>)
@@ -28,7 +32,8 @@ data class IndexedProfile(val name: String, val title: String, val values: Map<S
  * "Show matching logins" off.
  *
  * Matching follows Vault.autofillMatches in crates/keylo-ffi/src/autofill.rs: the person's picks for
- * this app or site, then the same address, the same site, and a guess from the app's package.
+ * this site, or this app (its package and signing certificate), then the same address, the same site
+ * (by the Public Suffix List), and a guess from the app's package (a possible match only).
  */
 object AutofillIndex {
   private const val TAG = "KeyloAutofill"
@@ -93,12 +98,15 @@ object AutofillIndex {
     return try {
       val json = JSONObject(text)
       val logins = json.optJSONArray("logins").objects().map {
+        val hosts = it.optJSONArray("hosts").strings()
         IndexedLogin(
           name = it.getString("name"),
           title = it.optString("title", it.getString("name")),
           username = it.optString("username").takeIf { u -> u.isNotEmpty() },
-          hosts = it.optJSONArray("hosts").strings(),
+          hosts = hosts,
           apps = it.optJSONArray("apps").strings(),
+          // Written by the Rust core; an index from before it had sites works them out here.
+          sites = it.optJSONArray("sites").strings().ifEmpty { hosts.map(::siteOf).distinct() },
         )
       }
       val picks = json.optJSONArray("picks").objects().associate { it.getString("key") to it.optJSONArray("names").strings() }
@@ -119,14 +127,19 @@ object AutofillIndex {
   /** The Web profiles, for address and contact forms. */
   fun profiles(context: Context): List<IndexedProfile> = read(context)?.profiles.orEmpty()
 
-  /** The logins that fit this form, best first, at most `limit`. */
-  fun matches(context: Context, webDomain: String?, packageName: String, limit: Int = 3): List<IndexedLogin> {
+  /**
+   * The logins that fit this form, best first, at most `limit`. `webDomain` only from a verified
+   * browser; `cert`: the app's signing certificate (base64url SHA-256), which its remembered picks
+   * are keyed on.
+   */
+  fun matches(context: Context, webDomain: String?, packageName: String, cert: String?, limit: Int = 3): List<IndexedMatch> {
     val index = read(context) ?: return emptyList()
     val host = webDomain?.let(::hostOf)
     val pkg = packageName.trim().lowercase()
     val guess = if (host == null) siteFromPackage(pkg) else null
-    val key = if (host != null) "web:${siteOf(host)}" else "app:$pkg"
-    val chosen = index.picks[key].orEmpty()
+    val key = pickKey(host, pkg, cert)
+    val chosen = key?.let { index.picks[it] }.orEmpty()
+    val site = host?.let(::siteOf)
 
     fun fit(l: IndexedLogin): Pair<Int, Int>? {
       val picked = chosen.indexOfFirst { it.equals(l.name, ignoreCase = true) }
@@ -134,9 +147,9 @@ object AutofillIndex {
       if (host == null && l.apps.contains(pkg)) return 1 to 0
       if (host != null) {
         if (l.hosts.contains(host)) return 1 to 0
-        if (l.hosts.any { siteOf(it) == siteOf(host) }) return 2 to 0
+        if (l.sites.contains(site)) return 2 to 0
       }
-      if (guess != null && l.hosts.any { siteOf(it) == guess }) return 3 to 0
+      if (guess != null && l.sites.contains(guess)) return 3 to 0
       return null
     }
 
@@ -144,17 +157,33 @@ object AutofillIndex {
       .mapNotNull { l -> fit(l)?.let { l to it } }
       .sortedWith(compareBy({ it.second.first }, { it.second.second }, { it.first.title.lowercase() }))
       .take(limit)
-      .map { it.first }
+      .map { IndexedMatch(it.first, possible = it.second.first == 3) }
+  }
+
+  /** Whether the person filled a login from Keylo into this app (its package and certificate) before. */
+  fun isConfirmedApp(context: Context, packageName: String, cert: String?): Boolean {
+    val key = pickKey(null, packageName.trim().lowercase(), cert) ?: return false
+    return read(context)?.picks?.get(key).orEmpty().isNotEmpty()
+  }
+
+  /** As keylo-ffi's key(): "web:<site>", or "app:<package>#<certificate>"; none for a bare package. */
+  private fun pickKey(host: String?, pkg: String, cert: String?): String? = when {
+    host != null -> "web:${siteOf(host)}"
+    !cert.isNullOrEmpty() && pkg.isNotEmpty() -> "app:$pkg#$cert"
+    else -> null
   }
 
   // --- The same rules as keylo-ffi's autofill.rs (site_of, host_of, site_from_package).
 
+  /**
+   * The site a host belongs to, by the Public Suffix List (ICANN and private sections), as
+   * keylo-ffi's site_of: "you.github.io" and "them.github.io" are different sites. The list is
+   * OkHttp's copy, which React Native already ships; the logins' own sites come from the Rust core.
+   */
   fun siteOf(host: String): String {
-    val labels = host.trim().trimEnd('.').lowercase().split('.').filter { it.isNotEmpty() }
-    if (labels.size <= 2) return labels.joinToString(".")
-    val n = labels.size
-    val take = if (labels[n - 1].length == 2 && labels[n - 2] in setOf("co", "com", "org", "net", "ac", "gov", "edu", "ne", "or")) 3 else 2
-    return labels.takeLast(take).joinToString(".")
+    val h = host.trim().trimEnd('.').lowercase()
+    if (!h.contains('.') || h.all { it.isDigit() || it == '.' } || h.contains(':')) return h
+    return "https://$h/".toHttpUrlOrNull()?.topPrivateDomain() ?: h
   }
 
   fun hostOf(url: String): String? {

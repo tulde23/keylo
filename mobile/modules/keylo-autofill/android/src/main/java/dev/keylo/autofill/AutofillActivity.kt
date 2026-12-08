@@ -1,11 +1,14 @@
 package dev.keylo.autofill
 
 import android.app.Activity
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.Bundle
 import android.service.autofill.Dataset
+import android.view.WindowManager
 import android.view.autofill.AutofillId
 import android.view.autofill.AutofillManager
 import android.view.autofill.AutofillValue
@@ -52,6 +55,10 @@ data class AutofillRequest(
   val clientDataHash: String? = null,
   /** "card": the payment form's fields. */
   val card: List<CardField> = emptyList(),
+  /** An app (not a verified browser): the SHA-256 of its signing certificate, base64url. */
+  val appCert: String? = null,
+  /** "profile": the contact or address form's fields. */
+  val profile: List<ProfileField> = emptyList(),
 )
 
 /**
@@ -69,6 +76,7 @@ class AutofillActivity : ReactActivity() {
   override fun createReactActivityDelegate(): ReactActivityDelegate = DefaultReactActivityDelegate(this, mainComponentName, fabricEnabled)
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    secure(this)
     request = read(intent)
     super.onCreate(null)
   }
@@ -84,23 +92,50 @@ class AutofillActivity : ReactActivity() {
   /** "export": another app's request to bring in Keylo's logins (Android's credential transfer). */
   private var transfer: ProviderImportCredentialsRequest? = null
 
+  /** Opened through the exported credential-transfer alias (TransferActivity in the manifest). */
+  private fun viaTransferAlias(intent: Intent): Boolean =
+    intent.component?.className == TRANSFER_ALIAS || componentName?.className == TRANSFER_ALIAS
+
+  /**
+   * What the screen was opened for, or null to refuse it. Other apps can reach this screen only
+   * through the transfer alias, and only to ask for a credential transfer, which Android checks:
+   * nothing else they put in the intent is read. Everything else must carry Keylo's own token
+   * ([RequestTokens]), made when Keylo's services built the intent.
+   */
   private fun read(intent: Intent): AutofillRequest? {
-    if (intent.action == ACTION_IMPORT_CREDENTIALS) return readTransfer(intent)
-    val mode = intent.getStringExtra(EXTRA_MODE)
+    if (viaTransferAlias(intent)) return if (intent.action == ACTION_IMPORT_CREDENTIALS) readTransfer(intent) else null
+    if (intent.action == ACTION_IMPORT_CREDENTIALS) return null
+    val mode = intent.getStringExtra(EXTRA_MODE) ?: return null
+    val pkg = intent.getStringExtra(EXTRA_PACKAGE)
+    val domain = intent.getStringExtra(EXTRA_DOMAIN)
+    val name = intent.getStringExtra(EXTRA_NAME)
+    if (!RequestTokens.verify(this, intent.getStringExtra(EXTRA_TOKEN), mode, pkg, domain, name, intent.getLongExtra(EXTRA_ISSUED, 0))) return null
     if (mode == MODE_PASSKEY_CREATE || mode == MODE_PASSKEY_GET) return readPasskey(intent, mode)
-    val pkg = intent.getStringExtra(EXTRA_PACKAGE) ?: return null
+    if (pkg == null) return null
     return AutofillRequest(
-      mode = intent.getStringExtra(EXTRA_MODE) ?: MODE_FILL,
+      mode = mode,
       packageName = pkg,
-      webDomain = intent.getStringExtra(EXTRA_DOMAIN),
+      webDomain = domain,
       appLabel = labelOf(pkg),
       usernameId = parcel(intent, EXTRA_USERNAME_ID),
       passwordId = parcel(intent, EXTRA_PASSWORD_ID),
       username = intent.getStringExtra(EXTRA_USERNAME),
       password = intent.getStringExtra(EXTRA_PASSWORD),
-      name = intent.getStringExtra(EXTRA_NAME),
+      name = name,
       card = readCard(intent),
+      appCert = intent.getStringExtra(EXTRA_APP_CERT),
+      profile = readProfile(intent),
     )
+  }
+
+  private fun readProfile(intent: Intent): List<ProfileField> {
+    val list = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) intent.getParcelableArrayListExtra(EXTRA_PROFILE, Bundle::class.java)
+      else @Suppress("DEPRECATION") intent.getParcelableArrayListExtra(EXTRA_PROFILE)
+    return list.orEmpty().mapNotNull { b ->
+      val id = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) b.getParcelable("id", AutofillId::class.java) else @Suppress("DEPRECATION") b.getParcelable("id")
+      val kind = runCatching { ProfileKind.valueOf(b.getString("kind") ?: "") }.getOrNull()
+      if (id == null || kind == null) null else ProfileField(id, kind, b.getString("key").orEmpty())
+    }
   }
 
   private fun readCard(intent: Intent): List<CardField> {
@@ -113,11 +148,23 @@ class AutofillActivity : ReactActivity() {
     }
   }
 
-  /** Another password manager asking for Keylo's logins: who it is, checked by Android. */
+  /**
+   * Another password manager asking for Keylo's logins. Refused unless it was started for a reply
+   * (Android's transfer always is), and unless the file to write is someone else's: never one of
+   * Keylo's own (a forged request could otherwise have Keylo overwrite its own files). The name
+   * shown is the app that actually opened this screen, unless that's part of the phone itself
+   * (Google Play services, which runs the transfer and names the app asking): an app could put any
+   * name in the request.
+   */
   private fun readTransfer(intent: Intent): AutofillRequest? {
+    val opener = callingPackage ?: return null
+    if (opener == packageName) return null
     val r = runCatching { IntentHandler.retrieveProviderImportCredentialsRequest(intent) }.getOrNull() ?: return null
+    if (r.uri.scheme != ContentResolver.SCHEME_CONTENT) return null
+    val owner = r.uri.authority?.let { runCatching { packageManager.resolveContentProvider(it, 0)?.packageName }.getOrNull() }
+    if (owner == packageName) return null
     transfer = r
-    val pkg = r.callingAppInfo.packageName
+    val pkg = if (isSystemApp(opener)) r.callingAppInfo.packageName else opener
     return AutofillRequest(
       mode = MODE_EXPORT,
       packageName = pkg,
@@ -242,6 +289,12 @@ class AutofillActivity : ReactActivity() {
     finishWith(Activity.RESULT_OK, result)
   }
 
+  private fun isSystemApp(pkg: String): Boolean = try {
+    packageManager.getApplicationInfo(pkg, 0).flags and ApplicationInfo.FLAG_SYSTEM != 0
+  } catch (_: Exception) {
+    false
+  }
+
   private fun labelOf(pkg: String): String = try {
     packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
   } catch (_: Exception) {
@@ -260,6 +313,23 @@ class AutofillActivity : ReactActivity() {
     }
     if (r.passwordId != null && !password.isNullOrEmpty()) {
       builder.setValue(r.passwordId, AutofillValue.forText(password))
+      any = true
+    }
+    if (!any) return cancel()
+    finishWith(Activity.RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, builder.build()))
+  }
+
+  /** Fills the contact or address form with the Web profile `name` (from the autofill index), and closes. */
+  fun fillProfile(name: String) {
+    if (answered) return
+    val r = request ?: return cancel()
+    val p = AutofillIndex.profiles(this).firstOrNull { it.name.equals(name, ignoreCase = true) } ?: return cancel()
+    val title = listOfNotNull(p.title, p.values["full_name"]).distinct().joinToString(" · ")
+    val builder = Dataset.Builder(KeyloAutofillService.presentation(this, title))
+    var any = false
+    for (f in r.profile) {
+      val value = KeyloAutofillService.valueOf(p, f.kind) ?: continue
+      builder.setValue(f.id, AutofillValue.forText(value))
       any = true
     }
     if (!any) return cancel()
@@ -288,8 +358,11 @@ class AutofillActivity : ReactActivity() {
     const val MODE_PASSKEY_CREATE = "passkey-create"
     const val MODE_PASSKEY_GET = "passkey-get"
     const val MODE_EXPORT = "export"
+    const val MODE_PROFILE = "profile"
     /** Android's credential transfer: another app importing from Keylo (activity-alias in the manifest). */
     const val ACTION_IMPORT_CREDENTIALS = "androidx.identitycredentials.action.IMPORT_CREDENTIALS"
+    /** The exported alias for credential transfer: the only way in for other apps. */
+    private const val TRANSFER_ALIAS = "dev.keylo.autofill.TransferActivity"
     private const val EXTRA_MODE = "dev.keylo.autofill.MODE"
     private const val EXTRA_PACKAGE = "dev.keylo.autofill.PACKAGE"
     private const val EXTRA_DOMAIN = "dev.keylo.autofill.DOMAIN"
@@ -299,20 +372,49 @@ class AutofillActivity : ReactActivity() {
     private const val EXTRA_PASSWORD = "dev.keylo.autofill.PASSWORD"
     private const val EXTRA_NAME = "dev.keylo.autofill.NAME"
     private const val EXTRA_CARD = "dev.keylo.autofill.CARD"
+    private const val EXTRA_PROFILE = "dev.keylo.autofill.PROFILE"
+    private const val EXTRA_APP_CERT = "dev.keylo.autofill.APP_CERT"
+    private const val EXTRA_TOKEN = "dev.keylo.autofill.TOKEN"
+    private const val EXTRA_ISSUED = "dev.keylo.autofill.ISSUED"
 
-    fun fillIntent(context: Context, form: SignInForm, name: String?): Intent = Intent(context, AutofillActivity::class.java).apply {
-      putExtra(EXTRA_MODE, MODE_FILL)
-      putExtra(EXTRA_NAME, name)
-      putExtra(EXTRA_PACKAGE, form.packageName)
-      putExtra(EXTRA_DOMAIN, form.webDomain)
+    /** Keeps Keylo's screens out of screenshots, screen recordings and the recent-apps preview (not in a debug build). */
+    fun secure(activity: Activity) {
+      if (activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) return
+      activity.window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+    }
+
+    /** An intent to the fill screen, with Keylo's token over what it asks. */
+    private fun intent(context: Context, mode: String, pkg: String?, domain: String?, name: String?): Intent {
+      val issued = System.currentTimeMillis()
+      return Intent(context, AutofillActivity::class.java).apply {
+        putExtra(EXTRA_MODE, mode)
+        putExtra(EXTRA_PACKAGE, pkg)
+        putExtra(EXTRA_DOMAIN, domain)
+        putExtra(EXTRA_NAME, name)
+        putExtra(EXTRA_ISSUED, issued)
+        putExtra(EXTRA_TOKEN, RequestTokens.sign(context, mode, pkg, domain, name, issued))
+      }
+    }
+
+    /** `form.webDomain` must already be one Keylo trusts (from a verified browser), or null. */
+    fun fillIntent(context: Context, form: SignInForm, name: String?, appCert: String?): Intent = intent(context, MODE_FILL, form.packageName, form.webDomain, name).apply {
+      putExtra(EXTRA_APP_CERT, appCert)
       putExtra(EXTRA_USERNAME_ID, form.username)
       putExtra(EXTRA_PASSWORD_ID, form.password)
     }
 
-    fun cardIntent(context: Context, form: SignInForm): Intent = Intent(context, AutofillActivity::class.java).apply {
-      putExtra(EXTRA_MODE, MODE_CARD)
-      putExtra(EXTRA_PACKAGE, form.packageName)
-      putExtra(EXTRA_DOMAIN, form.webDomain)
+    /** A contact or address form in an app Keylo can't vouch for: the profiles open only after unlocking. */
+    fun profileIntent(context: Context, form: SignInForm): Intent = intent(context, MODE_PROFILE, form.packageName, form.webDomain, null).apply {
+      putParcelableArrayListExtra(EXTRA_PROFILE, ArrayList(form.profile.map { f ->
+        Bundle().apply {
+          putParcelable("id", f.id)
+          putString("kind", f.kind.name)
+          putString("key", f.key)
+        }
+      }))
+    }
+
+    fun cardIntent(context: Context, form: SignInForm): Intent = intent(context, MODE_CARD, form.packageName, form.webDomain, null).apply {
       putParcelableArrayListExtra(EXTRA_CARD, ArrayList(form.card.map { f ->
         Bundle().apply {
           putParcelable("id", f.id)
@@ -324,16 +426,10 @@ class AutofillActivity : ReactActivity() {
     }
 
     /** For KeyloPasskeyService: Android adds the request itself when the person picks the entry. */
-    fun passkeyIntent(context: Context, mode: String, packageName: String?, name: String?): Intent = Intent(context, AutofillActivity::class.java).apply {
-      putExtra(EXTRA_MODE, mode)
-      putExtra(EXTRA_PACKAGE, packageName)
-      putExtra(EXTRA_NAME, name)
-    }
+    fun passkeyIntent(context: Context, mode: String, packageName: String?, name: String?): Intent = intent(context, mode, packageName, null, name)
 
-    fun saveIntent(context: Context, form: SignInForm): Intent = Intent(context, AutofillActivity::class.java).apply {
-      putExtra(EXTRA_MODE, MODE_SAVE)
-      putExtra(EXTRA_PACKAGE, form.packageName)
-      putExtra(EXTRA_DOMAIN, form.webDomain)
+    fun saveIntent(context: Context, form: SignInForm, appCert: String?): Intent = intent(context, MODE_SAVE, form.packageName, form.webDomain, null).apply {
+      putExtra(EXTRA_APP_CERT, appCert)
       putExtra(EXTRA_USERNAME, form.usernameValue)
       putExtra(EXTRA_PASSWORD, form.passwordValue)
     }

@@ -23,6 +23,15 @@ interface KeyloKeysNative {
   copySecret(text: string, seconds: number): boolean;
   /** Clears the clipboard if it still holds Keylo's last copy. */
   clearClipboardIfOurs(): boolean;
+  /**
+   * Keylo went to the background: fire onLockDue after `seconds`, even if the app is never reopened
+   * (Android: a timer and an alarm; iOS: background time, and at the latest just before iOS
+   * suspends the app). Optional: an older native build lacks it.
+   */
+  scheduleLock?(seconds: number): boolean;
+  /** Back in front: cancel the scheduled lock. */
+  cancelLock?(): boolean;
+  addListener?(event: 'onLockDue', listener: () => void): { remove(): void };
 }
 
 export default requireNativeModule<KeyloKeysNative>('KeyloKeys');

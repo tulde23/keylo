@@ -1,4 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Browsers must be visible to check their signing certificates: a web address on screen counts
+       only from a browser Android trusts (AppIdentity.kt). -->
+  <queries>
+    <intent>
+      <action android:name="android.intent.action.VIEW" />
+      <category android:name="android.intent.category.BROWSABLE" />
+      <data android:scheme="https" />
+    </intent>
+  </queries>
   <application>
     <!-- Android's autofill asks this service when a sign-in form is on screen. -->
     <service
@@ -37,7 +46,9 @@
       android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode" />
 
     <!-- Moving to another password manager: Android opens the fill screen when that app asks to bring in
-         Keylo's logins (credential transfer). The person confirms, then Keylo writes them to Android's file. -->
+         Keylo's logins (credential transfer). The person confirms, then Keylo writes them to Android's file.
+         The only way in for other apps: through here the fill screen reads a transfer request and
+         nothing else (AutofillActivity.read); everything else needs Keylo's own token. -->
     <activity-alias
       android:name="dev.keylo.autofill.TransferActivity"
       android:targetActivity="dev.keylo.autofill.AutofillActivity"

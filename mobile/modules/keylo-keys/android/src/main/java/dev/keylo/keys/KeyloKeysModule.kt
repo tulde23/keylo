@@ -1,11 +1,18 @@
 package dev.keylo.keys
 
+import android.app.Activity
+import android.app.AlarmManager
 import android.app.KeyguardManager
+import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.os.Build
+import android.os.SystemClock
+import android.view.WindowManager
 import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
@@ -18,6 +25,7 @@ import android.util.Base64
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.lang.ref.WeakReference
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -37,20 +45,53 @@ class KeyFailedException(message: String, cause: Throwable?) : CodedException("E
  * never leaves the secure hardware.
  *
  * Also the clipboard: copies marked sensitive (kept out of the clipboard preview) and cleared after a
- * while if they're still there.
+ * while, even when Keylo is in the background or was closed (an alarm, [KeyloAlarmReceiver]).
+ *
+ * And the screen: Keylo's window is kept out of screenshots, screen recordings and the recent-apps
+ * preview (FLAG_SECURE; not in a debug build), and `scheduleLock` tells the app when it's been away
+ * long enough to lock, even if it's never brought back.
  */
 class KeyloKeysModule : Module() {
   private val alias = "dev.keylo.app.vault-wrap"
   private val validitySeconds = 15
-  private val clipLabel = "Keylo"
-  private var copiedAt: Long = 0L
   private val main = Handler(Looper.getMainLooper())
+  private val lockTimer = Runnable { lockDue() }
 
   private val context: Context
     get() = appContext.reactContext ?: throw KeyFailedException("No Android context.", null)
 
   override fun definition() = ModuleDefinition {
     Name("KeyloKeys")
+
+    /** The app's lock time ran out while it was away: the JS side locks the vault. */
+    Events("onLockDue")
+
+    OnCreate {
+      live = WeakReference(this@KeyloKeysModule)
+      appContext.currentActivity?.let(::secure)
+    }
+
+    OnActivityEntersForeground {
+      appContext.currentActivity?.let(::secure)
+    }
+
+    /**
+     * Keylo went to the background: lock after `seconds` even if it's never reopened. A timer while
+     * the app runs, and an alarm in case Android pauses it (the alarm wakes it to lock).
+     */
+    Function("scheduleLock") { seconds: Int ->
+      main.removeCallbacks(lockTimer)
+      main.postDelayed(lockTimer, seconds.coerceAtLeast(0) * 1000L)
+      alarm(ACTION_LOCK, seconds)
+      true
+    }
+
+    /** Back in front before the lock time: nothing to do. */
+    Function("cancelLock") {
+      main.removeCallbacks(lockTimer)
+      cancelAlarm(ACTION_LOCK)
+      true
+    }
 
     Function("kind") { "android-keystore" }
 
@@ -89,32 +130,88 @@ class KeyloKeysModule : Module() {
     /** Copies `text` marked sensitive; clears it after `seconds` if it's still Keylo's. */
     Function("copySecret") { text: String, seconds: Int ->
       val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-      val clip = ClipData.newPlainText(clipLabel, text)
+      val clip = ClipData.newPlainText(CLIP_LABEL, text)
       clip.description.extras = PersistableBundle().apply {
         // ClipDescription.EXTRA_IS_SENSITIVE (Android 13): no preview of the value in the system UI.
         putBoolean("android.content.extra.IS_SENSITIVE", true)
       }
       cm.setPrimaryClip(clip)
-      copiedAt = cm.primaryClipDescription?.timestamp ?: 0L
-      val mine = copiedAt
-      if (seconds > 0) main.postDelayed({ clearIfMine(mine) }, seconds * 1000L)
+      // Keylo's own record of its copy: the clipboard's description can't be read in the background.
+      val mine = cm.primaryClipDescription?.timestamp?.takeIf { it > 0 } ?: System.currentTimeMillis()
+      prefs(context).edit().putLong(COPIED_AT, mine).apply()
+      if (seconds > 0) {
+        main.postDelayed({ clearClipboard(context, mine) }, seconds * 1000L)
+        alarm(ACTION_CLEAR_CLIPBOARD, seconds)
+      }
       true
     }
 
     /** Clears the clipboard if it still holds Keylo's last copy (for when the timer fired in the background). */
-    Function("clearClipboardIfOurs") { clearIfMine(copiedAt) }
+    Function("clearClipboardIfOurs") { clearClipboard(context, prefs(context).getLong(COPIED_AT, 0L)) }
   }
 
-  /** True when it cleared (or there was nothing of Keylo's); false when it couldn't tell (in the background). */
-  private fun clearIfMine(mine: Long): Boolean {
-    if (mine == 0L) return true
-    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    val desc: ClipDescription = cm.primaryClipDescription ?: return false
-    if (desc.label == clipLabel && desc.timestamp == mine) {
-      if (Build.VERSION.SDK_INT >= 28) cm.clearPrimaryClip() else cm.setPrimaryClip(ClipData.newPlainText("", ""))
+  private fun lockDue() {
+    cancelAlarm(ACTION_LOCK)
+    sendEvent("onLockDue", emptyMap<String, Any>())
+  }
+
+  private fun alarmIntent(action: String): PendingIntent =
+    PendingIntent.getBroadcast(context, action.hashCode(), Intent(context, KeyloAlarmReceiver::class.java).setAction(action), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+  /** An inexact alarm (no special permission), allowed while the phone dozes. */
+  private fun alarm(action: String, seconds: Int) {
+    val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+    am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + seconds.coerceAtLeast(0) * 1000L, alarmIntent(action))
+  }
+
+  private fun cancelAlarm(action: String) {
+    (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).cancel(alarmIntent(action))
+  }
+
+  companion object {
+    const val ACTION_LOCK = "dev.keylo.keys.LOCK"
+    const val ACTION_CLEAR_CLIPBOARD = "dev.keylo.keys.CLEAR_CLIPBOARD"
+    private const val CLIP_LABEL = "Keylo"
+    private const val PREFS = "keylo-keys"
+    private const val COPIED_AT = "copiedAt"
+
+    /** The module while the app runs, for the alarm. */
+    @Volatile internal var live: WeakReference<KeyloKeysModule>? = null
+
+    internal fun lockFromAlarm() {
+      val m = live?.get() ?: return
+      m.main.post { m.lockDue() }
     }
-    if (mine == copiedAt) copiedAt = 0L
-    return true
+
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** Keeps the window out of screenshots, recordings and the recent-apps preview (not in a debug build). */
+    fun secure(activity: Activity) {
+      if (activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) return
+      activity.runOnUiThread { activity.window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE) }
+    }
+
+    /**
+     * Clears Keylo's copy `mine` (its timestamp). In front, the clipboard's description says whether
+     * it's still Keylo's. In the background Android won't let any app read it, so Keylo goes by its
+     * own record: its copy is still the last one it made. (If you copied something else since,
+     * outside Keylo, that's cleared too: better than leaving a password there.)
+     */
+    internal fun clearClipboard(context: Context, mine: Long): Boolean {
+      if (mine == 0L || prefs(context).getLong(COPIED_AT, 0L) != mine) return true
+      val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+      val desc: ClipDescription? = try { cm.primaryClipDescription } catch (_: Exception) { null }
+      val readable = desc != null
+      if (!readable || (desc!!.label == CLIP_LABEL && desc.timestamp == mine)) {
+        try {
+          if (Build.VERSION.SDK_INT >= 28) cm.clearPrimaryClip() else cm.setPrimaryClip(ClipData.newPlainText("", ""))
+        } catch (_: Exception) {
+          return false
+        }
+      }
+      prefs(context).edit().remove(COPIED_AT).apply()
+      return true
+    }
   }
 
   private fun guarded(init: () -> Unit) {

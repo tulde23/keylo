@@ -391,6 +391,7 @@ impl Vault {
 
     /// Saves a login the phone offered to keep after the person signed in somewhere. Adds a Login
     /// (in `folder`, if given) named after the site or app; an existing name gets " 2", " 3"….
+    #[allow(clippy::too_many_arguments)]
     pub fn autofill_save(
         &self,
         title: String,

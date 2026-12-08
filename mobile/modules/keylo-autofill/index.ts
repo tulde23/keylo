@@ -6,13 +6,16 @@ export interface AutofillRequest {
    * "fill": pick a login for a form; "save": keep the login the person just used; "card": pick a
    * card for a payment form. Passkeys (Android
    * 14+): "passkey-create" makes one for a sign-up, "passkey-get" signs in with `name`. "export":
-   * another password manager (`appLabel`) asks to bring in Keylo's logins.
+   * another password manager (`appLabel`) asks to bring in Keylo's logins. "profile": pick a Web
+   * profile for a contact or address form in an app Keylo can't vouch for.
    */
-  mode: 'fill' | 'save' | 'card' | 'passkey-create' | 'passkey-get' | 'export';
+  mode: 'fill' | 'save' | 'card' | 'passkey-create' | 'passkey-get' | 'export' | 'profile';
   /** The app asking (a browser, for a website). */
   packageName: string;
-  /** The website, when it's a browser. */
+  /** The website: only from a browser Keylo verified (on Android's trusted list, with its certificate). */
   webDomain?: string | null;
+  /** An app (not a verified browser): the SHA-256 of its signing certificate, base64url. */
+  appCert?: string | null;
   /** The app's name, for people. */
   appLabel: string;
   hasUsername: boolean;
@@ -55,6 +58,10 @@ interface KeyloAutofillNative {
   showsMatches(): boolean;
   setShowsMatches(show: boolean): boolean;
   fill(title: string, username: string | null, password: string | null): boolean;
+  /** "profile": the Web profiles to choose from (from the autofill index; names, not values). */
+  profiles?(): { name: string; title: string; detail: string }[];
+  /** "profile": fills the form with the profile `name` and closes. */
+  fillProfile?(name: string): boolean;
   /** Fills a payment form: the expiry as "MM" and "YYYY", written to suit each field. */
   fillCard(title: string, number: string, name: string | null, month: string | null, year: string | null, code: string | null): boolean;
   done(): boolean;

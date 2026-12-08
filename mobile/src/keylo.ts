@@ -187,6 +187,21 @@ export function isLockedError(e: unknown): boolean {
   return KeyloError.instanceOf(e) && (e as KeyloError).tag === KeyloError_Tags.Locked;
 }
 
+/** Keylo went to the background: lock after `seconds` even if it's never reopened (`onDue` locks). */
+export function scheduleBackgroundLock(seconds: number): void {
+  KeyloKeys.scheduleLock?.(seconds);
+}
+
+export function cancelBackgroundLock(): void {
+  KeyloKeys.cancelLock?.();
+}
+
+/** Calls `onDue` when a lock scheduled with scheduleBackgroundLock is due. */
+export function onBackgroundLockDue(onDue: () => void): () => void {
+  const sub = KeyloKeys.addListener?.('onLockDue', onDue);
+  return () => sub?.remove();
+}
+
 /** Copies a value marked sensitive / local-only; cleared after `seconds` if it's still Keylo's. */
 let clearDueAt = 0;
 
