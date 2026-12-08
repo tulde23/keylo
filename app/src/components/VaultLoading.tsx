@@ -84,9 +84,9 @@ function Mark() {
   );
 }
 
-export default function VaultLoading({ info }: { info: AppInfo | null }) {
+export default function VaultLoading({ info, leaving }: { info: AppInfo | null; leaving?: boolean }) {
   return (
-    <main className="vault-intro" aria-busy="true">
+    <main className={leaving ? "vault-intro leaving" : "vault-intro"} aria-busy={!leaving} aria-hidden={leaving || undefined}>
       <div className="vi-aurora" aria-hidden="true" />
       <div className="vi-grain" aria-hidden="true" />
       <div className="vi-stage">
