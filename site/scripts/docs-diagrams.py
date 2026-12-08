@@ -249,16 +249,16 @@ d.text(20, 176, 'Windows Hello or the Secure Enclave.', fs=12, col=C['muted'])
 add('security/signed-policy.md', '  approved version.', d,
     'An edit made behind Keylo\'s back never widens access: at worst Keylo falls back to its most restrictive settings.')
 
-d = D('policy-sync', 172, 'A rule changed on device A is signed with A\'s key and synced. On device B it arrives unsigned, so the affected secret fails closed until you review and accept it on B, which signs it with B\'s key.')
-d.box(20, 40, 220, 70, 'Device A', sub=('you change a rule;', 'signed with A\'s key'), kind='node')
-d.box(300, 40, 200, 70, 'Your sync folder', sub=('encrypted device files',), kind='plain')
-d.box(560, 30, 240, 90, 'Device B', sub=('arrives unsigned here:', 'the secret fails closed', 'until you Accept on B'), kind='warn')
+d = D('policy-sync', 172, 'You change a rule in Keylo on device A and approve it there. It syncs in a device file sealed with the vault key. Device B applies it as it arrives, with no review. A file that does not open with the vault key is ignored, and an edit made outside Keylo is never sent.')
+d.box(20, 40, 220, 70, 'Device A', sub=('you change a rule in Keylo', 'and approve it there'), kind='node')
+d.box(300, 40, 200, 70, 'Your sync folder', sub=('sealed with the vault key',), kind='plain')
+d.box(560, 30, 240, 90, 'Device B', sub=('applies it as it arrives;', 'an edit made outside', 'Keylo here is still caught'), kind='ok')
 d.arrow([(242, 75), (296, 75)], at=(269, 66), label='sync')
 d.arrow([(502, 75), (556, 75)], at=(529, 66), label='sync')
-d.text(560, 150, 'Accept signs it with B\'s own key.', fs=12, col=C['muted'])
-d.text(20, 150, 'Each device signs with its own key; keys never sync.', fs=12, col=C['muted'])
-add('security/signed-policy.md', 'never takes effect here without you.', d,
-    'A rule change from another device is held, not applied, until you approve it on this one.')
+d.text(560, 150, 'Files the vault key can\'t open are ignored.', fs=12, col=C['muted'])
+d.text(20, 150, 'Edits made outside Keylo are never sent.', fs=12, col=C['muted'])
+add('security/signed-policy.md', 'every device, and a change made outside Keylo is never sent.', d,
+    'A rule you approve on one device applies on the others. An edit made outside Keylo stays where it was made, for review.')
 
 # 8. security/encryption.md: who holds which key
 d = D('key-hierarchy', 330, "The operating system's protected store (DPAPI, the Keychain, the Secret Service keyring, the Android Keystore or the Secure Enclave) wraps a random 256-bit vault key. HKDF-SHA256 derives sub-keys from it, and each value is encrypted with AES-256-GCM and bound to its entry in keylo.db. An optional master passphrase, through Argon2id, also wraps the vault key.")

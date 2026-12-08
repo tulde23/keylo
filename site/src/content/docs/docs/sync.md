@@ -115,14 +115,20 @@ made it, because another device may not have that vault's tool or be signed in t
 Earlier versions of Keylo synced links. After you update, each device removes the links it got from
 another device the first time it syncs. The device that made a link keeps it.
 
-A change to a secret's or folder's [rules](/docs/egress-and-command-rules/) made on another device
-doesn't take effect on this one until you approve it here. Until then, that secret can't be used by
-agents. See [Signed policy](/docs/security/signed-policy/).
+A change to a secret's or folder's [rules](/docs/egress-and-command-rules/) that you made in Keylo
+on another device applies here as it arrives. You approved it there, so you aren't asked again. Only
+a change made outside Keylo, such as someone editing Keylo's files by hand, waits for your review, and
+it's never sent to your other devices. See [Signed policy](/docs/security/signed-policy/#sync).
 
 ## When two devices change the same secret
 
-The newest change wins on every device, and the other version is kept. The desktop app shows a
-banner, **Resolve**, that opens **Resolve sync conflicts**. For each secret you can keep the current
+If two devices change different things before they sync, Keylo merges them. For example, a new value
+on one device and new notes on the other both stay, and so do a login's username changed on one and
+its password on the other. Folders and types merge the same way: an icon changed on one device and a
+new folder made on another both stay.
+
+If both devices change the same field in different ways, the newest change wins on every device. For
+a secret, the other version is kept. The desktop app shows a banner, **Resolve**, that opens **Resolve sync conflicts**. For each secret you can keep the current
 version, use the other device's, compare the values, or keep both under separate names. Nothing is
 lost without you choosing.
 

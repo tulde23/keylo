@@ -96,35 +96,53 @@ Mac, or a restored backup.
 
 ## Sync
 
-Folder rules and secret rules sync between devices, but each device signs with its own key. A rule
-that arrives from another device stays unsigned on this one, so the affected secret **fails closed**
-(agents can't use it) until you review and accept it here. A policy change made on another device
-never takes effect here without you.
+Folder rules and secret rules sync between your devices. A rule you change in Keylo needs your
+approval on that device, so when it reaches your other devices it applies as it arrives, with no
+review there. Only a change made outside Keylo needs a review,
+on every device, and a change made outside Keylo is never sent.
 
 <figure class="diagram" data-diagram="policy-sync">
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 172" role="img" aria-label="A rule changed on device A is signed with A&#x27;s key and synced. On device B it arrives unsigned, so the affected secret fails closed until you review and accept it on B, which signs it with B&#x27;s key.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 172" role="img" aria-label="You change a rule in Keylo on device A and approve it there. It syncs in a device file sealed with the vault key. Device B applies it as it arrives, with no review. A file that does not open with the vault key is ignored, and an edit made outside Keylo is never sent.">
 <defs><marker id="policy-sync-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C4B5FD"/></marker><marker id="policy-sync-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#F87171"/></marker><marker id="policy-sync-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8C869B"/></marker></defs>
 <rect x="20" y="40" width="220" height="70" rx="10" fill="#1D1A27" stroke="#3A3548" stroke-width="1"/>
 <text x="130" y="62" font-size="13.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">Device A</text>
-<text x="130" y="80" font-size="12" fill="#B8B2C8" text-anchor="middle">you change a rule;</text>
-<text x="130" y="98" font-size="12" fill="#B8B2C8" text-anchor="middle">signed with A&#x27;s key</text>
+<text x="130" y="80" font-size="12" fill="#B8B2C8" text-anchor="middle">you change a rule in Keylo</text>
+<text x="130" y="98" font-size="12" fill="#B8B2C8" text-anchor="middle">and approve it there</text>
 <rect x="300" y="40" width="200" height="70" rx="10" fill="#14121B" stroke="#2A2635" stroke-width="1"/>
 <text x="400" y="71" font-size="13.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">Your sync folder</text>
-<text x="400" y="89" font-size="12" fill="#B8B2C8" text-anchor="middle">encrypted device files</text>
-<rect x="560" y="30" width="240" height="90" rx="10" fill="#14121B" stroke="#6B5A22" stroke-width="1"/>
-<text x="680" y="54" font-size="13.5" fill="#FCD34D" text-anchor="middle" font-weight="600">Device B</text>
-<text x="680" y="72" font-size="12" fill="#FCD34D" text-anchor="middle">arrives unsigned here:</text>
-<text x="680" y="89" font-size="12" fill="#FCD34D" text-anchor="middle">the secret fails closed</text>
-<text x="680" y="106" font-size="12" fill="#FCD34D" text-anchor="middle">until you Accept on B</text>
+<text x="400" y="89" font-size="12" fill="#B8B2C8" text-anchor="middle">sealed with the vault key</text>
+<rect x="560" y="30" width="240" height="90" rx="10" fill="#14121B" stroke="#2F5E43" stroke-width="1"/>
+<text x="680" y="54" font-size="13.5" fill="#86EFAC" text-anchor="middle" font-weight="600">Device B</text>
+<text x="680" y="72" font-size="12" fill="#86EFAC" text-anchor="middle">applies it as it arrives;</text>
+<text x="680" y="89" font-size="12" fill="#86EFAC" text-anchor="middle">an edit made outside</text>
+<text x="680" y="106" font-size="12" fill="#86EFAC" text-anchor="middle">Keylo here is still caught</text>
 <path d="M242,75 L296,75" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#policy-sync-a)"/>
 <text x="269" y="66" font-size="12" fill="#D0CBDD" text-anchor="middle" stroke="#17151F" stroke-width="4" paint-order="stroke">sync</text>
 <path d="M502,75 L556,75" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#policy-sync-a)"/>
 <text x="529" y="66" font-size="12" fill="#D0CBDD" text-anchor="middle" stroke="#17151F" stroke-width="4" paint-order="stroke">sync</text>
-<text x="560" y="150" font-size="12" fill="#B8B2C8" text-anchor="start">Accept signs it with B&#x27;s own key.</text>
-<text x="20" y="150" font-size="12" fill="#B8B2C8" text-anchor="start">Each device signs with its own key; keys never sync.</text>
+<text x="560" y="150" font-size="12" fill="#B8B2C8" text-anchor="start">Files the vault key can&#x27;t open are ignored.</text>
+<text x="20" y="150" font-size="12" fill="#B8B2C8" text-anchor="start">Edits made outside Keylo are never sent.</text>
 </svg>
-<figcaption>A rule change from another device is held, not applied, until you approve it on this one.</figcaption>
+<figcaption>A rule you approve on one device applies on the others. An edit made outside Keylo stays where it was made, for review.</figcaption>
 </figure>
+
+How a device tells: each device's file in the sync folder is encrypted and authenticated with the
+vault key (AES-256-GCM), which only your linked devices have. A file that doesn't open with that key
+is ignored. When a rule arrives, Keylo notes its exact content in `policy-synced.bin`, kept under the
+system's data protection, and checks the rule against it on every load, as it checks a signature.
+So:
+
+- a folder or secret rule edited by hand after it arrived is caught, as before;
+- on the device where the hand edit happened, the banner shows, and sync keeps sending the last
+  version Keylo made;
+- when two devices change rules at the same time, the usual
+  [merge rules](/docs/sync/#when-two-devices-change-the-same-secret) apply.
+
+**The trade-off.** The vault key and `policy-synced.bin` are protected at the **basic** level (the
+system's data protection, not Windows Hello or Touch ID). With sync on, malware running as you that
+targets Keylo could use them to change folder and secret rules on that device without a prompt. Access
+keys and sandbox setups never sync, so they keep full Windows Hello or Touch ID protection. Without
+sync, nothing changes.
 
 ## Turning it on
 

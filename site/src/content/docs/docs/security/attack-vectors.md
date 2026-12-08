@@ -46,7 +46,8 @@ local secrets manager, and Keylo is built around it:
 - **Gap:** a secret with no command allowlist can still be fed to any program while the vault is
   unlocked; that same process can read your other on-disk credentials with or without Keylo; on
   Windows the sandbox has no file isolation yet and its network proxy is cooperative; with only
-  **basic** policy signing, malware aimed at Keylo could re-sign policy.
+  **basic** policy signing, malware aimed at Keylo could re-sign policy, and with sync on, it could
+  change folder and secret rules through the sync key (see [Signed policy](/docs/security/signed-policy/#sync)).
 - **Harden:** set command rules on every secret an agent can reach; prefer `hello = always` or a
   short session; give agents their own scoped, expiring key; run them in `keylo shell`; set a master
   passphrase so a locked vault is closed.

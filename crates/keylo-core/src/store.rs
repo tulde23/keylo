@@ -132,7 +132,9 @@ impl SecretStore {
                 map.insert(name.to_lowercase(), digest);
             }
         }
-        policy::write(&self.data_dir.join(policy::SECRET_POLICY_FILE), &serde_json::to_vec_pretty(&map).unwrap())
+        policy::write(&self.data_dir.join(policy::SECRET_POLICY_FILE), &serde_json::to_vec_pretty(&map).unwrap())?;
+        // Signed as stored, which includes whatever sync delivered.
+        policy::fold_synced_secrets(&self.data_dir)
     }
 
     /// Values up to this size live in the OS store itself (one byte of the blob is the kind tag).
