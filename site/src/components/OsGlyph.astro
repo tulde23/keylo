@@ -1,0 +1,24 @@
+---
+// A platform's mark, in the text color: Windows, Apple (macOS and iOS), Linux (Tux) and Android.
+// The Apple, Linux and Android paths come from Simple Icons (CC0); Windows is its four panes.
+import { siAndroid, siApple, siLinux } from 'simple-icons';
+
+interface Props {
+  os: 'windows' | 'macos' | 'linux' | 'ios' | 'android';
+  size?: number;
+}
+const { os, size = 18 } = Astro.props;
+const path = { macos: siApple.path, ios: siApple.path, linux: siLinux.path, android: siAndroid.path }[os as string];
+---
+<svg class="os-glyph" width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
+  {os === 'windows' ? (
+    <>
+      <rect x="1" y="1" width="10.5" height="10.5" rx="0.6" />
+      <rect x="12.5" y="1" width="10.5" height="10.5" rx="0.6" />
+      <rect x="1" y="12.5" width="10.5" height="10.5" rx="0.6" />
+      <rect x="12.5" y="12.5" width="10.5" height="10.5" rx="0.6" />
+    </>
+  ) : (
+    <path d={path} />
+  )}
+</svg>

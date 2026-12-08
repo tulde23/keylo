@@ -49,8 +49,8 @@ to 1Password or AWS Secrets Manager.
 
 ## Is there a mobile app?
 
-Yes, for phones and tablets. The Android app is in testing, and the iPhone app is coming soon. See
-[The mobile app](/docs/mobile-app/).
+Yes, for phones and tablets. Keylo Vault for iPhone, iPad and Android is in beta. See
+[Join the beta](/docs/mobile-app/#join-the-beta).
 
 ## Is there a browser extension or autofill?
 
