@@ -22,7 +22,7 @@ use std::process::ExitCode;
 use args::{Args, CliError, CliResult};
 use keylo_core::access::{self, AccessKey, KeyScope, SecretOperation};
 use keylo_core::config::{HelloMode, KeyloConfig};
-use keylo_core::gate::{verifier_name, AccessGate};
+use keylo_core::gate::{verifier_name, AccessGate, ChangeKind};
 use keylo_core::platform;
 use keylo_core::posture::{self, PostureLevel};
 use keylo_core::links::{self, VaultEnvironment};
@@ -273,6 +273,8 @@ pub struct Context {
     pub store: SecretStore,
     pub types: SecretTypeCatalog,
     pub gate: AccessGate,
+    /// A fresh presence check was made in this process (so a change can be signed now).
+    fresh: bool,
 }
 
 impl Context {
@@ -284,7 +286,7 @@ impl Context {
         // a transient failure just retries next launch, and it never touches secret values.
         let _ = keylo_core::migrate::to_paths_if_needed(&store, &mut config, &keylo_core::paths::data_dir());
         let gate = AccessGate::new(&config);
-        Ok(Context { config, store, types: SecretTypeCatalog::default(), gate })
+        Ok(Context { config, store, types: SecretTypeCatalog::default(), gate, fresh: false })
     }
 
     /// The access key in KEYLO_ACCESS_KEY, if it's valid and unexpired.
@@ -298,12 +300,42 @@ impl Context {
         Ok(self.gate.ensure(0, "Unlock Keylo", false)?)
     }
 
-    /// For commands that CHANGE the vault (add/edit/remove a secret, policy, link, sync, provider,
-    /// headless set, …): always a FRESH presence check, never a standing session unlock. A mutation
-    /// is held to proof-of-presence so a co-resident process — an agent sharing your unlocked session
-    /// — can't change the vault or weaken a guard silently. Access keys never apply to a mutation.
-    pub fn mutate(&mut self, what: &str) -> CliResult<()> {
-        Ok(self.gate.confirm(0, &format!("Keylo: {what}"))?)
+    /// For commands that change a GUARD (allowlists, access keys, apps, app-only visibility,
+    /// settings, providers, environments, sync, headless, policy, sandboxes, a restore): always a
+    /// FRESH presence check, never a standing session unlock or the change window. Held to
+    /// proof-of-presence so a co-resident process (an agent sharing your unlocked session) can't
+    /// weaken a guard silently. Access keys never apply to a change. One fresh check per process
+    /// covers it: a data change that turns out to touch a guard asks once, not twice.
+    pub fn mutate_guard(&mut self, what: &str) -> CliResult<()> {
+        if self.fresh {
+            return Ok(());
+        }
+        self.gate.confirm_change(0, &format!("Keylo: {what}"), ChangeKind::Guard)?;
+        self.fresh = true;
+        Ok(())
+    }
+
+    /// For commands that change a secret's DATA (add, edit, move, rename, delete it, set its one-time
+    /// code, link it): a fresh presence check, which opens the change window; inside the window
+    /// these go through without asking (`change-window-minutes`, 0 = always ask). The window never
+    /// covers a guard: a command whose change touches one also calls [`Context::mutate_guard`], and
+    /// a signed write made while riding the window asks for its own approval (see keylo_core::policy).
+    pub fn mutate_data(&mut self, what: &str) -> CliResult<()> {
+        if self.fresh {
+            return Ok(());
+        }
+        self.fresh = self.gate.confirm_change(0, &format!("Keylo: {what}"), ChangeKind::Data)?;
+        Ok(())
+    }
+
+    /// Whether moving `info` to `target` touches a guard: its own rules move with it (signed), or the
+    /// move changes its folder's rules, grants or sandbox profiles.
+    pub fn move_touches_guard(&self, info: &SecretInfo, target: &str) -> bool {
+        if info.name == target {
+            return false;
+        }
+        let own_rules = !info.egress.is_empty() || !info.commands.is_empty() || info.visibility.is_some();
+        own_rules || keylo_core::relocate::rename_needs_approval(&keylo_core::paths::data_dir(), &info.name, target)
     }
 
     /// What this caller may see: everything but app-only secrets once unlocked; for a caller with an
@@ -846,11 +878,23 @@ fn set(c: &mut Context, args: &Args) -> CliResult<i32> {
     let egress = egress_override(args)?;
     let commands = command_override(args)?;
     args.throw_on_unknown(Some(1))?;
-    c.mutate(&format!("add or update '{name}'"))?;
+    // Setting allowlists changes a guard; the rest is the secret's data.
+    if egress.is_some() || commands.is_some() {
+        c.mutate_guard(&format!("add or update '{name}' and its allowlists"))?;
+    } else {
+        c.mutate_data(&format!("add or update '{name}'"))?;
+    }
 
     let existing = c.store.find(&name)?;
     if let Some(e) = &existing {
         c.refuse_app_only(e)?;
+        // A new folder moves it: that may touch a guard (its rules, its folder's rules, grants).
+        if let Some(cat) = &category {
+            let target = keylo_core::store::compose_path(Some(cat), &name)?;
+            if c.move_touches_guard(e, &target) {
+                c.mutate_guard(&format!("move '{}' to '{target}'", e.name))?;
+            }
+        }
     }
     let original = existing.as_ref().map(|e| e.name.clone());
     if type_name.is_none() && field_args.is_empty() {
@@ -930,15 +974,21 @@ fn edit(c: &mut Context, args: &Args) -> CliResult<i32> {
     if rename.is_none() && category.is_none() && username.is_none() && notes.is_none() && field_args.is_empty() && egress.is_none() && commands.is_none() {
         usage!("Nothing to change. Use --rename, --category, --username, --notes, --field, --allow(-clear) or --allow-command(-clear).");
     }
-    c.mutate(&format!("edit '{name}'"))?;
+    // Changing allowlists changes a guard; the rest is the secret's data.
+    if egress.is_some() || commands.is_some() {
+        c.mutate_guard(&format!("edit '{name}' and its allowlists"))?;
+    } else {
+        c.mutate_data(&format!("edit '{name}'"))?;
+    }
     // Resolve a bare leaf to its full path (a secret's name is its folder path now).
-    let name = match c.store.resolve(&name)? {
+    let found = match c.store.resolve(&name)? {
         Some(found) => {
             c.refuse_app_only(&found)?;
-            found.name
+            found
         }
         None => return Err(Error::NotFound(name).into()),
     };
+    let name = found.name.clone();
     let secret = c.store.get(&name)?;
     let i = &secret.info;
     let t = c.types.find(i.type_id.as_deref())?;
@@ -983,6 +1033,11 @@ fn edit(c: &mut Context, args: &Args) -> CliResult<i32> {
         draft.commands = commands;
     }
     let original = i.name.clone();
+    // A rename or new folder moves it: that may touch a guard (its rules, its folder's rules, grants).
+    let target = keylo_core::store::compose_path(draft.category.as_deref(), &draft.name)?;
+    if c.move_touches_guard(&found, &target) {
+        c.mutate_guard(&format!("move '{original}' to '{target}'"))?;
+    }
     let saved = c.store.save(&draft, Some(&original))?;
     if saved.name != original {
         let (_, warnings) = keylo_core::relocate::after_rename(&keylo_core::paths::data_dir(), &original, &saved.name);
@@ -1063,7 +1118,7 @@ fn otp_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     };
 
     if set {
-        c.mutate(&format!("set the one-time code of '{name}'"))?;
+        c.mutate_data(&format!("set the one-time code of '{name}'"))?;
         let key = terminal::read_secret("Setup key or otpauth:// link (from the site's two-factor setup): ", false)?;
         let key = String::from_utf8_lossy(&key).trim().to_string();
         let totp = keylo_core::totp::Totp::parse(&key)?;
@@ -1200,7 +1255,14 @@ fn move_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
         return Ok(0);
     }
     let n = plan.renames.len();
-    c.mutate(&format!("move {n} secret{}", if n == 1 { "" } else { "s" }))?;
+    let what = format!("move {n} secret{}", if n == 1 { "" } else { "s" });
+    // A move that rewrites signed policy (grants, profiles, allowlists, a folder's rules) changes a
+    // guard; a plain move is the secrets' data.
+    if plan.needs_approval {
+        c.mutate_guard(&what)?;
+    } else {
+        c.mutate_data(&what)?;
+    }
     let outcome = relocator.apply(&plan)?;
     for w in &outcome.warnings {
         info(&format!("{} {w}", color::red("warning:")));
@@ -1214,12 +1276,17 @@ fn remove(c: &mut Context, args: &Args) -> CliResult<i32> {
     let name = args.positional(0, "secret name")?;
     let yes = args.flag("yes");
     args.throw_on_unknown(Some(1))?;
-    c.mutate(&format!("delete '{name}'"))?;
     // Resolve a bare leaf to its full path (a secret's name is its folder path now).
     let Some(found) = c.store.resolve(&name)? else {
         return Err(Error::NotFound(name).into());
     };
     c.refuse_app_only(&found)?;
+    // Deleting a secret with its own rules rewrites the signed rules: a guard change.
+    if !found.egress.is_empty() || !found.commands.is_empty() || found.visibility.is_some() {
+        c.mutate_guard(&format!("delete '{}' and its rules", found.name))?;
+    } else {
+        c.mutate_data(&format!("delete '{}'", found.name))?;
+    }
     let name = found.name;
     if !yes && !terminal::confirm(&format!("Delete '{name}'?")) {
         info("Not deleted.");
@@ -1283,7 +1350,7 @@ fn restore_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     if !path.is_file() {
         usage!("{} doesn't exist.", path.display());
     }
-    c.mutate("restore a backup into the vault")?;
+    c.mutate_guard("restore a backup into the vault")?;
     let password = terminal::read_password("Backup password: ", false, from_stdin)?;
 
     info("Decrypting\u{2026}");
@@ -1650,7 +1717,7 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     // Minting a key writes config and is privileged — a fresh presence check: you authorize the box.
     // The prompt names what you're authorizing, since a profile may have chosen it.
     if preminted.is_none() {
-        c.mutate(&format!("start a sandbox for '{program}' that may use {scope}"))?;
+        c.mutate_guard(&format!("start a sandbox for '{program}' that may use {scope}"))?;
     }
     if let Some(name) = &save_as {
         let mut list = saved.clone();
@@ -2497,9 +2564,14 @@ fn status(c: &Context, args: &Args) -> CliResult<i32> {
     let state = match c.gate.mode() {
         HelloMode::Never => format!("no {v} prompt (hello = never)"),
         HelloMode::Always => format!("{v} on every value access (hello = always)"),
-        HelloMode::Session => match c.gate.session_expires_at() {
-            Some(until) => format!("unlocked until {}", until.with_timezone(&chrono::Local).format("%H:%M")),
-            None => "locked".into(),
+        HelloMode::Session => match (c.gate.session_expires_at(), c.gate.change_window_expires_at()) {
+            (Some(until), Some(changes)) => format!(
+                "unlocked until {}; changes to secrets go through until {}",
+                until.with_timezone(&chrono::Local).format("%H:%M"),
+                changes.with_timezone(&chrono::Local).format("%H:%M")
+            ),
+            (Some(until), None) => format!("unlocked until {}", until.with_timezone(&chrono::Local).format("%H:%M")),
+            (None, _) => "locked".into(),
         },
     };
     logo::print_banner(2);
@@ -2657,11 +2729,12 @@ fn config_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     args.throw_on_unknown(Some(2))?;
     let Some(key) = key else {
         let cfg = &c.config;
-        println!("hello             {}", format!("{:?}", cfg.hello).to_lowercase());
-        println!("session-minutes   {}", cfg.session_minutes);
-        println!("clipboard-seconds {}", cfg.clipboard_seconds);
+        println!("hello                 {}", format!("{:?}", cfg.hello).to_lowercase());
+        println!("session-minutes       {}", cfg.session_minutes);
+        println!("change-window-minutes {}", cfg.change_window_minutes);
+        println!("clipboard-seconds     {}", cfg.clipboard_seconds);
         let days = if cfg.audit_retention_days == 0 { "forever".to_string() } else { cfg.audit_retention_days.to_string() };
-        println!("audit-days        {days}");
+        println!("audit-days            {days}");
         return Ok(0);
     };
     let Some(value) = value else { usage!("Missing value for {key}.") };
@@ -2684,6 +2757,13 @@ fn config_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             }
         }
         "session-minutes" => c.config.session_minutes = number("minutes")?,
+        "change-window-minutes" => {
+            let m = number("minutes")?;
+            if !(0..=keylo_core::gate::MAX_CHANGE_WINDOW_MINUTES).contains(&m) {
+                usage!("change-window-minutes must be 0 (always ask) to {}.", keylo_core::gate::MAX_CHANGE_WINDOW_MINUTES);
+            }
+            c.config.change_window_minutes = m;
+        }
         "clipboard-seconds" => c.config.clipboard_seconds = number("seconds")?,
         "audit-days" => {
             c.config.audit_retention_days = if value.eq_ignore_ascii_case("forever") {
@@ -2695,7 +2775,7 @@ fn config_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
                 }
             }
         }
-        _ => usage!("Settings: hello, session-minutes, clipboard-seconds, audit-days."),
+        _ => usage!("Settings: hello, session-minutes, change-window-minutes, clipboard-seconds, audit-days."),
     }
     c.config.save()?;
     c.gate.lock();

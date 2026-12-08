@@ -24,6 +24,8 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(not(test))]
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::Mutex;
 
@@ -196,9 +198,38 @@ pub fn set_prompt_owner(owner: isize) {
     PROMPT_OWNER.store(owner, Ordering::Relaxed);
 }
 
+/// Set when this process let an ordinary change through on the change window instead of a fresh
+/// approval ([`crate::gate::AccessGate::confirm_change`]). From then on, any signed write first needs
+/// an approval made in this process, at any strength: the window covers data, never policy.
+#[cfg(not(test))]
+static RODE_WINDOW: AtomicBool = AtomicBool::new(false);
+// Per test thread, so one test riding the window doesn't change what another can sign.
+#[cfg(test)]
+thread_local!(static RODE_WINDOW_T: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
+/// Records that this process is riding the change window (see `RODE_WINDOW`).
+pub fn note_riding_window() {
+    #[cfg(not(test))]
+    RODE_WINDOW.store(true, Ordering::Relaxed);
+    #[cfg(test)]
+    RODE_WINDOW_T.with(|r| r.set(true));
+}
+
+fn rode_window() -> bool {
+    #[cfg(not(test))]
+    return RODE_WINDOW.load(Ordering::Relaxed);
+    #[cfg(test)]
+    return RODE_WINDOW_T.with(|r| r.get());
+}
+
+fn live_session() -> bool {
+    SESSION.lock().unwrap().as_ref().is_some_and(|s| s.expires > Utc::now())
+}
+
 /// Makes sure a signed write can happen: under presence strength with no live approval, asks for one
 /// now (`what` names the change in the prompt). Commands that change policy usually approved
 /// moments ago; this covers the rest, such as the first save of a file after protection is on.
+/// A process riding the change window always asks, even at Basic strength.
 pub fn ensure_approved(what: &str) -> Result<()> {
     if can_sign() {
         return Ok(());
@@ -218,9 +249,10 @@ fn describe(label: &str) -> &str {
 
 /// Whether a signed write would succeed now (Basic, or a live Presence approval), so a caller can
 /// refuse a change before making half of it.
+/// A process riding the change window can't sign at any strength until it gets an approval of its own.
 pub fn can_sign() -> bool {
     if required() == Strength::Basic {
-        return true;
+        return !rode_window() || live_session();
     }
     SESSION.lock().unwrap().as_ref().is_some_and(|s| s.strength == Strength::Presence && s.expires > Utc::now())
 }
@@ -312,6 +344,98 @@ pub fn rename_secret_policy_in(dir: &Path, from: &str, to: &str) -> Result<()> {
 /// Ends the signing session (after the change it approved is written).
 pub fn end_session() {
     *SESSION.lock().unwrap() = None;
+}
+
+// ---- the change window's token ----
+//
+// After you approve an ordinary change, later ordinary changes skip the prompt for a few minutes (see
+// [`crate::gate::AccessGate::confirm_change`]). The window is kept in a file across processes, so it
+// has to be something a program running as you can't make up. At presence strength, the approval's
+// ephemeral key signs it (domain-separated from document signatures, so a token is never a document
+// signature or the other way round), and the presence key vouches for that key through the
+// certificate. The ephemeral key itself never leaves memory: the window lets a process skip a
+// prompt, never sign policy. At Basic strength the token is only the time, under the caller's data
+// protection, like the unlock session.
+
+const WINDOW_TAG: &[u8] = b"keylo-change-window:v1\0";
+/// The furthest a token may end past the approval that signed it.
+const WINDOW_MAX_SECONDS: i64 = crate::gate::MAX_CHANGE_WINDOW_MINUTES * 60;
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WindowToken {
+    v: u32,
+    strength: Strength,
+    /// Unix seconds.
+    expires: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    key_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cert: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cert_sig: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sig: Option<String>,
+}
+
+fn window_message(expires: i64) -> Vec<u8> {
+    let mut m = WINDOW_TAG.to_vec();
+    m.extend_from_slice(&expires.to_be_bytes());
+    m
+}
+
+/// A token for a change window ending at `expires`, made from the approval just given in this process.
+/// `None` when presence is required and there's no live presence approval to sign it.
+pub fn window_token(expires: DateTime<Utc>) -> Option<Vec<u8>> {
+    let at = expires.timestamp();
+    if required() == Strength::Presence {
+        let guard = SESSION.lock().unwrap();
+        let s = guard.as_ref().filter(|s| s.strength == Strength::Presence && s.expires > Utc::now())?;
+        let (eph, cert, cert_sig) = s.eph.as_ref()?;
+        let t = WindowToken {
+            v: 1,
+            strength: Strength::Presence,
+            expires: at,
+            key_id: Some(s.key_id.clone()),
+            cert: Some(B64.encode(cert)),
+            cert_sig: Some(B64.encode(cert_sig)),
+            sig: Some(B64.encode(eph.sign(&window_message(at)).as_ref())),
+        };
+        return serde_json::to_vec(&t).ok();
+    }
+    serde_json::to_vec(&WindowToken { v: 1, strength: Strength::Basic, expires: at, key_id: None, cert: None, cert_sig: None, sig: None }).ok()
+}
+
+/// When the change window a token stands for ends, if the token holds at the strength this machine
+/// requires. The caller still checks the time against the window's length and the unlock session.
+pub fn window_token_expires(bytes: &[u8]) -> Option<DateTime<Utc>> {
+    let t: WindowToken = serde_json::from_slice(bytes).ok()?;
+    if t.v != 1 || t.strength < required() {
+        return None; // a Basic token never counts once presence is required
+    }
+    if t.strength == Strength::Presence {
+        let key = presence_key()?;
+        let public = key.public_key()?;
+        if t.key_id.as_deref() != Some(key_id_of(&public).as_str()) || !presence_window_holds(key.algorithm(), &public, &t) {
+            return None;
+        }
+    }
+    DateTime::from_timestamp(t.expires, 0)
+}
+
+/// Whether a presence token's certificate was signed by `public` and its ephemeral key signed the
+/// window, ending no later than the approval allows.
+fn presence_window_holds(alg: PresenceAlg, public: &[u8], t: &WindowToken) -> bool {
+    let decode = |v: &Option<String>| v.as_ref().and_then(|c| B64.decode(c).ok());
+    let (Some(cert), Some(cert_sig), Some(sig)) = (decode(&t.cert), decode(&t.cert_sig), decode(&t.sig)) else {
+        return false;
+    };
+    if !cert.starts_with(CERT_TAG) || cert.len() != CERT_TAG.len() + 32 + 8 || !verify_presence(alg, public, &cert, &cert_sig) {
+        return false;
+    }
+    let eph = &cert[CERT_TAG.len()..CERT_TAG.len() + 32];
+    let approved_until = i64::from_be_bytes(cert[CERT_TAG.len() + 32..].try_into().unwrap());
+    t.expires <= approved_until + WINDOW_MAX_SECONDS && UnparsedPublicKey::new(&sig::ED25519, eph).verify(&window_message(t.expires), &sig).is_ok()
 }
 
 fn message(label: &str, bytes: &[u8]) -> Vec<u8> {
@@ -850,5 +974,79 @@ mod tests {
         assert!(!verify_presence(PresenceAlg::EcdsaP256Sha256, public, b"other", s.as_ref()));
         // A Basic signature is never enough once Presence is required.
         assert!(Strength::Basic < Strength::Presence);
+    }
+
+    /// A presence token as `window_token` makes one, signed by `presence` (standing in for Hello).
+    fn presence_window(expires: i64, approved_until: i64) -> (Vec<u8>, WindowToken) {
+        use aws_lc_rs::signature::{EcdsaKeyPair, ECDSA_P256_SHA256_ASN1_SIGNING};
+        let rng = SystemRandom::new();
+        let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &rng).unwrap();
+        let presence = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, pkcs8.as_ref()).unwrap();
+        let eph = Ed25519KeyPair::from_pkcs8(Ed25519KeyPair::generate_pkcs8(&rng).unwrap().as_ref()).unwrap();
+        let mut cert = CERT_TAG.to_vec();
+        cert.extend_from_slice(eph.public_key().as_ref());
+        cert.extend_from_slice(&approved_until.to_be_bytes());
+        let cert_sig = presence.sign(&rng, &cert).unwrap();
+        let t = WindowToken {
+            v: 1,
+            strength: Strength::Presence,
+            expires,
+            key_id: None,
+            cert: Some(B64.encode(&cert)),
+            cert_sig: Some(B64.encode(cert_sig.as_ref())),
+            sig: Some(B64.encode(eph.sign(&window_message(expires)).as_ref())),
+        };
+        (presence.public_key().as_ref().to_vec(), t)
+    }
+
+    #[test]
+    fn a_presence_window_token_holds_only_as_signed() {
+        let now = Utc::now().timestamp();
+        let (public, mut t) = presence_window(now + 300, now + 120);
+        assert!(presence_window_holds(PresenceAlg::EcdsaP256Sha256, &public, &t));
+        // Stretching it breaks the ephemeral key's signature.
+        t.expires += 3600;
+        assert!(!presence_window_holds(PresenceAlg::EcdsaP256Sha256, &public, &t));
+        // Another presence key didn't vouch for it.
+        let (other, t) = presence_window(now + 300, now + 120);
+        let (_, t2) = presence_window(now + 300, now + 120);
+        assert!(!presence_window_holds(PresenceAlg::EcdsaP256Sha256, &other, &t2));
+        assert!(presence_window_holds(PresenceAlg::EcdsaP256Sha256, &other, &t));
+        // Signed to end later than any window may after its approval: refused.
+        let (public, t) = presence_window(now + 120 + WINDOW_MAX_SECONDS + 60, now + 120);
+        assert!(!presence_window_holds(PresenceAlg::EcdsaP256Sha256, &public, &t));
+    }
+
+    #[test]
+    fn a_document_signature_is_never_a_window_token() {
+        // The same ephemeral key signs both; the tags keep them apart.
+        let now = Utc::now().timestamp();
+        let (public, mut t) = presence_window(now + 300, now + 120);
+        assert!(!window_message(now + 300).starts_with(DOC_TAG));
+        assert!(!message("config.json", &(now + 300).to_be_bytes()).starts_with(WINDOW_TAG));
+        t.sig = Some(B64.encode([0u8; 64]));
+        assert!(!presence_window_holds(PresenceAlg::EcdsaP256Sha256, &public, &t));
+    }
+
+    #[test]
+    fn a_basic_window_token_reads_back_at_basic_strength() {
+        let _ = crate::testing::setup();
+        let ends = Utc::now() + Duration::minutes(3);
+        let token = window_token(ends).unwrap();
+        assert_eq!(window_token_expires(&token).map(|e| e.timestamp()), Some(ends.timestamp()));
+        assert!(window_token_expires(b"{}").is_none());
+    }
+
+    #[test]
+    fn riding_the_window_gives_no_signing_power() {
+        let _ = crate::testing::setup();
+        end_session();
+        assert!(can_sign());
+        note_riding_window();
+        // Even at Basic strength, a signed write now needs an approval made in this process.
+        assert!(!can_sign());
+        authorize(0, "test", false).unwrap();
+        assert!(can_sign());
+        end_session();
     }
 }

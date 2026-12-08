@@ -322,6 +322,8 @@ export interface RecentUse {
 export interface Settings {
   hello: HelloMode;
   sessionMinutes: number;
+  /** Minutes that changes to secrets from the keylo command skip the prompt after one is approved; 0 asks every time. */
+  changeWindowMinutes?: number | null;
   clipboardSeconds: number;
   auditRetentionDays: number;
   /** Types whose secrets are Keylo app only unless a secret says otherwise. */

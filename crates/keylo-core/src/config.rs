@@ -26,6 +26,9 @@ pub enum HelloMode {
 fn d_session() -> i64 {
     15
 }
+fn d_change_window() -> i64 {
+    1
+}
 fn d_clipboard() -> i64 {
     30
 }
@@ -40,6 +43,11 @@ pub struct KeyloConfig {
     pub hello: HelloMode,
     #[serde(default = "d_session")]
     pub session_minutes: i64,
+    /// After you approve an ordinary change (add, edit, move or delete a secret), further ordinary
+    /// changes go through without asking again for this many minutes. 0 asks every time. Changes to a
+    /// guard (allowlists, access keys, settings…) always ask. See [`crate::gate::ChangeKind`].
+    #[serde(default = "d_change_window")]
+    pub change_window_minutes: i64,
     #[serde(default = "d_clipboard")]
     pub clipboard_seconds: i64,
     /// Days of audit log to keep; 0 keeps everything.
@@ -138,6 +146,7 @@ impl KeyloConfig {
 
     fn clamp(&mut self) {
         self.session_minutes = self.session_minutes.clamp(1, 24 * 60);
+        self.change_window_minutes = self.change_window_minutes.clamp(0, crate::gate::MAX_CHANGE_WINDOW_MINUTES);
         self.clipboard_seconds = self.clipboard_seconds.clamp(5, 600);
         self.audit_retention_days = if self.audit_retention_days <= 0 { 0 } else { self.audit_retention_days.clamp(7, 3650) };
     }
@@ -158,6 +167,9 @@ fn audit_config_changes(dir: &Path, before: &KeyloConfig, after: &KeyloConfig) {
     }
     if before.session_minutes != after.session_minutes {
         settings.push("sessionMinutes".into());
+    }
+    if before.change_window_minutes != after.change_window_minutes {
+        settings.push("changeWindowMinutes".into());
     }
     if before.clipboard_seconds != after.clipboard_seconds {
         settings.push("clipboardSeconds".into());

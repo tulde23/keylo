@@ -31,7 +31,7 @@ in which someone, or something, can use secrets without checking again. Keylo al
 screen locks**. Shortening the session takes effect at once.
 
 <figure class="diagram" data-diagram="session">
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 190" role="img" aria-label="In session mode, one identity check opens a 15-minute window in which running commands and agent uses don&#x27;t ask again. Showing a value and every change still ask, inside the window too. The window ends after 15 minutes or when your screen locks.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 190" role="img" aria-label="In session mode, one identity check opens a 15-minute window in which running commands and agent uses don&#x27;t ask again. Showing a value and changing a rule still ask, inside the window too. The window ends after 15 minutes or when your screen locks.">
 <defs><marker id="session-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C4B5FD"/></marker><marker id="session-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#F87171"/></marker><marker id="session-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8C869B"/></marker></defs>
 <line x1="40" y1="80" x2="780" y2="80" stroke="#3A3548" stroke-width="2"/>
 <rect x="80" y="56" width="560" height="48" rx="10" fill="#241B3A" stroke="#6D28D9"/>
@@ -65,13 +65,37 @@ except Never:
 
 - **Showing a value** in the terminal (`keylo get`, `keylo otp`). A program running as you can't
   silently read a value out of an unlocked vault.
-- **Every change**: adding, editing, moving or deleting a secret; changing egress or command rules or
-  a folder's rules; sync, headless and vault-provider changes; creating an access key; lowering the
+- **Every change to a rule or setting**: egress or command rules, a secret's or folder's rules,
+  app-only, sync, headless and vault-provider changes, access keys, apps, settings, and the
   identity-check mode. A program can't quietly remove a rule and then walk through the gap.
+- **Changes to secrets**: adding, editing, moving or deleting one. These ask too, but a few in a row
+  ask only once (see below).
 - **Bulk export and import** are in the desktop app only, behind its check. A whole-vault plain-text
   dump is never one command away.
 
 On Windows and macOS, the approval for a rule change is also what [signs it](/docs/security/signed-policy/).
+
+## Changes in a row
+
+Adding twelve secrets from the terminal shouldn't take twelve checks. After you approve a change to
+a secret with `keylo set`, `edit`, `mv`, `rm`, `otp --set` or `link`, more changes like it go
+through without asking for **1 minute** (you can set it longer). This is the **change window**.
+
+- It covers changes to a secret's data only. A command that also touches a rule (`--allow`, a move
+  that changes which folder rules apply, deleting a secret that has its own rules) still asks.
+- It ends after its length, when Keylo locks (`keylo lock`, or your screen locks), or when the
+  session ends, whichever comes first. `keylo status` shows when it ends.
+- It works only in **Session** mode, and never inside a [`keylo shell`](/docs/security/command-isolation/#the-sandbox) sandbox.
+- Every change is still in the activity log.
+- Set its length with `keylo config change-window-minutes N` (0 to 60), or in **Settings → General**.
+  `0` asks for every change, as before.
+
+The tradeoff: while the window is open, a program running as you can also add, change or delete
+secrets without a prompt. It still can't read a value, change a rule or settings, or make an access
+key. Where your approval [signs rule changes](/docs/security/signed-policy/) (Windows Hello, Touch
+ID), it signs the window too, so a program can't open one by itself. Riding the window never lets it
+sign a rule change. If you'd rather approve each
+change, set it to `0`.
 
 ## Approvals for agents
 
