@@ -541,6 +541,11 @@ RustBuffer uniffi_keylo_ffi_fn_method_vault_passkeys_for_site(uint64_t ptr, Rust
 void uniffi_keylo_ffi_fn_method_vault_set_sync_location(uint64_t ptr, RustBuffer location, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SYNC_APPROVE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SYNC_APPROVE
+RustBuffer uniffi_keylo_ffi_fn_method_vault_sync_approve(uint64_t ptr, RustBuffer device_id, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SYNC_CONNECTED
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SYNC_CONNECTED
 int8_t uniffi_keylo_ffi_fn_method_vault_sync_connected(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -579,6 +584,11 @@ RustBuffer uniffi_keylo_ffi_fn_method_vault_sync_now(uint64_t ptr, RustCallStatu
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SYNC_PENDING_DELETIONS
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SYNC_PENDING_DELETIONS
 RustBuffer uniffi_keylo_ffi_fn_method_vault_sync_pending_deletions(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SYNC_REMOVE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SYNC_REMOVE
+RustBuffer uniffi_keylo_ffi_fn_method_vault_sync_remove(uint64_t ptr, RustBuffer device_id, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SYNC_RENAME_DEVICE
@@ -1251,6 +1261,12 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_set_sync_location(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SYNC_APPROVE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SYNC_APPROVE
+uint16_t uniffi_keylo_ffi_checksum_method_vault_sync_approve(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SYNC_CONNECTED
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SYNC_CONNECTED
 uint16_t uniffi_keylo_ffi_checksum_method_vault_sync_connected(void
@@ -1296,6 +1312,12 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_sync_now(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SYNC_PENDING_DELETIONS
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SYNC_PENDING_DELETIONS
 uint16_t uniffi_keylo_ffi_checksum_method_vault_sync_pending_deletions(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SYNC_REMOVE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SYNC_REMOVE
+uint16_t uniffi_keylo_ffi_checksum_method_vault_sync_remove(void
     
 );
 #endif

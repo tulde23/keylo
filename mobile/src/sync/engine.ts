@@ -171,7 +171,11 @@ export function syncState(): PhoneSyncState {
   return { status, location, problem };
 }
 
-/** Joins the vault in `loc` with the code (or its link), as a new device; remembers `loc` when it works. */
+/**
+ * Joins the vault in `loc` with the code (or its link), as a new device; remembers `loc` when it
+ * works. The phone then waits (`report.waiting`) until a device that already syncs approves it;
+ * the background sync picks up the vault key once it has.
+ */
 export async function join(loc: SyncLocation, code: string, deviceName: string): Promise<SyncReport> {
   connectedTo = '';
   const report = await withFolder(loc, () => getVault().syncJoin(code, deviceName));
@@ -224,6 +228,29 @@ export async function restoreMissing(): Promise<number> {
     // The result is in the status.
   }
   return n ?? 0;
+}
+
+/**
+ * Approves a device asking to join (the screen has confirmed it's you), then syncs. Writes the
+ * folder: the list of devices in this phone's file, and the new device's key.
+ */
+export async function approve(deviceId: string): Promise<SyncReport> {
+  const report = await withFolder(requireLocation(), () => getVault().syncApprove(deviceId));
+  markSynced();
+  announce(report);
+  return report!;
+}
+
+/**
+ * Removes a device, or turns down one asking to join (the screen has confirmed it's you), then
+ * syncs. Writes a new vault key to the folder and deletes the device's file there; the write-back
+ * after the call sends both, the deletion included.
+ */
+export async function removeDevice(deviceId: string): Promise<SyncReport> {
+  const report = await withFolder(requireLocation(), () => getVault().syncRemove(deviceId));
+  markSynced();
+  announce(report);
+  return report!;
 }
 
 /** Stops syncing on this device (removing its file from the folder when it can). */

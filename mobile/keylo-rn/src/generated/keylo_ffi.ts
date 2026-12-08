@@ -2037,7 +2037,27 @@ export type SyncDevice = {
     name: string,
     platform: string,
     syncedAtMs: bigint,
-    thisDevice: boolean
+    thisDevice: boolean,
+    /**
+     * "trusted", "waiting" (asked to join, not approved yet) or "removed".
+     */
+    standing: string,
+    /**
+     * Waiting: this phone can check its request and approve it.
+     */
+    canApprove: boolean,
+    /**
+     * Waiting: how it asked ("code": with a join code; "key": it already had the vault key).
+     */
+    joinedWith?: string,
+    /**
+     * Its file in the folder is older than one this phone already read.
+     */
+    rolledBack: boolean,
+    /**
+     * It hasn't synced for two weeks or more.
+     */
+    stale: boolean
 }
 
 /**
@@ -2065,7 +2085,12 @@ const FfiConverterTypeSyncDevice = (() => {
                 name: FfiConverterString.readFromCursor(c), 
                 platform: FfiConverterString.readFromCursor(c), 
                 syncedAtMs: FfiConverterInt64.readFromCursor(c), 
-                thisDevice: FfiConverterBool.readFromCursor(c)
+                thisDevice: FfiConverterBool.readFromCursor(c), 
+                standing: FfiConverterString.readFromCursor(c), 
+                canApprove: FfiConverterBool.readFromCursor(c), 
+                joinedWith: FfiConverterOptionalString.readFromCursor(c), 
+                rolledBack: FfiConverterBool.readFromCursor(c), 
+                stale: FfiConverterBool.readFromCursor(c)
             };
         }
         writeIntoCursor(value: TypeName, c: UniffiCursor): void {
@@ -2074,13 +2099,23 @@ const FfiConverterTypeSyncDevice = (() => {
             FfiConverterString.writeIntoCursor(value.platform, c);
             FfiConverterInt64.writeIntoCursor(value.syncedAtMs, c);
             FfiConverterBool.writeIntoCursor(value.thisDevice, c);
+            FfiConverterString.writeIntoCursor(value.standing, c);
+            FfiConverterBool.writeIntoCursor(value.canApprove, c);
+            FfiConverterOptionalString.writeIntoCursor(value.joinedWith, c);
+            FfiConverterBool.writeIntoCursor(value.rolledBack, c);
+            FfiConverterBool.writeIntoCursor(value.stale, c);
         }
         allocationSize(value: TypeName): number {
             return FfiConverterString.allocationSize(value.id) +
              FfiConverterString.allocationSize(value.name) +
              FfiConverterString.allocationSize(value.platform) +
              FfiConverterInt64.allocationSize(value.syncedAtMs) +
-             FfiConverterBool.allocationSize(value.thisDevice);
+             FfiConverterBool.allocationSize(value.thisDevice) +
+             FfiConverterString.allocationSize(value.standing) +
+             FfiConverterBool.allocationSize(value.canApprove) +
+             FfiConverterOptionalString.allocationSize(value.joinedWith) +
+             FfiConverterBool.allocationSize(value.rolledBack) +
+             FfiConverterBool.allocationSize(value.stale);
             
         }
     };
@@ -2390,6 +2425,23 @@ export type SyncReport = {
      */
     deletedEverywhere: number,
     /**
+     * This phone isn't approved yet: it synced nothing and waits for one of the other devices to
+     * approve it.
+     */
+    waiting: boolean,
+    /**
+     * Devices asking to join that this phone can approve.
+     */
+    requests: number,
+    /**
+     * Rule changes from another device that loosen the rules here, held for review (names).
+     */
+    held: Array<string>,
+    /**
+     * Devices whose file in the folder was older than one already read: nothing from them applied.
+     */
+    rolledBack: Array<string>,
+    /**
      * In words: "3 changes received, 1 change sent."
      */
     summary: string
@@ -2423,6 +2475,10 @@ const FfiConverterTypeSyncReport = (() => {
                 devices: FfiConverterUInt32.readFromCursor(c), 
                 moved: FfiConverterSequenceTypeSyncMove.readFromCursor(c), 
                 deletedEverywhere: FfiConverterUInt32.readFromCursor(c), 
+                waiting: FfiConverterBool.readFromCursor(c), 
+                requests: FfiConverterUInt32.readFromCursor(c), 
+                held: FfiConverterSequenceString.readFromCursor(c), 
+                rolledBack: FfiConverterSequenceString.readFromCursor(c), 
                 summary: FfiConverterString.readFromCursor(c)
             };
         }
@@ -2434,6 +2490,10 @@ const FfiConverterTypeSyncReport = (() => {
             FfiConverterUInt32.writeIntoCursor(value.devices, c);
             FfiConverterSequenceTypeSyncMove.writeIntoCursor(value.moved, c);
             FfiConverterUInt32.writeIntoCursor(value.deletedEverywhere, c);
+            FfiConverterBool.writeIntoCursor(value.waiting, c);
+            FfiConverterUInt32.writeIntoCursor(value.requests, c);
+            FfiConverterSequenceString.writeIntoCursor(value.held, c);
+            FfiConverterSequenceString.writeIntoCursor(value.rolledBack, c);
             FfiConverterString.writeIntoCursor(value.summary, c);
         }
         allocationSize(value: TypeName): number {
@@ -2444,6 +2504,10 @@ const FfiConverterTypeSyncReport = (() => {
              FfiConverterUInt32.allocationSize(value.devices) +
              FfiConverterSequenceTypeSyncMove.allocationSize(value.moved) +
              FfiConverterUInt32.allocationSize(value.deletedEverywhere) +
+             FfiConverterBool.allocationSize(value.waiting) +
+             FfiConverterUInt32.allocationSize(value.requests) +
+             FfiConverterSequenceString.allocationSize(value.held) +
+             FfiConverterSequenceString.allocationSize(value.rolledBack) +
              FfiConverterString.allocationSize(value.summary);
             
         }
@@ -2466,7 +2530,16 @@ export type SyncStatus = {
     /**
      * Why the folder couldn't be read, if it couldn't.
      */
-    problem?: string
+    problem?: string,
+    /**
+     * This phone's standing: "trusted", "waiting" (joined, not approved yet) or "removed".
+     */
+    standing: string,
+    /**
+     * Trusted, but without the vault's newest key yet (a device was removed elsewhere): it arrives
+     * when another device syncs.
+     */
+    waitingForKey: boolean
 }
 
 /**
@@ -2495,7 +2568,9 @@ const FfiConverterTypeSyncStatus = (() => {
                 deviceName: FfiConverterString.readFromCursor(c), 
                 last: FfiConverterOptionalTypeSyncLast.readFromCursor(c), 
                 devices: FfiConverterSequenceTypeSyncDevice.readFromCursor(c), 
-                problem: FfiConverterOptionalString.readFromCursor(c)
+                problem: FfiConverterOptionalString.readFromCursor(c), 
+                standing: FfiConverterString.readFromCursor(c), 
+                waitingForKey: FfiConverterBool.readFromCursor(c)
             };
         }
         writeIntoCursor(value: TypeName, c: UniffiCursor): void {
@@ -2505,6 +2580,8 @@ const FfiConverterTypeSyncStatus = (() => {
             FfiConverterOptionalTypeSyncLast.writeIntoCursor(value.last, c);
             FfiConverterSequenceTypeSyncDevice.writeIntoCursor(value.devices, c);
             FfiConverterOptionalString.writeIntoCursor(value.problem, c);
+            FfiConverterString.writeIntoCursor(value.standing, c);
+            FfiConverterBool.writeIntoCursor(value.waitingForKey, c);
         }
         allocationSize(value: TypeName): number {
             return FfiConverterString.allocationSize(value.location) +
@@ -2512,7 +2589,9 @@ const FfiConverterTypeSyncStatus = (() => {
              FfiConverterString.allocationSize(value.deviceName) +
              FfiConverterOptionalTypeSyncLast.allocationSize(value.last) +
              FfiConverterSequenceTypeSyncDevice.allocationSize(value.devices) +
-             FfiConverterOptionalString.allocationSize(value.problem);
+             FfiConverterOptionalString.allocationSize(value.problem) +
+             FfiConverterString.allocationSize(value.standing) +
+             FfiConverterBool.allocationSize(value.waitingForKey);
             
         }
     };
@@ -4158,6 +4237,12 @@ export interface VaultLike {
     settings(): MobileSettings;
     status(): VaultStatus;
 /**
+ * Approves a device asking to join (one this phone can check: `can_approve`): puts it on the
+ * list of trusted devices and sends it the vault key, then syncs. The app confirms it's you
+ * first (the identity check), as for deleting secrets on every device.
+ */
+    syncApprove(deviceId: string) /*throws*/: SyncReport;
+/**
  * Whether a store is set.
  */
     syncConnected(): boolean;
@@ -4172,8 +4257,10 @@ export interface VaultLike {
     syncDisconnect(): void;
 /**
  * Joins the vault in the connected folder with a join code (or its link), as a new device named
- * `device_name`, then syncs: this phone's secrets merge in as in any sync (where another device
- * has a different secret with the same name, theirs wins and the phone's is kept as a copy).
+ * `device_name`. The phone then waits (`waiting` in the report) until a device that already
+ * syncs approves it; its next sync after that gets the vault key, and this phone's secrets
+ * merge in as in any sync (where another device has a different secret with the same name,
+ * theirs wins and the phone's is kept as a copy).
  */
     syncJoin(code: string, deviceName: string) /*throws*/: SyncReport;
 /**
@@ -4194,6 +4281,13 @@ export interface VaultLike {
  * The secrets deleted here that a sync would delete everywhere, for review. Reads only.
  */
     syncPendingDeletions() /*throws*/: SyncPendingDeletions;
+/**
+ * Removes another device for good, or turns down one asking to join: takes it off the list of
+ * trusted devices, makes a new vault key that only the remaining devices get, deletes its file
+ * from the folder, then syncs. It keeps what it already had but can't read anything new. The
+ * app confirms it's you first.
+ */
+    syncRemove(deviceId: string) /*throws*/: SyncReport;
     syncRenameDevice(name: string) /*throws*/: void;
 /**
  * Brings back the secrets deleted here that aren't synced, from their copies in the folder.
@@ -5202,6 +5296,29 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
+ * Approves a device asking to join (one this phone can check: `can_approve`): puts it on the
+ * list of trusted devices and sends it the vault key, then syncs. The app confirms it's you
+ * first (the identity check), as for deleting secrets on every device.
+ */
+    syncApprove(deviceId: string): SyncReport /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_sync_approve(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(deviceId, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeSyncReport.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
  * Whether a store is set.
  */
     syncConnected(): boolean {
@@ -5251,8 +5368,10 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     
 /**
  * Joins the vault in the connected folder with a join code (or its link), as a new device named
- * `device_name`, then syncs: this phone's secrets merge in as in any sync (where another device
- * has a different secret with the same name, theirs wins and the phone's is kept as a copy).
+ * `device_name`. The phone then waits (`waiting` in the report) until a device that already
+ * syncs approves it; its next sync after that gets the vault key, and this phone's secrets
+ * merge in as in any sync (where another device has a different secret with the same name,
+ * theirs wins and the phone's is kept as a copy).
  */
     syncJoin(code: string, deviceName: string): SyncReport /*throws*/ {
     const __rb: Uint8Array = uniffiCaller.rustCallWithError(
@@ -5342,6 +5461,30 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     );
     try {
         return FfiConverterTypeSyncPendingDeletions.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Removes another device for good, or turns down one asking to join: takes it off the list of
+ * trusted devices, makes a new vault key that only the remaining devices get, deletes its file
+ * from the folder, then syncs. It keeps what it already had but can't read anything new. The
+ * app confirms it's you first.
+ */
+    syncRemove(deviceId: string): SyncReport /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_sync_remove(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(deviceId, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeSyncReport.lift(__rb);
     } finally {
         nativeModule().rustbuffer_free(__rb);
     }
@@ -5863,6 +6006,9 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_status() !== 24797) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_status");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_approve() !== 21406) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_approve");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_connected() !== 2182) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_connected");
     }
@@ -5872,7 +6018,7 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_disconnect() !== 29988) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_disconnect");
     }
-    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_join() !== 50350) {
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_join() !== 12516) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_join");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_leave() !== 60224) {
@@ -5886,6 +6032,9 @@ function uniffiEnsureInitialized() {
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_pending_deletions() !== 2022) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_pending_deletions");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_remove() !== 38066) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_remove");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_rename_device() !== 20676) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_rename_device");

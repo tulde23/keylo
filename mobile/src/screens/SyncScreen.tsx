@@ -3,8 +3,9 @@
  * already syncs with (in Google Drive or iCloud Drive). Optional: Keylo works without it.
  *
  * Not set up: three short steps, then join (scan the computer's QR code or paste its code, choose
- * the same folder). Set up: how the last sync went, Sync now, the mass-deletion guard's review,
- * and stopping.
+ * the same folder). Joined: waiting until a device that already syncs approves this one. Set up:
+ * how the last sync went, Sync now, the mass-deletion guard's review, the devices (approve or turn
+ * down one asking to join, remove one), and stopping.
  */
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
@@ -12,7 +13,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { syncCodeFromText, type SyncPendingDeletions, type SyncReport } from 'keylo-rn';
+import { syncCodeFromText, type SyncDevice, type SyncPendingDeletions, type SyncReport } from 'keylo-rn';
 
 import { authenticate, errorText, getVault } from '../keylo';
 import type { Routes } from '../navigation';
@@ -91,6 +92,21 @@ function ago(ms: number): string {
 }
 
 const DEFAULT_NAME = Platform.OS === 'ios' ? (Platform.isPad ? 'iPad' : 'iPhone') : 'Android phone';
+/** What this device is, in a sentence ("approve this phone"). */
+const THIS_KIND = Platform.OS === 'ios' && Platform.isPad ? 'iPad' : 'phone';
+
+function day(ms: number): string {
+  return new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+/** A device's line in the list: where it stands, and when it last synced. */
+function deviceLine(d: SyncDevice): string {
+  if (d.standing === 'waiting') return d.thisDevice ? 'Waiting for approval' : 'Asks to join';
+  if (d.standing === 'removed') return 'Removed';
+  const when = Number(d.syncedAtMs);
+  const parts = [d.platform, d.stale ? `hasn't synced since ${day(when)}` : ago(when)].filter(Boolean);
+  return parts.join(', ');
+}
 
 // --------------------------------------------------------------------------- the screen
 
@@ -264,8 +280,8 @@ function SetUp({ initialCode, onJoined }: { initialCode?: string; onJoined: () =
       </Card>
 
       <Para t={t} small>
-        Secrets already on this device are kept and sent to your other devices. If your computer has a different secret with the same name, the computer's is used and
-        this device's is kept as "… (conflict …)".
+        After you join, approve this {THIS_KIND} on your computer (Settings → Sync). Then secrets already on this device are kept and sent to your other devices. If
+        your computer has a different secret with the same name, the computer's is used and this device's is kept as "… (conflict …)".
       </Para>
       {error && <Notice text={error} kind="danger" />}
       <Button title="Join" icon="sync" onPress={go} busy={busy} testID="sync-join" style={!validCode || !loc ? { opacity: 0.5 } : undefined} />
@@ -359,19 +375,94 @@ function Synced({ state, reload, changed }: { state: engine.PhoneSyncState; relo
     });
   };
 
+  /** Approve, turn down or remove another device: asks, then checks it's you. */
+  const approveDevice = (d: SyncDevice) =>
+    showAlert(`Approve ${d.name}?`, 'Approve only a device you just set up yourself. It gets all your synced secrets.', [
+      { text: 'Approve', onPress: () => void confirmed(`Approve ${d.name}`, 'approve', () => engine.approve(d.id)) },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+
+  const turnDown = (d: SyncDevice) =>
+    showAlert(`Turn down ${d.name}?`, "It won't sync. To try again, it needs a new code from a device that already syncs.", [
+      { text: 'Turn down', style: 'destructive', onPress: () => void confirmed(`Turn down ${d.name}`, 'remove', () => engine.removeDevice(d.id)) },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+
+  const removeDevice = (d: SyncDevice) =>
+    showAlert(
+      `Remove ${d.name}?`,
+      `Keylo makes a new key for your synced secrets and gives it only to your other devices. ${d.name} keeps what it already has, but can't read anything new.`,
+      [
+        { text: 'Remove', style: 'destructive', onPress: () => void confirmed(`Remove ${d.name} from sync`, 'remove', () => engine.removeDevice(d.id)) },
+        { text: 'Cancel', style: 'cancel' },
+      ],
+    );
+
+  const confirmed = async (reason: string, what: string, f: () => Promise<SyncReport>) => {
+    const auth = await authenticate(reason);
+    if (!auth.ok) {
+      if (!auth.canceled) setError(auth.message);
+      return;
+    }
+    await act(what, async () => setReport(await f()));
+  };
+
   const stop = () =>
     showAlert('Stop syncing on this device?', "This device's secrets stay here, and stay on your other devices. Changes stop going between them.", [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Stop syncing', style: 'destructive', onPress: () => void act('leave', engine.leave) },
     ]);
 
+  const waiting = status.standing === 'waiting';
+  const removed = status.standing === 'removed';
+  const trusted = status.standing === 'trusted';
+  const others = status.devices.filter((d) => !d.thisDevice);
+  const asking = others.filter((d) => d.standing === 'waiting');
+
   return (
     <>
       <Card title="SYNC">
         <Row first label="Folder" value={state.location ? engine.locationLabel(state.location) : status.location} />
-        <Row label="Status" value={lastLine} />
-        {last && <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}><Para t={t} small>{last.summary}</Para></View>}
+        <Row label="Status" value={waiting ? 'Waiting for approval' : removed ? 'Removed' : lastLine} />
+        {last && !waiting && !removed && <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}><Para t={t} small>{last.summary}</Para></View>}
       </Card>
+
+      {waiting && (
+        <Card title="WAITING FOR APPROVAL">
+          <View style={{ padding: 14, gap: 8 }}>
+            <Para t={t}>Waiting for approval. On a device that already syncs, open Settings → Sync and approve this {THIS_KIND}.</Para>
+            <Para t={t} small>Nothing syncs until then. Once it's approved, tap Sync now.</Para>
+          </View>
+        </Card>
+      )}
+      {removed && (
+        <Card title="REMOVED FROM SYNC">
+          <View style={{ padding: 14, gap: 8 }}>
+            <Para t={t}>
+              This {THIS_KIND} was removed on another device. It keeps the secrets it already has, but it gets nothing new and can't send changes.
+            </Para>
+            <Para t={t} small>To sync again, stop syncing here, then join with a new code from a device that still syncs.</Para>
+          </View>
+        </Card>
+      )}
+      {trusted && status.waitingForKey && (
+        <Notice text="A device was removed, so your synced secrets have a new key. This device gets it the next time one of your other devices syncs." />
+      )}
+
+      {report && report.rolledBack.length > 0 && (
+        <Notice
+          kind="danger"
+          text={`Ignored an older copy of ${report.rolledBack.join(', ')}'s file in the sync folder, so nothing from it was used. This clears up when that device syncs again.`}
+        />
+      )}
+      {report && report.held.length > 0 && (
+        <Notice
+          text={`Another device loosened the rules for ${report.held.join(', ')}. This device keeps the stricter rules for now.`}
+        />
+      )}
+      {trusted && report && report.requests > 0 && asking.some((d) => d.canApprove) && (
+        <Notice text={report.requests === 1 ? 'A device asks to join. You can approve it below.' : `${report.requests} devices ask to join. You can approve them below.`} />
+      )}
 
       {report && report.moved.length > 0 && (
         <Card title="MOVED ON ANOTHER DEVICE">
@@ -429,9 +520,44 @@ function Synced({ state, reload, changed }: { state: engine.PhoneSyncState; relo
       <Button title="Sync now" icon="sync" onPress={() => void act('sync', engine.syncNow)} busy={busy === 'sync'} testID="sync-now" />
 
       {status.devices.length > 0 && (
-        <Card title="DEVICES">
+        <Card
+          title="DEVICES"
+          footer={trusted && others.some((d) => d.standing === 'trusted') ? 'Tap a device to remove it.' : undefined}
+        >
           {status.devices.map((d, i) => (
-            <Row key={d.id} first={i === 0} label={d.thisDevice ? `${d.name} (this device)` : d.name} value={`${d.platform}, ${ago(Number(d.syncedAtMs))}`} />
+            <View key={d.id} style={i > 0 ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border } : undefined}>
+              <Row
+                first
+                label={d.thisDevice ? `${d.name} (this device)` : d.name}
+                value={deviceLine(d)}
+                onPress={trusted && !d.thisDevice && d.standing === 'trusted' ? () => removeDevice(d) : undefined}
+              />
+              {d.rolledBack && (
+                <View style={{ paddingHorizontal: 16, paddingBottom: 10 }}>
+                  <Text style={{ color: t.danger, fontSize: 13 }}>Its file in the folder is older than one Keylo already read, so it was ignored until it syncs again.</Text>
+                </View>
+              )}
+              {trusted && d.stale && !d.rolledBack && (
+                <View style={{ paddingHorizontal: 16, paddingBottom: 10 }}>
+                  <Para t={t} small>Not in use any more? Remove it.</Para>
+                </View>
+              )}
+              {trusted && !d.thisDevice && d.standing === 'waiting' && (
+                <View style={{ paddingHorizontal: 14, paddingBottom: 14, gap: 8 }}>
+                  {d.canApprove ? (
+                    <Para t={t} small>
+                      {d.joinedWith === 'key'
+                        ? 'It synced before devices needed approval. Approve it if it is yours.'
+                        : 'It joined with a code from this device. Approve it if you just set it up.'}
+                    </Para>
+                  ) : (
+                    <Para t={t} small>Approve it on the device that showed its code.</Para>
+                  )}
+                  {d.canApprove && <Button title="Approve" onPress={() => approveDevice(d)} busy={busy === 'approve'} />}
+                  <Button title="Turn down" kind="danger" onPress={() => turnDown(d)} busy={busy === 'remove'} />
+                </View>
+              )}
+            </View>
           ))}
         </Card>
       )}
