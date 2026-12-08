@@ -20,6 +20,14 @@
 //!
 //! Two writes happen without you, and are safe unsigned: revoking access keys goes to
 //! `revocations.json` (it can only remove keys), and bookkeeping goes to `state.json`.
+//!
+//! **Sync.** Folder rules and each secret's rules also arrive from your other devices, where they were
+//! changed in Keylo (and approved there). They apply here without a review: the sync layer notes the
+//! exact content it delivered in a ledger under this device's data protection (`policy-synced.bin`),
+//! which reading honors like a signature. A change made outside Keylo on any device is still caught
+//! there, and isn't sent. The ledger is only as strong as the data protection it's kept under (Basic
+//! strength), and so is the sync key: with sync on, a program running as you that targets Keylo can
+//! change folder and secret rules here without a prompt. See `accept_synced_document`.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -179,7 +187,11 @@ pub fn authorize(owner: isize, message: &str, prompt_off: bool) -> Result<()> {
         }
         *SESSION.lock().unwrap() = Some(Session { strength: Strength::Presence, expires, key_id: key_id_of(&public), eph: Some((eph, cert, cert_sig)) });
         // secret-policy.json is one of the documents, so each secret's policy is re-signed here too.
+        // What sync delivered is signed now as well, at the new strength.
         for (path, bytes) in upgrading {
+            if let Some(dir) = path.parent() {
+                update_synced(dir, |s| drop(s.docs.remove(&label_of(&path))))?;
+            }
             write_one(&path, &bytes)?;
         }
         return Ok(());
@@ -280,9 +292,23 @@ pub fn secret_digest(egress: &[String], commands: &[String], visibility: Option<
     hex::encode(Sha256::digest(text.as_bytes()))
 }
 
-/// The signed fingerprints, and whether they can be trusted (`false`: changed outside Keylo with no
-/// good copy, so every secret with a policy is treated as tampered).
+/// The signed fingerprints, with what sync delivered since laid over them, and whether they can be
+/// trusted (`false`: changed outside Keylo with no good copy, so every secret with a policy is
+/// treated as tampered).
 pub fn secret_policies_in(dir: &Path) -> (BTreeMap<String, String>, bool) {
+    let (mut map, trusted) = signed_secret_policies(dir);
+    for (name, digest) in load_synced(dir).secrets {
+        if digest.is_empty() {
+            map.remove(&name);
+        } else {
+            map.insert(name, digest);
+        }
+    }
+    (map, trusted)
+}
+
+/// The fingerprints `secret-policy.json` itself holds (verified), without the sync ledger.
+fn signed_secret_policies(dir: &Path) -> (BTreeMap<String, String>, bool) {
     match read(&dir.join(SECRET_POLICY_FILE)) {
         Ok((bytes, status)) => {
             let map = bytes.and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
@@ -322,7 +348,8 @@ pub fn set_secret_policy_in(dir: &Path, name: &str, policy: Option<(&[String], &
     if before.unwrap_or_default() == digest && path.exists() {
         return Ok(());
     }
-    write(&path, &serde_json::to_vec_pretty(&map).unwrap())
+    write(&path, &serde_json::to_vec_pretty(&map).unwrap())?;
+    fold_synced_secrets(dir)
 }
 
 /// Moves a secret's entry to its new name (a rename or move). Whatever `to` had (a secret the move
@@ -338,7 +365,115 @@ pub fn rename_secret_policy_in(dir: &Path, from: &str, to: &str) -> Result<()> {
     if let Some(d) = moved {
         map.insert(to.to_lowercase(), d);
     }
-    write(&path, &serde_json::to_vec_pretty(&map).unwrap())
+    write(&path, &serde_json::to_vec_pretty(&map).unwrap())?;
+    fold_synced_secrets(dir)
+}
+
+// ---- policy that arrived by sync ----
+//
+// A change made in Keylo on one of your synced devices was approved there. When it arrives here by
+// sync (in a device file sealed with the vault key, so only a device holding that key wrote it), it
+// takes effect without a review: its content is noted in a ledger kept under this device's data
+// protection, and reading honors the ledger as it honors a signature. The ledger names exact content
+// (a document's signed part, a secret's policy digest), so anything else, such as a hand edit made
+// afterwards, is still caught. A signed write here supersedes the ledger's entries for what it signs.
+
+const SYNCED_FILE: &str = "policy-synced.bin";
+/// The policy documents sync carries. Only these can be vouched for by the ledger: access keys
+/// (`config.json`) and sandbox profiles never come from another device.
+const SYNCED_DOCUMENTS: &[&str] = &["categories.json"];
+const SYNCED_ENTROPY: &[u8] = b"keylo-policy-synced:v1";
+
+#[derive(Default, Serialize, Deserialize, PartialEq)]
+struct Synced {
+    /// Document → its signed part as it arrived (base64), or `None`: the document was deleted by sync.
+    #[serde(default)]
+    docs: BTreeMap<String, Option<String>>,
+    /// Secret (lowercased) → its policy digest as it arrived ("": no policy).
+    #[serde(default)]
+    secrets: BTreeMap<String, String>,
+}
+
+fn load_synced(dir: &Path) -> Synced {
+    let Ok(data) = fs::read(dir.join(SYNCED_FILE)) else { return Synced::default() };
+    platform::current().data_protector().unprotect(&data, SYNCED_ENTROPY).ok().and_then(|p| serde_json::from_slice(&p).ok()).unwrap_or_default()
+}
+
+fn save_synced(dir: &Path, s: &Synced) -> Result<()> {
+    let path = dir.join(SYNCED_FILE);
+    if s.docs.is_empty() && s.secrets.is_empty() {
+        let _ = fs::remove_file(path);
+        return Ok(());
+    }
+    fs::create_dir_all(dir)?;
+    let protected = platform::current().data_protector().protect(&serde_json::to_vec(s).unwrap(), SYNCED_ENTROPY)?;
+    write_atomic(&path, &protected)
+}
+
+fn update_synced(dir: &Path, f: impl FnOnce(&mut Synced)) -> Result<()> {
+    let mut s = load_synced(dir);
+    let before = serde_json::to_vec(&s).unwrap();
+    f(&mut s);
+    if serde_json::to_vec(&s).unwrap() == before {
+        return Ok(());
+    }
+    save_synced(dir, &s)
+}
+
+/// The signed part of a document as sync delivered it: `Some(None)` when sync deleted it.
+fn synced_doc(dir: &Path, label: &str) -> Option<Option<Vec<u8>>> {
+    if !SYNCED_DOCUMENTS.contains(&label) {
+        return None;
+    }
+    load_synced(dir).docs.get(label).map(|c| c.as_ref().map(|c| B64.decode(c).unwrap_or_default()))
+}
+
+/// Takes a policy document that arrived by sync from a paired device (`None`: sync deleted it) as
+/// made in Keylo: it reads as verified here, with no approval. The caller writes the file itself.
+pub fn accept_synced_document(path: &Path, bytes: Option<&[u8]>) -> Result<()> {
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let label = label_of(path);
+    if !SYNCED_DOCUMENTS.contains(&label.as_str()) || !enabled_in(dir) {
+        return Ok(());
+    }
+    let part = bytes.map(|b| covered(&label, b));
+    // What the signature here already covers needs no entry.
+    let signed = match &part {
+        Some(p) => read_sig(path).is_some_and(|s| verify(dir, &label, p, &s)),
+        None => false,
+    };
+    update_synced(dir, |s| {
+        if signed {
+            s.docs.remove(&label);
+        } else {
+            s.docs.insert(label.clone(), part.map(|p| B64.encode(p)));
+        }
+    })?;
+    REPORTED.lock().unwrap().retain(|r| r != &label);
+    Ok(())
+}
+
+/// Takes a secret's policy that arrived by sync (its [`secret_digest`]; "" for none) as made in Keylo.
+pub fn accept_synced_secret(dir: &Path, name: &str, digest: &str) -> Result<()> {
+    if !enabled_in(dir) {
+        return Ok(());
+    }
+    let key = name.trim().to_lowercase();
+    let signed = signed_secret_policies(dir).0;
+    let matches = signed.get(&key).map(String::as_str).unwrap_or("") == digest;
+    update_synced(dir, |s| {
+        if matches {
+            s.secrets.remove(&key);
+        } else {
+            s.secrets.insert(key, digest.to_string());
+        }
+    })
+}
+
+/// After a signed write of every secret's policy (which includes what sync delivered): the ledger's
+/// secret entries are in the signature now.
+pub(crate) fn fold_synced_secrets(dir: &Path) -> Result<()> {
+    update_synced(dir, |s| s.secrets.clear())
 }
 
 /// Ends the signing session (after the change it approved is written).
@@ -612,7 +747,9 @@ fn write_one(path: &Path, bytes: &[u8]) -> Result<()> {
     // A save that doesn't change what's signed (a folder's icon, a no-op) needs no new signature, and
     // so no approval.
     let dir = path.parent().unwrap_or(Path::new("."));
-    if read_sig(path).is_some_and(|s| verify(dir, &label, &part, &s)) && enabled_in(dir) {
+    // Nor does one that keeps what sync delivered (a restyle after a synced allowlist change).
+    let unchanged = read_sig(path).is_some_and(|s| verify(dir, &label, &part, &s)) || synced_doc(dir, &label) == Some(Some(part.clone()));
+    if unchanged && enabled_in(dir) {
         return write_atomic(path, bytes);
     }
     ensure_approved(describe(&label))?;
@@ -622,6 +759,8 @@ fn write_one(path: &Path, bytes: &[u8]) -> Result<()> {
     write_atomic(&sig_path(path), &envelope)?;
     let good = serde_json::to_vec(&Good { signature: s, content: B64.encode(&part) }).unwrap();
     write_atomic(&good_path(path), &good)?;
+    // The signature now covers this document as it is: what sync delivered before is superseded.
+    update_synced(dir, |s| drop(s.docs.remove(&label)))?;
     REPORTED.lock().unwrap().retain(|r| r != &label);
     Ok(())
 }
@@ -695,8 +834,15 @@ fn read_sig(path: &Path) -> Option<Signature> {
     fs::read(sig_path(path)).ok().and_then(|b| serde_json::from_slice(&b).ok())
 }
 
-/// The last good copy, if it verifies.
+/// The last good copy: what sync delivered last, if it did after the last signed write here (a
+/// document sync deleted has no allowlists), or else the signed good copy, if it verifies.
 fn read_good(path: &Path) -> Option<Vec<u8>> {
+    let label = label_of(path);
+    match synced_doc(path.parent().unwrap_or(Path::new(".")), &label) {
+        Some(Some(part)) => return Some(part),
+        Some(None) => return Some(covered(&label, b"{}")),
+        None => {}
+    }
     let g: Good = serde_json::from_slice(&fs::read(good_path(path)).ok()?).ok()?;
     let bytes = B64.decode(&g.content).ok()?;
     verify(path.parent().unwrap_or(Path::new(".")), &label_of(path), &bytes, &g.signature).then_some(bytes)
@@ -720,6 +866,13 @@ pub fn read(path: &Path) -> Result<(Option<Vec<u8>>, Status)> {
         (None, None) => !good_path(path).exists(), // never written
         _ => false,
     };
+    // Or it's what sync last delivered from a paired device (see `accept_synced_document`).
+    let ok = ok
+        || match (synced_doc(dir, &label), &on_disk) {
+            (Some(Some(part)), Some(b)) => covered(&label, b) == part,
+            (Some(None), None) => true,
+            _ => false,
+        };
     if ok {
         return Ok((on_disk, Status::Verified));
     }

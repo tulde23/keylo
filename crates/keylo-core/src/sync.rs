@@ -32,9 +32,22 @@
 //! next sync marks the old path's deletion with the path it moved to (`moved_to`). Marked
 //! deletions don't count towards the mass-deletion guard (a folder of many secrets can be moved),
 //! and a device that applies one makes its own references follow: pins, recent uses and the
-//! headless set always; access-key grants, sandbox profiles and the secret's signed rules only when
-//! it can sign without asking (otherwise they keep the old path and fail closed, as before). Devices
-//! running an older Keylo ignore the mark and see a deletion and an addition.
+//! headless set always; access-key grants and sandbox profiles only when it can sign without asking
+//! (otherwise they keep the old path and fail closed, as before). Devices running an older Keylo
+//! ignore the mark and see a deletion and an addition.
+//!
+//! **Policy.** What arrives here was made in Keylo on a paired device: a device file only opens with
+//! the vault key (AES-GCM, bound to the device id). So folder rules (`categories.json`) and each
+//! secret's rules apply as they arrive, noted in the policy ledger ([`policy::accept_synced_document`],
+//! [`policy::accept_synced_secret`]) instead of waiting for a review. In the other direction, rules
+//! changed outside Keylo here (they don't verify) are held back: the device keeps sending what was
+//! last synced, so a hand edit never reaches other devices as a change Keylo made.
+//!
+//! **Merging.** When two devices changed the same record since they last synced, the change is merged
+//! against the last synced copy (this device's own file in the folder): a secret field by field (a
+//! typed secret's fields one by one), a synced file entry by entry (each folder's settings, each
+//! type). Only a secret field changed two ways is a conflict, kept as a copy; in a file the newer
+//! change wins that field.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -766,6 +779,9 @@ struct LocalItem {
     digest: String,
     secret: Option<SecretPayload>,
     file: Option<String>,
+    /// Changed outside Keylo here (policy that doesn't verify): never sent, so a hand edit doesn't
+    /// reach other devices as if Keylo made it. They keep what was last synced.
+    held: bool,
 }
 
 /// Syncs once: reads the other devices' files, applies their changes here, and writes this device's
@@ -831,7 +847,7 @@ pub fn pending_deletions_in(dev: &Device, store: &dyn SyncStore) -> Result<Pendi
     set_links_aside(&mut state, &local_links(dev)?, &config.device_id);
     let local = read_local(dev, &key)?;
     let notes = load_move_notes(&dev.data_dir);
-    let mine = local_records(&config, &key, &mut state, &local, &notes);
+    let mine = local_records(&config, &key, &mut state, &local, &notes, &BTreeMap::new());
     let gone = deleted_here(&mine);
     let synced = synced_count(&state);
     let copies = last_copies(store, &config, &key, &gone).unwrap_or_default();
@@ -861,7 +877,7 @@ pub fn restore_missing_in(dev: &Device, store: &dyn SyncStore) -> Result<usize> 
     set_links_aside(&mut state, &local_links(dev)?, &config.device_id);
     let local = read_local(dev, &key)?;
     let notes = load_move_notes(&dev.data_dir);
-    let mine = local_records(&config, &key, &mut state, &local, &notes);
+    let mine = local_records(&config, &key, &mut state, &local, &notes, &BTreeMap::new());
     let gone = deleted_here(&mine);
     let copies = last_copies(store, &config, &key, &gone)?;
     let mut restored = 0;
@@ -886,11 +902,24 @@ fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &
     //    they belong to this device.
     let links = local_links(dev)?;
     let link_copies = set_links_aside(&mut state, &links, &config.device_id);
-    let local = read_local(dev, &key)?;
+    let mut local = read_local(dev, &key)?;
     let notes = load_move_notes(&dev.data_dir);
+    // What an older Keylo left waiting for review here although another device made it in Keylo:
+    // it's exactly what sync delivered, so it's taken as that device made it.
+    for (k, item) in local.iter_mut().filter(|(_, i)| i.held) {
+        let delivered = state.base.get(k).is_some_and(|b| !b.deleted && b.by != config.device_id && b.digest == item.digest);
+        if delivered {
+            match accept_delivered(dev, k, item) {
+                Ok(()) => item.held = false,
+                Err(e) => report.errors.push(format!("{}: {e}", display_key(k))),
+            }
+        }
+    }
+    // This device's file as the last sync wrote it: the content each key had then (the merge base).
+    let previous = own_previous(store, config, &key);
 
     // 2. This device's records: unchanged since the last sync keep their version; changes get a new one.
-    let mut mine = local_records(config, &key, &mut state, &local, &notes);
+    let mut mine = local_records(config, &key, &mut state, &local, &notes, &previous);
     report.sent = mine.values().filter(|(_, changed)| *changed).count();
 
     // A store that was emptied (a reinstalled OS, a reset keychain) with this device's sync state
@@ -966,8 +995,8 @@ fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &
         );
     }
 
-    // Moves arriving from another device: carry this device's signed rules for the old path to the
-    // new one first (when it can sign without asking), so the moved secret's rules still verify.
+    // Moves arriving from another device, so this device's own references can follow them. (The moved
+    // secret's rules arrive with it, made in Keylo, and apply as they are: see `save_synced`.)
     let mut moves_in: Vec<(String, String)> = Vec::new();
     for (k, r) in &theirs {
         let Some(to) = r.moved_to.as_ref().filter(|_| r.deleted && k.starts_with("secret:")) else { continue };
@@ -977,13 +1006,6 @@ fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &
         }
         let Some(new) = theirs.get(to).filter(|t| !t.deleted).and_then(|t| t.secret.as_ref()).map(|p| p.name.clone()) else { continue };
         moves_in.push((old, new));
-    }
-    if !moves_in.is_empty() && policy::enabled_in(&dev.data_dir) && policy::can_sign() {
-        for (old, new) in &moves_in {
-            if let Err(e) = policy::rename_secret_policy_in(&dev.data_dir, old, new) {
-                report.errors.push(format!("the rules of '{old}' (moved to '{new}'): {e}"));
-            }
-        }
     }
 
     // 4. Merge. What's applied here goes in the audit log as one "sync-apply" entry, from the
@@ -1000,7 +1022,8 @@ fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &
     let mut merged: BTreeMap<String, Record> = BTreeMap::new();
     let mut new_base: HashMap<String, Meta> = HashMap::new();
     for k in all_keys {
-        let base = state.base.get(&k);
+        let base = state.base.get(&k).cloned();
+        let base = base.as_ref();
         let ours = mine.get(&k);
         let remote = theirs.get(&k);
         let (winner, loser) = match (ours, remote) {
@@ -1023,8 +1046,20 @@ fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &
                     // other side is a concurrent edit: it's kept as a copy (unless it's a deletion).
                     let remote_changed = base.is_none_or(|b| r.version != b.version || r.by != b.by);
                     let (w, other) = if r.newer_than(l) { (r, l) } else { (l, r) };
-                    let lost = (*changed && remote_changed && !other.deleted).then(|| other.clone());
-                    (w.clone(), lost)
+                    // Both changed it: changes to different fields (of a secret, or different folders
+                    // and types in a file) are merged; only the same field changed two ways conflicts.
+                    let merged = (*changed && remote_changed && !l.deleted && !r.deleted)
+                        .then(|| previous.get(&k).filter(|p| !p.deleted && base.is_some_and(|b| p.version == b.version && p.by == b.by)))
+                        .flatten()
+                        .and_then(|p| merge_records(&key, &k, p, l, r, r.newer_than(l)));
+                    if let Some(mut m) = merged {
+                        m.version = state.tick();
+                        m.by = config.device_id.clone();
+                        (m, None)
+                    } else {
+                        let lost = (*changed && remote_changed && !other.deleted).then(|| other.clone());
+                        (w.clone(), lost)
+                    }
                 }
             }
             (None, None) => continue,
@@ -1042,6 +1077,8 @@ fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &
         // Apply the winner here if it isn't what this device holds.
         let here = local.get(&k);
         let differs = match (here, winner.deleted) {
+            // Held back (changed outside Keylo): only a change from elsewhere replaces it.
+            (Some(item), false) if item.held => base.is_none_or(|b| b.deleted || b.digest != winner.digest),
             (Some(item), false) => item.digest != winner.digest,
             (Some(_), true) => true,
             (None, false) => true,
@@ -1154,11 +1191,20 @@ fn local_records(
     state: &mut State,
     local: &BTreeMap<String, LocalItem>,
     notes: &[MoveNote],
+    previous: &BTreeMap<String, Record>,
 ) -> BTreeMap<String, (Record, bool)> {
     let mut mine = BTreeMap::new();
     let keys: std::collections::BTreeSet<String> = local.keys().chain(state.base.keys()).cloned().collect();
     for k in &keys {
         let base = state.base.get(k).cloned();
+        if local.get(k).is_some_and(|i| i.held) {
+            // Changed outside Keylo here: send what was last synced, unchanged, if this device's file
+            // still has it; otherwise nothing.
+            if let Some(p) = base.as_ref().and_then(|b| previous.get(k).filter(|p| p.version == b.version && p.by == b.by && p.digest == b.digest)) {
+                mine.insert(k.clone(), (p.clone(), false));
+            }
+            continue;
+        }
         let record = match (local.get(k), &base) {
             (Some(item), Some(b)) if !b.deleted && b.digest == item.digest => (record_of(k, b.version, &b.by, false, item), false),
             (Some(item), _) => {
@@ -1410,10 +1456,15 @@ fn read_local(dev: &Device, key: &[u8]) -> Result<BTreeMap<String, LocalItem>> {
         let (k, item) = local_secret(dev, key, info)?;
         out.insert(k, item);
     }
+    let protected = policy::enabled_in(&dev.data_dir);
     for name in SYNCED_FILES {
-        if let Ok(bytes) = fs::read(dev.data_dir.join(name)) {
+        let path = dev.data_dir.join(name);
+        if let Ok(bytes) = fs::read(&path) {
             let k = format!("file:{name}");
-            out.insert(k.clone(), LocalItem { name: None, digest: digest(key, &k, &bytes), secret: None, file: Some(base64::engine::general_purpose::STANDARD.encode(&bytes)) });
+            let held = protected
+                && policy::DOCUMENTS.contains(name)
+                && !matches!(policy::read(&path), Ok((_, policy::Status::Verified | policy::Status::Unprotected)));
+            out.insert(k.clone(), LocalItem { name: None, digest: digest(key, &k, &bytes), secret: None, file: Some(base64::engine::general_purpose::STANDARD.encode(&bytes)), held });
         }
     }
     if let Ok(entries) = fs::read_dir(dev.icon_dir()) {
@@ -1424,7 +1475,7 @@ fn read_local(dev: &Device, key: &[u8]) -> Result<BTreeMap<String, LocalItem>> {
             }
             if let Ok(bytes) = fs::read(entry.path()) {
                 let k = format!("icon:{name}");
-                out.insert(k.clone(), LocalItem { name: None, digest: digest(key, &k, &bytes), secret: None, file: Some(base64::engine::general_purpose::STANDARD.encode(&bytes)) });
+                out.insert(k.clone(), LocalItem { name: None, digest: digest(key, &k, &bytes), secret: None, file: Some(base64::engine::general_purpose::STANDARD.encode(&bytes)), held: false });
             }
         }
     }
@@ -1458,7 +1509,7 @@ fn local_secret(dev: &Device, key: &[u8], info: crate::secrets::SecretInfo) -> R
     let k = secret_key(&info.name);
     let canonical = Zeroizing::new(serde_json::to_vec(&payload).unwrap());
     let digest = digest(key, &k, &canonical);
-    Ok((k, LocalItem { name: Some(info.name), digest, secret: Some(payload), file: None }))
+    Ok((k, LocalItem { name: Some(info.name), digest, secret: Some(payload), file: None, held: info.policy_tampered }))
 }
 
 fn secret_key(name: &str) -> String {
@@ -1484,6 +1535,8 @@ fn apply(dev: &Device, key: &str, winner: &Record, here: Option<&LocalItem>) -> 
         let local_name = here.and_then(|h| h.name.clone());
         if winner.deleted {
             if let Some(name) = local_name {
+                // Deleted in Keylo on another device: its rules go with it, without an approval here.
+                policy::accept_synced_secret(&dev.data_dir, &name, "")?;
                 dev.store.delete(&name)?;
             }
             return Ok(());
@@ -1496,9 +1549,9 @@ fn apply(dev: &Device, key: &str, winner: &Record, here: Option<&LocalItem>) -> 
         save_synced(dev, draft, local_name.as_deref())?;
         return Ok(());
     }
-    // A synced file is written as it came, never signed here: a `categories.json` whose allowlists
-    // changed then reads as changed outside Keylo (the last good allowlists apply) until you review
-    // it; a change to folder styles only is outside what's signed, and applies.
+    // A synced file is written as it came. It was made in Keylo on a paired device (only a device
+    // with the vault key could seal it), so a `categories.json` whose allowlists changed applies as
+    // it is, with no review: the policy ledger notes it (see `policy::accept_synced_document`).
     let path = if let Some(name) = key.strip_prefix("file:") {
         dev.data_dir.join(name)
     } else if let Some(name) = key.strip_prefix("icon:") {
@@ -1506,7 +1559,11 @@ fn apply(dev: &Device, key: &str, winner: &Record, here: Option<&LocalItem>) -> 
     } else {
         bail!("unknown record");
     };
+    let synced_document = key.starts_with("file:");
     if winner.deleted {
+        if synced_document {
+            policy::accept_synced_document(&path, None)?;
+        }
         let _ = fs::remove_file(path);
         return Ok(());
     }
@@ -1516,7 +1573,108 @@ fn apply(dev: &Device, key: &str, winner: &Record, here: Option<&LocalItem>) -> 
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
+    if synced_document {
+        policy::accept_synced_document(&path, Some(&bytes))?;
+    }
     write_atomic(&path, &bytes)
+}
+
+/// Takes what this device holds for `key`, exactly as sync delivered it, as made in Keylo (see the
+/// caller in `sync_locked`).
+fn accept_delivered(dev: &Device, key: &str, item: &LocalItem) -> Result<()> {
+    if let Some(name) = key.strip_prefix("file:") {
+        let bytes = base64::engine::general_purpose::STANDARD.decode(item.file.as_deref().unwrap_or("")).map_err(|_| Error::msg("unreadable"))?;
+        return policy::accept_synced_document(&dev.data_dir.join(name), Some(&bytes));
+    }
+    if let (Some(name), Some(p)) = (&item.name, &item.secret) {
+        return policy::accept_synced_secret(&dev.data_dir, name, &policy::secret_digest(&p.egress, &p.commands, p.visibility.as_deref()));
+    }
+    Ok(())
+}
+
+/// This device's records as its last sync wrote them (empty if its file can't be read).
+fn own_previous(store: &dyn SyncStore, config: &SyncConfig, key: &[u8]) -> BTreeMap<String, Record> {
+    let Ok(Some(data)) = store.read(&device_rel(&config.device_id)) else { return BTreeMap::new() };
+    let Ok(plain) = open(key, &config.device_id, &data) else { return BTreeMap::new() };
+    let Ok(file) = serde_json::from_slice::<DeviceFile>(&plain) else { return BTreeMap::new() };
+    if file.vault != config.vault {
+        return BTreeMap::new();
+    }
+    file.records.into_iter().map(|r| (r.key.clone(), r)).collect()
+}
+
+/// Merges two changes made to one record since `base`, field by field: a secret's fields (a typed
+/// secret's value fields one by one), or a synced file's entries (each folder's settings, each type).
+/// `None` when a secret has the same field changed two ways (a true conflict) or a record can't be
+/// read as JSON; in a file, the newer change wins such a field. Version and author are the caller's.
+fn merge_records(key: &[u8], k: &str, base: &Record, ours: &Record, theirs: &Record, theirs_newer: bool) -> Option<Record> {
+    use serde_json::Value;
+    let b64 = &base64::engine::general_purpose::STANDARD;
+    let mut out = Record { key: k.to_string(), version: 0, by: String::new(), deleted: false, moved_to: None, confirmed: false, digest: String::new(), secret: None, file: None };
+    if k.starts_with("secret:") {
+        let as_value = |r: &Record| -> Option<Value> {
+            let mut v = serde_json::to_value(r.secret.as_ref()?).ok()?;
+            // A typed secret's value is a JSON object of its fields: merge those one by one too.
+            let fields = v.get("value").and_then(Value::as_str).and_then(|s| b64.decode(s).ok()).and_then(|b| serde_json::from_slice::<Value>(&Zeroizing::new(b)).ok());
+            if let Some(f) = fields.filter(Value::is_object) {
+                v["value"] = f;
+            }
+            Some(v)
+        };
+        let (b, o, t) = (as_value(base)?, as_value(ours)?, as_value(theirs)?);
+        let mut merged = merge3(Some(&b), Some(&o), Some(&t), 2, None)??;
+        if let Some(fields) = merged.get("value").filter(|v| v.is_object()) {
+            let bytes = Zeroizing::new(serde_json::to_vec(fields).ok()?);
+            merged["value"] = Value::String(b64.encode(&bytes[..]));
+        }
+        let payload: SecretPayload = serde_json::from_value(merged).ok()?;
+        if secret_key(&payload.name) != k {
+            return None;
+        }
+        out.digest = digest(key, k, &Zeroizing::new(serde_json::to_vec(&payload).ok()?));
+        out.secret = Some(payload);
+        return Some(out);
+    }
+    if !k.starts_with("file:") {
+        return None; // icons: the newest wins
+    }
+    let as_value = |r: &Record| -> Option<Value> { serde_json::from_slice(&b64.decode(r.file.as_deref()?).ok()?).ok() };
+    let (b, o, t) = (as_value(base)?, as_value(ours)?, as_value(theirs)?);
+    let merged = merge3(Some(&b), Some(&o), Some(&t), 2, Some(theirs_newer))??;
+    let bytes = serde_json::to_vec_pretty(&merged).ok()?;
+    out.digest = digest(key, k, &bytes);
+    out.file = Some(b64.encode(&bytes));
+    Some(out)
+}
+
+/// A three-way merge of JSON values (`None`: absent). Objects merge key by key down to `depth`
+/// levels; below that, or for other values, a side that didn't change takes the other's change. A
+/// value both sides changed differently goes to `tie` (`Some(true)`: theirs, `Some(false)`: ours), or
+/// fails the merge (`None`).
+fn merge3(base: Option<&serde_json::Value>, ours: Option<&serde_json::Value>, theirs: Option<&serde_json::Value>, depth: u8, tie: Option<bool>) -> Option<Option<serde_json::Value>> {
+    use serde_json::Value;
+    if ours == theirs || theirs == base {
+        return Some(ours.cloned());
+    }
+    if ours == base {
+        return Some(theirs.cloned());
+    }
+    if let (true, Some(Value::Object(o)), Some(Value::Object(t))) = (depth > 0, ours, theirs) {
+        let b = base.and_then(Value::as_object);
+        let keys: std::collections::BTreeSet<&String> = o.keys().chain(t.keys()).chain(b.into_iter().flat_map(|b| b.keys())).collect();
+        let mut out = serde_json::Map::new();
+        for key in keys {
+            if let Some(v) = merge3(b.and_then(|b| b.get(key)), o.get(key), t.get(key), depth - 1, tie)? {
+                out.insert(key.clone(), v);
+            }
+        }
+        return Some(Some(Value::Object(out)));
+    }
+    match tie {
+        Some(true) => Some(theirs.cloned()),
+        Some(false) => Some(ours.cloned()),
+        None => None,
+    }
 }
 
 fn draft_of(p: &SecretPayload) -> Result<SecretDraft> {
@@ -1558,16 +1716,19 @@ fn keep_conflict_copy(dev: &Device, lost: &Record, device: &str) -> Result<Optio
     Ok(Some(name))
 }
 
-/// Saves a secret that arrived by sync. Its value and details apply as they are; its egress and
-/// command rules take effect only if they're what this device already signed for it. Otherwise
-/// (once policy protection is on) they're stored unsigned, so the secret fails closed
-/// (`policy_tampered`, deny-all) until you review and accept them here: a policy change made on
-/// another device never takes effect here, and is never signed, without you.
+/// Saves a secret that arrived by sync. It was made in Keylo on a paired device (only a device with
+/// the vault key could seal it, and its rules needed an approval there), so its value, details and
+/// rules all apply as they are: the policy ledger notes its rules, with no approval or review here.
+/// Only when this device's signed rules can't be trusted at all are the rules stored unsigned, so
+/// the secret fails closed (`policy_tampered`) until you review it.
 fn save_synced(dev: &Device, mut draft: SecretDraft, original: Option<&str>) -> Result<()> {
     let egress = draft.egress.clone().unwrap_or_default();
     let commands = draft.commands.clone().unwrap_or_default();
     let visibility = draft.visibility.clone().filter(|v| !v.is_empty());
     let name = compose_path(draft.category.as_deref(), &draft.name)?;
+    if policy::enabled_in(&dev.data_dir) {
+        policy::accept_synced_secret(&dev.data_dir, &name, &policy::secret_digest(&egress, &commands, visibility.as_deref()))?;
+    }
     if !policy::enabled_in(&dev.data_dir)
         || policy::secret_policy_ok(&policy::secret_policies_in(&dev.data_dir), true, &name, &egress, &commands, visibility.as_deref())
     {
@@ -2235,91 +2396,183 @@ mod tests {
     }
 
     #[test]
-    fn synced_folder_styles_apply_but_allowlist_changes_wait_for_review() {
-        let (a, b, _) = pair();
-        fs::write(a.data_dir.join("categories.json"), br#"{"dev":{"icon":"Code24","egress":["api.github.com"]}}"#).unwrap();
-        sync(&a).unwrap();
-        sync(&b).unwrap();
-        b.store.sign_all_policies().unwrap(); // the laptop turns policy protection on
-        assert!(policy::enabled_in(&b.data_dir));
+    fn synced_folder_rules_apply_but_a_hand_edit_is_still_caught() {
+        let (a, b, _) = protected_pair();
+        catalog(&a).set_egress("dev", &["api.github.com".into()]).unwrap();
+        settle(&a, &b);
         assert_eq!(categories_status(&b), policy::Status::Verified);
+        assert_eq!(catalog(&b).effective_egress("dev"), vec!["api.github.com".to_string()]);
 
-        // A restyle syncs and still verifies: styles aren't signed.
-        fs::write(a.data_dir.join("categories.json"), br#"{"dev":{"icon":"Rocket24","egress":["api.github.com"]}}"#).unwrap();
-        sync(&a).unwrap();
-        assert!(sync(&b).unwrap().errors.is_empty());
-        assert_eq!(categories_status(&b), policy::Status::Verified);
-        let (bytes, _) = policy::read(&b.data_dir.join("categories.json")).unwrap();
-        assert!(String::from_utf8(bytes.unwrap()).unwrap().contains("Rocket24"));
-
-        // A new allowlist arrives but doesn't apply: the signed one stays in effect until reviewed.
-        let widened = br#"{"dev":{"icon":"Rocket24","egress":["evil.example"]}}"#;
-        fs::write(a.data_dir.join("categories.json"), widened).unwrap();
-        sync(&a).unwrap();
-        let r = sync(&b).unwrap();
-        assert!(r.errors.is_empty(), "{:?}", r.errors);
-        assert_eq!(fs::read(b.data_dir.join("categories.json")).unwrap(), widened.to_vec(), "held on disk for review");
-        assert_eq!(categories_status(&b), policy::Status::Restored);
-        let catalog = crate::categories::CategoryCatalog::in_dir(&b.data_dir);
-        assert_eq!(catalog.effective_egress("dev"), vec!["api.github.com".to_string()]);
-        // Pending review isn't a change on the laptop: nothing goes back.
-        assert_eq!((sync(&b).unwrap().sent, sync(&a).unwrap().received), (0, 0));
-
-        // Accepting it (signing what's on disk) applies it, and doesn't resend anything.
+        // Something on the laptop widens the allowlist by hand: caught, and the synced rules apply.
         let path = b.data_dir.join("categories.json");
-        policy::write(&path, &fs::read(&path).unwrap()).unwrap();
+        let text = fs::read_to_string(&path).unwrap().replace("api.github.com", "evil.example");
+        fs::write(&path, text).unwrap();
+        assert_eq!(categories_status(&b), policy::Status::Restored);
+        assert_eq!(catalog(&b).effective_egress("dev"), vec!["api.github.com".to_string()]);
+        // A restyle in Keylo there keeps the synced rules and needs no approval.
+        catalog(&b).set_style("dev", Some("Cloud24"), None).unwrap();
         assert_eq!(categories_status(&b), policy::Status::Verified);
-        let catalog = crate::categories::CategoryCatalog::in_dir(&b.data_dir);
-        assert_eq!(catalog.effective_egress("dev"), vec!["evil.example".to_string()]);
-        assert_eq!(sync(&b).unwrap().sent, 0);
+        assert_eq!(catalog(&b).effective_egress("dev"), vec!["api.github.com".to_string()]);
+    }
+
+    #[test]
+    fn synced_secret_rules_apply_but_a_hand_edit_is_still_caught() {
+        use crate::categories::DENY_ALL;
+        let (a, b, _) = protected_pair();
+        put_rules(&a, "api", "v1", Some(&["api.example.com"]), None);
+        settle(&a, &b);
+        assert!(!b.store.find(&path("api")).unwrap().unwrap().policy_tampered);
+
+        // Rules changed outside Keylo on the laptop: caught, and denied until reviewed.
+        b.store.write_unsigned_policy(&path("api"), &["evil.example".to_string()], &[], None).unwrap();
+        let info = b.store.find(&path("api")).unwrap().unwrap();
+        assert!(info.policy_tampered && info.egress == vec![DENY_ALL.to_string()]);
+        // A newer change made in Keylo on the desktop replaces it.
+        put_rules(&a, "api", "v2", Some(&["api2.example.com"]), None);
+        settle(&a, &b);
+        let info = b.store.find(&path("api")).unwrap().unwrap();
+        assert!(!info.policy_tampered && info.egress == vec!["api2.example.com".to_string()]);
+    }
+
+    #[test]
+    fn a_change_made_outside_keylo_is_never_sent() {
+        let (a, b, _) = protected_pair();
+        put_rules(&a, "api", "v1", Some(&["api.example.com"]), None);
+        catalog(&a).set_egress("dev", &["api.github.com".into()]).unwrap();
+        settle(&a, &b);
+
+        // On the desktop, something edits a folder's and a secret's rules by hand.
+        let cats = a.data_dir.join("categories.json");
+        fs::write(&cats, fs::read_to_string(&cats).unwrap().replace("api.github.com", "evil.example")).unwrap();
+        a.store.write_unsigned_policy(&path("api"), &["evil.example".to_string()], &[], None).unwrap();
+        assert_eq!(review_items(&a), ["categories.json", "secret dev/api"]);
+        assert_eq!(sync(&a).unwrap().sent, 0, "a hand edit isn't a change to send");
+        assert_eq!(sync(&b).unwrap().received, 0);
+        assert!(review_items(&b).is_empty());
+        assert_eq!(catalog(&b).effective_egress("dev"), vec!["api.github.com".to_string()]);
+        assert_eq!(b.store.find(&path("api")).unwrap().unwrap().egress, vec!["api.example.com".to_string()]);
+        // It stays for review on the desktop, sync after sync.
+        assert_eq!(sync(&a).unwrap().received, 0);
+        assert_eq!(review_items(&a), ["categories.json", "secret dev/api"]);
+
+        // A third device joining later gets what Keylo made, not the hand edit.
+        let (c, f) = (device(), status(&a).unwrap().unwrap().folder);
+        join(&c, &f, "Tablet", &join_code(&a).unwrap()).unwrap();
+        assert_eq!(catalog(&c).effective_egress("dev"), vec!["api.github.com".to_string()]);
+        assert_eq!(c.store.find(&path("api")).unwrap().unwrap().egress, vec!["api.example.com".to_string()]);
+    }
+
+    #[test]
+    fn a_damaged_ledger_fails_closed() {
+        let (a, b, _) = protected_pair();
+        catalog(&a).set_egress("dev", &["api.github.com".into()]).unwrap();
+        put_rules(&a, "api", "v1", Some(&["api.example.com"]), None);
+        settle(&a, &b);
+        assert!(review_items(&b).is_empty());
+        // Written by something that can't use this device's data protection: worthless.
+        fs::write(b.data_dir.join("policy-synced.bin"), b"{\"docs\":{},\"secrets\":{}}").unwrap();
+        assert_eq!(review_items(&b), ["categories.json", "secret dev/api"]);
+        assert!(catalog(&b).effective_egress("dev").is_empty(), "the last signed allowlist (none) applies");
+    }
+
+    #[test]
+    fn a_device_file_sealed_with_another_key_is_ignored() {
+        let (a, b, f) = protected_pair();
+        // Forged: a device file with a widened folder rule, sealed with a key that isn't the vault's.
+        let forged_id = "0123456789abcdef";
+        let vault = load_config(&a).unwrap().unwrap().vault;
+        let content = br#"{"dev":{"egress":["evil.example"]}}"#;
+        let k = "file:categories.json".to_string();
+        let wrong = [9u8; 32];
+        let record = Record { key: k.clone(), version: u64::MAX / 2, by: forged_id.into(), deleted: false, moved_to: None, confirmed: false, digest: digest(&wrong, &k, content), secret: None, file: Some(base64::engine::general_purpose::STANDARD.encode(content)) };
+        let file = DeviceFile { format: FORMAT, vault, device: DeviceInfo { id: forged_id.into(), name: "Forged".into(), platform: "x".into(), synced_at: Utc::now(), keylo: "0".into() }, records: vec![record] };
+        fs::write(device_path(&f, forged_id), seal(&wrong, forged_id, &serde_json::to_vec(&file).unwrap()).unwrap()).unwrap();
+        assert_eq!(sync(&b).unwrap().received, 0);
+        assert!(catalog(&b).effective_egress("dev").is_empty());
+        assert!(review_items(&b).is_empty());
+    }
+
+    #[test]
+    fn rules_an_older_keylo_left_for_review_clear_when_they_came_by_sync() {
+        let (a, b, _) = protected_pair();
+        catalog(&a).set_egress("dev", &["api.github.com".into()]).unwrap();
+        put_rules(&a, "api", "v1", Some(&["api.example.com"]), None);
+        settle(&a, &b);
+        // As an older Keylo left the laptop: what sync delivered, waiting for review.
+        fs::remove_file(b.data_dir.join("policy-synced.bin")).unwrap();
+        assert_eq!(review_items(&b), ["categories.json", "secret dev/api"]);
+        let r = sync(&b).unwrap();
+        assert!(r.errors.is_empty() && r.sent == 0, "{:?}", r.errors);
+        assert!(review_items(&b).is_empty(), "{:?}", review_items(&b));
+        assert_eq!(catalog(&b).effective_egress("dev"), vec!["api.github.com".to_string()]);
         assert_eq!(sync(&a).unwrap().received, 0);
     }
 
     #[test]
-    fn synced_secret_rule_changes_wait_for_review() {
-        use crate::categories::DENY_ALL;
+    fn changes_to_different_fields_merge_instead_of_conflicting() {
         let (a, b, _) = pair();
-        put_rules(&a, "api", "v1", Some(&["api.example.com"]), None);
+        put(&a, "db", "v1");
+        settle(&a, &b);
+        // The desktop changes the value, the laptop the notes, between syncs.
+        put(&a, "db", "v2");
         sync(&a).unwrap();
-        sync(&b).unwrap();
-        b.store.sign_all_policies().unwrap(); // the laptop turns policy protection on
-        let info = b.store.find(&path("api")).unwrap().unwrap();
-        assert!(!info.policy_tampered && info.egress == vec!["api.example.com".to_string()]);
-        let signed_before = policy::secret_policies_in(&b.data_dir).0;
-
-        // A value change alone applies as usual.
-        put_rules(&a, "api", "v2", None, None);
-        sync(&a).unwrap();
-        assert!(sync(&b).unwrap().errors.is_empty());
-        assert_eq!(value(&b, "api").as_deref(), Some("v2"));
-        assert!(!b.store.find(&path("api")).unwrap().unwrap().policy_tampered);
-
-        // New rules (with a new value) arrive: the value applies, the rules wait, and fail closed.
-        put_rules(&a, "api", "v3", Some(&["evil.example"]), None);
-        put_rules(&a, "fresh", "f1", None, Some(&["curl"])); // a new secret with rules, too
-        sync(&a).unwrap();
+        let draft = SecretDraft { name: "db".into(), value: Zeroizing::new(b"v1".to_vec()), category: Some("dev".into()), notes: Some("prod replica".into()), ..Default::default() };
+        b.store.save(&draft, Some("dev/db")).unwrap();
         let r = sync(&b).unwrap();
-        assert!(r.errors.is_empty(), "{:?}", r.errors);
-        assert_eq!(value(&b, "api").as_deref(), Some("v3"));
-        let info = b.store.find(&path("api")).unwrap().unwrap();
-        assert!(info.policy_tampered);
-        assert_eq!(info.egress, vec![DENY_ALL.to_string()]);
-        assert_eq!(b.store.stored_policy(&path("api")).unwrap().unwrap().egress, vec!["evil.example".to_string()]);
-        let fresh = b.store.find(&path("fresh")).unwrap().unwrap();
-        assert!(fresh.policy_tampered && fresh.commands == vec![DENY_ALL.to_string()]);
-        assert_eq!(policy::secret_policies_in(&b.data_dir).0, signed_before, "nothing was signed for it");
+        assert!(r.conflicts.is_empty(), "{:?}", r.conflicts);
+        settle(&a, &b);
+        for d in [&a, &b] {
+            assert_eq!(value(d, "db").as_deref(), Some("v2"));
+            assert_eq!(d.store.find(&path("db")).unwrap().unwrap().notes.as_deref(), Some("prod replica"));
+            assert_eq!(names(d), ["dev/db"]);
+        }
 
-        // Pending review isn't a change on the laptop: nothing goes back, nothing comes back.
-        assert_eq!(sync(&b).unwrap().sent, 0);
-        assert_eq!(sync(&a).unwrap().received, 0);
-        assert!(!a.store.find(&path("api")).unwrap().unwrap().egress.contains(&DENY_ALL.to_string()));
+        // Two devices change the same field two ways: that's still a conflict, kept as a copy.
+        put(&a, "db", "from-desktop");
+        sync(&a).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        put(&b, "db", "from-laptop");
+        assert_eq!(sync(&b).unwrap().conflicts.len(), 1);
+    }
 
-        // Accepting applies the rules, and doesn't resend anything.
-        b.store.accept_policy(&path("api")).unwrap();
-        let info = b.store.find(&path("api")).unwrap().unwrap();
-        assert!(!info.policy_tampered && info.egress == vec!["evil.example".to_string()]);
-        assert_eq!(sync(&b).unwrap().sent, 0);
-        assert_eq!(sync(&a).unwrap().received, 0);
+    #[test]
+    fn a_typed_secrets_fields_merge_one_by_one() {
+        let (a, b, _) = pair();
+        let login = |user: &str, pass: &str| Zeroizing::new(serde_json::to_vec(&serde_json::json!({ "username": user, "password": pass })).unwrap());
+        let save = |d: &Device, v: Zeroizing<Vec<u8>>| {
+            let original = d.store.find("dev/site").unwrap().map(|s| s.name);
+            d.store.save(&SecretDraft { name: "site".into(), value: v, category: Some("dev".into()), ..Default::default() }, original.as_deref()).unwrap();
+        };
+        save(&a, login("me", "p1"));
+        settle(&a, &b);
+        save(&a, login("me", "p2"));
+        sync(&a).unwrap();
+        save(&b, login("me@work", "p1"));
+        assert!(sync(&b).unwrap().conflicts.is_empty());
+        settle(&a, &b);
+        for d in [&a, &b] {
+            let v: serde_json::Value = serde_json::from_str(&value(d, "site").unwrap()).unwrap();
+            assert_eq!(v, serde_json::json!({ "username": "me@work", "password": "p2" }));
+        }
+    }
+
+    #[test]
+    fn folder_changes_on_two_devices_merge() {
+        let (a, b, _) = protected_pair();
+        catalog(&a).create("ops", Some("Server24"), None).unwrap();
+        catalog(&a).set_commands("ops", &["kubectl".into()]).unwrap();
+        sync(&a).unwrap();
+        catalog(&b).set_style("dev", Some("Cloud24"), None).unwrap();
+        catalog(&b).create("home", None, None).unwrap();
+        settle(&a, &b);
+        for d in [&a, &b] {
+            let c = catalog(d);
+            assert_eq!(c.style_of("dev").and_then(|s| s.icon.clone()).as_deref(), Some("Cloud24"));
+            assert_eq!(c.effective_commands("ops"), vec!["kubectl".to_string()]);
+            assert!(c.style_of("home").is_some());
+            assert!(review_items(d).is_empty(), "{:?}", review_items(d));
+        }
+        assert_eq!(fs::read(a.data_dir.join("categories.json")).unwrap(), fs::read(b.data_dir.join("categories.json")).unwrap());
     }
 
     #[test]
@@ -2359,6 +2612,121 @@ mod tests {
         assert!(sync(&b).unwrap().errors.is_empty());
         let info = b.store.find(&path("passport")).unwrap().unwrap();
         assert_eq!(info.visibility.as_deref(), Some(crate::visibility::APP));
+    }
+
+    // ------------------------------------------------- changes made by Keylo on another device
+
+    /// Both devices synced and protected (as after "Protect" in the app on each).
+    fn protected_pair() -> (Device, Device, PathBuf) {
+        let (a, b, f) = pair();
+        put(&a, "seed", "s");
+        crate::categories::CategoryCatalog::in_dir(&a.data_dir).create("dev", Some("Code24"), None).unwrap();
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        for d in [&a, &b] {
+            d.store.sign_all_policies().unwrap();
+            assert!(policy::enabled_in(&d.data_dir));
+            assert!(review_items(d).is_empty(), "{:?}", review_items(d));
+        }
+        (a, b, f)
+    }
+
+    /// What the app's "Review settings changed outside Keylo" window would list on this device.
+    fn review_items(dev: &Device) -> Vec<String> {
+        let mut out: Vec<String> = policy::DOCUMENTS
+            .iter()
+            .filter(|d| matches!(policy::read(&dev.data_dir.join(d)).unwrap().1, policy::Status::Restored | policy::Status::Untrusted))
+            .map(|d| d.to_string())
+            .collect();
+        out.extend(dev.store.list().unwrap().into_iter().filter(|s| s.policy_tampered).map(|s| format!("secret {}", s.name)));
+        out
+    }
+
+    fn catalog(dev: &Device) -> crate::categories::CategoryCatalog {
+        crate::categories::CategoryCatalog::in_dir(&dev.data_dir)
+    }
+
+    fn settle(a: &Device, b: &Device) {
+        for d in [a, b, a, b] {
+            let r = sync(d).unwrap();
+            assert!(r.errors.is_empty() && r.conflicts.is_empty(), "{:?} {:?}", r.errors, r.conflicts);
+        }
+    }
+
+    #[test]
+    fn keylo_made_folder_changes_apply_on_the_other_device_without_review() {
+        let (a, b, _) = protected_pair();
+        // An icon change.
+        catalog(&a).set_style("dev", Some("Rocket24"), None).unwrap();
+        settle(&a, &b);
+        assert_eq!(catalog(&b).style_of("dev").and_then(|s| s.icon.clone()).as_deref(), Some("Rocket24"));
+        assert!(review_items(&b).is_empty(), "icon: {:?}", review_items(&b));
+        // A new folder, one inside a folder with an allowlist, and one with its own allowlist.
+        catalog(&a).set_egress("dev", &["api.github.com".into()]).unwrap();
+        catalog(&a).create("dev/inner", None, None).unwrap();
+        catalog(&a).create("ops", Some("Server24"), None).unwrap();
+        catalog(&a).set_commands("ops", &["kubectl".into()]).unwrap();
+        settle(&a, &b);
+        assert!(review_items(&a).is_empty(), "sender: {:?}", review_items(&a));
+        assert!(review_items(&b).is_empty(), "new folders: {:?}", review_items(&b));
+        assert_eq!(catalog(&b).effective_egress("dev/inner"), vec!["api.github.com".to_string()]);
+        assert_eq!(catalog(&b).effective_commands("ops"), vec!["kubectl".to_string()]);
+        // Renaming a folder with an allowlist.
+        catalog(&a).rename(&a.store, "ops", "Operations").unwrap();
+        settle(&a, &b);
+        assert!(review_items(&b).is_empty(), "renamed folder: {:?}", review_items(&b));
+        assert_eq!(catalog(&b).effective_commands("Operations"), vec!["kubectl".to_string()]);
+        // The other device restyles afterwards: nothing bounces back to review on either side.
+        catalog(&b).set_style("Operations", Some("Cloud24"), None).unwrap();
+        settle(&a, &b);
+        assert!(review_items(&a).is_empty() && review_items(&b).is_empty(), "{:?} {:?}", review_items(&a), review_items(&b));
+        assert_eq!(catalog(&a).effective_commands("Operations"), vec!["kubectl".to_string()]);
+        assert_eq!(catalog(&a).effective_egress("dev"), vec!["api.github.com".to_string()]);
+    }
+
+    #[test]
+    fn keylo_made_secret_changes_apply_on_the_other_device_without_review() {
+        let (a, b, _) = protected_pair();
+        put(&a, "plain", "p1");
+        put_rules(&a, "api", "v1", Some(&["api.example.com"]), None);
+        let draft = SecretDraft { name: "passport".into(), value: Zeroizing::new(b"x".to_vec()), category: Some("dev".into()), visibility: Some(crate::visibility::APP.into()), ..Default::default() };
+        a.store.save(&draft, None).unwrap();
+        settle(&a, &b);
+        assert!(review_items(&b).is_empty(), "new secrets: {:?}", review_items(&b));
+        assert_eq!(b.store.find(&path("api")).unwrap().unwrap().egress, vec!["api.example.com".to_string()]);
+        // Edits: a value, then the rules.
+        put_rules(&a, "api", "v2", None, None);
+        put_rules(&a, "api", "v3", Some(&["other.example"]), Some(&["curl"]));
+        settle(&a, &b);
+        assert!(review_items(&b).is_empty(), "edited: {:?}", review_items(&b));
+        let info = b.store.find(&path("api")).unwrap().unwrap();
+        assert_eq!((info.egress, info.commands), (vec!["other.example".to_string()], vec!["curl".to_string()]));
+        assert_eq!(value(&b, "api").as_deref(), Some("v3"));
+        // A move, and a move by an app that's riding the change window (it can't sign).
+        relocate(&a, crate::relocate::Request::secret("dev/api", "work/api"));
+        settle(&a, &b);
+        assert!(review_items(&b).is_empty(), "moved: {:?}", review_items(&b));
+        assert_eq!(b.store.find("work/api").unwrap().unwrap().egress, vec!["other.example".to_string()]);
+        relocate(&a, crate::relocate::Request::secret("work/api", "work/api2"));
+        sync(&a).unwrap();
+        policy::note_riding_window();
+        let r = sync(&b).unwrap();
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert!(review_items(&b).is_empty(), "moved, can't sign: {:?}", review_items(&b));
+        assert_eq!(b.store.find("work/api2").unwrap().unwrap().egress, vec!["other.example".to_string()]);
+        // Deleted: gone, and a new secret of that name later is judged on its own.
+        a.store.delete("work/api2").unwrap();
+        settle(&a, &b);
+        assert!(b.store.find("work/api2").unwrap().is_none());
+        assert!(review_items(&b).is_empty(), "deleted: {:?}", review_items(&b));
+    }
+
+    #[test]
+    fn custom_types_sync_without_review() {
+        let (a, b, _) = protected_pair();
+        fs::write(a.data_dir.join("types.json"), br#"{"custom":[]}"#).unwrap();
+        settle(&a, &b);
+        assert!(review_items(&b).is_empty(), "{:?}", review_items(&b));
     }
 
     // ------------------------------------------------------------------ through a SyncStore

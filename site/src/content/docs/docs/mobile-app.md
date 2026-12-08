@@ -276,8 +276,8 @@ move everything to another Keylo.
 
 ## When a secret changed in two places
 
-If you change a secret on your phone and on your computer before they sync, Keylo keeps both. Your
-list shows a banner, and **Settings → Sync conflicts** lists them. For each one, tap **View** to see a
+If you change the same field of a secret on your phone and on your computer before they sync, Keylo
+keeps both versions. (Changes to different fields are merged.) Your list shows a banner, and **Settings → Sync conflicts** lists them. For each one, tap **View** to see a
 version, then **Keep this** on the one you want. The other is deleted on every device. See
 [Sync](/docs/sync/#when-two-devices-change-the-same-secret).
 
