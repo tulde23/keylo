@@ -1,13 +1,13 @@
 ---
 title: The mobile app
-description: Keylo Vault for Android and iPhone. Your secrets on your phone or tablet, behind your fingerprint or face.
+description: Keylo Vault for Android, iPhone and iPad. Your secrets on your phone or tablet, behind your fingerprint or face.
 ---
 
 **Keylo Vault** is Keylo for your phone and tablet. It keeps your logins, keys, cards, notes and one-time codes
 in an encrypted vault on the device, and can [sync with Keylo on your computer](/docs/sync/).
 
 :::note[Availability]
-The Android app is in testing on Google Play. The iPhone app is coming soon.
+The Android app is in testing on Google Play. The iPhone and iPad app is coming soon.
 :::
 
 <div class="phone-shots">
@@ -133,7 +133,7 @@ secrets.
 - **Settings → Suggest before unlocking** turns this off, along with the logins shown by name.
 - Only on Android for now. The iPhone fills logins only.
 
-### On iPhone
+### On iPhone and iPad
 
 1. Open the Settings app, then **General → AutoFill & Passwords**. In Keylo, **Settings → Fill
    passwords in other apps** takes you there.
@@ -176,7 +176,7 @@ and later and iOS 17 and later.
 
 **On iPhone**
 
-1. Turn on Keylo in **AutoFill & Passwords** ([On iPhone](#on-iphone) above). That covers passkeys too.
+1. Turn on Keylo in **AutoFill & Passwords** ([On iPhone and iPad](#on-iphone-and-ipad) above). That covers passkeys too.
 2. When a website or app offers to make a passkey, choose **Keylo** if your iPhone asks where to save
    it. Confirm it's you with Face ID. Keylo saves it in the **Passkeys** folder.
 3. Next time you sign in, your iPhone offers the passkey from Keylo. Tap it and confirm it's you. You

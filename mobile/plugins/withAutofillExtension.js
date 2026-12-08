@@ -151,7 +151,7 @@ const withTarget = (config) =>
         PRODUCT_MODULE_NAME: 'KeyloAutofillExtension',
         SWIFT_OBJC_BRIDGING_HEADER: `"${NAME}/${NAME}-Bridging-Header.h"`,
         SWIFT_VERSION: '5.0',
-        TARGETED_DEVICE_FAMILY: '"1"',
+        TARGETED_DEVICE_FAMILY: '"1,2"',
       });
       if (appSettings.DEVELOPMENT_TEAM) s.DEVELOPMENT_TEAM = appSettings.DEVELOPMENT_TEAM;
     }

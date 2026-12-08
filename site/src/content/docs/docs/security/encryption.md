@@ -7,7 +7,7 @@ description: How Keylo encrypts your vault on each system, on mobile, in sync an
 
 ## The vault
 
-On Windows, macOS, Linux with a desktop keyring, Android and iPhone, secrets live in Keylo's vault,
+On Windows, macOS, Linux with a desktop keyring, Android, iPhone and iPad, secrets live in Keylo's vault,
 a SQLite database (`keylo.db`):
 
 - **Values** are each encrypted with **AES-256-GCM** and bound to their entry, under sub-keys derived

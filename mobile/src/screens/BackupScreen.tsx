@@ -76,7 +76,7 @@ export default function BackupScreen() {
       await shareFile(out.uri, 'Save your Keylo backup');
       showAlert(
         'Backup made',
-        `${r.secrets === 1 ? '1 secret' : `${r.secrets} secrets`} in one encrypted file. Keep it somewhere other than this phone, and don't lose the password: without it, the backup can't be opened.`,
+        `${r.secrets === 1 ? '1 secret' : `${r.secrets} secrets`} in one encrypted file. Keep it somewhere other than this device, and don't lose the password: without it, the backup can't be opened.`,
       );
     } catch (e) {
       fail(e);
@@ -143,7 +143,7 @@ export default function BackupScreen() {
 
   return (
     <ScrollView style={{ backgroundColor: t.bg }} contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-      <Group footer={syncing ? 'Sync already keeps a copy on your computer. A backup is a second copy you control.' : "Your secrets are only on this phone. If you lose it, a backup is how you get them back."}>
+      <Group footer={syncing ? 'Sync already keeps a copy on your computer. A backup is a second copy you control.' : "Your secrets are only on this device. If you lose it, a backup is how you get them back."}>
         <Row first label="Last backup" value={when(last)} />
       </Group>
 
@@ -161,7 +161,7 @@ export default function BackupScreen() {
 
       <View style={{ gap: 8 }}>
         <Text style={[styles.heading, { color: t.text }]}>Restore a backup</Text>
-        <Para small>A backup from this phone or from Keylo on your computer. Secrets you already have are kept unless you choose to replace them.</Para>
+        <Para small>A backup from this device or from Keylo on your computer. Secrets you already have are kept unless you choose to replace them.</Para>
         <Group>
           <Row first icon="import" label={file ? file.name : 'Choose a backup file'} onPress={choose} testID="backup-choose" />
         </Group>
@@ -178,13 +178,13 @@ export default function BackupScreen() {
             <Group>
               <Row first label="Made" value={new Date(Number(preview.createdMs)).toLocaleString()} />
               <Row label="Secrets" value={String(preview.secrets)} />
-              <Row label="Already on this phone" value={String(preview.existing)} />
+              <Row label="Already on this device" value={String(preview.existing)} />
             </Group>
             <Button title={preview.existing === preview.secrets ? 'Nothing new to add' : `Add ${preview.secrets - preview.existing} missing`} busy={restoring}
               onPress={() => preview.existing < preview.secrets && void restore(false)} style={preview.existing === preview.secrets ? { opacity: 0.5 } : undefined} />
             {preview.existing > 0 && (
               <Button title={`Replace ${preview.existing} with the backup's`} kind="secondary" onPress={() =>
-                showAlert('Replace with the backup?', `${preview.existing} secrets on this phone will be overwritten with the backup's versions.`, [
+                showAlert('Replace with the backup?', `${preview.existing} secrets on this device will be overwritten with the backup's versions.`, [
                   { text: 'Cancel', style: 'cancel' },
                   { text: 'Replace', style: 'destructive', onPress: () => void restore(true) },
                 ])} />

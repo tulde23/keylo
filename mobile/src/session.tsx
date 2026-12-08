@@ -13,7 +13,7 @@ interface Session {
   /** Bumped whenever secrets change, so lists reload. */
   revision: number;
   settings: MobileSettings;
-  /** True right after this phone's vault was created, until setup is finished or skipped. */
+  /** True right after this device's vault was created, until setup is finished or skipped. */
   justCreated: boolean;
   /** `created`: the vault was just made (so the first-run setup shows). */
   markUnlocked(created?: boolean): void;

@@ -13,8 +13,8 @@ import { Button } from '../ui';
 const MARK_SIZE = SPLASH_MARK_SIZE * 0.55;
 
 const PROTECTION: Record<string, string> = {
-  'android-keystore': "Its key is held in this phone's secure hardware (Android Keystore).",
-  'ios-secure-enclave': "Its key is held in this iPhone's Secure Enclave.",
+  'android-keystore': "Its key is held in this device's secure hardware (Android Keystore).",
+  'ios-secure-enclave': "Its key is held in this device's Secure Enclave.",
   'ios-keychain': "Its key is held in this device's Keychain, behind your passcode.",
 };
 
@@ -44,7 +44,7 @@ export default function LockScreen() {
   const unlock = useCallback(async () => {
     setBusy(true);
     setError(undefined);
-    const r = await unlockVault(status.exists ? 'Unlock Keylo' : 'Set up Keylo on this phone');
+    const r = await unlockVault(status.exists ? 'Unlock Keylo' : 'Set up Keylo on this device');
     setBusy(false);
     if (r.ok) session.markUnlocked(!status.exists);
     else if (r.needsScreenLock) setLocked(false);
@@ -78,7 +78,7 @@ export default function LockScreen() {
         <Text style={[styles.body, { color: t.muted }]}>
           {status.exists
             ? `Locked. Unlock with ${how}.`
-            : `Keep your passwords, keys and one-time codes on this phone, unlocked with ${how}.`}
+            : `Keep your passwords, keys and one-time codes on this device, unlocked with ${how}.`}
         </Text>
         {!locked && (
           <Text style={[styles.error, { color: t.danger }]} accessibilityLiveRegion="polite">
@@ -110,6 +110,7 @@ const styles = StyleSheet.create({
   title: { fontSize: 32, fontWeight: '700' },
   body: { fontSize: 16, textAlign: 'center', lineHeight: 22, maxWidth: 320 },
   error: { fontSize: 15, textAlign: 'center', marginTop: 8, maxWidth: 320 },
-  bottom: { paddingBottom: 16, gap: 12 },
+  // On an iPad, the button keeps a phone-like width instead of stretching across the screen.
+  bottom: { paddingBottom: 16, gap: 12, width: '100%', maxWidth: 480, alignSelf: 'center' },
   note: { fontSize: 13, textAlign: 'center' },
 });

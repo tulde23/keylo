@@ -133,7 +133,7 @@ export default function SettingsScreen() {
               if (KeyloAutofill?.openSettings()) return;
               showAlert('Autofill', Platform.OS === 'ios'
                 ? 'Open the Settings app, go to Passwords → Password Options, and turn on Keylo.'
-                : "This phone doesn't let apps fill passwords.");
+                : "This device doesn't let apps fill passwords.");
             }} />
           <Row icon="eye" label="Suggest before unlocking" value={showMatches ? 'On' : 'Off'} testID="settings-autofill-matches"
             onPress={() => {
@@ -150,7 +150,7 @@ export default function SettingsScreen() {
                 ? 'Your logins show above the keyboard before you unlock. For that, Keylo gives iOS their usernames and websites (never passwords, and no app-only secrets).'
                 : 'Choose Keylo from the key above the keyboard. iOS knows nothing about your logins.'
               : showMatches
-              ? 'Logins for the site show by name under the field, and Web profiles fill names and addresses, before you unlock. Keylo keeps their names, usernames and profile details (never passwords, and no app-only secrets) encrypted on this phone for that.'
+              ? 'Logins for the site show by name under the field, and Web profiles fill names and addresses, before you unlock. Keylo keeps their names, usernames and profile details (never passwords, and no app-only secrets) encrypted on this device for that.'
               : 'Only "Fill with Keylo" shows under a field, and Web profiles aren’t offered. Nothing from your vault is kept outside it.'}
           </Text>
         )}

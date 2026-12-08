@@ -178,7 +178,7 @@ export default function ListScreen() {
       )}
       {nudge && !filtered && conflicts.length === 0 && (
         <Banner icon="backup" testID="backup-nudge" title="Back up your secrets"
-          body="They're only on this phone. Save an encrypted copy somewhere safe."
+          body="They're only on this device. Save an encrypted copy somewhere safe."
           onPress={() => nav.navigate('Backup')} onClose={() => { nudgeDismissed = true; setNudge(false); }} />
       )}
       {pinnedItems.length > 0 && (

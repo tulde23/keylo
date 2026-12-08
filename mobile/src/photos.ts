@@ -17,7 +17,7 @@ export type PhotoSource = 'camera' | 'library';
 export async function takePhoto(source: PhotoSource): Promise<string | undefined> {
   if (source === 'camera') {
     const p = await ImagePicker.requestCameraPermissionsAsync();
-    if (!p.granted) throw new Error("Keylo can't use the camera. Allow it in your phone's Settings, or choose a photo instead.");
+    if (!p.granted) throw new Error("Keylo can't use the camera. Allow it in your device's Settings, or choose a photo instead.");
   }
   const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 1, exif: false, allowsEditing: false };
   const r = source === 'camera' ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);

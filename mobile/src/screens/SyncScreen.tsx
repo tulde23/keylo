@@ -1,5 +1,5 @@
 /**
- * Settings → Sync: syncing this phone with your computer, through the folder Keylo on the computer
+ * Settings → Sync: syncing this device with your computer, through the folder Keylo on the computer
  * already syncs with (in Google Drive or iCloud Drive). Optional: Keylo works without it.
  *
  * Not set up: three short steps, then join (scan the computer's QR code or paste its code, choose
@@ -90,7 +90,7 @@ function ago(ms: number): string {
   return `${d} day${d === 1 ? '' : 's'} ago`;
 }
 
-const DEFAULT_NAME = Platform.OS === 'ios' ? 'iPhone' : 'Android phone';
+const DEFAULT_NAME = Platform.OS === 'ios' ? (Platform.isPad ? 'iPad' : 'iPhone') : 'Android phone';
 
 // --------------------------------------------------------------------------- the screen
 
@@ -193,7 +193,7 @@ function SetUp({ initialCode, onJoined }: { initialCode?: string; onJoined: () =
       <View style={{ gap: 6 }}>
         <Text style={{ color: t.text, fontSize: 22, fontWeight: '700' }}>Sync with your computer</Text>
         <Para t={t}>
-          Optional: Keylo works on its own. If you use Keylo on a computer, this phone can share its secrets, through the same folder in Google Drive or iCloud
+          Optional: Keylo works on its own. If you use Keylo on a computer, this device can share its secrets, through the same folder in Google Drive or iCloud
           Drive. Everything in it is encrypted; only your devices can read it.
         </Para>
       </View>
@@ -205,7 +205,7 @@ function SetUp({ initialCode, onJoined }: { initialCode?: string; onJoined: () =
             Windows, or a Mac's iCloud Drive).
           </Para>
           <Para t={t} small>
-            Already syncing through a folder somewhere else? This phone can only reach a folder in Google Drive or iCloud Drive.
+            Already syncing through a folder somewhere else? This device can only reach a folder in Google Drive or iCloud Drive.
           </Para>
         </Step>
         <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: t.border }} />
@@ -213,7 +213,7 @@ function SetUp({ initialCode, onJoined }: { initialCode?: string; onJoined: () =
           <Para t={t} small>Settings → Sync → Add a device → the QR code tab.</Para>
         </Step>
         <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: t.border }} />
-        <Step n={3} title="On this phone: scan it, then choose the folder">
+        <Step n={3} title="On this device: scan it, then choose the folder">
           <Para t={t} small>
             {Platform.OS === 'ios'
               ? 'Scan the code (or paste the linking code), then pick the same folder in the Files picker. If it\'s in Google Drive, install the Google Drive app first so the folder shows up in Files.'
@@ -248,24 +248,24 @@ function SetUp({ initialCode, onJoined }: { initialCode?: string; onJoined: () =
       <Card title="THE FOLDER" footer={`The folder Keylo on your computer syncs through, ${where}.`}>
         <Row first label="Folder" value={loc ? engine.locationLabel(loc) : Platform.OS === 'ios' ? 'Choose in Files…' : 'Choose in Google Drive…'} onPress={chooseFolder} />
         {__DEV__ && Platform.OS === 'android' && (
-          <Row label="Debug: folder on this phone" value="sync-test" onPress={() => setLoc(engine.phoneTestFolder())} />
+          <Row label="Debug: folder on this device" value="sync-test" onPress={() => setLoc(engine.phoneTestFolder())} />
         )}
       </Card>
       {folderNote && <Notice text={folderNote} />}
 
-      <Card title="THIS PHONE'S NAME" footer="How your other devices list this phone.">
+      <Card title="THIS DEVICE'S NAME" footer="How your other devices list this device.">
         <TextInput
           value={name}
           onChangeText={setName}
           maxLength={40}
           style={[styles.row, { color: t.text, fontSize: 16 }]}
-          accessibilityLabel="This phone's name"
+          accessibilityLabel="This device's name"
         />
       </Card>
 
       <Para t={t} small>
-        Secrets already on this phone are kept and sent to your other devices. If your computer has a different secret with the same name, the computer's is used and
-        this phone's is kept as "… (conflict …)".
+        Secrets already on this device are kept and sent to your other devices. If your computer has a different secret with the same name, the computer's is used and
+        this device's is kept as "… (conflict …)".
       </Para>
       {error && <Notice text={error} kind="danger" />}
       <Button title="Join" icon="sync" onPress={go} busy={busy} testID="sync-join" style={!validCode || !loc ? { opacity: 0.5 } : undefined} />
@@ -360,7 +360,7 @@ function Synced({ state, reload, changed }: { state: engine.PhoneSyncState; relo
   };
 
   const stop = () =>
-    showAlert('Stop syncing on this phone?', "This phone's secrets stay here, and stay on your other devices. Changes stop going between them.", [
+    showAlert('Stop syncing on this device?', "This device's secrets stay here, and stay on your other devices. Changes stop going between them.", [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Stop syncing', style: 'destructive', onPress: () => void act('leave', engine.leave) },
     ]);
@@ -404,7 +404,7 @@ function Synced({ state, reload, changed }: { state: engine.PhoneSyncState; relo
         <Card title="NOT SYNCED: MANY SECRETS MISSING">
           <View style={{ padding: 14, gap: 10 }}>
             <Para t={t}>
-              {blocked} secrets that were synced are missing on this phone, so Keylo didn't sync (that would delete them on every device). If you deleted them, review and
+              {blocked} secrets that were synced are missing on this device, so Keylo didn't sync (that would delete them on every device). If you deleted them, review and
               confirm. If they went missing by mistake, bring them back.
             </Para>
             {review ? (
@@ -431,14 +431,14 @@ function Synced({ state, reload, changed }: { state: engine.PhoneSyncState; relo
       {status.devices.length > 0 && (
         <Card title="DEVICES">
           {status.devices.map((d, i) => (
-            <Row key={d.id} first={i === 0} label={d.thisDevice ? `${d.name} (this phone)` : d.name} value={`${d.platform}, ${ago(Number(d.syncedAtMs))}`} />
+            <Row key={d.id} first={i === 0} label={d.thisDevice ? `${d.name} (this device)` : d.name} value={`${d.platform}, ${ago(Number(d.syncedAtMs))}`} />
           ))}
         </Card>
       )}
 
-      <Card title="THIS PHONE'S NAME">
+      <Card title="THIS DEVICE'S NAME">
         <View style={[styles.row, { gap: 8 }]}>
-          <TextInput value={name} onChangeText={setName} maxLength={40} style={{ flex: 1, color: t.text, fontSize: 16 }} accessibilityLabel="This phone's name" />
+          <TextInput value={name} onChangeText={setName} maxLength={40} style={{ flex: 1, color: t.text, fontSize: 16 }} accessibilityLabel="This device's name" />
           {name.trim() !== status.deviceName && (
             <Pressable onPress={() => void act('rename', async () => getVault().syncRenameDevice(name.trim()))}>
               <Text style={{ color: t.accent, fontSize: 16, fontWeight: '600' }}>Save</Text>
@@ -447,7 +447,7 @@ function Synced({ state, reload, changed }: { state: engine.PhoneSyncState; relo
         </View>
       </Card>
 
-      <Button title="Stop syncing on this phone" kind="danger" onPress={stop} busy={busy === 'leave'} />
+      <Button title="Stop syncing on this device" kind="danger" onPress={stop} busy={busy === 'leave'} />
 
       {browsing && (
         <DriveBrowser
@@ -508,7 +508,7 @@ function Scanner({ visible, onClose, onCode }: { visible: boolean; onClose: () =
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 16 }}>
             <Text style={{ color: '#fff', fontSize: 16, textAlign: 'center' }}>
               {permission && !permission.canAskAgain
-                ? "Keylo can't use the camera. Allow it in the phone's Settings, or paste the code instead."
+                ? "Keylo can't use the camera. Allow it in the device's Settings, or paste the code instead."
                 : 'Keylo needs the camera to scan the QR code. It reads only the code.'}
             </Text>
             {permission && permission.canAskAgain && <Button title="Allow the camera" onPress={() => void requestPermission()} />}

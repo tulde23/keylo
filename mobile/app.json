@@ -10,9 +10,15 @@
     "ios": {
       "bundleIdentifier": "dev.keylo.app",
       "buildNumber": "4",
-      "supportsTablet": false,
+      "supportsTablet": true,
       "infoPlist": {
-        "NSFaceIDUsageDescription": "Keylo uses Face ID to unlock your vault."
+        "NSFaceIDUsageDescription": "Keylo uses Face ID to unlock your vault.",
+        "UISupportedInterfaceOrientations~ipad": [
+          "UIInterfaceOrientationPortrait",
+          "UIInterfaceOrientationPortraitUpsideDown",
+          "UIInterfaceOrientationLandscapeLeft",
+          "UIInterfaceOrientationLandscapeRight"
+        ]
       },
       "icon": {
         "light": "./assets/icon.png",

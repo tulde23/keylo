@@ -39,6 +39,6 @@ export function forget(uri: string | undefined): void {
 
 /** Opens the share sheet for a file: save it to Files, Drive, a USB stick or another app. */
 export async function shareFile(uri: string, title: string): Promise<void> {
-  if (!(await Sharing.isAvailableAsync())) throw new Error("This phone can't share files.");
+  if (!(await Sharing.isAvailableAsync())) throw new Error("This device can't share files.");
   await Sharing.shareAsync(uri, { dialogTitle: title, mimeType: 'application/octet-stream', UTI: 'public.data' });
 }

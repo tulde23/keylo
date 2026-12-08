@@ -1,5 +1,5 @@
 /**
- * Keylo's Rust core (keylo-ffi, through uniffi-bindgen-react-native) wired to this phone's hardware
+ * Keylo's Rust core (keylo-ffi, through uniffi-bindgen-react-native) wired to this device's hardware
  * key (modules/keylo-keys). One vault per app run.
  */
 import * as LocalAuthentication from 'expo-local-authentication';
@@ -73,7 +73,7 @@ export function hasScreenLock(): boolean {
 /** Where to set one, in words: the system's Settings, not Keylo's (which is behind the lock). */
 export const SCREEN_LOCK_HELP =
   Platform.OS === 'ios'
-    ? "Keylo keeps its key behind your iPhone's passcode. Set one in the Settings app → Face ID & Passcode, then come back."
+    ? `Keylo keeps its key behind your ${Platform.isPad ? 'iPad' : 'iPhone'}'s passcode. Set one in the Settings app → Face ID & Passcode, then come back.`
     : "Keylo keeps its key behind your phone's screen lock. Set a PIN, pattern or password in Android's Settings, then come back.";
 
 /**
@@ -87,7 +87,7 @@ export async function openScreenLockSettings(): Promise<boolean> {
       await Linking.sendIntent(action);
       return true;
     } catch {
-      // Not on this phone (some makers rename their screens): try the next, more general one.
+      // Not on this device (some makers rename their screens): try the next, more general one.
     }
   }
   return false;
