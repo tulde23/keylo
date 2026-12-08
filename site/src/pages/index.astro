@@ -325,13 +325,13 @@ keylo headless publish --to ./keylo</pre>
 
 <section id="security" class="sec">
   <div class="wrap stack">
-    <div class="intro"><h2>Built to fail closed.</h2></div>
+    <div class="intro"><h2>When in doubt, Keylo says no.</h2></div>
     <div class="g3">
-      <div class="rule"><h3>Encrypted at rest</h3><p>AES-256-GCM, with the key held by your system: Windows Hello and the TPM, the macOS Keychain, your Linux keyring, or your mobile device's secure hardware.</p></div>
-      <div class="rule"><h3>Denied unless allowed</h3><p>A missing rule, a broken signature or an unknown host means no. A sandbox whose secrets have no site rules reaches no other site.</p></div>
-      <div class="rule"><h3>Plain about its limits</h3><p>A program you hand a secret to can still misuse it, and malware running as you while Keylo is unlocked is out of reach. Keylo limits which programs and sites get it.</p></div>
+      <div class="rule"><h3>Locked on your device</h3><p>Your secrets are encrypted, and the key stays with your computer or phone: Windows Hello, the Mac Keychain, your Linux keyring, or your phone's secure chip.</p></div>
+      <div class="rule"><h3>No, unless you said yes</h3><p>No rule, a rule changed outside Keylo, or a site that isn't on your list: the answer is no.</p></div>
+      <div class="rule"><h3>Honest about its limits</h3><p>A program you give a secret to can still misuse it, and so can malware already running as you while Keylo is unlocked. Keylo limits which programs and sites get your secrets.</p></div>
     </div>
-    <a href="/docs/security/" class="more">Read the security model and attack vectors →</a>
+    <a href="/docs/security/" class="more">How Keylo keeps your secrets safe →</a>
   </div>
 </section>
 
