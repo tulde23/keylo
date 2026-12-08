@@ -72,7 +72,7 @@ export default function Approve() {
       <p className="muted small-text">
         {request.change
           ? <>Check the address and the body: this request changes something. Allowing sends this one request; the next change asks again. Names in {"{{braces}}"} are filled in with the secret's value, which the agent never sees. Allowing asks for {request.verifierName}.</>
-          : <>The agent won't see the values: they go to the command as environment variables. Allowing asks for {request.verifierName}.</>}
+          : <>The agent won't see the values. Allow once covers this exact command (or, for an API call, this method and address) until your Keylo session ends; anything else asks again. Allowing asks for {request.verifierName}.</>}
       </p>
       {phase === "verifying" ? (
         <div className="approve-waiting" role="status" aria-live="polite">
