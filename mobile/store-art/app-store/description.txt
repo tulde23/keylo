@@ -1,0 +1,30 @@
+Keylo Vault keeps your passwords, passkeys, one-time codes and API keys in one encrypted vault on your iPhone or iPad. No account to create, and no company server holding your secrets. Unlock with Face ID, and you're in.
+
+YOUR VAULT, ON YOUR DEVICE
+Your secrets are encrypted on this device, with a key kept behind your passcode. Keylo opens with Face ID, Touch ID or your passcode, and locks itself again when you leave.
+
+FILL PASSWORDS AND PASSKEYS ANYWHERE
+Turn on Keylo in AutoFill & Passwords, and your logins appear above the keyboard in apps and in Safari. Tap one, confirm with Face ID, and Keylo fills it. Save new passkeys to Keylo and sign in without a password.
+
+ONE-TIME CODES BUILT IN
+Add a login's setup key, and Keylo shows the current two-step code with a countdown, right next to the password. Copy it with a tap.
+
+STRONG PASSWORDS IN A TAP
+Make a random password, with or without symbols, or a passphrase of words that's easy to type. Choose how long, and tap for another.
+
+CHECK YOUR PASSWORDS PRIVATELY
+Keylo finds weak, reused and old passwords, and logins that could use a one-time code. The check runs on your device. Nothing is sent anywhere.
+
+MORE THAN PASSWORDS
+Keep API keys, database logins, Wi-Fi passwords, credit cards, secure notes and ID photos, each with the right fields. Organize them in folders, pin the ones you use most, and find anything from one search box.
+
+BRING YOUR PASSWORDS WITH YOU
+Moving from another password manager? Import your logins from a file, or on iOS 26 and later, bring passwords and passkeys straight across from another app.
+
+SYNC WITH YOUR COMPUTER
+Pair Keylo Vault with Keylo on your Mac or PC, and your secrets stay in step on every device you choose. Sync is end-to-end encrypted, through a folder in your own cloud storage, like iCloud Drive. Keylo has no server.
+
+BACK IT UP YOUR WAY
+Save an encrypted backup wherever you like, and restore it on a new device. Nobody else holds a copy, so nobody can lock you out, or look in.
+
+Copied passwords and codes are cleared from the clipboard after 30 seconds. Keylo has no ads and no trackers.
