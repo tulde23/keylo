@@ -89,6 +89,20 @@ against.
 On mobile, the vault key is held in memory only while Keylo is unlocked. The key that wraps it
 never leaves the secure hardware. Removing the device's screen lock makes the Android key unusable.
 
+When Keylo goes to the background, the native side schedules the lock for the chosen lock time:
+a timer and an inexact `AlarmManager` alarm on Android (so the key is dropped even if Android pauses
+the process and you never come back), and a background task on iOS that locks at the lock time or
+when iOS is about to suspend the app, whichever comes first. Keylo's windows set `FLAG_SECURE` on
+Android (no screenshots, recordings or recent-apps preview; debug builds excepted), and on iOS a
+cover goes over the window when the app resigns active, so the app-switcher snapshot shows nothing.
+
+The hardware key accepts a strong biometric or the device credential (PIN, pattern, passcode), and
+survives a newly enrolled fingerprint or face (`setInvalidatedByBiometricEnrollment(false)` on
+Android, `.userPresence` on iOS). That's a deliberate trade-off: a vault that has no sync or backup
+would otherwise be lost to a sensor failure or a new enrollment. It means the device credential is
+as strong as the biometric: anyone who knows it can open Keylo, or enroll their own biometric and use
+that.
+
 ### Autofill on the phone
 
 Autofill uses the same vault and key. On Android, the fill screen is part of the Keylo app. On
@@ -100,6 +114,23 @@ With **Suggest before unlocking** on, the app registers each login's username an
 password, never an app-only secret) with iOS's credential identity store, so iOS can suggest them
 above the keyboard. Turning the setting off empties that store.
 
+On Android, the fill screen is an unexported activity. Every intent Keylo's autofill and passkey
+services build for it carries an HMAC-SHA256 token over the mode, app, site and login, under a random
+key in Keylo's private storage; the screen refuses any request without a valid one. The only exported
+way in is the credential-transfer alias, and through it the screen reads nothing but a transfer
+request parsed by Jetpack: it must have been started for a result, its output URI must not belong to
+Keylo's own providers, and the app named is the one that actually opened it unless that's a system
+app (Google Play services, which runs the transfer).
+
+Who's asking is checked before anything is offered. The `webDomain` an app puts in its view tree
+counts only when the app is a browser on Android's privileged-browser list, signed with a listed
+certificate; any other app is matched by its package. A pick ("you chose it here before") is
+remembered per site, or per app package and SHA-256 of its signing certificate, never per package
+name alone. A login matched only because the package name looks like its website
+(`com.paypal.app` → `paypal.com`) is labeled a possible match and never filled in one tap. Sites are
+grouped by the Public Suffix List, private section included (the Rust core's `psl` crate, and OkHttp's
+copy on Android), so `evil.github.io` and `victim.github.io` are different sites.
+
 To make suggestions before you unlock, Android's autofill service reads a small index the app writes
 while it's unlocked. The index holds login names, usernames and websites, the plain fields of
 Web profiles, and a record of which profile you picked on each form. It never holds passwords,
@@ -108,7 +139,9 @@ and its fields, not by the site's name. The index lives in Keylo's private files
 from backups. It's sealed with AES-256-GCM under an Android Keystore key that needs no fingerprint,
 because the service must read it while the vault is locked. Turning off **Suggest before unlocking**
 deletes it. Cards are never in it: they're app-only, so a payment form only gets a **Fill a card from
-Keylo** suggestion, and the card is chosen and read inside Keylo after you confirm it's you.
+Keylo** suggestion, and the card is chosen and read inside Keylo after you confirm it's you. Web
+profiles fill without unlocking only in a verified browser or an app (package and certificate) you
+filled a login in before; anywhere else the suggestion is locked and opens Keylo first.
 
 ### Passkeys
 
@@ -126,7 +159,11 @@ On Android, Keylo is a Credential Manager provider. A browser on Android's list 
 passes the website's origin and its own client data hash. Keylo signs only when that origin is the
 passkey's site (its relying party ID) or a subdomain, over https. For an app, Keylo builds the client
 data itself, with the origin `android:apk-key-hash:` and the SHA-256 of the app's signing
-certificate, and the website checks that hash against the apps it trusts. To list passkeys while the
+certificate. Not every site checks that hash, so Keylo checks it first: it fetches the site's Digital
+Asset Links (`https://<rp id>/.well-known/assetlinks.json`, no redirects) and signs only if a
+statement with `delegate_permission/common.get_login_creds` or `common.handle_all_urls` names the
+app's package and certificate. Otherwise you're asked whether the app really belongs to the site; a
+yes is remembered for that relying party, package and certificate. To list passkeys while the
 vault is locked, Android's provider reads a second sealed index, stored like the autofill index:
 each passkey's name, website, username and credential ID. Websites already know all of those. It
 never holds a private key.

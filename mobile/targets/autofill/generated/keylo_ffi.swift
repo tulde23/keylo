@@ -1385,22 +1385,25 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func autofillIndex() throws  -> AutofillIndex
     
     /**
-     * The logins that fit an app (`app_id`: its Android package) or website (`domain`), best first: ones the
-     * person picked for it before, then the same address, the same site, and a guess from the app's
-     * name. Only Logins and Passwords ([`FILLABLE_TYPES`]).
+     * The logins that fit an app (`app_id`: its Android package; `app_cert`: the SHA-256 of its
+     * signing certificate, base64url) or website (`domain`, only from a browser the phone verified),
+     * best first: ones the person picked for it before, then the same address, the same site, and a
+     * guess from the app's name (a possible match to check). Only Logins and Passwords
+     * ([`FILLABLE_TYPES`]).
      */
-    func autofillMatches(domain: String?, appId: String?) throws  -> [AutofillMatch]
+    func autofillMatches(domain: String?, appId: String?, appCert: String?) throws  -> [AutofillMatch]
     
     /**
-     * Remembers that the person filled `name` into this app or site, so it's offered first next time.
+     * Remembers that the person filled `name` into this app (its package and signing certificate)
+     * or site, so it's offered first next time.
      */
-    func autofillRemember(name: String, domain: String?, appId: String?) throws 
+    func autofillRemember(name: String, domain: String?, appId: String?, appCert: String?) throws 
     
     /**
      * Saves a login the phone offered to keep after the person signed in somewhere. Adds a Login
      * (in `folder`, if given) named after the site or app; an existing name gets " 2", " 3"….
      */
-    func autofillSave(title: String, username: String?, password: String, domain: String?, appId: String?, folder: String?) throws  -> SecretSummary
+    func autofillSave(title: String, username: String?, password: String, domain: String?, appId: String?, appCert: String?, folder: String?) throws  -> SecretSummary
     
     /**
      * Logins and Passwords matching every word of `query`, for the fill screen's search: the same
@@ -1419,6 +1422,14 @@ public protocol VaultProtocol: AnyObject, Sendable {
      * will take (empty: any of its own).
      */
     func passkeyAssert(name: String, rpId: String, clientDataHash: Data, allow: [Data]) throws  -> PasskeyAssertion
+    
+    /**
+     * Whether `caller` may use `rp_id`'s passkeys without asking the person: a website on the site,
+     * or an app the site's asset links (`caller.asset_links`) list, or that the person confirmed
+     * for this site before. False means the phone should ask first ("Is this app really the
+     * site's?") and pass `confirmed` if they say yes.
+     */
+    func passkeyCallerTrusted(rpId: String, caller: PasskeyCaller)  -> Bool
     
     /**
      * Makes a passkey for a sign-up and saves it (in `folder`, if given) as a Passkey secret named
@@ -1912,29 +1923,34 @@ open func autofillIndex()throws  -> AutofillIndex  {
 }
     
     /**
-     * The logins that fit an app (`app_id`: its Android package) or website (`domain`), best first: ones the
-     * person picked for it before, then the same address, the same site, and a guess from the app's
-     * name. Only Logins and Passwords ([`FILLABLE_TYPES`]).
+     * The logins that fit an app (`app_id`: its Android package; `app_cert`: the SHA-256 of its
+     * signing certificate, base64url) or website (`domain`, only from a browser the phone verified),
+     * best first: ones the person picked for it before, then the same address, the same site, and a
+     * guess from the app's name (a possible match to check). Only Logins and Passwords
+     * ([`FILLABLE_TYPES`]).
      */
-open func autofillMatches(domain: String?, appId: String?)throws  -> [AutofillMatch]  {
+open func autofillMatches(domain: String?, appId: String?, appCert: String?)throws  -> [AutofillMatch]  {
     return try  FfiConverterSequenceTypeAutofillMatch.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
     uniffi_keylo_ffi_fn_method_vault_autofill_matches(
             self.uniffiCloneHandle(),
         FfiConverterOptionString.lower(domain),
-        FfiConverterOptionString.lower(appId),$0
+        FfiConverterOptionString.lower(appId),
+        FfiConverterOptionString.lower(appCert),$0
     )
 })
 }
     
     /**
-     * Remembers that the person filled `name` into this app or site, so it's offered first next time.
+     * Remembers that the person filled `name` into this app (its package and signing certificate)
+     * or site, so it's offered first next time.
      */
-open func autofillRemember(name: String, domain: String?, appId: String?)throws   {try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+open func autofillRemember(name: String, domain: String?, appId: String?, appCert: String?)throws   {try rustCallWithError(FfiConverterTypeKeyloError_lift) {
     uniffi_keylo_ffi_fn_method_vault_autofill_remember(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(name),
         FfiConverterOptionString.lower(domain),
-        FfiConverterOptionString.lower(appId),$0
+        FfiConverterOptionString.lower(appId),
+        FfiConverterOptionString.lower(appCert),$0
     )
 }
 }
@@ -1943,7 +1959,7 @@ open func autofillRemember(name: String, domain: String?, appId: String?)throws 
      * Saves a login the phone offered to keep after the person signed in somewhere. Adds a Login
      * (in `folder`, if given) named after the site or app; an existing name gets " 2", " 3"….
      */
-open func autofillSave(title: String, username: String?, password: String, domain: String?, appId: String?, folder: String?)throws  -> SecretSummary  {
+open func autofillSave(title: String, username: String?, password: String, domain: String?, appId: String?, appCert: String?, folder: String?)throws  -> SecretSummary  {
     return try  FfiConverterTypeSecretSummary_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
     uniffi_keylo_ffi_fn_method_vault_autofill_save(
             self.uniffiCloneHandle(),
@@ -1952,6 +1968,7 @@ open func autofillSave(title: String, username: String?, password: String, domai
         FfiConverterString.lower(password),
         FfiConverterOptionString.lower(domain),
         FfiConverterOptionString.lower(appId),
+        FfiConverterOptionString.lower(appCert),
         FfiConverterOptionString.lower(folder),$0
     )
 })
@@ -1995,6 +2012,22 @@ open func passkeyAssert(name: String, rpId: String, clientDataHash: Data, allow:
         FfiConverterString.lower(rpId),
         FfiConverterData.lower(clientDataHash),
         FfiConverterSequenceData.lower(allow),$0
+    )
+})
+}
+    
+    /**
+     * Whether `caller` may use `rp_id`'s passkeys without asking the person: a website on the site,
+     * or an app the site's asset links (`caller.asset_links`) list, or that the person confirmed
+     * for this site before. False means the phone should ask first ("Is this app really the
+     * site's?") and pass `confirmed` if they say yes.
+     */
+open func passkeyCallerTrusted(rpId: String, caller: PasskeyCaller) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_keylo_ffi_fn_method_vault_passkey_caller_trusted(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(rpId),
+        FfiConverterTypePasskeyCaller_lower(caller),$0
     )
 })
 }
@@ -2716,6 +2749,11 @@ public struct AutofillIndexLogin: Equatable, Hashable {
      * The Android apps it's for (its androidapp:// addresses), lowercase.
      */
     public var apps: [String]
+    /**
+     * The sites of `hosts` ("gist.github.com" → "github.com"), by the Public Suffix List, so the
+     * phone groups a site's addresses the way [`Vault::autofill_matches`] does without its own copy.
+     */
+    public var sites: [String]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -2725,12 +2763,17 @@ public struct AutofillIndexLogin: Equatable, Hashable {
          */hosts: [String], 
         /**
          * The Android apps it's for (its androidapp:// addresses), lowercase.
-         */apps: [String]) {
+         */apps: [String], 
+        /**
+         * The sites of `hosts` ("gist.github.com" → "github.com"), by the Public Suffix List, so the
+         * phone groups a site's addresses the way [`Vault::autofill_matches`] does without its own copy.
+         */sites: [String]) {
         self.name = name
         self.title = title
         self.username = username
         self.hosts = hosts
         self.apps = apps
+        self.sites = sites
     }
 
     
@@ -2753,7 +2796,8 @@ public struct FfiConverterTypeAutofillIndexLogin: FfiConverterRustBuffer {
                 title: FfiConverterString.read(from: &buf), 
                 username: FfiConverterOptionString.read(from: &buf), 
                 hosts: FfiConverterSequenceString.read(from: &buf), 
-                apps: FfiConverterSequenceString.read(from: &buf)
+                apps: FfiConverterSequenceString.read(from: &buf), 
+                sites: FfiConverterSequenceString.read(from: &buf)
         )
     }
 
@@ -2763,6 +2807,7 @@ public struct FfiConverterTypeAutofillIndexLogin: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.username, into: &buf)
         FfiConverterSequenceString.write(value.hosts, into: &buf)
         FfiConverterSequenceString.write(value.apps, into: &buf)
+        FfiConverterSequenceString.write(value.sites, into: &buf)
     }
 }
 
@@ -2784,7 +2829,7 @@ public func FfiConverterTypeAutofillIndexLogin_lower(_ value: AutofillIndexLogin
 
 /**
  * The logins the person picked for an app or site, newest first. `key` is "web:<site>" or
- * "app:<package>", as [`Vault::autofill_remember`] keeps them.
+ * "app:<package>#<certificate>", as [`Vault::autofill_remember`] keeps them.
  */
 public struct AutofillIndexPick: Equatable, Hashable {
     public var key: String
@@ -4055,6 +4100,20 @@ public struct PasskeyCaller: Equatable, Hashable {
      * None for an app: Keylo then makes clientDataJSON from the request and `origin`.
      */
     public var clientDataHash: String?
+    /**
+     * An app: its package name, as the phone reports it.
+     */
+    public var packageName: String?
+    /**
+     * An app: the site's Digital Asset Links, the JSON at https://<site>/.well-known/assetlinks.json,
+     * when the phone could fetch it. An app may use the site's passkeys when they list it.
+     */
+    public var assetLinks: String?
+    /**
+     * An app the site's asset links don't list: the person confirmed in Keylo that it belongs to the
+     * site. Keylo remembers that for this site and the app's certificate.
+     */
+    public var confirmed: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -4065,9 +4124,23 @@ public struct PasskeyCaller: Equatable, Hashable {
         /**
          * A browser makes its own clientDataJSON and passes only its SHA-256 (32 bytes, base64url).
          * None for an app: Keylo then makes clientDataJSON from the request and `origin`.
-         */clientDataHash: String?) {
+         */clientDataHash: String?, 
+        /**
+         * An app: its package name, as the phone reports it.
+         */packageName: String? = nil, 
+        /**
+         * An app: the site's Digital Asset Links, the JSON at https://<site>/.well-known/assetlinks.json,
+         * when the phone could fetch it. An app may use the site's passkeys when they list it.
+         */assetLinks: String? = nil, 
+        /**
+         * An app the site's asset links don't list: the person confirmed in Keylo that it belongs to the
+         * site. Keylo remembers that for this site and the app's certificate.
+         */confirmed: Bool = false) {
         self.origin = origin
         self.clientDataHash = clientDataHash
+        self.packageName = packageName
+        self.assetLinks = assetLinks
+        self.confirmed = confirmed
     }
 
     
@@ -4087,13 +4160,19 @@ public struct FfiConverterTypePasskeyCaller: FfiConverterRustBuffer {
         return
             try PasskeyCaller(
                 origin: FfiConverterString.read(from: &buf), 
-                clientDataHash: FfiConverterOptionString.read(from: &buf)
+                clientDataHash: FfiConverterOptionString.read(from: &buf), 
+                packageName: FfiConverterOptionString.read(from: &buf), 
+                assetLinks: FfiConverterOptionString.read(from: &buf), 
+                confirmed: FfiConverterBool.read(from: &buf)
         )
     }
 
     public static func write(_ value: PasskeyCaller, into buf: inout [UInt8]) {
         FfiConverterString.write(value.origin, into: &buf)
         FfiConverterOptionString.write(value.clientDataHash, into: &buf)
+        FfiConverterOptionString.write(value.packageName, into: &buf)
+        FfiConverterOptionString.write(value.assetLinks, into: &buf)
+        FfiConverterBool.write(value.confirmed, into: &buf)
     }
 }
 
@@ -6835,13 +6914,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_autofill_index() != 41833) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_keylo_ffi_checksum_method_vault_autofill_matches() != 55643) {
+    if (uniffi_keylo_ffi_checksum_method_vault_autofill_matches() != 30770) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_keylo_ffi_checksum_method_vault_autofill_remember() != 19111) {
+    if (uniffi_keylo_ffi_checksum_method_vault_autofill_remember() != 10473) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_keylo_ffi_checksum_method_vault_autofill_save() != 10151) {
+    if (uniffi_keylo_ffi_checksum_method_vault_autofill_save() != 51364) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_autofill_search() != 2571) {
@@ -6851,6 +6930,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_passkey_assert() != 30052) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_passkey_caller_trusted() != 26159) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_passkey_create() != 5314) {

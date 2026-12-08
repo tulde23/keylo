@@ -366,7 +366,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         filledDirectly = false
         if finished { return }
       }
-      matches = try v.autofillMatches(domain: domain, appId: nil)
+      matches = try v.autofillMatches(domain: domain, appId: nil, appCert: nil)
       message.isHidden = true
       retry.isHidden = true
       search.isHidden = false
@@ -411,7 +411,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         return
       }
       // Next time this site offers it first. Not worth failing the fill over.
-      try? vault.autofillRemember(name: name, domain: domain, appId: nil)
+      try? vault.autofillRemember(name: name, domain: domain, appId: nil, appCert: nil)
       // Picked from the list (not a suggestion iOS already had): suggest it above the keyboard here
       // from now on.
       if !filledDirectly { CredentialProviderViewController.suggest(name: name, user: values.username ?? "", on: domain) }

@@ -112,7 +112,23 @@ class KeyloAutofillModule : Module() {
         "passkeyRequest" to r.passkeyRequest,
         "origin" to r.origin,
         "clientDataHash" to r.clientDataHash,
+        "appCert" to r.appCert,
       )
+    }
+
+    /** "profile": the Web profiles to choose from (names only; the values stay native). */
+    Function("profiles") {
+      val ctx = appContext.reactContext ?: return@Function emptyList<Map<String, String?>>()
+      AutofillIndex.profiles(ctx).map { p ->
+        mapOf("name" to p.name, "title" to p.title, "detail" to listOfNotNull(p.values["full_name"], p.values["email"], p.values["city"]).joinToString(" · "))
+      }
+    }
+
+    /** Fills the contact or address form with a Web profile and closes the fill screen. */
+    Function("fillProfile") { name: String ->
+      val s = screen ?: return@Function false
+      s.runOnUiThread { s.fillProfile(name) }
+      true
     }
 
     /** Fills the form with a login and closes the fill screen. */

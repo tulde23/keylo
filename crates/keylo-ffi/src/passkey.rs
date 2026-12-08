@@ -21,6 +21,17 @@ pub struct PasskeyCaller {
     /// A browser makes its own clientDataJSON and passes only its SHA-256 (32 bytes, base64url).
     /// None for an app: Keylo then makes clientDataJSON from the request and `origin`.
     pub client_data_hash: Option<String>,
+    /// An app: its package name, as the phone reports it.
+    #[uniffi(default = None)]
+    pub package_name: Option<String>,
+    /// An app: the site's Digital Asset Links, the JSON at https://<site>/.well-known/assetlinks.json,
+    /// when the phone could fetch it. An app may use the site's passkeys when they list it.
+    #[uniffi(default = None)]
+    pub asset_links: Option<String>,
+    /// An app the site's asset links don't list: the person confirmed in Keylo that it belongs to the
+    /// site. Keylo remembers that for this site and the app's certificate.
+    #[uniffi(default = false)]
+    pub confirmed: bool,
 }
 
 /// A passkey Keylo just made: the new secret, and the reply to hand back to the website or app.
@@ -73,9 +84,21 @@ fn failed(e: impl std::fmt::Display) -> KeyloError {
     KeyloError::Failed { message: e.to_string() }
 }
 
-fn client_data(caller: &PasskeyCaller, rp_id: &str) -> Result<ClientData> {
+/// The words for an app Keylo can't vouch for, which the phone shows to ask the person.
+pub const UNVERIFIED_APP: &str = "Keylo can't confirm this app belongs to";
+
+/// What a passkey reply's client data is for this caller, once it may use `rp_id`'s passkeys: a
+/// website on the site, or an app the site's asset links list or the person confirmed (remembered).
+fn client_data(vault: &Vault, caller: &PasskeyCaller, rp_id: &str) -> Result<ClientData> {
     let origin = caller.origin.trim();
-    if !core_passkey::origin_fits(rp_id, origin) {
+    if origin.starts_with(core_passkey::APP_ORIGIN_PREFIX) {
+        if !vault.app_may_use(rp_id, caller) {
+            return Err(failed(format!("{UNVERIFIED_APP} {rp_id}.")));
+        }
+        if caller.confirmed {
+            vault.remember_passkey_app(rp_id, caller)?;
+        }
+    } else if !core_passkey::origin_fits(rp_id, origin) {
         return Err(failed(format!("{origin} can't use a passkey for {rp_id}.")));
     }
     match caller.client_data_hash.as_deref().map(str::trim).filter(|h| !h.is_empty()) {
@@ -130,6 +153,20 @@ impl Vault {
         }
     }
 
+    /// Whether `caller` may use `rp_id`'s passkeys without asking the person: a website on the site,
+    /// or an app the site's asset links (`caller.asset_links`) list, or that the person confirmed
+    /// for this site before. False means the phone should ask first ("Is this app really the
+    /// site's?") and pass `confirmed` if they say yes.
+    pub fn passkey_caller_trusted(&self, rp_id: String, caller: PasskeyCaller) -> bool {
+        let rp_id = rp_id.trim().to_lowercase();
+        let origin = caller.origin.trim();
+        if origin.starts_with(core_passkey::APP_ORIGIN_PREFIX) {
+            self.app_may_use(&rp_id, &PasskeyCaller { confirmed: false, ..caller })
+        } else {
+            core_passkey::origin_fits(&rp_id, origin)
+        }
+    }
+
     /// Every passkey in the vault, by name and site, for the system's list while Keylo is locked
     /// (the phone keeps it with the autofill index).
     pub fn passkey_entries(&self) -> Result<Vec<PasskeyEntry>> {
@@ -156,7 +193,7 @@ impl Vault {
     pub fn passkey_create(&self, request_json: String, caller: PasskeyCaller, folder: Option<String>) -> Result<PasskeyCreated> {
         ensure_unlocked()?;
         let options = CreateOptions::parse(&request_json)?;
-        let data = client_data(&caller, &options.rp_id)?;
+        let data = client_data(self, &caller, &options.rp_id)?;
         let secrets = self.store.list()?;
         if !options.exclude.is_empty() {
             let excluded: Vec<String> = options.exclude.iter().map(|id| B64.encode(id)).collect();
@@ -222,13 +259,39 @@ impl Vault {
     pub fn passkey_get(&self, name: String, request_json: String, caller: PasskeyCaller) -> Result<String> {
         ensure_unlocked()?;
         let options = GetOptions::parse(&request_json)?;
-        let data = client_data(&caller, &options.rp_id)?;
+        let data = client_data(self, &caller, &options.rp_id)?;
         let p = self.read_passkey(&name)?;
         Ok(core_passkey::assertion_response(&p, &options, &data)?)
     }
 }
 
 impl Vault {
+    /// How an app is remembered for a site: its package and certificate hash.
+    fn app_key(caller: &PasskeyCaller) -> Option<String> {
+        let cert = core_passkey::app_cert(&caller.origin)?;
+        let package = caller.package_name.as_deref().map(str::trim).filter(|p| !p.is_empty())?;
+        Some(format!("{package}#{}", B64.encode(cert)))
+    }
+
+    /// Whether the app `caller` may use `rp_id`'s passkeys: its asset links, the person's
+    /// confirmation now, or one remembered for this site and certificate.
+    fn app_may_use(&self, rp_id: &str, caller: &PasskeyCaller) -> bool {
+        let package = caller.package_name.as_deref().map(str::trim).unwrap_or_default();
+        let remembered = Self::app_key(caller).is_some_and(|k| self.lists().passkey_apps.get(rp_id).is_some_and(|apps| apps.contains(&k)));
+        core_passkey::app_fits(rp_id, &caller.origin, package, caller.asset_links.as_deref(), caller.confirmed || remembered)
+    }
+
+    fn remember_passkey_app(&self, rp_id: &str, caller: &PasskeyCaller) -> Result<()> {
+        let Some(k) = Self::app_key(caller) else { return Ok(()) };
+        let mut lists = self.lists();
+        let apps = lists.passkey_apps.entry(rp_id.to_string()).or_default();
+        if !apps.contains(&k) {
+            apps.push(k);
+            self.save_lists(&lists)?;
+        }
+        Ok(())
+    }
+
     /// The passkey secret `name`, with its key.
     fn read_passkey(&self, name: &str) -> Result<Passkey> {
         let secret = self.store.get(name)?;

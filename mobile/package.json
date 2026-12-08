@@ -40,7 +40,7 @@
     "ios": "expo run:ios",
     "rust:android": "node scripts/build-rust.mjs android",
     "rust:ios": "node scripts/build-rust.mjs ios",
-    "typecheck": "node scripts/themes.mjs --check && tsc --noEmit",
+    "typecheck": "node scripts/themes.mjs --check && node scripts/check-dev-only.mjs && tsc --noEmit",
     "themes": "node scripts/themes.mjs"
   },
   "overrides": {

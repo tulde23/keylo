@@ -46,8 +46,101 @@ function passkeySite(r: AutofillRequest): PasskeyRequestInfo | undefined {
   }
 }
 
-/** Who's asking for the passkey, as Android reported it. */
-const caller = (r: AutofillRequest): PasskeyCaller => ({ origin: r.origin ?? '', clientDataHash: r.clientDataHash ?? undefined });
+/**
+ * Who's asking for the passkey, as Android reported it. An app also brings the site's asset links
+ * (which apps the site says are its own), and whether the person confirmed it here.
+ */
+const caller = (r: AutofillRequest, assetLinks?: string, confirmed = false): PasskeyCaller => ({
+  origin: r.origin ?? '',
+  clientDataHash: r.clientDataHash ?? undefined,
+  packageName: r.packageName,
+  assetLinks,
+  confirmed,
+});
+
+const isApp = (r: AutofillRequest) => (r.origin ?? '').startsWith('android:apk-key-hash:');
+
+/** The sites' asset links fetched in this run (a site's list rarely changes in minutes). */
+const linksCache = new Map<string, string>();
+
+/**
+ * The site's Digital Asset Links (https://<site>/.well-known/assetlinks.json): the apps it says are
+ * its own. Undefined when it has none or can't be reached in a few seconds.
+ */
+async function assetLinks(rpId: string): Promise<string | undefined> {
+  const cached = linksCache.get(rpId);
+  if (cached !== undefined) return cached;
+  const url = `https://${rpId}/.well-known/assetlinks.json`;
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 5000);
+  try {
+    const r = await fetch(url, { signal: abort.signal, headers: { Accept: 'application/json' } });
+    // Served from the site itself: no redirect elsewhere.
+    if (!r.ok || (r.url && r.url !== url)) return undefined;
+    const text = await r.text();
+    if (text.length > 512 * 1024) return undefined;
+    linksCache.set(rpId, text);
+    return text;
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Whether the app asking may use this site's passkeys: a website always is (Rust checks it's the
+ * site); an app when the site's asset links list it, or the person confirmed it for the site before.
+ * "ask": Keylo can't tell, so the person decides.
+ */
+function usePasskeyTrust(request: AutofillRequest, rpId: string | undefined) {
+  const [state, setState] = useState<{ status: 'checking' | 'trusted' | 'ask'; links?: string; confirmed: boolean }>(
+    () => ({ status: isApp(request) ? 'checking' : 'trusted', confirmed: false }),
+  );
+  useEffect(() => {
+    if (!isApp(request) || !rpId) return;
+    let live = true;
+    void (async () => {
+      const links = await assetLinks(rpId);
+      let trusted = false;
+      try {
+        trusted = getVault().passkeyCallerTrusted(rpId, caller(request, links));
+      } catch {
+        trusted = false;
+      }
+      if (live) setState({ status: trusted ? 'trusted' : 'ask', links, confirmed: false });
+    })();
+    return () => {
+      live = false;
+    };
+  }, [request, rpId]);
+  return {
+    ...state,
+    caller: () => caller(request, state.links, state.confirmed),
+    confirm: () => setState((s) => ({ ...s, status: 'trusted', confirmed: true })),
+  };
+}
+
+/**
+ * An app the site doesn't list as its own: the person says whether it's really the site's app. A
+ * look-alike app could otherwise sign in to your account with your passkey.
+ */
+function ConfirmApp({ request, site, onYes, onNo }: { request: AutofillRequest; site: string; onYes: () => void; onNo: () => void }) {
+  const t = useTheme();
+  return (
+    <View style={{ padding: 16, gap: 12 }}>
+      <Icon name="warning" size={32} color={t.danger} />
+      <Text style={[styles.body, { color: t.text, textAlign: 'left' }]}>
+        Keylo can’t confirm that {request.appLabel} belongs to {site}. The site doesn’t list it as its own app.
+      </Text>
+      <Text style={[styles.body, { color: t.muted, textAlign: 'left' }]}>
+        Go on only if you got this app from {site} and trust it. A fake app could use your passkey to sign in to your account. Keylo remembers your answer for this app and site.
+      </Text>
+      <Button title="It’s the real app" kind="secondary" onPress={onYes} />
+      <Button title="Cancel" onPress={onNo} />
+    </View>
+  );
+}
 
 /** The screen's title and the prompt's reason. */
 function heading(r: AutofillRequest, site?: string): string {
@@ -62,6 +155,8 @@ function heading(r: AutofillRequest, site?: string): string {
       return site ? `Sign in to ${site}` : 'Sign in with a passkey';
     case 'export':
       return `Send your logins to ${r.appLabel}`;
+    case 'profile':
+      return 'Fill a profile';
     default:
       return 'Fill with Keylo';
   }
@@ -164,6 +259,8 @@ function AutofillScreen() {
         </View>
       ) : request.mode === 'card' ? (
         <PickCard request={request} onFilled={() => close('done')} />
+      ) : request.mode === 'profile' ? (
+        <PickProfile request={request} onFilled={() => close('done')} />
       ) : request.mode === 'export' ? (
         <SendLogins request={request} onDone={() => close('done')} onCancel={() => close('cancel')} />
       ) : request.mode === 'passkey-create' ? (
@@ -185,7 +282,7 @@ function PickLogin({ request, onFilled }: { request: AutofillRequest; onFilled: 
   const [error, setError] = useState<string>();
   const matches = useMemo<AutofillMatch[]>(() => {
     try {
-      return getVault().autofillMatches(request.webDomain ?? undefined, request.packageName);
+      return getVault().autofillMatches(request.webDomain ?? undefined, request.packageName, request.appCert ?? undefined);
     } catch (e) {
       setError(errorText(e));
       return [];
@@ -217,7 +314,7 @@ function PickLogin({ request, onFilled }: { request: AutofillRequest; onFilled: 
         setError(`${s.title} has no username or password to fill.`);
         return;
       }
-      getVault().autofillRemember(s.name, request.webDomain ?? undefined, request.packageName);
+      getVault().autofillRemember(s.name, request.webDomain ?? undefined, request.packageName, request.appCert ?? undefined);
       refreshAutofillIndex();
       KeyloAutofill?.fill(s.title, v.username ?? null, v.password ?? null);
       onFilled();
@@ -232,7 +329,13 @@ function PickLogin({ request, onFilled }: { request: AutofillRequest; onFilled: 
     const name = direct.current;
     direct.current = undefined;
     if (!name) return;
-    const target = matches.find((m) => m.summary.name.toLowerCase() === name.toLowerCase())?.summary
+    const match = matches.find((m) => m.summary.name.toLowerCase() === name.toLowerCase());
+    // Only guessed from the app's package name, which any app can take: the person looks first.
+    if (match && isPossible(match)) {
+      setError(`Check that ${request.appLabel} is the real app before you fill.`);
+      return;
+    }
+    const target = match?.summary
       ?? (() => {
         try {
           return getVault().autofillSearch(name).find((x) => x.name.toLowerCase() === name.toLowerCase());
@@ -245,19 +348,21 @@ function PickLogin({ request, onFilled }: { request: AutofillRequest; onFilled: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const row = (s: SecretSummary, sub?: string) => (
+  const row = (s: SecretSummary, sub?: string, warn?: boolean) => (
     <Pressable key={s.name} accessibilityRole="button" accessibilityLabel={`Fill ${s.title}`} onPress={() => void pick(s)}
       style={({ pressed }) => [styles.row, { backgroundColor: pressed ? t.accentSoft : t.surface }]}>
       <SecretIcon icon={s.icon} color={s.color} />
       <View style={{ flex: 1 }}>
         <Text style={[styles.rowTitle, { color: t.text }]} numberOfLines={1}>{s.title}</Text>
-        <Text style={{ color: t.muted, fontSize: 13 }} numberOfLines={1}>{[s.username, sub ?? s.folder].filter(Boolean).join('  ·  ')}</Text>
+        <Text style={{ color: warn ? t.danger : t.muted, fontSize: 13 }} numberOfLines={2}>{[s.username, sub ?? s.folder].filter(Boolean).join('  ·  ')}</Text>
       </View>
     </Pressable>
   );
 
   const searching = !!query.trim();
-  const list = searching ? results.map((s) => ({ s, sub: undefined as string | undefined })) : matches.map((m) => ({ s: m.summary, sub: m.reason }));
+  const list = searching
+    ? results.map((s) => ({ s, sub: undefined as string | undefined, warn: false }))
+    : matches.map((m) => ({ s: m.summary, sub: m.reason, warn: isPossible(m) }));
   return (
     <View style={{ flex: 1 }}>
       <View style={[styles.search, { backgroundColor: t.surface, borderColor: t.border }]}>
@@ -275,11 +380,49 @@ function PickLogin({ request, onFilled }: { request: AutofillRequest; onFilled: 
         keyExtractor={(x) => x.s.name}
         keyboardShouldPersistTaps="handled"
         ItemSeparatorComponent={() => <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: t.border, marginLeft: 70 }} />}
-        renderItem={({ item }) => row(item.s, item.sub)}
+        renderItem={({ item }) => row(item.s, item.sub, item.warn)}
         ListEmptyComponent={
           <Text style={[styles.body, { color: t.muted, marginHorizontal: 16 }]}>
             {searching ? 'Nothing matches.' : 'Search for the login to use. Keylo remembers your choice for next time.'}
           </Text>
+        }
+      />
+    </View>
+  );
+}
+
+/** A match guessed from the app's package name: shown, but never taken for the site. */
+const isPossible = (m: AutofillMatch) => m.reason.startsWith('Possible match');
+
+/**
+ * Web profiles for a contact or address form in an app Keylo can't vouch for (not a verified
+ * browser, and no login filled there from Keylo before): the person picks one after unlocking.
+ */
+function PickProfile({ request, onFilled }: { request: AutofillRequest; onFilled: () => void }) {
+  const t = useTheme();
+  const profiles = useMemo(() => KeyloAutofill?.profiles?.() ?? [], []);
+  return (
+    <View style={{ flex: 1 }}>
+      <Text style={[styles.group, { color: t.muted }]}>{`YOUR PROFILES, FOR ${request.appLabel.toUpperCase()}`}</Text>
+      <FlatList
+        data={profiles}
+        keyExtractor={(p) => p.name}
+        ItemSeparatorComponent={() => <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: t.border, marginLeft: 16 }} />}
+        renderItem={({ item: p }) => (
+          <Pressable accessibilityRole="button" accessibilityLabel={`Fill ${p.title}`}
+            onPress={() => {
+              KeyloAutofill?.fillProfile?.(p.name);
+              onFilled();
+            }}
+            style={({ pressed }) => [styles.row, { backgroundColor: pressed ? t.accentSoft : t.surface }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.rowTitle, { color: t.text }]} numberOfLines={1}>{p.title}</Text>
+              {!!p.detail && <Text style={{ color: t.muted, fontSize: 13 }} numberOfLines={1}>{p.detail}</Text>}
+            </View>
+          </Pressable>
+        )}
+        ListEmptyComponent={
+          <Text style={[styles.body, { color: t.muted, marginHorizontal: 16 }]}>No Web profiles to fill. Add one in Keylo, and turn on “Show matching logins”.</Text>
         }
       />
     </View>
@@ -368,12 +511,13 @@ function CreatePasskey({ request, onDone }: { request: AutofillRequest; onDone: 
   const [folder, setFolder] = useState('Passkeys');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const trust = usePasskeyTrust(request, info?.rpId);
 
   const save = () => {
     setError(undefined);
     setBusy(true);
     try {
-      const made = getVault().passkeyCreate(request.passkeyRequest ?? '', caller(request), folder.trim() || undefined);
+      const made = getVault().passkeyCreate(request.passkeyRequest ?? '', trust.caller(), folder.trim() || undefined);
       refreshAutofillIndex();
       answer(onDone, () => KeyloAutofill?.passkeyCreated(made.responseJson));
     } catch (e) {
@@ -384,6 +528,16 @@ function CreatePasskey({ request, onDone }: { request: AutofillRequest; onDone: 
 
   if (!info) {
     return <Failed message="Keylo can’t read this passkey request." onDone={onDone} />;
+  }
+  if (trust.status === 'checking') {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator color={t.accent} size="large" />
+      </View>
+    );
+  }
+  if (trust.status === 'ask') {
+    return <ConfirmApp request={request} site={info.rpId} onYes={trust.confirm} onNo={() => answer(onDone, () => KeyloAutofill?.passkeyFailed(`Keylo can’t confirm this app belongs to ${info.rpId}.`))} />;
   }
   const who = info.displayName && info.displayName !== info.userName ? `${info.displayName} (${info.userName})` : info.userName;
   return (
@@ -455,16 +609,24 @@ function SendLogins({ request, onDone, onCancel }: { request: AutofillRequest; o
 function UsePasskey({ request, onDone }: { request: AutofillRequest; onDone: () => void }) {
   const t = useTheme();
   const [error, setError] = useState<string>();
+  const site = useMemo(() => passkeySite(request)?.rpId, [request]);
+  const trust = usePasskeyTrust(request, site);
+  const signed = useRef(false);
   useEffect(() => {
+    if (trust.status !== 'trusted' || signed.current) return;
+    signed.current = true;
     try {
       if (!request.name) throw new Error('Choose a passkey in the list first.');
-      const reply = getVault().passkeyGet(request.name, request.passkeyRequest ?? '', caller(request));
+      const reply = getVault().passkeyGet(request.name, request.passkeyRequest ?? '', trust.caller());
       answer(onDone, () => KeyloAutofill?.passkeySigned(reply));
     } catch (e) {
       setError(errorText(e));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [trust.status]);
+  if (!error && trust.status === 'ask' && site) {
+    return <ConfirmApp request={request} site={site} onYes={trust.confirm} onNo={() => answer(onDone, () => KeyloAutofill?.passkeyFailed(`Keylo can’t confirm this app belongs to ${site}.`))} />;
+  }
   return error ? <Failed message={error} onDone={onDone} /> : (
     <View style={styles.center}>
       <ActivityIndicator color={t.accent} size="large" />
@@ -490,7 +652,7 @@ function SaveLogin({ request, onDone }: { request: AutofillRequest; onDone: () =
   const [error, setError] = useState<string>();
   const existing = useMemo(() => {
     try {
-      return getVault().autofillMatches(request.webDomain ?? undefined, request.packageName).filter((m) => m.summary.username === (request.username ?? undefined));
+      return getVault().autofillMatches(request.webDomain ?? undefined, request.packageName, request.appCert ?? undefined).filter((m) => m.summary.username === (request.username ?? undefined));
     } catch {
       return [];
     }
@@ -499,7 +661,7 @@ function SaveLogin({ request, onDone }: { request: AutofillRequest; onDone: () =
   const save = () => {
     setError(undefined);
     try {
-      getVault().autofillSave(title, username || undefined, request.password ?? '', request.webDomain ?? undefined, request.packageName, folder || undefined);
+      getVault().autofillSave(title, username || undefined, request.password ?? '', request.webDomain ?? undefined, request.packageName, request.appCert ?? undefined, folder || undefined);
       refreshAutofillIndex();
       onDone();
     } catch (e) {

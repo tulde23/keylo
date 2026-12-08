@@ -1,1 +1,6 @@
-<manifest />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!-- Keylo's own alarms: clear its clipboard copy and lock after the lock time, in the background too. -->
+    <receiver android:name="dev.keylo.keys.KeyloAlarmReceiver" android:exported="false" />
+  </application>
+</manifest>

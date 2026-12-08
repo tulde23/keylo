@@ -150,13 +150,13 @@ export default function SettingsScreen() {
                 ? 'Your logins show above the keyboard before you unlock. For that, Keylo gives iOS their usernames and websites (never passwords, and no app-only secrets).'
                 : 'Choose Keylo from the key above the keyboard. iOS knows nothing about your logins.'
               : showMatches
-              ? 'Logins for the site show by name under the field, and Web profiles fill names and addresses, before you unlock. Keylo keeps their names, usernames and profile details (never passwords, and no app-only secrets) encrypted on this device for that.'
+              ? 'Logins for the site show by name under the field, before you unlock. Web profiles fill names and addresses at once in your browser and in apps you’ve filled from Keylo before; other apps ask you to unlock first. Keylo keeps their names, usernames and profile details (never passwords, and no app-only secrets) encrypted on this device for that.'
               : 'Only "Fill with Keylo" shows under a field, and Web profiles aren’t offered. Nothing from your vault is kept outside it.'}
           </Text>
         )}
         </>
       )}
-      <Group title="LOCKING AND COPYING" footer="Keylo locks when it's been off the screen this long; you unlock again with your fingerprint, face or screen lock. A copied password or code is removed from the clipboard after its time, if it's still there, and never goes to your other devices.">
+      <Group title="LOCKING AND COPYING" footer={`Keylo locks when it's been off the screen this long, even if you don't come back to it${Platform.OS === 'ios' ? ', and as soon as iOS pauses it in the background' : ''}. You unlock again with your fingerprint, face or screen lock. A copied password or code is removed from the clipboard after its time, if it's still there, and never goes to your other devices.`}>
         <SelectRow first testID="lock-after" label="Lock Keylo" value={s.lockAfterSeconds}
           options={LOCK_CHOICES.map((c) => ({ value: c.seconds, label: c.label }))}
           onChange={(v) => session.saveSettings({ ...s, lockAfterSeconds: v })} />

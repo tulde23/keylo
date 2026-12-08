@@ -24,6 +24,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * Keylo" under the field; tapping it opens Keylo's fill screen (AutofillActivity), which asks the
  * person to confirm it's them and pick a login. A payment form gets "Fill a card from Keylo" the same way. Nothing is read from the vault here: the vault is
  * locked until then. After a sign-in, Android may offer to save the login to Keylo.
+ *
+ * Who's asking: a web address counts only from a browser Keylo verified ([AppIdentity]); any other
+ * app is matched by its package and signing certificate, whatever address it puts on screen.
  */
 class KeyloAutofillService : AutofillService() {
   override fun onFillRequest(request: FillRequest, cancellationSignal: CancellationSignal, callback: FillCallback) {
@@ -33,12 +36,16 @@ class KeyloAutofillService : AutofillService() {
       return
     }
     learnFromLastFill()
-    val form = AutofillParser.parse(structure)
+    val parsed = AutofillParser.parse(structure)
     // Not Keylo itself, and only a form with something to fill.
-    if (form.isEmpty || form.packageName == packageName) {
+    if (parsed.isEmpty || parsed.packageName == packageName) {
       callback.onSuccess(null)
       return
     }
+    val browser = AppIdentity.isTrustedBrowser(this, parsed.packageName)
+    // An app's screen can claim any website: only a verified browser's counts.
+    val form = if (browser) parsed else parsed.copy(webDomain = null)
+    val cert = if (browser) null else AppIdentity.certOf(this, form.packageName)
     val response = FillResponse.Builder()
     // A payment form: one locked suggestion that opens Keylo's card list. Cards are app-only, so
     // their names never go in the index the suggestions are drawn from.
@@ -46,7 +53,7 @@ class KeyloAutofillService : AutofillService() {
       val ids = form.card.map { it.id }
       response.addDataset(locked(ids, presentation(this, "Fill a card from Keylo"), AutofillActivity.cardIntent(this, form)))
     }
-    val profiles = addProfiles(form, response)
+    val profiles = addProfiles(form, response, browser || AutofillIndex.isConfirmedApp(this, form.packageName, cert))
     if (!form.hasLogin) {
       if (profiles == 0 && !form.hasCard) callback.onSuccess(null) else callback.onSuccess(response.build())
       return
@@ -55,13 +62,15 @@ class KeyloAutofillService : AutofillService() {
     // with Keylo" to search or choose another. Every one is locked: tapping it opens the fill screen,
     // which asks it's the person, and answers with the login as a Dataset that Android fills at once.
     // (Locking the whole response instead would need a new FillResponse back, and another tap.)
-    val matches = AutofillIndex.matches(this, form.webDomain, form.packageName)
-    for (login in matches) {
-      val label = listOfNotNull(login.title, login.username).joinToString(" · ")
-      response.addDataset(locked(form.ids.toList(), presentation(this, label), AutofillActivity.fillIntent(this, form, login.name)))
+    val matches = AutofillIndex.matches(this, form.webDomain, form.packageName, cert)
+    for (m in matches) {
+      val label = listOfNotNull(m.login.title, m.login.username).joinToString(" · ")
+      // A guess from the package name: any app can take one, so it says so.
+      val text = if (m.possible) "Possible match: $label" else label
+      response.addDataset(locked(form.ids.toList(), presentation(this, text), AutofillActivity.fillIntent(this, form, m.login.name, cert)))
     }
     val other = if (matches.isEmpty()) "Fill with Keylo" else "Another login from Keylo"
-    response.addDataset(locked(form.ids.toList(), presentation(this, other), AutofillActivity.fillIntent(this, form, null)))
+    response.addDataset(locked(form.ids.toList(), presentation(this, other), AutofillActivity.fillIntent(this, form, null, cert)))
     if (form.password != null) {
       val type = SaveInfo.SAVE_DATA_TYPE_PASSWORD or (if (form.username != null) SaveInfo.SAVE_DATA_TYPE_USERNAME else 0)
       response.setSaveInfo(SaveInfo.Builder(type, form.ids).build())
@@ -71,26 +80,34 @@ class KeyloAutofillService : AutofillService() {
 
   override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
     val structure = request.fillContexts.lastOrNull()?.structure
-    val form = structure?.let(AutofillParser::parse)
-    if (form?.passwordValue == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+    val parsed = structure?.let(AutofillParser::parse)
+    if (parsed?.passwordValue == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
       // Android 8 can't open a screen from here, and saving needs Keylo unlocked.
       callback.onSuccess()
       return
     }
-    val intent = AutofillActivity.saveIntent(this, form)
+    val browser = AppIdentity.isTrustedBrowser(this, parsed.packageName)
+    val form = if (browser) parsed else parsed.copy(webDomain = null)
+    val intent = AutofillActivity.saveIntent(this, form, if (browser) null else AppIdentity.certOf(this, form.packageName))
     val sender = PendingIntent.getActivity(this, codes.incrementAndGet(), intent, PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_IMMUTABLE).intentSender
     callback.onSuccess(sender)
   }
 
   /**
-   * The Web profiles, for a contact or address form. Their fields are plain text, so they fill at
-   * once, with no unlock. A form filled with a profile before offers just that one, mapped the same
-   * way (FormMemory). Returns how many were added.
+   * The Web profiles, for a contact or address form. Their fields are plain text, so in a verified
+   * browser, or an app the person filled from Keylo before (`trusted`), they fill at once, with no
+   * unlock. A form filled with a profile before offers just that one, mapped the same way
+   * (FormMemory). Any other app gets one locked "Fill a profile from Keylo": a stranger app can't
+   * read your name, email and address out of the suggestions. Returns how many were added.
    */
-  private fun addProfiles(form: SignInForm, response: FillResponse.Builder): Int {
+  private fun addProfiles(form: SignInForm, response: FillResponse.Builder, trusted: Boolean): Int {
     if (form.profile.isEmpty()) return 0
     val all = AutofillIndex.profiles(this)
     if (all.isEmpty()) return 0
+    if (!trusted) {
+      response.addDataset(locked(form.profile.map { it.id }, presentation(this, "Fill a profile from Keylo"), AutofillActivity.profileIntent(this, form)))
+      return 1
+    }
     val formKey = FormMemory.formKey(form)
     val remembered = FormMemory.recall(this, formKey)
     val chosen = all.filter { it.name.equals(remembered?.profile, ignoreCase = true) }.ifEmpty { all.take(5) }
