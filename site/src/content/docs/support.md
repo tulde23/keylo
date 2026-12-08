@@ -22,7 +22,7 @@ editUrl: false
 `keylo log` shows Keylo's recent errors and warnings. It never includes secret values.
 
 :::caution
-Never paste a secret's value, an access key (`kyl_…`), a sync linking code or a backup password into
+Never paste a secret's value, an access key (`kyl_…`), a sync join code or a backup password into
 an issue.
 :::
 

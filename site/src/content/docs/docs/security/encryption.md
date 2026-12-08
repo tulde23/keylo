@@ -240,14 +240,32 @@ Sync never sends anything to a Keylo server; it uses a folder you choose.
 
 - The folder holds `keylo-sync.json` (the vault's id and a check value for the key) and one file per
   device, `devices/<id>.keylo-sync`, written only by that device.
-- Each device file is gzipped JSON encrypted with **AES-256-GCM** under a random **256-bit sync key**.
-  The device's id is authenticated with it, so files can't be swapped.
-- The linking code **is** that key (52 characters of base32), so treat it like a master password.
-  Each device stores it protected like its vault key.
-- Without the key, the folder shows only how many devices sync and roughly how much data each holds.
-  A changed or damaged file fails to decrypt and is ignored.
-- Before publishing a mass deletion, Keylo saves the last synced copies to `sync-backups/` on that
-  device, as an encrypted backup whose password is the linking code.
+- Each device file is gzipped JSON encrypted with **AES-256-GCM** under a random **256-bit vault
+  key**. The device's id and the file's header are authenticated with it, so files can't be swapped.
+- **Device keys.** Each device has its own **Ed25519** signing key and a key-agreement pair
+  (**X25519** plus **ML-KEM-768**). They're kept in `sync-trust.bin` with the vault key and the
+  roster, protected like the device's vault key (DPAPI, the keychain, or the phone's hardware-wrapped
+  key). This replaces `sync.key`.
+- **The roster** is the signed list of approved devices: their ids, names and public keys, and the
+  vault key's epoch. It's the trust root. Each new version has a higher epoch and is signed by a
+  device the previous version trusted; devices carry the last few versions in their file headers.
+- **Device files are signed.** The whole file (a clear header with the writer, a sequence number, the
+  roster chain, open invites and keys sent to other devices, then the encrypted body) is signed by
+  the writer's device key. A device applies a file only if the roster vouches for its key, and
+  refuses a sequence number lower than one it already read (rollback).
+- **Joining.** A join code is a one-time invite (52 characters of base32), good for 24 hours. It isn't
+  the vault key: the joining device proves it holds the code, publishes its public keys, and waits.
+  When you approve it, the approving device adds it to the roster and sends the vault key in an
+  **envelope**: encrypted to that device's X25519 and ML-KEM-768 keys, so a recorded envelope stays
+  safe from a later quantum computer.
+- **Removing a device** signs a roster without it and makes a new vault key, sent in envelopes only
+  to the devices left. The removed device can't read anything written after.
+- Without the vault key, the folder shows only how many devices sync and roughly how much data each
+  holds. A changed, damaged or unsigned file is ignored.
+- Before applying a confirmed mass deletion, each device saves the last copies to `sync-backups/`,
+  as an encrypted Keylo backup. Its password is the **backup password** (the vault's first key, as a
+  code; for a folder made before device approval, the old linking code). `keylo sync backup-password`
+  shows it after an identity check.
 
 ## Backups
 

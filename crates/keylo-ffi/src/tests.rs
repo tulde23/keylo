@@ -263,6 +263,17 @@ fn phone_sync(vault: &Vault, dir: &std::path::Path) {
     vault.sync_use_folder(Arc::new(TestFolder(keylo_core::sync::FsStore::new(&folder))));
     assert!(vault.sync_connected());
     let r = vault.sync_join(link, "Pixel".into()).unwrap();
+    // It waits for the desktop to approve it: nothing synced yet.
+    assert!(r.waiting && r.received == 0);
+    let st = vault.sync_status().unwrap().unwrap();
+    assert_eq!(st.standing, "waiting");
+    assert!(st.devices.iter().any(|d| d.this_device && d.standing == "waiting"));
+    let phone_id = st.device_id.clone();
+    let asking = core::status(&desktop).unwrap().unwrap().devices.into_iter().find(|d| d.id == phone_id).unwrap();
+    assert!(asking.can_approve);
+    core::approve(&desktop, &phone_id).unwrap();
+    let r = vault.sync_now().unwrap();
+    assert!(!r.waiting);
     assert_eq!(r.received, 1);
     assert_eq!(vault.field_value("work/db".into(), PLAIN_FIELD.into()).unwrap(), "pg1");
     // Its secrets merged in: the desktop gets the phone's.
@@ -273,12 +284,14 @@ fn phone_sync(vault: &Vault, dir: &std::path::Path) {
     // the clear.
     let raw = base32_bytes(&code);
     assert_eq!(raw.len(), 32);
-    let stored = std::fs::read(dir.join("sync.key")).unwrap();
+    let stored = std::fs::read(dir.join("sync-trust.bin")).unwrap();
     assert!(!stored.windows(raw.len()).any(|w| w == &raw[..]));
 
     let st = vault.sync_status().unwrap().unwrap();
     assert_eq!((st.location.as_str(), st.device_name.as_str()), ("Test Drive › Keylo", "Pixel"));
+    assert_eq!(st.standing, "trusted");
     assert_eq!(st.devices.len(), 2);
+    assert!(st.devices.iter().all(|d| d.standing == "trusted" && !d.stale && !d.rolled_back));
     assert!(st.last.unwrap().ok);
 
     // Changes flow back to the phone.
@@ -288,6 +301,27 @@ fn phone_sync(vault: &Vault, dir: &std::path::Path) {
     assert_eq!(vault.sync_now().unwrap().received, 1);
     assert_eq!(vault.field_value("work/db".into(), PLAIN_FIELD.into()).unwrap(), "pg2");
     assert_eq!(vault.sync_pending_deletions().unwrap().count, 0);
+
+    // A laptop joins with the desktop's code. Only the desktop can check that request, so the phone
+    // can't approve it, but it can turn it down.
+    let lap_dir = dir.join("laptop");
+    let laptop = Device { store: SecretStore::new(Some(&lap_dir), Some("keylo-ffi-laptop")), data_dir: lap_dir };
+    assert!(core::join(&laptop, &folder, "Laptop", &core::join_code(&desktop).unwrap()).unwrap().waiting);
+    let lap_id = core::config(&laptop).unwrap().unwrap().device_id;
+    assert_eq!(vault.sync_now().unwrap().requests, 0);
+    let asking = vault.sync_status().unwrap().unwrap().devices.into_iter().find(|d| d.id == lap_id).unwrap();
+    assert!(asking.standing == "waiting" && !asking.can_approve && asking.joined_with.as_deref() == Some("code"));
+    assert!(vault.sync_approve(lap_id.clone()).is_err());
+    vault.sync_remove(lap_id.clone()).unwrap();
+    assert!(!folder.join("devices").join(format!("{lap_id}.keylo-sync")).exists());
+    assert!(vault.sync_status().unwrap().unwrap().devices.iter().all(|d| d.id != lap_id));
+    // The desktop still syncs with the phone after the key changed.
+    core::sync(&desktop).unwrap();
+    let draft = keylo_core::secrets::SecretDraft { name: "db".into(), value: Zeroizing::new(b"pg3".to_vec()), category: Some("work".into()), ..Default::default() };
+    desktop.store.save(&draft, Some("work/db")).unwrap();
+    core::sync(&desktop).unwrap();
+    assert_eq!(vault.sync_now().unwrap().received, 1);
+    assert_eq!(vault.field_value("work/db".into(), PLAIN_FIELD.into()).unwrap(), "pg3");
 
     // Locked: the status is readable (no devices), syncing isn't.
     vault.lock();
@@ -304,6 +338,8 @@ fn phone_sync(vault: &Vault, dir: &std::path::Path) {
     vault.sync_leave().unwrap();
     assert!(vault.sync_status().unwrap().is_none());
     assert!(vault.sync_location().is_none() && !vault.sync_connected());
+    // Its file now carries the list of devices without it; the desktop takes that up and removes it.
+    core::sync(&desktop).unwrap();
     assert!(!folder.join("devices").join(format!("{id}.keylo-sync")).exists());
     assert_eq!(core::status(&desktop).unwrap().unwrap().devices.len(), 1);
 }

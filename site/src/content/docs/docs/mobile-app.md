@@ -306,6 +306,25 @@ Keylo keeps its own copy when it sends. Only logins, passkeys and notes go: card
 types stay in Keylo, and it tells you how many. Use an [encrypted backup](#back-up-and-restore) to
 move everything to another Keylo.
 
+## Sync with your computer
+
+1. On your computer, open **Settings → Sync**, choose **Add a device**, then **Show the code**.
+2. On your phone or tablet, open **Settings → Sync with your computer**, scan the QR code, choose the
+   folder and tap **Join**.
+3. Your phone shows **Waiting for approval**. On the computer that showed the code, approve it.
+   Your secrets arrive on the phone's next sync.
+
+Once your phone syncs, its sync screen lists your devices. From there you can:
+
+- **Approve a device that updated Keylo.** After an update, your other devices ask to be approved
+  once. Any device that's already approved can approve them, your phone included.
+- **Remove a device.** It stops getting anything new, and Keylo makes a new key for the devices left.
+  Confirm with your fingerprint, face or screen lock.
+- **Stop syncing on this device.** Your secrets stay on the phone.
+
+A phone or tablet can't show a join code. Add new devices from a computer. See [Sync](/docs/sync/)
+for the details.
+
 ## When a secret changed in two places
 
 If you change the same field of a secret on your phone and on your computer before they sync, Keylo
@@ -368,7 +387,7 @@ right. Tap it for a short note on what the screen is for, with a link to its par
 | Sync conflicts | Shows when a secret changed in two places (only when there are some) |
 | Theme | The desktop app's color themes: Quiet violet (the default), Graphite, Ocean, Evergreen, Ember, Rose, Teal, Gold, Plum or Sand |
 | Light or dark | Match your device (the default), light or dark |
-| Sync with your computer | Turn on [sync](/docs/sync/) |
+| Sync with your computer | Turn on [sync](/docs/sync/), see your devices, approve or remove them |
 | Vault key | Shows where the key is kept on this device |
 
 ## What the mobile app doesn't do (yet)
@@ -380,3 +399,4 @@ right. Tap it for a short note on what the screen is for, with a link to its par
   [Move between apps](#move-between-apps-on-your-phone). To keep a copy, use a
   [backup](#back-up-and-restore).
 - You set icons, colors, custom types and app-only settings in the desktop app.
+- It can't show a sync join code. Add new devices from your computer.

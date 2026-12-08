@@ -45,6 +45,9 @@ local secrets manager, and Keylo is built around it:
   time a process running as you could add, edit or delete secrets, never read them or touch a rule.
   `keylo config change-window-minutes 0` closes that gap.
 - **Edits behind Keylo's back don't count.** Policy is [signed](/docs/security/signed-policy/).
+  Deleting the signing key or the signatures doesn't turn that off: a record in the vault keeps
+  protection on, and the settings fall back to their most restrictive. Putting back an older signed
+  copy is caught by its counter. Turning protection off takes your approval.
 - **Run the agent sandboxed.** [`keylo shell`](/docs/security/command-isolation/#the-sandbox) makes it a
   lesser principal that can't ride your unlock, without your exported credentials, with your credential
   folders hidden and its network limited.
@@ -55,7 +58,9 @@ local secrets manager, and Keylo is built around it:
   allowlist; on Windows the sandbox has no file isolation yet, its network proxy is cooperative, and
   a program started for it by a Windows service runs outside it; with only
   **basic** policy signing, malware aimed at Keylo could re-sign policy, and with sync on, it could
-  change folder and secret rules through the sync key (see [Signed policy](/docs/security/signed-policy/#sync)).
+  use this device's sync keys to vouch for looser rules here, or send tighter ones to your other
+  devices (see [Signed policy](/docs/security/signed-policy/#sync)). It could also approve a device
+  that asks to join, or remove one of yours (see [Attacks on sync](#attacks-on-sync)).
 - **Harden:** set command rules on every secret an agent can reach; prefer `hello = always` or a
   short session; give agents their own scoped, expiring key; run them in `keylo shell`; set a master
   passphrase so a locked vault is closed.
@@ -105,10 +110,46 @@ with your passkey.
 Sync folders and headless vaults hold copies off the machine.
 
 - **Defense:** both are encrypted: sync end to end, headless under its own passphrase.
-- **Gap:** the linking code leaking; a headless server's disk; the headless passphrase held for the
-  session while **keep in sync** is on.
-- **Harden:** never send the linking code over email or chat; publish only what a server needs; to
-  cut off a lost device, start a new sync folder.
+- **Gap:** a headless server's disk; the headless passphrase held for the session while **keep in
+  sync** is on.
+- **Harden:** publish only what a server needs.
+
+## Attacks on sync
+
+Anyone who can write to your sync folder (the storage service, a shared link, malware on any computer
+that syncs the folder) can add, change, delete or hold back files there. Keylo treats the folder as
+untrusted. See [Sync](/docs/sync/) and [Encryption at rest](/docs/security/encryption/#sync).
+
+- **A forged or overwritten device file.** Each device file is signed by its device. Another device
+  reads it only if the signed device list (the roster) vouches for that key, and a device can only
+  write as itself. A file that fails is ignored.
+- **A leaked join code.** A code works once, for one device, and expires after 24 hours. It only lets
+  a device ask to join; it gets nothing until you approve it on the device that showed the code.
+- **A stolen vault key.** The key alone reads what's in the folder, but can't change anything:
+  writes need a device key on the roster. Removing a device makes a new vault key.
+- **Rollback or withholding.** Every device file has a sequence number. An older copy put back, or a
+  newer one held back and then replaced by an older one, is refused and reported ("ignored an older
+  copy of Desktop's file"). A device that hasn't synced in 14 days is flagged, since held-back files
+  look like that too.
+- **A lost or stolen device.** Remove it from another device. It goes off the roster, and a new vault
+  key goes only to the devices left, so it can't read anything written after. It keeps what it already
+  had: change the passwords that matter.
+- **A mass delete.** A sync that would delete more than half your secrets (and more than five) is
+  held unless the device that made it says you confirmed it. Even then, every device saves a backup
+  before it deletes anything.
+- **Far-future versions.** A change dated more than a day ahead of this device's clock is ignored,
+  so a device can't pin a secret forever with a huge version.
+- **Looser rules from a trusted device.** A device on the roster may be one malware took over. Rules
+  that tighten apply as they arrive; rules that loosen wait for your review on each device.
+- **Gap:** trust starts on first use when you update from a version without a roster: any device
+  that held the old linking code can ask to be approved, and Keylo can't tell whose device it is.
+  Malware running as you on a trusted device can still approve a device or remove one of yours (the
+  identity check proves you're there, not which program asked), and can use that device's keys. A secret
+  moved out of a folder that has rules isn't treated as loosening, so it arrives without the folder's
+  rules and without a review.
+- **Harden:** approve only devices you recognize, and check the device list after updating; remove
+  devices you no longer use; never send a join code over email or chat; set rules on the secret
+  itself, not only its folder, for secrets that matter most.
 
 No layer covers every case. That's why the security score looks at the combination rather than any
 one setting.

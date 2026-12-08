@@ -108,8 +108,12 @@ const SECTIONS: &[Section] = &[
         entries: &[
             e("sync", "[status | code]", "Sync now with your other devices (a shared folder; see status)"),
             e("sync create", "FOLDER [--name N]", "Start syncing: a new vault in a folder your devices share"),
-            e("sync join", "FOLDER [--name N]", "Join from another device (asks for the code)"),
-            e("sync", "rename NAME | forget DEVICE | leave", "Manage the sync set"),
+            e("sync join", "FOLDER [--name N]", "Join from another device (asks for the code), then wait for approval"),
+            e("sync code", "", "Make a one-time join code for a new device (works for 24 hours)"),
+            e("sync approve", "[DEVICE]", "Approve a device that asked to join ({v})"),
+            e("sync remove", "DEVICE", "Remove a device, or turn one down; the others switch to a new key ({v})"),
+            e("sync", "rename NAME | leave", "Rename this device, or stop syncing on it"),
+            e("sync backup-password", "", "Show the password of the backups sync makes before deleting secrets ({v})"),
             e("sync", "--delete-missing [--yes N]", "Review secrets deleted here that sync holds back, then delete them everywhere"),
             e("sync", "--restore-missing", "Bring back secrets deleted here that aren't synced, from the sync folder"),
         ],
@@ -132,6 +136,7 @@ const SECTIONS: &[Section] = &[
             e("policy accept", "DOCUMENT|SECRET", "Approve an outside change ({v}) so it takes effect"),
             e("policy discard", "DOCUMENT", "Drop an outside change and go back to the last approved version"),
             e("policy protect", "[--force]", "Sign Keylo's settings with your approval ({v})"),
+            e("policy off", "[--yes]", "Turn settings protection off ({v}); deleting its files or key doesn't"),
         ],
     },
     Section {

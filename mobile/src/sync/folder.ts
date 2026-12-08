@@ -4,7 +4,9 @@
  * Rust calls a SyncFolder synchronously, but a cloud drive answers asynchronously. So before each
  * sync the app refreshes a snapshot of the folder (listing it, and downloading only the files whose
  * version changed since last time), Rust syncs against the snapshot, and the app then writes back
- * what Rust wrote: this device's own device file, normally. Every provider (Google Drive on
+ * what Rust wrote: this device's own device file, normally; after removing a device, also the vault
+ * file (its new key) and the removed device's file, deleted. All the trust data (the list of
+ * approved devices, requests to join, keys sent to devices) lives in these files. Every provider (Google Drive on
  * Android, a Files folder on iOS, later OneDrive or Dropbox) only has to implement CloudFolder.
  */
 import { SyncFolderError, type SyncFileInfo, type SyncFolder } from 'keylo-rn';

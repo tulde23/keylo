@@ -71,7 +71,7 @@ The main files:
 | `audit.log` | The activity log, one JSON line per entry |
 | `pins.json`, `recent.json`, `ui.json` | Pins, recent secrets, theme and window layout |
 | `blobs/`, `icons/` | Large values (encrypted) and uploaded icons |
-| `sync.json`, `sync.key`, `sync-state.bin`, `sync-backups/` | Sync: the folder, the sync key (protected), what the last sync saw, and backups made before mass deletions |
+| `sync.json`, `sync-trust.bin`, `sync-state.bin`, `sync-backups/` | Sync: the folder, this device's keys with the vault key and device list (protected), what the last sync saw, and backups made before mass deletions |
 | `headless.json`, `headless-vault.db` | Secrets published for servers and SSH sessions |
 
 None of these hold a secret's value in readable form. Copy secrets to another computer with a

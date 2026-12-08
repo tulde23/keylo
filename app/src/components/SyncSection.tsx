@@ -1,19 +1,34 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { AlertTriangle, CheckCircle2, Clock, Copy, FolderOpen, FolderSync, GitMerge, Laptop, LockKeyhole, LogOut, MonitorSmartphone, Plus, QrCode, RefreshCw, RotateCcw, Smartphone, Trash2, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, Copy, FolderOpen, FolderSync, GitMerge, KeyRound, Laptop, LockKeyhole, LogOut, MonitorSmartphone, Plus, QrCode, RefreshCw, RotateCcw, ShieldCheck, Smartphone, Trash2, UserCheck, XCircle } from "lucide-react";
 import qrcode from "qrcode-generator";
-import { api, message, timeAgo, type PendingDeletions, type SyncReport, type SyncStatus } from "../api";
+import { api, message, timeAgo, type PendingDeletions, type SyncDevice, type SyncReport, type SyncStatus } from "../api";
 import type { Run } from "../App";
 import { Modal, useToast } from "./ui";
 
+/** What a sync did, in one sentence (the same words as the core's report summary). */
 export function reportText(r: SyncReport): string {
+  if (r.waiting) return WAITING_TEXT;
   const parts = [r.received === 0 ? "nothing new from other devices" : `${r.received} change${r.received === 1 ? "" : "s"} received`];
   if (r.sent) parts.push(`${r.sent} change${r.sent === 1 ? "" : "s"} sent`);
   if (r.deletedEverywhere) parts.push(`${r.deletedEverywhere} secret${r.deletedEverywhere === 1 ? "" : "s"} deleted on every device`);
   if (r.conflicts.length) parts.push(`${r.conflicts.length} conflict cop${r.conflicts.length === 1 ? "y" : "ies"} kept`);
+  if (r.held?.length) parts.push(r.held.length === 1 ? "1 looser rule change waits for your review" : `${r.held.length} looser rule changes wait for your review`);
+  if (r.requests) parts.push(r.requests === 1 ? "1 device asks to join" : `${r.requests} devices ask to join`);
+  if (r.rolledBack?.length) parts.push(`ignored an older copy of ${r.rolledBack.join(", ")}'s file`);
   if (r.errors.length) parts.push(`${r.errors.length} couldn't be applied`);
   const s = parts.join(", ");
   return s[0].toUpperCase() + s.slice(1) + ".";
+}
+
+const WAITING_TEXT = "Waiting for approval. On a device that already syncs, open Settings → Sync and approve this one.";
+
+/** A date as "Mar 4", or "Mar 4, 2025" when it isn't this year. */
+function shortDate(iso: string): string {
+  const d = new Date(iso);
+  const opts: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
+  if (d.getFullYear() !== new Date().getFullYear()) opts.year = "numeric";
+  return d.toLocaleDateString(undefined, opts);
 }
 
 /** "N secrets deleted on this device aren't synced": a sync held back by the mass-deletion guard. */
@@ -28,7 +43,9 @@ export function pendingText(n: number): string {
 export default function SyncSection({ run, verifierName }: { run: Run; verifierName: string }) {
   const toast = useToast();
   const [status, setStatus] = useState<SyncStatus | null | undefined>(undefined);
-  const [dialog, setDialog] = useState<"create" | "join" | "code" | "leave" | "delete" | "restore" | null>(null);
+  const [dialog, setDialog] = useState<"create" | "join" | "code" | "leave" | "delete" | "restore" | "backup" | null>(null);
+  // A device to approve, or to turn down or remove: the dialog that asks first.
+  const [target, setTarget] = useState<{ device: SyncDevice; action: "approve" | "remove" } | null>(null);
   const [syncing, setSyncing] = useState(false);
   // Show the loader only if reading the folder takes long enough to notice, so a quick answer doesn't flash.
   const [slow, setSlow] = useState(false);
@@ -51,9 +68,18 @@ export default function SyncSection({ run, verifierName }: { run: Run; verifierN
     load();
   };
 
-  const forget = async (id: string, name: string) => {
-    if (await run(() => api.syncForget(id)) !== undefined) {
-      toast(`Removed '${name}' from the sync folder.`);
+  const approve = async (d: SyncDevice) => {
+    if (await run(() => api.syncApprove(d.id)) !== undefined) {
+      setTarget(null);
+      toast(`Approved ${d.name}. It gets your secrets the next time it syncs.`);
+      load();
+    }
+  };
+
+  const forget = async (d: SyncDevice) => {
+    if (await run(() => api.syncForget(d.id)) !== undefined) {
+      setTarget(null);
+      toast(d.standing === "waiting" ? `Turned down ${d.name}.` : `Removed ${d.name}. Your other devices get the new key when they sync.`);
       load();
     }
   };
@@ -116,19 +142,35 @@ export default function SyncSection({ run, verifierName }: { run: Run; verifierN
 
   const others = status.devices.filter((d) => !d.thisDevice);
   const me = status.devices.find((d) => d.thisDevice);
-  const pending = status.last && !status.last.ok ? status.last.pendingDeletions ?? null : null;
-  const failed = !!status.problem || (!!status.last && !status.last.ok && !pending);
-  const tone = pending ? "warn" : failed ? "bad" : status.last ? "ok" : "warn";
+  const trusted = status.standing === "trusted";
+  const waiting = status.standing === "waiting";
+  const removed = status.standing === "removed";
+  const approved = status.devices.filter((d) => d.standing === "trusted").length;
+  const pending = trusted && status.last && !status.last.ok ? status.last.pendingDeletions ?? null : null;
+  const failed = !!status.problem || removed || (!!status.last && !status.last.ok && !pending);
+  const tone = pending || waiting || (trusted && status.waitingForKey) ? "warn" : failed ? "bad" : status.last ? "ok" : "warn";
   const headline = pending
     ? pendingText(pending)
     : status.problem
       ? "Keylo can't read the sync folder"
-      : status.last
-        ? (status.last.ok ? `Synced ${timeAgo(status.last.at)}` : `Last sync failed ${timeAgo(status.last.at)}`)
-        : "Not synced yet";
+      : removed
+        ? "This device was removed from sync"
+        : waiting
+          ? "Waiting for approval"
+          : status.waitingForKey
+            ? "Waiting for the new key"
+            : status.last
+              ? (status.last.ok ? `Synced ${timeAgo(status.last.at)}` : `Last sync failed ${timeAgo(status.last.at)}`)
+              : "Not synced yet";
   const detail = status.problem ?? (pending
     ? "Sync is holding back so they aren't deleted on your other devices too."
-    : status.last?.summary ?? "The first sync runs in a few seconds.");
+    : removed
+      ? "Another of your devices removed this one. Secrets already here stay, but nothing new arrives. To sync again, stop syncing here and join with a new code."
+      : waiting
+        ? "On a device that already syncs, open Settings → Sync and approve this one."
+        : status.waitingForKey
+          ? "A device was removed, so the vault has a new key. It arrives the next time one of your other devices syncs."
+          : status.last?.summary ?? "The first sync runs in a few seconds.");
   return (
     <>
       <section className="card">
@@ -152,6 +194,8 @@ export default function SyncSection({ run, verifierName }: { run: Run; verifierN
                 <button className="button" onClick={() => setDialog("restore")}><RotateCcw size={15} /> Restore them</button>
                 <button className="button" onClick={() => setDialog("delete")}><Trash2 size={15} /> Review…</button>
               </>
+            ) : removed ? (
+              <button className="button danger" onClick={() => setDialog("leave")}><LogOut size={15} /> Stop syncing…</button>
             ) : (
               <button className="button primary" onClick={syncNow} disabled={syncing}><RefreshCw size={15} /> Sync now</button>
             )}
@@ -173,9 +217,9 @@ export default function SyncSection({ run, verifierName }: { run: Run; verifierN
         <div className="card-header">
           <div>
             <h2>Devices</h2>
-            <p className="muted small-text">{status.devices.length} device{status.devices.length === 1 ? "" : "s"} share this vault.</p>
+            <p className="muted small-text">{approved} device{approved === 1 ? "" : "s"} share this vault.</p>
           </div>
-          <button className="button primary" onClick={() => setDialog("code")}><Plus size={16} /> Add a device</button>
+          {trusted && <button className="button primary" onClick={() => setDialog("code")}><Plus size={16} /> Add a device</button>}
         </div>
         <div className="device-cards">
           <article className="device-card current">
@@ -184,22 +228,47 @@ export default function SyncSection({ run, verifierName }: { run: Run; verifierN
               <strong>{status.deviceName}</strong>
               <span className="muted small-text">{me?.platform ? `${me.platform} · ` : ""}this device</span>
             </div>
-            <span className="chip">You're here</span>
+            <span className="chip">{waiting ? "Waiting" : removed ? "Removed" : "You're here"}</span>
           </article>
           {others.map((d) => (
             <article key={d.id} className="device-card">
               <span className="device-icon">{deviceIcon(d.platform)}</span>
               <div className="device-text">
                 <strong>{d.name}</strong>
-                <span className="muted small-text">{d.platform} · synced {timeAgo(d.syncedAt)}</span>
+                <span className="muted small-text">
+                  {d.platform} · {d.standing === "waiting"
+                    ? (d.joinedWith === "key" ? "asks to be approved" : "asks to join")
+                    : d.standing === "removed" ? "removed" : `synced ${timeAgo(d.syncedAt)}`}
+                </span>
+                {d.standing === "waiting" && !d.canApprove && trusted && (
+                  <span className="muted small-text">Approve it on the device that showed its join code.</span>
+                )}
+                {d.stale && d.standing === "trusted" && (
+                  <span className="muted small-text"><AlertTriangle size={12} aria-hidden /> Hasn't synced since {shortDate(d.syncedAt)}</span>
+                )}
+                {d.rolledBack && (
+                  <span className="muted small-text"><AlertTriangle size={12} aria-hidden /> Its file in the folder is older than one already seen</span>
+                )}
               </div>
-              <button className="icon-button small danger" onClick={() => forget(d.id, d.name)} aria-label={`Remove ${d.name}`}
-                title="Remove its file from the folder. It still knows the code, so if it syncs again, it comes back.">
-                <Trash2 size={14} />
-              </button>
+              {d.standing === "waiting" && trusted && (
+                <>
+                  {d.canApprove && (
+                    <button className="button small primary" onClick={() => setTarget({ device: d, action: "approve" })}><UserCheck size={14} /> Approve</button>
+                  )}
+                  <button className="icon-button small danger" onClick={() => setTarget({ device: d, action: "remove" })}
+                    aria-label={`Turn down ${d.name}`} title="Turn down">
+                    <XCircle size={14} />
+                  </button>
+                </>
+              )}
+              {d.standing === "trusted" && trusted && (
+                <button className="icon-button small danger" onClick={() => setTarget({ device: d, action: "remove" })} aria-label={`Remove ${d.name}`} title="Remove">
+                  <Trash2 size={14} />
+                </button>
+              )}
             </article>
           ))}
-          {others.length === 0 && (
+          {others.length === 0 && trusted && (
             <button className="device-card add" onClick={() => setDialog("code")}>
               <span className="device-icon"><Plus size={18} aria-hidden /></span>
               <div className="device-text">
@@ -213,6 +282,16 @@ export default function SyncSection({ run, verifierName }: { run: Run; verifierN
 
       <HowSyncWorks />
 
+      {trusted && (
+        <section className="card sync-leave">
+          <div>
+            <strong>Backup password</strong>
+            <p className="muted small-text">Before sync deletes secrets on every device, Keylo backs them up here. Restore a backup from Settings → Backup with this password.</p>
+          </div>
+          <button className="button" onClick={() => setDialog("backup")}><KeyRound size={15} /> Show…</button>
+        </section>
+      )}
+
       <section className="card sync-leave">
         <div>
           <strong>Stop syncing on this device</strong>
@@ -220,6 +299,43 @@ export default function SyncSection({ run, verifierName }: { run: Run; verifierN
         </div>
         <button className="button danger" onClick={() => setDialog("leave")}><LogOut size={15} /> Stop syncing…</button>
       </section>
+
+      {target?.action === "approve" && (
+        <Modal title={`Approve ${target.device.name}?`} onClose={() => setTarget(null)}
+          footer={<>
+            <button className="button" onClick={() => setTarget(null)}>Cancel</button>
+            <button className="button danger" onClick={() => setTarget({ ...target, action: "remove" })}>Turn down…</button>
+            <button className="button primary" onClick={() => approve(target.device)}>
+              <ShieldCheck size={16} /> Approve ({verifierName})
+            </button>
+          </>}>
+          <p>
+            {target.device.name} ({target.device.platform}) {target.device.joinedWith === "key"
+              ? "already synced with this vault before devices needed approval, and asks to keep syncing."
+              : "joined with a code from this device."} Once you approve it, it gets all your secrets the next time it syncs.
+          </p>
+          <p className="muted">Approve it only if it's your own device and you just set it up. If you don't recognize it, turn it down.</p>
+        </Modal>
+      )}
+      {target?.action === "remove" && (
+        <Modal title={`${target.device.standing === "waiting" ? "Turn down" : "Remove"} ${target.device.name}?`} onClose={() => setTarget(null)}
+          footer={<>
+            <button className="button" onClick={() => setTarget(null)}>Cancel</button>
+            <button className="button danger-fill" onClick={() => forget(target.device)}>
+              {target.device.standing === "waiting" ? "Turn down" : "Remove"} ({verifierName})
+            </button>
+          </>}>
+          {target.device.standing === "waiting" ? (
+            <p>{target.device.name} won't get any of your secrets. Keylo also makes a new key for the vault, so the code it used stops working.</p>
+          ) : (
+            <p>Keylo makes a new key for the vault and gives it only to the devices that stay. {target.device.name} keeps what it
+              already has, but can't read anything new.</p>
+          )}
+          <p className="muted">Your other devices get the new key the next time they sync. To use {target.device.name} again later, stop
+            syncing on it and join with a new code.</p>
+        </Modal>
+      )}
+      {dialog === "backup" && <BackupPasswordDialog run={run} verifierName={verifierName} onClose={() => setDialog(null)} />}
 
       {dialog === "delete" && (
         <DeleteMissingDialog verifierName={verifierName} onClose={() => setDialog(null)} onDone={(r) => {
@@ -261,8 +377,8 @@ export default function SyncSection({ run, verifierName }: { run: Run; verifierN
             }}>Stop syncing</button>
           </>}>
           <p>This device's secrets stay here, and the other devices keep theirs. Changes stop flowing to and from this device.</p>
-          <p className="muted">The other devices still have the join code. To lock out a device you no longer trust, stop syncing on
-            every device and start a new sync folder.</p>
+          <p className="muted">Stopping doesn't change the vault's key. To cut off a device you no longer trust, remove it from the list
+            on another of your devices.</p>
         </Modal>
       )}
     </>
@@ -276,7 +392,7 @@ function deviceIcon(platform?: string | null) {
 /** How sync works, in four facts. */
 function HowSyncWorks() {
   const facts = [
-    { icon: LockKeyhole, title: "Encrypted in the folder", text: "Only devices you add with the code can read it. Your cloud provider sees noise." },
+    { icon: LockKeyhole, title: "Encrypted in the folder", text: "Only devices you approve can read it. Your cloud provider sees noise." },
     { icon: Clock, title: "Every 30 seconds", text: "While Keylo is unlocked, and as soon as another device's changes arrive." },
     { icon: GitMerge, title: "Newest change wins", text: "If two devices change the same secret, the other version is kept as \"… (conflict …)\"." },
     { icon: MonitorSmartphone, title: "Some things stay put", text: "Access keys, the activity log and settings stay on each device." },
@@ -338,7 +454,7 @@ function SetUpDialog({ mode, run, onClose, onDone }: {
         <p className="muted">
           {mode === "create"
             ? "Choose a folder that OneDrive, iCloud Drive, Dropbox or Syncthing keeps in sync on all your computers, such as a new \"Keylo\" folder inside it. Keylo puts an encrypted file per device there."
-            : "Choose the same shared folder the other device syncs through, as it appears on this computer, and enter the code from Settings → Sync → Add a device on that device."}
+            : "Choose the same shared folder the other device syncs through, as it appears on this computer, and enter the code from Settings → Sync → Add a device on that device. Then approve this device there."}
         </p>
         <p className="muted small-text">To sync with your phone too, choose a folder inside Google Drive or iCloud Drive: those are the ones Keylo's phone app can reach.</p>
         <div className="form-row">
@@ -424,6 +540,7 @@ function CodeDialog({ run, verifierName, onClose }: { run: Run; verifierName: st
         <li><span>1</span><div><strong>On the other device, open Keylo</strong><small className="muted">Go to Settings → Sync → Join another device.</small></div></li>
         <li><span>2</span><div><strong>Choose the shared folder</strong><small className="muted">The same folder, as it appears on that device.</small></div></li>
         <li><span>3</span><div><strong>Scan or type the code below</strong><small className="muted">A phone scans the QR code. A computer types the code.</small></div></li>
+        <li><span>4</span><div><strong>Approve it here</strong><small className="muted">It shows up under Devices. Approve it, and it gets your secrets on its next sync.</small></div></li>
       </ol>
 
       {code ? (
@@ -452,8 +569,42 @@ function CodeDialog({ run, verifierName, onClose }: { run: Run; verifierName: st
 
       <div className="status-strip warn">
         <AlertTriangle size={16} aria-hidden />
-        <span>The code unlocks everything in the sync folder. Don't send it by email or chat, and don't save it in the shared folder.</span>
+        <span>The code works once, for one device, for 24 hours. Don't send it by email or chat, and approve only a device you just set up.</span>
       </div>
+    </Modal>
+  );
+}
+
+/** The password of the backups sync makes before deleting secrets, hidden until you confirm it's you. */
+function BackupPasswordDialog({ run, verifierName, onClose }: { run: Run; verifierName: string; onClose: () => void }) {
+  const [password, setPassword] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const reveal = async () => {
+    setBusy(true);
+    const p = await run(() => api.syncBackupPassword());
+    setBusy(false);
+    if (p) setPassword(p);
+  };
+  return (
+    <Modal title="Backup password" onClose={onClose}
+      footer={<button className="button primary" onClick={onClose}>Done</button>}>
+      <p className="muted">
+        Before sync deletes secrets on every device, Keylo saves a backup of them in the sync-backups folder in its data folder.
+        To restore one, go to Settings → Backup and enter this password.
+      </p>
+      {password ? (
+        <p className="code-groups mono" aria-label={`Backup password ${password}`}>
+          {password.split("-").map((g, i) => <span key={i}>{g}</span>)}
+        </p>
+      ) : (
+        <div className="add-device-locked">
+          <span className="add-device-locked-icon"><LockKeyhole size={22} aria-hidden /></span>
+          <strong>The password is hidden until you confirm it's you</strong>
+          <button className="button primary" disabled={busy} onClick={reveal}>
+            <KeyRound size={15} /> {busy ? "Waiting…" : `Show the password (${verifierName})`}
+          </button>
+        </div>
+      )}
     </Modal>
   );
 }
@@ -523,7 +674,7 @@ function DeleteMissingDialog({ verifierName, onClose, onDone }: {
         </ul>
         <p className="muted small-text" style={{ marginTop: 12 }}>
           {pending.recoverable > 0 && <>Before deleting, Keylo backs up the last synced copies of {pending.recoverable === n ? "them" : `${pending.recoverable} of them`} to
-            the sync-backups folder in its data folder (restore it from Settings → Backup; its password is the sync join code). </>}
+            the sync-backups folder in its data folder (restore it from Settings → Backup; its password is the backup password in Settings → Sync). </>}
           {missingCopies > 0 && <>{missingCopies} have no synced copy left and can't be backed up. </>}
           Your other devices delete them too; this can't be undone except from a backup.
         </p>

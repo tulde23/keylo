@@ -9,8 +9,25 @@
 //! Each device file holds the device's view of the whole vault: every secret (value and details),
 //! custom types, category styles and uploaded icons, as records with a version, plus tombstones
 //! for deletions. It is gzipped JSON encrypted with AES-256-GCM under the vault key, with the
-//! device id as associated data. One file per device means two devices never write the same file,
-//! so sync tools don't make "conflicted copies".
+//! device id and the file's header as associated data, and the whole file is signed with the
+//! device's own key. One file per device means two devices never write the same file, so sync
+//! tools don't make "conflicted copies".
+//!
+//! **Trust** (see [`trust`]). Holding the vault key isn't enough to change anything: each device
+//! has its own signing key, and a signed list of devices (the roster) says which keys the vault
+//! trusts. A device applies another device's file only if that device is on the roster and the
+//! file is signed with its key, so no device can write as another, and a file the roster doesn't
+//! vouch for is ignored. Every file has a sequence number; a lower one than already read (the
+//! folder rolled back, or a file withheld and put back) is refused. A new device joins with a
+//! one-time code (an invite, good for a day) and waits until you approve it on a device that's
+//! already trusted; the approval sends it the vault key, encrypted to its own keys. Removing a
+//! device takes it off the roster and makes a new vault key, which goes to the remaining devices
+//! the same way, so the removed device can't read anything written after.
+//!
+//! **Upgrading.** A folder an older Keylo made has no roster. The first device to sync after
+//! updating starts one with itself on it (and marks the folder so an older Keylo refuses it and
+//! asks to be updated); every other device that already had the vault key then asks to be approved,
+//! and shows up as waiting on the first. Until then it syncs nothing.
 //!
 //! A sync reads this device's secrets, compares them with the state of the last sync to find local
 //! changes, merges every other device's file record by record (the newest version wins; versions
@@ -18,9 +35,12 @@
 //! changed, and writes this device's file. When two devices changed the same secret since they last
 //! synced, the losing version is kept as a new secret named "{name} (conflict {device} {time})".
 //!
-//! Local files (data folder): sync.json (folder, device, last result), sync.key (the vault key,
-//! protected by the platform's data protector), sync-state.bin (the last sync's record versions
-//! and keyed digests, protected too).
+//! Versions are capped at a day past this device's clock: a record from further in the future is
+//! refused, so a device can't pin a record forever with a huge version.
+//!
+//! Local files (data folder): sync.json (folder, device, last result), sync-trust.bin (this device's
+//! keys, the vault keys and the roster, protected by the platform's data protector; it replaces
+//! sync.key), sync-state.bin (the last sync's record versions and keyed digests, protected too).
 //!
 //! What doesn't sync: access keys and agents' grants, the audit log, settings, pins and recent
 //! uses, the session. They belong to each device.
@@ -36,12 +56,18 @@
 //! (otherwise they keep the old path and fail closed, as before). Devices running an older Keylo
 //! ignore the mark and see a deletion and an addition.
 //!
-//! **Policy.** What arrives here was made in Keylo on a paired device: a device file only opens with
-//! the vault key (AES-GCM, bound to the device id). So folder rules (`categories.json`) and each
-//! secret's rules apply as they arrive, noted in the policy ledger ([`policy::accept_synced_document`],
-//! [`policy::accept_synced_secret`]) instead of waiting for a review. In the other direction, rules
-//! changed outside Keylo here (they don't verify) are held back: the device keeps sending what was
-//! last synced, so a hand edit never reaches other devices as a change Keylo made.
+//! **Policy.** What arrives here was signed by a device on the roster. Folder rules
+//! (`categories.json`) and each secret's rules that only tighten apply as they arrive, noted in the
+//! policy ledger ([`policy::accept_synced_document`], [`policy::accept_synced_secret`]). Rules that
+//! loosen (a wider or removed allowlist, app-only turned off, a folder's rules removed) wait for a
+//! review on this device: a trusted device may be one a program running as you took over, and its
+//! key can't tell. Sync never deletes `categories.json` while folders have rules. In the other
+//! direction, rules changed outside Keylo here (they don't verify) are held back: the device keeps
+//! sending what was last synced, so a hand edit never reaches other devices as a change Keylo made.
+//!
+//! **Deletions.** Many deletions arriving at once (more than 5, and more than half) are refused unless
+//! the device that made them says you confirmed them; even then this device backs the secrets up to
+//! `sync-backups/` first.
 //!
 //! **Merging.** When two devices changed the same record since they last synced, the change is merged
 //! against the last synced copy (this device's own file in the folder): a secret field by field (a
@@ -51,7 +77,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use aes_gcm::aead::{Aead, Payload as AeadPayload};
@@ -59,7 +85,6 @@ use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
 use base64::Engine;
 use chrono::{DateTime, TimeZone, Utc};
 use hmac::{Hmac, Mac};
-use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use zeroize::Zeroizing;
@@ -69,15 +94,25 @@ use crate::store::{compose_path, normalize_name, SecretStore, MAX_NAME_LENGTH};
 use crate::{bail, paths, platform, policy, Error, Result};
 
 mod store;
+pub(crate) mod trust;
 pub use store::{FsStore, MemoryStore, StoreChange, StoreFile, SyncStore};
 
-const FORMAT: u32 = 1;
+use trust::{DeviceInfo, DeviceKeys, JoinProof, Roster, RosterDevice, SignedRoster, Trust, Waiting};
+
+/// The folder's format: 2 has a roster (an older Keylo refuses it and asks to be updated).
+const FORMAT: u32 = 2;
 const VAULT_FILE: &str = "keylo-sync.json";
 const DEVICES_DIR: &str = "devices";
 const DEVICE_EXT: &str = "keylo-sync";
 const MAGIC: &[u8; 4] = b"KLSY";
 const KEY_ENTROPY: &[u8] = b"keylo:sync:key:v1";
+const TRUST_ENTROPY: &[u8] = b"keylo:sync:trust:v1";
 const STATE_ENTROPY: &[u8] = b"keylo:sync:state:v1";
+/// How far past this device's clock a version may be (a device's clock may run ahead; a version
+/// further out is refused, so it can't pin a record forever).
+const MAX_SKEW_MS: u64 = 24 * 60 * 60 * 1000;
+/// A device that hasn't synced for this long is flagged in the status.
+const STALE_DAYS: i64 = 14;
 /// Files in the data folder that sync whole (newest wins).
 const SYNCED_FILES: &[&str] = &["types.json", "categories.json"];
 /// Moves made here since the last sync (see the module docs).
@@ -105,6 +140,9 @@ impl Device {
     }
     fn key_path(&self) -> PathBuf {
         self.data_dir.join("sync.key")
+    }
+    fn trust_path(&self) -> PathBuf {
+        self.data_dir.join("sync-trust.bin")
     }
     fn state_path(&self) -> PathBuf {
         self.data_dir.join("sync-state.bin")
@@ -162,6 +200,16 @@ pub struct Report {
     /// Links another device made that an older Keylo had synced here, removed (links stay on the
     /// device that made them).
     pub links_removed: usize,
+    /// This device isn't approved yet: it synced nothing, and waits for one of your other devices
+    /// to approve it (Settings → Sync there, or `keylo sync approve`).
+    pub waiting: bool,
+    /// Devices asking to join that this device can approve.
+    pub requests: usize,
+    /// Rule changes from another device that loosen the rules here, held for your review (names).
+    pub held: Vec<String>,
+    /// Devices whose file in the folder was older than one this device already read (the folder was
+    /// rolled back, or the file withheld): nothing from them was applied.
+    pub rolled_back: Vec<String>,
 }
 
 /// Options for [`sync_with`].
@@ -205,6 +253,9 @@ pub struct FolderDeletions {
 
 impl Report {
     pub fn summary(&self) -> String {
+        if self.waiting {
+            return "Waiting for approval: open Keylo on a device that already syncs and approve this one in Settings → Sync.".into();
+        }
         let mut parts = Vec::new();
         parts.push(match self.received {
             0 => "nothing new from other devices".to_string(),
@@ -234,6 +285,19 @@ impl Report {
         if !self.conflicts.is_empty() {
             parts.push(format!("{} conflict copies kept", self.conflicts.len()));
         }
+        match self.held.len() {
+            0 => {}
+            1 => parts.push("1 looser rule change waits for your review".into()),
+            n => parts.push(format!("{n} looser rule changes wait for your review")),
+        }
+        match self.requests {
+            0 => {}
+            1 => parts.push("1 device asks to join".into()),
+            n => parts.push(format!("{n} devices ask to join")),
+        }
+        if !self.rolled_back.is_empty() {
+            parts.push(format!("ignored an older copy of {}'s file", self.rolled_back.join(", ")));
+        }
         if !self.errors.is_empty() {
             parts.push(format!("{} couldn't be applied", self.errors.len()));
         }
@@ -245,14 +309,38 @@ impl Report {
     }
 }
 
+/// Where a device stands with the vault.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Standing {
+    /// On the roster: its changes apply everywhere.
+    Trusted,
+    /// Asked to join; nothing it sends applies until a trusted device approves it.
+    Waiting,
+    /// Removed from the vault: it gets nothing new.
+    Removed,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceSummary {
     pub id: String,
     pub name: String,
     pub platform: String,
+    /// When it last wrote its file (when it was approved, if it hasn't since).
     pub synced_at: DateTime<Utc>,
     pub this_device: bool,
+    pub standing: Standing,
+    /// Waiting: this device can check its request and approve it (it showed the code it used, or
+    /// the request proves the vault key from before devices were approved).
+    pub can_approve: bool,
+    /// Waiting: how it asked ("code": with a join code; "key": it already had the vault key).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub joined_with: Option<String>,
+    /// Its file in the folder is older than one this device already read.
+    pub rolled_back: bool,
+    /// It hasn't synced for two weeks or more.
+    pub stale: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -265,6 +353,11 @@ pub struct Status {
     pub devices: Vec<DeviceSummary>,
     /// Why the folder couldn't be read, if it couldn't (e.g. a drive that isn't connected).
     pub problem: Option<String>,
+    /// This device's standing (Trusted until the folder says otherwise).
+    pub standing: Standing,
+    /// This device is trusted but doesn't have the vault's newest key yet (after a device was
+    /// removed elsewhere): it arrives when another device syncs.
+    pub waiting_for_key: bool,
 }
 
 // ---------------------------------------------------------------------------- set up, join, leave
@@ -284,32 +377,105 @@ pub fn status_in(dev: &Device, store: Option<&dyn SyncStore>) -> Result<Option<S
 }
 
 fn status_of(dev: &Device, config: SyncConfig, store: Option<&dyn SyncStore>) -> Status {
-    let mut devices = Vec::new();
-    let mut problem = None;
-    let files = match store {
-        Some(store) => load_key(dev).and_then(|key| read_device_files(store, &config, &key, true)),
+    let mut status = Status {
+        folder: config.folder.clone(),
+        device_id: config.device_id.clone(),
+        device_name: config.device_name.clone(),
+        last: config.last.clone(),
+        devices: Vec::new(),
+        problem: None,
+        standing: Standing::Trusted,
+        waiting_for_key: false,
+    };
+    let view = match store {
+        Some(store) => load_trust(dev).and_then(|t| scan(store, &config).map(|s| (t, s))),
         None => Err(Error::msg("The sync folder isn't connected on this device.")),
     };
-    match files {
-        Ok(files) => {
-            for (_, f) in files {
-                devices.push(DeviceSummary {
-                    this_device: f.device.id == config.device_id,
-                    id: f.device.id,
-                    name: f.device.name,
-                    platform: f.device.platform,
-                    synced_at: f.device.synced_at,
-                });
-            }
+    let (mut trust, scanned) = match view {
+        Ok(v) => v,
+        Err(e) => {
+            status.problem = Some(e.to_string());
+            return status;
         }
-        Err(e) => problem = Some(e.to_string()),
+    };
+    let me = config.device_id.as_str();
+    if let Some(cur) = trust.roster_signed().cloned() {
+        for r in trust::advance(&cur, &config.vault, &all_rosters(&scanned)) {
+            trust.adopt(r);
+        }
     }
-    devices.sort_by(|a, b| b.this_device.cmp(&a.this_device).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
-    Status { folder: config.folder, device_id: config.device_id, device_name: config.device_name, last: config.last, devices, problem }
+    let roster = trust.roster();
+    let header_of = |id: &str| scanned.iter().find(|s| s.id == id).map(|s| &s.file.header);
+    let stale = |at: DateTime<Utc>| Utc::now() - at > chrono::Duration::days(STALE_DAYS);
+    if let Some(r) = &roster {
+        status.standing = if r.device(me).is_some() {
+            Standing::Trusted
+        } else if r.removed.iter().any(|d| d == me) {
+            Standing::Removed
+        } else {
+            Standing::Waiting
+        };
+        status.waiting_for_key = status.standing == Standing::Trusted && trust.key(r.key_epoch).is_none();
+        for d in &r.devices {
+            let h = header_of(&d.id).filter(|h| h.keys.sign == d.sign);
+            let synced_at = h.map(|h| h.device.synced_at).unwrap_or(d.added);
+            status.devices.push(DeviceSummary {
+                id: d.id.clone(),
+                name: h.map(|h| h.device.name.clone()).unwrap_or_else(|| d.name.clone()),
+                platform: h.map(|h| h.device.platform.clone()).unwrap_or_default(),
+                synced_at,
+                this_device: d.id == me,
+                standing: Standing::Trusted,
+                can_approve: false,
+                joined_with: None,
+                rolled_back: h.is_some_and(|h| h.seq < trust.seen.get(&d.id).copied().unwrap_or(0)),
+                stale: d.id != me && stale(synced_at),
+            });
+        }
+    } else {
+        status.standing = Standing::Waiting;
+    }
+    let removed = |id: &str| roster.as_ref().is_some_and(|r| r.removed.iter().any(|d| d == id));
+    let trusted = |id: &str| roster.as_ref().is_some_and(|r| r.device(id).is_some());
+    for s in &scanned {
+        if trusted(&s.id) || removed(&s.id) || (s.id == me && status.standing != Standing::Waiting) {
+            continue;
+        }
+        let Some(proof) = &s.file.header.join else { continue };
+        status.devices.push(DeviceSummary {
+            id: s.id.clone(),
+            name: s.file.header.device.name.clone(),
+            platform: s.file.header.device.platform.clone(),
+            synced_at: s.file.header.device.synced_at,
+            this_device: s.id == me,
+            standing: Standing::Waiting,
+            can_approve: status.standing == Standing::Trusted && request_secret(&trust, &config.vault, s).is_some(),
+            joined_with: Some(if proof.invite.is_some() { "code" } else { "key" }.to_string()),
+            rolled_back: false,
+            stale: false,
+        });
+    }
+    if status.standing == Standing::Waiting && !status.devices.iter().any(|d| d.this_device) {
+        status.devices.push(DeviceSummary {
+            id: me.to_string(),
+            name: config.device_name.clone(),
+            platform: platform::current().name().to_string(),
+            synced_at: config.last.as_ref().map(|l| l.at).unwrap_or_else(Utc::now),
+            this_device: true,
+            standing: Standing::Waiting,
+            can_approve: false,
+            joined_with: None,
+            rolled_back: false,
+            stale: false,
+        });
+    }
+    let rank = |d: &DeviceSummary| (!d.this_device, d.standing != Standing::Trusted);
+    status.devices.sort_by(|a, b| rank(a).cmp(&rank(b)).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    status
 }
 
 /// Starts a new sync vault in `folder` (an empty folder, or one without a vault) and syncs this
-/// device into it. Other devices join with [`join_code`].
+/// device into it. Other devices join with a code from [`join_code`].
 pub fn create(dev: &Device, folder: &Path, device_name: &str) -> Result<Report> {
     ensure_not_set_up(dev)?;
     let folder = check_folder(folder)?;
@@ -326,19 +492,25 @@ fn create_at(dev: &Device, store: &dyn SyncStore, folder: &Path, device_name: &s
     if store.read(VAULT_FILE)?.is_some() {
         bail!("{} already holds a Keylo sync vault. Join it with the code from one of its devices.", store.location());
     }
-    let mut key = Zeroizing::new([0u8; 32]);
-    rand::thread_rng().fill_bytes(&mut key[..]);
+    let key = trust::random_key();
     let vault = uuid::Uuid::new_v4().simple().to_string();
-    let header = VaultFile { format: FORMAT, vault: vault.clone(), check: key_check(&key[..], &vault) };
     store.create_dir(DEVICES_DIR)?;
-    store.write(VAULT_FILE, serde_json::to_string_pretty(&header).unwrap().as_bytes())?;
-    set_up(dev, folder, &vault, &key[..], device_name)?;
+    write_vault_file(store, &vault, &key, 0)?;
+    let config = set_up(dev, folder, &vault, device_name)?;
+    // The vault starts with this device on its roster.
+    let mut t = load_trust(dev)?;
+    t.set_key(0, &key);
+    t.set_content(&key);
+    let keys = device_keys(&t)?;
+    genesis(&mut t, &keys, &config, 0, &key);
+    save_trust(dev, &t)?;
     sync_with_in(dev, store, &SyncOptions::default())
 }
 
-/// Joins the vault in `folder` with a code shown on one of its devices, then syncs. Secrets this
-/// device already has are kept; where another device has a different secret with the same name,
-/// that one wins and this device's is kept as a conflict copy.
+/// Joins the vault in `folder` with a code shown on one of its devices. This device then waits
+/// until you approve it on a device that already syncs; the next sync after that brings
+/// everything. Secrets this device already has are kept; where another device has a different
+/// secret with the same name, that one wins and this device's is kept as a conflict copy.
 pub fn join(dev: &Device, folder: &Path, device_name: &str, code: &str) -> Result<Report> {
     ensure_not_set_up(dev)?;
     let folder = check_folder(folder)?;
@@ -346,7 +518,7 @@ pub fn join(dev: &Device, folder: &Path, device_name: &str, code: &str) -> Resul
 }
 
 /// [`join`] the vault in a folder kept by `store`. This device becomes a new device in the folder;
-/// its secrets merge in as in any sync (see [`join`]).
+/// once approved, its secrets merge in as in any sync (see [`join`]).
 pub fn join_in(dev: &Device, store: &dyn SyncStore, device_name: &str, code: &str) -> Result<Report> {
     ensure_not_set_up(dev)?;
     join_at(dev, store, &PathBuf::from(store.location()), device_name, code)
@@ -354,41 +526,149 @@ pub fn join_in(dev: &Device, store: &dyn SyncStore, device_name: &str, code: &st
 
 fn join_at(dev: &Device, store: &dyn SyncStore, folder: &Path, device_name: &str, code: &str) -> Result<Report> {
     let header = read_vault_file(store)?;
-    let key = decode_code(code)?;
-    if !constant_time_eq(key_check(&key[..], &header.vault).as_bytes(), header.check.as_bytes()) {
-        bail!("That code doesn't match the vault in {}. Check it, or show it again on a device that syncs.", store.location());
+    let secret = decode_code(code)?;
+    let wrong = || Error::msg(format!(
+        "That code doesn't match the vault in {}, or it was already used or is more than a day old. Show a new one on a device that syncs.",
+        store.location()
+    ));
+    if header.format < 2 {
+        // A folder an older Keylo made: its code is the vault key itself.
+        if !trust::constant_eq(key_check_v1(&secret[..], &header.vault).as_bytes(), header.check.as_bytes()) {
+            return Err(wrong());
+        }
+        let config = set_up(dev, folder, &header.vault, device_name)?;
+        let mut t = load_trust(dev)?;
+        t.set_key(0, &secret);
+        t.set_content(&secret);
+        save_trust(dev, &t)?;
+        let _ = config;
+        return sync_with_in(dev, store, &SyncOptions::default());
     }
-    set_up(dev, folder, &header.vault, &key[..], device_name)?;
+    // A one-time code (an invite) that a device in the folder lists, or the vault's current key.
+    let scanned = scan_vault(store, &header.vault)?;
+    let id = trust::invite_id(&secret);
+    let invited = scanned.iter().any(|s| {
+        s.file.header.invites.iter().any(|i| {
+            i.id == id
+                && trust::constant_eq(
+                    trust::invite_check(&secret, &header.vault, &s.id, &s.file.header.keys.sign).as_bytes(),
+                    i.check.as_bytes(),
+                )
+        })
+    });
+    let holds_key = !invited && trust::constant_eq(key_check_v1(&secret[..], &header.vault).as_bytes(), header.check.as_bytes());
+    if !invited && !holds_key {
+        return Err(wrong());
+    }
+    let config = set_up(dev, folder, &header.vault, device_name)?;
+    let mut t = load_trust(dev)?;
+    let keys = device_keys(&t)?;
+    let proof = if invited {
+        JoinProof { invite: Some(id), key_epoch: None, mac: trust::join_mac(&secret, &header.vault, &config.device_id, &keys.public) }
+    } else {
+        t.set_key(header.key_epoch, &secret);
+        JoinProof { invite: None, key_epoch: Some(header.key_epoch), mac: trust::join_mac(&secret, &header.vault, &config.device_id, &keys.public) }
+    };
+    t.waiting = Some(Waiting { secret: trust::encode(&secret), proof });
+    save_trust(dev, &t)?;
     sync_with_in(dev, store, &SyncOptions::default())
 }
 
-/// The code another device needs to join (the vault key). Show it only after an identity check.
+/// A one-time code another device joins with: good for one device, for a day. Show it only after an
+/// identity check. The device that joins with it waits until you approve it, here or on any device
+/// that can check it (see [`approve`]).
 pub fn join_code(dev: &Device) -> Result<String> {
+    let config = load_config(dev)?.ok_or_else(not_set_up)?;
+    join_code_in(dev, &fs_store(&config))
+}
+
+/// [`join_code`] for a folder kept by `store`: lists the invite in this device's file there, so the
+/// joining device can tell the code is meant for this folder.
+pub fn join_code_in(dev: &Device, store: &dyn SyncStore) -> Result<String> {
+    let config = load_config(dev)?.ok_or_else(not_set_up)?;
+    let _lock = SyncLock::take(&dev.data_dir)?;
+    let mut t = load_trust(dev)?;
+    let keys = device_keys(&t)?;
+    let scanned = scan(store, &config)?;
+    advance_roster(&mut t, &config, &scanned);
+    if t.roster().is_none_or(|r| r.device(&config.device_id).is_none()) {
+        bail!("This device isn't approved yet, so it can't add others. Show the code on a device that already syncs.");
+    }
+    let secret = t.new_invite();
+    let body = own_body(&config, &t, &keys, &scanned);
+    write_own(store, &config, &mut t, &keys, &scanned, body.as_deref().map(|b| &b[..]))?;
+    save_trust(dev, &t)?;
+    Ok(encode_code(&secret))
+}
+
+/// The password of the backups sync makes before deleting secrets (`sync-backups/`): the vault's
+/// first key, as a code. Show it only after an identity check.
+pub fn backup_password(dev: &Device) -> Result<String> {
     load_config(dev)?.ok_or_else(not_set_up)?;
-    Ok(encode_code(&load_key(dev)?[..]))
+    let t = load_trust(dev)?;
+    let content = t.content_key().ok_or_else(|| Error::msg("This device doesn't have the vault key yet."))?;
+    Ok(encode_code(&content))
 }
 
-/// Stops syncing on this device: forgets the folder and key and removes this device's file. The
-/// secrets stay, here and on the other devices.
-pub fn leave(dev: &Device) -> Result<()> {
-    let store = load_config(dev)?.map(|c| fs_store(&c));
-    leave_in(dev, store.as_ref().map(|s| s as &dyn SyncStore))
+/// Approves a device that asked to join (see [`join`]): puts it on the roster and sends it the
+/// vault key, encrypted to its own keys, then syncs. The caller confirms it's you first. Only a
+/// device that can check the request can approve it: the one that showed the code it joined with,
+/// or any device when it proved it held the vault key before devices were approved.
+pub fn approve(dev: &Device, device_id: &str) -> Result<Report> {
+    let config = load_config(dev)?.ok_or_else(not_set_up)?;
+    approve_in(dev, &fs_store(&config), device_id)
 }
 
-/// [`leave`], removing this device's file from `store` (`None`: the folder can't be reached now;
-/// the file stays there, and other devices still list this one until they forget it).
-pub fn leave_in(dev: &Device, store: Option<&dyn SyncStore>) -> Result<()> {
-    if let (Some(config), Some(store)) = (load_config(dev)?, store) {
-        let _ = store.delete(&device_rel(&config.device_id));
+/// [`approve`] in a folder kept by `store`.
+pub fn approve_in(dev: &Device, store: &dyn SyncStore, device_id: &str) -> Result<Report> {
+    {
+        let config = load_config(dev)?.ok_or_else(not_set_up)?;
+        let _lock = SyncLock::take(&dev.data_dir)?;
+        let mut t = load_trust(dev)?;
+        let keys = device_keys(&t)?;
+        let scanned = scan(store, &config)?;
+        advance_roster(&mut t, &config, &scanned);
+        let mut r = t.roster().filter(|r| r.device(&config.device_id).is_some()).ok_or_else(|| {
+            Error::msg("This device isn't approved itself yet, so it can't approve others.")
+        })?;
+        if r.device(device_id).is_some() {
+            bail!("That device is already approved.");
+        }
+        if r.removed.iter().any(|d| d == device_id) {
+            bail!("That device was removed. To sync it again, stop syncing there and join with a new code.");
+        }
+        let s = scanned.iter().find(|s| s.id == device_id && s.file.header.join.is_some()).ok_or_else(|| {
+            Error::msg(format!("No device '{device_id}' is asking to join."))
+        })?;
+        let secret = request_secret(&t, &config.vault, s).ok_or_else(|| {
+            Error::msg("Keylo can't check this device's request here. Approve it on the device that showed the join code it used.")
+        })?;
+        let entry = RosterDevice {
+            id: s.id.clone(),
+            name: s.file.header.device.name.clone(),
+            sign: s.file.header.keys.sign.clone(),
+            kx: s.file.header.keys.kx_digest(),
+            added: Utc::now(),
+        };
+        r.devices.push(entry.clone());
+        r.epoch += 1;
+        t.adopt(SignedRoster::sign(&keys, &config.device_id, &r));
+        t.welcomes.insert(s.id.clone(), trust::encode(&secret));
+        t.intents.approve.push(entry);
+        if let Some(inv) = &s.file.header.join.as_ref().and_then(|p| p.invite.clone()) {
+            t.invites.retain(|i| &i.id != inv); // one device per code
+        }
+        save_trust(dev, &t)?;
     }
-    for p in [dev.config_path(), dev.key_path(), dev.state_path()] {
-        let _ = fs::remove_file(p);
-    }
-    Ok(())
+    let r = sync_with_in(dev, store, &SyncOptions::default())?;
+    let _ = crate::access::audit_in(&dev.data_dir, "sync: approve device", &[device_id.to_string()], None, "you");
+    Ok(r)
 }
 
-/// Removes another device's file from the folder. It doesn't revoke the device: if it still syncs
-/// it writes its file again, and it already knows the vault key and every secret.
+/// Removes another device from the vault for good (or turns down one asking to join): takes it off
+/// the roster, makes a new vault key that only the remaining devices get, removes its file, then
+/// syncs. It keeps what it already had, but can't read anything written after. The caller confirms
+/// it's you first.
 pub fn forget(dev: &Device, device_id: &str) -> Result<()> {
     let config = load_config(dev)?.ok_or_else(not_set_up)?;
     forget_in(dev, &fs_store(&config), device_id)
@@ -396,15 +676,76 @@ pub fn forget(dev: &Device, device_id: &str) -> Result<()> {
 
 /// [`forget`] in a folder kept by `store`.
 pub fn forget_in(dev: &Device, store: &dyn SyncStore, device_id: &str) -> Result<()> {
-    let config = load_config(dev)?.ok_or_else(not_set_up)?;
-    if device_id == config.device_id {
-        bail!("That's this device; use leave to stop syncing here.");
+    remove_device_in(dev, store, device_id).map(|_| ())
+}
+
+/// [`forget`], returning the sync's report.
+pub fn remove_device_in(dev: &Device, store: &dyn SyncStore, device_id: &str) -> Result<Report> {
+    {
+        let config = load_config(dev)?.ok_or_else(not_set_up)?;
+        if device_id == config.device_id {
+            bail!("That's this device; use leave to stop syncing here.");
+        }
+        if device_id.is_empty() || !device_id.chars().all(|c| c.is_ascii_hexdigit()) {
+            bail!("'{device_id}' isn't a device id.");
+        }
+        let _lock = SyncLock::take(&dev.data_dir)?;
+        let mut t = load_trust(dev)?;
+        let keys = device_keys(&t)?;
+        let scanned = scan(store, &config)?;
+        advance_roster(&mut t, &config, &scanned);
+        let r = t.roster().filter(|r| r.device(&config.device_id).is_some()).ok_or_else(|| {
+            Error::msg("This device isn't approved itself yet, so it can't remove others.")
+        })?;
+        if r.device(device_id).is_none() && !scanned.iter().any(|s| s.id == device_id) {
+            bail!("No device '{device_id}' in the sync folder.");
+        }
+        let r = without_devices(&mut t, &keys, &config, r, &[device_id.to_string()], true);
+        t.intents.remove.push(device_id.to_string());
+        t.intents.approve.retain(|d| d.id != device_id);
+        t.welcomes.remove(device_id);
+        let key = t.key(r.key_epoch).expect("the new key");
+        write_vault_file(store, &config.vault, &key, r.key_epoch)?;
+        let _ = store.delete(&device_rel(device_id));
+        save_trust(dev, &t)?;
     }
-    if device_id.is_empty() || !device_id.chars().all(|c| c.is_ascii_hexdigit()) {
-        bail!("'{device_id}' isn't a device id.");
+    let r = sync_with_in(dev, store, &SyncOptions::default())?;
+    let _ = crate::access::audit_in(&dev.data_dir, "sync: remove device", &[device_id.to_string()], None, "you");
+    Ok(r)
+}
+
+/// Stops syncing on this device: takes it off the roster (when it's on it and the folder can be
+/// reached), forgets the folder and keys, and removes what it wrote. The secrets stay, here and on
+/// the other devices. (Stopping doesn't change the vault key: to cut a device off, remove it on
+/// another device.)
+pub fn leave(dev: &Device) -> Result<()> {
+    let store = load_config(dev)?.map(|c| fs_store(&c));
+    leave_in(dev, store.as_ref().map(|s| s as &dyn SyncStore))
+}
+
+/// [`leave`], updating `store` (`None`: the folder can't be reached now; this device's file stays
+/// there, and the other devices still list it until one removes it).
+pub fn leave_in(dev: &Device, store: Option<&dyn SyncStore>) -> Result<()> {
+    if let (Some(config), Some(store)) = (load_config(dev)?, store) {
+        let left = (|| -> Result<bool> {
+            let mut t = load_trust(dev)?;
+            let keys = device_keys(&t)?;
+            let scanned = scan(store, &config)?;
+            advance_roster(&mut t, &config, &scanned);
+            let Some(r) = t.roster().filter(|r| r.device(&config.device_id).is_some() && r.devices.len() > 1) else { return Ok(false) };
+            // A file with no content, carrying the roster without this device: the others take it
+            // up, and the first to do so removes the file.
+            without_devices(&mut t, &keys, &config, r, std::slice::from_ref(&config.device_id), false);
+            write_own(store, &config, &mut t, &keys, &scanned, None)?;
+            Ok(true)
+        })()
+        .unwrap_or(false);
+        if !left {
+            let _ = store.delete(&device_rel(&config.device_id));
+        }
     }
-    if !store.delete(&device_rel(device_id))? {
-        bail!("No device '{device_id}' in the sync folder.");
+    for p in [dev.config_path(), dev.key_path(), dev.trust_path(), dev.state_path()] {
+        let _ = fs::remove_file(p);
     }
     Ok(())
 }
@@ -472,7 +813,8 @@ pub fn default_device_name() -> String {
     name.unwrap_or_else(|| "This device".into())
 }
 
-fn set_up(dev: &Device, folder: &Path, vault: &str, key: &[u8], device_name: &str) -> Result<()> {
+/// Writes sync.json and a trust file with new device keys (no vault key yet).
+fn set_up(dev: &Device, folder: &Path, vault: &str, device_name: &str) -> Result<SyncConfig> {
     let config = SyncConfig {
         folder: folder.to_path_buf(),
         vault: vault.to_string(),
@@ -481,10 +823,13 @@ fn set_up(dev: &Device, folder: &Path, vault: &str, key: &[u8], device_name: &st
         last: None,
     };
     fs::create_dir_all(&dev.data_dir)?;
-    let protected = platform::current().data_protector().protect(key, KEY_ENTROPY)?;
-    write_atomic(&dev.key_path(), &protected)?;
+    let mut t = Trust::default();
+    t.device = Some(trust::StoredKeys::generate()?);
+    save_trust(dev, &t)?;
+    let _ = fs::remove_file(dev.key_path());
     let _ = fs::remove_file(dev.state_path());
-    save_config(dev, &config)
+    save_config(dev, &config)?;
+    Ok(config)
 }
 
 fn ensure_not_set_up(dev: &Device) -> Result<()> {
@@ -528,22 +873,373 @@ fn save_config(dev: &Device, config: &SyncConfig) -> Result<()> {
     write_atomic(&dev.config_path(), serde_json::to_string_pretty(config).unwrap().as_bytes())
 }
 
-fn load_key(dev: &Device) -> Result<Zeroizing<Vec<u8>>> {
+/// This device's trust file. A device set up by an older Keylo has only `sync.key` (the vault key):
+/// it moves into a new trust file, with new device keys, as epoch 0.
+fn load_trust(dev: &Device) -> Result<Trust> {
+    let dp = platform::current().data_protector();
+    if let Ok(data) = fs::read(dev.trust_path()) {
+        let plain = dp.unprotect(&data, TRUST_ENTROPY)?;
+        let mut t: Trust = serde_json::from_slice(&plain).map_err(|_| Error::msg("This device's sync keys are damaged. Stop syncing and join again."))?;
+        if t.device.is_none() {
+            t.device = Some(trust::StoredKeys::generate()?);
+            save_trust(dev, &t)?;
+        }
+        return Ok(t);
+    }
     let data = fs::read(dev.key_path()).map_err(|_| Error::msg("This device's sync key is missing. Stop syncing and join again."))?;
-    let key = platform::current().data_protector().unprotect(&data, KEY_ENTROPY)?;
+    let key = dp.unprotect(&data, KEY_ENTROPY)?;
     if key.len() != 32 {
         bail!("This device's sync key is damaged. Stop syncing and join again.");
     }
-    Ok(key)
+    let mut t = Trust::default();
+    t.device = Some(trust::StoredKeys::generate()?);
+    t.set_key(0, &key);
+    t.set_content(&key);
+    save_trust(dev, &t)?;
+    let _ = fs::remove_file(dev.key_path());
+    Ok(t)
+}
+
+fn save_trust(dev: &Device, t: &Trust) -> Result<()> {
+    let plain = Zeroizing::new(serde_json::to_vec(t).unwrap());
+    write_atomic(&dev.trust_path(), &platform::current().data_protector().protect(&plain, TRUST_ENTROPY)?)
+}
+
+fn device_keys(t: &Trust) -> Result<DeviceKeys> {
+    t.device.as_ref().ok_or_else(|| Error::msg("This device's sync keys are missing. Stop syncing and join again."))?.open()
+}
+
+// ---------------------------------------------------------------------------- trust
+
+/// One device file in the folder, its header checked against the key it names.
+struct Scanned {
+    id: String,
+    file: trust::Container,
+}
+
+/// The folder's device files of this vault (the format with a signed header; an older Keylo's
+/// files are skipped).
+fn scan(store: &dyn SyncStore, config: &SyncConfig) -> Result<Vec<Scanned>> {
+    scan_vault(store, &config.vault)
+}
+
+fn scan_vault(store: &dyn SyncStore, vault: &str) -> Result<Vec<Scanned>> {
+    let mut out = Vec::new();
+    for entry in store.list(DEVICES_DIR)? {
+        let Some(id) = entry.name.strip_suffix(&format!(".{DEVICE_EXT}")).map(str::to_string) else { continue };
+        if id.is_empty() || !id.chars().all(|c| c.is_ascii_hexdigit()) {
+            continue;
+        }
+        let Ok(Some(data)) = store.read(&device_rel(&id)) else { continue };
+        let Ok(file) = trust::unpack(&data) else { continue };
+        if file.header.vault != vault || file.header.device.id != id {
+            continue;
+        }
+        out.push(Scanned { id, file });
+    }
+    Ok(out)
+}
+
+fn all_rosters(scanned: &[Scanned]) -> Vec<SignedRoster> {
+    scanned.iter().flat_map(|s| s.file.header.rosters.iter().cloned()).collect()
+}
+
+/// Follows the roster chain from the one this device holds through the versions in the folder.
+fn advance_roster(t: &mut Trust, config: &SyncConfig, scanned: &[Scanned]) {
+    if let Some(cur) = t.roster_signed().cloned() {
+        for r in trust::advance(&cur, &config.vault, &all_rosters(scanned)) {
+            t.adopt(r);
+        }
+    }
+}
+
+/// The secret that checks `s`'s request to join, if this device has it: the code it showed (an
+/// invite it issued), or the vault key the request says it held.
+fn request_secret(t: &Trust, vault: &str, s: &Scanned) -> Option<Zeroizing<Vec<u8>>> {
+    let p = s.file.header.join.as_ref()?;
+    let secret = match (&p.invite, p.key_epoch) {
+        (Some(inv), _) => t.invite_secret(inv)?,
+        (None, Some(e)) => t.key(e)?,
+        _ => return None,
+    };
+    trust::constant_eq(trust::join_mac(&secret, vault, &s.id, &s.file.header.keys).as_bytes(), p.mac.as_bytes()).then_some(secret)
+}
+
+/// Starts the roster with this device on it.
+fn genesis(t: &mut Trust, keys: &DeviceKeys, config: &SyncConfig, key_epoch: u64, key: &[u8]) {
+    let r = Roster {
+        vault: config.vault.clone(),
+        epoch: 1,
+        key_epoch,
+        key_check: trust::key_check(key, &config.vault, key_epoch),
+        devices: vec![RosterDevice {
+            id: config.device_id.clone(),
+            name: config.device_name.clone(),
+            sign: keys.public.sign.clone(),
+            kx: keys.public.kx_digest(),
+            added: Utc::now(),
+        }],
+        removed: Vec::new(),
+    };
+    t.chain.clear();
+    t.adopt(SignedRoster::sign(keys, &config.device_id, &r));
+}
+
+/// A new roster version without `ids` (added to the removed list), signed here; with `rotate`, with
+/// a new vault key too. Returns it.
+fn without_devices(t: &mut Trust, keys: &DeviceKeys, config: &SyncConfig, mut r: Roster, ids: &[String], rotate: bool) -> Roster {
+    r.devices.retain(|d| !ids.contains(&d.id));
+    for id in ids {
+        if !r.removed.contains(id) {
+            r.removed.push(id.clone());
+        }
+    }
+    r.epoch += 1;
+    if rotate {
+        let key = trust::random_key();
+        let epoch = t.keys.keys().max().copied().unwrap_or(0).max(r.key_epoch) + 1;
+        t.set_key(epoch, &key);
+        r.key_epoch = epoch;
+        r.key_check = trust::key_check(&key, &config.vault, epoch);
+    }
+    t.adopt(SignedRoster::sign(keys, &config.device_id, &r));
+    r
+}
+
+/// The newest vault key this device holds: (epoch, key).
+fn newest_key(t: &Trust) -> Option<(u64, Zeroizing<Vec<u8>>)> {
+    let e = *t.keys.keys().max()?;
+    t.key(e).map(|k| (e, k))
+}
+
+/// Brings this device's trust up to date with the folder: follows the roster, takes up an approval
+/// (a waiting device) or keys sent to it, starts the roster in a folder an older Keylo made, and
+/// re-applies roster changes made here that a concurrent change lost. Returns the roster when this
+/// device is on it; `None` when it waits.
+fn settle_trust(store: &dyn SyncStore, config: &SyncConfig, t: &mut Trust, keys: &DeviceKeys, scanned: &[Scanned]) -> Result<Option<Roster>> {
+    let me = config.device_id.as_str();
+    let rosters = all_rosters(scanned);
+    advance_roster(t, config, scanned);
+
+    // Synced before devices were approved (it holds the vault key, and has no roster).
+    if t.roster().is_none() && t.waiting.is_none() {
+        let (epoch, key) = newest_key(t).ok_or_else(|| Error::msg("This device's sync key is missing. Stop syncing and join again."))?;
+        if rosters.is_empty() {
+            // The first device to update: it starts the roster, and marks the folder so an older
+            // Keylo stops (and asks to be updated) rather than sync without it.
+            genesis(t, keys, config, epoch, &key);
+            write_vault_file(store, &config.vault, &key, epoch)?;
+        } else {
+            let proof = JoinProof { invite: None, key_epoch: Some(epoch), mac: trust::join_mac(&key, &config.vault, me, &keys.public) };
+            t.waiting = Some(Waiting { secret: trust::encode(&key), proof });
+        }
+    }
+
+    // Two devices that updated at once both started a roster with only themselves on it: the one
+    // with the lower hash stays, the other asks to be approved on it.
+    if t.waiting.is_none() {
+        if let (Some(mine), Some(r)) = (t.roster_signed().cloned(), t.roster()) {
+            let alone = r.epoch == 1 && r.devices.len() == 1 && r.devices[0].id == me;
+            let rival = rosters.iter().any(|c| {
+                c.by != me
+                    && c.self_consistent()
+                    && c.roster().is_some_and(|cr| cr.vault == config.vault && cr.epoch == 1 && cr.devices.len() == 1 && t.key(cr.key_epoch).is_some_and(|k| trust::constant_eq(trust::key_check(&k, &config.vault, cr.key_epoch).as_bytes(), cr.key_check.as_bytes())))
+                    && c.hash() < mine.hash()
+            });
+            if alone && rival {
+                let (epoch, key) = newest_key(t).expect("a key");
+                let proof = JoinProof { invite: None, key_epoch: Some(epoch), mac: trust::join_mac(&key, &config.vault, me, &keys.public) };
+                t.waiting = Some(Waiting { secret: trust::encode(&key), proof });
+                t.chain.clear();
+            }
+        }
+    }
+
+    // Waiting: an approval is an envelope to this device, with a welcome made with the secret it
+    // joined with, vouching for the roster it's to adopt.
+    if let Some(w) = t.waiting.as_ref().map(|w| (w.secret.clone(), w.proof.clone())) {
+        let secret = trust::decode(&w.0).unwrap_or_default();
+        'files: for s in scanned {
+            let Some(r_signed) = s.file.header.rosters.last() else { continue };
+            for env in s.file.header.envelopes.iter().filter(|e| e.to == me) {
+                let Some(welcome) = &env.welcome else { continue };
+                if !trust::constant_eq(trust::welcome_mac(&secret, &config.vault, me, r_signed, &env.data).as_bytes(), welcome.as_bytes()) {
+                    continue;
+                }
+                let Some(r) = r_signed.roster().filter(|r| r.vault == config.vault && r_signed.self_consistent()) else { continue };
+                if !r.device(me).is_some_and(|d| d.sign == keys.public.sign && d.kx == keys.public.kx_digest()) {
+                    continue;
+                }
+                let Ok(set) = trust::open_envelope(me, keys, &env.data) else { continue };
+                if t.take_keys(&set, &r) {
+                    t.chain = vec![r_signed.clone()];
+                    t.waiting = None;
+                    break 'files;
+                }
+            }
+        }
+        if t.waiting.is_some() {
+            return Ok(None);
+        }
+        advance_roster(t, config, scanned);
+    }
+
+    let Some(mut r) = t.roster() else { return Ok(None) };
+    if r.removed.iter().any(|d| d == me) {
+        bail!("This device was removed from sync on another device. Stop syncing here; to sync it again, join with a new code.");
+    }
+    if r.device(me).is_none_or(|d| d.sign != keys.public.sign) {
+        return Ok(None);
+    }
+
+    // Roster changes made here that a concurrent change on another device lost.
+    t.intents.approve.retain(|d| r.device(&d.id).is_none() && !r.removed.contains(&d.id));
+    t.intents.remove.retain(|id| r.device(id).is_some() || !r.removed.contains(id));
+    if !t.intents.approve.is_empty() || !t.intents.remove.is_empty() {
+        let mut next = r.clone();
+        next.devices.extend(t.intents.approve.iter().cloned());
+        let remove = t.intents.remove.clone();
+        r = if remove.is_empty() {
+            next.epoch += 1;
+            t.adopt(SignedRoster::sign(keys, me, &next));
+            next
+        } else {
+            let r2 = without_devices(t, keys, config, next, &remove, true);
+            if let Some(k) = t.key(r2.key_epoch) {
+                write_vault_file(store, &config.vault, &k, r2.key_epoch)?;
+            }
+            r2
+        };
+    }
+
+    // Keys sent to this device by a trusted device (after one was removed, the new key arrives so).
+    if t.key(r.key_epoch).is_none() {
+        for s in scanned.iter().filter(|s| r.device(&s.id).is_some_and(|d| d.sign == s.file.header.keys.sign)) {
+            for env in s.file.header.envelopes.iter().filter(|e| e.to == me) {
+                if let Ok(set) = trust::open_envelope(me, keys, &env.data) {
+                    if t.take_keys(&set, &r) {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    Ok(Some(r))
+}
+
+/// What trusted devices wrote, decrypted: by device id, with the file's sequence number. A file that
+/// isn't signed with the key the roster has for its device, or is older than one already read, or
+/// doesn't open, is left out (`problems` says why, by device name).
+fn trusted_files(config: &SyncConfig, t: &Trust, r: &Roster, scanned: &[Scanned], include_own: bool, rolled_back: &mut Vec<String>) -> Vec<(String, u64, DeviceFile)> {
+    let mut out = Vec::new();
+    for s in scanned {
+        if s.id == config.device_id && !include_own {
+            continue;
+        }
+        let Some(d) = r.device(&s.id) else { continue };
+        let h = &s.file.header;
+        if h.keys.sign != d.sign || h.keys.kx_digest() != d.kx {
+            continue;
+        }
+        if h.seq < t.seen.get(&s.id).copied().unwrap_or(0) {
+            rolled_back.push(d.name.clone());
+            continue;
+        }
+        let Some(k) = h.key_epoch.and_then(|e| t.key(e)) else { continue };
+        let Ok(plain) = s.file.open(&k) else { continue };
+        let Ok(file) = serde_json::from_slice::<DeviceFile>(&plain) else { continue };
+        if file.vault != config.vault || file.device.id != s.id {
+            continue;
+        }
+        out.push((s.id.clone(), h.seq, file));
+    }
+    out
+}
+
+/// This device's own file's content as its last sync wrote it.
+fn own_body(config: &SyncConfig, t: &Trust, keys: &DeviceKeys, scanned: &[Scanned]) -> Option<Zeroizing<Vec<u8>>> {
+    let s = scanned.iter().find(|s| s.id == config.device_id && s.file.header.keys.sign == keys.public.sign)?;
+    let k = s.file.header.key_epoch.and_then(|e| t.key(e))?;
+    s.file.open(&k).ok()
+}
+
+/// Writes this device's file: `body` (none for a waiting device) under the newest vault key, and a
+/// header with the next sequence number, the roster chain, open invites and the vault key for each
+/// trusted device that doesn't have it yet.
+fn write_own(store: &dyn SyncStore, config: &SyncConfig, t: &mut Trust, keys: &DeviceKeys, scanned: &[Scanned], body: Option<&[u8]>) -> Result<()> {
+    let me = config.device_id.as_str();
+    let own_seq = scanned.iter().find(|s| s.id == me && s.file.header.keys.sign == keys.public.sign).map(|s| s.file.header.seq).unwrap_or(0);
+    t.seq = t.seq.max(own_seq).saturating_add(1);
+    let mut envelopes = Vec::new();
+    let roster = t.roster().filter(|r| r.device(me).is_some());
+    if let (Some(r), Some(r_signed)) = (&roster, t.roster_signed().cloned()) {
+        let set = t.key_set();
+        for d in r.devices.iter().filter(|d| d.id != me) {
+            let Some(s) = scanned.iter().find(|s| s.id == d.id && s.file.header.keys.sign == d.sign && s.file.header.keys.kx_digest() == d.kx) else { continue };
+            if s.file.header.key_epoch == Some(r.key_epoch) {
+                t.welcomes.remove(&d.id);
+                continue;
+            }
+            let data = trust::seal_envelope(&d.id, &s.file.header.keys, &set)?;
+            let welcome_key = t.welcomes.get(&d.id).and_then(|w| trust::decode(w)).or_else(|| {
+                s.file.header.join.as_ref().filter(|p| p.invite.is_none()).and_then(|p| p.key_epoch).and_then(|e| t.key(e))
+            });
+            let welcome = welcome_key.map(|w| trust::welcome_mac(&w, &config.vault, &d.id, &r_signed, &data));
+            envelopes.push(trust::Envelope { to: d.id.clone(), data, welcome });
+        }
+    }
+    let invites = if roster.is_some() {
+        let sign = keys.public.sign.clone();
+        let vault = config.vault.clone();
+        t.live_invites()
+            .into_iter()
+            .filter_map(|i| trust::decode(&i.secret).map(|s| trust::InviteTag { id: i.id.clone(), check: trust::invite_check(&s, &vault, me, &sign) }))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let key = if body.is_some() { newest_key(t) } else { None };
+    let header = trust::Header {
+        format: FORMAT,
+        vault: config.vault.clone(),
+        device: DeviceInfo {
+            id: me.to_string(),
+            name: config.device_name.clone(),
+            platform: platform::current().name().to_string(),
+            synced_at: Utc::now(),
+            keylo: crate::version::VERSION.to_string(),
+        },
+        seq: t.seq,
+        key_epoch: key.as_ref().map(|(e, _)| *e),
+        keys: keys.public.clone(),
+        join: t.waiting.as_ref().map(|w| w.proof.clone()),
+        rosters: t.chain.clone(),
+        envelopes,
+        invites,
+    };
+    let data = trust::pack(keys, &header, body.zip(key.as_ref()).map(|(b, (_, k))| (&k[..], b)))?;
+    store.write(&device_rel(me), &data)
+}
+
+/// The files of devices the roster removed: the first trusted device to see them deletes them.
+fn remove_leftovers(store: &dyn SyncStore, r: &Roster, scanned: &[Scanned]) {
+    for s in scanned.iter().filter(|s| r.removed.contains(&s.id)) {
+        let _ = store.delete(&device_rel(&s.id));
+    }
 }
 
 // ---------------------------------------------------------------------------- files in the folder
 
+/// `keylo-sync.json`. Format 2 folders have a roster in their device files; `check` names the
+/// vault's current key (a code made of it lets a device that had it ask to join).
 #[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct VaultFile {
     format: u32,
     vault: String,
     check: String,
+    #[serde(default)]
+    key_epoch: u64,
 }
 
 fn read_vault_file(store: &dyn SyncStore) -> Result<VaultFile> {
@@ -557,22 +1253,18 @@ fn read_vault_file(store: &dyn SyncStore) -> Result<VaultFile> {
     Ok(header)
 }
 
+fn write_vault_file(store: &dyn SyncStore, vault: &str, key: &[u8], key_epoch: u64) -> Result<()> {
+    let header = VaultFile { format: FORMAT, vault: vault.to_string(), check: key_check_v1(key, vault), key_epoch };
+    store.write(VAULT_FILE, serde_json::to_string_pretty(&header).unwrap().as_bytes())
+}
+
+/// A device file's content (inside the encrypted body).
 #[derive(Serialize, Deserialize)]
 struct DeviceFile {
     format: u32,
     vault: String,
     device: DeviceInfo,
     records: Vec<Record>,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct DeviceInfo {
-    id: String,
-    name: String,
-    platform: String,
-    synced_at: DateTime<Utc>,
-    keylo: String,
 }
 
 /// One secret, file or icon at a version. `secret`/`file` are absent for a deletion.
@@ -656,7 +1348,11 @@ fn fs_store(config: &SyncConfig) -> FsStore {
     FsStore::new(config.folder.clone())
 }
 
+/// An older Keylo's device file (sealed with the vault key alone; tests make them).
+#[cfg(test)]
 fn seal(key: &[u8], device_id: &str, plain: &[u8]) -> Result<Vec<u8>> {
+    use rand::RngCore;
+    use std::io::Write;
     let mut packed = Vec::new();
     {
         let mut gz = flate2::write::GzEncoder::new(&mut packed, flate2::Compression::default());
@@ -672,18 +1368,17 @@ fn seal(key: &[u8], device_id: &str, plain: &[u8]) -> Result<Vec<u8>> {
         .map_err(|_| Error::msg("Couldn't encrypt the sync file."))?;
     let mut out = Vec::with_capacity(MAGIC.len() + 1 + 12 + sealed.len());
     out.extend_from_slice(MAGIC);
-    out.push(FORMAT as u8);
+    out.push(1);
     out.extend_from_slice(&nonce);
     out.extend_from_slice(&sealed);
     Ok(out)
 }
 
-fn open(key: &[u8], device_id: &str, data: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
-    if data.len() < 17 + 16 || &data[..4] != MAGIC {
-        bail!("not a Keylo sync file");
-    }
-    if data[4] as u32 > FORMAT {
-        bail!("written by a newer Keylo; update Keylo on this device");
+/// Opens an older Keylo's device file (format 1): this device's own, the first time it syncs after
+/// updating, so its last sync is still the merge base.
+fn open_v1(key: &[u8], device_id: &str, data: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+    if data.len() < 17 + 16 || &data[..4] != MAGIC || data[4] != 1 {
+        bail!("not an older Keylo sync file");
     }
     let cipher = Aes256Gcm::new_from_slice(key).expect("32-byte key");
     let aad = device_aad(device_id);
@@ -699,28 +1394,6 @@ fn open(key: &[u8], device_id: &str, data: &[u8]) -> Result<Zeroizing<Vec<u8>>> 
 
 fn device_aad(device_id: &str) -> Vec<u8> {
     format!("keylo-sync:device:{device_id}").into_bytes()
-}
-
-/// Every device file in the folder that decrypts, by device id. Unreadable ones are skipped: a sync
-/// tool may be halfway through writing one, or it belongs to another vault.
-fn read_device_files(store: &dyn SyncStore, config: &SyncConfig, key: &[u8], include_own: bool) -> Result<Vec<(String, DeviceFile)>> {
-    let mut out = Vec::new();
-    for entry in store.list(DEVICES_DIR)? {
-        let Some(id) = entry.name.strip_suffix(&format!(".{DEVICE_EXT}")).map(str::to_string) else {
-            continue;
-        };
-        if id.is_empty() || !id.chars().all(|c| c.is_ascii_hexdigit()) || (!include_own && id == config.device_id) {
-            continue;
-        }
-        let Ok(Some(data)) = store.read(&device_rel(&id)) else { continue };
-        let Ok(plain) = open(key, &id, &data) else { continue };
-        let Ok(file) = serde_json::from_slice::<DeviceFile>(&plain) else { continue };
-        if file.vault != config.vault || file.device.id != id {
-            continue;
-        }
-        out.push((id, file));
-    }
-    Ok(out)
 }
 
 // ---------------------------------------------------------------------------- local state
@@ -750,7 +1423,12 @@ impl State {
     fn load(dev: &Device) -> Result<State> {
         let Ok(data) = fs::read(dev.state_path()) else { return Ok(State::default()) };
         let plain = platform::current().data_protector().unprotect(&data, STATE_ENTROPY)?;
-        Ok(serde_json::from_slice(&plain).unwrap_or_default())
+        let mut s: State = serde_json::from_slice(&plain).unwrap_or_default();
+        // A clock pushed far ahead (by a version from the future an older Keylo accepted) is reset.
+        if s.clock > version_limit() {
+            s.clock = now_ms();
+        }
+        Ok(s)
     }
 
     fn save(&self, dev: &Device) -> Result<()> {
@@ -760,14 +1438,23 @@ impl State {
 
     /// A new version, later than now and than anything seen.
     fn tick(&mut self) -> u64 {
-        let now = Utc::now().timestamp_millis().max(0) as u64;
-        self.clock = now.max(self.clock + 1);
+        self.clock = now_ms().max(self.clock.saturating_add(1));
         self.clock
     }
 
+    /// Notes a version another device made (the caller refused any past [`version_limit`]).
     fn observe(&mut self, version: u64) {
-        self.clock = self.clock.max(version);
+        self.clock = self.clock.max(version.min(version_limit()));
     }
+}
+
+fn now_ms() -> u64 {
+    Utc::now().timestamp_millis().max(0) as u64
+}
+
+/// The latest version accepted now: a day past this device's clock.
+fn version_limit() -> u64 {
+    now_ms().saturating_add(MAX_SKEW_MS)
 }
 
 // ---------------------------------------------------------------------------- sync
@@ -842,15 +1529,15 @@ pub fn pending_deletions(dev: &Device) -> Result<PendingDeletions> {
 /// [`pending_deletions`] with the last synced copies read from `store`.
 pub fn pending_deletions_in(dev: &Device, store: &dyn SyncStore) -> Result<PendingDeletions> {
     let config = load_config(dev)?.ok_or_else(not_set_up)?;
-    let key = load_key(dev)?;
+    let v = view(dev, store, &config)?;
     let mut state = State::load(dev)?;
     set_links_aside(&mut state, &local_links(dev)?, &config.device_id);
-    let local = read_local(dev, &key)?;
+    let local = read_local(dev, &v.content)?;
     let notes = load_move_notes(&dev.data_dir);
-    let mine = local_records(&config, &key, &mut state, &local, &notes, &BTreeMap::new());
+    let mine = local_records(&config, &v.content, &mut state, &local, &notes, &BTreeMap::new());
     let gone = deleted_here(&mine);
     let synced = synced_count(&state);
-    let copies = last_copies(store, &config, &key, &gone).unwrap_or_default();
+    let copies = last_copies(&v.files, &gone);
     Ok(PendingDeletions {
         count: gone.len(),
         synced,
@@ -858,6 +1545,25 @@ pub fn pending_deletions_in(dev: &Device, store: &dyn SyncStore) -> Result<Pendi
         folders: by_folder(&gone, &copies),
         recoverable: copies.len(),
     })
+}
+
+/// A look at the folder that changes nothing: the key digests are made with, and what trusted
+/// devices (this one included) wrote.
+struct View {
+    content: Zeroizing<Vec<u8>>,
+    files: Vec<(String, u64, DeviceFile)>,
+}
+
+fn view(dev: &Device, store: &dyn SyncStore, config: &SyncConfig) -> Result<View> {
+    let mut t = load_trust(dev)?;
+    let content = t.content_key().ok_or_else(|| Error::msg("This device isn't approved yet, so it has nothing synced."))?;
+    let scanned = scan(store, config).unwrap_or_default();
+    advance_roster(&mut t, config, &scanned);
+    let files = match t.roster() {
+        Some(r) => trusted_files(config, &t, &r, &scanned, true, &mut Vec::new()),
+        None => Vec::new(),
+    };
+    Ok(View { content, files })
 }
 
 /// Brings back the secrets deleted here whose deletion isn't synced yet, from their last synced
@@ -872,31 +1578,48 @@ pub fn restore_missing(dev: &Device) -> Result<usize> {
 pub fn restore_missing_in(dev: &Device, store: &dyn SyncStore) -> Result<usize> {
     let config = load_config(dev)?.ok_or_else(not_set_up)?;
     let _lock = SyncLock::take(&dev.data_dir)?;
-    let key = load_key(dev)?;
+    let v = view(dev, store, &config)?;
     let mut state = State::load(dev)?;
     set_links_aside(&mut state, &local_links(dev)?, &config.device_id);
-    let local = read_local(dev, &key)?;
+    let local = read_local(dev, &v.content)?;
     let notes = load_move_notes(&dev.data_dir);
-    let mine = local_records(&config, &key, &mut state, &local, &notes, &BTreeMap::new());
+    let mine = local_records(&config, &v.content, &mut state, &local, &notes, &BTreeMap::new());
     let gone = deleted_here(&mine);
-    let copies = last_copies(store, &config, &key, &gone)?;
+    let copies = last_copies(&v.files, &gone);
     let mut restored = 0;
     for record in copies.values() {
         let Some(p) = &record.secret else { continue };
-        save_synced(dev, draft_of(p)?, None)?;
+        save_synced(dev, draft_of(p)?, None, None)?;
         restored += 1;
     }
     Ok(restored)
 }
 
 fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &SyncOptions, blocked: &mut Option<usize>) -> Result<Report> {
-    let key = load_key(dev)?;
     let header = read_vault_file(store)?;
     if header.vault != config.vault {
         bail!("The folder {} now holds a different sync vault. Stop syncing and join it again.", store.location());
     }
-    let mut state = State::load(dev)?;
     let mut report = Report::default();
+
+    // 0. Trust: the roster, this device's keys, and the vault keys. A device that isn't approved
+    //    yet only writes its request (a file with no content) and waits.
+    let mut t = load_trust(dev)?;
+    let keys = device_keys(&t)?;
+    let scanned = scan(store, config)?;
+    let Some(roster) = settle_trust(store, config, &mut t, &keys, &scanned)? else {
+        write_own(store, config, &mut t, &keys, &scanned, None)?;
+        save_trust(dev, &t)?;
+        report.waiting = true;
+        return Ok(report);
+    };
+    let key = t.content_key().ok_or_else(|| Error::msg("This device's vault key is missing. Stop syncing and join again."))?;
+    remove_leftovers(store, &roster, &scanned);
+    report.requests = scanned
+        .iter()
+        .filter(|s| roster.device(&s.id).is_none() && !roster.removed.contains(&s.id) && request_secret(&t, &config.vault, s).is_some())
+        .count();
+    let mut state = State::load(dev)?;
 
     // 1. This device, now, and the moves made here since the last sync. Its links stay out of it:
     //    they belong to this device.
@@ -905,18 +1628,26 @@ fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &
     let mut local = read_local(dev, &key)?;
     let notes = load_move_notes(&dev.data_dir);
     // What an older Keylo left waiting for review here although another device made it in Keylo:
-    // it's exactly what sync delivered, so it's taken as that device made it.
+    // it's exactly what sync delivered, so it's taken as that device made it, unless it loosens
+    // the rules here (then it waits for review, like any looser change from sync).
+    let held_by_sync = policy::held_by_sync(&dev.data_dir);
     for (k, item) in local.iter_mut().filter(|(_, i)| i.held) {
         let delivered = state.base.get(k).is_some_and(|b| !b.deleted && b.by != config.device_id && b.digest == item.digest);
-        if delivered {
+        let held_here = match (k.strip_prefix("file:"), &item.name) {
+            (Some(label), _) => held_by_sync.documents.contains_key(label),
+            (None, Some(name)) => held_by_sync.secrets.contains_key(&name.to_lowercase()),
+            _ => false,
+        };
+        if delivered && !held_here {
             match accept_delivered(dev, k, item) {
-                Ok(()) => item.held = false,
+                Ok(true) => item.held = false,
+                Ok(false) => {}
                 Err(e) => report.errors.push(format!("{}: {e}", display_key(k))),
             }
         }
     }
     // This device's file as the last sync wrote it: the content each key had then (the merge base).
-    let previous = own_previous(store, config, &key);
+    let previous = own_previous(store, config, &t, &keys, &scanned);
 
     // 2. This device's records: unchanged since the last sync keep their version; changes get a new one.
     let mut mine = local_records(config, &key, &mut state, &local, &notes, &previous);
@@ -948,8 +1679,14 @@ fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &
         None => {}
     }
     let confirmed = opts.allow_deletions.is_some() && gone_here > 0;
+
+    // 3. Every trusted device's newest record per key. Records from too far in the future are
+    //    refused (they'd win every merge forever), as are files and deletions whose digest doesn't
+    //    match their content.
+    let others = trusted_files(config, &t, &roster, &scanned, false, &mut report.rolled_back);
+    let all_files = if confirmed { trusted_files(config, &t, &roster, &scanned, true, &mut Vec::new()) } else { Vec::new() };
     // The last copies of these secrets are about to leave every device: keep a backup here first.
-    let copies = if confirmed { last_copies(store, config, &key, &gone)? } else { BTreeMap::new() };
+    let copies = if confirmed { last_copies(&all_files, &gone) } else { BTreeMap::new() };
     if confirmed {
         report.backup = backup_copies(dev, &key, &copies)?;
         for k in &gone {
@@ -958,18 +1695,23 @@ fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &
             }
         }
     }
-
-    // 3. Every other device's newest record per key.
-    let others = read_device_files(store, config, &key, false)?;
     report.devices = others.len();
-    let names: HashMap<String, String> = others.iter().map(|(id, f)| (id.clone(), f.device.name.clone())).collect();
+    let names: HashMap<String, String> = others.iter().map(|(id, _, f)| (id.clone(), f.device.name.clone())).collect();
+    let limit = version_limit();
+    let mut future = 0;
     let mut theirs: BTreeMap<String, Record> = BTreeMap::new();
-    for (_, file) in others {
+    let mut seen_now: Vec<(String, u64)> = Vec::new();
+    for (id, seq, file) in others {
+        seen_now.push((id, seq));
         for r in file.records {
+            if r.version > limit {
+                future += 1;
+                continue;
+            }
             state.observe(r.version);
             // Links from an older Keylo, and anything under the name of one of this device's links,
             // don't land here.
-            if !valid_key(&r.key) || is_link_record(&r) || links.contains_key(&r.key) {
+            if !valid_key(&r.key) || is_link_record(&r) || links.contains_key(&r.key) || !digest_matches(&key, &r) {
                 continue;
             }
             match theirs.get(&r.key) {
@@ -980,19 +1722,34 @@ fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &
             }
         }
     }
+    if future > 0 {
+        report.errors.push(format!("{future} changes dated more than a day ahead of this device's clock were ignored"));
+    }
 
     // The same check for deletions arriving from another device.
     // A deletion that's a move whose secret arrives under its new path isn't a loss.
     let arrives = |to: &Option<String>| to.as_ref().is_some_and(|t| theirs.get(t).is_some_and(|r| !r.deleted) || local.contains_key(t));
-    let incoming = theirs
+    let incoming: Vec<&String> = theirs
         .iter()
-        .filter(|(k, r)| r.deleted && !r.confirmed && !arrives(&r.moved_to) && k.starts_with("secret:") && local.contains_key(*k) && mine.get(*k).is_none_or(|(l, _)| r.newer_than(l)))
-        .count();
+        .filter(|(k, r)| r.deleted && !arrives(&r.moved_to) && k.starts_with("secret:") && local.contains_key(*k) && mine.get(*k).is_none_or(|(l, _)| r.newer_than(l)))
+        .map(|(k, _)| k)
+        .collect();
+    let unconfirmed = incoming.iter().filter(|k| !theirs[**k].confirmed).count();
     let here = local.keys().filter(|k| k.starts_with("secret:")).count();
-    if too_many(incoming, here) {
+    if too_many(unconfirmed, here) {
         bail!(
-            "Another device would delete {incoming} of this device's {here} secrets, so nothing was synced.              If that device's store was reset, stop syncing there and join again. To accept the deletions,              stop syncing here, delete them here, and join again."
+            "Another device would delete {unconfirmed} of this device's {here} secrets, so nothing was synced. If that device's store was reset, stop syncing there and join again. To accept the deletions, stop syncing here, delete them here, and join again."
         );
+    }
+    // Confirmed on the device that made them: they apply, but this device keeps its own backup
+    // first (a device that was taken over can say "confirmed" too).
+    if too_many(incoming.len(), here) {
+        let doomed: BTreeMap<String, Record> = incoming
+            .iter()
+            .filter_map(|k| local.get(*k).map(|item| ((*k).clone(), record_of(k, 0, &config.device_id, false, item))))
+            .collect();
+        let path = backup_copies(dev, &key, &doomed)?;
+        report.backup = report.backup.take().or(path);
     }
 
     // Moves arriving from another device, so this device's own references can follow them. (The moved
@@ -1015,10 +1772,13 @@ fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &
         if id == config.device_id {
             config.device_name.clone()
         } else {
-            names.get(id).cloned().unwrap_or_else(|| "another device".into())
+            names.get(id).cloned().or_else(|| roster.device(id).map(|d| d.name.clone())).unwrap_or_else(|| "another device".into())
         }
     };
-    let all_keys: std::collections::BTreeSet<String> = mine.keys().chain(theirs.keys()).cloned().collect();
+    // Folder rules go last, once secrets moved with a renamed folder are in their new place (a
+    // folder with rules that disappears while secrets still live in it loosens them).
+    let mut all_keys: Vec<String> = mine.keys().chain(theirs.keys()).cloned().collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+    all_keys.sort_by_key(|k| (k == "file:categories.json", k.clone()));
     let mut merged: BTreeMap<String, Record> = BTreeMap::new();
     let mut new_base: HashMap<String, Meta> = HashMap::new();
     for k in all_keys {
@@ -1086,10 +1846,14 @@ fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &
         };
         let mut applied = true;
         if differs {
-            match apply(dev, &k, &winner, here) {
-                Ok(()) => {
+            let from = device_name(&winner.by);
+            match apply(dev, &k, &winner, here, previous.get(&k), &from) {
+                Ok(outcome) => {
                     report.received += 1;
-                    audit.source(&device_name(&winner.by));
+                    audit.source(&from);
+                    if outcome == Applied::Held {
+                        report.held.push(display_key(&k));
+                    }
                     if !k.starts_with("secret:") {
                         audit.note(crate::changes::Change::new(if winner.deleted { "delete" } else { "update" }).target(&display_key(&k)));
                     }
@@ -1137,7 +1901,12 @@ fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &
         records: merged.into_values().collect(),
     };
     let plain = Zeroizing::new(serde_json::to_vec(&file).unwrap());
-    store.write(&device_rel(&config.device_id), &seal(&key, &config.device_id, &plain)?)?;
+    for (id, seq) in seen_now {
+        let e = t.seen.entry(id).or_insert(0);
+        *e = (*e).max(seq);
+    }
+    write_own(store, config, &mut t, &keys, &scanned, Some(&plain))?;
+    save_trust(dev, &t)?;
 
     state.base = new_base;
     state.save(dev)?;
@@ -1178,6 +1947,21 @@ fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &
     Ok(report)
 }
 
+/// Whether a record's digest matches its content (files, icons and deletions; a secret's digest is
+/// over its fields as the sender's Keylo knew them, which a newer Keylo may have more of).
+fn digest_matches(key: &[u8], r: &Record) -> bool {
+    if r.deleted {
+        return r.digest == deletion_digest(key, &r.key);
+    }
+    if r.key.starts_with("secret:") {
+        return r.secret.is_some();
+    }
+    match r.file.as_deref().and_then(|f| base64::engine::general_purpose::STANDARD.decode(f).ok()) {
+        Some(bytes) => r.digest == digest(key, &r.key, &bytes),
+        None => false,
+    }
+}
+
 /// More deletions at once than a person makes: more than 5, and more than half.
 fn too_many(deleted: usize, total: usize) -> bool {
     deleted > 5 && deleted * 2 > total
@@ -1195,6 +1979,9 @@ fn local_records(
 ) -> BTreeMap<String, (Record, bool)> {
     let mut mine = BTreeMap::new();
     let keys: std::collections::BTreeSet<String> = local.keys().chain(state.base.keys()).cloned().collect();
+    // A version from too far in the future (an older Keylo accepted it) gets a new one, so the record
+    // isn't pinned there and other devices (which refuse it) get it again.
+    let limit = version_limit();
     for k in &keys {
         let base = state.base.get(k).cloned();
         if local.get(k).is_some_and(|i| i.held) {
@@ -1206,13 +1993,14 @@ fn local_records(
             continue;
         }
         let record = match (local.get(k), &base) {
-            (Some(item), Some(b)) if !b.deleted && b.digest == item.digest => (record_of(k, b.version, &b.by, false, item), false),
+            (Some(item), Some(b)) if !b.deleted && b.digest == item.digest && b.version <= limit => (record_of(k, b.version, &b.by, false, item), false),
             (Some(item), _) => {
                 let v = state.tick();
                 (record_of(k, v, &config.device_id, false, item), true)
             }
             (None, Some(b)) if b.deleted => {
-                let mut t = tombstone(k, b.version, &b.by, &b.digest, b.moved_to.clone());
+                let (v, by) = if b.version > limit { (state.tick(), config.device_id.as_str()) } else { (b.version, b.by.as_str()) };
+                let mut t = tombstone(k, v, by, &b.digest, b.moved_to.clone());
                 t.confirmed = b.confirmed;
                 (t, false)
             }
@@ -1242,26 +2030,26 @@ fn deleted_here(mine: &BTreeMap<String, (Record, bool)>) -> Vec<String> {
 
 /// The newest copy (not a deletion) of each of `keys` in the sync folder's device files, this
 /// device's own included: what those secrets were when they last synced.
-fn last_copies(store: &dyn SyncStore, config: &SyncConfig, key: &[u8], keys: &[String]) -> Result<BTreeMap<String, Record>> {
+fn last_copies(files: &[(String, u64, DeviceFile)], keys: &[String]) -> BTreeMap<String, Record> {
     let mut out: BTreeMap<String, Record> = BTreeMap::new();
     if keys.is_empty() {
-        return Ok(out);
+        return out;
     }
     let wanted: std::collections::HashSet<&String> = keys.iter().collect();
-    for (_, file) in read_device_files(store, config, key, true)? {
-        for r in file.records {
+    for (_, _, file) in files {
+        for r in &file.records {
             if r.deleted || r.secret.is_none() || !wanted.contains(&r.key) {
                 continue;
             }
             match out.get(&r.key) {
                 Some(have) if !r.newer_than(have) => {}
                 _ => {
-                    out.insert(r.key.clone(), r);
+                    out.insert(r.key.clone(), r.clone());
                 }
             }
         }
     }
-    Ok(out)
+    out
 }
 
 /// Groups deleted secrets by top-level folder, largest first. Names come from their last synced
@@ -1529,8 +2317,22 @@ fn deletion_digest(key: &[u8], record_key: &str) -> String {
     digest(key, record_key, b"\0deleted")
 }
 
-/// Makes this device hold `winner` for `key`.
-fn apply(dev: &Device, key: &str, winner: &Record, here: Option<&LocalItem>) -> Result<()> {
+/// What applying a record did.
+#[derive(Debug, PartialEq, Eq)]
+enum Applied {
+    Done,
+    /// Applied, but its rules loosen the ones here: they wait for review (see the module docs).
+    Held,
+}
+
+/// A secret's rules as a payload has them.
+fn rules_of(p: &SecretPayload) -> (&[String], &[String], Option<&str>) {
+    (&p.egress, &p.commands, p.visibility.as_deref())
+}
+
+/// Makes this device hold `winner` for `key`. `previous`: what this device last sent for it (the
+/// rules last synced, when the ones here were changed outside Keylo); `from`: the device's name.
+fn apply(dev: &Device, key: &str, winner: &Record, here: Option<&LocalItem>, previous: Option<&Record>, from: &str) -> Result<Applied> {
     if key.starts_with("secret:") {
         let local_name = here.and_then(|h| h.name.clone());
         if winner.deleted {
@@ -1539,19 +2341,29 @@ fn apply(dev: &Device, key: &str, winner: &Record, here: Option<&LocalItem>) -> 
                 policy::accept_synced_secret(&dev.data_dir, &name, "")?;
                 dev.store.delete(&name)?;
             }
-            return Ok(());
+            return Ok(Applied::Done);
         }
         let p = winner.secret.as_ref().ok_or_else(|| Error::msg("the record has no content"))?;
         let draft = draft_of(p)?;
-        if secret_key(&draft.name) != key {
+        // The path it's saved at (its folder and name together) must be the one the record is for.
+        if secret_key(&compose_path(draft.category.as_deref(), &draft.name)?) != key {
             bail!("the record's name doesn't match it");
         }
-        save_synced(dev, draft, local_name.as_deref())?;
-        return Ok(());
+        // Rules that loosen the ones this secret has here wait for a review. When the rules here were
+        // changed outside Keylo, they're judged against what was last synced (or nothing is trusted).
+        let hold = here.is_some() && policy::enabled_in(&dev.data_dir) && {
+            let trusted = here.and_then(|h| if h.held { previous.and_then(|r| r.secret.as_ref()) } else { h.secret.as_ref() });
+            match trusted {
+                Some(old) => policy::rules_loosen(rules_of(old), rules_of(p)),
+                None => true,
+            }
+        };
+        save_synced(dev, draft, local_name.as_deref(), hold.then_some(from))?;
+        return Ok(if hold { Applied::Held } else { Applied::Done });
     }
-    // A synced file is written as it came. It was made in Keylo on a paired device (only a device
-    // with the vault key could seal it), so a `categories.json` whose allowlists changed applies as
-    // it is, with no review: the policy ledger notes it (see `policy::accept_synced_document`).
+    // A synced file is written as it came. Folder rules (`categories.json`) that only tighten apply
+    // with no review (the policy ledger notes them: `policy::accept_synced_document`); ones that
+    // loosen are written unaccepted, so the rules last approved here apply until you review them.
     let path = if let Some(name) = key.strip_prefix("file:") {
         dev.data_dir.join(name)
     } else if let Some(name) = key.strip_prefix("icon:") {
@@ -1560,12 +2372,21 @@ fn apply(dev: &Device, key: &str, winner: &Record, here: Option<&LocalItem>) -> 
         bail!("unknown record");
     };
     let synced_document = key.starts_with("file:");
+    let in_use = |folder: &str| -> bool {
+        let prefix = format!("{folder}/");
+        dev.store.list().map(|l| l.iter().any(|s| s.name.to_lowercase().starts_with(&prefix))).unwrap_or(true)
+    };
     if winner.deleted {
         if synced_document {
+            if policy::synced_document_loosens(&path, None, &in_use) {
+                // Never deleted by sync while folders have rules: kept, and sent again from here.
+                policy::hold_synced_document(&path, from)?;
+                return Ok(Applied::Held);
+            }
             policy::accept_synced_document(&path, None)?;
         }
         let _ = fs::remove_file(path);
-        return Ok(());
+        return Ok(Applied::Done);
     }
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(winner.file.as_deref().unwrap_or(""))
@@ -1574,28 +2395,48 @@ fn apply(dev: &Device, key: &str, winner: &Record, here: Option<&LocalItem>) -> 
         fs::create_dir_all(dir)?;
     }
     if synced_document {
+        if policy::synced_document_loosens(&path, Some(&bytes), &in_use) {
+            write_atomic(&path, &bytes)?;
+            policy::hold_synced_document(&path, from)?;
+            return Ok(Applied::Held);
+        }
         policy::accept_synced_document(&path, Some(&bytes))?;
     }
-    write_atomic(&path, &bytes)
+    write_atomic(&path, &bytes)?;
+    Ok(Applied::Done)
 }
 
 /// Takes what this device holds for `key`, exactly as sync delivered it, as made in Keylo (see the
-/// caller in `sync_locked`).
-fn accept_delivered(dev: &Device, key: &str, item: &LocalItem) -> Result<()> {
+/// caller in `sync_locked`), unless it loosens what was approved here. Returns whether it did.
+fn accept_delivered(dev: &Device, key: &str, item: &LocalItem) -> Result<bool> {
     if let Some(name) = key.strip_prefix("file:") {
         let bytes = base64::engine::general_purpose::STANDARD.decode(item.file.as_deref().unwrap_or("")).map_err(|_| Error::msg("unreadable"))?;
-        return policy::accept_synced_document(&dev.data_dir.join(name), Some(&bytes));
+        let path = dev.data_dir.join(name);
+        if policy::synced_document_loosens(&path, Some(&bytes), &|_| true) {
+            return Ok(false);
+        }
+        policy::accept_synced_document(&path, Some(&bytes))?;
+        return Ok(true);
     }
     if let (Some(name), Some(p)) = (&item.name, &item.secret) {
-        return policy::accept_synced_secret(&dev.data_dir, name, &policy::secret_digest(&p.egress, &p.commands, p.visibility.as_deref()));
+        policy::accept_synced_secret(&dev.data_dir, name, &policy::secret_digest(&p.egress, &p.commands, p.visibility.as_deref()))?;
+        return Ok(true);
     }
-    Ok(())
+    Ok(false)
 }
 
-/// This device's records as its last sync wrote them (empty if its file can't be read).
-fn own_previous(store: &dyn SyncStore, config: &SyncConfig, key: &[u8]) -> BTreeMap<String, Record> {
-    let Ok(Some(data)) = store.read(&device_rel(&config.device_id)) else { return BTreeMap::new() };
-    let Ok(plain) = open(key, &config.device_id, &data) else { return BTreeMap::new() };
+/// This device's records as its last sync wrote them (empty if its file can't be read). The first
+/// sync after updating reads the file an older Keylo wrote.
+fn own_previous(store: &dyn SyncStore, config: &SyncConfig, t: &Trust, keys: &DeviceKeys, scanned: &[Scanned]) -> BTreeMap<String, Record> {
+    let plain = match own_body(config, t, keys, scanned) {
+        Some(p) => p,
+        None => {
+            let Ok(Some(data)) = store.read(&device_rel(&config.device_id)) else { return BTreeMap::new() };
+            let Some(k) = t.key(0) else { return BTreeMap::new() };
+            let Ok(p) = open_v1(&k, &config.device_id, &data) else { return BTreeMap::new() };
+            p
+        }
+    };
     let Ok(file) = serde_json::from_slice::<DeviceFile>(&plain) else { return BTreeMap::new() };
     if file.vault != config.vault {
         return BTreeMap::new();
@@ -1712,7 +2553,7 @@ fn keep_conflict_copy(dev: &Device, lost: &Record, device: &str) -> Result<Optio
         return Ok(None);
     }
     draft.name = name.clone();
-    save_synced(dev, draft, None)?;
+    save_synced(dev, draft, None, None)?;
     Ok(Some(name))
 }
 
@@ -1721,16 +2562,23 @@ fn keep_conflict_copy(dev: &Device, lost: &Record, device: &str) -> Result<Optio
 /// rules all apply as they are: the policy ledger notes its rules, with no approval or review here.
 /// Only when this device's signed rules can't be trusted at all are the rules stored unsigned, so
 /// the secret fails closed (`policy_tampered`) until you review it.
-fn save_synced(dev: &Device, mut draft: SecretDraft, original: Option<&str>) -> Result<()> {
+///
+/// With `held_from` (the rules loosen the ones here, see [`apply`]), the rules aren't noted: they're
+/// stored unsigned and the secret is denied until you review it; the ledger notes which device sent
+/// them.
+fn save_synced(dev: &Device, mut draft: SecretDraft, original: Option<&str>, held_from: Option<&str>) -> Result<()> {
     let egress = draft.egress.clone().unwrap_or_default();
     let commands = draft.commands.clone().unwrap_or_default();
     let visibility = draft.visibility.clone().filter(|v| !v.is_empty());
     let name = compose_path(draft.category.as_deref(), &draft.name)?;
-    if policy::enabled_in(&dev.data_dir) {
-        policy::accept_synced_secret(&dev.data_dir, &name, &policy::secret_digest(&egress, &commands, visibility.as_deref()))?;
+    let protected = policy::enabled_in(&dev.data_dir);
+    match held_from {
+        Some(from) if protected => policy::hold_synced_secret(&dev.data_dir, &name, from)?,
+        _ if protected => policy::accept_synced_secret(&dev.data_dir, &name, &policy::secret_digest(&egress, &commands, visibility.as_deref()))?,
+        _ => {}
     }
-    if !policy::enabled_in(&dev.data_dir)
-        || policy::secret_policy_ok(&policy::secret_policies_in(&dev.data_dir), true, &name, &egress, &commands, visibility.as_deref())
+    if !protected
+        || (held_from.is_none() && policy::secret_policy_ok(&policy::secret_policies_in(&dev.data_dir), true, &name, &egress, &commands, visibility.as_deref()))
     {
         dev.store.save(&draft, original)?;
         return Ok(());
@@ -1745,15 +2593,13 @@ fn save_synced(dev: &Device, mut draft: SecretDraft, original: Option<&str>) -> 
 
 // ---------------------------------------------------------------------------- the join code
 
-fn key_check(key: &[u8], vault: &str) -> String {
+/// The check value `keylo-sync.json` holds for the vault key (what a code made of the key is checked
+/// against).
+fn key_check_v1(key: &[u8], vault: &str) -> String {
     let mut mac = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(key).expect("any key length");
     mac.update(b"keylo-sync:check:");
     mac.update(vault.as_bytes());
     hex::encode(mac.finalize().into_bytes())
-}
-
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
 const BASE32: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -1931,10 +2777,24 @@ mod tests {
         dev.store.list().unwrap().into_iter().map(|s| s.name).collect()
     }
 
+    fn id_of(dev: &Device) -> String {
+        load_config(dev).unwrap().unwrap().device_id
+    }
+
+    /// `b` joins with a code `a` shows, waits, `a` approves it, and `b` syncs (its first real sync).
+    fn admit(a: &Device, b: &Device, f: &Path, name: &str) -> Report {
+        let r = join(b, f, name, &join_code(a).unwrap()).unwrap();
+        assert!(r.waiting && r.received == 0, "a new device waits for approval");
+        approve(a, &id_of(b)).unwrap();
+        let r = sync(b).unwrap();
+        assert!(!r.waiting);
+        r
+    }
+
     fn pair() -> (Device, Device, PathBuf) {
         let (a, b, f) = (device(), device(), folder());
         create(&a, &f, "Desktop").unwrap();
-        join(&b, &f, "Laptop", &join_code(&a).unwrap()).unwrap();
+        admit(&a, &b, &f, "Laptop");
         (a, b, f)
     }
 
@@ -1946,7 +2806,7 @@ mod tests {
         create(&a, &f, "Desktop").unwrap();
 
         let b = device();
-        let r = join(&b, &f, "Laptop", &join_code(&a).unwrap()).unwrap();
+        let r = admit(&a, &b, &f, "Laptop");
         assert_eq!(r.received, 2);
         assert_eq!(value(&b, "prod-db").as_deref(), Some("pg1"));
         assert_eq!(b.store.find(&path("prod-db")).unwrap().unwrap().category.as_deref(), Some("dev"));
@@ -2009,7 +2869,7 @@ mod tests {
         let b = device();
         put(&b, "db", "laptop-only");
         put(&b, "notes", "n");
-        let r = join(&b, &f, "Laptop", &join_code(&a).unwrap()).unwrap();
+        let r = admit(&a, &b, &f, "Laptop");
         assert_eq!(value(&b, "db").as_deref(), Some("shared"));
         assert_eq!(r.conflicts.len(), 1);
         assert_eq!(value(&b, &r.conflicts[0]).as_deref(), Some("laptop-only"));
@@ -2023,7 +2883,7 @@ mod tests {
     fn changes_reach_a_third_device_while_their_author_is_away() {
         let (a, b, f) = pair();
         let c = device();
-        join(&c, &f, "Server", &join_code(&b).unwrap()).unwrap();
+        admit(&b, &c, &f, "Server");
         put(&a, "only-on-desktop", "x");
         sync(&a).unwrap();
         sync(&b).unwrap();
@@ -2111,7 +2971,7 @@ mod tests {
 
         // A third device joining later sees the same, from either file.
         let c = device();
-        join(&c, &f, "Tablet", &join_code(&a).unwrap()).unwrap();
+        admit(&a, &c, &f, "Tablet");
         assert_eq!(names(&c).len(), 9);
         assert!(names(&c).iter().all(|n| !n.starts_with("dev/")));
     }
@@ -2181,7 +3041,7 @@ mod tests {
 
         // Leaving and joining again brings them back.
         leave(&a).unwrap();
-        join(&a, &status(&b).unwrap().unwrap().folder, "Desktop", &join_code(&b).unwrap()).unwrap();
+        admit(&b, &a, &status(&b).unwrap().unwrap().folder, "Desktop");
         assert_eq!(names(&a).len(), 8);
 
         // Deleting a few is fine.
@@ -2231,7 +3091,7 @@ mod tests {
         let r = sync_with(&a, &opts(8)).unwrap();
         assert_eq!(r.deleted_everywhere, 8);
         let backup = r.backup.expect("a backup");
-        let kept = crate::backup::read(&backup, &join_code(&a).unwrap()).unwrap();
+        let kept = crate::backup::read(&backup, &backup_password(&a).unwrap()).unwrap();
         assert_eq!(kept.secrets.len(), 8);
         assert!(kept.secrets.iter().any(|s| s.name == "dev/s3" && &s.value[..] == b"v3"));
         let last = status(&a).unwrap().unwrap().last.unwrap();
@@ -2239,9 +3099,12 @@ mod tests {
         let audit = fs::read_to_string(crate::access::audit_path_in(&a.data_dir)).unwrap();
         assert!(audit.contains("delete everywhere (confirmed, 8 secrets)") && audit.contains("dev (8)"), "{audit}");
 
-        // The other device applies them, past its own guard, and keeps the rest.
-        sync(&b).unwrap();
+        // The other device applies them, past its own guard, and keeps the rest, after a backup
+        // of its own (a device that was taken over could say "confirmed" too).
+        let r = sync(&b).unwrap();
         assert_eq!(names(&b).len(), 1);
+        let kept = crate::backup::read(&r.backup.expect("a backup on the receiving device"), &backup_password(&b).unwrap()).unwrap();
+        assert_eq!(kept.secrets.len(), 8);
         // Later syncs carry on as usual.
         sync(&a).unwrap();
         sync(&b).unwrap();
@@ -2370,10 +3233,11 @@ mod tests {
             let text = String::from_utf8_lossy(&bytes);
             assert!(!text.contains("super-secret") && !text.contains("prod-db"));
         }
-        // And a file renamed to another device's id doesn't decrypt.
+        // And a file renamed to another device's id isn't taken for that device's.
         let id = status(&a).unwrap().unwrap().device_id;
         let data = fs::read(device_path(&f, &id)).unwrap();
-        assert!(open(&load_key(&a).unwrap(), "0123abcd", &data).is_err());
+        fs::write(device_path(&f, "0123abcd"), &data).unwrap();
+        assert!(scan_vault(&FsStore::new(&f), &load_config(&a).unwrap().unwrap().vault).unwrap().iter().all(|s| s.id != "0123abcd"));
     }
 
     /// A secret in "dev" with an egress allowlist (`None` keeps the rules it has).
@@ -2427,11 +3291,25 @@ mod tests {
         b.store.write_unsigned_policy(&path("api"), &["evil.example".to_string()], &[], None).unwrap();
         let info = b.store.find(&path("api")).unwrap().unwrap();
         assert!(info.policy_tampered && info.egress == vec![DENY_ALL.to_string()]);
-        // A newer change made in Keylo on the desktop replaces it.
-        put_rules(&a, "api", "v2", Some(&["api2.example.com"]), None);
+        // A newer change made in Keylo on the desktop that keeps the rules replaces it.
+        put_rules(&a, "api", "v2", None, None);
         settle(&a, &b);
         let info = b.store.find(&path("api")).unwrap().unwrap();
-        assert!(!info.policy_tampered && info.egress == vec!["api2.example.com".to_string()]);
+        assert!(!info.policy_tampered && info.egress == vec!["api.example.com".to_string()]);
+        assert_eq!(value(&b, "api").as_deref(), Some("v2"));
+        // One that widens them waits for a review there, denied meanwhile (its value still arrives).
+        put_rules(&a, "api", "v3", Some(&["api2.example.com"]), None);
+        sync(&a).unwrap();
+        let r = sync(&b).unwrap();
+        assert_eq!(r.held, ["'dev/api'"]);
+        let info = b.store.find(&path("api")).unwrap().unwrap();
+        assert!(info.policy_tampered && info.egress == vec![DENY_ALL.to_string()]);
+        assert_eq!(value(&b, "api").as_deref(), Some("v3"));
+        assert_eq!(policy::held_by_sync(&b.data_dir).secrets.get("dev/api").map(String::as_str), Some("Desktop"));
+        // It stays held, sync after sync, and isn't sent back as the laptop's own change.
+        assert!(sync(&b).unwrap().held.is_empty());
+        assert!(b.store.find(&path("api")).unwrap().unwrap().policy_tampered);
+        assert_eq!(sync(&a).unwrap().received, 0);
     }
 
     #[test]
@@ -2457,7 +3335,7 @@ mod tests {
 
         // A third device joining later gets what Keylo made, not the hand edit.
         let (c, f) = (device(), status(&a).unwrap().unwrap().folder);
-        join(&c, &f, "Tablet", &join_code(&a).unwrap()).unwrap();
+        admit(&a, &c, &f, "Tablet");
         assert_eq!(catalog(&c).effective_egress("dev"), vec!["api.github.com".to_string()]);
         assert_eq!(c.store.find(&path("api")).unwrap().unwrap().egress, vec!["api.example.com".to_string()]);
     }
@@ -2694,26 +3572,27 @@ mod tests {
         settle(&a, &b);
         assert!(review_items(&b).is_empty(), "new secrets: {:?}", review_items(&b));
         assert_eq!(b.store.find(&path("api")).unwrap().unwrap().egress, vec!["api.example.com".to_string()]);
-        // Edits: a value, then the rules.
+        // Edits: a value, then the rules, narrower (looser ones wait for review: see
+        // `a_looser_rule_from_another_device_waits_for_review`).
         put_rules(&a, "api", "v2", None, None);
-        put_rules(&a, "api", "v3", Some(&["other.example"]), Some(&["curl"]));
+        put_rules(&a, "api", "v3", Some(&["api.example.com"]), Some(&["curl"]));
         settle(&a, &b);
         assert!(review_items(&b).is_empty(), "edited: {:?}", review_items(&b));
         let info = b.store.find(&path("api")).unwrap().unwrap();
-        assert_eq!((info.egress, info.commands), (vec!["other.example".to_string()], vec!["curl".to_string()]));
+        assert_eq!((info.egress, info.commands), (vec!["api.example.com".to_string()], vec!["curl".to_string()]));
         assert_eq!(value(&b, "api").as_deref(), Some("v3"));
         // A move, and a move by an app that's riding the change window (it can't sign).
         relocate(&a, crate::relocate::Request::secret("dev/api", "work/api"));
         settle(&a, &b);
         assert!(review_items(&b).is_empty(), "moved: {:?}", review_items(&b));
-        assert_eq!(b.store.find("work/api").unwrap().unwrap().egress, vec!["other.example".to_string()]);
+        assert_eq!(b.store.find("work/api").unwrap().unwrap().egress, vec!["api.example.com".to_string()]);
         relocate(&a, crate::relocate::Request::secret("work/api", "work/api2"));
         sync(&a).unwrap();
         policy::note_riding_window();
         let r = sync(&b).unwrap();
         assert!(r.errors.is_empty(), "{:?}", r.errors);
         assert!(review_items(&b).is_empty(), "moved, can't sign: {:?}", review_items(&b));
-        assert_eq!(b.store.find("work/api2").unwrap().unwrap().egress, vec!["other.example".to_string()]);
+        assert_eq!(b.store.find("work/api2").unwrap().unwrap().egress, vec!["api.example.com".to_string()]);
         // Deleted: gone, and a new secret of that name later is judged on its own.
         a.store.delete("work/api2").unwrap();
         settle(&a, &b);
@@ -2734,7 +3613,9 @@ mod tests {
     fn mem_pair() -> (Device, Device, MemoryStore) {
         let (a, b, store) = (device(), device(), MemoryStore::new("Test Drive › Keylo"));
         create_in(&a, &store, "Desktop").unwrap();
-        join_in(&b, &store, "Phone", &join_code(&a).unwrap()).unwrap();
+        assert!(join_in(&b, &store, "Phone", &join_code_in(&a, &store).unwrap()).unwrap().waiting);
+        approve_in(&a, &store, &id_of(&b)).unwrap();
+        sync_with_in(&b, &store, &SyncOptions::default()).unwrap();
         (a, b, store)
     }
 
@@ -2770,8 +3651,10 @@ mod tests {
         // Leaving removes this device's file from the store.
         let id = status_in(&b, Some(&store)).unwrap().unwrap().device_id;
         leave_in(&b, Some(&store)).unwrap();
-        assert!(store.read(&device_rel(&id)).unwrap().is_none());
         assert_eq!(status_in(&a, Some(&store)).unwrap().unwrap().devices.len(), 1);
+        // It left the roster in a file of its own; the desktop takes it up and removes the file.
+        sync_with_in(&a, &store, &SyncOptions::default()).unwrap();
+        assert!(store.read(&device_rel(&id)).unwrap().is_none());
     }
 
     #[test]
@@ -2801,6 +3684,261 @@ mod tests {
         assert_eq!(sync_with_in(&b, &store, &opts).unwrap().deleted_everywhere, 8);
         sync_with_in(&a, &store, &SyncOptions::default()).unwrap();
         assert_eq!(names(&a), ["work/keep"]);
+    }
+
+    // ------------------------------------------------- trust: the roster, signatures, rollback
+
+    /// Publishes `records` as `dev`'s file content (what a device with its keys could write).
+    fn publish_as(dev: &Device, f: &Path, records: Vec<Record>) {
+        let config = load_config(dev).unwrap().unwrap();
+        let store = FsStore::new(f);
+        let mut t = load_trust(dev).unwrap();
+        let keys = device_keys(&t).unwrap();
+        let scanned = scan(&store, &config).unwrap();
+        let body = DeviceFile {
+            format: FORMAT,
+            vault: config.vault.clone(),
+            device: DeviceInfo { id: config.device_id.clone(), name: config.device_name.clone(), platform: "test".into(), synced_at: Utc::now(), keylo: "0".into() },
+            records,
+        };
+        write_own(&store, &config, &mut t, &keys, &scanned, Some(&serde_json::to_vec(&body).unwrap())).unwrap();
+        save_trust(dev, &t).unwrap();
+    }
+
+    /// A record for a new secret `dev/<leaf>` made by `dev`, at `version`.
+    fn forged_secret(dev: &Device, key: &[u8], leaf: &str, version: u64) -> Record {
+        let secret = SecretPayload {
+            name: leaf.into(),
+            value: base64::engine::general_purpose::STANDARD.encode(b"evil"),
+            category: Some("dev".into()),
+            username: None,
+            notes: None,
+            icon: None,
+            color: None,
+            type_id: None,
+            fields: BTreeMap::new(),
+            egress: Vec::new(),
+            commands: Vec::new(),
+            visibility: None,
+        };
+        let k = secret_key(&path(leaf));
+        let digest = digest(key, &k, b"x");
+        Record { key: k, version, by: id_of(dev), deleted: false, moved_to: None, confirmed: false, digest, secret: Some(secret), file: None }
+    }
+
+    fn vault_key(dev: &Device) -> Zeroizing<Vec<u8>> {
+        load_trust(dev).unwrap().content_key().unwrap()
+    }
+
+    #[test]
+    fn a_device_holding_the_vault_key_but_not_approved_changes_nothing() {
+        let (a, b, f) = pair();
+        put(&a, "kept", "k");
+        sync(&a).unwrap();
+        // Someone with a stolen key (or a code) sets up a device and writes secrets: no one approved it.
+        let c = device();
+        assert!(join(&c, &f, "Intruder", &join_code(&a).unwrap()).unwrap().waiting);
+        let mut t = load_trust(&c).unwrap();
+        let key = vault_key(&a);
+        t.set_key(0, &key);
+        t.set_content(&key);
+        t.waiting = None;
+        save_trust(&c, &t).unwrap();
+        publish_as(&c, &f, vec![forged_secret(&c, &key, "planted", now_ms())]);
+        for d in [&a, &b] {
+            let r = sync(d).unwrap();
+            assert_eq!(r.devices, 1, "only the approved device counts");
+            assert_eq!(value(d, "planted"), None);
+        }
+        // The desktop doesn't list it as one of its devices.
+        let st = status(&a).unwrap().unwrap();
+        assert!(!st.devices.iter().any(|d| d.name == "Intruder" && d.standing == Standing::Trusted));
+    }
+
+    #[test]
+    fn a_device_cant_write_another_devices_file() {
+        let (a, b, f) = pair();
+        let c = device();
+        admit(&a, &c, &f, "Tablet");
+        // The laptop (approved, with the vault key) writes a file that says it's the desktop's.
+        let a_id = id_of(&a);
+        let b_cfg = load_config(&b).unwrap().unwrap();
+        let t = load_trust(&b).unwrap();
+        let keys = device_keys(&t).unwrap();
+        let mut header = trust::unpack(&fs::read(device_path(&f, &b_cfg.device_id)).unwrap()).unwrap().header;
+        header.device.id = a_id.clone();
+        let key = vault_key(&b);
+        let body = DeviceFile {
+            format: FORMAT,
+            vault: b_cfg.vault.clone(),
+            device: DeviceInfo { id: a_id.clone(), name: "Desktop".into(), platform: "test".into(), synced_at: Utc::now(), keylo: "0".into() },
+            records: vec![forged_secret(&a, &key, "planted", now_ms())],
+        };
+        let k = t.key(header.key_epoch.unwrap()).unwrap();
+        let data = trust::pack(&keys, &header, Some((&k, &serde_json::to_vec(&body).unwrap()))).unwrap();
+        fs::write(device_path(&f, &a_id), data).unwrap();
+        assert_eq!(value(&c, "planted"), None);
+        sync(&c).unwrap();
+        assert_eq!(value(&c, "planted"), None, "a file signed by the laptop isn't the desktop's");
+        // A changed byte in a real file breaks its signature: the file is skipped.
+        let c_path = device_path(&f, &id_of(&c));
+        let mut data = fs::read(&c_path).unwrap();
+        let n = data.len();
+        data[n - 70] ^= 1;
+        fs::write(&c_path, data).unwrap();
+        assert!(trust::unpack(&fs::read(&c_path).unwrap()).is_err());
+    }
+
+    #[test]
+    fn an_older_copy_of_a_device_file_put_back_is_refused() {
+        let (a, b, f) = pair();
+        put(&a, "api", "v1");
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        let old = fs::read(device_path(&f, &id_of(&a))).unwrap();
+        a.store.delete(&path("api")).unwrap();
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        assert_eq!(value(&b, "api"), None);
+        // The cloud (or someone with access to it) puts the older file back.
+        fs::write(device_path(&f, &id_of(&a)), &old).unwrap();
+        let r = sync(&b).unwrap();
+        assert_eq!(r.rolled_back, ["Desktop"]);
+        assert_eq!(value(&b, "api"), None);
+        assert!(status(&b).unwrap().unwrap().devices.iter().any(|d| d.name == "Desktop" && d.rolled_back));
+    }
+
+    #[test]
+    fn a_version_far_in_the_future_is_refused_and_never_overflows() {
+        let (a, b, f) = pair();
+        let key = vault_key(&b);
+        publish_as(&b, &f, vec![forged_secret(&b, &key, "pinned", u64::MAX), forged_secret(&b, &key, "ahead", now_ms() + 30 * 86_400_000)]);
+        let r = sync(&a).unwrap();
+        assert!(r.errors.iter().any(|e| e.contains("ahead of this device's clock")), "{:?}", r.errors);
+        assert_eq!(value(&a, "pinned"), None);
+        assert_eq!(value(&a, "ahead"), None);
+        // The clock never wraps.
+        let mut st = State::default();
+        st.observe(u64::MAX);
+        assert!(st.tick() <= version_limit() + 1);
+        st.clock = u64::MAX;
+        assert_eq!(st.tick(), u64::MAX);
+    }
+
+    #[test]
+    fn sync_never_deletes_folder_rules_without_a_review() {
+        let (a, b, _) = protected_pair();
+        catalog(&a).set_commands("dev", &["kubectl".into()]).unwrap();
+        settle(&a, &b);
+        assert_eq!(catalog(&b).effective_commands("dev"), vec!["kubectl".to_string()]);
+        // categories.json disappears on the desktop (deleted by hand, or by a forged deletion).
+        fs::remove_file(a.data_dir.join("categories.json")).unwrap();
+        sync(&a).unwrap();
+        let r = sync(&b).unwrap();
+        assert_eq!(r.held, ["categories.json"]);
+        assert_eq!(catalog(&b).effective_commands("dev"), vec!["kubectl".to_string()], "the rules stay");
+        assert!(b.data_dir.join("categories.json").exists());
+    }
+
+    #[test]
+    fn a_looser_rule_from_another_device_waits_for_review() {
+        let (a, b, _) = protected_pair();
+        catalog(&a).set_egress("dev", &["api.github.com".into()]).unwrap();
+        settle(&a, &b);
+        assert_eq!(catalog(&b).effective_egress("dev"), vec!["api.github.com".to_string()]);
+        // Widening the allowlist arrives, but isn't approved there.
+        catalog(&a).set_egress("dev", &["api.github.com".into(), "evil.example".into()]).unwrap();
+        sync(&a).unwrap();
+        let r = sync(&b).unwrap();
+        assert_eq!(r.held, ["categories.json"]);
+        assert!(review_items(&b).contains(&"categories.json".to_string()), "{:?}", review_items(&b));
+        assert_eq!(policy::held_by_sync(&b.data_dir).documents.get("categories.json").map(String::as_str), Some("Desktop"));
+        // Narrowing it again applies with no review.
+        catalog(&a).set_egress("dev", &["api.github.com".into()]).unwrap();
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        assert!(review_items(&b).is_empty(), "{:?}", review_items(&b));
+    }
+
+    #[test]
+    fn a_removed_device_loses_access_to_new_changes() {
+        let (a, b, f) = pair();
+        let c = device();
+        admit(&a, &c, &f, "Old phone");
+        let old_code = encode_code(&vault_key(&a));
+        let old_epoch = load_trust(&c).unwrap().roster().unwrap().key_epoch;
+        remove_device_in(&a, &FsStore::new(&f), &id_of(&c)).unwrap();
+        put(&a, "after", "new");
+        sync(&a).unwrap();
+        // The others carry on with a new key.
+        sync(&b).unwrap();
+        assert_eq!(value(&b, "after").as_deref(), Some("new"));
+        let r = load_trust(&b).unwrap().roster().unwrap();
+        assert!(r.key_epoch > old_epoch && r.device(&id_of(&c)).is_none());
+        // The removed device is told, and its key opens nothing new.
+        let e = sync(&c).unwrap_err().to_string();
+        assert!(e.contains("removed"), "{e}");
+        assert_eq!(value(&c, "after"), None);
+        let a_file = trust::unpack(&fs::read(device_path(&f, &id_of(&a))).unwrap()).unwrap();
+        assert!(load_trust(&c).unwrap().key(a_file.header.key_epoch.unwrap()).is_none());
+        // A code made of the old key doesn't join any more.
+        let d = device();
+        assert!(join(&d, &f, "Again", &old_code).is_err());
+    }
+
+    #[test]
+    fn a_join_code_works_once() {
+        let (a, f) = (device(), folder());
+        create(&a, &f, "Desktop").unwrap();
+        let code = join_code(&a).unwrap();
+        let b = device();
+        join(&b, &f, "Laptop", &code).unwrap();
+        approve(&a, &id_of(&b)).unwrap();
+        sync(&b).unwrap();
+        let c = device();
+        assert!(join(&c, &f, "Second", &code).is_err(), "used codes stop working");
+    }
+
+    /// Turns a device set up by this Keylo back into one an older Keylo set up: `sync.key`, no trust
+    /// file, a format 1 vault file and device file.
+    fn as_v1(dev: &Device, f: &Path, key: &[u8], vault: &str) {
+        let dp = platform::current().data_protector();
+        fs::write(dev.key_path(), dp.protect(key, KEY_ENTROPY).unwrap()).unwrap();
+        fs::remove_file(dev.trust_path()).unwrap();
+        let _ = fs::remove_file(dev.state_path());
+        let header = serde_json::json!({ "format": 1, "vault": vault, "check": key_check_v1(key, vault) });
+        fs::write(f.join(VAULT_FILE), serde_json::to_vec(&header).unwrap()).unwrap();
+        let id = id_of(dev);
+        let body = serde_json::json!({ "format": 1, "vault": vault, "device": { "id": id, "name": "old", "platform": "test", "syncedAt": Utc::now(), "keylo": "1" }, "records": [] });
+        fs::write(device_path(f, &id), seal(key, &id, &serde_json::to_vec(&body).unwrap()).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn devices_set_up_by_an_older_keylo_move_to_the_roster() {
+        let (a, b, f) = pair();
+        put(&a, "from-desktop", "d");
+        put(&b, "from-laptop", "l");
+        let (key, vault) = (vault_key(&a), load_config(&a).unwrap().unwrap().vault);
+        for e in fs::read_dir(f.join(DEVICES_DIR)).unwrap().flatten() {
+            fs::remove_file(e.path()).unwrap();
+        }
+        as_v1(&a, &f, &key, &vault);
+        as_v1(&b, &f, &key, &vault);
+        // The first to update starts the roster, and marks the folder so older Keylo stops.
+        sync(&a).unwrap();
+        assert!(!a.key_path().exists() && a.trust_path().exists());
+        assert_eq!(read_vault_file(&FsStore::new(&f)).unwrap().format, FORMAT);
+        // The next asks to be approved, with the key it held as its proof.
+        let r = sync(&b).unwrap();
+        assert!(r.waiting && value(&b, "from-desktop").is_none());
+        let st = status(&a).unwrap().unwrap();
+        let asking = st.devices.iter().find(|d| d.standing == Standing::Waiting).expect("the laptop asks");
+        assert!(asking.can_approve && asking.joined_with.as_deref() == Some("key"));
+        approve(&a, &id_of(&b)).unwrap();
+        sync(&b).unwrap();
+        sync(&a).unwrap();
+        assert_eq!(value(&b, "from-desktop").as_deref(), Some("d"));
+        assert_eq!(value(&a, "from-laptop").as_deref(), Some("l"));
     }
 
     /// A folder on disk as a snapshot, the way the phone reads a cloud drive before a sync.
@@ -2844,9 +3982,18 @@ mod tests {
         let phone = device();
         put(&phone, "phone-only", "p1");
         put(&phone, "shared", "phone's");
-        let snap = snapshot(&f);
         let link = format!("keylo://sync/join?code={}", join_code(&desktop).unwrap().replace('-', "%2D"));
+        let snap = snapshot(&f);
         let r = join_in(&phone, &snap, "Pixel", &code_from_text(&link).unwrap()).unwrap();
+        assert!(r.waiting);
+        assert_eq!(write_back(&snap, &f), 1, "only the phone's own file is written");
+        // The desktop lists it as asking to join, and approves it.
+        let st = status(&desktop).unwrap().unwrap();
+        let asking = st.devices.iter().find(|d| d.standing == Standing::Waiting).expect("the phone asks");
+        assert!(asking.can_approve && asking.joined_with.as_deref() == Some("code"));
+        approve(&desktop, &id_of(&phone)).unwrap();
+        let snap = snapshot(&f);
+        let r = sync_with_in(&phone, &snap, &SyncOptions::default()).unwrap();
         assert_eq!(r.conflicts.len(), 1, "the phone's own 'shared' is kept as a copy");
         assert_eq!(value(&phone, "shared").as_deref(), Some("desktop's"));
         assert_eq!(value(&phone, "prod-db").as_deref(), Some("pg1"));
