@@ -2225,12 +2225,12 @@ button.score-card:hover { border-color: var(--accent); }
    accent (left) and the accent shifted cooler (right), with a faint wash between them. Fixed to the
    window, so it runs on across panes; cards and panels stay solid. Still: nothing redraws. */
 :root {
-  --glow-l: color-mix(in srgb, var(--accent) 20%, transparent);
-  --glow-r: color-mix(in srgb, color-mix(in srgb, var(--accent) 50%, #22D3EE) 16%, transparent);
+  --glow-l: color-mix(in srgb, var(--accent) 11%, transparent);
+  --glow-r: color-mix(in srgb, color-mix(in srgb, var(--accent) 50%, #22D3EE) 9%, transparent);
   --ambient:
     radial-gradient(ellipse 85% 75% at 0% 100%, var(--glow-l), transparent 100%),
     radial-gradient(ellipse 85% 75% at 100% 100%, var(--glow-r), transparent 100%),
-    radial-gradient(ellipse 120% 45% at 50% 100%, color-mix(in srgb, var(--accent) 6%, transparent), transparent 100%);
+    radial-gradient(ellipse 120% 45% at 50% 100%, color-mix(in srgb, var(--accent) 3%, transparent), transparent 100%);
 }
 body, .detail-pane, .list-pane, .home, .page, .agents-view { background-image: var(--ambient); background-attachment: fixed; }
 
