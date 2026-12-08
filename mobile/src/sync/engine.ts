@@ -47,7 +47,7 @@ export function locationLabel(loc: SyncLocation): string {
     case 'files':
       return `${Platform.OS === 'ios' ? 'Files' : 'Folder'} › ${loc.name}`;
     case 'phone-folder':
-      return `This phone › ${loc.name}`;
+      return `This device › ${loc.name}`;
   }
 }
 
@@ -226,7 +226,7 @@ export async function restoreMissing(): Promise<number> {
   return n ?? 0;
 }
 
-/** Stops syncing on this phone (removing its file from the folder when it can). */
+/** Stops syncing on this device (removing its file from the folder when it can). */
 export async function leave(): Promise<void> {
   const loc = readLocation();
   if (loc) {

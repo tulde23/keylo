@@ -34,6 +34,9 @@ import { iosExchange, registerExport } from './src/exchange';
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 SplashScreen.setOptions({ fade: false, duration: 0 });
 
+/** On an iPad, screens keep a readable width, centered; headers still span the screen. */
+const CONTENT = { width: '100%', maxWidth: 760, alignSelf: 'center' } as const;
+
 const Stack = createNativeStackNavigator<Routes>();
 const nav = createNavigationContainerRef<Routes>();
 
@@ -113,7 +116,7 @@ function Main() {
       <StatusBar style={t.dark ? 'light' : 'dark'} />
       {unlocked ? (
         <NavigationContainer ref={nav} theme={navTheme} onReady={() => setNavReady(true)}>
-          <Stack.Navigator initialRouteName={justCreated ? 'Setup' : 'List'} screenOptions={{ headerTintColor: t.accent, headerTitleStyle: { color: t.text }, headerShadowVisible: false }}>
+          <Stack.Navigator initialRouteName={justCreated ? 'Setup' : 'List'} screenOptions={{ headerTintColor: t.accent, headerTitleStyle: { color: t.text }, headerShadowVisible: false, contentStyle: CONTENT }}>
             <Stack.Screen name="List" component={ListScreen} options={{ title: 'Keylo', headerLargeTitle: true }} />
             <Stack.Screen name="Detail" component={DetailScreen} options={{ title: '' }} />
             <Stack.Screen name="Edit" component={EditScreen} options={{ presentation: 'modal' }} />

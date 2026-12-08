@@ -130,7 +130,7 @@ function AutofillScreen() {
   if (!request) {
     return (
       <SafeAreaView style={[styles.center, { backgroundColor: t.bg }]}>
-        <Text style={{ color: t.muted }}>{isPasskey(request) ? 'This phone can’t use Keylo for passkeys.' : 'Nothing to fill.'}</Text>
+        <Text style={{ color: t.muted }}>{isPasskey(request) ? 'This device can’t use Keylo for passkeys.' : 'Nothing to fill.'}</Text>
         <Button title="Close" kind="secondary" onPress={() => close('cancel')} />
       </SafeAreaView>
     );
@@ -521,7 +521,7 @@ function SaveLogin({ request, onDone }: { request: AutofillRequest; onDone: () =
       <TextInput style={input} value={username} onChangeText={setUsername} autoCapitalize="none" autoCorrect={false} importantForAutofill="no" />
       <Text style={[styles.label, { color: t.muted }]}>Folder</Text>
       <FolderField value={folder} onChange={setFolder} />
-      <Text style={[styles.body, { color: t.muted }]}>The password you just used is saved too. It stays on this phone, and syncs if you sync.</Text>
+      <Text style={[styles.body, { color: t.muted }]}>The password you just used is saved too. It stays on this device, and syncs if you sync.</Text>
       {error && <Text style={[styles.body, { color: t.danger }]}>{error}</Text>}
       <Button title="Save" onPress={save} style={{ marginTop: 8 }} />
     </View>

@@ -55,7 +55,7 @@ async function openBiometricSetup(): Promise<boolean> {
       await Linking.sendIntent(action);
       return true;
     } catch {
-      // Not on this phone: try the next, more general screen.
+      // Not on this device: try the next, more general screen.
     }
   }
   return false;
@@ -162,7 +162,7 @@ export default function SetupScreen() {
           <>
             <Hero icon="folder" title="Where are your passwords now?" />
             <View style={{ gap: 10 }}>
-              <Choice icon="sync" title="In Keylo on my computer" sub="Sync this phone with it, through a cloud drive." testID="setup-sync" onPress={() => finish('Sync')} />
+              <Choice icon="sync" title="In Keylo on my computer" sub="Sync this device with it, through a cloud drive." testID="setup-sync" onPress={() => finish('Sync')} />
               <Choice icon="import" title="In another password manager" sub="Import a CSV export from it." testID="setup-import" onPress={() => finish('Import')} />
               <Choice icon="add" title="Nowhere yet" sub="Add your first password." testID="setup-add" onPress={() => finish('Edit')} />
             </View>

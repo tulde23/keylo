@@ -41,7 +41,7 @@ export default function DetailScreen() {
     }
   }, [name, fail, session.revision]);
 
-  // Remembered for the list's Recent section (on this phone only).
+  // Remembered for the list's Recent section (on this device only).
   useEffect(() => {
     try {
       getVault().opened(name);
@@ -106,7 +106,7 @@ export default function DetailScreen() {
   };
 
   const remove = () =>
-    showAlert(`Delete "${detail?.summary.title}"?`, 'It is removed from this phone. This can’t be undone.', [
+    showAlert(`Delete "${detail?.summary.title}"?`, 'It is removed from this device. This can’t be undone.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',

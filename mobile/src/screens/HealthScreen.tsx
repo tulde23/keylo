@@ -80,7 +80,7 @@ export default function HealthScreen() {
             {issues === 0 ? 'Your passwords look good' : issues === 1 ? '1 thing to fix' : `${issues} things to fix`}
           </Text>
           <Text style={{ color: t.muted, fontSize: 14, marginTop: 2 }}>
-            Checked {report.checked === 1 ? '1 password' : `${report.checked} passwords`} on this phone. Nothing was sent anywhere.
+            Checked {report.checked === 1 ? '1 password' : `${report.checked} passwords`} on this device. Nothing was sent anywhere.
           </Text>
         </View>
       </View>

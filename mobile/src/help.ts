@@ -26,17 +26,17 @@ export const HELP = {
   },
   Backup: {
     title: 'Backup',
-    text: 'Save all your secrets to one file locked with a password you choose, or bring them back from one. Keep the file somewhere other than this phone.',
+    text: 'Save all your secrets to one file locked with a password you choose, or bring them back from one. Keep the file somewhere other than this device.',
     doc: 'mobile-app#back-up-and-restore',
   },
   Health: {
     title: 'Check passwords',
-    text: 'Finds passwords that are easy to guess, used in more than one place, or not changed in a year, and logins without a one-time code. The check runs on this phone.',
+    text: 'Finds passwords that are easy to guess, used in more than one place, or not changed in a year, and logins without a one-time code. The check runs on this device.',
     doc: 'mobile-app#check-your-passwords',
   },
   Import: {
     title: 'Import',
-    text: 'Bring in passwords from another password manager: straight from another app on this phone, or from a file it exported. You see what was found before anything is added.',
+    text: 'Bring in passwords from another password manager: straight from another app on this device, or from a file it exported. You see what was found before anything is added.',
     doc: 'mobile-app#import-from-another-password-manager',
   },
   Conflicts: {
