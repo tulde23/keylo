@@ -13,7 +13,7 @@ already use, and that service only ever sees encrypted files.
   (iPhone), so the device can reach it too.
 
 <figure class="diagram" data-diagram="sync">
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 300" role="img" aria-label="Each device writes its own encrypted file into a folder in your cloud storage and reads the others. The storage service only sees encrypted files. The linking code is the sync key; you move it between devices yourself, by QR code or typing.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 300" role="img" aria-label="Each device writes its own encrypted, signed file into a folder in your cloud storage and reads the others. The storage service only sees encrypted files. A device counts only once you approve it, and only files signed by an approved device are read.">
 <defs><marker id="sync-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C4B5FD"/></marker><marker id="sync-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#F87171"/></marker><marker id="sync-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8C869B"/></marker></defs>
 <rect x="270" y="90" width="280" height="120" rx="10" fill="#14121B" stroke="#2A2635" stroke-width="1"/>
 <text x="410" y="130" font-size="13.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">Sync folder</text>
@@ -39,16 +39,18 @@ already use, and that service only ever sees encrypted files.
 <path d="M266,128 L214,72" fill="none" stroke="#8C869B" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#sync-m)"/>
 <path d="M266,180 L214,222" fill="none" stroke="#8C869B" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#sync-m)"/>
 <text x="410" y="236" font-size="12" fill="#B8B2C8" text-anchor="middle">The service sees only encrypted files:</text>
-<text x="410" y="254" font-size="12" fill="#B8B2C8" text-anchor="middle">AES-256-GCM under the sync key.</text>
-<text x="610" y="230" font-size="12" fill="#B8B2C8" text-anchor="start">The linking code is that key.</text>
-<text x="610" y="248" font-size="12" fill="#B8B2C8" text-anchor="start">You carry it: QR code or typed.</text>
+<text x="410" y="254" font-size="12" fill="#B8B2C8" text-anchor="middle">AES-256-GCM under the vault key.</text>
+<text x="610" y="230" font-size="12" fill="#B8B2C8" text-anchor="start">Each file is signed by its</text>
+<text x="610" y="248" font-size="12" fill="#B8B2C8" text-anchor="start">device. Only devices you</text>
+<text x="610" y="266" font-size="12" fill="#B8B2C8" text-anchor="start">approved are read.</text>
 </svg>
 <figcaption>No Keylo server is involved. Solid arrows write a device&#x27;s own file; dashed arrows read the others.</figcaption>
 </figure>
 
 :::caution
-The linking code unlocks everything in the sync folder. Don't send it by email or chat, and don't
-save it in the sync folder.
+A join code works once, for one device, and expires after 24 hours. It only lets a device ask to
+join: it gets nothing until you approve it. Still, show the code only to the device you're adding.
+Don't send it by email or chat, and don't save it in the sync folder.
 :::
 
 ## On your first computer
@@ -65,8 +67,53 @@ From a terminal: `keylo sync create "G:\My Drive\Keylo"`.
    first, then shows a QR code and the code to type, side by side.
 2. On the other computer, open **Settings → Sync → Join another device**, choose the same folder
    (as it appears on that computer), and type the code.
+3. The new computer shows **Waiting for approval**. Nothing syncs to it yet, and nothing it sends
+   applies.
+4. Back on the first computer, the new one shows up in **Settings → Sync**, asking to join. Choose
+   **Approve**, and confirm it's you. Approve on the computer that showed the code: only it can
+   check the request.
 
-From a terminal: `keylo sync code` on the first computer, then `keylo sync join FOLDER` on the other.
+Approving adds the computer to your list of devices, and the new device gets the vault key and your secrets on its next sync.
+
+<figure class="diagram" data-diagram="sync-join">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 400" role="img" aria-label="Your computer shows a one-time code. The new device joins with it and sends a request with its own public keys, then waits. Nothing it sends applies yet. On the computer that showed the code, you approve the request with an identity check. That computer adds the new device to the signed list of devices and sends it the vault key, encrypted to the new device&#x27;s own keys. On its next sync, the new device gets the key and your secrets.">
+<defs><marker id="sync-join-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C4B5FD"/></marker><marker id="sync-join-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#F87171"/></marker><marker id="sync-join-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8C869B"/></marker></defs>
+<rect x="30" y="10" width="200" height="40" rx="10" fill="#1D1A27" stroke="#3A3548" stroke-width="1"/>
+<text x="130" y="35" font-size="13.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">New device</text>
+<rect x="310" y="10" width="200" height="40" rx="10" fill="#14121B" stroke="#2A2635" stroke-width="1"/>
+<text x="410" y="35" font-size="13.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">Sync folder</text>
+<rect x="590" y="10" width="200" height="40" rx="10" fill="#1D1A27" stroke="#3A3548" stroke-width="1"/>
+<text x="690" y="35" font-size="13.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">Your computer</text>
+<line x1="130" y1="52" x2="130" y2="372" stroke="#2E2A3B" stroke-width="1.5" stroke-dasharray="4 4"/>
+<line x1="410" y1="52" x2="410" y2="372" stroke="#2E2A3B" stroke-width="1.5" stroke-dasharray="4 4"/>
+<line x1="690" y1="52" x2="690" y2="372" stroke="#2E2A3B" stroke-width="1.5" stroke-dasharray="4 4"/>
+<path d="M686,86 L134,86" fill="none" stroke="#8C869B" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#sync-join-m)"/>
+<text x="410" y="78" font-size="12" fill="#D0CBDD" text-anchor="middle" stroke="#17151F" stroke-width="4" paint-order="stroke">1  one-time code, by QR or typed</text>
+<path d="M134,132 L406,132" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#sync-join-a)"/>
+<text x="270" y="124" font-size="12" fill="#D0CBDD" text-anchor="middle" stroke="#17151F" stroke-width="4" paint-order="stroke">2  asks to join, with its own keys</text>
+<rect x="30" y="150" width="200" height="48" rx="10" fill="#14121B" stroke="#6B5A22" stroke-width="1"/>
+<text x="130" y="170" font-size="12.5" fill="#FCD34D" text-anchor="middle" font-weight="600">Waiting for approval</text>
+<text x="130" y="187" font-size="11.5" fill="#FCD34D" text-anchor="middle">nothing it sends applies</text>
+<path d="M414,176 L686,176" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#sync-join-a)"/>
+<text x="550" y="168" font-size="12" fill="#D0CBDD" text-anchor="middle" stroke="#17151F" stroke-width="4" paint-order="stroke">3  the request shows up</text>
+<rect x="590" y="194" width="200" height="48" rx="10" fill="#1A1527" stroke="#3B2A63" stroke-width="1"/>
+<text x="690" y="214" font-size="12.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">4  You approve it</text>
+<text x="690" y="231" font-size="11.5" fill="#B8B2C8" text-anchor="middle">with an identity check</text>
+<path d="M686,270 L414,270" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#sync-join-a)"/>
+<text x="550" y="262" font-size="12" fill="#D0CBDD" text-anchor="middle" stroke="#17151F" stroke-width="4" paint-order="stroke">5  adds it to the device list;</text>
+<text x="550" y="292" font-size="12" fill="#D0CBDD" text-anchor="middle" stroke="#17151F" stroke-width="4" paint-order="stroke">vault key, sealed to its keys</text>
+<path d="M406,326 L134,326" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#sync-join-a)"/>
+<text x="270" y="318" font-size="12" fill="#D0CBDD" text-anchor="middle" stroke="#17151F" stroke-width="4" paint-order="stroke">6  key, then your secrets</text>
+<text x="410" y="392" font-size="12" fill="#B8B2C8" text-anchor="middle">The code works once, for one device, and expires after 24 hours. It can&#x27;t open anything itself.</text>
+</svg>
+<figcaption>A device only gets your secrets after you approve it on a device that already syncs.</figcaption>
+</figure>
+
+From a terminal: `keylo sync code` on the first computer, `keylo sync join FOLDER` on the other,
+then `keylo sync approve DEVICE` on the first.
+
+If a device you don't recognize asks to join, don't approve it. [Remove it](#removing-a-device)
+instead, which turns the request down.
 
 The joining computer keeps the secrets it already has. If both have a secret with the same name but
 different contents, the joining computer's copy is kept as a [conflict](#when-two-devices-change-the-same-secret).
@@ -75,14 +122,17 @@ different contents, the joining computer's copy is kept as a [conflict](#when-tw
 
 1. On your computer, choose **Add a device**, then **Show the code**.
 2. On your phone or tablet, open Keylo, then **Settings → Sync with your computer**.
-3. Choose **Scan the QR code** and point the camera at your screen. You can also paste the linking
-   code instead.
+3. Choose **Scan the QR code** and point the camera at your screen. You can also paste the code
+   instead.
 4. Choose the folder:
    - **Android:** tap **Choose in Google Drive…**, sign in with Google, allow Keylo to use your Drive,
      and pick the sync folder. Keylo marks the folder that holds its sync files.
    - **iPhone:** tap **Choose in Files…**, then pick the folder in iCloud Drive, or in Google Drive (install
      the Google Drive app first so it shows up in Files).
-5. Give the device a name and choose **Join**.
+5. Give the device a name and choose **Join**. It waits for approval.
+6. On your computer, approve it in **Settings → Sync**, as for a computer.
+
+Phones and tablets can't show a join code. Add new devices from a computer.
 
 On Android, Keylo talks to Google Drive directly, and only uses its access to read and write Keylo's
 files in the folder you picked. See [Privacy](/privacy/).
@@ -98,8 +148,20 @@ files in the folder you picked. See [Privacy](/privacy/).
 ## The sync status
 
 The desktop app's footer shows the sync status, such as **Synced 2 min ago**, **Syncing…**,
-**Sync held** or **Sync failed**. Click it to open **Settings → Sync**. `keylo sync status` shows the
-folder, the devices and the last result.
+**Sync held** or **Sync failed**. Click it to open **Settings → Sync**.
+`keylo sync status` shows the folder, the devices and the last result.
+
+**Settings → Sync** lists your devices. Some may be marked:
+
+- **Asks to join:** a device waits for you to approve it. Approve it, or turn it down if it isn't yours.
+- **Hasn't synced since** a date two weeks or more ago: if you don't use that device anymore,
+  [remove it](#removing-a-device).
+- **Its file in the folder is older than one already seen:** your cloud storage put back an older copy of that
+  device's file, for example after a restore, or held a newer one back. Keylo keeps what it already
+  has and ignores the old copy. It clears once that device syncs again.
+
+A change dated more than a day ahead of this device's clock is ignored, and the result says so.
+Check the clock on your other devices.
 
 ## What syncs
 
@@ -115,10 +177,24 @@ made it, because another device may not have that vault's tool or be signed in t
 Earlier versions of Keylo synced links. After you update, each device removes the links it got from
 another device the first time it syncs. The device that made a link keeps it.
 
-A change to a secret's or folder's [rules](/docs/egress-and-command-rules/) that you made in Keylo
-on another device applies here as it arrives. You approved it there, so you aren't asked again. Only
-a change made outside Keylo, such as someone editing Keylo's files by hand, waits for your review, and
-it's never sent to your other devices. See [Signed policy](/docs/security/signed-policy/#sync).
+### Rule changes from your other devices
+
+A change to a secret's or folder's [rules](/docs/egress-and-command-rules/) made in Keylo on another
+device works like this:
+
+- **A change that makes rules tighter applies right away.** For example, a new or narrower allowlist,
+  or turning on app only.
+- **A change that makes rules looser waits for your review on this device.** For example, a wider or
+  removed allowlist, a folder's rules removed, or turning app only off. The app shows the
+  **Review** banner for settings changed outside Keylo, and the sync result says how many changes
+  wait. Until you accept, the rules you last approved here still apply, and agents can't use a
+  secret whose change waits.
+
+Why ask again? A device you trust could be one that malware took over. It can't loosen your rules
+everywhere without you.
+
+A change made outside Keylo, such as someone editing Keylo's files by hand, also waits for your
+review, and it's never sent to your other devices. See [Signed policy](/docs/security/signed-policy/#sync).
 
 ## When two devices change the same secret
 
@@ -148,16 +224,50 @@ The app says how many secrets were deleted on this device and aren't synced, and
 The mobile app shows the same choices. From a terminal: `keylo sync --delete-missing` or
 `keylo sync --restore-missing`.
 
+When you confirm a large deletion on one device, each of your other devices also saves a backup of
+those secrets before it deletes them. Only a deletion you confirmed gets this far: an unconfirmed
+one is held on the device that made it.
+
+The backups are in the `sync-backups` folder of [Keylo's data folder](/docs/reference/configuration/).
+Each is a regular Keylo backup: restore it in **Settings → Backup**. Its password is your sync
+**backup password**. Keylo shows it after checking it's you: `keylo sync backup-password`, or in
+**Settings → Sync**. If you set up sync before this version, it's the same as your old linking code.
+
 ## Removing a device
 
-- **Stop syncing…**, at the bottom of **Settings → Sync** (or `keylo sync leave`), stops syncing on this device. Its secrets stay.
-- The trash button on another device's card (or `keylo sync forget DEVICE`) removes its file from the folder.
+There are two ways a device stops syncing:
 
-Forgetting a device doesn't take back its code. To lock out a device you no longer trust, stop
-syncing everywhere and start a new sync folder, which makes a new code.
+- **Remove it from another device.** Use **Remove** on its card in **Settings → Sync**, or
+  `keylo sync remove DEVICE`, and confirm it's you. Keylo takes it off your list of devices and makes
+  a new vault key that only your other devices get. The removed device keeps the secrets it already
+  had, but it can't read anything new. Its next sync says it was removed. Join codes that haven't
+  been used stop working too. Removing a device that's waiting to join turns it down.
+- **Stop syncing on this device.** Choose **Stop syncing…** at the bottom of **Settings → Sync**, or
+  `keylo sync leave`. This device leaves the list, and its secrets stay. The key doesn't change.
+
+When you lose a device or stop trusting it, remove it from another device. Then change the passwords
+that matter most, since it still has the secrets it had before.
+
+To sync a removed device again, stop syncing on it, then join with a new code.
+
+## Updating from an earlier version
+
+Older versions of Keylo trusted any device with the linking code. When you update:
+
+1. The first device that syncs after updating starts your list of devices, with itself on it.
+2. Each other device asks to be approved after it updates, and shows **Waiting for approval**. It
+   syncs nothing until then.
+3. Approve each one in **Settings → Sync** on any device that's already approved, including a phone
+   or tablet, or with `keylo sync approve DEVICE`.
+
+A device still on an older Keylo stops syncing and asks you to update it.
+
+When you approve, check that every device asking is one of yours. Only devices that already had the
+linking code can ask this way, but Keylo can't tell your device from someone else's that had the code.
 
 ## Limits
 
-- **Trust is all or nothing.** Every device with the code can read and change every synced secret.
+- **An approved device is trusted fully.** It can read and change every synced secret. Approve only
+  your own devices, and remove the ones you no longer use.
 - **Sync is for one person.** It isn't for sharing secrets with other people.
 - How sync is encrypted is in [Encryption at rest](/docs/security/encryption/#sync).

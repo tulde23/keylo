@@ -72,8 +72,9 @@ Security page in the app (and `keylo audit`) scores how each is set on your mach
   can do (see [Attack vectors](/docs/security/attack-vectors/)), and a master passphrase keeps the
   vault closed while locked, but no app can fully defend against your own account.
 - **The other vault's security** for linked secrets. Keylo is only as strong as your 1Password or AWS setup.
-- **A synced device you no longer control,** or anyone with the linking code and the sync folder.
-  They can read your synced secrets and change them and their rules.
+- **A synced device you approved and no longer control.** It can read and change your synced
+  secrets until you [remove it](/docs/sync/#removing-a-device), and it keeps what it already had.
+  Looser rules it sends still wait for your review.
 
 ## What Keylo connects to
 

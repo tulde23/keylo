@@ -249,16 +249,18 @@ d.text(20, 176, 'Windows Hello or the Secure Enclave.', fs=12, col=C['muted'])
 add('security/signed-policy.md', '  approved version.', d,
     'An edit made behind Keylo\'s back never widens access: at worst Keylo falls back to its most restrictive settings.')
 
-d = D('policy-sync', 172, 'You change a rule in Keylo on device A and approve it there. It syncs in a device file sealed with the vault key. Device B applies it as it arrives, with no review. A file that does not open with the vault key is ignored, and an edit made outside Keylo is never sent.')
-d.box(20, 40, 220, 70, 'Device A', sub=('you change a rule in Keylo', 'and approve it there'), kind='node')
-d.box(300, 40, 200, 70, 'Your sync folder', sub=('sealed with the vault key',), kind='plain')
-d.box(560, 30, 240, 90, 'Device B', sub=('applies it as it arrives;', 'an edit made outside', 'Keylo here is still caught'), kind='ok')
-d.arrow([(242, 75), (296, 75)], at=(269, 66), label='sync')
-d.arrow([(502, 75), (556, 75)], at=(529, 66), label='sync')
-d.text(560, 150, 'Files the vault key can\'t open are ignored.', fs=12, col=C['muted'])
-d.text(20, 150, 'Edits made outside Keylo are never sent.', fs=12, col=C['muted'])
-add('security/signed-policy.md', 'every device, and a change made outside Keylo is never sent.', d,
-    'A rule you approve on one device applies on the others. An edit made outside Keylo stays where it was made, for review.')
+d = D('policy-sync', 230, 'You change a rule in Keylo on device A and approve it there. It syncs in a device file signed by device A, which device B checks against the signed list of devices. On device B a change that tightens the rules applies as it arrives; a change that loosens them waits for your review there, and the rules last approved on B apply meanwhile. An edit made outside Keylo is never sent.')
+d.box(20, 60, 220, 70, 'Device A', sub=('you change a rule in Keylo', 'and approve it there'), kind='node')
+d.box(300, 60, 200, 70, 'Your sync folder', sub=('signed by device A,', 'sealed with the vault key'), kind='plain', subfs=11.5)
+d.box(560, 20, 240, 64, 'Tighter rules', sub=('apply as they arrive on B',), kind='ok', subfs=11.5)
+d.box(560, 104, 240, 80, 'Looser rules', sub=('wait for your review on B;', 'the rules last approved', 'there apply meanwhile'), kind='warn', subfs=11.5)
+d.arrow([(242, 95), (296, 95)], at=(269, 86), label='sync')
+d.arrow([(502, 88), (556, 56)])
+d.arrow([(502, 104), (556, 140)], col='faint', dashed=True)
+d.text(20, 172, 'Edits made outside Keylo are never sent.', fs=12, col=C['muted'])
+d.text(20, 190, 'Files not signed by an approved device are ignored.', fs=12, col=C['muted'])
+add('security/signed-policy.md', 'apply meanwhile, and a secret that waits is refused to agents.', d,
+    'A device you trust can tighten rules everywhere at once. Loosening them needs you on each device.')
 
 # 8. security/encryption.md: who holds which key
 d = D('key-hierarchy', 330, "The operating system's protected store (DPAPI, the Keychain, the Secret Service keyring, the Android Keystore or the Secure Enclave) wraps a random 256-bit vault key. HKDF-SHA256 derives sub-keys from it, and each value is encrypted with AES-256-GCM and bound to its entry in keylo.db. An optional master passphrase, through Argon2id, also wraps the vault key.")
@@ -305,7 +307,7 @@ add('security/unlocking.md', 'screen locks**. Shortening the session takes effec
     'A session saves prompts for using secrets, never for reading them or loosening the rules.')
 
 # 10. sync.md: each device writes its own file
-d = D('sync', 300, 'Each device writes its own encrypted file into a folder in your cloud storage and reads the others. The storage service only sees encrypted files. The linking code is the sync key; you move it between devices yourself, by QR code or typing.')
+d = D('sync', 300, 'Each device writes its own encrypted, signed file into a folder in your cloud storage and reads the others. The storage service only sees encrypted files. A device counts only once you approve it, and only files signed by an approved device are read.')
 d.box(270, 90, 280, 120, 'Sync folder', sub=('in Google Drive, iCloud Drive…', 'keylo-sync.json', 'devices/<id>.keylo-sync (one each)'), kind='plain', subfs=11.5)
 d.box(20, 20, 190, 60, 'Windows PC', sub=('writes devices/pc…',), kind='node', subfs=11.5)
 d.box(20, 210, 190, 60, 'Mac', sub=('writes devices/mac…',), kind='node', subfs=11.5)
@@ -316,11 +318,31 @@ d.arrow([(606, 150), (554, 150)], at=(580, 142), label='write')
 d.arrow([(266, 128), (214, 72)], col='faint', dashed=True)
 d.arrow([(266, 180), (214, 222)], col='faint', dashed=True)
 d.text(410, 236, 'The service sees only encrypted files:', fs=12, col=C['muted'], anchor='middle')
-d.text(410, 254, 'AES-256-GCM under the sync key.', fs=12, col=C['muted'], anchor='middle')
-d.text(610, 230, 'The linking code is that key.', fs=12, col=C['muted'])
-d.text(610, 248, 'You carry it: QR code or typed.', fs=12, col=C['muted'])
+d.text(410, 254, 'AES-256-GCM under the vault key.', fs=12, col=C['muted'], anchor='middle')
+d.text(610, 230, 'Each file is signed by its', fs=12, col=C['muted'])
+d.text(610, 248, 'device. Only devices you', fs=12, col=C['muted'])
+d.text(610, 266, 'approved are read.', fs=12, col=C['muted'])
 add('sync.md', '(iPhone), so the device can reach it too.', d,
     'No Keylo server is involved. Solid arrows write a device\'s own file; dashed arrows read the others.')
+
+# 10b. sync.md: joining waits for your approval
+d = D('sync-join', 400, 'Your computer shows a one-time code. The new device joins with it and sends a request with its own public keys, then waits. Nothing it sends applies yet. On the computer that showed the code, you approve the request with an identity check. That computer adds the new device to the signed list of devices and sends it the vault key, encrypted to the new device\'s own keys. On its next sync, the new device gets the key and your secrets.')
+L = {'n': 130, 'f': 410, 't': 690}
+for k, t in (('n', 'New device'), ('f', 'Sync folder'), ('t', 'Your computer')):
+    d.box(L[k] - 100, 10, 200, 40, t, kind='plain' if k == 'f' else 'node')
+for x in L.values():
+    d.el.append(f'<line x1="{x}" y1="52" x2="{x}" y2="372" stroke="#2E2A3B" stroke-width="1.5" stroke-dasharray="4 4"/>')
+d.arrow([(686, 86), (134, 86)], at=(410, 78), label='1  one-time code, by QR or typed', col='faint', dashed=True)
+d.arrow([(134, 132), (406, 132)], at=(270, 124), label='2  asks to join, with its own keys')
+d.box(30, 150, 200, 48, 'Waiting for approval', sub=('nothing it sends applies',), kind='warn', fs=12.5, subfs=11.5)
+d.arrow([(414, 176), (686, 176)], at=(550, 168), label='3  the request shows up')
+d.box(590, 194, 200, 48, '4  You approve it', sub=('with an identity check',), kind='check', fs=12.5, subfs=11.5)
+d.arrow([(686, 270), (414, 270)], at=(550, 262), label='5  adds it to the device list;')
+d.text(550, 292, 'vault key, sealed to its keys', fs=12, col=C['body'], anchor='middle', halo=True)
+d.arrow([(406, 326), (134, 326)], at=(270, 318), label='6  key, then your secrets')
+d.text(410, 392, 'The code works once, for one device, and expires after 24 hours. It can\'t open anything itself.', fs=12, col=C['muted'], anchor='middle')
+add('sync.md', 'and the new device gets the vault key and your secrets on its next sync.', d,
+    'A device only gets your secrets after you approve it on a device that already syncs.')
 
 # 11. servers-and-containers.md: publish a subset
 d = D('headless', 290, 'From your desktop vault you choose secrets and folders. keylo headless publish writes only those into headless-vault.db, locked with a passphrase, in the folder you choose. WSL, a container or a server reads it with the passphrase.')
