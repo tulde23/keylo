@@ -214,10 +214,17 @@ pub async fn password_export_format(path: String) -> Option<String> {
     tauri::async_runtime::spawn_blocking(move || keylo_core::pm_import::detect(&path)).await.ok().flatten()
 }
 
-/// What importing an export would do (names, sites, usernames, categories; never passwords).
+/// What importing an export would do (names, sites, usernames, categories; never passwords), with
+/// each row checked against the vault the way Doctor matches. That compares values (in memory), so
+/// it asks for the identity check (or uses the session).
 #[tauri::command]
-pub async fn password_import_plan(state: State<'_, AppState>, path: String, category: Option<String>) -> Res<keylo_core::pm_import::PasswordImport> {
-    require_unlocked(&state)?;
+pub async fn password_import_plan(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    path: String,
+    category: Option<String>,
+) -> Res<keylo_core::pm_import::PasswordImport> {
+    ensure(&window, &state, "Keylo: check the import against your vault", true).await?;
     tauri::async_runtime::spawn_blocking(move || keylo_core::pm_import::plan(Path::new(&path), category.as_deref(), &SecretStore::default()))
         .await
         .map_err(|e| e.to_string())?
@@ -231,13 +238,14 @@ pub async fn password_import(
     state: State<'_, AppState>,
     path: String,
     category: Option<String>,
-    overwrite: bool,
+    choices: Option<keylo_core::pm_import::Choices>,
     delete_file: bool,
 ) -> Res<keylo_core::pm_import::PasswordImport> {
-    ensure(&window, &state, "Unlock Keylo", false).await?;
+    ensure(&window, &state, "Keylo: import passwords", true).await?;
     tauri::async_runtime::spawn_blocking(move || {
         let path = PathBuf::from(path);
-        let result = keylo_core::pm_import::import(&path, category.as_deref(), overwrite, &SecretStore::default()).map_err(err)?;
+        let choices = choices.unwrap_or_default();
+        let result = keylo_core::pm_import::import_with(&path, category.as_deref(), &choices, &SecretStore::default()).map_err(err)?;
         if delete_file && result.imported > 0 {
             std::fs::remove_file(&path).map_err(|e| format!("Imported, but couldn't delete {}: {e}", path.display()))?;
         }

@@ -7,6 +7,7 @@
 mod apps;
 mod commands;
 mod diag;
+mod doctor;
 mod files;
 mod headless;
 mod mfa;
@@ -227,6 +228,12 @@ fn main() {
             mfa::mfa_setup,
             security::security_posture,
             security::password_health,
+            doctor::doctor_scan,
+            doctor::doctor_merge,
+            doctor::doctor_dismiss,
+            doctor::doctor_rename,
+            doctor::secret_history,
+            doctor::copy_earlier_value,
             security::passphrase_score,
             security::security_help,
             policy::policy_status,

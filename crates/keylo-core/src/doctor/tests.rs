@@ -105,6 +105,15 @@ fn same_value_secrets_group_and_different_accounts_keep_apart() {
     to.sort();
     assert_eq!(to, ["Slack (acme)", "Slack (friends)"]);
     assert_eq!((r.safe, r.check, r.apart), (1, 0, 1));
+
+    // Once they have clear names, they're no longer look-alikes.
+    for n in &apart.renames {
+        crate::relocate::Relocator::new(&s, &dir).apply(&crate::relocate::Relocator::new(&s, &dir).plan(&crate::relocate::Request::secret(&n.from, &n.to)).unwrap()).unwrap();
+    }
+    assert_eq!(scan_of(&s, &dir).apart, 0);
+    assert_eq!(base_name("Slack (2)"), "slack");
+    assert_eq!(base_name("slack 3"), "slack");
+    assert_eq!(base_name("Slack (acme)"), "slack (acme)");
 }
 
 #[test]

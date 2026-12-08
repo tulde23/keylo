@@ -259,15 +259,16 @@ fn gather(store: &SecretStore, types: &SecretTypeCatalog) -> Result<Vec<Facts>> 
     Ok(out)
 }
 
-/// A name as it reads for "is it the same name": lowercase, without a trailing number or
-/// parenthesis ("Slack (2)", "slack 2" and "Slack" all read "slack").
+/// A name as it reads for "is it the same name": lowercase, without a trailing number ("Slack (2)",
+/// "slack 2" and "Slack" all read "slack"). A word in parentheses stays: "Slack (acme)" is already
+/// clear.
 fn base_name(leaf: &str) -> String {
     let mut s = leaf.trim().to_lowercase();
     loop {
         let before = s.clone();
-        if s.ends_with(')') {
-            if let Some(i) = s.rfind(" (") {
-                s.truncate(i);
+        if let Some(inner) = s.strip_suffix(')').and_then(|x| x.rsplit_once(" (")).map(|(_, n)| n.to_string()) {
+            if !inner.is_empty() && inner.chars().all(|c| c.is_ascii_digit()) {
+                s.truncate(s.len() - inner.len() - 3);
             }
         }
         if let Some((head, tail)) = s.rsplit_once(' ') {
