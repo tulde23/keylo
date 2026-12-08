@@ -35,10 +35,13 @@ pub struct AutofillIndexLogin {
     pub hosts: Vec<String>,
     /// The Android apps it's for (its androidapp:// addresses), lowercase.
     pub apps: Vec<String>,
+    /// The sites of `hosts` ("gist.github.com" → "github.com"), by the Public Suffix List, so the
+    /// phone groups a site's addresses the way [`Vault::autofill_matches`] does without its own copy.
+    pub sites: Vec<String>,
 }
 
 /// The logins the person picked for an app or site, newest first. `key` is "web:<site>" or
-/// "app:<package>", as [`Vault::autofill_remember`] keeps them.
+/// "app:<package>#<certificate>", as [`Vault::autofill_remember`] keeps them.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct AutofillIndexPick {
     pub key: String,
@@ -136,18 +139,19 @@ enum Fit {
     Guess,
 }
 
-/// "www.github.com" → "github.com"; "app.example.co.uk" → "example.co.uk". Good enough to group a
-/// site's subdomains; a short list of two-part endings stands in for the public suffix list.
+/// The site a host belongs to, by the Public Suffix List (its ICANN and private sections):
+/// "www.github.com" → "github.com", "app.example.co.uk" → "example.co.uk", and "you.github.io" stays
+/// "you.github.io" (github.io is a public suffix: every name under it is someone else's site). A
+/// host that is itself a public suffix, an IP address or a bare name ("localhost") is its own site.
 pub(crate) fn site_of(host: &str) -> String {
     let host = host.trim().trim_end_matches('.').to_lowercase();
-    let labels: Vec<&str> = host.split('.').filter(|l| !l.is_empty()).collect();
-    if labels.len() <= 2 {
-        return labels.join(".");
+    if host.parse::<std::net::IpAddr>().is_ok() || !host.contains('.') {
+        return host;
     }
-    let n = labels.len();
-    let second = labels[n - 2];
-    let take = if labels[n - 1].len() == 2 && ["co", "com", "org", "net", "ac", "gov", "edu", "ne", "or"].contains(&second) { 3 } else { 2 };
-    labels[n - take..].join(".")
+    match psl::domain_str(&host) {
+        Some(site) => site.to_string(),
+        None => host,
+    }
 }
 
 pub(crate) fn host_of(url: &str) -> Option<String> {
@@ -159,27 +163,35 @@ pub(crate) fn host_of(url: &str) -> Option<String> {
 }
 
 /// An app's likely website from its package: "com.github.android" → "github.com". Only a guess,
-/// so it ranks last.
+/// and any app can take any package name it likes ("com.paypal.anything"), so it ranks last and is
+/// shown as a possible match to check, never as the site.
 pub(crate) fn site_from_package(package: &str) -> Option<String> {
     let parts: Vec<&str> = package.split('.').collect();
     let tlds = ["com", "org", "net", "io", "dev", "app", "co", "me", "ai", "uk", "de", "fr", "us", "ca", "au"];
     (parts.len() >= 2 && tlds.contains(&parts[0]) && parts[1].len() > 1).then(|| format!("{}.{}", parts[1], parts[0]))
 }
 
-fn key(domain: Option<&str>, package: Option<&str>) -> Option<String> {
-    match (domain.and_then(host_of), package.filter(|p| !p.trim().is_empty())) {
-        (Some(d), _) => Some(format!("web:{}", site_of(&d))),
-        (None, Some(p)) => Some(format!("app:{}", p.trim().to_lowercase())),
+/// Where a choice is remembered: "web:<site>" for a website (the phone passes a domain only from a
+/// browser it verified), else "app:<package>#<certificate>", the app's package and the SHA-256 of
+/// its signing certificate (base64url). Without the certificate there's no key: a package name alone
+/// can be taken by any app.
+fn key(domain: Option<&str>, package: Option<&str>, cert: Option<&str>) -> Option<String> {
+    let cert = cert.map(str::trim).filter(|c| !c.is_empty());
+    match (domain.and_then(host_of), package.map(str::trim).filter(|p| !p.is_empty()), cert) {
+        (Some(d), _, _) => Some(format!("web:{}", site_of(&d))),
+        (None, Some(p), Some(c)) => Some(format!("app:{}#{c}", p.to_lowercase())),
         _ => None,
     }
 }
 
 #[uniffi::export]
 impl Vault {
-    /// The logins that fit an app (`app_id`: its Android package) or website (`domain`), best first: ones the
-    /// person picked for it before, then the same address, the same site, and a guess from the app's
-    /// name. Only Logins and Passwords ([`FILLABLE_TYPES`]).
-    pub fn autofill_matches(&self, domain: Option<String>, app_id: Option<String>) -> Result<Vec<AutofillMatch>> {
+    /// The logins that fit an app (`app_id`: its Android package; `app_cert`: the SHA-256 of its
+    /// signing certificate, base64url) or website (`domain`, only from a browser the phone verified),
+    /// best first: ones the person picked for it before, then the same address, the same site, and a
+    /// guess from the app's name (a possible match to check). Only Logins and Passwords
+    /// ([`FILLABLE_TYPES`]).
+    pub fn autofill_matches(&self, domain: Option<String>, app_id: Option<String>, app_cert: Option<String>) -> Result<Vec<AutofillMatch>> {
         ensure_unlocked()?;
         let types = self.catalog().all()?;
         let secrets = self.store.list()?;
@@ -187,7 +199,7 @@ impl Vault {
         // `app_id`, not `package`: that's a reserved word in the generated JavaScript.
         let package = app_id.filter(|p| !p.trim().is_empty()).map(|p| p.trim().to_lowercase());
         let guess = if host.is_none() { package.as_deref().and_then(site_from_package) } else { None };
-        let chosen: Vec<String> = key(domain.as_deref(), package.as_deref()).and_then(|k| self.lists().autofill.get(&k).cloned()).unwrap_or_default();
+        let chosen: Vec<String> = key(domain.as_deref(), package.as_deref(), app_cert.as_deref()).and_then(|k| self.lists().autofill.get(&k).cloned()).unwrap_or_default();
 
         let mut found: Vec<(Fit, usize, String, SecretSummary)> = Vec::new();
         for s in &secrets {
@@ -218,7 +230,7 @@ impl Vault {
                     }
                     if let Some(g) = &guess {
                         if site_of(&h) == *g {
-                            return Some((Fit::Guess, g.clone()));
+                            return Some((Fit::Guess, format!("Possible match for {g}: check it's the real app")));
                         }
                     }
                     None
@@ -271,6 +283,12 @@ impl Vault {
             let urls: Vec<&str> = t.fields.iter().filter(|f| f.kind == CoreKind::Url).filter_map(|f| s.fields.get(&f.id)).flat_map(|v| keylo_core::types::addresses(v)).collect();
             let apps: Vec<String> = urls.iter().filter_map(|u| u.strip_prefix("androidapp://")).map(|a| a.trim_end_matches('/').trim().to_lowercase()).filter(|a| !a.is_empty()).collect();
             let hosts: Vec<String> = urls.iter().filter(|u| !u.starts_with("androidapp://")).filter_map(|u| host_of(u)).collect();
+            let mut sites: Vec<String> = Vec::new();
+            for site in hosts.iter().map(|h| site_of(h)) {
+                if !sites.contains(&site) {
+                    sites.push(site);
+                }
+            }
             let picked = picks.iter().any(|p| p.names.iter().any(|n| keylo_core::eq_ic(n, &s.name)));
             if hosts.is_empty() && apps.is_empty() && !picked {
                 continue;
@@ -280,15 +298,16 @@ impl Vault {
             if summary.app_only.is_some() {
                 continue;
             }
-            logins.push(AutofillIndexLogin { name: summary.name, title: summary.title, username: summary.username, hosts, apps });
+            logins.push(AutofillIndexLogin { name: summary.name, title: summary.title, username: summary.username, hosts, apps, sites });
         }
         Ok(AutofillIndex { logins, picks, profiles })
     }
 
-    /// Remembers that the person filled `name` into this app or site, so it's offered first next time.
-    pub fn autofill_remember(&self, name: String, domain: Option<String>, app_id: Option<String>) -> Result<()> {
+    /// Remembers that the person filled `name` into this app (its package and signing certificate)
+    /// or site, so it's offered first next time.
+    pub fn autofill_remember(&self, name: String, domain: Option<String>, app_id: Option<String>, app_cert: Option<String>) -> Result<()> {
         ensure_unlocked()?;
-        let Some(k) = key(domain.as_deref(), app_id.as_deref()) else { return Ok(()) };
+        let Some(k) = key(domain.as_deref(), app_id.as_deref(), app_cert.as_deref()) else { return Ok(()) };
         let mut lists = self.lists();
         let names = lists.autofill.entry(k).or_default();
         names.retain(|n| !keylo_core::eq_ic(n, &name));
@@ -372,7 +391,16 @@ impl Vault {
 
     /// Saves a login the phone offered to keep after the person signed in somewhere. Adds a Login
     /// (in `folder`, if given) named after the site or app; an existing name gets " 2", " 3"….
-    pub fn autofill_save(&self, title: String, username: Option<String>, password: String, domain: Option<String>, app_id: Option<String>, folder: Option<String>) -> Result<SecretSummary> {
+    pub fn autofill_save(
+        &self,
+        title: String,
+        username: Option<String>,
+        password: String,
+        domain: Option<String>,
+        app_id: Option<String>,
+        app_cert: Option<String>,
+        folder: Option<String>,
+    ) -> Result<SecretSummary> {
         ensure_unlocked()?;
         if password.is_empty() {
             return Err(KeyloError::Failed { message: "There's no password to save.".into() });
@@ -402,7 +430,7 @@ impl Vault {
             i += 1;
         }
         let summary = self.add(crate::SecretInput { name, folder, type_id: Some("login".into()), fields, notes: None })?;
-        let _ = self.autofill_remember(summary.name.clone(), domain, app_id);
+        let _ = self.autofill_remember(summary.name.clone(), domain, app_id, app_cert);
         Ok(summary)
     }
 }
@@ -428,6 +456,7 @@ mod tests {
         assert_eq!(site_of("accounts.google.com"), "google.com");
         assert_eq!(site_of("github.com"), "github.com");
         assert_eq!(site_of("login.bank.co.uk"), "bank.co.uk");
+        assert_eq!(site_of("192.168.1.10"), "192.168.1.10");
         assert_eq!(host_of("https://www.GitHub.com/login?x=1").as_deref(), Some("github.com"));
         assert_eq!(host_of("http://localhost:8099/login.html").as_deref(), Some("localhost"));
         assert_eq!(site_of("localhost"), "localhost");
@@ -438,10 +467,35 @@ mod tests {
         assert_eq!(site_from_package("github"), None);
     }
 
+    /// The attack: a page on someone's github.io (or any shared host) was the "same site" as every
+    /// other page there, so Keylo offered their login. The Public Suffix List, private section
+    /// included, keeps each owner's site apart.
+    #[test]
+    fn shared_hosts_are_separate_sites() {
+        for (host, site) in [
+            ("evil.github.io", "evil.github.io"),
+            ("victim.github.io", "victim.github.io"),
+            ("docs.victim.github.io", "victim.github.io"),
+            ("app.vercel.app", "app.vercel.app"),
+            ("myapp.herokuapp.com", "myapp.herokuapp.com"),
+            ("someone.blogspot.com", "someone.blogspot.com"),
+            ("bucket.s3.amazonaws.com", "bucket.s3.amazonaws.com"),
+            ("www.bbc.co.uk", "bbc.co.uk"),
+            ("shop.example.com.au", "example.com.au"),
+            ("github.io", "github.io"),
+        ] {
+            assert_eq!(site_of(host), site, "{host}");
+        }
+        assert_ne!(site_of("evil.github.io"), site_of("victim.github.io"));
+        assert_ne!(site_of("a.herokuapp.com"), site_of("b.herokuapp.com"));
+    }
+
     #[test]
     fn keys_prefer_the_website() {
-        assert_eq!(key(Some("m.facebook.com"), Some("com.android.chrome")).as_deref(), Some("web:facebook.com"));
-        assert_eq!(key(None, Some("com.Foo.App")).as_deref(), Some("app:com.foo.app"));
-        assert_eq!(key(None, None), None);
+        assert_eq!(key(Some("m.facebook.com"), Some("com.android.chrome"), None).as_deref(), Some("web:facebook.com"));
+        assert_eq!(key(None, Some("com.Foo.App"), Some("q1w2")).as_deref(), Some("app:com.foo.app#q1w2"));
+        // A package name alone isn't the app: any app can take it.
+        assert_eq!(key(None, Some("com.foo.app"), None), None);
+        assert_eq!(key(None, None, None), None);
     }
 }

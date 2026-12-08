@@ -473,17 +473,17 @@ RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_index(uint64_t ptr, RustCal
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_MATCHES
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_MATCHES
-RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_matches(uint64_t ptr, RustBuffer domain, RustBuffer app_id, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_matches(uint64_t ptr, RustBuffer domain, RustBuffer app_id, RustBuffer app_cert, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_REMEMBER
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_REMEMBER
-void uniffi_keylo_ffi_fn_method_vault_autofill_remember(uint64_t ptr, RustBuffer name, RustBuffer domain, RustBuffer app_id, RustCallStatus *_Nonnull out_status
+void uniffi_keylo_ffi_fn_method_vault_autofill_remember(uint64_t ptr, RustBuffer name, RustBuffer domain, RustBuffer app_id, RustBuffer app_cert, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_SAVE
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_SAVE
-RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_save(uint64_t ptr, RustBuffer title, RustBuffer username, RustBuffer password, RustBuffer domain, RustBuffer app_id, RustBuffer folder, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_save(uint64_t ptr, RustBuffer title, RustBuffer username, RustBuffer password, RustBuffer domain, RustBuffer app_id, RustBuffer app_cert, RustBuffer folder, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_SEARCH
@@ -499,6 +499,11 @@ RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_values(uint64_t ptr, RustBu
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSKEY_ASSERT
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSKEY_ASSERT
 RustBuffer uniffi_keylo_ffi_fn_method_vault_passkey_assert(uint64_t ptr, RustBuffer name, RustBuffer rp_id, RustBuffer client_data_hash, RustBuffer allow, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSKEY_CALLER_TRUSTED
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSKEY_CALLER_TRUSTED
+int8_t uniffi_keylo_ffi_fn_method_vault_passkey_caller_trusted(uint64_t ptr, RustBuffer rp_id, RustBuffer caller, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSKEY_CREATE
@@ -1200,6 +1205,12 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_autofill_values(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PASSKEY_ASSERT
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PASSKEY_ASSERT
 uint16_t uniffi_keylo_ffi_checksum_method_vault_passkey_assert(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PASSKEY_CALLER_TRUSTED
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PASSKEY_CALLER_TRUSTED
+uint16_t uniffi_keylo_ffi_checksum_method_vault_passkey_caller_trusted(void
     
 );
 #endif
