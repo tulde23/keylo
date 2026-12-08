@@ -59,6 +59,9 @@ An agent you gave a key misbehaves: prompt-injected, or buggy.
 - **Defense:** the key is use-only, scoped and expiring. Values are kept out of its view and redacted
   from what comes back. Egress and command allowlists bound where a used value can go. "Always ask"
   environments can't be released by a key.
+  An approval covers only the exact command or address you saw, and redirects are never followed.
+  Allowlists check the host the request actually goes to (a URL like `https://evil.com?@api.github.com/`
+  is refused), and a secret only travels over HTTPS.
 - **Gap:** scope **all**, no expiry, or a reachable secret with no allowlist. Redaction catches an
   accidental echo, not a value a program is coaxed into writing to a file or a socket.
 - **Harden:** scope and expire the key; set allowlists on every secret it can reach; set cards, bank

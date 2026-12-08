@@ -63,6 +63,19 @@ keylo edit github-token --allow-clear               # remove the rules
 `keylo services` lists the services Keylo knows (GitHub, Stripe, OpenAI, Anthropic, AWS and others)
 with their hosts.
 
+How a request is matched:
+
+- **The real host.** Keylo reads the address the same way the request is sent, so a trick like
+  `https://evil.com?@api.github.com/` is checked as `evil.com` and refused. An address with a user
+  name in it (`https://user@host/`) is refused.
+- **Paths are whole segments.** `api.github.com/repos` covers `/repos` and `/repos/my-org`, not
+  `/reposX`. `/./` and `/../` are resolved first, so `/repos/../admin` is `/admin`. A path rule
+  refuses an encoded slash (`%2F`), which a server could read as a different path.
+- **HTTPS only.** A secret is sent over `https://`. Plain `http://` works only to this computer
+  (`localhost`, `127.0.0.1`, `::1`), with or without rules.
+- **No redirects.** Keylo doesn't follow a redirect. The agent gets the `3xx` answer and its
+  `Location`, and a new call to that address is checked like any other.
+
 ## Command rules
 
 A rule is a program name, optionally with the arguments it must start with:

@@ -44,6 +44,10 @@ Output over 30,000 characters is shortened in the middle.
 - `secrets`, which declares `{{PLACEHOLDER}}` tokens used in the URL, headers, query or body.
 - `timeout_seconds` (60 by default, at most 300) and `reason`.
 
+The address must be `https://` (plain `http://` only to this computer), with no user name in it.
+Keylo doesn't follow redirects: you get the `3xx` answer and its `Location`, and can call that address
+yourself, where it's checked like any other.
+
 If the agent's key asks before changes, any method but `GET` or `HEAD` opens a window showing you the
 whole request, and goes ahead only if you allow it. A read-only key refuses those requests. See
 [Access keys](/docs/access-keys/).

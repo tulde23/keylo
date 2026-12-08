@@ -57,13 +57,13 @@ fn instructions() -> String {
   \"always ask\" (usually prod) open an approval window every time, whatever your key covers.
 - Prefer run_with_secrets: values reach the command as environment variables and are redacted from its output, so they never enter this conversation.
 - For a credential a program reads as a file (service-account/OAuth JSON, kubeconfig, PEM): use run_with_secrets' \"files\" map instead of \"env\". Keylo writes it to a private temp file, sets the variable to its path, and deletes the file when the command finishes. Don't ask for the value to write the file yourself. Binary secrets (a .p12 certificate, a keystore) can only be used this way, never as env.
-- For a service reached over HTTP (an API) rather than a CLI, use call_with_secrets: Keylo makes the request with the secret injected (auth bearer/basic/header/query, or {{placeholder}} tokens), returns the response, and scrubs the secret from it. Prefer run_with_secrets when a CLI exists. If you omit auth.scheme for a secret Keylo recognises as a known service, Keylo uses that service's scheme (e.g. Anthropic's x-api-key header); otherwise it defaults to bearer.
+- For a service reached over HTTP (an API) rather than a CLI, use call_with_secrets: Keylo makes the request with the secret injected (auth bearer/basic/header/query, or {{placeholder}} tokens), returns the response, and scrubs the secret from it. The URL must be https:// (plain http:// only to this machine) with no user@ part. Redirects aren't followed: you get the 3xx and its Location, and may call that address yourself. Prefer run_with_secrets when a CLI exists. If you omit auth.scheme for a secret Keylo recognises as a known service, Keylo uses that service's scheme (e.g. Anthropic's x-api-key header); otherwise it defaults to bearer.
 - Some secrets carry an \"egress\" allowlist in search_secrets: call_with_secrets will only send such a secret to a listed destination (host, optional path, optional methods) and denies any other — don't retry a denied call against a different URL; ask the user to widen the allowlist if needed.
 - Some secrets carry a \"commands\" allowlist in search_secrets: run_with_secrets will only hand such a secret to a listed program, and only as a single command (no pipes, ';', '&&', redirects or $(…)), which Keylo runs directly, not through a shell: name the program plainly (`aws`, not a path), reference variables as $VAR, ${{VAR}}, $env:VAR or %VAR%, and don't wrap or chain it. Anything else, such as \"$(…)\" inside quotes, is passed as plain text. Ask the user to widen the command allowlist if needed.
 - Your access key may limit changes: call_with_secrets with any method but GET or HEAD may show the user the whole request and wait for them to allow that one request, or be refused if the key is read-only. Send the request you mean, with a clear reason; if it's refused or denied, don't retry it another way, ask the user.
 - Keylo never returns secret values to agents. To use one, run a command with run_with_secrets or call an API with call_with_secrets.
 - Using a secret outside your key's scope asks the user to approve it (with {}); an approval
-  lasts for their Keylo session (15 minutes by default). If they deny it, don't retry; ask them.
+  lasts for their Keylo session (15 minutes by default), but only for that exact command (or method and address); anything else asks again. If they deny it, don't retry; ask them.
 - request_access asks the user to add secrets to your key permanently.
 Never write secret values into files, commits or messages unless the user asks.",
         machine(),
@@ -1984,7 +1984,7 @@ pub fn definitions() -> Value {
         "inputSchema": {
           "type": "object",
           "properties": {
-            "url": { "type": "string", "description": "The request URL. May contain {{PLACEHOLDER}} tokens declared in `secrets`." },
+            "url": { "type": "string", "description": "The request URL, https:// (plain http:// only to localhost), without user@ before the host. May contain {{PLACEHOLDER}} tokens declared in `secrets` (not in the host of a secret with an egress allowlist). Redirects aren't followed." },
             "method": { "type": "string", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"], "description": "Default GET." },
             "auth": {
               "type": "object",

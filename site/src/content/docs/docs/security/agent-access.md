@@ -104,11 +104,29 @@ reversing, hashing) gets it past the redactor; values shorter than 4 characters 
 Keylo bounds this with two **destination gates**, both checked **before the value is read**:
 
 - **Egress allowlist**: `call_with_secrets` sends a secret only to a listed host, optional path and
-  methods. A `{{placeholder}}` in the URL's host can't match a rule, so it fails closed.
+  methods. A `{{placeholder}}` in the URL's host can't match a rule, so it fails closed. The URL is
+  parsed once, with the same parser (`http::Uri`) the HTTP client uses, and that exact URI is sent,
+  so the host that's checked is the host that's connected to. Userinfo (`user@host`) is refused;
+  paths are normalized (unreserved percent-escapes decoded, dot segments resolved) and rule paths
+  match on segment boundaries; an encoded `/` or `\` is refused under a path rule. The check runs
+  again on the final URI after placeholders, query and `auth` are filled in. Redirects are never
+  followed, so neither the secret nor a custom header like `x-api-key` can be carried to an
+  unchecked host. Secrets go only over HTTPS; plain HTTP only to loopback.
 - **Command allowlist**: the run path hands a secret only to a listed program, as one plain command.
   See [Command isolation](/docs/security/command-isolation/).
 
 Both are opt-in per secret, and can be set as a **folder floor** that every secret below inherits.
+
+An approval you give for a request outside the key's scope is remembered for the session, but only
+for that exact request: the same command line (and working directory) for `run_with_secrets`, or the
+same method, host and path for `call_with_secrets`. Anything else asks again. The approval window
+names the agent from the key id in Keylo's own config, not from what the caller passed in. Without
+the Keylo app, the Windows fallback asks **Yes** (allow) or **No** (deny, the default); "always
+allow" is a separate second question, so a **No** never grants anything.
+
+Redaction knows the forms Keylo itself writes a value in: the raw value, the percent-encoded form
+(query parameters), the JSON-escaped form (a placeholder in a JSON body) and the Basic credential
+(base64 of `user:value`). A response that echoes any of them back is scrubbed.
 
 So: scope and approvals decide **which** secrets an action gets; the allowlists decide **where** they
 may go; the change setting decides whether a request that **changes something** needs you; redaction
