@@ -181,8 +181,8 @@ const log = [
   <div class="wrap stack">
     <div class="shell">
       <div class="stack-sm">
-        <h2>Keylo shell: run an agent as someone with far less than you.</h2>
-        <p class="body">An agent you start runs as you, so it can read your SSH keys, cloud logins and exported tokens. Keylo shell starts it in a sandbox instead, with a short-lived key for only the secrets you name.</p>
+        <h2>Keylo shell: give an agent only what it needs.</h2>
+        <p class="body">An agent you start can do anything you can, like read your SSH keys, cloud logins and saved tokens. Keylo shell starts it walled off instead, with only the secrets you name, and only while it runs.</p>
 <pre class="code"><span class="c"># Claude Code, with one secret and nothing else</span>
 keylo shell --secret github-token -- claude
 
