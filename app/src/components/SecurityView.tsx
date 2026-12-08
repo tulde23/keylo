@@ -1,19 +1,21 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Activity, Copy, Gauge, KeyRound, RefreshCw, ShieldCheck, Wrench, ListChecks } from "lucide-react";
+import { Activity, Copy, Gauge, KeyRound, RefreshCw, ShieldCheck, Stethoscope, Wrench, ListChecks } from "lucide-react";
 import InfoTip from "./InfoTip";
-import { api, bandClass, type HealthFinding, type HealthReport, type PostureReport, type Secret, type Status } from "../api";
+import { api, bandClass, type DoctorReport, type HealthFinding, type HealthReport, type PostureReport, type Secret, type Status } from "../api";
 import type { Run } from "../App";
 import SecuritySection from "./SecuritySection";
 import ActivityView from "./ActivityView";
 import ScoreTab from "./ScoreTab";
+import DoctorTab from "./DoctorTab";
 import { useToast } from "./ui";
 
-export type SecurityTab = "score" | "setup" | "passwords" | "activity" | "tools";
+export type SecurityTab = "score" | "setup" | "passwords" | "doctor" | "activity" | "tools";
 
 const TABS: { id: SecurityTab; label: string; hint: string; icon: typeof Gauge }[] = [
   { id: "score", label: "Score", hint: "What to fix first", icon: Gauge },
   { id: "setup", label: "Setup", hint: "How Keylo is protected", icon: ListChecks },
   { id: "passwords", label: "Passwords", hint: "Weak, reused and old", icon: KeyRound },
+  { id: "doctor", label: "Doctor", hint: "Duplicates and stale copies", icon: Stethoscope },
   { id: "activity", label: "Activity", hint: "Every use and change", icon: Activity },
   { id: "tools", label: "Tools", hint: "Password generator", icon: Wrench },
 ];
@@ -51,6 +53,19 @@ export default function SecurityView({ run, version, tab, activitySearch, onTab,
     }
   };
 
+  // Doctor compares every value too (one identity check), so it also runs when asked and is kept.
+  const [doctor, setDoctor] = useState<DoctorReport | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const scanDoctor = async () => {
+    setScanning(true);
+    try {
+      const r = await run(api.doctorScan);
+      if (r) setDoctor(r);
+    } finally {
+      setScanning(false);
+    }
+  };
+
   // The score, for the side list's badges and the Score page (refreshed when the vault changes).
   const [report, setReport] = useState<PostureReport | null>(null);
   const [scored, setScored] = useState(0);
@@ -64,6 +79,7 @@ export default function SecurityView({ run, version, tab, activitySearch, onTab,
     if (id === "score" && report) return { text: String(report.score), tone: bandClass(report.score) };
     if (id === "setup" && report) return toFix ? { text: `${toFix} to fix`, tone: "consider" } : { text: "Good", tone: "strong" };
     if (id === "passwords" && passwordIssues !== null) return passwordIssues ? { text: String(passwordIssues), tone: "consider" } : { text: "Good", tone: "strong" };
+    if (id === "doctor" && doctor) return doctor.groups.length ? { text: String(doctor.groups.length), tone: "reasonable" } : { text: "Good", tone: "strong" };
     return null;
   };
 
@@ -91,6 +107,9 @@ export default function SecurityView({ run, version, tab, activitySearch, onTab,
       )}
       {tab === "setup" && <SecuritySection run={run} />}
       {tab === "passwords" && <PasswordsTab health={health} checking={checking} onCheck={checkPasswords} onOpenSecret={onOpenSecret} />}
+      {tab === "doctor" && (
+        <DoctorTab run={run} report={doctor} scanning={scanning} onScan={scanDoctor} onReport={setDoctor} onOpenSecret={onOpenSecret} />
+      )}
       {tab === "activity" && <ActivityView run={run} version={version} search={activitySearch} />}
       {tab === "tools" && <ToolsTab />}
     </div>

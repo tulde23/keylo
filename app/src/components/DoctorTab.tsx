@@ -1,0 +1,333 @@
+import { useEffect, useState } from "react";
+import { AppWindow, Bot, Box, Check, Combine, RefreshCw, Server, Stethoscope } from "lucide-react";
+import { api, type DoctorGroup, type DoctorReport, type DoctorUser } from "../api";
+import type { Run } from "../App";
+import InfoTip from "./InfoTip";
+import SlidePanel from "./SlidePanel";
+import { useToast } from "./ui";
+import "./doctor.css";
+
+const SECTIONS: { id: DoctorGroup["section"]; title: string; chip: string; text: string }[] = [
+  { id: "safe", title: "Safe to combine", chip: "Exact matches",
+    text: "Same site and username with the same password, or the same value. Nothing is lost by combining them." },
+  { id: "check", title: "Worth a look", chip: "You choose",
+    text: "Likely the same thing, but the passwords differ or one is a link. Check which to keep." },
+  { id: "apart", title: "Keep apart", chip: "Not duplicates",
+    text: "They look alike, but they're different accounts. Clearer names stop them from being mixed up, or written over on import." },
+];
+
+function tagOf(g: DoctorGroup): string {
+  switch (g.kind) {
+    case "same": return g.members.some((m) => m.site) ? "Same login" : "Same value";
+    case "newer": return "One is out of date";
+    case "linkCopy": return "Copy of a link";
+    default: return "Different accounts";
+  }
+}
+
+function namesOf(g: DoctorGroup): string {
+  const n = g.members.map((m) => m.name);
+  if (n.length <= 2) return n.join(" and ");
+  return `${n[0]} and ${n[1]} + ${n.length - 2} more`;
+}
+
+function ago(iso: string, now: number): string {
+  const mins = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60_000));
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min ago`;
+  const hours = Math.round(mins / 60);
+  return hours < 24 ? `${hours} h ago` : new Date(iso).toLocaleDateString();
+}
+
+/**
+ * Security → Doctor: duplicates and stale copies. Keylo matches secrets by what they are (site and
+ * username, or the value), never by name alone. The scan compares every value, so it runs when asked.
+ */
+export default function DoctorTab({ run, report, scanning, onScan, onReport, onOpenSecret }: {
+  run: Run;
+  report: DoctorReport | null;
+  scanning: boolean;
+  onScan: () => void;
+  onReport: (r: DoctorReport) => void;
+  onOpenSecret: (name: string) => void;
+}) {
+  const toast = useToast();
+  const [open, setOpen] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(t);
+  }, []);
+
+  const groups = report?.groups ?? [];
+  const count = (s: DoctorGroup["section"]) => groups.filter((g) => g.section === s).length;
+  const stat = { safe: count("safe"), check: count("check"), apart: count("apart") };
+  const dupes = groups.filter((g) => g.section !== "apart");
+  const extra = dupes.reduce((t, g) => t + g.members.length - 1, 0);
+  const headline = extra
+    ? `${extra} secret${extra === 1 ? "" : "s"} could go: ${dupes.reduce((t, g) => t + g.members.length, 0)} become ${dupes.length}`
+    : "No duplicates left";
+  const selected = groups.find((g) => g.id === open) ?? null;
+
+  // Done with a group: drop it here at once, then check again quietly.
+  const finish = (ids: string[], message: string) => {
+    if (report) onReport({ ...report, groups: report.groups.filter((g) => !ids.includes(g.id)) });
+    setOpen(null);
+    toast(message);
+    api.doctorScan().then(onReport).catch(() => {});
+  };
+
+  const combine = async (g: DoctorGroup, keeper: string) => {
+    setBusy(true);
+    try {
+      const others = g.members.map((m) => m.name).filter((n) => n !== keeper);
+      const r = await run(() => api.doctorMerge(keeper, others));
+      if (r) {
+        const extraNote = r.keptInHistory ? ` The other password is in its history.` : "";
+        finish([g.id], `Combined into ${r.keeper}.${extraNote}`);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const combineSafe = async () => {
+    const safe = groups.filter((g) => g.section === "safe");
+    setBusy(true);
+    const done: string[] = [];
+    try {
+      for (const g of safe) {
+        const others = g.members.map((m) => m.name).filter((n) => n !== g.keeper);
+        const r = await run(() => api.doctorMerge(g.keeper, others));
+        if (!r) break;
+        done.push(g.id);
+      }
+    } finally {
+      setBusy(false);
+    }
+    if (done.length) finish(done, `Combined ${done.length} group${done.length === 1 ? "" : "s"}. Their rules moved with them.`);
+  };
+
+  const dismiss = async (g: DoctorGroup) => {
+    setBusy(true);
+    try {
+      const ok = await run(() => api.doctorDismiss(g.members.map((m) => m.name)).then(() => true));
+      if (ok) {
+        finish([g.id], g.section === "apart" ? "Marked as different accounts." : "Marked as not duplicates. Keylo won't suggest them again.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const rename = async (g: DoctorGroup) => {
+    setBusy(true);
+    try {
+      const r = await run(() => api.doctorRename(g.renames.map((x) => [x.from, x.to] as [string, string])));
+      if (r) finish([g.id], r.length === 1 ? `Renamed to ${r[0][1]}.` : `Renamed ${r.length} secrets.`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <main className="page wide security-page doctor-page">
+      <div className="card-header security-head">
+        <div>
+          <h1 className="page-title"><Stethoscope size={22} /> Doctor <InfoTip topic="security.doctor" /></h1>
+          <p className="muted">
+            Finds secrets saved more than once, and look-alikes that are different accounts. Keylo compares sites,
+            usernames and values, never just names.
+          </p>
+        </div>
+        <button className="button" disabled={scanning || busy} onClick={onScan}>
+          <RefreshCw size={16} /> {scanning ? "Checking…" : report ? "Check again" : "Check for duplicates"}
+        </button>
+      </div>
+
+      {!report ? (
+        <p className="muted">Keylo asks you to confirm it's you first, because the check compares every value.</p>
+      ) : (
+        <>
+          <section className="card doctor-summary" aria-label="Summary">
+            <div className="doctor-summary-text">
+              <small className="muted">Doctor · checked {ago(report.checkedAt, now)} · {report.checked} secrets</small>
+              <h2>{headline}</h2>
+              <p className="muted small-text">
+                Combining keeps the older passwords in the one you keep, and moves the agent, app and sync rules over.
+              </p>
+            </div>
+            <div className="doctor-stats">
+              <div className="doctor-stat safe"><strong>{stat.safe}</strong><span>Safe to combine</span></div>
+              <div className="doctor-stat check"><strong>{stat.check}</strong><span>Worth a look</span></div>
+              <div className="doctor-stat apart"><strong>{stat.apart}</strong><span>Keep apart</span></div>
+            </div>
+            {stat.safe > 0 && (
+              <button className="button primary doctor-combine-all" disabled={busy} onClick={combineSafe}>
+                <Combine size={16} /> Combine the {stat.safe} safe one{stat.safe === 1 ? "" : "s"}
+              </button>
+            )}
+          </section>
+
+          {groups.length === 0 && (
+            <section className="card doctor-empty"><Check size={18} aria-hidden /> Nothing to tidy up. Each secret is saved once.</section>
+          )}
+
+          {SECTIONS.map((s) => {
+            const list = groups.filter((g) => g.section === s.id);
+            if (!list.length) return null;
+            return (
+              <section key={s.id} className="doctor-section">
+                <div className="doctor-section-head">
+                  <h2>{s.title}</h2>
+                  <span className={`doctor-chip ${s.id}`}>{s.chip}</span>
+                </div>
+                <p className="muted small-text">{s.text}</p>
+                <ul className="doctor-list">
+                  {list.map((g) => (
+                    <li key={g.id}>
+                      <button className={`doctor-row${open === g.id ? " open" : ""}`} onClick={() => setOpen(g.id)} aria-expanded={open === g.id}>
+                        <span className="doctor-row-text">
+                          <strong>{namesOf(g)}</strong>
+                          <small className="muted">{g.why}</small>
+                        </span>
+                        <span className={`doctor-chip ${g.section}`}>{tagOf(g)}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+
+          <p className="muted small-text">
+            Also checked when you import: a row that matches a secret you have is never written over without your choice.
+            {report.dismissed > 0 && ` ${report.dismissed} group${report.dismissed === 1 ? "" : "s"} you marked as not duplicates ${report.dismissed === 1 ? "is" : "are"} hidden.`}
+          </p>
+        </>
+      )}
+
+      {selected && (
+        <GroupPanel key={selected.id} g={selected} busy={busy} onClose={() => setOpen(null)} onOpenSecret={onOpenSecret}
+          onCombine={(k) => combine(selected, k)} onDismiss={() => dismiss(selected)} onRename={() => rename(selected)} />
+      )}
+    </main>
+  );
+}
+
+function UserIcon({ u }: { u: DoctorUser }) {
+  const Icon = u.kind === "app" ? AppWindow : u.kind === "headless" ? Server : u.kind === "sandbox" ? Box : Bot;
+  return <span className="doctor-user-icon" aria-hidden><Icon size={15} /></span>;
+}
+
+function afterText(u: DoctorUser, keeper: string): string {
+  if (u.direct.includes(keeper)) return "Keeps working";
+  if (u.direct.length) return u.throughFolder.includes(keeper) ? "Keeps working" : `Moves to ${keeper}`;
+  return u.throughFolder.includes(keeper) ? "Keeps working" : `Through a folder: won't reach ${keeper}`;
+}
+
+function userText(u: DoctorUser): string {
+  const what = u.kind === "app" ? `${u.name} (app)` : u.kind === "headless" ? "The headless vault" : u.kind === "sandbox" ? `Sandbox ${u.name}` : u.name;
+  const names = u.direct.length ? u.direct : u.throughFolder;
+  return `${what} ${u.direct.length ? "uses" : "can use"} ${names.join(" and ")}`;
+}
+
+function GroupPanel({ g, busy, onClose, onOpenSecret, onCombine, onDismiss, onRename }: {
+  g: DoctorGroup;
+  busy: boolean;
+  onClose: () => void;
+  onOpenSecret: (name: string) => void;
+  onCombine: (keeper: string) => void;
+  onDismiss: () => void;
+  onRename: () => void;
+}) {
+  const [keeper, setKeeper] = useState(g.keeper);
+  const apart = g.section === "apart";
+  const others = g.members.filter((m) => m.name !== keeper).map((m) => m.name);
+  const otherText = others.length === 1 ? others[0] : `${others.slice(0, -1).join(", ")} and ${others[others.length - 1]}`;
+  const valueDiffers = g.rows.some((r) => (r.label === "Password" || r.label === "Value") && r.differs);
+  const keeperIsLink = g.members.find((m) => m.name === keeper)?.linked ?? false;
+  const plan = apart
+    ? [...g.renames.map((r) => `Rename ${r.from} to ${r.to}.`), "Mark them as different, so this check and imports leave them alone."]
+    : [
+        `Keep ${keeper}. ${otherText} ${others.length === 1 ? "is" : "are"} deleted.`,
+        ...(valueDiffers && !keeperIsLink ? [`The older password is kept in ${keeper}'s history.`] : []),
+        ...(valueDiffers && keeperIsLink ? ["The saved copy is deleted; the link keeps reading the live value."] : []),
+        ...(!keeperIsLink ? ["Fields only the other has (like 2FA codes) are copied over."] : []),
+        `Agent, app and sync rules that named ${others.length === 1 ? "it" : "them"} now point to ${keeper}.`,
+      ];
+  const action = apart ? "Rename both" : keeperIsLink && g.kind === "linkCopy" ? "Use the link only" : `Combine into ${keeper}`;
+
+  return (
+    <SlidePanel label={namesOf(g)} onClose={onClose} title={namesOf(g)}
+      icon={<span className={`doctor-panel-icon ${g.section}`} aria-hidden><Stethoscope size={18} /></span>}
+      status={<span className={`doctor-chip ${g.section}`}>{tagOf(g)}</span>}>
+      <div>
+        <div className="apps-info-label">Why Keylo matched them</div>
+        <p className="small-text">{g.detail}</p>
+      </div>
+
+      <div>
+        <div className="apps-info-label">Side by side</div>
+        <div className="doctor-compare-wrap">
+          <table className="doctor-compare">
+            <thead>
+              <tr>
+                <th scope="col"><span className="sr-only">Field</span></th>
+                {g.members.map((m) => (
+                  <th key={m.name} scope="col">
+                    {apart ? (
+                      <button className="link-button doctor-col-name" onClick={() => onOpenSecret(m.name)}>{m.name}</button>
+                    ) : (
+                      <label className={`doctor-keep${keeper === m.name ? " on" : ""}`}>
+                        <input type="radio" name={`keep-${g.id}`} checked={keeper === m.name} onChange={() => setKeeper(m.name)} />
+                        <span className="doctor-col-name">{m.name}</span>
+                        <small>{keeper === m.name ? "Keep" : "Remove"}</small>
+                      </label>
+                    )}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {g.rows.map((r) => (
+                <tr key={r.label} className={r.differs ? "differs" : undefined}>
+                  <th scope="row">{r.label}</th>
+                  {r.values.map((v, i) => <td key={i}>{v}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="muted small-text doctor-legend"><span className="doctor-differs-dot" aria-hidden /> Differs · Values stay hidden: Keylo compares them without showing them.</p>
+      </div>
+
+      <div className={`doctor-plan ${apart ? "apart" : ""}`}>
+        <div className="apps-info-label">{apart ? "What Keylo suggests" : "If you combine them"}</div>
+        <ul>{plan.map((p) => <li key={p}>{p}</li>)}</ul>
+        <div className="doctor-actions">
+          <button className="button primary" disabled={busy || (apart && g.renames.length === 0)} onClick={() => (apart ? onRename() : onCombine(keeper))}>
+            {busy ? "Working…" : action}
+          </button>
+          <button className="button" disabled={busy} onClick={onDismiss}>{apart ? "Leave as is" : "Not duplicates"}</button>
+        </div>
+      </div>
+
+      {g.users.length > 0 && (
+        <div>
+          <div className="apps-info-label">Who uses them</div>
+          <ul className="doctor-users">
+            {g.users.map((u) => (
+              <li key={`${u.kind}:${u.id}`}>
+                <UserIcon u={u} />
+                <span className="doctor-user-text">{userText(u)}</span>
+                {!apart && <small className={`doctor-after${afterText(u, keeper).startsWith("Through") ? " warn" : ""}`}>{afterText(u, keeper)}</small>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </SlidePanel>
+  );
+}
