@@ -120,7 +120,11 @@ export default function SettingsView(props: {
       </nav>
       <div className="settings-main">
       <header className="settings-header">
-        <h1>{TABS.find((t) => t.id === tab)?.label} <InfoTip topic={`settings.${tab}`} /></h1>
+        {(() => {
+          const current = TABS.find((t) => t.id === tab);
+          const Icon = current?.icon;
+          return <h1>{Icon && <Icon size={18} className="settings-header-icon" aria-hidden />}{current?.label} <InfoTip topic={`settings.${tab}`} /></h1>;
+        })()}
       </header>
       <div className="settings-content" role="tabpanel" aria-label={TABS.find((t) => t.id === tab)?.label}>
 

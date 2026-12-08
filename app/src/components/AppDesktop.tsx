@@ -11,18 +11,22 @@ export type IconSize = keyof typeof ICON_SIZES;
 const fileOf = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
 /**
- * Apps as a desktop: each app an icon (its program's own), a click opens its info window, a
- * double-click starts it, and a dock along the bottom shows what's running.
+ * Apps as a desktop: each app an icon (its program's own), a click slides in a panel with its
+ * details and recent activity, a double-click starts it, and a dock along the bottom shows what's
+ * running.
  */
 export function AppDesktop(props: {
   apps: ConnectedApp[];
   usesOf: (a: ConnectedApp) => AuditRow[];
+  /** Its audit lines (starts, uses, its keys ending, your changes), newest first. */
+  activityOf: (a: ConnectedApp) => AuditRow[];
+  onOpenActivity: (app: string) => void;
   secrets: Secret[];
   verifier: string;
   iconSize: IconSize;
   selected: string | null;
   setSelected: (id: string | null) => void;
-  /** An editor is open over the page: Escape is its, not the info window's. */
+  /** An editor is open over the page: Escape is its, not the panel's. */
   covered: boolean;
   onLaunch: (a: ConnectedApp) => void;
   onChange: (a: ConnectedApp) => void;
@@ -36,7 +40,7 @@ export function AppDesktop(props: {
   const current = apps.find((a) => a.id === selected) ?? null;
   const running = apps.filter((a) => a.running > 0);
 
-  // Escape closes the info window.
+  // Escape closes the panel.
   useEffect(() => {
     if (!current || props.covered) return;
     const key = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape") setSelected(null); };
@@ -104,11 +108,12 @@ export function AppDesktop(props: {
       </div>
 
       {current && (
-        <AppInfoWindow a={current} uses={props.usesOf(current)} secrets={props.secrets} verifier={props.verifier}
+        <AppPanel a={current} uses={props.usesOf(current)} log={props.activityOf(current)} secrets={props.secrets} verifier={props.verifier}
           onClose={() => { setSelected(null); }}
           onLaunch={() => props.onLaunch(current)}
           onChange={() => props.onChange(current)}
-          onRemove={() => props.onRemove(current)} />
+          onRemove={() => props.onRemove(current)}
+          onOpenActivity={() => props.onOpenActivity(current.name)} />
       )}
 
       <div className="apps-dock" role="group" aria-label="Running apps">
@@ -128,16 +133,58 @@ export function AppDesktop(props: {
   );
 }
 
-/** The floating window with an app's details. */
-function AppInfoWindow({ a, uses, secrets, verifier, onClose, onLaunch, onChange, onRemove }: {
+/** "Just now", "12 minutes ago", "Today, 9:02 AM", "Yesterday, 5:31 PM", "Nov 6, 4:40 PM". */
+export function whenText(iso: string): string {
+  const t = new Date(iso);
+  const s = (Date.now() - t.getTime()) / 1000;
+  if (s < 60) return "Just now";
+  if (s < 3600) { const m = Math.floor(s / 60); return `${m} minute${m === 1 ? "" : "s"} ago`; }
+  const time = t.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const day = new Date(); day.setHours(0, 0, 0, 0);
+  if (t >= day) return `Today, ${time}`;
+  if (t.getTime() >= day.getTime() - 86_400_000) return `Yesterday, ${time}`;
+  return `${t.toLocaleDateString([], { month: "short", day: "numeric", ...(t.getFullYear() !== day.getFullYear() ? { year: "numeric" } : {}) })}, ${time}`;
+}
+
+type Tone = "ok" | "use" | "warn" | "bad" | "off";
+
+/** One audit line about an app, in plain words, with its dot's colour. Null: not worth a line. */
+function describe(r: AuditRow, verifier: string): { text: string; tone: Tone } | null {
+  const what = r.secrets.join(", ");
+  const approved = r.via.toLowerCase().startsWith("approved") ? ", with your approval" : "";
+  switch (r.operation) {
+    case "launch": return { text: `Started. You approved with ${verifier}`, tone: "ok" };
+    case "key-revoke": return { text: "Closed. Its key ended", tone: "off" };
+    case "app-add": return { text: "Added to Keylo", tone: "off" };
+    case "app-remove": return { text: "Removed from Keylo", tone: "off" };
+    case "app-update":
+      if (r.fields.includes("fingerprint") && !r.fields.includes("program")) return { text: "Its program changed (an update?). You approved the new version", tone: "warn" };
+      if (r.fields.includes("program")) return { text: "You pointed it at a different program", tone: "warn" };
+      if (r.fields.includes("name") && r.fields.length === 1) return { text: "You renamed it", tone: "off" };
+      return { text: "You changed what it can use", tone: "off" };
+  }
+  if (r.kind === "change") return null;
+  if (/deni|refus|block/i.test(r.operation)) return { text: `Denied: ${what || r.operation}`, tone: "bad" };
+  const verb = r.operation === "run" ? "Ran a command with" : r.operation === "call" ? "Called an API with" : r.operation === "get" || r.operation === "otp" ? "Used" : null;
+  if (verb) return { text: `${verb} ${what || "a secret"}${approved}`, tone: "use" };
+  return { text: `${r.operation[0]?.toUpperCase() ?? ""}${r.operation.slice(1)}${what ? `: ${what}` : ""}${approved}`, tone: "use" };
+}
+
+/** How many lines the panel shows; the rest are in Activity. */
+const LOG_LINES = 40;
+
+/** The panel that slides in from the right with an app's details and what it's done lately. */
+function AppPanel({ a, uses, log, secrets, verifier, onClose, onLaunch, onChange, onRemove, onOpenActivity }: {
   a: ConnectedApp;
   uses: AuditRow[];
+  log: AuditRow[];
   secrets: Secret[];
   verifier: string;
   onClose: () => void;
   onLaunch: () => void;
   onChange: () => void;
   onRemove: () => void;
+  onOpenActivity: () => void;
 }) {
   const toast = useToast();
   const icon = useAppIcon(a);
@@ -147,8 +194,9 @@ function AppInfoWindow({ a, uses, secrets, verifier, onClose, onLaunch, onChange
   const status = a.missing ? { text: "Program not found", tone: "missing" } : a.running > 0
     ? { text: a.running > 1 ? `Running now (${a.running} copies)` : "Running now", tone: "running" } : { text: "Not running", tone: "idle" };
   const iconLine = icon?.saved ? "Icon saved when you added it" : icon ? `Icon from ${icon.source}` : icon === null ? "No icon in the program, so Keylo drew one" : "";
+  const lines = useMemo(() => log.map((r) => ({ r, d: describe(r, verifier) })).filter((x) => x.d).slice(0, LOG_LINES), [log, verifier]);
   return (
-    <aside className="apps-info" aria-label={`${a.name} details`}>
+    <aside className="apps-panel" aria-label={`${a.name} details`}>
       <header className="apps-info-head">
         <AppIconTile name={a.name} icon={icon} size={44} dim={a.missing} />
         <div className="apps-info-title">
@@ -192,6 +240,25 @@ function AppInfoWindow({ a, uses, secrets, verifier, onClose, onLaunch, onChange
           <button className="button" onClick={onChange}><SlidersHorizontal size={14} /> Change</button>
           <button className="button apps-remove" onClick={onRemove}><Trash2 size={14} /> Remove</button>
         </div>
+        <section className="apps-log" aria-label="Activity">
+          <div className="apps-log-head">
+            <div className="apps-info-label">Activity</div>
+            <button type="button" className="link-button small-text" onClick={onOpenActivity}>Open in Activity</button>
+          </div>
+          {lines.length === 0 ? <p className="muted small-text apps-info-p">Nothing yet. Starts and uses show up here.</p> : (
+            <ol className="apps-log-list">
+              {lines.map(({ r, d }, i) => (
+                <li key={`${r.time}:${i}`}>
+                  <span className={`apps-log-dot ${d!.tone}`} aria-hidden />
+                  <span className="apps-log-text">
+                    <span>{d!.text}</span>
+                    <time className="muted" dateTime={r.time} title={new Date(r.time).toLocaleString()}>{whenText(r.time)}</time>
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
       </div>
     </aside>
   );

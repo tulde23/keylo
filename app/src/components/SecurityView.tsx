@@ -21,10 +21,12 @@ const TABS: { id: SecurityTab; label: string; hint: string; icon: typeof Gauge }
  * Security, in one place: the score and what to fix first, how Keylo is set up, the password check,
  * every use of a secret (Activity), and tools such as the password generator.
  */
-export default function SecurityView({ run, version, tab, onTab, onOpenSecret }: {
+export default function SecurityView({ run, version, tab, activitySearch, onTab, onOpenSecret }: {
   run: Run;
   version: number;
   tab: SecurityTab;
+  /** A search to start Activity with (from another page); a new nonce applies it again. */
+  activitySearch?: { q: string; nonce: number } | null;
   onTab: (tab: SecurityTab) => void;
   onOpenSecret: (name: string) => void;
 }) {
@@ -78,7 +80,7 @@ export default function SecurityView({ run, version, tab, onTab, onOpenSecret }:
       {tab === "score" && <ScoreTab report={report} health={health} checking={checking} onCheck={checkPasswords} onTab={onTab} />}
       {tab === "setup" && <SecuritySection run={run} />}
       {tab === "passwords" && <PasswordsTab health={health} checking={checking} onCheck={checkPasswords} onOpenSecret={onOpenSecret} />}
-      {tab === "activity" && <ActivityView run={run} version={version} />}
+      {tab === "activity" && <ActivityView run={run} version={version} search={activitySearch} />}
       {tab === "tools" && <ToolsTab />}
     </div>
   );

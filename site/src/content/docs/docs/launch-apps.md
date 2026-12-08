@@ -15,17 +15,24 @@ closes, its access ends.
 In the desktop app, open **Apps** in the top bar. Your apps show up like a desktop: each one is an
 icon with its name under it.
 
-- **Click** an app to open its info window. It shows the program it starts, what it can use, when
-  you last used it and the `keylo launch` command. **Start**, **Change** and **Remove** are there
-  too. Press Esc or the close button to close it.
-- **Double-click** an app to start it. If it's already running, double-click just opens its info
-  window. To run a second copy, choose **Start another** there.
+- **Click** an app to open its panel, which slides in from the right. It shows the program it
+  starts, what it can use, when you last used it and the `keylo launch` command. **Start**,
+  **Change** and **Remove** are there too. Press Esc, the close button or an empty spot on the
+  desktop to close it.
+- **Double-click** an app to start it. If it's already running, double-click just opens its panel.
+  To run a second copy, choose **Start another** there.
 - **Use the keyboard:** the arrow keys move between apps, and Enter starts the selected one (or opens
-  its info window if it's running).
+  its panel if it's running).
 - A green dot under an icon means the app is running. The **dock** along the bottom shows every app
-  that's running. Click one there to open its info window.
+  that's running. Click one there to open its panel.
 - An **Updated** badge means the program changed since you approved it. A **Missing** badge means
   Keylo can't find the program any more. Choose **Change** to point Keylo at it again.
+
+The panel ends with the app's **Activity**, newest first: each time it started (and that you
+approved it), each secret it used, each time it closed and its key ended, and changes you made to
+it. A colored dot shows the kind: green for a start, your theme color for a use, amber when its
+program changed, gray when it closed. **Open in Activity** shows the full log, already searched for
+the app.
 
 Each icon is the program's own. Keylo reads it when you add the app and saves a copy in its data
 folder, so a program that moved or was uninstalled keeps its icon. Keylo reads it again when the

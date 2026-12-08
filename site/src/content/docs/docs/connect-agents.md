@@ -29,13 +29,23 @@ Restart the app (in Claude Code, run `/mcp`) to load Keylo's tools.
 
 Connected apps are listed down the left side of the **Agents** page, with your sandboxes below them.
 
+Each app shows its own icon. Keylo finds the app's program on your computer, such as `claude.exe` for
+Claude Code or `Cursor.exe` for Cursor, and reads the icon from it. The line under an app's name says
+where its icon came from. A plain access key or a sandbox has no program behind it, so it gets a
+tile with its initials.
+
+A green dot on an icon means the app is connected right now: its connection to Keylo is running.
+Under its name you see **Connected since 9:12**, or when it last used a secret. A strip at the top,
+**Connected now**, shows every connected app and running sandbox. Click one to see its details.
+**Lock and disconnect agents** is there too (see [See what's running](#see-whats-running)).
+
 A program that isn't an AI app but signs in with your credentials, such as a trading tool, goes on
 the **Apps** page instead. See [Apps Keylo starts](/docs/launch-apps/).
 A badge marks an app that needs you:
 
 - **Expired**: its key has ended. Connect the app again to give it a new one.
 - **Reconnect**: the app's settings point at another copy of Keylo. Choose **Reconnect to this one**.
-- **3 days left** (or **Ends today**): its key ends within a week.
+- **3 days left** (or **Ends today**): its key ends within a week. Its details say so too.
 - **Every secret**: its key covers your whole vault. Consider limiting it.
 
 ## Claude Code, from a terminal

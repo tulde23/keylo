@@ -37,6 +37,8 @@ export default function AppsView(props: {
   categories: CategorySummary[];
   run: Run;
   version: number;
+  /** Opens Activity, filtered to this app. */
+  onOpenActivity: (app: string) => void;
 }) {
   const { run } = props;
   const toast = useToast();
@@ -67,9 +69,18 @@ export default function AppsView(props: {
   // An app's uses are logged under its name by its runs' keys, not by a standing key of the same name.
   const standing = useMemo(() => new Set(keys.filter((k) => !k.app).map((k) => k.id)), [keys]);
   const usesOf = useCallback((a: ConnectedApp) => audit.filter((r) => r.key === a.name && !(r.keyId && standing.has(r.keyId))), [audit, standing]);
+  // Its whole story, newest first: starts and uses (under its runs' keys), each run's key ending, and
+  // the changes you made to it (logged as "Name (id)").
+  const activityOf = useCallback((a: ConnectedApp) => {
+    const runs = new Set(usesOf(a).filter((r) => r.operation === "launch" && r.keyId).map((r) => r.keyId!));
+    const endsWith = (t: string | null, id: string) => !!t && t.endsWith(`(${id})`);
+    return audit.filter((r) => (r.key === a.name && !(r.keyId && standing.has(r.keyId)))
+      || (r.operation === "key-revoke" && [...runs].some((id) => endsWith(r.target, id)))
+      || (r.operation.startsWith("app-") && endsWith(r.target, a.id)));
+  }, [audit, standing, usesOf]);
 
   // Keep a selection that still exists. The list always shows one (the first, else); the desktop
-  // only when you pick one, since selecting opens its info window.
+  // only when you pick one, since selecting opens its panel.
   useEffect(() => {
     if (!apps) return;
     if (selected && apps.some((a) => a.id === selected)) return;
@@ -136,7 +147,7 @@ export default function AppsView(props: {
             <AppsEmpty verifier={props.info.verifierName} onPick={pick} onBrowse={browse} />
           </div>
         ) : (
-          <AppDesktop apps={apps} usesOf={usesOf} secrets={props.secrets} verifier={props.info.verifierName} iconSize={size}
+          <AppDesktop apps={apps} usesOf={usesOf} activityOf={activityOf} onOpenActivity={props.onOpenActivity} secrets={props.secrets} verifier={props.info.verifierName} iconSize={size}
             selected={selected} setSelected={setSelected} covered={!!editor}
             onLaunch={launch} onChange={(a) => setEditor({ existing: a })} onRemove={remove} onAdd={add} />
         )

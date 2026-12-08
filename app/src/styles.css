@@ -796,7 +796,8 @@ select {
 .settings-tab.active { background: var(--row-selected); font-weight: 600; }
 .settings-tab.active svg { color: var(--accent); }
 .settings-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.settings-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px 14px 26px; border-bottom: 1px solid var(--border); }
+.settings-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px 14px 26px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.settings-header-icon { color: var(--accent); flex: none; }
 .settings-header h1 { font-size: 17px; }
 .settings-content { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 20px 26px 28px; display: flex; flex-direction: column; gap: 16px; }
 .theme-grid { display: grid; gap: 8px; }
@@ -1314,6 +1315,30 @@ select {
 /* Agents page: one list (apps, then sandboxes) beside the selected one's details. */
 .agents-shell { flex: none; height: calc(100vh - 220px); min-height: 480px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--surface); }
 .agents-row-icon { width: 28px; height: 28px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; flex: none; }
+/* real icons and live status (AgentIconTile, LetteredTile, ConnectedNow) */
+.agent-tile { position: relative; display: inline-flex; flex: none; }
+.agent-live-dot { position: absolute; right: -3px; bottom: -3px; width: 10px; height: 10px; border-radius: 50%; background: #16a34a;
+  border: 2px solid var(--sidebar); animation: apps-pulse 2.4s ease-in-out infinite; }
+.agent-head .agent-live-dot { border-color: var(--surface); }
+.agent-live-text { color: color-mix(in srgb, #16a34a 80%, var(--text)); }
+.agent-status { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+.agent-status-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.agent-status.live { color: #16a34a; }
+.agent-icon-from { margin: -10px 0 0; }
+.agents-now { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 14px 26px 0; padding: 10px 14px; border-radius: 14px;
+  background: var(--surface); border: 1px solid var(--border); max-width: 1028px; }
+.agents-now-title { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.agents-now-dot { width: 8px; height: 8px; border-radius: 50%; background: #16a34a; animation: apps-pulse 2.4s ease-in-out infinite; }
+.agents-now-title.idle { color: var(--muted); font-weight: 500; }
+.agents-now-title.idle .agents-now-dot { background: var(--muted); opacity: 0.6; animation: none; }
+.agents-now-chips { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.agents-now-chip { display: inline-flex; align-items: center; gap: 8px; max-width: 220px; padding: 3px 10px 3px 3px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agents-now-chip:hover { background: var(--row-hover); }
+.agents-now-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lock-disconnect { color: var(--danger); }
+@media (prefers-reduced-motion: reduce) { .agent-live-dot, .agents-now-dot { animation: none; } }
+@media (max-width: 700px) { .agents-now { margin: 10px 12px 0; } }
 .agents-add { min-height: 36px; color: var(--accent); font-weight: 500; }
 .agents-add svg { flex: none; }
 .agents-empty { padding: 2px 8px 6px; }
@@ -2189,11 +2214,12 @@ button.score-card:hover { border-color: var(--accent); }
 .page-title .info-tip svg, .security-nav-title .info-tip svg { color: inherit; }
 .inline-icon { vertical-align: -2px; color: var(--accent); }
 
-/* The lock screen's lattice behind the content panes too, at the same strength (7% × 0.45). Fixed to the window, so its lines run straight across panes. */
+/* A fainter lattice (the lock screen's 7% × 0.45) for the blank screen while Keylo starts. Only the
+   lock screens and the splash show the lattice; the rest of the app has plain backgrounds. */
 :root { --lattice:
   repeating-linear-gradient(60deg, color-mix(in srgb, var(--text) 3.2%, transparent) 0 1px, transparent 1px 22px),
   repeating-linear-gradient(-60deg, color-mix(in srgb, var(--text) 3.2%, transparent) 0 1px, transparent 1px 22px); }
-body, .splash, .detail-pane, .list-pane, .home { background-image: var(--lattice); background-attachment: fixed; }
+.splash { background-image: var(--lattice); background-attachment: fixed; }
 
 /* The orbs that wander the lattice on the lock screens and the splash (components/LatticeOrb.tsx). */
 .lattice-orb { position: fixed; left: 0; top: 0; z-index: 40; pointer-events: none; width: 0; height: 0;
@@ -2221,7 +2247,7 @@ body, .splash, .detail-pane, .list-pane, .home { background-image: var(--lattice
 .apps-seg button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .apps-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-.apps-desk { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; background-image: var(--lattice); background-attachment: fixed; }
+.apps-desk { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .apps-desk-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 20px 120px; }
 .apps-grid { --cell: calc(var(--tile) + 52px); display: grid; grid-template-columns: repeat(auto-fill, var(--cell)); justify-content: start; align-content: start; gap: 12px 8px; }
 @media (min-width: 901px) { .apps-desk.has-info .apps-desk-scroll { padding-right: 420px; } }
@@ -2255,9 +2281,27 @@ body, .splash, .detail-pane, .list-pane, .home { background-image: var(--lattice
 .app-tile.loading { background: color-mix(in srgb, var(--muted) 12%, transparent); }
 .app-tile.dim { filter: grayscale(1) opacity(0.55); }
 
-/* the info window */
-.apps-info { position: absolute; top: 8px; right: 28px; z-index: 5; width: 372px; max-width: calc(100% - 56px); max-height: calc(100% - 100px); overflow-y: auto;
-  background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow); }
+/* the panel that slides in from the right */
+.apps-panel { position: absolute; top: 0; right: 0; bottom: 0; z-index: 5; width: 400px; max-width: 100%; display: flex; flex-direction: column;
+  background: var(--surface); border-left: 1px solid var(--border); box-shadow: -16px 0 40px rgba(0, 0, 0, 0.12); animation: apps-panel-in 0.22s ease-out; }
+@keyframes apps-panel-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .apps-panel { animation: none; } }
+.apps-panel .apps-info-body { flex: 1; min-height: 0; overflow-y: auto; }
+@media (min-width: 901px) { .apps-desk.has-info .apps-dock { left: calc((100% - 400px) / 2); } }
+.apps-log { border-top: 1px solid var(--border); padding-top: 14px; }
+.apps-log-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.apps-log-head .link-button { color: var(--accent); }
+.apps-log-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; }
+.apps-log-list li { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.apps-log-list li:last-child { border-bottom: 0; }
+.apps-log-text { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.apps-log-text time { font-size: 12px; }
+.apps-log-dot { flex: none; width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; background: var(--muted); }
+.apps-log-dot.ok { background: #16a34a; }
+.apps-log-dot.use { background: var(--accent); }
+.apps-log-dot.warn { background: #d97706; }
+.apps-log-dot.bad { background: var(--danger); }
+.apps-log-dot.off { background: color-mix(in srgb, var(--muted) 70%, transparent); }
 .apps-info-head { display: flex; align-items: center; gap: 12px; padding: 16px 14px 14px 16px; border-bottom: 1px solid var(--border); }
 .apps-info-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .apps-info-title strong { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2296,11 +2340,11 @@ body, .splash, .detail-pane, .list-pane, .home { background-image: var(--lattice
 .apps-dock-sep { width: 1px; height: 28px; background: var(--border); flex: none; }
 .apps-dock-note { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); padding-right: 4px; white-space: nowrap; }
 
-/* narrow windows: the info window becomes a sheet along the bottom */
+/* narrow windows: the panel covers the desktop */
 @media (max-width: 900px) {
   .apps-header { padding: 16px 16px 8px; }
   .apps-desk-scroll { padding: 8px 10px 110px; }
-  .apps-info { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-width: none; max-height: 72%; border-radius: 16px 16px 0 0; border-bottom: 0; }
+  .apps-panel { width: 100%; border-left: 0; }
   .apps-desk.has-info .apps-dock { display: none; }
 }
 @media (max-width: 560px) { .apps-dock-note { display: none; } .apps-dock-sep { display: none; } }

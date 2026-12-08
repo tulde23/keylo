@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, AppWindow, Blocks, Bot, Check, Code2, Copy, Cpu, Folder, KeyRound, MessageSquare, Plug, Plus, RefreshCw, SlidersHorizontal, SquareTerminal, Trash2, Unplug } from "lucide-react";
 import { isUnder } from "../categoryTree";
-import { api, timeAgo, type AccessKey, type AppInfo, type AuditRow, type CategorySummary, type ClaudeStatus, type McpClient, type SandboxDefaults, type SandboxProfile, type SandboxSummary, type Secret, type SecretType } from "../api";
+import { api, timeAgo, type AccessKey, type AppInfo, type AuditRow, type CategorySummary, type ClaudeStatus, type KeyloProcess, type McpClient, type SandboxDefaults, type SandboxProfile, type SandboxSummary, type Secret, type SecretType } from "../api";
 import type { Run } from "../App";
-import RunningProcesses from "./RunningProcesses";
+import { clock, liveAgents, programIdOf, type AgentKind, type Live } from "../agentsLive";
+import { AgentIconTile, LetteredTile, useAgentIcon, AppIconTile } from "./AppIcon";
+import RunningProcesses, { LockDisconnect } from "./RunningProcesses";
 import SandboxLauncher from "./SandboxLauncher";
 import { ProfileDetail, SandboxDetail, SandboxItem, SandboxProfileRow, startProfile, useSandboxes, type LaunchRequest } from "./SandboxesView";
 import { KeyEditor } from "./SettingsView";
@@ -50,12 +52,14 @@ export default function AgentsView(props: {
   const [launcher, setLauncher] = useState<{ initial: Partial<SandboxProfile> | null; edit?: boolean } | null>(null);
   const [editing, setEditing] = useState<Connect | null>(null);
   const [snippet, setSnippet] = useState<{ name: string; token: string } | null>(null);
+  const [processes, setProcesses] = useState<KeyloProcess[]>([]);
 
   const load = useCallback(async () => {
     const [k, a, c, d] = await Promise.all([
       api.keys(), api.audit(2000), api.claudeStatus().catch(() => null), api.mcpClients().catch(() => [] as McpClient[]),
     ]);
     setKeys(k); setAudit(a); setCode(c); setClients(d);
+    api.keyloProcesses().then(setProcesses).catch(() => {});
   }, []);
   useEffect(() => { run(load); }, [run, load, props.version]);
   // Apps use secrets through their own `keylo mcp` process, which only writes the audit log: nothing
@@ -68,6 +72,8 @@ export default function AgentsView(props: {
         setKeys(k);
         setAudit((prev) => (prev.length === a.length && prev[0]?.time === a[0]?.time ? prev : a));
       }).catch(() => {});
+      // Which agents are connected: their MCP servers running now.
+      api.keyloProcesses().then(setProcesses).catch(() => {});
     };
     const t = setInterval(quick, 4000);
     const focus = () => { load().catch(() => {}); };
@@ -88,6 +94,9 @@ export default function AgentsView(props: {
     clients.find((c) => c.registered && c.keyId === k.id) ?? (code?.keyId === k.id ? "code" : "key");
   const usesOf = (k: AccessKey) => audit.filter((r) => r.keyId === k.id);
   const canSandbox = !!defaults && defaults.agentsInstalled.length > 0;
+  const live = useMemo(() => liveAgents(agents, kindOf, audit, processes),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [agents, clients, code, audit, processes]);
 
   // Start on something useful: a running sandbox, else the first app, else how to connect one.
   useEffect(() => {
@@ -156,7 +165,7 @@ export default function AgentsView(props: {
             <>
               <div className="sandbox-group">AI apps <InfoTip topic="agents.ai" /></div>
               {agents.map((k) => (
-                <AppRow key={k.id} k={k} kind={kindOf(k)} uses={usesOf(k)} active={isSel({ kind: "key", id: k.id })}
+                <AppRow key={k.id} k={k} kind={kindOf(k)} uses={usesOf(k)} live={live.get(k.id)} active={isSel({ kind: "key", id: k.id })}
                   reconnect={(() => { const s = staleOf(k); return !!s && s.registered && !s.pointsAt; })()}
                   onClick={() => setSelected({ kind: "key", id: k.id })} />
               ))}
@@ -187,6 +196,12 @@ export default function AgentsView(props: {
         </aside>
 
         <section className="sandbox-detail">
+          {selected?.kind !== "processes" && keys !== null && (
+            <ConnectedNow run={run} onLock={props.onLock} servers={processes.filter((p) => p.role.kind === "mcp").length}
+              agents={agents.filter((k) => live.has(k.id)).map((k) => ({ k, kind: kindOf(k), live: live.get(k.id)! }))}
+              sandboxes={running}
+              onSelect={setSelected} />
+          )}
           {selected?.kind === "processes" ? (
             <RunningProcesses run={run} onLock={props.onLock} />
           ) : currentSandbox ? (
@@ -197,7 +212,7 @@ export default function AgentsView(props: {
               onEdit={() => setLauncher({ initial: currentProfile, edit: true })}
               onDelete={() => removeProfile(currentProfile.name)} />
           ) : currentKey ? (
-            <AgentDetail k={currentKey} kind={kindOf(currentKey)} uses={usesOf(currentKey)}
+            <AgentDetail k={currentKey} kind={kindOf(currentKey)} uses={usesOf(currentKey)} live={live.get(currentKey.id)}
               stale={staleOf(currentKey)}
               secrets={props.secrets}
               onChange={() => setEditing({ kind: "change", existing: currentKey })}
@@ -326,16 +341,13 @@ function ConnectCard({ icon, title, text, disabled, done, action, onConnect }: {
 }
 
 /** What an access key belongs to: an app Keylo connected (by its settings file), Claude Code, or neither. */
-type Kind = McpClient | "code" | "key";
+type Kind = AgentKind;
 const groupIcon = (group: McpClient["group"], size: number) =>
   group === "chat" ? <MessageSquare size={size} /> : group === "editor" ? <Code2 size={size} /> : <SquareTerminal size={size} />;
-const iconOf = (kind: Kind, size: number) =>
-  typeof kind === "object" ? groupIcon(kind.group, size) : kind === "code" ? <Code2 size={size} /> : <KeyRound size={size} />;
 const thisWeek = (uses: AuditRow[]) => { const week = Date.now() - 7 * 86_400_000; return uses.filter((u) => new Date(u.time).getTime() >= week).length; };
 
 /** An app in the list: whether it's been busy this week, at a glance. */
-function AppRow({ k, kind, uses, active, reconnect, onClick }: { k: AccessKey; kind: Kind; uses: AuditRow[]; active: boolean; reconnect: boolean; onClick: () => void }) {
-  const recent = thisWeek(uses);
+function AppRow({ k, kind, uses, live, active, reconnect, onClick }: { k: AccessKey; kind: Kind; uses: AuditRow[]; live?: Live; active: boolean; reconnect: boolean; onClick: () => void }) {
   const days = k.expires ? Math.ceil((new Date(k.expires).getTime() - Date.now()) / 86_400_000) : null;
   const badge = k.expired ? { text: "Expired", tone: "consider" }
     : reconnect ? { text: "Reconnect", tone: "consider" }
@@ -344,11 +356,11 @@ function AppRow({ k, kind, uses, active, reconnect, onClick }: { k: AccessKey; k
     : null;
   return (
     <button className={`sandbox-item${active ? " active" : ""}`} onClick={onClick} aria-current={active ? "true" : undefined}>
-      <span className="agents-row-icon">{iconOf(kind, 16)}</span>
+      <AgentIconTile programId={programIdOf(kind)} name={k.name} livePath={live?.parentPath} size={32} live={!!live} />
       <span className="sandbox-item-text">
         <span className="sandbox-item-title">{k.name}</span>
-        <span className="muted small-text">
-          {k.expired ? "expired" : recent > 0 ? `${recent} use${recent === 1 ? "" : "s"} this week` : uses.length ? `last used ${timeAgo(uses[0].time)}` : "never used"}
+        <span className={`small-text ${live ? "agent-live-text" : "muted"}`}>
+          {k.expired ? "Expired" : live ? `Connected since ${clock(live.since)}` : uses.length ? `Last used ${timeAgo(uses[0].time)}` : "Never used"}
         </span>
       </span>
       {badge && <span className={`security-nav-badge ${badge.tone}`}>{badge.text}</span>}
@@ -356,10 +368,11 @@ function AppRow({ k, kind, uses, active, reconnect, onClick }: { k: AccessKey; k
   );
 }
 
-function AgentDetail({ k, kind, uses, stale, secrets, onChange, onRevoke, onReconnect }: {
+function AgentDetail({ k, kind, uses, live, stale, secrets, onChange, onRevoke, onReconnect }: {
   k: AccessKey;
   kind: Kind;
   uses: AuditRow[];
+  live?: Live;
   stale: { registered: boolean; pointsAt: boolean; command: string | null } | null;
   secrets: Secret[];
   onChange: () => void;
@@ -369,6 +382,13 @@ function AgentDetail({ k, kind, uses, stale, secrets, onChange, onRevoke, onReco
   const recent = thisWeek(uses);
   const how = typeof kind === "object" ? `${kind.name}, ${kind.group === "chat" ? "chat app" : kind.group === "editor" ? "editor" : "command line"}` : kind === "code" ? "Claude Code, every project" : "MCP access key";
   const otherKeylo = stale && stale.registered && !stale.pointsAt;
+  const programId = programIdOf(kind);
+  const { icon, found } = useAgentIcon(programId, k.name, live?.parentPath ?? null);
+  const iconLine = icon ? `Icon from ${icon.source}`
+    : icon === null ? (found || programId ? `Keylo couldn't find ${typeof kind === "object" ? kind.name : k.name} on this computer, so it draws a lettered tile` : "No program behind this key, so Keylo draws a lettered tile")
+    : "";
+  const status = live ? `Connected now, since ${clock(live.since)}` : `Not connected. ${uses.length ? `Last used ${timeAgo(uses[0].time)}` : "Never used"}`;
+  const daysLeft = k.expires && !k.expired ? Math.ceil((new Date(k.expires).getTime() - Date.now()) / 86_400_000) : null;
 
   // What the key reaches: a folder covers its whole subtree; a secret, itself.
   const inFolder = (c: string) => secrets.filter((s) => !!s.category && isUnder(s.category, c)).length;
@@ -388,10 +408,11 @@ function AgentDetail({ k, kind, uses, stale, secrets, onChange, onRevoke, onReco
   return (
     <div className="agent-detail">
       <header className="agent-head">
-        <span className="connect-icon">{iconOf(kind, 20)}</span>
+        <span className="agent-tile"><AppIconTile name={k.name} icon={icon} size={44} />{live && <span className="agent-live-dot" aria-hidden />}</span>
         <div className="agent-title">
           <strong>{k.name}</strong>
-          <span className="muted small-text">{how} · connected {new Date(k.created).toLocaleDateString()}</span>
+          <span className={`agent-status small-text${live ? " live" : ""}`}><span className="agent-status-dot" aria-hidden />{status}</span>
+          <span className="muted small-text">{how} · added {new Date(k.created).toLocaleDateString()}</span>
         </div>
         <div className="agent-actions">
           <button className="button small" onClick={onChange}><SlidersHorizontal size={14} /> Change what it can use</button>
@@ -400,6 +421,18 @@ function AgentDetail({ k, kind, uses, stale, secrets, onChange, onRevoke, onReco
           </button>
         </div>
       </header>
+
+      {iconLine && <p className="muted small-text agent-icon-from">{iconLine}</p>}
+
+      {daysLeft !== null && daysLeft <= 7 && (
+        <div className="agent-callout" role="status">
+          <AlertTriangle size={18} />
+          <div>
+            <strong>{daysLeft <= 1 ? "This key expires today" : `This key expires in ${daysLeft} days`}</strong>
+            <span className="muted small-text">After that, {k.name} can't use your secrets. Choose Change what it can use to give it more time.</span>
+          </div>
+        </div>
+      )}
 
       {otherKeylo && (
         <div className="agent-callout" role="status">
@@ -485,5 +518,35 @@ function SnippetDialog({ info, name, token, onClose }: { info: AppInfo; name: st
       </div>
       <p className="muted small-text">This is the only time the key is shown. Keep it in {name}'s user settings, never in a project file that could be committed.</p>
     </Modal>
+  );
+}
+/** The strip at the top of Agents: who's connected right now, and the way to cut them all off. */
+function ConnectedNow({ run, onLock, servers, agents, sandboxes, onSelect }: {
+  run: Run;
+  onLock: () => Promise<void>;
+  servers: number;
+  agents: { k: AccessKey; kind: Kind; live: Live }[];
+  sandboxes: SandboxSummary[];
+  onSelect: (s: Selection) => void;
+}) {
+  const any = agents.length + sandboxes.length > 0;
+  return (
+    <section className="agents-now" aria-label="Connected now">
+      <span className={`agents-now-title${any ? "" : " idle"}`}><span className="agents-now-dot" aria-hidden />{any ? "Connected now" : "Nothing connected"}</span>
+      <div className="agents-now-chips">
+        {agents.map(({ k, kind, live }) => (
+          <button key={k.id} type="button" className="agents-now-chip" onClick={() => onSelect({ kind: "key", id: k.id })}
+            title={`Connected since ${clock(live.since)}`}>
+            <AgentIconTile programId={programIdOf(kind)} name={k.name} livePath={live.parentPath} size={22} />{k.name}
+          </button>
+        ))}
+        {sandboxes.map((s) => (
+          <button key={s.id} type="button" className="agents-now-chip" onClick={() => onSelect({ kind: "sandbox", id: s.id })}>
+            <LetteredTile name={s.title} size={22} />{s.title}
+          </button>
+        ))}
+      </div>
+      <LockDisconnect run={run} onLock={onLock} servers={servers} />
+    </section>
   );
 }

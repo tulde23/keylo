@@ -77,7 +77,7 @@ function toEntry(row: AuditRow, i: number): Entry {
  * approval. Filter by who, which app or key, what it did and when, search everything, and group by
  * day, secret, who or program.
  */
-export default function ActivityView({ run, version }: { run: Run; version: number }) {
+export default function ActivityView({ run, version, search }: { run: Run; version: number; search?: { q: string; nonce: number } | null }) {
   const toast = useToast();
   const [rows, setRows] = useState<AuditRow[] | null>(null);
   const [keys, setKeys] = useState<AccessKey[]>([]);
@@ -89,6 +89,11 @@ export default function ActivityView({ run, version }: { run: Run; version: numb
   const [op, setOp] = useState("");
   const [range, setRange] = useState<Range>("all");
   const [group, setGroup] = useState<Group>("day");
+  // Opened from another page for one thing (an app on the Apps page): start with it searched.
+  useEffect(() => {
+    if (search) { setQ(search.q); setWho("all"); setWhat("all"); setActor(""); setOp(""); setRange("all"); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search?.nonce]);
 
   useEffect(() => {
     run(() => api.audit(2000)).then((r) => setRows(r ?? []));
@@ -156,7 +161,7 @@ export default function ActivityView({ run, version }: { run: Run; version: numb
       && (who === "all" || (who === "you" ? e.kind === "you" : who === "agents" ? e.kind === "agent" || e.kind === "approved" : e.kind === "approved"))
       && (!actor || e.actor === actor)
       && (!op || e.row.operation === op)
-      && (!needle || [e.actor, e.program, e.verb, e.row.operation, e.row.via, ...subjectsOf(e.row), ...e.row.fields, ...e.row.chain].some((s) => s.toLowerCase().includes(needle))));
+      && (!needle || [e.actor, e.program, e.verb, e.row.operation, e.row.via, e.row.key ?? "", ...subjectsOf(e.row), ...e.row.fields, ...e.row.chain].some((s) => s.toLowerCase().includes(needle))));
   }, [entries, q, what, who, actor, op, range]);
 
   const filtered = q.trim() !== "" || what !== "all" || who !== "all" || !!actor || !!op || range !== "all";

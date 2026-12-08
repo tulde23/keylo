@@ -116,6 +116,32 @@ pub async fn program_icon(state: State<'_, AppState>, path: String) -> Res<Optio
     tauri::async_runtime::spawn_blocking(move || icon_of(&path, None)).await.map_err(|e| e.to_string())
 }
 
+/// The program of a connected AI app (an MCP client's id, or `claude-code`), for its icon on the
+/// Agents page: its usual install folder or command first, else the system's list of installed apps.
+/// With no id (a plain access key), `name` is looked up in that list, by its exact name.
+#[tauri::command]
+pub async fn agent_program(state: State<'_, AppState>, id: Option<String>, name: String) -> Res<Option<String>> {
+    require_unlocked(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(p) = id.as_deref().and_then(keylo_core::mcp_clients::find_program) {
+            return Some(p.to_string_lossy().into_owned());
+        }
+        let names: Vec<String> = match id.as_deref() {
+            Some(id) => keylo_core::mcp_clients::program_hints(id).map(|h| h.names.iter().map(|n| n.to_string()).collect()).unwrap_or_default(),
+            None => vec![name],
+        };
+        if names.iter().all(|n| n.trim().is_empty()) {
+            return None;
+        }
+        os_apps::installed()
+            .into_iter()
+            .find(|a| names.iter().any(|n| n.trim().eq_ignore_ascii_case(a.name.trim())) && Path::new(&a.program).is_file())
+            .map(|a| a.program)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 /// The installed apps, from the system's own list (filtered in the UI).
 #[tauri::command]
 pub async fn installed_apps(state: State<'_, AppState>) -> Res<Vec<InstalledApp>> {

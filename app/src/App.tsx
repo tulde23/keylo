@@ -68,6 +68,9 @@ function Shell() {
   const openSettings = (tab: "general" | "about" | "sync") => { setSettingsTab(tab); setView("settings"); setQuery(""); setSelected(null); };
   const [securityTab, setSecurityTab] = useState<SecurityTab>("score");
   const showSecurity = (tab: SecurityTab = "score") => { setSecurityTab(tab); setView("security"); setQuery(""); setSelected(null); };
+  // Activity, opened from another page with a search already in it (an app's name, say).
+  const [activitySearch, setActivitySearch] = useState<{ q: string; nonce: number } | null>(null);
+  const showActivityFor = (q: string) => { setActivitySearch({ q, nonce: Date.now() }); showSecurity("activity"); };
   const [dropping, setDropping] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [launch, setLaunch] = useState<LaunchRequest | null>(null);
@@ -464,9 +467,9 @@ function Shell() {
         ) : view === "agents" ? (
           <AgentsView info={info} secrets={secrets} types={types} categories={categories} categoryOf={categoryOf} run={run} version={dataVersion} launch={launch} onApps={() => go("apps")} onLock={lock} />
         ) : view === "apps" ? (
-          <AppsView info={info} secrets={secrets} types={types} categories={categories} run={run} version={dataVersion} />
+          <AppsView info={info} secrets={secrets} types={types} categories={categories} run={run} version={dataVersion} onOpenActivity={showActivityFor} />
         ) : view === "security" || view === "activity" ? (
-          <SecurityView run={run} version={dataVersion} tab={view === "activity" ? "activity" : securityTab}
+          <SecurityView run={run} version={dataVersion} tab={view === "activity" ? "activity" : securityTab} activitySearch={activitySearch}
             onTab={(t) => { setSecurityTab(t); setView("security"); }} onOpenSecret={setSelected} />
         ) : view === "settings" ? (
           <SettingsView

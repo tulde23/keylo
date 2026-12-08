@@ -976,6 +976,8 @@ export const api = {
   launchApp: (id: string) => invoke<void>("launch_app", { id }),
   appIcon: (id: string) => invoke<ProgramIcon | null>("app_icon", { id }),
   programIcon: (path: string) => invoke<ProgramIcon | null>("program_icon", { path }),
+  /** A connected AI app's program (a client id, or "claude-code"; none: a plain key, found by name). */
+  agentProgram: (id: string | null, name: string) => invoke<string | null>("agent_program", { id, name }),
   audit: (limit: number) => invoke<AuditRow[]>("audit_log", { limit }),
   generatePassword: (length: number, symbols: boolean) => invoke<string>("generate_password", { length, symbols }),
   generatePassphrase: (words: number) => invoke<string>("generate_passphrase", { words }),
@@ -1072,6 +1074,8 @@ export interface KeyloProcess {
   /** The app that started it ("Claude Code", "cmd.exe"); null when that app has ended. */
   parent: string | null;
   parentPid: number | null;
+  /** That app's program file, when it could be read. */
+  parentPath: string | null;
 }
 
 export interface StopReport {

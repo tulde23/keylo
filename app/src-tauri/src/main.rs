@@ -154,6 +154,7 @@ fn main() {
             apps::launch_app,
             apps::app_icon,
             apps::program_icon,
+            apps::agent_program,
             commands::audit_log,
             commands::generate_password,
             commands::generate_passphrase,
