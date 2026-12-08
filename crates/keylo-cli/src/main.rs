@@ -1797,7 +1797,24 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     // Register the sandbox, so every Keylo process inside it accepts only its key (an app's standing
     // key read from its settings, or your unlock, doesn't widen it). Removed when this returns.
     let expires = key.expires.map(|e| e.with_timezone(&chrono::Utc)).unwrap_or_else(|| chrono::Utc::now() + chrono::Duration::days(days.into()));
-    let lock = match keylo_core::sandbox_lock::register(&key_id, std::process::id(), expires) {
+    // Windows: this shell and everything the sandbox starts go in a job object a process inside can't
+    // leave or loosen, so clearing the environment and detaching from the process tree doesn't take a
+    // process outside (see keylo_core::sandbox_lock).
+    let sandbox_id = keylo_core::sandbox_lock::new_id();
+    let job = if cfg!(windows) {
+        let name = format!(r"Local\KeyloSandbox-{sandbox_id}");
+        match keylo_platform::enter_sandbox_job(&name) {
+            Ok(true) => Some(name),
+            Ok(false) => None,
+            Err(e) => {
+                info(&color::yellow(&format!("⚠ {e}. The sandbox falls back to the process tree to tell what's inside it.")));
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let lock = match keylo_core::sandbox_lock::register_as(&paths::data_dir(), &sandbox_id, &key_id, std::process::id(), expires, job) {
         Ok(l) => l,
         Err(e) => {
             let _ = c.config.revoke_key(&key_id);

@@ -887,6 +887,18 @@ impl ProcessAncestry for PsAncestry {
         }
         chain
     }
+    fn is_running(&self, pid: u32) -> Option<bool> {
+        // kill(pid, 0): 0 = running; EPERM = running as someone else; ESRCH = gone.
+        let r = unsafe { libc::kill(pid as libc::pid_t, 0) };
+        if r == 0 {
+            return Some(true);
+        }
+        match std::io::Error::last_os_error().raw_os_error() {
+            Some(libc::ESRCH) => Some(false),
+            Some(libc::EPERM) => Some(true),
+            _ => None,
+        }
+    }
 }
 
 /// The MCP server's approval without the app: an alert from keylo-mac. 10 deny, 11 once, 12 always.

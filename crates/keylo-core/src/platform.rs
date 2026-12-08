@@ -184,6 +184,15 @@ pub struct AncestorProcess {
 /// The chain of processes that started this one (parent first), for the audit log.
 pub trait ProcessAncestry: Send + Sync {
     fn current(&self, max_depth: usize) -> Vec<AncestorProcess>;
+    /// Whether process `pid` is running (None: can't tell here).
+    fn is_running(&self, _pid: u32) -> Option<bool> {
+        None
+    }
+    /// Whether this process belongs to the named job object `name` (Windows; `keylo shell` puts its
+    /// sandbox in one). False where there are no job objects.
+    fn in_job(&self, _name: &str) -> bool {
+        false
+    }
 }
 
 /// Everything Keylo needs from the operating system.

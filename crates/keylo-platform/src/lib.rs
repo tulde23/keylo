@@ -299,6 +299,18 @@ pub fn approval_dialog(title: &str, message: &str, allow_always: bool) -> keylo_
 }
 
 /// True while the screen is locked (or the session is disconnected); false when it can't tell.
+/// Puts this process (`keylo shell`) in a job object named `name` that its sandboxed command can't
+/// leave (Windows). `Ok(false)` where there are no job objects.
+pub fn enter_sandbox_job(name: &str) -> keylo_core::Result<bool> {
+    #[cfg(windows)]
+    return windows_platform::enter_sandbox_job(name).map(|()| true);
+    #[cfg(not(windows))]
+    {
+        let _ = name;
+        Ok(false)
+    }
+}
+
 pub fn is_screen_locked() -> bool {
     #[cfg(windows)]
     return windows_platform::is_screen_locked();
