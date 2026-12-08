@@ -22,12 +22,24 @@
 //! `revocations.json` (it can only remove keys), and bookkeeping goes to `state.json`.
 //!
 //! **Sync.** Folder rules and each secret's rules also arrive from your other devices, where they were
-//! changed in Keylo (and approved there). They apply here without a review: the sync layer notes the
-//! exact content it delivered in a ledger under this device's data protection (`policy-synced.bin`),
-//! which reading honors like a signature. A change made outside Keylo on any device is still caught
-//! there, and isn't sent. The ledger is only as strong as the data protection it's kept under (Basic
-//! strength), and so is the sync key: with sync on, a program running as you that targets Keylo can
-//! change folder and secret rules here without a prompt. See `accept_synced_document`.
+//! changed in Keylo (and approved there). A change that only tightens them (a new or narrower
+//! allowlist, app-only turned on) applies here without a review: the sync layer notes the exact
+//! content it delivered in a ledger under this device's data protection (`policy-synced.bin`), which
+//! reading honors like a signature. A change that loosens them (a wider or removed allowlist, a
+//! folder's rules removed, app-only turned off) is held for review on this device instead
+//! ([`rules_loosen`], [`synced_document_loosens`]): the old rules stay in effect (a secret's are
+//! denied) until you approve it here. A change made outside Keylo on any device is still caught
+//! there, and isn't sent.
+//!
+//! **Sticky protection.** Once protection is on, a record of it (its strength, and a counter per
+//! document) is kept inside the vault ([`crate::platform::CredentialStore`], whose rows the vault
+//! seals and checks as a set). Deleting the presence key and every `.sig`/`.good` file then doesn't
+//! turn protection off: the documents read as untrusted and the most restrictive defaults apply.
+//! Turning protection off takes an approval ([`turn_off`]). Each signature covers a counter that
+//! only goes up, and the vault keeps the highest one per document, so restoring an older document
+//! with its old signature (a revoked access key, say) is caught as a change made outside Keylo.
+//! The record is as strong as the vault's own protection (with a passphrase or Windows Hello unlock,
+//! stronger than the data protection the files use).
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -62,6 +74,10 @@ const BASIC_KEY_FILE: &str = "policy-basic.key";
 const BASIC_ENTROPY: &[u8] = b"keylo-policy-basic:v1";
 const CERT_TAG: &[u8] = b"keylo-policy-cert:v1\0";
 const DOC_TAG: &[u8] = b"keylo-policy-doc:v1\0";
+/// Version 2 signatures: the document's label, its counter and its bytes.
+const DOC_TAG_V2: &[u8] = b"keylo-policy-doc:v2\0";
+/// The vault entry recording that protection is on (see the module docs, "Sticky protection").
+const MARKER_PREFIX: &str = "KeyloPolicyState:";
 /// How long one approval may sign for: long enough for the change it approved.
 const SESSION_SECONDS: i64 = 120;
 
@@ -86,6 +102,9 @@ pub struct Signature {
     pub cert: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cert_sig: Option<String>,
+    /// Version 2: the document's counter, which only goes up (see the module docs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counter: Option<u64>,
     pub sig: String,
 }
 
@@ -143,13 +162,114 @@ fn key_id_of(bytes: &[u8]) -> String {
 /// The strength this machine requires: Presence once a presence key exists (made by approving a
 /// change), otherwise Basic.
 pub fn required() -> Strength {
+    required_in(&paths::data_dir())
+}
+
+/// [`required`] for the documents in `dir`: also Presence once the vault records that presence was
+/// required here, even with the presence key gone (deleting it needs no gesture). Its signatures
+/// then can't verify, so policy fails closed until you approve with a new key.
+pub fn required_in(dir: &Path) -> Strength {
     // `exists`, not `public_key`: a key that's there but unreadable right now still requires
     // presence (its signatures then fail to verify, so policy fails closed rather than accepting
     // basic signatures).
-    if presence_key().is_some_and(|k| k.exists()) {
-        Strength::Presence
-    } else {
-        Strength::Basic
+    if presence_key_exists() {
+        return Strength::Presence;
+    }
+    match marker(dir) {
+        MarkerRead::Known(Some(m)) if m.strength == Strength::Presence => Strength::Presence,
+        _ => Strength::Basic,
+    }
+}
+
+fn presence_key_exists() -> bool {
+    presence_key().is_some_and(|k| k.exists())
+}
+
+// ---- the record in the vault (sticky protection, counters) ----
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Marker {
+    v: u32,
+    strength: Strength,
+    /// The highest counter signed per document.
+    #[serde(default)]
+    counters: BTreeMap<String, u64>,
+    /// The sync ledger's counter (see `Synced::n`).
+    #[serde(default)]
+    ledger: u64,
+}
+
+enum MarkerRead {
+    /// What the vault holds (`None`: no record, protection was never on here).
+    Known(Option<Marker>),
+    /// The vault can't be read right now (locked): callers keep to what the files say.
+    Unknown,
+}
+
+static MARKERS: Mutex<Vec<(PathBuf, Option<Marker>, std::time::Instant)>> = Mutex::new(Vec::new());
+/// How long a read of the record is reused (it changes only with signed writes and syncs).
+const MARKER_TTL: std::time::Duration = std::time::Duration::from_secs(5);
+
+fn marker_target(dir: &Path) -> String {
+    let dir = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
+    format!("{MARKER_PREFIX}{}", key_id_of(dir.to_string_lossy().to_lowercase().as_bytes()))
+}
+
+fn marker(dir: &Path) -> MarkerRead {
+    if let Some((_, m, _)) = MARKERS.lock().unwrap().iter().find(|(d, _, at)| d == dir && at.elapsed() < MARKER_TTL) {
+        return MarkerRead::Known(m.clone());
+    }
+    if !platform::is_installed() {
+        return MarkerRead::Unknown;
+    }
+    let read = match platform::current().credentials().read(&marker_target(dir)) {
+        Ok(Some(c)) => serde_json::from_slice::<Marker>(&c.blob).ok(),
+        Ok(None) => None,
+        Err(_) => return MarkerRead::Unknown,
+    };
+    remember_marker(dir, read.clone());
+    MarkerRead::Known(read)
+}
+
+fn remember_marker(dir: &Path, m: Option<Marker>) {
+    let mut cache = MARKERS.lock().unwrap();
+    cache.retain(|(d, _, _)| d != dir);
+    cache.push((dir.to_path_buf(), m, std::time::Instant::now()));
+}
+
+/// Changes the record (creating it); a vault that can't be written now is skipped (logged).
+fn update_marker(dir: &Path, f: impl FnOnce(&mut Marker)) {
+    let (mut m, existed) = match marker(dir) {
+        MarkerRead::Known(Some(m)) => (m, true),
+        MarkerRead::Known(None) => (Marker { v: 1, strength: Strength::Basic, counters: BTreeMap::new(), ledger: 0 }, false),
+        MarkerRead::Unknown => return,
+    };
+    let before = m.clone();
+    f(&mut m);
+    if existed && m == before {
+        return;
+    }
+    let blob = serde_json::to_vec(&m).unwrap();
+    match platform::current().credentials().write(&marker_target(dir), &blob, None, Some("Keylo policy protection"), &BTreeMap::new()) {
+        Ok(()) => remember_marker(dir, Some(m)),
+        Err(e) => crate::diag::warn("policy", format!("couldn't record policy protection in the vault: {e}")),
+    }
+}
+
+/// Records that protection is on here at `strength` (at least), once.
+fn note_protected(dir: &Path, strength: Strength) {
+    match marker(dir) {
+        MarkerRead::Known(Some(m)) if m.strength >= strength => {}
+        MarkerRead::Known(_) => update_marker(dir, |m| m.strength = m.strength.max(strength)),
+        MarkerRead::Unknown => {}
+    }
+}
+
+fn counter_floor(dir: &Path, label: &str) -> u64 {
+    match marker(dir) {
+        MarkerRead::Known(Some(m)) => m.counters.get(label).copied().unwrap_or(0),
+        _ => 0,
     }
 }
 
@@ -186,6 +306,10 @@ pub fn authorize(owner: isize, message: &str, prompt_off: bool) -> Result<()> {
             return Err(Error::msg("The presence key's signature didn't verify."));
         }
         *SESSION.lock().unwrap() = Some(Session { strength: Strength::Presence, expires, key_id: key_id_of(&public), eph: Some((eph, cert, cert_sig)) });
+        // From now on presence stays required here, even if the key is later deleted.
+        if enabled_in(&paths::data_dir()) || !upgrading.is_empty() {
+            note_protected(&paths::data_dir(), Strength::Presence);
+        }
         // secret-policy.json is one of the documents, so each secret's policy is re-signed here too.
         // What sync delivered is signed now as well, at the new strength.
         for (path, bytes) in upgrading {
@@ -372,11 +496,13 @@ pub fn rename_secret_policy_in(dir: &Path, from: &str, to: &str) -> Result<()> {
 // ---- policy that arrived by sync ----
 //
 // A change made in Keylo on one of your synced devices was approved there. When it arrives here by
-// sync (in a device file sealed with the vault key, so only a device holding that key wrote it), it
+// sync (in a device file signed by a device the vault trusts), a change that only tightens rules
 // takes effect without a review: its content is noted in a ledger kept under this device's data
 // protection, and reading honors the ledger as it honors a signature. The ledger names exact content
 // (a document's signed part, a secret's policy digest), so anything else, such as a hand edit made
 // afterwards, is still caught. A signed write here supersedes the ledger's entries for what it signs.
+// A change that loosens rules isn't noted: it's held for review here (`hold_synced_*`), because the
+// device that sent it may be one a program running as you took over.
 
 const SYNCED_FILE: &str = "policy-synced.bin";
 /// The policy documents sync carries. Only these can be vouched for by the ledger: access keys
@@ -392,22 +518,47 @@ struct Synced {
     /// Secret (lowercased) → its policy digest as it arrived ("": no policy).
     #[serde(default)]
     secrets: BTreeMap<String, String>,
+    /// Documents sync delivered with looser rules, held for review: label → the device it came from.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    held_docs: BTreeMap<String, String>,
+    /// Secrets (lowercased) likewise.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    held_secrets: BTreeMap<String, String>,
+    /// Goes up with every save; the vault keeps the highest, so an older copy of this file put back
+    /// counts for nothing.
+    #[serde(default)]
+    n: u64,
 }
 
 fn load_synced(dir: &Path) -> Synced {
     let Ok(data) = fs::read(dir.join(SYNCED_FILE)) else { return Synced::default() };
-    platform::current().data_protector().unprotect(&data, SYNCED_ENTROPY).ok().and_then(|p| serde_json::from_slice(&p).ok()).unwrap_or_default()
+    let s: Synced = platform::current().data_protector().unprotect(&data, SYNCED_ENTROPY).ok().and_then(|p| serde_json::from_slice(&p).ok()).unwrap_or_default();
+    if let MarkerRead::Known(Some(m)) = marker(dir) {
+        if s.n < m.ledger {
+            return Synced::default(); // an older copy: what it vouches for no longer counts
+        }
+    }
+    s
 }
 
 fn save_synced(dir: &Path, s: &Synced) -> Result<()> {
     let path = dir.join(SYNCED_FILE);
-    if s.docs.is_empty() && s.secrets.is_empty() {
+    if s.docs.is_empty() && s.secrets.is_empty() && s.held_docs.is_empty() && s.held_secrets.is_empty() {
         let _ = fs::remove_file(path);
         return Ok(());
     }
     fs::create_dir_all(dir)?;
-    let protected = platform::current().data_protector().protect(&serde_json::to_vec(s).unwrap(), SYNCED_ENTROPY)?;
-    write_atomic(&path, &protected)
+    let floor = match marker(dir) {
+        MarkerRead::Known(Some(m)) => m.ledger,
+        _ => 0,
+    };
+    let n = s.n.max(floor) + 1;
+    let mut out = serde_json::to_value(s).unwrap();
+    out["n"] = serde_json::json!(n);
+    let protected = platform::current().data_protector().protect(&serde_json::to_vec(&out).unwrap(), SYNCED_ENTROPY)?;
+    write_atomic(&path, &protected)?;
+    update_marker(dir, |m| m.ledger = m.ledger.max(n));
+    Ok(())
 }
 
 fn update_synced(dir: &Path, f: impl FnOnce(&mut Synced)) -> Result<()> {
@@ -430,11 +581,17 @@ fn synced_doc(dir: &Path, label: &str) -> Option<Option<Vec<u8>>> {
 
 /// Takes a policy document that arrived by sync from a paired device (`None`: sync deleted it) as
 /// made in Keylo: it reads as verified here, with no approval. The caller writes the file itself.
+/// The caller checks first that it doesn't loosen the rules here ([`synced_document_loosens`]; a
+/// change that does is held for review, [`hold_synced_document`]). Whatever the caller does, sync
+/// can never delete `categories.json` into a verified empty one while folders have rules.
 pub fn accept_synced_document(path: &Path, bytes: Option<&[u8]>) -> Result<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
     let label = label_of(path);
     if !SYNCED_DOCUMENTS.contains(&label.as_str()) || !enabled_in(dir) {
         return Ok(());
+    }
+    if bytes.is_none() && synced_document_loosens(path, None, &|_| true) {
+        return Err(Error::msg(format!("Another device deleted the {} here; that waits for your review", describe(&label))));
     }
     let part = bytes.map(|b| covered(&label, b));
     // What the signature here already covers needs no entry.
@@ -443,6 +600,7 @@ pub fn accept_synced_document(path: &Path, bytes: Option<&[u8]>) -> Result<()> {
         None => false,
     };
     update_synced(dir, |s| {
+        s.held_docs.remove(&label);
         if signed {
             s.docs.remove(&label);
         } else {
@@ -454,6 +612,7 @@ pub fn accept_synced_document(path: &Path, bytes: Option<&[u8]>) -> Result<()> {
 }
 
 /// Takes a secret's policy that arrived by sync (its [`secret_digest`]; "" for none) as made in Keylo.
+/// The caller checks first that it doesn't loosen the rules here ([`rules_loosen`]).
 pub fn accept_synced_secret(dir: &Path, name: &str, digest: &str) -> Result<()> {
     if !enabled_in(dir) {
         return Ok(());
@@ -462,11 +621,108 @@ pub fn accept_synced_secret(dir: &Path, name: &str, digest: &str) -> Result<()> 
     let signed = signed_secret_policies(dir).0;
     let matches = signed.get(&key).map(String::as_str).unwrap_or("") == digest;
     update_synced(dir, |s| {
+        s.held_secrets.remove(&key);
         if matches {
             s.secrets.remove(&key);
         } else {
             s.secrets.insert(key, digest.to_string());
         }
+    })
+}
+
+/// Notes a document sync delivered with looser rules (written to disk unaccepted, so it reads as
+/// changed outside Keylo and the last good rules apply until you review it). `from`: the device.
+pub fn hold_synced_document(path: &Path, from: &str) -> Result<()> {
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let label = label_of(path);
+    update_synced(dir, |s| drop(s.held_docs.insert(label, from.to_string())))
+}
+
+/// Notes a secret whose looser rules sync delivered (stored unsigned, so it's denied until you
+/// review it). `from`: the device.
+pub fn hold_synced_secret(dir: &Path, name: &str, from: &str) -> Result<()> {
+    let key = name.trim().to_lowercase();
+    update_synced(dir, |s| drop(s.held_secrets.insert(key, from.to_string())))
+}
+
+/// What sync delivered with looser rules and is held for review here.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeldBySync {
+    /// Document label → the device it came from.
+    pub documents: BTreeMap<String, String>,
+    /// Secret name (lowercased) → the device it came from.
+    pub secrets: BTreeMap<String, String>,
+}
+
+pub fn held_by_sync(dir: &Path) -> HeldBySync {
+    let s = load_synced(dir);
+    HeldBySync { documents: s.held_docs.clone(), secrets: s.held_secrets.clone() }
+}
+
+fn rule_set(rules: &[String]) -> std::collections::BTreeSet<String> {
+    rules.iter().map(|r| r.trim().to_ascii_lowercase()).filter(|r| !r.is_empty()).collect()
+}
+
+/// Whether an allowlist change lets more through: an allowlist removed, or a rule added to one (an
+/// empty list allows everything).
+fn allowlist_loosens(old: &[String], new: &[String]) -> bool {
+    let (old, new) = (rule_set(old), rule_set(new));
+    !old.is_empty() && (new.is_empty() || !new.is_subset(&old))
+}
+
+/// Whether a secret's rules changing from `old` to `new` (egress, commands, app-only choice) lets
+/// more through: an allowlist widened or removed, or app-only turned off. Tightening, or no change,
+/// is false.
+pub fn rules_loosen(old: (&[String], &[String], Option<&str>), new: (&[String], &[String], Option<&str>)) -> bool {
+    let vis_old = crate::visibility::normalize(old.2);
+    let vis_new = crate::visibility::normalize(new.2);
+    let app = Some(crate::visibility::APP);
+    let visibility_loosens = (vis_old == app && vis_new != app) || (vis_old.is_none() && vis_new.is_some() && vis_new != app);
+    allowlist_loosens(old.0, new.0) || allowlist_loosens(old.1, new.1) || visibility_loosens
+}
+
+/// The folder rules a covered part of `categories.json` holds: folder → (egress, commands, app-only).
+fn folder_rules(part: &[u8]) -> BTreeMap<String, (Vec<String>, Vec<String>, bool)> {
+    let map: BTreeMap<String, serde_json::Value> = serde_json::from_slice(part).unwrap_or_default();
+    let list = |v: Option<&serde_json::Value>| -> Vec<String> {
+        v.and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default()
+    };
+    map.into_iter()
+        .map(|(name, p)| {
+            let app = p.get("appOnly").and_then(serde_json::Value::as_bool).unwrap_or(false);
+            (name.to_lowercase(), (list(p.get("egress")), list(p.get("commands")), app))
+        })
+        .collect()
+}
+
+/// Whether a policy document arriving by sync (`None`: deleted) would loosen what's in effect here
+/// now: for `categories.json`, a folder's allowlist widened or removed, app-only turned off, or a
+/// folder with rules gone while secrets still live in it (`in_use`, by lowercased folder path: a
+/// renamed folder's secrets have moved by then). Always false before protection is on (nothing is
+/// reviewed then).
+pub fn synced_document_loosens(path: &Path, incoming: Option<&[u8]>, in_use: &dyn Fn(&str) -> bool) -> bool {
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let label = label_of(path);
+    if !enabled_in(dir) {
+        return false;
+    }
+    if label != "categories.json" {
+        return true; // no other document comes by sync
+    }
+    let current = match read(path) {
+        Ok((bytes, Status::Verified | Status::Unprotected | Status::Restored)) => covered(&label, bytes.as_deref().unwrap_or(b"{}")),
+        // Nothing here can be trusted: only a change a review approves applies.
+        _ => return true,
+    };
+    let new = covered(&label, incoming.unwrap_or(b"{}"));
+    if new == b"<invalid>" {
+        return true;
+    }
+    let (old, new) = (folder_rules(&current), folder_rules(&new));
+    old.iter().any(|(folder, (e, c, app))| match new.get(folder) {
+        None => (!e.is_empty() || !c.is_empty() || *app) && in_use(folder),
+        Some((ne, nc, napp)) => allowlist_loosens(e, ne) || allowlist_loosens(c, nc) || (*app && !napp),
     })
 }
 
@@ -573,39 +829,52 @@ fn presence_window_holds(alg: PresenceAlg, public: &[u8], t: &WindowToken) -> bo
     t.expires <= approved_until + WINDOW_MAX_SECONDS && UnparsedPublicKey::new(&sig::ED25519, eph).verify(&window_message(t.expires), &sig).is_ok()
 }
 
-fn message(label: &str, bytes: &[u8]) -> Vec<u8> {
-    let mut m = DOC_TAG.to_vec();
+/// What a signature covers: the document's label and bytes, and from version 2 its counter.
+fn message(label: &str, counter: Option<u64>, bytes: &[u8]) -> Vec<u8> {
+    let mut m = if counter.is_some() { DOC_TAG_V2.to_vec() } else { DOC_TAG.to_vec() };
     m.extend_from_slice(label.as_bytes());
     m.push(0);
+    if let Some(c) = counter {
+        m.extend_from_slice(&c.to_be_bytes());
+    }
     m.extend_from_slice(bytes);
     m
 }
 
-/// Signs `bytes` as document `label`. Presence needs a live session (an approval in this process,
-/// moments ago); Basic signs without one, since a Basic key protects nothing a prompt would add.
+/// The counter the next signature of `label` gets: past the vault's record and the signature there.
+fn next_counter(dir: &Path, label: &str) -> u64 {
+    let on_disk = read_sig(&dir.join(label)).and_then(|s| s.counter).unwrap_or(0);
+    counter_floor(dir, label).max(on_disk).saturating_add(1)
+}
+
+/// Signs `bytes` as document `label`, with its next counter. Presence needs a live session (an
+/// approval in this process, moments ago); Basic signs without one, since a Basic key protects
+/// nothing a prompt would add.
 pub fn sign(dir: &Path, label: &str, bytes: &[u8]) -> Result<Signature> {
-    let msg = message(label, bytes);
+    let counter = next_counter(dir, label);
+    let msg = message(label, Some(counter), bytes);
     let now = Utc::now();
     let guard = SESSION.lock().unwrap();
     let live = guard.as_ref().filter(|s| s.expires > now);
-    if required() == Strength::Presence || live.is_some_and(|s| s.strength == Strength::Presence) {
+    if required_in(dir) == Strength::Presence || live.is_some_and(|s| s.strength == Strength::Presence) {
         let s = live.filter(|s| s.strength == Strength::Presence).ok_or_else(|| {
             Error::AccessDenied(format!("This change has to be approved with {} first.", crate::gate::verifier_name()))
         })?;
         let (eph, cert, cert_sig) = s.eph.as_ref().unwrap();
         return Ok(Signature {
-            v: 1,
+            v: 2,
             strength: Strength::Presence,
             key_id: s.key_id.clone(),
             signed_at: now.to_rfc3339(),
             cert: Some(B64.encode(cert)),
             cert_sig: Some(B64.encode(cert_sig)),
+            counter: Some(counter),
             sig: B64.encode(eph.sign(&msg).as_ref()),
         });
     }
     drop(guard);
     let key = basic_key_in(dir)?;
-    Ok(Signature { v: 1, strength: Strength::Basic, key_id: "basic".into(), signed_at: now.to_rfc3339(), cert: None, cert_sig: None, sig: B64.encode(hmac(&key, &msg)) })
+    Ok(Signature { v: 2, strength: Strength::Basic, key_id: "basic".into(), signed_at: now.to_rfc3339(), cert: None, cert_sig: None, counter: Some(counter), sig: B64.encode(hmac(&key, &msg)) })
 }
 
 fn hmac(key: &[u8], msg: &[u8]) -> Vec<u8> {
@@ -656,12 +925,17 @@ fn verify_presence(alg: PresenceAlg, public: &[u8], data: &[u8], signature: &[u8
 }
 
 /// Whether `s` is a valid signature of `bytes` as `label`, at the strength this machine requires.
+/// A signature older than the newest one the vault recorded for `label` is a rollback (an older
+/// copy put back) and doesn't verify.
 pub fn verify(dir: &Path, label: &str, bytes: &[u8], s: &Signature) -> bool {
-    if s.strength < required() {
+    if s.strength < required_in(dir) {
         return false; // a downgrade: Basic can be forged by anything that runs as you
     }
+    if s.counter.unwrap_or(0) < counter_floor(dir, label) {
+        return false;
+    }
     let Ok(raw) = B64.decode(&s.sig) else { return false };
-    let msg = message(label, bytes);
+    let msg = message(label, s.counter, bytes);
     match s.strength {
         Strength::Basic => basic_key_in(dir).is_ok_and(|k| {
             let expected = hmac(&k, &msg);
@@ -700,9 +974,49 @@ fn label_of(path: &Path) -> String {
     path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// Whether policy protection is on in `dir`: any document has a signature, or a presence key exists.
+/// Whether policy protection is on in `dir`: any document has a signature, a presence key exists,
+/// or the vault records that protection was turned on here (so deleting the key and the signature
+/// files doesn't turn it off: see the module docs). The first time protection is seen on, the
+/// vault records it.
 pub fn enabled_in(dir: &Path) -> bool {
-    required() == Strength::Presence || DOCUMENTS.iter().any(|d| sig_path(&dir.join(d)).exists() || good_path(&dir.join(d)).exists())
+    let key = presence_key_exists();
+    if key || DOCUMENTS.iter().any(|d| sig_path(&dir.join(d)).exists() || good_path(&dir.join(d)).exists()) {
+        note_protected(dir, if key { Strength::Presence } else { Strength::Basic });
+        return true;
+    }
+    matches!(marker(dir), MarkerRead::Known(Some(_)))
+}
+
+/// Turns policy protection off, deliberately: removes every signature and good copy, the sync
+/// ledger, the vault's record and the presence key, so documents read as they are again. Needs a
+/// live approval ([`authorize`]); the caller asks for it with this change named.
+pub fn turn_off() -> Result<()> {
+    if !live_session() {
+        return Err(Error::AccessDenied("Approve turning policy protection off first.".into()));
+    }
+    let dir = paths::data_dir();
+    turn_off_in(&dir)?;
+    if let Some(k) = presence_key().filter(|k| k.exists()) {
+        k.remove()?;
+    }
+    crate::changes::record(&dir, crate::changes::Change::new("settings").fields(&["policyProtection"]));
+    end_session();
+    Ok(())
+}
+
+fn turn_off_in(dir: &Path) -> Result<()> {
+    for d in DOCUMENTS {
+        let path = dir.join(d);
+        let _ = fs::remove_file(sig_path(&path));
+        let _ = fs::remove_file(good_path(&path));
+    }
+    let _ = fs::remove_file(dir.join(SYNCED_FILE));
+    if platform::is_installed() {
+        platform::current().credentials().delete(&marker_target(dir))?;
+    }
+    remember_marker(dir, None);
+    REPORTED.lock().unwrap().clear();
+    Ok(())
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
@@ -757,10 +1071,21 @@ fn write_one(path: &Path, bytes: &[u8]) -> Result<()> {
     let envelope = serde_json::to_vec_pretty(&s).unwrap();
     write_atomic(path, bytes)?;
     write_atomic(&sig_path(path), &envelope)?;
+    let counter = s.counter;
     let good = serde_json::to_vec(&Good { signature: s, content: B64.encode(&part) }).unwrap();
     write_atomic(&good_path(path), &good)?;
+    // The vault keeps the newest counter, so an older copy put back doesn't verify.
+    if let Some(c) = counter {
+        update_marker(dir, |m| {
+            let e = m.counters.entry(label.clone()).or_insert(0);
+            *e = (*e).max(c);
+        });
+    }
     // The signature now covers this document as it is: what sync delivered before is superseded.
-    update_synced(dir, |s| drop(s.docs.remove(&label)))?;
+    update_synced(dir, |s| {
+        s.docs.remove(&label);
+        s.held_docs.remove(&label);
+    })?;
     REPORTED.lock().unwrap().retain(|r| r != &label);
     Ok(())
 }
@@ -905,14 +1230,23 @@ fn report(label: &str) {
 pub struct DocumentState {
     pub name: String,
     pub status: Status,
+    /// Set when the change waiting for review came by sync and loosens the rules: the device it
+    /// came from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from_sync: Option<String>,
 }
 
 /// Every document's state in the data folder.
 pub fn status() -> Vec<DocumentState> {
     let dir = paths::data_dir();
+    let held = held_by_sync(&dir);
     DOCUMENTS
         .iter()
-        .map(|d| DocumentState { name: d.to_string(), status: read(&dir.join(d)).map(|(_, s)| s).unwrap_or(Status::Untrusted) })
+        .map(|d| {
+            let status = read(&dir.join(d)).map(|(_, s)| s).unwrap_or(Status::Untrusted);
+            let from_sync = held.documents.get(*d).filter(|_| matches!(status, Status::Restored | Status::Untrusted)).cloned();
+            DocumentState { name: d.to_string(), status, from_sync }
+        })
         .collect()
 }
 
@@ -1176,7 +1510,7 @@ mod tests {
         let now = Utc::now().timestamp();
         let (public, mut t) = presence_window(now + 300, now + 120);
         assert!(!window_message(now + 300).starts_with(DOC_TAG));
-        assert!(!message("config.json", &(now + 300).to_be_bytes()).starts_with(WINDOW_TAG));
+        assert!(!message("config.json", Some(1), &(now + 300).to_be_bytes()).starts_with(WINDOW_TAG));
         t.sig = Some(B64.encode([0u8; 64]));
         assert!(!presence_window_holds(PresenceAlg::EcdsaP256Sha256, &public, &t));
     }
@@ -1188,6 +1522,85 @@ mod tests {
         let token = window_token(ends).unwrap();
         assert_eq!(window_token_expires(&token).map(|e| e.timestamp()), Some(ends.timestamp()));
         assert!(window_token_expires(b"{}").is_none());
+    }
+
+    #[test]
+    fn deleting_every_signature_doesnt_turn_protection_off() {
+        let dir = crate::testing::setup();
+        let path = dir.join("config.json");
+        write(&path, br#"{"keys":[]}"#).unwrap();
+        assert!(enabled_in(&dir));
+        // A program deletes every signature and good copy, then writes the settings it wants.
+        for d in DOCUMENTS {
+            let _ = fs::remove_file(sig_path(&dir.join(d)));
+            let _ = fs::remove_file(good_path(&dir.join(d)));
+        }
+        fs::write(&path, br#"{"keys":["evil"]}"#).unwrap();
+        assert!(enabled_in(&dir), "the vault remembers that protection is on");
+        assert_eq!(read(&path).unwrap(), (None, Status::Untrusted), "the most restrictive default applies");
+        // Turning protection off is a deliberate step.
+        turn_off_in(&dir).unwrap();
+        assert!(!enabled_in(&dir));
+        assert_eq!(read(&path).unwrap().1, Status::Unprotected);
+    }
+
+    #[test]
+    fn presence_stays_required_when_the_presence_key_is_deleted() {
+        let dir = crate::testing::setup();
+        let path = dir.join("config.json");
+        write(&path, b"{}").unwrap();
+        assert_eq!(read(&path).unwrap().1, Status::Verified);
+        // As after an approval with Windows Hello whose key a program then deleted (that takes no
+        // gesture): no presence key here, but the vault says presence was required.
+        note_protected(&dir, Strength::Presence);
+        assert_eq!(required_in(&dir), Strength::Presence);
+        // A Basic signature (anything running as you can make one) no longer counts.
+        assert_eq!(read(&path).unwrap().1, Status::Untrusted);
+        let forged = sign(&dir, "config.json", br#"{"keys":["evil"]}"#);
+        assert!(forged.is_err() || !verify(&dir, "config.json", br#"{"keys":["evil"]}"#, &forged.unwrap()));
+    }
+
+    #[test]
+    fn an_older_signed_copy_put_back_is_caught() {
+        let dir = crate::testing::setup();
+        let path = dir.join("config.json");
+        write(&path, br#"{"keys":["revoked-later"]}"#).unwrap();
+        let old = (fs::read(&path).unwrap(), fs::read(sig_path(&path)).unwrap(), fs::read(good_path(&path)).unwrap());
+        write(&path, br#"{"keys":[]}"#).unwrap();
+        assert_eq!(read_sig(&path).unwrap().counter, Some(2));
+        // The old document, signature and good copy, all put back.
+        fs::write(&path, &old.0).unwrap();
+        fs::write(sig_path(&path), &old.1).unwrap();
+        fs::write(good_path(&path), &old.2).unwrap();
+        let (bytes, status) = read(&path).unwrap();
+        assert_eq!(status, Status::Untrusted);
+        assert_eq!(bytes, None);
+    }
+
+    #[test]
+    fn a_signature_from_before_counters_verifies_until_the_first_new_one() {
+        let dir = crate::testing::setup();
+        let path = dir.join("config.json");
+        let key = basic_key_in(&dir).unwrap();
+        let s = Signature { v: 1, strength: Strength::Basic, key_id: "basic".into(), signed_at: Utc::now().to_rfc3339(), cert: None, cert_sig: None, counter: None, sig: B64.encode(hmac(&key, &message("config.json", None, b"{}"))) };
+        fs::write(&path, b"{}").unwrap();
+        fs::write(sig_path(&path), serde_json::to_vec(&s).unwrap()).unwrap();
+        assert_eq!(read(&path).unwrap().1, Status::Verified);
+        write(&path, br#"{"a":1}"#).unwrap();
+        assert!(!verify(&dir, "config.json", b"{}", &s), "older than the newest signature");
+    }
+
+    #[test]
+    fn loosening_and_tightening_rules() {
+        let v = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let none: Vec<String> = vec![];
+        assert!(!rules_loosen((&none, &none, None), (&v(&["a.example"]), &none, None)), "adding an allowlist tightens");
+        assert!(!rules_loosen((&v(&["a.example", "b.example"]), &none, None), (&v(&["A.example"]), &none, None)));
+        assert!(rules_loosen((&v(&["a.example"]), &none, None), (&v(&["a.example", "evil.example"]), &none, None)));
+        assert!(rules_loosen((&v(&["a.example"]), &none, None), (&none, &none, None)), "removing it loosens");
+        assert!(rules_loosen((&none, &v(&["aws"]), None), (&none, &v(&["bash"]), None)));
+        assert!(rules_loosen((&none, &none, Some("app")), (&none, &none, None)));
+        assert!(!rules_loosen((&none, &none, None), (&none, &none, Some("app"))));
     }
 
     #[test]

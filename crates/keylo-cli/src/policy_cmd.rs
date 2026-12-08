@@ -19,7 +19,8 @@ pub fn policy_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
         "accept" => accept(c, args),
         "discard" => discard(c, args),
         "protect" => protect(c, args),
-        other => usage!("Unknown 'keylo policy' action '{other}'. Try: status, review NAME, accept NAME, discard NAME, or protect."),
+        "off" => off(c, args),
+        other => usage!("Unknown 'keylo policy' action '{other}'. Try: status, review NAME, accept NAME, discard NAME, protect, or off."),
     }
 }
 
@@ -125,6 +126,10 @@ fn status(c: &mut Context, args: &Args) -> CliResult<i32> {
             Status::Restored => (color::yellow("!"), color::yellow("changed outside Keylo — the last approved version is in effect")),
             Status::Untrusted => (color::red("✗"), color::red("changed outside Keylo — no approved copy, so the most restrictive default is in effect")),
         };
+        let text = match (&d.from_sync, is_tampered(d.status)) {
+            (Some(from), true) => format!("{text} (looser rules synced from {from})"),
+            _ => text,
+        };
         println!("  {mark} {:<width$}  {text}", d.name);
     }
 
@@ -136,8 +141,12 @@ fn status(c: &mut Context, args: &Args) -> CliResult<i32> {
             any = true;
             println!();
             println!("{}", color::bold(&format!("Secrets whose rules were changed outside Keylo ({n}, denied until reviewed)")));
+            let held = policy::held_by_sync(&dir).secrets;
             for name in names {
-                println!("  {} {name}", color::red("✗"));
+                match held.get(&name.to_lowercase()) {
+                    Some(from) => println!("  {} {name}  {}", color::red("✗"), color::dim(&format!("(looser rules synced from {from})"))),
+                    None => println!("  {} {name}", color::red("✗")),
+                }
             }
         }
         Some((n, None)) => {
@@ -329,6 +338,29 @@ fn discard(c: &mut Context, args: &Args) -> CliResult<i32> {
              or edit the secret in the Keylo app. To keep what's stored: keylo policy accept {name}"
         ),
     }
+}
+
+/// keylo policy off [--yes]: turns protection off on purpose. Deleting the signatures or the presence
+/// key doesn't (protection stays on and fails closed), so this is the only way, and it's yours alone.
+fn off(c: &mut Context, args: &Args) -> CliResult<i32> {
+    let yes = args.flag("yes");
+    args.throw_on_unknown(Some(1))?;
+    if keylo_core::gate::is_sealed_context() || keylo_core::access::is_present_in_environment() {
+        fail!("Only you can turn protection off, not an agent or a sandbox: run it in your own terminal, without {}.", keylo_core::access::ENVIRONMENT_VARIABLE);
+    }
+    if !policy::enabled_in(&paths::data_dir()) {
+        info("Settings protection is already off.");
+        return Ok(0);
+    }
+    if !yes && !crate::terminal::confirm("Turn settings protection off? Keylo's settings and secret rules then apply as they are, even if something else changed them.") {
+        info("Protection stays on.");
+        return Ok(1);
+    }
+    c.gate.confirm(0, "Keylo: turn settings protection off")?;
+    let _session = SessionGuard;
+    policy::turn_off()?;
+    info(&format!("Settings protection is off. Turn it back on with {}.", color::bold("keylo policy protect")));
+    Ok(0)
 }
 
 fn protect(c: &mut Context, args: &Args) -> CliResult<i32> {

@@ -27,12 +27,37 @@ final class KeyFailedException: GenericException<String> {
 /// (and the files key's) doesn't ask again; `endSession` drops it.
 ///
 /// Also the clipboard: copies are local-only (no Universal Clipboard) and expire.
+///
+/// And the screen: a cover hides Keylo in the app switcher and its snapshot ([KeyloPrivacyCover]),
+/// and `scheduleLock` tells the app to lock once it has been away for the lock time, or just before
+/// iOS suspends it, whichever comes first: a suspended app can't lock, so the key mustn't stay.
 public class KeyloKeysModule: Module {
   private let key = KeyloHardwareKey()
   private var copiedChangeCount: Int = -1
+  private var lockTask: UIBackgroundTaskIdentifier = .invalid
+  private var lockTimer: DispatchWorkItem?
 
   public func definition() -> ModuleDefinition {
     Name("KeyloKeys")
+
+    /// The app's lock time ran out while it was away (or iOS is about to suspend it): the JS side locks.
+    Events("onLockDue")
+
+    OnCreate {
+      DispatchQueue.main.async { KeyloPrivacyCover.shared.start() }
+    }
+
+    /// Keylo went to the background: lock after `seconds`, or when iOS is about to suspend it.
+    Function("scheduleLock") { (seconds: Int) -> Bool in
+      DispatchQueue.main.async { self.scheduleLock(after: seconds) }
+      return true
+    }
+
+    /// Back in front before the lock time: nothing to do.
+    Function("cancelLock") { () -> Bool in
+      DispatchQueue.main.async { self.endLockTask() }
+      return true
+    }
 
     Function("kind") { () -> String in
       self.key.kind
@@ -86,6 +111,36 @@ public class KeyloKeysModule: Module {
       }
       self.copiedChangeCount = -1
       return true
+    }
+  }
+
+  private func scheduleLock(after seconds: Int) {
+    endLockTask()
+    // Background time to run the timer. If iOS would suspend the app first, lock a few seconds
+    // before that; the expiration handler is the last resort.
+    lockTask = UIApplication.shared.beginBackgroundTask(withName: "Keylo lock") { [weak self] in
+      self?.sendEvent("onLockDue", [:])
+      self?.endLockTask()
+    }
+    let remaining = UIApplication.shared.backgroundTimeRemaining
+    let wait = remaining.isFinite ? min(Double(max(seconds, 0)), max(remaining - 5, 0)) : Double(max(seconds, 0))
+    let work = DispatchWorkItem { [weak self] in self?.lockNow() }
+    lockTimer = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
+  }
+
+  private func lockNow() {
+    sendEvent("onLockDue", [:])
+    // Give the JS side a moment to drop the key before iOS suspends the app.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.endLockTask() }
+  }
+
+  private func endLockTask() {
+    lockTimer?.cancel()
+    lockTimer = nil
+    if lockTask != .invalid {
+      UIApplication.shared.endBackgroundTask(lockTask)
+      lockTask = .invalid
     }
   }
 

@@ -1385,22 +1385,25 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func autofillIndex() throws  -> AutofillIndex
     
     /**
-     * The logins that fit an app (`app_id`: its Android package) or website (`domain`), best first: ones the
-     * person picked for it before, then the same address, the same site, and a guess from the app's
-     * name. Only Logins and Passwords ([`FILLABLE_TYPES`]).
+     * The logins that fit an app (`app_id`: its Android package; `app_cert`: the SHA-256 of its
+     * signing certificate, base64url) or website (`domain`, only from a browser the phone verified),
+     * best first: ones the person picked for it before, then the same address, the same site, and a
+     * guess from the app's name (a possible match to check). Only Logins and Passwords
+     * ([`FILLABLE_TYPES`]).
      */
-    func autofillMatches(domain: String?, appId: String?) throws  -> [AutofillMatch]
+    func autofillMatches(domain: String?, appId: String?, appCert: String?) throws  -> [AutofillMatch]
     
     /**
-     * Remembers that the person filled `name` into this app or site, so it's offered first next time.
+     * Remembers that the person filled `name` into this app (its package and signing certificate)
+     * or site, so it's offered first next time.
      */
-    func autofillRemember(name: String, domain: String?, appId: String?) throws 
+    func autofillRemember(name: String, domain: String?, appId: String?, appCert: String?) throws 
     
     /**
      * Saves a login the phone offered to keep after the person signed in somewhere. Adds a Login
      * (in `folder`, if given) named after the site or app; an existing name gets " 2", " 3"….
      */
-    func autofillSave(title: String, username: String?, password: String, domain: String?, appId: String?, folder: String?) throws  -> SecretSummary
+    func autofillSave(title: String, username: String?, password: String, domain: String?, appId: String?, appCert: String?, folder: String?) throws  -> SecretSummary
     
     /**
      * Logins and Passwords matching every word of `query`, for the fill screen's search: the same
@@ -1419,6 +1422,14 @@ public protocol VaultProtocol: AnyObject, Sendable {
      * will take (empty: any of its own).
      */
     func passkeyAssert(name: String, rpId: String, clientDataHash: Data, allow: [Data]) throws  -> PasskeyAssertion
+    
+    /**
+     * Whether `caller` may use `rp_id`'s passkeys without asking the person: a website on the site,
+     * or an app the site's asset links (`caller.asset_links`) list, or that the person confirmed
+     * for this site before. False means the phone should ask first ("Is this app really the
+     * site's?") and pass `confirmed` if they say yes.
+     */
+    func passkeyCallerTrusted(rpId: String, caller: PasskeyCaller)  -> Bool
     
     /**
      * Makes a passkey for a sign-up and saves it (in `folder`, if given) as a Passkey secret named
@@ -1465,6 +1476,13 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func setSyncLocation(location: String?) throws 
     
     /**
+     * Approves a device asking to join (one this phone can check: `can_approve`): puts it on the
+     * list of trusted devices and sends it the vault key, then syncs. The app confirms it's you
+     * first (the identity check), as for deleting secrets on every device.
+     */
+    func syncApprove(deviceId: String) throws  -> SyncReport
+    
+    /**
      * Whether a store is set.
      */
     func syncConnected()  -> Bool
@@ -1482,8 +1500,10 @@ public protocol VaultProtocol: AnyObject, Sendable {
     
     /**
      * Joins the vault in the connected folder with a join code (or its link), as a new device named
-     * `device_name`, then syncs: this phone's secrets merge in as in any sync (where another device
-     * has a different secret with the same name, theirs wins and the phone's is kept as a copy).
+     * `device_name`. The phone then waits (`waiting` in the report) until a device that already
+     * syncs approves it; its next sync after that gets the vault key, and this phone's secrets
+     * merge in as in any sync (where another device has a different secret with the same name,
+     * theirs wins and the phone's is kept as a copy).
      */
     func syncJoin(code: String, deviceName: String) throws  -> SyncReport
     
@@ -1508,6 +1528,14 @@ public protocol VaultProtocol: AnyObject, Sendable {
      * The secrets deleted here that a sync would delete everywhere, for review. Reads only.
      */
     func syncPendingDeletions() throws  -> SyncPendingDeletions
+    
+    /**
+     * Removes another device for good, or turns down one asking to join: takes it off the list of
+     * trusted devices, makes a new vault key that only the remaining devices get, deletes its file
+     * from the folder, then syncs. It keeps what it already had but can't read anything new. The
+     * app confirms it's you first.
+     */
+    func syncRemove(deviceId: String) throws  -> SyncReport
     
     func syncRenameDevice(name: String) throws 
     
@@ -1912,29 +1940,34 @@ open func autofillIndex()throws  -> AutofillIndex  {
 }
     
     /**
-     * The logins that fit an app (`app_id`: its Android package) or website (`domain`), best first: ones the
-     * person picked for it before, then the same address, the same site, and a guess from the app's
-     * name. Only Logins and Passwords ([`FILLABLE_TYPES`]).
+     * The logins that fit an app (`app_id`: its Android package; `app_cert`: the SHA-256 of its
+     * signing certificate, base64url) or website (`domain`, only from a browser the phone verified),
+     * best first: ones the person picked for it before, then the same address, the same site, and a
+     * guess from the app's name (a possible match to check). Only Logins and Passwords
+     * ([`FILLABLE_TYPES`]).
      */
-open func autofillMatches(domain: String?, appId: String?)throws  -> [AutofillMatch]  {
+open func autofillMatches(domain: String?, appId: String?, appCert: String?)throws  -> [AutofillMatch]  {
     return try  FfiConverterSequenceTypeAutofillMatch.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
     uniffi_keylo_ffi_fn_method_vault_autofill_matches(
             self.uniffiCloneHandle(),
         FfiConverterOptionString.lower(domain),
-        FfiConverterOptionString.lower(appId),$0
+        FfiConverterOptionString.lower(appId),
+        FfiConverterOptionString.lower(appCert),$0
     )
 })
 }
     
     /**
-     * Remembers that the person filled `name` into this app or site, so it's offered first next time.
+     * Remembers that the person filled `name` into this app (its package and signing certificate)
+     * or site, so it's offered first next time.
      */
-open func autofillRemember(name: String, domain: String?, appId: String?)throws   {try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+open func autofillRemember(name: String, domain: String?, appId: String?, appCert: String?)throws   {try rustCallWithError(FfiConverterTypeKeyloError_lift) {
     uniffi_keylo_ffi_fn_method_vault_autofill_remember(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(name),
         FfiConverterOptionString.lower(domain),
-        FfiConverterOptionString.lower(appId),$0
+        FfiConverterOptionString.lower(appId),
+        FfiConverterOptionString.lower(appCert),$0
     )
 }
 }
@@ -1943,7 +1976,7 @@ open func autofillRemember(name: String, domain: String?, appId: String?)throws 
      * Saves a login the phone offered to keep after the person signed in somewhere. Adds a Login
      * (in `folder`, if given) named after the site or app; an existing name gets " 2", " 3"….
      */
-open func autofillSave(title: String, username: String?, password: String, domain: String?, appId: String?, folder: String?)throws  -> SecretSummary  {
+open func autofillSave(title: String, username: String?, password: String, domain: String?, appId: String?, appCert: String?, folder: String?)throws  -> SecretSummary  {
     return try  FfiConverterTypeSecretSummary_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
     uniffi_keylo_ffi_fn_method_vault_autofill_save(
             self.uniffiCloneHandle(),
@@ -1952,6 +1985,7 @@ open func autofillSave(title: String, username: String?, password: String, domai
         FfiConverterString.lower(password),
         FfiConverterOptionString.lower(domain),
         FfiConverterOptionString.lower(appId),
+        FfiConverterOptionString.lower(appCert),
         FfiConverterOptionString.lower(folder),$0
     )
 })
@@ -1995,6 +2029,22 @@ open func passkeyAssert(name: String, rpId: String, clientDataHash: Data, allow:
         FfiConverterString.lower(rpId),
         FfiConverterData.lower(clientDataHash),
         FfiConverterSequenceData.lower(allow),$0
+    )
+})
+}
+    
+    /**
+     * Whether `caller` may use `rp_id`'s passkeys without asking the person: a website on the site,
+     * or an app the site's asset links (`caller.asset_links`) list, or that the person confirmed
+     * for this site before. False means the phone should ask first ("Is this app really the
+     * site's?") and pass `confirmed` if they say yes.
+     */
+open func passkeyCallerTrusted(rpId: String, caller: PasskeyCaller) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_keylo_ffi_fn_method_vault_passkey_caller_trusted(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(rpId),
+        FfiConverterTypePasskeyCaller_lower(caller),$0
     )
 })
 }
@@ -2109,6 +2159,20 @@ open func setSyncLocation(location: String?)throws   {try rustCallWithError(FfiC
 }
     
     /**
+     * Approves a device asking to join (one this phone can check: `can_approve`): puts it on the
+     * list of trusted devices and sends it the vault key, then syncs. The app confirms it's you
+     * first (the identity check), as for deleting secrets on every device.
+     */
+open func syncApprove(deviceId: String)throws  -> SyncReport  {
+    return try  FfiConverterTypeSyncReport_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_sync_approve(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(deviceId),$0
+    )
+})
+}
+    
+    /**
      * Whether a store is set.
      */
 open func syncConnected() -> Bool  {
@@ -2144,8 +2208,10 @@ open func syncDisconnect()  {try! rustCall() {
     
     /**
      * Joins the vault in the connected folder with a join code (or its link), as a new device named
-     * `device_name`, then syncs: this phone's secrets merge in as in any sync (where another device
-     * has a different secret with the same name, theirs wins and the phone's is kept as a copy).
+     * `device_name`. The phone then waits (`waiting` in the report) until a device that already
+     * syncs approves it; its next sync after that gets the vault key, and this phone's secrets
+     * merge in as in any sync (where another device has a different secret with the same name,
+     * theirs wins and the phone's is kept as a copy).
      */
 open func syncJoin(code: String, deviceName: String)throws  -> SyncReport  {
     return try  FfiConverterTypeSyncReport_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
@@ -2198,6 +2264,21 @@ open func syncPendingDeletions()throws  -> SyncPendingDeletions  {
     return try  FfiConverterTypeSyncPendingDeletions_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
     uniffi_keylo_ffi_fn_method_vault_sync_pending_deletions(
             self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * Removes another device for good, or turns down one asking to join: takes it off the list of
+     * trusted devices, makes a new vault key that only the remaining devices get, deletes its file
+     * from the folder, then syncs. It keeps what it already had but can't read anything new. The
+     * app confirms it's you first.
+     */
+open func syncRemove(deviceId: String)throws  -> SyncReport  {
+    return try  FfiConverterTypeSyncReport_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_sync_remove(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(deviceId),$0
     )
 })
 }
@@ -2716,6 +2797,11 @@ public struct AutofillIndexLogin: Equatable, Hashable {
      * The Android apps it's for (its androidapp:// addresses), lowercase.
      */
     public var apps: [String]
+    /**
+     * The sites of `hosts` ("gist.github.com" → "github.com"), by the Public Suffix List, so the
+     * phone groups a site's addresses the way [`Vault::autofill_matches`] does without its own copy.
+     */
+    public var sites: [String]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -2725,12 +2811,17 @@ public struct AutofillIndexLogin: Equatable, Hashable {
          */hosts: [String], 
         /**
          * The Android apps it's for (its androidapp:// addresses), lowercase.
-         */apps: [String]) {
+         */apps: [String], 
+        /**
+         * The sites of `hosts` ("gist.github.com" → "github.com"), by the Public Suffix List, so the
+         * phone groups a site's addresses the way [`Vault::autofill_matches`] does without its own copy.
+         */sites: [String]) {
         self.name = name
         self.title = title
         self.username = username
         self.hosts = hosts
         self.apps = apps
+        self.sites = sites
     }
 
     
@@ -2753,7 +2844,8 @@ public struct FfiConverterTypeAutofillIndexLogin: FfiConverterRustBuffer {
                 title: FfiConverterString.read(from: &buf), 
                 username: FfiConverterOptionString.read(from: &buf), 
                 hosts: FfiConverterSequenceString.read(from: &buf), 
-                apps: FfiConverterSequenceString.read(from: &buf)
+                apps: FfiConverterSequenceString.read(from: &buf), 
+                sites: FfiConverterSequenceString.read(from: &buf)
         )
     }
 
@@ -2763,6 +2855,7 @@ public struct FfiConverterTypeAutofillIndexLogin: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.username, into: &buf)
         FfiConverterSequenceString.write(value.hosts, into: &buf)
         FfiConverterSequenceString.write(value.apps, into: &buf)
+        FfiConverterSequenceString.write(value.sites, into: &buf)
     }
 }
 
@@ -2784,7 +2877,7 @@ public func FfiConverterTypeAutofillIndexLogin_lower(_ value: AutofillIndexLogin
 
 /**
  * The logins the person picked for an app or site, newest first. `key` is "web:<site>" or
- * "app:<package>", as [`Vault::autofill_remember`] keeps them.
+ * "app:<package>#<certificate>", as [`Vault::autofill_remember`] keeps them.
  */
 public struct AutofillIndexPick: Equatable, Hashable {
     public var key: String
@@ -4055,6 +4148,20 @@ public struct PasskeyCaller: Equatable, Hashable {
      * None for an app: Keylo then makes clientDataJSON from the request and `origin`.
      */
     public var clientDataHash: String?
+    /**
+     * An app: its package name, as the phone reports it.
+     */
+    public var packageName: String?
+    /**
+     * An app: the site's Digital Asset Links, the JSON at https://<site>/.well-known/assetlinks.json,
+     * when the phone could fetch it. An app may use the site's passkeys when they list it.
+     */
+    public var assetLinks: String?
+    /**
+     * An app the site's asset links don't list: the person confirmed in Keylo that it belongs to the
+     * site. Keylo remembers that for this site and the app's certificate.
+     */
+    public var confirmed: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -4065,9 +4172,23 @@ public struct PasskeyCaller: Equatable, Hashable {
         /**
          * A browser makes its own clientDataJSON and passes only its SHA-256 (32 bytes, base64url).
          * None for an app: Keylo then makes clientDataJSON from the request and `origin`.
-         */clientDataHash: String?) {
+         */clientDataHash: String?, 
+        /**
+         * An app: its package name, as the phone reports it.
+         */packageName: String? = nil, 
+        /**
+         * An app: the site's Digital Asset Links, the JSON at https://<site>/.well-known/assetlinks.json,
+         * when the phone could fetch it. An app may use the site's passkeys when they list it.
+         */assetLinks: String? = nil, 
+        /**
+         * An app the site's asset links don't list: the person confirmed in Keylo that it belongs to the
+         * site. Keylo remembers that for this site and the app's certificate.
+         */confirmed: Bool = false) {
         self.origin = origin
         self.clientDataHash = clientDataHash
+        self.packageName = packageName
+        self.assetLinks = assetLinks
+        self.confirmed = confirmed
     }
 
     
@@ -4087,13 +4208,19 @@ public struct FfiConverterTypePasskeyCaller: FfiConverterRustBuffer {
         return
             try PasskeyCaller(
                 origin: FfiConverterString.read(from: &buf), 
-                clientDataHash: FfiConverterOptionString.read(from: &buf)
+                clientDataHash: FfiConverterOptionString.read(from: &buf), 
+                packageName: FfiConverterOptionString.read(from: &buf), 
+                assetLinks: FfiConverterOptionString.read(from: &buf), 
+                confirmed: FfiConverterBool.read(from: &buf)
         )
     }
 
     public static func write(_ value: PasskeyCaller, into buf: inout [UInt8]) {
         FfiConverterString.write(value.origin, into: &buf)
         FfiConverterOptionString.write(value.clientDataHash, into: &buf)
+        FfiConverterOptionString.write(value.packageName, into: &buf)
+        FfiConverterOptionString.write(value.assetLinks, into: &buf)
+        FfiConverterBool.write(value.confirmed, into: &buf)
     }
 }
 
@@ -4805,15 +4932,55 @@ public struct SyncDevice: Equatable, Hashable {
     public var platform: String
     public var syncedAtMs: Int64
     public var thisDevice: Bool
+    /**
+     * "trusted", "waiting" (asked to join, not approved yet) or "removed".
+     */
+    public var standing: String
+    /**
+     * Waiting: this phone can check its request and approve it.
+     */
+    public var canApprove: Bool
+    /**
+     * Waiting: how it asked ("code": with a join code; "key": it already had the vault key).
+     */
+    public var joinedWith: String?
+    /**
+     * Its file in the folder is older than one this phone already read.
+     */
+    public var rolledBack: Bool
+    /**
+     * It hasn't synced for two weeks or more.
+     */
+    public var stale: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: String, name: String, platform: String, syncedAtMs: Int64, thisDevice: Bool) {
+    public init(id: String, name: String, platform: String, syncedAtMs: Int64, thisDevice: Bool, 
+        /**
+         * "trusted", "waiting" (asked to join, not approved yet) or "removed".
+         */standing: String, 
+        /**
+         * Waiting: this phone can check its request and approve it.
+         */canApprove: Bool, 
+        /**
+         * Waiting: how it asked ("code": with a join code; "key": it already had the vault key).
+         */joinedWith: String?, 
+        /**
+         * Its file in the folder is older than one this phone already read.
+         */rolledBack: Bool, 
+        /**
+         * It hasn't synced for two weeks or more.
+         */stale: Bool) {
         self.id = id
         self.name = name
         self.platform = platform
         self.syncedAtMs = syncedAtMs
         self.thisDevice = thisDevice
+        self.standing = standing
+        self.canApprove = canApprove
+        self.joinedWith = joinedWith
+        self.rolledBack = rolledBack
+        self.stale = stale
     }
 
     
@@ -4836,7 +5003,12 @@ public struct FfiConverterTypeSyncDevice: FfiConverterRustBuffer {
                 name: FfiConverterString.read(from: &buf), 
                 platform: FfiConverterString.read(from: &buf), 
                 syncedAtMs: FfiConverterInt64.read(from: &buf), 
-                thisDevice: FfiConverterBool.read(from: &buf)
+                thisDevice: FfiConverterBool.read(from: &buf), 
+                standing: FfiConverterString.read(from: &buf), 
+                canApprove: FfiConverterBool.read(from: &buf), 
+                joinedWith: FfiConverterOptionString.read(from: &buf), 
+                rolledBack: FfiConverterBool.read(from: &buf), 
+                stale: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -4846,6 +5018,11 @@ public struct FfiConverterTypeSyncDevice: FfiConverterRustBuffer {
         FfiConverterString.write(value.platform, into: &buf)
         FfiConverterInt64.write(value.syncedAtMs, into: &buf)
         FfiConverterBool.write(value.thisDevice, into: &buf)
+        FfiConverterString.write(value.standing, into: &buf)
+        FfiConverterBool.write(value.canApprove, into: &buf)
+        FfiConverterOptionString.write(value.joinedWith, into: &buf)
+        FfiConverterBool.write(value.rolledBack, into: &buf)
+        FfiConverterBool.write(value.stale, into: &buf)
     }
 }
 
@@ -5247,6 +5424,23 @@ public struct SyncReport: Equatable, Hashable {
      */
     public var deletedEverywhere: UInt32
     /**
+     * This phone isn't approved yet: it synced nothing and waits for one of the other devices to
+     * approve it.
+     */
+    public var waiting: Bool
+    /**
+     * Devices asking to join that this phone can approve.
+     */
+    public var requests: UInt32
+    /**
+     * Rule changes from another device that loosen the rules here, held for review (names).
+     */
+    public var held: [String]
+    /**
+     * Devices whose file in the folder was older than one already read: nothing from them applied.
+     */
+    public var rolledBack: [String]
+    /**
      * In words: "3 changes received, 1 change sent."
      */
     public var summary: String
@@ -5273,6 +5467,19 @@ public struct SyncReport: Equatable, Hashable {
          * Secrets deleted here and, as confirmed, on every device.
          */deletedEverywhere: UInt32, 
         /**
+         * This phone isn't approved yet: it synced nothing and waits for one of the other devices to
+         * approve it.
+         */waiting: Bool, 
+        /**
+         * Devices asking to join that this phone can approve.
+         */requests: UInt32, 
+        /**
+         * Rule changes from another device that loosen the rules here, held for review (names).
+         */held: [String], 
+        /**
+         * Devices whose file in the folder was older than one already read: nothing from them applied.
+         */rolledBack: [String], 
+        /**
          * In words: "3 changes received, 1 change sent."
          */summary: String) {
         self.received = received
@@ -5282,6 +5489,10 @@ public struct SyncReport: Equatable, Hashable {
         self.devices = devices
         self.moved = moved
         self.deletedEverywhere = deletedEverywhere
+        self.waiting = waiting
+        self.requests = requests
+        self.held = held
+        self.rolledBack = rolledBack
         self.summary = summary
     }
 
@@ -5308,6 +5519,10 @@ public struct FfiConverterTypeSyncReport: FfiConverterRustBuffer {
                 devices: FfiConverterUInt32.read(from: &buf), 
                 moved: FfiConverterSequenceTypeSyncMove.read(from: &buf), 
                 deletedEverywhere: FfiConverterUInt32.read(from: &buf), 
+                waiting: FfiConverterBool.read(from: &buf), 
+                requests: FfiConverterUInt32.read(from: &buf), 
+                held: FfiConverterSequenceString.read(from: &buf), 
+                rolledBack: FfiConverterSequenceString.read(from: &buf), 
                 summary: FfiConverterString.read(from: &buf)
         )
     }
@@ -5320,6 +5535,10 @@ public struct FfiConverterTypeSyncReport: FfiConverterRustBuffer {
         FfiConverterUInt32.write(value.devices, into: &buf)
         FfiConverterSequenceTypeSyncMove.write(value.moved, into: &buf)
         FfiConverterUInt32.write(value.deletedEverywhere, into: &buf)
+        FfiConverterBool.write(value.waiting, into: &buf)
+        FfiConverterUInt32.write(value.requests, into: &buf)
+        FfiConverterSequenceString.write(value.held, into: &buf)
+        FfiConverterSequenceString.write(value.rolledBack, into: &buf)
         FfiConverterString.write(value.summary, into: &buf)
     }
 }
@@ -5356,6 +5575,15 @@ public struct SyncStatus: Equatable, Hashable {
      * Why the folder couldn't be read, if it couldn't.
      */
     public var problem: String?
+    /**
+     * This phone's standing: "trusted", "waiting" (joined, not approved yet) or "removed".
+     */
+    public var standing: String
+    /**
+     * Trusted, but without the vault's newest key yet (a device was removed elsewhere): it arrives
+     * when another device syncs.
+     */
+    public var waitingForKey: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -5368,13 +5596,22 @@ public struct SyncStatus: Equatable, Hashable {
          */devices: [SyncDevice], 
         /**
          * Why the folder couldn't be read, if it couldn't.
-         */problem: String?) {
+         */problem: String?, 
+        /**
+         * This phone's standing: "trusted", "waiting" (joined, not approved yet) or "removed".
+         */standing: String, 
+        /**
+         * Trusted, but without the vault's newest key yet (a device was removed elsewhere): it arrives
+         * when another device syncs.
+         */waitingForKey: Bool) {
         self.location = location
         self.deviceId = deviceId
         self.deviceName = deviceName
         self.last = last
         self.devices = devices
         self.problem = problem
+        self.standing = standing
+        self.waitingForKey = waitingForKey
     }
 
     
@@ -5398,7 +5635,9 @@ public struct FfiConverterTypeSyncStatus: FfiConverterRustBuffer {
                 deviceName: FfiConverterString.read(from: &buf), 
                 last: FfiConverterOptionTypeSyncLast.read(from: &buf), 
                 devices: FfiConverterSequenceTypeSyncDevice.read(from: &buf), 
-                problem: FfiConverterOptionString.read(from: &buf)
+                problem: FfiConverterOptionString.read(from: &buf), 
+                standing: FfiConverterString.read(from: &buf), 
+                waitingForKey: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -5409,6 +5648,8 @@ public struct FfiConverterTypeSyncStatus: FfiConverterRustBuffer {
         FfiConverterOptionTypeSyncLast.write(value.last, into: &buf)
         FfiConverterSequenceTypeSyncDevice.write(value.devices, into: &buf)
         FfiConverterOptionString.write(value.problem, into: &buf)
+        FfiConverterString.write(value.standing, into: &buf)
+        FfiConverterBool.write(value.waitingForKey, into: &buf)
     }
 }
 
@@ -6835,13 +7076,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_autofill_index() != 41833) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_keylo_ffi_checksum_method_vault_autofill_matches() != 55643) {
+    if (uniffi_keylo_ffi_checksum_method_vault_autofill_matches() != 30770) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_keylo_ffi_checksum_method_vault_autofill_remember() != 19111) {
+    if (uniffi_keylo_ffi_checksum_method_vault_autofill_remember() != 10473) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_keylo_ffi_checksum_method_vault_autofill_save() != 10151) {
+    if (uniffi_keylo_ffi_checksum_method_vault_autofill_save() != 51364) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_autofill_search() != 2571) {
@@ -6851,6 +7092,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_passkey_assert() != 30052) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_passkey_caller_trusted() != 26159) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_passkey_create() != 5314) {
@@ -6877,6 +7121,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_set_sync_location() != 32517) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_keylo_ffi_checksum_method_vault_sync_approve() != 21406) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_keylo_ffi_checksum_method_vault_sync_connected() != 2182) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6886,7 +7133,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_sync_disconnect() != 29988) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_keylo_ffi_checksum_method_vault_sync_join() != 50350) {
+    if (uniffi_keylo_ffi_checksum_method_vault_sync_join() != 12516) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_sync_leave() != 60224) {
@@ -6899,6 +7146,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_sync_pending_deletions() != 2022) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_sync_remove() != 38066) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_sync_rename_device() != 20676) {

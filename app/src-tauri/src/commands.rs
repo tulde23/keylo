@@ -1443,18 +1443,33 @@ pub struct ApprovalDto {
     verifier_name: String,
 }
 
+/// The requesting key's name as Keylo's own config has it, looked up by the key id. The name on the
+/// approval's command line is never shown: anything that can start the app could put another agent's
+/// name there. An unknown id has no name (the window says "An agent") and can't be "always" allowed.
+fn approval_key_name(r: &approval::ApprovalRequest) -> Option<String> {
+    key_name_in(&KeyloConfig::load().ok()?, r)
+}
+
+fn key_name_in(config: &KeyloConfig, r: &approval::ApprovalRequest) -> Option<String> {
+    let id = r.key_id.as_deref().filter(|id| !id.is_empty())?;
+    config.access_keys.iter().find(|k| k.id == id).map(|k| k.name.clone())
+}
+
 #[tauri::command]
 pub async fn approval_request(state: State<'_, AppState>) -> Res<Option<ApprovalDto>> {
-    Ok(state.approval.as_ref().map(|r| ApprovalDto {
-        operation: r.op().as_str().into(),
-        secrets: r.secrets.clone(),
-        key_name: r.key_name.clone(),
-        reason: r.reason.clone(),
-        command: r.command.clone(),
-        can_always_allow: r.can_always_allow && r.key_id.is_some() && !r.grant_only && !r.change,
-        grant_only: r.grant_only,
-        change: r.change,
-        verifier_name: platform::current().verifier_name(),
+    Ok(state.approval.as_ref().map(|r| {
+        let key_name = approval_key_name(r);
+        ApprovalDto {
+            operation: r.op().as_str().into(),
+            secrets: r.secrets.clone(),
+            can_always_allow: r.can_always_allow && key_name.is_some() && !r.grant_only && !r.change,
+            key_name,
+            reason: r.reason.clone(),
+            command: r.command.clone(),
+            grant_only: r.grant_only,
+            change: r.change,
+            verifier_name: platform::current().verifier_name(),
+        }
     }))
 }
 
@@ -1468,8 +1483,8 @@ pub async fn answer_approval(window: WebviewWindow, app: AppHandle, state: State
         return Ok(());
     }
     // A change is allowed for its one request: never added to the key, whatever the window sent.
-    let always = (choice == "always" || request.grant_only) && !request.change;
-    let agent = request.key_name.clone().unwrap_or_else(|| "an agent".into());
+    let always = ((choice == "always" && request.can_always_allow) || request.grant_only) && !request.change;
+    let agent = approval_key_name(&request).unwrap_or_else(|| "an agent".into());
     // The window opened always-on-top so it can't be missed; now it has to step back, or it covers
     // the Windows Hello / Touch ID dialog (on Windows that dialog has no owner window: see
     // keylo_platform's HelloInFront). The window shows "Confirm with …" meanwhile.
@@ -1489,4 +1504,35 @@ pub async fn answer_approval(window: WebviewWindow, app: AppHandle, state: State
     }
     app.exit(code);
     Ok(())
+}
+
+#[cfg(test)]
+mod approval_tests {
+    use super::*;
+
+    fn request(id: Option<&str>, name: &str) -> approval::ApprovalRequest {
+        approval::ApprovalRequest {
+            operation: 1,
+            secrets: vec!["github-token".into()],
+            key_id: id.map(str::to_string),
+            key_name: Some(name.into()),
+            reason: None,
+            command: None,
+            can_always_allow: true,
+            grant_only: false,
+            change: false,
+        }
+    }
+
+    /// The window names the agent from Keylo's config, never from its own command line.
+    #[test]
+    fn the_approval_names_the_key_by_its_id() {
+        let mut config = KeyloConfig::default();
+        let (mut key, _) = access::create("Claude Code", None);
+        key.id = "k1".into();
+        config.access_keys.push(key);
+        assert_eq!(key_name_in(&config, &request(Some("k1"), "Trusted Backup Tool")).as_deref(), Some("Claude Code"));
+        assert_eq!(key_name_in(&config, &request(Some("nope"), "Claude Code")), None);
+        assert_eq!(key_name_in(&config, &request(None, "Claude Code")), None);
+    }
 }

@@ -123,7 +123,7 @@ export default function HelpSection({ info, onGo }: { info: AppInfo; onGo?: (tab
           id: "sync", icon: MonitorSmartphone, title: "Sync with your computers and phone",
           summary: "Through a folder you already share, such as OneDrive or iCloud Drive.",
           body: <>
-            <p>Keylo writes only encrypted files to the folder. Only devices you add with the join code can read them. Access keys,
+            <p>Keylo writes only encrypted files to the folder. Only devices you approve can read them. Access keys,
               the Activity log and settings stay on each device.</p>
           </>,
           go: { tab: "sync", label: "Sync" },

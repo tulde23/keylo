@@ -43,6 +43,51 @@ pub fn is_sealed_context() -> bool {
     env_sealed() || crate::sandbox_lock::current().is_some()
 }
 
+/// Variables AI coding agents set in the shells they run commands in. Exact names only: a person's
+/// own settings (`CLAUDE_CODE_USE_BEDROCK` in their profile, say) must not make their terminal look
+/// like an agent's.
+pub const AGENT_ENV_MARKERS: &[&str] = &[
+    "CLAUDECODE",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "GEMINI_CLI",
+    "CODEX_SANDBOX",
+    "CODEX_SANDBOX_NETWORK_DISABLED",
+    "CURSOR_AGENT",
+    "OPENCODE",
+];
+
+/// Agent programs whose descendants are treated as the agent (matched by file name, without `.exe`).
+pub const AGENT_PROGRAMS: &[&str] = &["claude", "codex", "cursor-agent", "gemini", "opencode", "goose", "aider", "crush", "amp"];
+
+/// Why a `keylo` command looks like it was started by an AI agent rather than typed by a person, if it
+/// does: an agent marker in the environment, an access key in `KEYLO_ACCESS_KEY` (that's how a tool
+/// identifies itself; a valid one that covers the request never gets here), an agent program among
+/// the ancestors, or no terminal at all on stdin, stdout and stderr (an agent's shell tool captures
+/// all three). `env` says whether a variable is set (non-empty); `ancestors` are executable names.
+///
+/// An agent's command never rides your unlock session to use a value: it gets a fresh presence check
+/// instead (see [`AccessGate::set_agent_context`]). This is a signal, not a boundary: same-user code
+/// that clears its environment, forges a terminal and detaches from the agent looks like you.
+pub fn agent_reason(env: &dyn Fn(&str) -> bool, ancestors: &[String], interactive: bool) -> Option<String> {
+    if let Some(m) = AGENT_ENV_MARKERS.iter().find(|m| env(m)) {
+        return Some(format!("an agent's shell ({m} is set)"));
+    }
+    if env(crate::access::ENVIRONMENT_VARIABLE) {
+        return Some(format!("a tool with {}", crate::access::ENVIRONMENT_VARIABLE));
+    }
+    let stem = |name: &str| {
+        let base = name.rsplit(['/', '\\']).next().unwrap_or(name).to_ascii_lowercase();
+        base.strip_suffix(".exe").map(str::to_string).unwrap_or(base)
+    };
+    if let Some(a) = ancestors.iter().find(|a| AGENT_PROGRAMS.contains(&stem(a).as_str())) {
+        return Some(format!("a command started by {}", stem(a)));
+    }
+    if !interactive {
+        return Some("a command with no terminal".into());
+    }
+    None
+}
+
 /// What a change to the vault touches, which decides whether it may skip the prompt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChangeKind {
@@ -69,6 +114,8 @@ pub struct AccessGate {
     browse_unlocked: bool,
     // A sandboxed (keylo shell) process: never unlock, never prompt — key-only.
     sealed: bool,
+    // Started by an agent (see `agent_reason`): using a value needs a fresh check, not the session.
+    agent: Option<String>,
 }
 
 impl AccessGate {
@@ -86,12 +133,25 @@ impl AccessGate {
             // sandboxed process, so it can't lift its own seal by unsetting KEYLO_NO_AMBIENT.
             // Or by running inside a registered sandbox at all, which clearing both variables can't undo.
             sealed: env_sealed() || crate::access::env_key_is_sandboxed(config) || crate::sandbox_lock::current().is_some(),
+            agent: None,
         }
     }
 
     /// Whether this process is a sealed (sandboxed) context.
     pub fn is_sealed(&self) -> bool {
         self.sealed
+    }
+
+    /// Marks this process as started by an agent ([`agent_reason`]). Then a value can't be used on the
+    /// strength of the unlock session or the change window: each use asks for a fresh presence check
+    /// (unless the check is off), naming why. A person's own terminal is unaffected.
+    pub fn set_agent_context(&mut self, reason: Option<String>) {
+        self.agent = reason;
+    }
+
+    /// Why this process counts as an agent's, if it does.
+    pub fn agent_context(&self) -> Option<&str> {
+        self.agent.as_deref()
     }
 
     fn sealed_denial() -> Error {
@@ -131,7 +191,8 @@ impl AccessGate {
         }
         match self.mode {
             HelloMode::Never => false,
-            HelloMode::Session => self.read_session().is_none(),
+            // An agent's command never rides the session to use a value.
+            HelloMode::Session => (value_access && self.agent.is_some()) || self.read_session().is_none(),
             HelloMode::Always => value_access || !self.browse_unlocked,
         }
     }
@@ -143,6 +204,13 @@ impl AccessGate {
         }
         if !self.needs_verification(value_access) {
             return Ok(());
+        }
+        if value_access && self.mode == HelloMode::Session {
+            if let Some(why) = &self.agent {
+                // A fresh check for this one use, which says where it came from. It starts no session:
+                // the next use from the agent asks again.
+                return Self::verify(owner, &format!("{message} — asked by {why}"));
+            }
         }
         Self::verify(owner, message)?;
         self.mark_verified()
@@ -201,9 +269,10 @@ impl AccessGate {
         Ok(true)
     }
 
-    /// Whether the change window can apply here at all: Session mode, a window length set, not sealed.
+    /// Whether the change window can apply here at all: Session mode, a window length set, not sealed,
+    /// not an agent's command.
     fn window_applies(&self) -> bool {
-        !self.sealed && self.mode == HelloMode::Session && self.window_minutes > 0
+        !self.sealed && self.agent.is_none() && self.mode == HelloMode::Session && self.window_minutes > 0
     }
 
     /// When the change window ends, if one is open now.
@@ -340,6 +409,7 @@ mod tests {
             approve: counting,
             browse_unlocked: false,
             sealed: false,
+            agent: None,
         }
     }
 
@@ -473,5 +543,48 @@ mod tests {
         assert!(g.change_window_expires_at().is_none());
         g.confirm_change(0, "add a", ChangeKind::Data).unwrap();
         assert_eq!(prompts(), 1);
+    }
+
+    // The attack: an agent's own shell runs `keylo run --env X=secret -- …` while you're unlocked.
+    // Before, the command rode your unlock session with no prompt; now it needs a fresh check.
+    #[test]
+    fn an_agents_command_never_rides_the_unlock_session_to_use_a_value() {
+        let dir = crate::testing::setup();
+        let mut g = gate_in(&dir, 5);
+        g.mark_verified().unwrap(); // you unlocked a minute ago
+        assert!(!g.needs_verification(true));
+        g.set_agent_context(Some("an agent's shell (CLAUDECODE is set)".into()));
+        assert!(g.needs_verification(true), "a value use from the agent asks");
+        assert!(!g.needs_verification(false), "browsing names still rides the session");
+        // The fresh check (the test verifier says yes) doesn't start or extend anything for the agent.
+        fs::remove_file(&g.session_path).unwrap();
+        g.ensure(0, "Keylo: run with x", true).unwrap();
+        assert!(g.read_session().is_none(), "an agent's check starts no session");
+        // Nor does it ride the change window.
+        let mut you = gate_in(&dir, 5);
+        you.confirm_change(0, "add a", ChangeKind::Data).unwrap();
+        assert!(you.change_window_expires_at().is_some());
+        let before = prompts();
+        g.confirm_change(0, "add b", ChangeKind::Data).unwrap();
+        assert_eq!(prompts(), before + 1);
+    }
+
+    #[test]
+    fn agent_signals() {
+        let none = |_: &str| false;
+        assert_eq!(agent_reason(&none, &["bash.exe".into(), "WindowsTerminal.exe".into()], true), None);
+        let claude = |n: &str| n == "CLAUDECODE";
+        assert!(agent_reason(&claude, &[], true).unwrap().contains("CLAUDECODE"));
+        let keyed = |n: &str| n == crate::access::ENVIRONMENT_VARIABLE;
+        assert!(agent_reason(&keyed, &[], true).is_some());
+        // Cleared its environment, but still a descendant of the agent.
+        assert!(agent_reason(&none, &["bash.exe".into(), r"C:\Users\me\.local\bin\claude.exe".into()], true).unwrap().contains("claude"));
+        assert!(agent_reason(&none, &["bash".into(), "codex".into()], true).is_some());
+        // No terminal anywhere: an agent's tool, a scheduled job, another program.
+        assert!(agent_reason(&none, &[], false).is_some());
+        // A person's own settings don't count.
+        let settings = |n: &str| n == "CLAUDE_CODE_USE_BEDROCK";
+        assert_eq!(agent_reason(&settings, &[], true), None);
+        assert_eq!(agent_reason(&none, &["claudette.exe".into()], true), None);
     }
 }

@@ -201,6 +201,8 @@ fn main() {
             sync::sync_create,
             sync::sync_join,
             sync::sync_code,
+            sync::sync_backup_password,
+            sync::sync_approve,
             sync::sync_now,
             sync::sync_pending_deletions,
             sync::sync_delete_missing,
@@ -364,22 +366,26 @@ fn watch_data_files(app: tauri::AppHandle) {
     });
 }
 
-/// Locks Keylo when the screen locks: the session ends (for the keylo command too) and the app shows
-/// its lock screen.
+/// Locks Keylo when the screen locks: the session ends (for the keylo command too), a
+/// master-passphrase vault locks, and the app shows its lock screen. Every 30 seconds it also deletes
+/// the vault's shared session file once it has run out, so an expired unlock doesn't stay on disk.
 fn watch_screen_lock(app: tauri::AppHandle) {
     std::thread::spawn(move || {
         let mut was_locked = false;
+        let mut ticks: u32 = 0;
         loop {
             std::thread::sleep(std::time::Duration::from_secs(2));
             let locked = keylo_platform::is_screen_locked();
             if locked && !was_locked {
-                let state = app.state::<AppState>();
-                state.gate.lock().unwrap().lock();
-                // Forget the headless passphrase when the screen locks, like `keylo lock`.
-                *state.headless_pass.lock().unwrap() = None;
+                // Like Lock: the session, the vault's shared key, the headless passphrase.
+                commands::lock_now(&app.state::<AppState>());
                 let _ = app.emit("keylo://locked", ());
             }
             was_locked = locked;
+            ticks = ticks.wrapping_add(1);
+            if ticks % 15 == 0 {
+                keylo_platform::sweep_vault_session();
+            }
         }
     });
 }

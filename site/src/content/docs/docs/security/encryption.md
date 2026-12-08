@@ -89,6 +89,20 @@ against.
 On mobile, the vault key is held in memory only while Keylo is unlocked. The key that wraps it
 never leaves the secure hardware. Removing the device's screen lock makes the Android key unusable.
 
+When Keylo goes to the background, the native side schedules the lock for the chosen lock time:
+a timer and an inexact `AlarmManager` alarm on Android (so the key is dropped even if Android pauses
+the process and you never come back), and a background task on iOS that locks at the lock time or
+when iOS is about to suspend the app, whichever comes first. Keylo's windows set `FLAG_SECURE` on
+Android (no screenshots, recordings or recent-apps preview; debug builds excepted), and on iOS a
+cover goes over the window when the app resigns active, so the app-switcher snapshot shows nothing.
+
+The hardware key accepts a strong biometric or the device credential (PIN, pattern, passcode), and
+survives a newly enrolled fingerprint or face (`setInvalidatedByBiometricEnrollment(false)` on
+Android, `.userPresence` on iOS). That's a deliberate trade-off: a vault that has no sync or backup
+would otherwise be lost to a sensor failure or a new enrollment. It means the device credential is
+as strong as the biometric: anyone who knows it can open Keylo, or enroll their own biometric and use
+that.
+
 ### Autofill on the phone
 
 Autofill uses the same vault and key. On Android, the fill screen is part of the Keylo app. On
@@ -100,6 +114,23 @@ With **Suggest before unlocking** on, the app registers each login's username an
 password, never an app-only secret) with iOS's credential identity store, so iOS can suggest them
 above the keyboard. Turning the setting off empties that store.
 
+On Android, the fill screen is an unexported activity. Every intent Keylo's autofill and passkey
+services build for it carries an HMAC-SHA256 token over the mode, app, site and login, under a random
+key in Keylo's private storage; the screen refuses any request without a valid one. The only exported
+way in is the credential-transfer alias, and through it the screen reads nothing but a transfer
+request parsed by Jetpack: it must have been started for a result, its output URI must not belong to
+Keylo's own providers, and the app named is the one that actually opened it unless that's a system
+app (Google Play services, which runs the transfer).
+
+Who's asking is checked before anything is offered. The `webDomain` an app puts in its view tree
+counts only when the app is a browser on Android's privileged-browser list, signed with a listed
+certificate; any other app is matched by its package. A pick ("you chose it here before") is
+remembered per site, or per app package and SHA-256 of its signing certificate, never per package
+name alone. A login matched only because the package name looks like its website
+(`com.paypal.app` → `paypal.com`) is labeled a possible match and never filled in one tap. Sites are
+grouped by the Public Suffix List, private section included (the Rust core's `psl` crate, and OkHttp's
+copy on Android), so `evil.github.io` and `victim.github.io` are different sites.
+
 To make suggestions before you unlock, Android's autofill service reads a small index the app writes
 while it's unlocked. The index holds login names, usernames and websites, the plain fields of
 Web profiles, and a record of which profile you picked on each form. It never holds passwords,
@@ -108,7 +139,9 @@ and its fields, not by the site's name. The index lives in Keylo's private files
 from backups. It's sealed with AES-256-GCM under an Android Keystore key that needs no fingerprint,
 because the service must read it while the vault is locked. Turning off **Suggest before unlocking**
 deletes it. Cards are never in it: they're app-only, so a payment form only gets a **Fill a card from
-Keylo** suggestion, and the card is chosen and read inside Keylo after you confirm it's you.
+Keylo** suggestion, and the card is chosen and read inside Keylo after you confirm it's you. Web
+profiles fill without unlocking only in a verified browser or an app (package and certificate) you
+filled a login in before; anywhere else the suggestion is locked and opens Keylo first.
 
 ### Passkeys
 
@@ -126,7 +159,11 @@ On Android, Keylo is a Credential Manager provider. A browser on Android's list 
 passes the website's origin and its own client data hash. Keylo signs only when that origin is the
 passkey's site (its relying party ID) or a subdomain, over https. For an app, Keylo builds the client
 data itself, with the origin `android:apk-key-hash:` and the SHA-256 of the app's signing
-certificate, and the website checks that hash against the apps it trusts. To list passkeys while the
+certificate. Not every site checks that hash, so Keylo checks it first: it fetches the site's Digital
+Asset Links (`https://<rp id>/.well-known/assetlinks.json`, no redirects) and signs only if a
+statement with `delegate_permission/common.get_login_creds` or `common.handle_all_urls` names the
+app's package and certificate. Otherwise you're asked whether the app really belongs to the site; a
+yes is remembered for that relying party, package and certificate. To list passkeys while the
 vault is locked, Android's provider reads a second sealed index, stored like the autofill index:
 each passkey's name, website, username and credential ID. Websites already know all of those. It
 never holds a private key.
@@ -167,6 +204,17 @@ laptop, a cloned disk, or a program running as you can't open the vault while it
 | Forgetting it | nothing to forget | lose the passphrase, lose the vault (keep a backup) |
 | Effort | opens silently | unlock once per session |
 
+While the vault is unlocked, the CLI and the MCP server open it through a shared session file,
+`keylo-session.bin`: the vault key, sealed for your OS account, with its expiry and the time it was
+made inside the sealed data. It lasts 15 minutes (`KEYLO_VAULT_CACHE_MINUTES`, at most 60). It's
+deleted when Keylo locks, when your screen locks, and by any Keylo program (or the running app,
+within 30 seconds) once it has run out. While it exists, a program running as you can unseal it the
+way Keylo does. That's the cost of not typing the passphrase for every command.
+
+Changing the passphrase re-wraps the same vault key; it doesn't re-encrypt the vault. So a copy of
+`keylo.db` taken earlier still opens with the old passphrase (and your OS account). If an old
+passphrase leaked and someone may have a copy of the vault file, change the secrets in it.
+
 With a passphrase set, you can turn on **Unlock with Windows Hello** or **Unlock with Touch ID**. The
 vault key is wrapped a second way, under a key the gesture releases from the TPM (Windows Hello's
 `KeyCredentialManager`) or the Secure Enclave. The private key never leaves the chip. The passphrase
@@ -192,14 +240,32 @@ Sync never sends anything to a Keylo server; it uses a folder you choose.
 
 - The folder holds `keylo-sync.json` (the vault's id and a check value for the key) and one file per
   device, `devices/<id>.keylo-sync`, written only by that device.
-- Each device file is gzipped JSON encrypted with **AES-256-GCM** under a random **256-bit sync key**.
-  The device's id is authenticated with it, so files can't be swapped.
-- The linking code **is** that key (52 characters of base32), so treat it like a master password.
-  Each device stores it protected like its vault key.
-- Without the key, the folder shows only how many devices sync and roughly how much data each holds.
-  A changed or damaged file fails to decrypt and is ignored.
-- Before publishing a mass deletion, Keylo saves the last synced copies to `sync-backups/` on that
-  device, as an encrypted backup whose password is the linking code.
+- Each device file is gzipped JSON encrypted with **AES-256-GCM** under a random **256-bit vault
+  key**. The device's id and the file's header are authenticated with it, so files can't be swapped.
+- **Device keys.** Each device has its own **Ed25519** signing key and a key-agreement pair
+  (**X25519** plus **ML-KEM-768**). They're kept in `sync-trust.bin` with the vault key and the
+  roster, protected like the device's vault key (DPAPI, the keychain, or the phone's hardware-wrapped
+  key). This replaces `sync.key`.
+- **The roster** is the signed list of approved devices: their ids, names and public keys, and the
+  vault key's epoch. It's the trust root. Each new version has a higher epoch and is signed by a
+  device the previous version trusted; devices carry the last few versions in their file headers.
+- **Device files are signed.** The whole file (a clear header with the writer, a sequence number, the
+  roster chain, open invites and keys sent to other devices, then the encrypted body) is signed by
+  the writer's device key. A device applies a file only if the roster vouches for its key, and
+  refuses a sequence number lower than one it already read (rollback).
+- **Joining.** A join code is a one-time invite (52 characters of base32), good for 24 hours. It isn't
+  the vault key: the joining device proves it holds the code, publishes its public keys, and waits.
+  When you approve it, the approving device adds it to the roster and sends the vault key in an
+  **envelope**: encrypted to that device's X25519 and ML-KEM-768 keys, so a recorded envelope stays
+  safe from a later quantum computer.
+- **Removing a device** signs a roster without it and makes a new vault key, sent in envelopes only
+  to the devices left. The removed device can't read anything written after.
+- Without the vault key, the folder shows only how many devices sync and roughly how much data each
+  holds. A changed, damaged or unsigned file is ignored.
+- Before applying a confirmed mass deletion, each device saves the last copies to `sync-backups/`,
+  as an encrypted Keylo backup. Its password is the **backup password** (the vault's first key, as a
+  code; for a folder made before device approval, the old linking code). `keylo sync backup-password`
+  shows it after an identity check.
 
 ## Backups
 

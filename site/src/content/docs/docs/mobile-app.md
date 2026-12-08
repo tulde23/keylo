@@ -92,7 +92,21 @@ Then, when you tap a username or password field, the logins saved for that websi
 under it by name, like **GitHub · octo**. Tap one and confirm with your fingerprint, face or screen
 lock: Keylo fills it. To use another login, tap **Fill with Keylo** (or **Another login from Keylo**)
 and search. Keylo remembers your choice for that site or app next time. A login saved for
-`github.com` also shows on the site's other addresses, like `gist.github.com`.
+`github.com` also shows on the site's other addresses, like `gist.github.com`. On shared hosts,
+each owner's pages are their own site: a login for `you.github.io` never shows on `someone.github.io`.
+
+Keylo checks who's asking before it offers anything:
+
+- A website counts only in a browser Keylo can verify: one on Android's list of trusted browsers
+  (Chrome, Firefox, Edge, Samsung Internet, Brave, DuckDuckGo and others), checked by its signing
+  certificate. Any other app is matched as an app, whatever web address it shows. In a browser
+  that isn't on the list, search for the login.
+- An app is matched by its own logins (an `androidapp://` address) or by the one you picked there
+  before. Keylo remembers that pick for the app and its signing certificate, so a look-alike app
+  with the same name doesn't get it.
+- A login can also show because the app's name looks like its website (`com.github.android` and
+  `github.com`). Any app can pick such a name, so it shows as **Possible match**, and Keylo won't
+  fill it in one tap: check that the app is the real one, then pick it in the list.
 
 One account that signs in on more than one site, like a work login used on `office.com` and your
 company's sign-in page, can list every site: edit the login and tap **Add another website**. It's
@@ -130,9 +144,13 @@ on the card, the expiry date and the security code.
 #### Fill names and addresses
 
 Keep your name, email, phone and address in a [Web profile](/docs/organize/#web-profile). When you
-tap a field in a contact or address form, your profiles show under it, like **Home · Alex Sample**.
-Tap one and Keylo fills the whole form. It doesn't ask you to unlock: a profile's details aren't
-secrets.
+tap a field in a contact or address form in your browser, your profiles show under it, like
+**Home · Alex Sample**. Tap one and Keylo fills the whole form. It doesn't ask you to unlock: a
+profile's details aren't secrets.
+
+In other apps, profiles show this way only once you've filled a login from Keylo in that app.
+Anywhere else, you see **Fill a profile from Keylo**: unlock, then pick the profile. That way an app
+you don't know can't read your name, email and address from the suggestions.
 
 - Keylo remembers which profile you picked for each form and offers just that one next time. To
   recognize the form, it keeps a hash of the form's fields and site, never the site's name, encrypted
@@ -195,6 +213,11 @@ and later and iOS 17 and later.
   can never use them.
 - A passkey works only on the site it was made for and its subdomains. Keylo checks the address
   your browser reports before it signs in.
+- An app gets a site's passkey only if the site lists the app as its own (its
+  [Digital Asset Links](https://developers.google.com/digital-asset-links) file, which Keylo reads
+  from the site). If it doesn't, Keylo asks: **Keylo can't confirm that this app belongs to the
+  site**. Tap **It's the real app** only if you got the app from that site and trust it. Keylo
+  remembers your answer for that app and site.
 - Passkeys sync to your other devices like any secret, so a passkey you made on Android signs in on
   your iPhone too. Keylo on your computer keeps them, but can't sign in with them yet.
 - Moving from another password manager? On Android and on iOS 26 and later, passkeys come straight
@@ -283,6 +306,25 @@ Keylo keeps its own copy when it sends. Only logins, passkeys and notes go: card
 types stay in Keylo, and it tells you how many. Use an [encrypted backup](#back-up-and-restore) to
 move everything to another Keylo.
 
+## Sync with your computer
+
+1. On your computer, open **Settings → Sync**, choose **Add a device**, then **Show the code**.
+2. On your phone or tablet, open **Settings → Sync with your computer**, scan the QR code, choose the
+   folder and tap **Join**.
+3. Your phone shows **Waiting for approval**. On the computer that showed the code, approve it.
+   Your secrets arrive on the phone's next sync.
+
+Once your phone syncs, its sync screen lists your devices. From there you can:
+
+- **Approve a device that updated Keylo.** After an update, your other devices ask to be approved
+  once. Any device that's already approved can approve them, your phone included.
+- **Remove a device.** It stops getting anything new, and Keylo makes a new key for the devices left.
+  Confirm with your fingerprint, face or screen lock.
+- **Stop syncing on this device.** Your secrets stay on the phone.
+
+A phone or tablet can't show a join code. Add new devices from a computer. See [Sync](/docs/sync/)
+for the details.
+
 ## When a secret changed in two places
 
 If you change the same field of a secret on your phone and on your computer before they sync, Keylo
@@ -296,12 +338,33 @@ Keylo is always locked when it starts. It locks again when it leaves the screen 
 you chose in **Settings → Lock Keylo**: immediately, or after 1, 5 or 15 minutes (1 minute by
 default). **Lock now** in Settings locks it at once.
 
+- Keylo locks on time even if you don't go back to it: the key is dropped from memory while it's in
+  the background.
+- On iPhone and iPad, Keylo also locks as soon as iOS pauses it in the background, usually within
+  a minute. A paused app can't lock itself later, so Keylo doesn't keep the key through it.
+- Keylo's screen stays hidden when you leave it. On Android, it doesn't show in the recent-apps
+  preview, screenshots or screen recordings. On iPhone, a cover hides it in the app switcher.
+
+### Fingerprint, face and your screen lock
+
+Keylo's key opens with your fingerprint or face, or with your phone's PIN, pattern or passcode. That
+fallback is on purpose: if your fingerprint stops working, or you add a new face, you don't lose
+your vault.
+
+The trade-off: someone who knows your screen lock can open Keylo, the same way they could open your
+phone. Adding a new fingerprint or face also keeps Keylo working, so anyone who can add one (with
+your screen lock) can open it too. Keep your screen lock private, and use a long PIN or a password.
+
 ## How it protects your secrets
 
 - The vault's key is kept in the device's secure hardware: the **Android Keystore** (hardware-backed)
   or the iPhone's **Secure Enclave**. It's released only after your fingerprint, face or screen lock.
 - Secrets are encrypted with AES-256-GCM: the values, and the name, folder, type, username, notes
   and other fields too.
+- Copied values are removed from the clipboard after their time even when Keylo is in the
+  background or closed (Android), and they never go to your other devices.
+- Photos you add to a secret, from the camera or your photo library, aren't left in Keylo's cache.
+  Your original photo stays in your library.
 - The vault isn't included in device backups. To move to a new device, use [sync](/docs/sync/) or a
   [Keylo backup](#back-up-and-restore).
 - Keylo keeps an activity log of changes made on mobile, as on your computer.
@@ -316,7 +379,7 @@ right. Tap it for a short note on what the screen is for, with a link to its par
 | Lock Keylo | How long Keylo can be off screen before it locks |
 | Clear copied values | 15 seconds, 30 seconds (the default), 1 minute or 2 minutes |
 | Fill passwords in other apps | Android: choose Keylo as the phone's autofill service. iPhone: turn on Keylo in AutoFill & Passwords |
-| Suggest before unlocking | Show your logins under a form (Android) or above the keyboard (iPhone), and offer your Web profiles (Android), before you unlock. On by default |
+| Suggest before unlocking | Show your logins under a form (Android) or above the keyboard (iPhone), and offer your Web profiles in your browser and apps you've filled before (Android), before you unlock. On by default |
 | Check passwords | Weak, reused and old passwords, and logins without a one-time code |
 | Backup | Make an encrypted backup, or restore one. Shows when you last made one |
 | Import from another app | Bring in passwords from another app on your phone, or a CSV export |
@@ -324,7 +387,7 @@ right. Tap it for a short note on what the screen is for, with a link to its par
 | Sync conflicts | Shows when a secret changed in two places (only when there are some) |
 | Theme | The desktop app's color themes: Quiet violet (the default), Graphite, Ocean, Evergreen, Ember, Rose, Teal, Gold, Plum or Sand |
 | Light or dark | Match your device (the default), light or dark |
-| Sync with your computer | Turn on [sync](/docs/sync/) |
+| Sync with your computer | Turn on [sync](/docs/sync/), see your devices, approve or remove them |
 | Vault key | Shows where the key is kept on this device |
 
 ## What the mobile app doesn't do (yet)
@@ -336,3 +399,4 @@ right. Tap it for a short note on what the screen is for, with a link to its par
   [Move between apps](#move-between-apps-on-your-phone). To keep a copy, use a
   [backup](#back-up-and-restore).
 - You set icons, colors, custom types and app-only settings in the desktop app.
+- It can't show a sync join code. Add new devices from your computer.

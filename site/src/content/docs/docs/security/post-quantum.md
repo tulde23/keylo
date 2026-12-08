@@ -15,8 +15,10 @@ keeps it until such a computer exists. So what matters is which protections rely
 - **The vault**: AES-256-GCM under a random 256-bit key, with HKDF-SHA256 sub-keys. The master
   passphrase is stretched with Argon2id.
 - **Backups**: Argon2id, then AES-256-GCM.
-- **Sync**: AES-256-GCM under a 256-bit key that you move between devices yourself (the linking code).
-  There's no public-key exchange to attack.
+- **Sync**: device files are encrypted with AES-256-GCM under a 256-bit vault key. When you approve
+  a device, the key is sent to it encrypted with **X25519 plus ML-KEM-768**, so a recorded copy can't
+  be opened later. Device files are signed with Ed25519: a future quantum computer could forge a
+  signature, but that's an attack at that time, not on data recorded today.
 - **Keylo's own HTTPS**: update checks and downloads, and `call_with_secrets` requests, use TLS with
   the hybrid **X25519MLKEM768** key exchange (classical X25519 plus ML-KEM-768, the NIST post-quantum
   standard). With a server that doesn't support it, the connection falls back to classical X25519.

@@ -137,8 +137,12 @@ impl KeyloConfig {
     /// records it in `revocations.json`, which every load applies.
     pub fn revoke_key(&mut self, key_id: &str) -> Result<()> {
         let name = self.access_keys.iter().find(|k| k.id == key_id).map(|k| k.name.clone());
+        let hash = self.access_keys.iter().find(|k| k.id == key_id).map(|k| k.hash.clone());
         self.access_keys.retain(|k| k.id != key_id);
         let dir = paths::data_dir();
+        if let Some(h) = hash {
+            crate::access::forget_reference_in(&dir, &h);
+        }
         crate::policy::revoke_in(&dir, key_id)?;
         crate::changes::record(&dir, crate::changes::Change::new("key-revoke").target(&key_label(name.as_deref().unwrap_or(""), key_id)));
         Ok(())

@@ -28,7 +28,10 @@ signed in. For a stolen disk, see [Encryption at rest](/docs/security/encryption
 
 `keylo config hello session|always|never`. A longer session means fewer prompts, but a bigger window
 in which someone, or something, can use secrets without checking again. Keylo also **locks when your
-screen locks**. Shortening the session takes effect at once.
+screen locks**. The app does that the moment it happens. Without the app running, the next `keylo`
+command that runs while the screen is locked ends the session instead, so nothing left running
+overnight can ride it. (A command over SSH on Windows can't see the desktop's lock screen and
+doesn't count.) Shortening the session takes effect at once.
 
 <figure class="diagram" data-diagram="session">
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 190" role="img" aria-label="In session mode, one identity check opens a 15-minute window in which running commands and agent uses don&#x27;t ask again. Showing a value and changing a rule still ask, inside the window too. The window ends after 15 minutes or when your screen locks.">
@@ -75,6 +78,26 @@ except Never:
 
 On Windows and macOS, the approval for a rule change is also what [signs it](/docs/security/signed-policy/).
 
+## Commands an agent starts
+
+An AI agent's shell runs as you, so an agent could run `keylo run --env TOKEN=github-token -- …`
+itself and ride the session you opened. Keylo treats a command as an agent's when:
+
+- the agent's markers are set (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `GEMINI_CLI`,
+  `CODEX_SANDBOX`, `CURSOR_AGENT`, `OPENCODE`), or `KEYLO_ACCESS_KEY` is;
+- an agent program (`claude`, `codex`, `gemini`, `cursor-agent` and others) started it, however many
+  shells deep; or
+- it has no terminal at all: stdin, stdout and stderr are all pipes or files.
+
+Such a command can't use a value on the strength of your session or the change window. Each use asks
+for a fresh check, and the prompt says it came from an agent. Commands you type in your own terminal
+work as before. A valid access key that covers the secret still works without asking, as always.
+
+These are signals, not a wall. A program running as you can clear its environment, fake a terminal
+and detach from the agent. For automation, give the program an [access key](/docs/access-keys/);
+for agents, use the MCP server or [`keylo shell`](/docs/keylo-shell/), and **Always** mode on a
+machine where agents run unattended.
+
 ## Changes in a row
 
 Adding twelve secrets from the terminal shouldn't take twelve checks. After you approve a change to
@@ -85,7 +108,7 @@ through without asking for **1 minute** (you can set it longer). This is the **c
   that changes which folder rules apply, deleting a secret that has its own rules) still asks.
 - It ends after its length, when Keylo locks (`keylo lock`, or your screen locks), or when the
   session ends, whichever comes first. `keylo status` shows when it ends.
-- It works only in **Session** mode, and never inside a [`keylo shell`](/docs/security/command-isolation/#the-sandbox) sandbox.
+- It works only in **Session** mode, never inside a [`keylo shell`](/docs/security/command-isolation/#the-sandbox) sandbox, and never for an [agent's command](#commands-an-agent-starts).
 - Every change is still in the activity log.
 - Set its length with `keylo config change-window-minutes N` (0 to 60), or in **Settings → General**.
   `0` asks for every change, as before.

@@ -246,19 +246,73 @@ fn bad_point() -> Error {
     Error::msg("This passkey's public key is damaged.")
 }
 
-/// Whether a passkey for `rp_id` may be used from `origin`. A website must be the site itself or one
-/// of its subdomains, over https ("https://login.example.com" for "example.com"). An Android app's
-/// origin ("android:apk-key-hash:…") is passed through: the site checks that hash against the apps
-/// it trusts, and the phone has already confirmed which app is asking.
+/// How an Android app's origin starts: "android:apk-key-hash:" and the base64url SHA-256 of the
+/// app's signing certificate.
+pub const APP_ORIGIN_PREFIX: &str = "android:apk-key-hash:";
+
+/// Whether a passkey for `rp_id` may be used from the website `origin`: the site itself or one of
+/// its subdomains, over https ("https://login.example.com" for "example.com").
+///
+/// An Android app's origin ("android:apk-key-hash:…") never fits on its own word: any app can ask
+/// for any site's passkey, and a site that doesn't check the hash would accept the signature. Use
+/// [`app_fits`] for apps.
 pub fn origin_fits(rp_id: &str, origin: &str) -> bool {
-    if origin.starts_with("android:apk-key-hash:") {
-        return true;
+    if origin.starts_with(APP_ORIGIN_PREFIX) {
+        return false;
     }
     let Some(rest) = origin.strip_prefix("https://") else { return false };
     let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
     let host = host.rsplit_once(':').filter(|(_, port)| port.chars().all(|c| c.is_ascii_digit())).map_or(host, |(h, _)| h);
     let (host, rp) = (host.to_ascii_lowercase(), rp_id.to_ascii_lowercase());
     !rp.is_empty() && (host == rp || host.ends_with(&format!(".{rp}")))
+}
+
+/// The signing certificate's SHA-256 in an app origin ("android:apk-key-hash:<base64url>").
+pub fn app_cert(origin: &str) -> Option<Vec<u8>> {
+    let hash = origin.trim().strip_prefix(APP_ORIGIN_PREFIX)?;
+    B64.decode(hash.trim_end_matches('=')).ok().filter(|c| c.len() == 32)
+}
+
+/// Whether the site's Digital Asset Links (the JSON at `https://<rp_id>/.well-known/assetlinks.json`)
+/// let the Android app `package`, signed with the certificate whose SHA-256 is `cert_sha256`, sign in
+/// for it: a statement for that package and certificate with the relation
+/// `delegate_permission/common.get_login_creds` or `delegate_permission/common.handle_all_urls`.
+/// That's how a site says "this app is ours", and what Google's own passkey provider checks.
+pub fn asset_links_allow(json: &str, package: &str, cert_sha256: &[u8]) -> bool {
+    const RELATIONS: [&str; 2] = ["delegate_permission/common.get_login_creds", "delegate_permission/common.handle_all_urls"];
+    let Ok(Value::Array(statements)) = serde_json::from_str::<Value>(json) else { return false };
+    if package.is_empty() || cert_sha256.len() != 32 {
+        return false;
+    }
+    statements.iter().any(|s| {
+        let relation = s["relation"].as_array().is_some_and(|r| r.iter().any(|x| x.as_str().is_some_and(|x| RELATIONS.contains(&x))));
+        let target = &s["target"];
+        relation
+            && target["namespace"].as_str() == Some("android_app")
+            && target["package_name"].as_str() == Some(package)
+            && target["sha256_cert_fingerprints"].as_array().is_some_and(|f| f.iter().filter_map(Value::as_str).any(|f| fingerprint(f).as_deref() == Some(cert_sha256)))
+    })
+}
+
+/// "14:6D:E9:…" (a certificate's SHA-256, as asset links write it) as bytes.
+fn fingerprint(text: &str) -> Option<Vec<u8>> {
+    let hex: String = text.chars().filter(|c| *c != ':').collect();
+    if hex.len() != 64 {
+        return None;
+    }
+    (0..64).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).ok()).collect()
+}
+
+/// Whether a passkey for `rp_id` may be used by the Android app at `origin` ("android:apk-key-hash:…",
+/// as the phone reports it) with package name `package`: when the site's asset links (`asset_links`,
+/// the JSON it serves) list that app, or when the person confirmed in Keylo that this app belongs to
+/// the site (`confirmed`, remembered per site and certificate by the caller).
+pub fn app_fits(rp_id: &str, origin: &str, package: &str, asset_links: Option<&str>, confirmed: bool) -> bool {
+    let Some(cert) = app_cert(origin) else { return false };
+    if rp_id.trim().is_empty() {
+        return false;
+    }
+    confirmed || asset_links.is_some_and(|j| asset_links_allow(j, package, &cert))
 }
 
 /// A relying party id is a domain name: letters, digits, '-' and '.', no scheme or path.
@@ -489,11 +543,52 @@ mod tests {
     fn origins_must_belong_to_the_site() {
         assert!(origin_fits("example.com", "https://example.com"));
         assert!(origin_fits("example.com", "https://login.Example.com:8443/path"));
-        assert!(origin_fits("example.com", "android:apk-key-hash:abc"));
         assert!(!origin_fits("example.com", "http://example.com"));
         assert!(!origin_fits("example.com", "https://badexample.com"));
         assert!(!origin_fits("example.com", "https://example.com.evil.net"));
         assert!(!origin_fits("login.example.com", "https://example.com"));
+    }
+
+    /// The attack: any Android app asked Credential Manager for a bank's passkey, and Keylo signed,
+    /// because an app origin was waved through. Now an app needs the site's asset links or the
+    /// person's say-so.
+    #[test]
+    fn an_app_origin_never_fits_on_its_own() {
+        let cert = [0xabu8; 32];
+        let origin = format!("{APP_ORIGIN_PREFIX}{}", B64.encode(cert));
+        assert!(!origin_fits("bank.com", &origin));
+        assert!(!origin_fits("bank.com", "android:apk-key-hash:abc"));
+        assert!(!app_fits("bank.com", &origin, "com.evil.app", None, false));
+        // A malformed hash never fits, even confirmed.
+        assert!(!app_fits("bank.com", "android:apk-key-hash:abc", "com.evil.app", None, true));
+        // The person confirmed the app for this site in Keylo.
+        assert!(app_fits("bank.com", &origin, "com.bank.app", None, true));
+    }
+
+    #[test]
+    fn asset_links_must_name_the_package_and_certificate() {
+        let cert = [0xabu8; 32];
+        let fp = cert.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":");
+        let origin = format!("{APP_ORIGIN_PREFIX}{}", B64.encode(cert));
+        let links = |relation: &str, package: &str, fp: &str| {
+            json!([
+                {"relation": ["delegate_permission/common.use_as_origin"], "target": {"namespace": "web", "site": "https://bank.com"}},
+                {"relation": [relation], "target": {"namespace": "android_app", "package_name": package, "sha256_cert_fingerprints": ["00:11", fp]}}
+            ])
+            .to_string()
+        };
+        let good = links("delegate_permission/common.get_login_creds", "com.bank.app", &fp);
+        assert!(app_fits("bank.com", &origin, "com.bank.app", Some(&good), false));
+        assert!(asset_links_allow(&links("delegate_permission/common.handle_all_urls", "com.bank.app", &fp.to_lowercase()), "com.bank.app", &cert));
+        // Another package with the same certificate, another certificate, or another relation: no.
+        assert!(!app_fits("bank.com", &origin, "com.evil.app", Some(&good), false));
+        let other_fp = [0xcdu8; 32].iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":");
+        assert!(!app_fits("bank.com", &origin, "com.bank.app", Some(&links("delegate_permission/common.get_login_creds", "com.bank.app", &other_fp)), false));
+        assert!(!app_fits("bank.com", &origin, "com.bank.app", Some(&links("delegate_permission/common.use_as_origin", "com.bank.app", &fp)), false));
+        // Not JSON, or not a list of statements.
+        assert!(!app_fits("bank.com", &origin, "com.bank.app", Some("<html>"), false));
+        assert!(!app_fits("bank.com", &origin, "com.bank.app", Some("{}"), false));
+        assert_eq!(app_cert(&origin).as_deref(), Some(&cert[..]));
     }
 
     fn sample() -> Passkey {

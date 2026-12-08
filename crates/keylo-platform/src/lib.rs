@@ -299,6 +299,27 @@ pub fn approval_dialog(title: &str, message: &str, allow_always: bool) -> keylo_
 }
 
 /// True while the screen is locked (or the session is disconnected); false when it can't tell.
+/// Deletes the master-passphrase vault's shared session file if it has run out (Windows/macOS). The
+/// app calls this on a timer; every Keylo process also does when it starts.
+pub fn sweep_vault_session() {
+    #[cfg(windows)]
+    windows_platform::sweep_session();
+    #[cfg(target_os = "macos")]
+    macos::sweep_session();
+}
+
+/// Puts this process (`keylo shell`) in a job object named `name` that its sandboxed command can't
+/// leave (Windows). `Ok(false)` where there are no job objects.
+pub fn enter_sandbox_job(name: &str) -> keylo_core::Result<bool> {
+    #[cfg(windows)]
+    return windows_platform::enter_sandbox_job(name).map(|()| true);
+    #[cfg(not(windows))]
+    {
+        let _ = name;
+        Ok(false)
+    }
+}
+
 pub fn is_screen_locked() -> bool {
     #[cfg(windows)]
     return windows_platform::is_screen_locked();

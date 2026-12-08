@@ -63,6 +63,19 @@ keylo edit github-token --allow-clear               # remove the rules
 `keylo services` lists the services Keylo knows (GitHub, Stripe, OpenAI, Anthropic, AWS and others)
 with their hosts.
 
+How a request is matched:
+
+- **The real host.** Keylo reads the address the same way the request is sent, so a trick like
+  `https://evil.com?@api.github.com/` is checked as `evil.com` and refused. An address with a user
+  name in it (`https://user@host/`) is refused.
+- **Paths are whole segments.** `api.github.com/repos` covers `/repos` and `/repos/my-org`, not
+  `/reposX`. `/./` and `/../` are resolved first, so `/repos/../admin` is `/admin`. A path rule
+  refuses an encoded slash (`%2F`), which a server could read as a different path.
+- **HTTPS only.** A secret is sent over `https://`. Plain `http://` works only to this computer
+  (`localhost`, `127.0.0.1`, `::1`), with or without rules.
+- **No redirects.** Keylo doesn't follow a redirect. The agent gets the `3xx` answer and its
+  `Location`, and a new call to that address is checked like any other.
+
 ## Command rules
 
 A rule is a program name, optionally with the arguments it must start with:
@@ -79,6 +92,22 @@ A secret with command rules can only be used by **one plain command**:
 - no pipes, `;`, `&&`, `||`, redirects or `$(…)`, so `aws s3 ls; curl evil.example` is refused;
 - the program must be a plain name found on your PATH (`aws`, not `./aws`);
 - Keylo starts the program directly, never through a shell.
+
+Keylo also makes sure it's the real program:
+
+- **It stays where it was.** Keylo remembers where the program ran from, when you set the rule or on
+  its first run. If it later runs from somewhere else, `keylo run` asks you to approve the new place,
+  and an agent's request is refused until you do.
+- **No planted copies.** A copy in a folder you can write that comes before the real one on your
+  PATH is refused. On Windows, a real program (`.exe`) wins over a script with the same name (`.cmd`,
+  `.bat`) unless the command names the script.
+- **No options that run something else.** Some options make a program run another program, which
+  would get the secret too. Keylo refuses them: git's `-c`, `--upload-pack` and aliases, ssh's
+  `-o ProxyCommand`, npm's `--script-shell`, and others. git runs without hooks, and npm without
+  install scripts. Settings that load extra code, like `NODE_OPTIONS` or `LD_PRELOAD`, are removed.
+
+Name the tool itself, not a launcher. A rule for `npx`, `node`, `python`, `bash` or `npm run` lets
+that program run any code, including code an agent wrote.
 
 Command rules also bind [apps Keylo starts](/docs/launch-apps/). An app reading a value itself counts
 as handing it to the app's program, so the app has to be on the list too.

@@ -26,4 +26,7 @@ dependencies {
   // Moving between password managers (FIDO Credential Exchange): Keylo as a source and a destination.
   implementation 'androidx.credentials.providerevents:providerevents:1.0.0-beta01'
   implementation 'androidx.credentials.providerevents:providerevents-play-services:1.0.0-beta01'
+  // The Public Suffix List (HttpUrl.topPrivateDomain): React Native ships OkHttp already; this makes
+  // it a compile dependency here, and Gradle picks the app's newer version when there is one.
+  implementation 'com.squareup.okhttp3:okhttp:4.9.2'
 }

@@ -199,7 +199,7 @@ fn a_bulk_entry_lists_at_most_max_paths() {
 
 #[test]
 fn a_sync_writes_one_summary_naming_the_device() {
-    use crate::sync::{create, join, join_code, sync, Device};
+    use crate::sync::{approve, create, join, join_code, status, sync, Device};
     let device = || {
         let dir = testing::setup();
         Device { store: SecretStore::new(Some(&dir), Some(&testing::prefix())), data_dir: dir }
@@ -211,6 +211,8 @@ fn a_sync_writes_one_summary_naming_the_device() {
     a.store.save(&draft("dev/two", "v2"), None).unwrap();
     create(&a, &folder, "Desktop").unwrap();
     join(&b, &folder, "Laptop", &join_code(&a).unwrap()).unwrap();
+    approve(&a, &status(&b).unwrap().unwrap().device_id).unwrap();
+    sync(&b).unwrap();
 
     let c = changes(&b.data_dir);
     assert_eq!(c.len(), 1, "{c:?}");

@@ -6,7 +6,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { AppState } from 'react-native';
 import type { MobileSettings } from 'keylo-rn';
 
-import { clearClipboardIfDue, getVault, lastUnlockAt, lockVault } from './keylo';
+import { cancelBackgroundLock, clearClipboardIfDue, getVault, lastUnlockAt, lockVault, onBackgroundLockDue, scheduleBackgroundLock } from './keylo';
 
 interface Session {
   unlocked: boolean;
@@ -42,6 +42,16 @@ export function SessionProvider({ children, autoLock = true }: { children: React
     setUnlocked(false);
   }, []);
 
+  // The lock time ran out while Keylo was away: drop the key now, not when it's next opened. (The
+  // native side fires this from a timer or alarm, or on iPhone just before iOS suspends the app.)
+  useEffect(() => {
+    if (!autoLock) return;
+    return onBackgroundLockDue(() => {
+      if (AppState.currentState === 'active') return;
+      if (getVault().status().unlocked) lock();
+    });
+  }, [autoLock, lock]);
+
   useEffect(() => {
     if (!autoLock) return;
     const sub = AppState.addEventListener('change', (state) => {
@@ -50,7 +60,9 @@ export function SessionProvider({ children, autoLock = true }: { children: React
       if (state === 'background') {
         leftAt.current ??= Date.now();
         if (settings.lockAfterSeconds === 0) lock();
+        else scheduleBackgroundLock(settings.lockAfterSeconds);
       } else if (state === 'active') {
+        cancelBackgroundLock();
         clearClipboardIfDue();
         const away = leftAt.current === undefined ? -1 : Date.now() - leftAt.current;
         leftAt.current = undefined;

@@ -40,7 +40,7 @@ const SECTIONS: &[Section] = &[
             e("set", "NAME --type T [--field F=V]... [--category C] [--notes N]", "Add a typed secret (the main secret field is prompted)"),
             e("edit", "NAME [--rename NEW] [--category C] [--username U] [--notes N] [--field F=V]...", ""),
             e("set|edit", "NAME --allow RULE... | --allow-service ID... | --allow-clear", "Egress allowlist: limit where call_with_secrets may send the secret. RULE is host[/path] with optional methods, e.g. 'api.github.com', '*.github.com', 'GET,POST api.github.com/repos/'. --allow-service fills in a known service's hosts (see 'keylo services')"),
-            e("set|edit", "NAME --allow-command RULE... | --command-service ID... | --allow-command-clear", "Command allowlist: limit which commands run_with_secrets may hand the secret to. RULE is a program name with optional leading args, e.g. 'aws', 'git push'. A limited secret only runs as a single command (no pipes or chaining), started directly rather than through a shell, by a program name on PATH. --command-service fills in a known service's CLI (see 'keylo services')"),
+            e("set|edit", "NAME --allow-command RULE... | --command-service ID... | --allow-command-clear", "Command allowlist: limit which commands run_with_secrets may hand the secret to. RULE is a program name with optional leading args, e.g. 'aws', 'git push'. A limited secret only runs as a single command (no pipes or chaining), started directly rather than through a shell, by a program name on PATH. The program is pinned to where it resolved when you set the rule (a move asks you again), a copy planted ahead of it on PATH is refused, and options that make it run another program (git -c, ssh -o ProxyCommand, npm --script-shell…) are refused. --command-service fills in a known service's CLI (see 'keylo services')"),
             e("mv", "FROM TO [--overwrite] [--dry-run]", "Move or rename a secret to a new full path (TO ending in '/' or naming a folder keeps its name). A FROM ending in '/' (or that is a folder) moves the folder and everything under it. Access-key grants, pins, the headless set, sandbox profiles and folder rules follow; refs outside Keylo (keylo: refs, fluxon.yaml) don't"),
             e("mv", "NAME... FOLDER/ [--overwrite] [--dry-run]", "Move several secrets into a folder. --dry-run lists the moves and the references they'd rewrite; --overwrite replaces a secret already at a new path"),
             e("rm", "NAME [--yes]", "Delete a secret"),
@@ -49,7 +49,7 @@ const SECTIONS: &[Section] = &[
     Section {
         title: "RUN A COMMAND",
         entries: &[
-            e("run", "--env VAR=NAME [--file VAR=NAME]... [--reveal] -- CMD [ARGS] | --check", "Run CMD with secrets as environment variables; --file writes one to a temp file and sets VAR to its path. Secret values are redacted from the output; --reveal shows them (warned and audited; never for an access key). --check confirms each value arrives without running anything"),
+            e("run", "--env VAR=NAME [--file VAR=NAME]... [--reveal] -- CMD [ARGS] | --check", "Run CMD with secrets as environment variables; --file writes one to a temp file and sets VAR to its path. Secret values are redacted from the output; --reveal shows them (warned and audited; never for an access key). --check confirms each value arrives without running anything. Started by an AI agent (or with no terminal), it asks for a fresh check instead of riding your unlock"),
             e("", "", "NAME:FIELD maps one field (prod-db:password); NAME@ENV picks a per-environment link"),
             e("shell", "[--all | --secret S... --category C...] [--keep-env VAR...] [--no-scrub-env] [--no-shield-fs] [--no-isolate-fs] [--share PATH...] [--no-isolate-net] [--allow-host HOST...] [--profile NAME] [--save-profile NAME] [-- CMD [ARGS]]", "Run CMD (an agent, a build) as a sandboxed, use-only principal: a scoped ephemeral key in a sealed context that can't ride your unlock — use the listed secrets through the broker, never reveal/change them, can't lift the seal. Ambient credential env vars are stripped (--keep-env/--no-scrub-env); cloud CLIs see no ambient logins (--no-shield-fs); --isolate-fs hides your credential dirs via a kernel sandbox (bubblewrap on Linux, sandbox-exec on macOS), --share un-hides one; the network is limited to the secrets' egress hosts plus --allow-host and a known agent's own API (a kernel boundary on Linux via bubblewrap and macOS via sandbox-exec, a cooperative proxy on Windows). Both are ON by default: --no-isolate-fs / --no-isolate-net turn one off (reported in red and audited); --isolate-fs / --isolate-net make a missing backend an error."),
             e("", "", "--save-profile NAME keeps these settings; --profile NAME (or a plain `keylo shell` in that folder) starts them again, running claude unless a command was saved"),
@@ -108,8 +108,12 @@ const SECTIONS: &[Section] = &[
         entries: &[
             e("sync", "[status | code]", "Sync now with your other devices (a shared folder; see status)"),
             e("sync create", "FOLDER [--name N]", "Start syncing: a new vault in a folder your devices share"),
-            e("sync join", "FOLDER [--name N]", "Join from another device (asks for the code)"),
-            e("sync", "rename NAME | forget DEVICE | leave", "Manage the sync set"),
+            e("sync join", "FOLDER [--name N]", "Join from another device (asks for the code), then wait for approval"),
+            e("sync code", "", "Make a one-time join code for a new device (works for 24 hours)"),
+            e("sync approve", "[DEVICE]", "Approve a device that asked to join ({v})"),
+            e("sync remove", "DEVICE", "Remove a device, or turn one down; the others switch to a new key ({v})"),
+            e("sync", "rename NAME | leave", "Rename this device, or stop syncing on it"),
+            e("sync backup-password", "", "Show the password of the backups sync makes before deleting secrets ({v})"),
             e("sync", "--delete-missing [--yes N]", "Review secrets deleted here that sync holds back, then delete them everywhere"),
             e("sync", "--restore-missing", "Bring back secrets deleted here that aren't synced, from the sync folder"),
         ],
@@ -132,6 +136,7 @@ const SECTIONS: &[Section] = &[
             e("policy accept", "DOCUMENT|SECRET", "Approve an outside change ({v}) so it takes effect"),
             e("policy discard", "DOCUMENT", "Drop an outside change and go back to the last approved version"),
             e("policy protect", "[--force]", "Sign Keylo's settings with your approval ({v})"),
+            e("policy off", "[--yes]", "Turn settings protection off ({v}); deleting its files or key doesn't"),
         ],
     },
     Section {

@@ -204,9 +204,16 @@ pub fn create(name: &str, expires_days: Option<i64>) -> (AccessKey, String) {
     (key, token)
 }
 
-/// The unexpired key matching `token`.
+/// The unexpired key matching `token`: the key itself, or a reference to it ([`store_reference`]).
 pub fn find<'a>(config: &'a KeyloConfig, token: Option<&str>) -> Option<&'a AccessKey> {
     let token = token?.trim();
+    let resolved;
+    let token = if token.starts_with(REF_PREFIX) {
+        resolved = resolve_reference_in(&paths::data_dir(), token)?;
+        resolved.as_str()
+    } else {
+        token
+    };
     if !token.starts_with(TOKEN_PREFIX) {
         return None;
     }
@@ -265,6 +272,68 @@ pub fn grant(config: &mut KeyloConfig, key_id: &str, secrets: &[String]) -> bool
         }
     }
     true
+}
+
+// ---------------------------------------------------------------------------- key references
+
+/// What an app's settings hold instead of an access key: `kylref_` and a hash of the key. The key
+/// itself is kept in Keylo's data folder, sealed by the operating system for this user (DPAPI, the
+/// Keychain, the Secret Service), and the MCP server resolves the reference when it starts.
+const REF_PREFIX: &str = "kylref_";
+const REF_ENTROPY: &[u8] = b"keylo:key-ref:v1";
+/// The folder in Keylo's data folder that holds sealed keys for references.
+pub const REF_DIR: &str = "key-refs";
+
+fn ref_id(token: &str) -> String {
+    hash_of(token)[..32].to_string()
+}
+
+fn ref_path_in(dir: &Path, id: &str) -> PathBuf {
+    dir.join(REF_DIR).join(format!("{id}.bin"))
+}
+
+/// Seals `token` in Keylo's data folder and returns a reference to write into an app's settings in
+/// its place, so the settings file (often synced, backed up or shared) never holds a usable key. A
+/// reference only works on this computer, for this user, while the key is live.
+pub fn store_reference(token: &str) -> Result<String> {
+    store_reference_in(&paths::data_dir(), token)
+}
+
+pub fn store_reference_in(dir: &Path, token: &str) -> Result<String> {
+    let token = token.trim();
+    if !token.starts_with(TOKEN_PREFIX) {
+        return Err(crate::Error::msg("That isn't an access key."));
+    }
+    let id = ref_id(token);
+    let sealed = platform::current().data_protector().protect(token.as_bytes(), REF_ENTROPY)?;
+    fs::create_dir_all(dir.join(REF_DIR))?;
+    fs::write(ref_path_in(dir, &id), sealed)?;
+    Ok(format!("{REF_PREFIX}{id}"))
+}
+
+/// The key a reference stands for, if its sealed copy is here and matches.
+fn resolve_reference_in(dir: &Path, reference: &str) -> Option<zeroize::Zeroizing<String>> {
+    let id = reference.strip_prefix(REF_PREFIX)?;
+    if id.len() != 32 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let sealed = fs::read(ref_path_in(dir, id)).ok()?;
+    let plain = platform::current().data_protector().unprotect(&sealed, REF_ENTROPY).ok()?;
+    let token = zeroize::Zeroizing::new(String::from_utf8(plain.to_vec()).ok()?);
+    // The file must hold the key the reference names, not another one put in its place.
+    (constant_time_eq(ref_id(&token).as_bytes(), id.as_bytes())).then_some(token)
+}
+
+/// Removes the sealed copy kept for a key's references (when the key is revoked).
+pub fn forget_reference_in(dir: &Path, key_hash: &str) {
+    if key_hash.len() >= 32 {
+        let _ = fs::remove_file(ref_path_in(dir, &key_hash[..32]));
+    }
+}
+
+/// Whether `value` (from an app's settings) is a key reference rather than the key itself.
+pub fn is_reference(value: &str) -> bool {
+    value.trim().starts_with(REF_PREFIX)
 }
 
 pub fn hash_of(token: &str) -> String {
@@ -385,6 +454,32 @@ pub fn prune(path: &Path, days: i64, now: DateTime<FixedOffset>) -> Result<usize
 pub fn time_of(line: &str) -> Option<DateTime<FixedOffset>> {
     let v: serde_json::Value = serde_json::from_str(line).ok()?;
     DateTime::parse_from_rfc3339(v.get("time")?.as_str()?).ok()
+}
+
+#[cfg(test)]
+mod reference_tests {
+    use super::*;
+
+    // The finding: the access key sat in plain text in every connected app's settings file. Now the
+    // file holds a reference that's useless without the sealed copy in Keylo's data folder.
+    #[test]
+    fn a_reference_resolves_to_its_key_and_nothing_else() {
+        let dir = crate::testing::setup();
+        let (_, token) = create("Claude Desktop", None);
+        let r = store_reference_in(&dir, &token).unwrap();
+        assert!(is_reference(&r) && !r.contains(&token[TOKEN_PREFIX.len()..]));
+        assert_eq!(resolve_reference_in(&dir, &r).as_deref().map(String::as_str), Some(token.as_str()));
+        // Another key's sealed copy put under this name doesn't resolve.
+        let (other, other_token) = create("other", None);
+        let other_ref = store_reference_in(&dir, &other_token).unwrap();
+        fs::copy(ref_path_in(&dir, &other_ref[REF_PREFIX.len()..]), ref_path_in(&dir, &r[REF_PREFIX.len()..])).unwrap();
+        assert!(resolve_reference_in(&dir, &r).is_none());
+        // Made-up or malformed references don't either, and revoking forgets the copy.
+        assert!(resolve_reference_in(&dir, "kylref_../../config").is_none());
+        forget_reference_in(&dir, &other.hash);
+        assert!(resolve_reference_in(&dir, &other_ref).is_none());
+        assert!(store_reference_in(&dir, "not-a-key").is_err());
+    }
 }
 
 #[cfg(test)]

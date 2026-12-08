@@ -263,6 +263,17 @@ fn phone_sync(vault: &Vault, dir: &std::path::Path) {
     vault.sync_use_folder(Arc::new(TestFolder(keylo_core::sync::FsStore::new(&folder))));
     assert!(vault.sync_connected());
     let r = vault.sync_join(link, "Pixel".into()).unwrap();
+    // It waits for the desktop to approve it: nothing synced yet.
+    assert!(r.waiting && r.received == 0);
+    let st = vault.sync_status().unwrap().unwrap();
+    assert_eq!(st.standing, "waiting");
+    assert!(st.devices.iter().any(|d| d.this_device && d.standing == "waiting"));
+    let phone_id = st.device_id.clone();
+    let asking = core::status(&desktop).unwrap().unwrap().devices.into_iter().find(|d| d.id == phone_id).unwrap();
+    assert!(asking.can_approve);
+    core::approve(&desktop, &phone_id).unwrap();
+    let r = vault.sync_now().unwrap();
+    assert!(!r.waiting);
     assert_eq!(r.received, 1);
     assert_eq!(vault.field_value("work/db".into(), PLAIN_FIELD.into()).unwrap(), "pg1");
     // Its secrets merged in: the desktop gets the phone's.
@@ -273,12 +284,14 @@ fn phone_sync(vault: &Vault, dir: &std::path::Path) {
     // the clear.
     let raw = base32_bytes(&code);
     assert_eq!(raw.len(), 32);
-    let stored = std::fs::read(dir.join("sync.key")).unwrap();
+    let stored = std::fs::read(dir.join("sync-trust.bin")).unwrap();
     assert!(!stored.windows(raw.len()).any(|w| w == &raw[..]));
 
     let st = vault.sync_status().unwrap().unwrap();
     assert_eq!((st.location.as_str(), st.device_name.as_str()), ("Test Drive › Keylo", "Pixel"));
+    assert_eq!(st.standing, "trusted");
     assert_eq!(st.devices.len(), 2);
+    assert!(st.devices.iter().all(|d| d.standing == "trusted" && !d.stale && !d.rolled_back));
     assert!(st.last.unwrap().ok);
 
     // Changes flow back to the phone.
@@ -288,6 +301,27 @@ fn phone_sync(vault: &Vault, dir: &std::path::Path) {
     assert_eq!(vault.sync_now().unwrap().received, 1);
     assert_eq!(vault.field_value("work/db".into(), PLAIN_FIELD.into()).unwrap(), "pg2");
     assert_eq!(vault.sync_pending_deletions().unwrap().count, 0);
+
+    // A laptop joins with the desktop's code. Only the desktop can check that request, so the phone
+    // can't approve it, but it can turn it down.
+    let lap_dir = dir.join("laptop");
+    let laptop = Device { store: SecretStore::new(Some(&lap_dir), Some("keylo-ffi-laptop")), data_dir: lap_dir };
+    assert!(core::join(&laptop, &folder, "Laptop", &core::join_code(&desktop).unwrap()).unwrap().waiting);
+    let lap_id = core::config(&laptop).unwrap().unwrap().device_id;
+    assert_eq!(vault.sync_now().unwrap().requests, 0);
+    let asking = vault.sync_status().unwrap().unwrap().devices.into_iter().find(|d| d.id == lap_id).unwrap();
+    assert!(asking.standing == "waiting" && !asking.can_approve && asking.joined_with.as_deref() == Some("code"));
+    assert!(vault.sync_approve(lap_id.clone()).is_err());
+    vault.sync_remove(lap_id.clone()).unwrap();
+    assert!(!folder.join("devices").join(format!("{lap_id}.keylo-sync")).exists());
+    assert!(vault.sync_status().unwrap().unwrap().devices.iter().all(|d| d.id != lap_id));
+    // The desktop still syncs with the phone after the key changed.
+    core::sync(&desktop).unwrap();
+    let draft = keylo_core::secrets::SecretDraft { name: "db".into(), value: Zeroizing::new(b"pg3".to_vec()), category: Some("work".into()), ..Default::default() };
+    desktop.store.save(&draft, Some("work/db")).unwrap();
+    core::sync(&desktop).unwrap();
+    assert_eq!(vault.sync_now().unwrap().received, 1);
+    assert_eq!(vault.field_value("work/db".into(), PLAIN_FIELD.into()).unwrap(), "pg3");
 
     // Locked: the status is readable (no devices), syncing isn't.
     vault.lock();
@@ -304,6 +338,8 @@ fn phone_sync(vault: &Vault, dir: &std::path::Path) {
     vault.sync_leave().unwrap();
     assert!(vault.sync_status().unwrap().is_none());
     assert!(vault.sync_location().is_none() && !vault.sync_connected());
+    // Its file now carries the list of devices without it; the desktop takes that up and removes it.
+    core::sync(&desktop).unwrap();
     assert!(!folder.join("devices").join(format!("{id}.keylo-sync")).exists());
     assert_eq!(core::status(&desktop).unwrap().unwrap().devices.len(), 1);
 }
@@ -395,35 +431,53 @@ fn autofill(vault: &Vault) {
     vault.add(input("note", Some("af"), Some("secure_note"), &[])).ok();
 
     let names = |m: Vec<AutofillMatch>| m.into_iter().map(|m| m.summary.name).collect::<Vec<_>>();
-    assert_eq!(names(vault.autofill_matches(Some("github.com".into()), Some("com.android.chrome".into())).unwrap()), vec!["af/GitHub"]);
-    assert_eq!(names(vault.autofill_matches(Some("mail.google.com".into()), None).unwrap()), vec!["af/Google"], "same site, other subdomain");
-    assert_eq!(names(vault.autofill_matches(None, Some("com.github.android".into())).unwrap()), vec!["af/GitHub"], "guessed from the package");
-    assert_eq!(names(vault.autofill_matches(None, Some("com.bank.mobile".into())).unwrap()), vec!["af/Bank app"]);
-    assert!(vault.autofill_matches(None, Some("com.unknown.thing".into())).unwrap().is_empty());
+    assert_eq!(names(vault.autofill_matches(Some("github.com".into()), Some("com.android.chrome".into()), None).unwrap()), vec!["af/GitHub"]);
+    assert_eq!(names(vault.autofill_matches(Some("mail.google.com".into()), None, None).unwrap()), vec!["af/Google"], "same site, other subdomain");
+    assert_eq!(names(vault.autofill_matches(None, Some("com.github.android".into()), None).unwrap()), vec!["af/GitHub"], "guessed from the package");
+    assert_eq!(names(vault.autofill_matches(None, Some("com.bank.mobile".into()), None).unwrap()), vec!["af/Bank app"]);
+    assert!(vault.autofill_matches(None, Some("com.unknown.thing".into()), None).unwrap().is_empty());
 
-    // A choice is remembered and comes first.
-    vault.autofill_remember("af/Google".into(), None, Some("com.unknown.thing".into())).unwrap();
-    let m = vault.autofill_matches(None, Some("com.unknown.thing".into())).unwrap();
+    // A package-name guess is only a possible match, never the site.
+    let guessed = vault.autofill_matches(None, Some("com.github.android".into()), None).unwrap();
+    assert!(guessed[0].reason.starts_with("Possible match"), "{}", guessed[0].reason);
+    // A choice is remembered for the app (its package and signing certificate) and comes first.
+    vault.autofill_remember("af/Google".into(), None, Some("com.unknown.thing".into()), Some("cert-A".into())).unwrap();
+    let m = vault.autofill_matches(None, Some("com.unknown.thing".into()), Some("cert-A".into())).unwrap();
     assert_eq!(m[0].summary.name, "af/Google");
+    assert_eq!(m[0].reason, "You chose it here before");
+    // Another app with the same package name but another certificate isn't that app.
+    assert!(vault.autofill_matches(None, Some("com.unknown.thing".into()), Some("cert-B".into())).unwrap().is_empty());
+    assert!(vault.autofill_matches(None, Some("com.unknown.thing".into()), None).unwrap().is_empty());
+    // Without a certificate nothing is remembered.
+    vault.autofill_remember("af/GitHub".into(), None, Some("com.other.thing".into()), None).unwrap();
+    assert!(!vault.lists().autofill.keys().any(|k| k.starts_with("app:com.other.thing")));
 
     // The index the autofill service matches while locked: addresses and picks, no passwords.
     let index = vault.autofill_index().unwrap();
     let gh = index.logins.iter().find(|l| l.name == "af/GitHub").unwrap();
     assert_eq!((gh.title.as_str(), gh.username.as_deref(), gh.hosts.clone()), ("GitHub", Some("octo"), vec!["github.com".to_string()]));
     assert_eq!(index.logins.iter().find(|l| l.name == "af/Bank app").unwrap().apps, vec!["com.bank.mobile"]);
-    assert!(index.picks.iter().any(|p| p.key == "app:com.unknown.thing" && p.names == ["af/Google"]));
+    assert!(index.picks.iter().any(|p| p.key == "app:com.unknown.thing#cert-A" && p.names == ["af/Google"]));
+    let google = index.logins.iter().find(|l| l.name == "af/Google").unwrap();
+    assert_eq!((google.hosts.clone(), google.sites.clone()), (vec!["accounts.google.com".to_string()], vec!["google.com".to_string()]));
+
+    // Shared hosts: one person's github.io page isn't another's site.
+    vault.add(input("Pages", Some("af"), Some("login"), &[("username", "me"), ("password", "pg-Pass-123456"), ("url", "https://victim.github.io/admin")])).unwrap();
+    assert!(vault.autofill_matches(Some("evil.github.io".into()), None, None).unwrap().is_empty(), "another owner's page on github.io");
+    assert_eq!(names(vault.autofill_matches(Some("docs.victim.github.io".into()), None, None).unwrap()), vec!["af/Pages"]);
+    vault.delete("af/Pages".into()).unwrap();
     assert!(!index.logins.iter().any(|l| l.name == "af/note"));
     // An app-only login is left out of the index, but still matches in Keylo's own fill screen.
     vault.add(input("Payroll", Some("afprivate"), Some("login"), &[("username", "me"), ("password", "p-Pass-123456"), ("url", "https://payroll.example.org")])).unwrap();
     keylo_core::categories::CategoryCatalog::in_dir(&vault.dir).set_app_only("afprivate", true).unwrap();
     assert!(!vault.autofill_index().unwrap().logins.iter().any(|l| l.name == "afprivate/Payroll"));
-    assert_eq!(names(vault.autofill_matches(Some("payroll.example.org".into()), None).unwrap()), vec!["afprivate/Payroll"]);
+    assert_eq!(names(vault.autofill_matches(Some("payroll.example.org".into()), None, None).unwrap()), vec!["afprivate/Payroll"]);
 
     // Only Logins and Passwords: an API key for the same site is never offered, searched or filled.
     vault.add(input("GitHub token", Some("af"), Some("api_key"), &[("key_id", "octo"), ("secret", "ghp_123456"), ("endpoint", "https://github.com")])).unwrap();
     vault.add(input("Router", Some("af"), Some("password"), &[("password", "r-Pass-123456"), ("url", "https://router.example.net")])).unwrap();
-    assert_eq!(names(vault.autofill_matches(Some("github.com".into()), None).unwrap()), vec!["af/GitHub"]);
-    assert_eq!(names(vault.autofill_matches(Some("router.example.net".into()), None).unwrap()), vec!["af/Router"]);
+    assert_eq!(names(vault.autofill_matches(Some("github.com".into()), None, None).unwrap()), vec!["af/GitHub"]);
+    assert_eq!(names(vault.autofill_matches(Some("router.example.net".into()), None, None).unwrap()), vec!["af/Router"]);
     assert!(!vault.autofill_index().unwrap().logins.iter().any(|l| l.name == "af/GitHub token"));
     let found: Vec<String> = vault.autofill_search("github".into()).unwrap().into_iter().map(|s| s.name).collect();
     assert!(found.contains(&"af/GitHub".to_string()) && !found.contains(&"af/GitHub token".to_string()));
@@ -447,12 +501,12 @@ fn autofill(vault: &Vault) {
     assert_eq!((v.username.as_deref(), v.password.as_deref()), (Some("octo"), Some("gh-Pass-123456")));
 
     // Saving a new login names it after the site and links it to the app.
-    let saved = vault.autofill_save("example.com".into(), Some("new@example.com".into()), "n-Pass-123456".into(), Some("www.example.com".into()), None, Some("af".into())).unwrap();
+    let saved = vault.autofill_save("example.com".into(), Some("new@example.com".into()), "n-Pass-123456".into(), Some("www.example.com".into()), None, None, Some("af".into())).unwrap();
     assert_eq!(saved.name, "af/example.com");
-    let again = vault.autofill_save("example.com".into(), None, "x-Pass-123456".into(), Some("example.com".into()), None, Some("af".into())).unwrap();
+    let again = vault.autofill_save("example.com".into(), None, "x-Pass-123456".into(), Some("example.com".into()), None, None, Some("af".into())).unwrap();
     assert_eq!(again.name, "af/example.com 2");
-    assert_eq!(names(vault.autofill_matches(Some("example.com".into()), None).unwrap())[0], "af/example.com 2", "the newest choice first");
-    assert!(vault.autofill_save("x".into(), None, String::new(), None, None, None).is_err());
+    assert_eq!(names(vault.autofill_matches(Some("example.com".into()), None, None).unwrap())[0], "af/example.com 2", "the newest choice first");
+    assert!(vault.autofill_save("x".into(), None, String::new(), None, None, None, None).is_err());
 
     // Cards: listed with brand and last four, filled with the expiry split.
     vault.add(input("Visa", Some("cards"), Some("credit_card"), &[("number", "4242 4242 4242 4242"), ("cardholder", "Ada Lovelace"), ("expiry", "4/29"), ("cvv", "123"), ("brand", "Visa")])).unwrap();
@@ -474,9 +528,32 @@ fn passkeys(vault: &Vault) {
     // b64url("challenge-1") and b64url("user-77"): what a website sends.
     let create = r#"{"rp":{"id":"Example.com","name":"Example"},"user":{"id":"dXNlci03Nw","name":"ada@example.com","displayName":"Ada"},
         "challenge":"Y2hhbGxlbmdlLTE","pubKeyCredParams":[{"type":"public-key","alg":-7}]}"#;
-    let app = PasskeyCaller { origin: "android:apk-key-hash:abc".into(), client_data_hash: None };
+    let cert = [0x5au8; 32];
+    let app_origin = format!("android:apk-key-hash:{}", B64.encode(cert));
+    let caller = |origin: &str, package: &str, asset_links: Option<String>, confirmed: bool| PasskeyCaller {
+        origin: origin.into(),
+        client_data_hash: None,
+        package_name: Some(package.into()),
+        asset_links,
+        confirmed,
+    };
     let info = vault.passkey_request_info(create.into(), true).unwrap();
     assert_eq!((info.rp_id.as_str(), info.user_name.as_deref()), ("example.com", Some("ada@example.com")));
+
+    // The attack: any app asks for a site's passkey. Without the site's asset links listing it, or
+    // the person's say-so, Keylo refuses.
+    let stranger = caller(&app_origin, "com.evil.app", None, false);
+    assert!(!vault.passkey_caller_trusted("example.com".into(), stranger.clone()));
+    let refused = vault.passkey_create(create.into(), stranger.clone(), None).unwrap_err().to_string();
+    assert!(refused.contains("can't confirm this app"), "{refused}");
+    // The site's asset links list another app: still no.
+    let fp = |c: &[u8]| c.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":");
+    let links = serde_json::json!([{"relation": ["delegate_permission/common.get_login_creds"],
+        "target": {"namespace": "android_app", "package_name": "com.example.app", "sha256_cert_fingerprints": [fp(&cert)]}}]).to_string();
+    assert!(!vault.passkey_caller_trusted("example.com".into(), caller(&app_origin, "com.evil.app", Some(links.clone()), false)));
+    // They list this app: yes, with nothing to confirm.
+    assert!(vault.passkey_caller_trusted("example.com".into(), caller(&app_origin, "com.example.app", Some(links.clone()), false)));
+    let app = caller(&app_origin, "com.example.app", Some(links), false);
 
     let made = vault.passkey_create(create.into(), app.clone(), Some("Passkeys".into())).unwrap();
     assert_eq!(made.summary.name, "Passkeys/example.com");
@@ -486,7 +563,7 @@ fn passkeys(vault: &Vault) {
     let id = reply["id"].as_str().unwrap().to_string();
 
     // Not from a website that isn't the site.
-    let elsewhere = PasskeyCaller { origin: "https://evil.net".into(), client_data_hash: Some(B64.encode([7u8; 32])) };
+    let elsewhere = PasskeyCaller { origin: "https://evil.net".into(), client_data_hash: Some(B64.encode([7u8; 32])), package_name: None, asset_links: None, confirmed: false };
     assert!(vault.passkey_create(create.into(), elsewhere.clone(), None).is_err());
     // A site that says "not again" for the passkey it has.
     let again = create.replace(r#""pubKeyCredParams""#, &format!(r#""excludeCredentials":[{{"type":"public-key","id":"{id}"}}],"pubKeyCredParams""#));
@@ -499,7 +576,16 @@ fn passkeys(vault: &Vault) {
     assert!(vault.passkey_matches(r#"{"rpId":"other.com","challenge":"AA"}"#.into()).unwrap().is_empty());
     assert_eq!(vault.passkey_entries().unwrap().len(), 1);
 
-    let browser = PasskeyCaller { origin: "https://login.example.com".into(), client_data_hash: Some(B64.encode([9u8; 32])) };
+    let browser = PasskeyCaller { origin: "https://login.example.com".into(), client_data_hash: Some(B64.encode([9u8; 32])), package_name: None, asset_links: None, confirmed: false };
+    assert!(vault.passkey_caller_trusted("example.com".into(), browser.clone()));
+    // An app the person confirmed is remembered for that site and certificate only.
+    let other_cert = format!("android:apk-key-hash:{}", B64.encode([0x77u8; 32]));
+    let confirmed = caller(&other_cert, "com.partner.app", None, true);
+    vault.passkey_get(found[0].name.clone(), get.clone(), confirmed).unwrap();
+    assert!(vault.passkey_caller_trusted("example.com".into(), caller(&other_cert, "com.partner.app", None, false)));
+    assert!(vault.passkey_get(found[0].name.clone(), get.clone(), caller(&other_cert, "com.partner.app", None, false)).is_ok());
+    assert!(!vault.passkey_caller_trusted("other.com".into(), caller(&other_cert, "com.partner.app", None, false)), "only for that site");
+    assert!(!vault.passkey_caller_trusted("example.com".into(), caller(&app_origin, "com.partner.app", None, false)), "only that certificate");
     let signed: serde_json::Value = serde_json::from_str(&vault.passkey_get(found[0].name.clone(), get.clone(), browser).unwrap()).unwrap();
     assert_eq!(signed["id"].as_str(), Some(id.as_str()));
     assert_eq!(signed["response"]["userHandle"].as_str(), Some("dXNlci03Nw"));

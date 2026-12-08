@@ -6,7 +6,15 @@
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 
+import { Paths } from 'expo-file-system';
+
 import { forget } from './files';
+
+/** Whether `uri` is a file in Keylo's own cache, where the picker puts its copies. */
+function inCache(uri: string): boolean {
+  const cache = Paths.cache.uri.replace(/\/?$/, '/');
+  return uri.startsWith(cache) || uri.startsWith(cache.replace(/^file:\/\//, 'file:/'));
+}
 
 /** Longest side of a stored photo: plenty to read an ID card, and small enough to keep several. */
 const MAX_SIDE = 1600;
@@ -35,7 +43,9 @@ export async function takePhoto(source: PhotoSource): Promise<string | undefined
   } catch {
     throw new Error("Couldn't read that picture. Try another one.");
   } finally {
-    // The camera's copy sits in Keylo's cache: a photo of an ID shouldn't stay there in the clear.
-    if (source === 'camera') forget(a.uri);
+    // The picker's copy (the camera's shot, or the copy of a chosen photo) sits in Keylo's cache: a
+    // photo of an ID shouldn't stay there in the clear. Only a file in Keylo's own cache is removed,
+    // never the original in the phone's photos.
+    if (source === 'camera' || inCache(a.uri)) forget(a.uri);
   }
 }

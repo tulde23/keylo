@@ -115,11 +115,18 @@ pub fn run(command: &[String], env: &BTreeMap<String, String>, secrets: &[(Strin
         usage!("Nothing to run. Usage: keylo run --env VAR=secret -- <command> [args]");
     };
     let Some(exe) = resolve(first) else { usage!("'{first}' wasn't found on PATH.") };
-    ignore_ctrl_c();
+    run_command(build(&exe, &command[1..]), env, secrets)
+}
 
+/// [`run`] for a command-locked secret's program, started as [`locked_launch`] prepared it.
+pub fn run_locked(launch: &LockedLaunch, env: &BTreeMap<String, String>, secrets: &[(String, String)]) -> CliResult<i32> {
+    run_command(launch.command(), env, secrets)
+}
+
+fn run_command(mut cmd: Command, env: &BTreeMap<String, String>, secrets: &[(String, String)]) -> CliResult<i32> {
+    ignore_ctrl_c();
     let redactor = StreamRedactor::new(secrets);
     if redactor.is_empty() {
-        let mut cmd = build(&exe, &command[1..]);
         cmd.envs(env);
         let status = cmd.status()?;
         return Ok(status.code().unwrap_or(1));
@@ -128,7 +135,6 @@ pub fn run(command: &[String], env: &BTreeMap<String, String>, secrets: &[(Strin
     // Both streams are pumped concurrently (so a full pipe can't deadlock), each through its own
     // redactor, and written out chunk by chunk.
     use std::process::Stdio;
-    let mut cmd = build(&exe, &command[1..]);
     cmd.envs(env).stdin(Stdio::inherit()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn()?;
     let out = child.stdout.take().expect("piped stdout");
@@ -351,14 +357,24 @@ fn quote(arg: &str) -> String {
 /// path (`./aws`, a script the agent wrote) could otherwise pass a rule for `aws`. And on Windows a
 /// batch file (`npm.cmd`, `az.cmd`) is run by cmd.exe, which expands `%VAR%` and `!VAR!` even inside
 /// quotes and can't safely carry a `"`, so such arguments are refused for it. Returns why not, if not.
-pub fn locked_command_check(argv: &[String]) -> Result<(), String> {
+///
+/// Also refused: an option that makes a known program run another one with the secret
+/// ([`keylo_core::command::option_refusal`]); a program found in a folder you can write that comes
+/// before the same program in a system folder on PATH (a planted `aws` ahead of the real one); a
+/// program that now resolves somewhere other than where Keylo first ran it ([`moved_program`]); and
+/// for git, a repository whose own `.git/config` makes git run a program. `cwd` is the folder the
+/// command runs in (None: this process's).
+pub fn locked_command_check(argv: &[String], cwd: Option<&Path>) -> Result<(), String> {
     let Some(program) = argv.first() else { return Err("Nothing to run.".into()) };
     if !keylo_core::command::is_bare_program(program) {
         return Err(format!(
             "'{program}' is a path. A secret limited to specific commands is only run by a program name looked up on PATH (e.g. 'aws', not './aws')."
         ));
     }
-    let Some(exe) = resolve(program) else { return Err(format!("'{program}' wasn't found on PATH.")) };
+    if let Some(why) = keylo_core::command::option_refusal(argv) {
+        return Err(why);
+    }
+    let exe = resolve_locked(program)?;
     let ext = exe.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     if ext == "cmd" || ext == "bat" {
         if let Some(a) = argv[1..].iter().find(|a| a.contains(['"', '%', '!', '\n', '\r'])) {
@@ -367,7 +383,257 @@ pub fn locked_command_check(argv: &[String]) -> Result<(), String> {
             ));
         }
     }
+    let key = keylo_core::command::program_of(argv);
+    if let Some(was) = pinned(&key).filter(|was| !same_path(was, &exe)) {
+        return Err(format!(
+            "'{program}' now runs from {}, but Keylo ran it from {} before. If you moved or reinstalled it, run the command yourself with 'keylo run' once to approve the new place.",
+            exe.display(),
+            was.display()
+        ));
+    }
+    if key == "git" {
+        if let Some(name) = keylo_core::command::risky_git_config(&git_local_config(&exe, cwd)) {
+            return Err(format!(
+                "This repository's own .git/config sets '{name}', which makes git run a program, so a command-limited secret isn't handed to git here. Remove it with 'git config --local --unset {name}' if you didn't add it."
+            ));
+        }
+    }
     Ok(())
+}
+
+/// How a command-locked secret's program is started: from the path checked and pinned by
+/// [`locked_command_check`], with code-loading variables removed and, for known programs, the
+/// settings that keep them from running other programs (git's hooks, npm's lifecycle scripts).
+pub struct LockedLaunch {
+    exe: PathBuf,
+    args: Vec<String>,
+    remove_env: Vec<String>,
+    set_env: Vec<(String, String)>,
+}
+
+impl LockedLaunch {
+    /// The command, ready for the secrets' variables.
+    pub fn command(&self) -> Command {
+        let mut cmd = build(&self.exe, &self.args);
+        for n in &self.remove_env {
+            cmd.env_remove(n);
+        }
+        cmd.envs(self.set_env.iter().map(|(k, v)| (k, v)));
+        cmd
+    }
+}
+
+/// Checks `argv` ([`locked_command_check`]) and prepares its launch. Pins the program on its first run.
+pub fn locked_launch(argv: &[String], cwd: Option<&Path>) -> Result<LockedLaunch, String> {
+    locked_command_check(argv, cwd)?;
+    let exe = resolve_locked(&argv[0])?;
+    let key = keylo_core::command::program_of(argv);
+    if pinned(&key).is_none() {
+        pin_program(&key, &exe);
+    }
+    let mut args = Vec::new();
+    if key == "git" {
+        // A folder that doesn't exist: no hook runs.
+        let none = std::env::temp_dir().join(format!("keylo-no-hooks-{}", uuid_like()));
+        args.extend(keylo_core::command::git_overrides(&none.to_string_lossy()));
+    }
+    args.extend(argv[1..].iter().cloned());
+    let names: Vec<String> = std::env::vars_os().map(|(k, _)| k.to_string_lossy().into_owned()).collect();
+    Ok(LockedLaunch {
+        exe,
+        args,
+        remove_env: keylo_core::command::env_to_strip(&key, names.iter().map(String::as_str)),
+        set_env: keylo_core::command::env_to_set(&key),
+    })
+}
+
+fn uuid_like() -> String {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    format!("{}-{nanos}-{}", std::process::id(), RUN_COUNTER.fetch_add(1, Ordering::Relaxed))
+}
+
+/// The configuration names the repository in `cwd` sets in its own `.git/config` (empty outside one).
+/// Read with `git config --local`, which never runs a configured program.
+fn git_local_config(git: &Path, cwd: Option<&Path>) -> Vec<String> {
+    let mut cmd = Command::new(git);
+    cmd.args(["config", "--local", "--name-only", "--list"]).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    for (k, _) in std::env::vars_os() {
+        if k.to_string_lossy().to_ascii_uppercase().starts_with("GIT_") {
+            cmd.env_remove(k);
+        }
+    }
+    if let Some(d) = cwd {
+        cmd.current_dir(d);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // no console window
+    }
+    match cmd.output() {
+        Ok(o) => String::from_utf8_lossy(&o.stdout).lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect(),
+        Err(_) => Vec::new(),
+    }
+}
+
+// ---------------------------------------------------------------------------- resolution and pins
+
+/// Every match for `command` on PATH, in the order a command-locked run considers them: only
+/// absolute PATH entries (a relative one, like the current folder, is where a planted copy would sit),
+/// and on Windows real programs (`.exe`, `.com`) ahead of script shims (`.cmd`, `.bat`) unless the
+/// name gives its extension.
+fn candidates(command: &str, path: &str) -> Vec<PathBuf> {
+    let dirs: Vec<PathBuf> = std::env::split_paths(path).filter(|d| d.is_absolute()).collect();
+    #[cfg(windows)]
+    {
+        let named_ext = Path::new(command).extension().is_some();
+        let passes: Vec<Vec<String>> = if named_ext {
+            vec![vec![String::new()]]
+        } else {
+            vec![vec![".exe".into(), ".com".into()], vec![".cmd".into(), ".bat".into()]]
+        };
+        let mut out = Vec::new();
+        for exts in passes {
+            for d in &dirs {
+                for e in &exts {
+                    let p = d.join(format!("{command}{e}"));
+                    if p.is_file() {
+                        out.push(p);
+                    }
+                }
+            }
+        }
+        out
+    }
+    #[cfg(not(windows))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let runnable = |p: &Path| p.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
+        dirs.iter().map(|d| d.join(command)).filter(|p| runnable(p)).collect()
+    }
+}
+
+/// Whether `dir` is a system folder an ordinary user can't write: under Windows' own folder or
+/// Program Files (found from the OS, not from variables a caller could set), or on Unix owned by root
+/// and writable only by it.
+fn is_system_dir(dir: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        let Some(windows) = windows_dir() else { return false };
+        let drive = windows.chars().take(2).collect::<String>();
+        let d = dir.to_string_lossy().to_ascii_lowercase().replace('/', "\\");
+        let roots = [windows.to_ascii_lowercase(), format!("{drive}\\program files").to_ascii_lowercase(), format!("{drive}\\program files (x86)").to_ascii_lowercase()];
+        roots.iter().any(|r| d == *r || d.starts_with(&format!("{r}\\")))
+    }
+    #[cfg(not(windows))]
+    {
+        use std::os::unix::fs::MetadataExt;
+        // Every folder from the root down must be root-owned and not group/world-writable.
+        let mut p = Some(dir);
+        while let Some(d) = p {
+            match std::fs::metadata(d) {
+                Ok(m) if m.uid() == 0 && m.mode() & 0o022 == 0 => {}
+                _ => return false,
+            }
+            p = d.parent();
+        }
+        true
+    }
+}
+
+#[cfg(windows)]
+fn windows_dir() -> Option<String> {
+    use windows::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
+    let mut buf = [0u16; 260];
+    let n = unsafe { GetSystemWindowsDirectoryW(Some(&mut buf)) } as usize;
+    (n > 0 && n < buf.len()).then(|| String::from_utf16_lossy(&buf[..n]).trim_end_matches('\\').to_string())
+}
+
+/// Resolves a command-locked secret's program: the first of [`candidates`], unless it sits in a
+/// folder you can write and the same program is also in a system folder further down PATH. That is
+/// the shape of a planted copy (a folder put ahead of the real one), so it's refused rather than run.
+fn resolve_locked(command: &str) -> Result<PathBuf, String> {
+    let path = std::env::var("PATH").unwrap_or_default();
+    let found = candidates(command, &path);
+    choose(command, &found, &is_system_dir)
+}
+
+fn choose(command: &str, found: &[PathBuf], system: &dyn Fn(&Path) -> bool) -> Result<PathBuf, String> {
+    let Some(first) = found.first() else { return Err(format!("'{command}' wasn't found on PATH.")) };
+    let dir_of = |p: &Path| p.parent().map(Path::to_path_buf).unwrap_or_default();
+    if !system(&dir_of(first)) {
+        if let Some(real) = found.iter().skip(1).find(|p| system(&dir_of(p))) {
+            return Err(format!(
+                "'{command}' would run {}, which comes before {} on PATH from a folder you can write. That's how a planted copy takes over, so a command-limited secret isn't handed to it. Fix PATH, or remove the copy you didn't put there.",
+                first.display(),
+                real.display()
+            ));
+        }
+    }
+    Ok(first.clone())
+}
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    let norm = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    if cfg!(windows) {
+        norm(a).to_string_lossy().eq_ignore_ascii_case(&norm(b).to_string_lossy())
+    } else {
+        norm(a) == norm(b)
+    }
+}
+
+const PIN_ENTROPY: &[u8] = b"keylo:command-pins:v1";
+
+fn pins_path() -> PathBuf {
+    keylo_core::paths::data_dir().join("command-pins.bin")
+}
+
+/// Where each command-locked program ran from the first time (program name → absolute path), sealed
+/// by the OS data protector so it isn't edited by accident.
+fn load_pins() -> BTreeMap<String, String> {
+    let Ok(sealed) = std::fs::read(pins_path()) else { return BTreeMap::new() };
+    let Ok(plain) = keylo_core::platform::current().data_protector().unprotect(&sealed, PIN_ENTROPY) else { return BTreeMap::new() };
+    serde_json::from_slice(&plain).unwrap_or_default()
+}
+
+fn pinned(program: &str) -> Option<PathBuf> {
+    load_pins().get(program).map(PathBuf::from)
+}
+
+/// Records where `program` runs from (on its first command-locked run, when you set a rule for it,
+/// or when you approve a new place). Best-effort.
+pub fn pin_program(program: &str, exe: &Path) {
+    let mut pins = load_pins();
+    pins.insert(program.to_string(), exe.to_string_lossy().into_owned());
+    let Ok(json) = serde_json::to_vec(&pins) else { return };
+    if let Ok(sealed) = keylo_core::platform::current().data_protector().protect(&json, PIN_ENTROPY) {
+        let _ = std::fs::write(pins_path(), sealed);
+    }
+}
+
+/// Pins the programs `rules` name, as they resolve now (when you set a command rule).
+pub fn pin_rules(rules: &[String]) {
+    for r in rules {
+        let Some(program) = r.split_whitespace().next() else { continue };
+        if !keylo_core::command::is_bare_program(program) {
+            continue;
+        }
+        if let Ok(exe) = resolve_locked(program) {
+            pin_program(&keylo_core::command::program_of(&[program.to_string()]), &exe);
+        }
+    }
+}
+
+/// If `argv`'s program now resolves somewhere other than where it was pinned: (program, now, before).
+pub fn moved_program(argv: &[String]) -> Option<(String, PathBuf, PathBuf)> {
+    let program = argv.first()?;
+    if !keylo_core::command::is_bare_program(program) {
+        return None;
+    }
+    let now = resolve_locked(program).ok()?;
+    let key = keylo_core::command::program_of(argv);
+    let was = pinned(&key)?;
+    (!same_path(&was, &now)).then_some((key, now, was))
 }
 
 /// Let Ctrl+C reach the child (which shares the console) without ending keylo first.
@@ -551,5 +817,57 @@ mod tests {
         assert_eq!(stream(&mut r, &input, 1), want);
         let mut r = redactor(&[("k", "s3cr3t-v4lue\n")]);
         assert_eq!(stream(&mut r, &input, 7), want);
+    }
+
+    // The finding: `runner::resolve` took the first PATH match, so a folder put ahead of the real one
+    // (an agent's `export PATH=/tmp/x:$PATH` with its own `aws` there) received the secret.
+    #[test]
+    fn a_planted_copy_ahead_of_the_system_one_is_refused() {
+        let system = |d: &Path| d.starts_with("/usr");
+        let planted = [PathBuf::from("/tmp/x/aws"), PathBuf::from("/usr/bin/aws")];
+        let e = choose("aws", &planted, &system).unwrap_err();
+        assert!(e.contains("/tmp/x/aws") && e.contains("planted"), "{e}");
+        // The system copy first, or only a user copy (a tool installed in your home): fine.
+        assert_eq!(choose("aws", &[PathBuf::from("/usr/bin/aws"), PathBuf::from("/tmp/x/aws")], &system).unwrap(), PathBuf::from("/usr/bin/aws"));
+        assert_eq!(choose("gh", &[PathBuf::from("/home/me/.local/bin/gh")], &system).unwrap(), PathBuf::from("/home/me/.local/bin/gh"));
+        assert!(choose("nope", &[], &system).is_err());
+    }
+
+    #[test]
+    fn relative_path_entries_are_never_searched() {
+        let dir = std::env::temp_dir().join(format!("keylo-path-test-{}", uuid_like()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let name = if cfg!(windows) { "keylotool.exe" } else { "keylotool" };
+        std::fs::write(dir.join(name), b"").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(dir.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let sep = if cfg!(windows) { ";" } else { ":" };
+        let rel = dir.file_name().unwrap().to_string_lossy().into_owned();
+        // From the temp folder, a relative entry would find it; it's skipped.
+        let found = candidates("keylotool", &format!("{rel}{sep}."));
+        assert!(found.is_empty(), "{found:?}");
+        assert_eq!(candidates("keylotool", &dir.to_string_lossy()).len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_real_program_beats_a_script_shim_on_windows() {
+        let base = std::env::temp_dir().join(format!("keylo-shim-test-{}", uuid_like()));
+        let (a, b) = (base.join("a"), base.join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(a.join("tool.cmd"), b"@echo off").unwrap();
+        std::fs::write(b.join("tool.exe"), b"").unwrap();
+        let path = format!("{};{}", a.display(), b.display());
+        assert_eq!(candidates("tool", &path).first().unwrap(), &b.join("tool.exe"));
+        // Named with its extension, the shim is what's asked for.
+        assert_eq!(candidates("tool.cmd", &path), vec![a.join("tool.cmd")]);
+        assert!(is_system_dir(Path::new(&windows_dir().unwrap()).join("System32").as_path()));
+        assert!(!is_system_dir(&base));
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

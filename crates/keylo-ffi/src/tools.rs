@@ -138,6 +138,9 @@ pub(crate) struct Lists {
     last_backup_ms: Option<i64>,
     /// Autofill: the logins the person picked for an app ("app:com.example") or site ("web:example.com"), newest first.
     pub(crate) autofill: std::collections::BTreeMap<String, Vec<String>>,
+    /// Passkeys: the apps the person confirmed for a site its asset links don't list them for, by
+    /// site ("example.com"), each "<package>#<certificate SHA-256, base64url>".
+    pub(crate) passkey_apps: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 const RECENT_MAX: usize = 8;

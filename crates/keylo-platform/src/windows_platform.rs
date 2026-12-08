@@ -51,6 +51,12 @@ pub(crate) fn lock() {
     }
 }
 
+pub(crate) fn sweep_session() {
+    if let Some(v) = VAULT.get() {
+        v.sweep_session();
+    }
+}
+
 pub(crate) fn has_passphrase() -> Result<bool> {
     match VAULT.get() {
         Some(v) => v.has_passphrase(),
@@ -654,6 +660,65 @@ impl ProcessAncestry for Toolhelp {
         }
         chain
     }
+
+    fn is_running(&self, pid: u32) -> Option<bool> {
+        use windows::Win32::Foundation::{ERROR_INVALID_PARAMETER, STILL_ACTIVE};
+        use windows::Win32::System::Threading::GetExitCodeProcess;
+        unsafe {
+            match OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+                Ok(h) => {
+                    let mut code = 0u32;
+                    let ok = GetExitCodeProcess(h, &mut code).is_ok();
+                    let _ = CloseHandle(h);
+                    ok.then_some(code == STILL_ACTIVE.0 as u32)
+                }
+                // No such process.
+                Err(e) if e.code() == ERROR_INVALID_PARAMETER.to_hresult() => Some(false),
+                Err(_) => None,
+            }
+        }
+    }
+
+    fn in_job(&self, name: &str) -> bool {
+        use windows::Win32::System::JobObjects::{IsProcessInJob, OpenJobObjectW};
+        const JOB_OBJECT_QUERY: u32 = 0x0004;
+        use windows::Win32::System::Threading::GetCurrentProcess;
+        unsafe {
+            let Ok(job) = OpenJobObjectW(JOB_OBJECT_QUERY, false, &HSTRING::from(name)) else { return false };
+            let mut inside = windows::core::BOOL(0);
+            let ok = IsProcessInJob(GetCurrentProcess(), Some(job), &mut inside).is_ok();
+            let _ = CloseHandle(job);
+            ok && inside.as_bool()
+        }
+    }
+}
+
+/// Puts this process (`keylo shell`) in a new job object named `name`, so the sandboxed command and
+/// everything it starts belongs to it. Processes inside may only query the job: they can't allow
+/// breaking away from it or change it (the owner's rights are limited to query too), and a process
+/// can never leave a job. The job lives as long as this process holds its handle.
+pub fn enter_sandbox_job(name: &str) -> Result<()> {
+    use windows::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
+    use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
+    use windows::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW};
+    use windows::Win32::System::Threading::GetCurrentProcess;
+    unsafe {
+        // OW = OWNER RIGHTS: only JOB_OBJECT_QUERY | READ_CONTROL | SYNCHRONIZE, and no implicit
+        // WRITE_DAC for the owner, so nobody but this handle can loosen the job.
+        let mut sd = PSECURITY_DESCRIPTOR::default();
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(&HSTRING::from("D:P(A;;0x00120004;;;OW)"), SDDL_REVISION_1, &mut sd, None)
+            .map_err(|e| Error::msg(format!("Couldn't make the sandbox's job: {e}")))?;
+        let sa = SECURITY_ATTRIBUTES { nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: sd.0, bInheritHandle: false.into() };
+        let job = CreateJobObjectW(Some(&sa), &HSTRING::from(name));
+        let _ = LocalFree(Some(HLOCAL(sd.0)));
+        let job = job.map_err(|e| Error::msg(format!("Couldn't make the sandbox's job: {e}")))?;
+        if let Err(e) = AssignProcessToJobObject(job, GetCurrentProcess()) {
+            let _ = CloseHandle(job);
+            return Err(Error::msg(format!("Couldn't put the sandbox in its job: {e}")));
+        }
+        // Never closed: the job's name lives as long as a handle does, i.e. as long as this shell.
+        Ok(())
+    }
 }
 
 #[allow(dead_code)]
@@ -665,8 +730,29 @@ fn last_error() -> String {
 
 /// While Windows shows the lock screen (or the session is disconnected), the input desktop is the
 /// secure Winlogon desktop, which a user process can't open.
+///
+/// Only a process on the interactive window station (WinSta0) can tell: one started over SSH or by a
+/// service runs elsewhere, can never open the input desktop, and reads as unlocked.
 pub fn is_screen_locked() -> bool {
-    use windows::Win32::System::StationsAndDesktops::{CloseDesktop, OpenInputDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_SWITCHDESKTOP};
+    use windows::Win32::System::StationsAndDesktops::{
+        CloseDesktop, GetProcessWindowStation, GetUserObjectInformationW, OpenInputDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_SWITCHDESKTOP, UOI_NAME,
+    };
+    unsafe {
+        let Ok(station) = GetProcessWindowStation() else { return false };
+        let mut name = [0u16; 64];
+        let mut needed = 0u32;
+        let read = GetUserObjectInformationW(
+            windows::Win32::Foundation::HANDLE(station.0),
+            UOI_NAME,
+            Some(name.as_mut_ptr() as *mut c_void),
+            (name.len() * 2) as u32,
+            Some(&mut needed),
+        );
+        let len = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+        if read.is_err() || !String::from_utf16_lossy(&name[..len]).eq_ignore_ascii_case("WinSta0") {
+            return false;
+        }
+    }
     unsafe {
         match OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_SWITCHDESKTOP) {
             Ok(desk) => {
@@ -778,5 +864,27 @@ mod tests {
         assert!(legacy.0.lock().unwrap().is_empty());
         drop(vault);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // keylo shell's job: this process joins it, a process inside can see it, and nobody but the
+    // shell's own handle can loosen it (allow breakaway) or close it.
+    #[test]
+    fn the_sandbox_job_holds_its_processes_and_cant_be_loosened() {
+        use windows::Win32::System::JobObjects::OpenJobObjectW;
+        let name = format!(r"Local\KeyloSandboxTest-{}", std::process::id());
+        enter_sandbox_job(&name).unwrap();
+        assert!(Toolhelp.in_job(&name));
+        assert!(!Toolhelp.in_job(r"Local\KeyloSandboxTest-none"));
+        // JOB_OBJECT_SET_ATTRIBUTES (0x10) and JOB_OBJECT_TERMINATE (0x8) are refused by name.
+        unsafe {
+            assert!(OpenJobObjectW(0x0010, false, &HSTRING::from(name.as_str())).is_err());
+            assert!(OpenJobObjectW(0x0008, false, &HSTRING::from(name.as_str())).is_err());
+        }
+        assert_eq!(Toolhelp.is_running(std::process::id()), Some(true));
+        let mut child = std::process::Command::new("cmd.exe").args(["/c", "exit"]).spawn().unwrap();
+        let pid = child.id();
+        child.wait().unwrap();
+        drop(child);
+        assert_eq!(Toolhelp.is_running(pid), Some(false));
     }
 }

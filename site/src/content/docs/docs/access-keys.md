@@ -109,6 +109,10 @@ The key is shown once, when you make it. Keylo keeps only a SHA-256 hash of it, 
 can't be used to recover the key. Access keys don't sync: a key works only on the computer where you
 made it.
 
+When Keylo connects an app for you, the app's settings get a reference to the key (`kylref_…`), not
+the key itself. Keylo keeps the key sealed for your account and looks it up when the app starts
+Keylo. A copied settings file is useless on another computer or after you revoke the key.
+
 ## "Always ask" environments
 
 A secret from an environment marked **always ask** (usually prod) asks you every time, whatever the

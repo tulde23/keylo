@@ -28,7 +28,12 @@ anything outside the agent's grant happens. The agent can name a secret and use 
 ## Access keys
 
 An access key is presented in `KEYLO_ACCESS_KEY`. Keylo stores only its SHA-256 hash; the token is
-shown once. A key lets a tool **use** secrets in an action Keylo performs. It can never read a value
+shown once. When Keylo connects an app (`--add-to-claude`, or **Agents** in the app), the app's
+settings get a **reference** (`kylref_…`), not the key. The key itself is sealed by the OS for your
+account in Keylo's data folder (`key-refs/`), and the MCP server looks it up when it starts. A
+settings file that ends up in a dotfiles repo, a backup or a bug report doesn't carry a working key,
+and revoking the key deletes the sealed copy. A program running as you on the same computer can
+still use the reference the way the app does. A key lets a tool **use** secrets in an action Keylo performs. It can never read a value
 back: printing, copying or exporting always needs you in person. So even a fully compromised agent
 with a broad key can't pull a raw value out through Keylo.
 
@@ -104,11 +109,29 @@ reversing, hashing) gets it past the redactor; values shorter than 4 characters 
 Keylo bounds this with two **destination gates**, both checked **before the value is read**:
 
 - **Egress allowlist**: `call_with_secrets` sends a secret only to a listed host, optional path and
-  methods. A `{{placeholder}}` in the URL's host can't match a rule, so it fails closed.
+  methods. A `{{placeholder}}` in the URL's host can't match a rule, so it fails closed. The URL is
+  parsed once, with the same parser (`http::Uri`) the HTTP client uses, and that exact URI is sent,
+  so the host that's checked is the host that's connected to. Userinfo (`user@host`) is refused;
+  paths are normalized (unreserved percent-escapes decoded, dot segments resolved) and rule paths
+  match on segment boundaries; an encoded `/` or `\` is refused under a path rule. The check runs
+  again on the final URI after placeholders, query and `auth` are filled in. Redirects are never
+  followed, so neither the secret nor a custom header like `x-api-key` can be carried to an
+  unchecked host. Secrets go only over HTTPS; plain HTTP only to loopback.
 - **Command allowlist**: the run path hands a secret only to a listed program, as one plain command.
   See [Command isolation](/docs/security/command-isolation/).
 
 Both are opt-in per secret, and can be set as a **folder floor** that every secret below inherits.
+
+An approval you give for a request outside the key's scope is remembered for the session, but only
+for that exact request: the same command line (and working directory) for `run_with_secrets`, or the
+same method, host and path for `call_with_secrets`. Anything else asks again. The approval window
+names the agent from the key id in Keylo's own config, not from what the caller passed in. Without
+the Keylo app, the Windows fallback asks **Yes** (allow) or **No** (deny, the default); "always
+allow" is a separate second question, so a **No** never grants anything.
+
+Redaction knows the forms Keylo itself writes a value in: the raw value, the percent-encoded form
+(query parameters), the JSON-escaped form (a placeholder in a JSON body) and the Basic credential
+(base64 of `user:value`). A response that echoes any of them back is scrubbed.
 
 So: scope and approvals decide **which** secrets an action gets; the allowlists decide **where** they
 may go; the change setting decides whether a request that **changes something** needs you; redaction
@@ -211,6 +234,12 @@ the credential with it, and limits what it can do with one.
 ## A sealed MCP server
 
 An agent registered with `--add-to-claude`, or started inside [`keylo shell`](/docs/keylo-shell/),
-gets a **sealed** MCP server. It can't ride your session unlock, and anything outside its key is
-denied outright, with no approval dialog. In a sandbox, `search_secrets` shows only the key's secrets,
-so out-of-scope names aren't revealed either.
+gets a **sealed** MCP server. The server can't ride your session unlock, and anything outside its key
+is denied outright, with no approval dialog. In a sandbox, `search_secrets` shows only the key's
+secrets, so out-of-scope names aren't revealed either.
+
+The seal covers the MCP server. The agent's own shell (Claude Code's Bash tool, say) is a separate
+door: it can run `keylo` itself. Keylo spots [commands an agent starts](/docs/security/unlocking/#commands-an-agent-starts)
+and makes them ask for a fresh check before using a value, instead of riding your session. That
+check is based on signals a determined program can hide, so inside `keylo shell` the seal also rides
+the sandbox's key, its lock record and (on Windows) its job object.

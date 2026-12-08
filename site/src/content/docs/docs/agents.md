@@ -90,7 +90,8 @@ When an agent wants a secret its key doesn't cover, Keylo opens an approval wind
 agent's key, the secrets, the exact command and the reason the agent gave. You choose:
 
 - **Deny**: the agent is told no, and asked not to retry.
-- **Allow once**: allowed until your Keylo session ends (15 minutes by default).
+- **Allow once**: allows this exact command (for an API call, this method and address) until your
+  Keylo session ends (15 minutes by default). A different command or address asks again.
 - **Always allow**: the secrets are added to the agent's key.
 
 Allowing needs your identity check. The buttons wait a moment before they respond, so a stray click

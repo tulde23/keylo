@@ -132,6 +132,15 @@ pub struct SyncReport {
     pub moved: Vec<SyncMove>,
     /// Secrets deleted here and, as confirmed, on every device.
     pub deleted_everywhere: u32,
+    /// This phone isn't approved yet: it synced nothing and waits for one of the other devices to
+    /// approve it.
+    pub waiting: bool,
+    /// Devices asking to join that this phone can approve.
+    pub requests: u32,
+    /// Rule changes from another device that loosen the rules here, held for review (names).
+    pub held: Vec<String>,
+    /// Devices whose file in the folder was older than one already read: nothing from them applied.
+    pub rolled_back: Vec<String>,
     /// In words: "3 changes received, 1 change sent."
     pub summary: String,
 }
@@ -147,6 +156,10 @@ impl From<core::Report> for SyncReport {
             devices: r.devices as u32,
             moved: r.moved.into_iter().map(|(from, to)| SyncMove { from, to }).collect(),
             deleted_everywhere: r.deleted_everywhere as u32,
+            waiting: r.waiting,
+            requests: r.requests as u32,
+            held: r.held,
+            rolled_back: r.rolled_back,
         }
     }
 }
@@ -169,6 +182,16 @@ pub struct SyncDevice {
     pub platform: String,
     pub synced_at_ms: i64,
     pub this_device: bool,
+    /// "trusted", "waiting" (asked to join, not approved yet) or "removed".
+    pub standing: String,
+    /// Waiting: this phone can check its request and approve it.
+    pub can_approve: bool,
+    /// Waiting: how it asked ("code": with a join code; "key": it already had the vault key).
+    pub joined_with: Option<String>,
+    /// Its file in the folder is older than one this phone already read.
+    pub rolled_back: bool,
+    /// It hasn't synced for two weeks or more.
+    pub stale: bool,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -182,6 +205,11 @@ pub struct SyncStatus {
     pub devices: Vec<SyncDevice>,
     /// Why the folder couldn't be read, if it couldn't.
     pub problem: Option<String>,
+    /// This phone's standing: "trusted", "waiting" (joined, not approved yet) or "removed".
+    pub standing: String,
+    /// Trusted, but without the vault's newest key yet (a device was removed elsewhere): it arrives
+    /// when another device syncs.
+    pub waiting_for_key: bool,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -203,6 +231,30 @@ pub struct SyncPendingDeletions {
     pub folders: Vec<SyncFolderDeletions>,
     /// How many can come back with [`Vault::sync_restore_missing`].
     pub recoverable: u32,
+}
+
+fn standing_of(s: core::Standing) -> String {
+    match s {
+        core::Standing::Trusted => "trusted",
+        core::Standing::Waiting => "waiting",
+        core::Standing::Removed => "removed",
+    }
+    .to_string()
+}
+
+fn device_of(d: core::DeviceSummary) -> SyncDevice {
+    SyncDevice {
+        id: d.id,
+        name: d.name,
+        platform: d.platform,
+        synced_at_ms: d.synced_at.timestamp_millis(),
+        this_device: d.this_device,
+        standing: standing_of(d.standing),
+        can_approve: d.can_approve,
+        joined_with: d.joined_with,
+        rolled_back: d.rolled_back,
+        stale: d.stale,
+    }
 }
 
 fn last_of(l: core::LastSync) -> SyncLast {
@@ -279,6 +331,9 @@ impl Vault {
                 last: c.last,
                 devices: Vec::new(),
                 problem: None,
+                // Not known without the folder; the last status read while unlocked says.
+                standing: core::Standing::Trusted,
+                waiting_for_key: false,
             })
         };
         Ok(status.map(|s| SyncStatus {
@@ -286,18 +341,18 @@ impl Vault {
             device_id: s.device_id,
             device_name: s.device_name,
             last: s.last.map(last_of),
-            devices: s
-                .devices
-                .into_iter()
-                .map(|d| SyncDevice { id: d.id, name: d.name, platform: d.platform, synced_at_ms: d.synced_at.timestamp_millis(), this_device: d.this_device })
-                .collect(),
+            devices: s.devices.into_iter().map(device_of).collect(),
             problem: s.problem,
+            standing: standing_of(s.standing),
+            waiting_for_key: s.waiting_for_key,
         }))
     }
 
     /// Joins the vault in the connected folder with a join code (or its link), as a new device named
-    /// `device_name`, then syncs: this phone's secrets merge in as in any sync (where another device
-    /// has a different secret with the same name, theirs wins and the phone's is kept as a copy).
+    /// `device_name`. The phone then waits (`waiting` in the report) until a device that already
+    /// syncs approves it; its next sync after that gets the vault key, and this phone's secrets
+    /// merge in as in any sync (where another device has a different secret with the same name,
+    /// theirs wins and the phone's is kept as a copy).
     pub fn sync_join(&self, code: String, device_name: String) -> Result<SyncReport> {
         ensure_unlocked()?;
         let code = core::code_from_text(&code)?;
@@ -340,6 +395,25 @@ impl Vault {
         ensure_unlocked()?;
         let store = store()?;
         Ok(core::restore_missing_in(&self.device(), store.as_ref())? as u32)
+    }
+
+    /// Approves a device asking to join (one this phone can check: `can_approve`): puts it on the
+    /// list of trusted devices and sends it the vault key, then syncs. The app confirms it's you
+    /// first (the identity check), as for deleting secrets on every device.
+    pub fn sync_approve(&self, device_id: String) -> Result<SyncReport> {
+        ensure_unlocked()?;
+        let store = store()?;
+        Ok(core::approve_in(&self.device(), store.as_ref(), &device_id)?.into())
+    }
+
+    /// Removes another device for good, or turns down one asking to join: takes it off the list of
+    /// trusted devices, makes a new vault key that only the remaining devices get, deletes its file
+    /// from the folder, then syncs. It keeps what it already had but can't read anything new. The
+    /// app confirms it's you first.
+    pub fn sync_remove(&self, device_id: String) -> Result<SyncReport> {
+        ensure_unlocked()?;
+        let store = store()?;
+        Ok(core::remove_device_in(&self.device(), store.as_ref(), &device_id)?.into())
     }
 
     pub fn sync_rename_device(&self, name: String) -> Result<()> {

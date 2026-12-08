@@ -177,13 +177,18 @@ no site rules reaches no other site. `--no-isolate-net` turns this off.
 
 | | Linux | macOS | Windows |
 |---|---|---|---|
-| Own key, sealed Keylo, clean environment, cloud logins hidden | Yes | Yes | Yes |
+| Own key, clean environment, cloud logins hidden | Yes | Yes | Yes |
+| Sealed Keylo, for everything the agent starts | Yes, enforced by the kernel | Yes, enforced by the kernel | Yes, except programs started for it by Windows itself (Task Scheduler, for example) |
 | Hidden and read-only files | Yes (bubblewrap, or Landlock without it) | Yes (`sandbox-exec`) | Not yet |
 | Network limited to allowed sites | Enforced by the kernel | Enforced by the kernel | A proxy that a program can get around |
 
 Where a protection can't be enforced, the sandbox still starts with everything else and says plainly
-what isn't covered. `--isolate-fs` or `--isolate-net` makes that an error instead. On Windows, for
-code you don't trust, run the agent in WSL2, a container or a separate user account.
+what isn't covered. `--isolate-fs` or `--isolate-net` makes that an error instead.
+
+On Windows, the sandbox keeps the agent to its key when it goes through Keylo, and everything it
+starts stays in the sandbox. It doesn't stop a program that works around Keylo: that program can
+read your files, reach the network, or ask Windows to start something outside the sandbox. For code
+you don't trust, run the agent in WSL2, a container or a separate user account.
 
 ## Recipes
 

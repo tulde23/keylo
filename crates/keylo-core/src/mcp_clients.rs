@@ -292,7 +292,7 @@ pub fn describe(id: &str) -> Result<(&'static str, &'static str)> {
     client(id).map(|c| (c.name, c.reload))
 }
 
-/// Writes Keylo's server into the app's config with `token` as its access key.
+/// Writes Keylo's server into the app's config with `token` as its access key (as a reference).
 pub fn register(id: &str, keylo_exe: &str, token: &str) -> Result<()> {
     let c = client(id)?;
     if !(c.installed)() {
@@ -302,7 +302,10 @@ pub fn register(id: &str, keylo_exe: &str, token: &str) -> Result<()> {
     fs::create_dir_all(&dir)?;
     let path = dir.join(c.file);
     let text = fs::read_to_string(&path).unwrap_or_default();
-    write(&path, &with_server(c.format, c.name, &text, keylo_exe, token)?)
+    // The settings get a reference to the key, not the key (see access::store_reference); if the
+    // key can't be sealed here, the key itself, as before.
+    let reference = access::store_reference(token).map(zeroize::Zeroizing::new).unwrap_or_else(|_| zeroize::Zeroizing::new(token.to_string()));
+    write(&path, &with_server(c.format, c.name, &text, keylo_exe, &reference)?)
 }
 
 /// Removes Keylo's server from the app's config (if it's there).
