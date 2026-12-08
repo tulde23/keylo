@@ -12,10 +12,11 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::passkey::{self, Passkey};
-use crate::store::{SecretStore, MAX_CATEGORY_LENGTH, MAX_NAME_LENGTH, MAX_NOTES_LENGTH};
+use crate::doctor::Matcher;
+use crate::store::{compose_path, SecretStore, MAX_CATEGORY_LENGTH, MAX_NAME_LENGTH, MAX_NOTES_LENGTH};
 use crate::types::{typed_draft, SecretTypeCatalog};
 use crate::{bail, Error, Result};
 
@@ -35,12 +36,63 @@ pub(crate) struct Entry {
     pub(crate) row: usize,
     /// Passkeys saved with the login (Bitwarden's JSON export).
     pub(crate) passkeys: Vec<Passkey>,
+    /// When the export says the item last changed (Bitwarden's JSON export), to pick the newer of two
+    /// rows for one login.
+    pub(crate) modified: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+/// How a row compares with the vault (Doctor's matching: site and username for logins, the value
+/// for the rest; never just the name).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Status {
+    /// Nothing like it in the vault.
+    New,
+    /// You have it already (maybe under another name): nothing new to add.
+    Same,
+    /// The same login (site and username) with a different password.
+    Newer,
+    /// A different account with a name you already use: added under a clearer name.
+    Other,
+    /// Another row of this export for the same login: combined into the first.
+    Dup,
+}
+
+/// What to do with a row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Choice {
+    /// Add it (under its own, clear name).
+    Add,
+    /// Leave it out.
+    Skip,
+    /// "Newer": put its password in yours; yours goes to its earlier values.
+    Update,
+    /// "Newer": keep yours as it is.
+    Keep,
+    /// "Newer" or "Dup": add it as a separate secret.
+    Both,
+    /// "Dup": combine it into the first row for the login.
+    Merge,
+}
+
+/// The choices for an import, by row id ([`ImportedLogin::id`]). A row not listed takes its default:
+/// for a newer password that's [`Choice::Update`] when `update_newer`, else [`Choice::Keep`].
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Choices {
+    #[serde(default)]
+    pub rows: HashMap<usize, Choice>,
+    #[serde(default)]
+    pub update_newer: bool,
 }
 
 /// What a row becomes (no passwords).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportedLogin {
+    /// The row's id, for [`Choices`]: the same in a plan and the import of the same file.
+    pub id: usize,
     pub name: String,
     /// "login", "note" or "passkey".
     #[serde(rename = "type")]
@@ -49,8 +101,17 @@ pub struct ImportedLogin {
     pub username: Option<String>,
     pub category: Option<String>,
     pub has_one_time_code: bool,
-    /// A secret with this name already exists (skipped unless overwriting).
+    /// A secret like it is already in the vault (status "same" or "newer").
     pub exists: bool,
+    pub status: Status,
+    /// The secret it matches: yours (same, newer, other) or the export's first row (dup).
+    pub matches: Option<String>,
+    /// One plain sentence about the match.
+    pub note: String,
+    /// The choices that make sense for it, the default first.
+    pub choices: Vec<Choice>,
+    /// The choice used: the default in a plan, what was done in an import.
+    pub choice: Choice,
     /// Things changed or dropped on the way in.
     pub warnings: Vec<String>,
 }
@@ -71,20 +132,30 @@ pub struct PasswordImport {
     pub format: String,
     pub items: Vec<ImportedLogin>,
     pub skipped: Vec<SkippedRow>,
-    /// After an import: how many were written.
+    /// After an import: how many secrets were written (added or updated).
     pub imported: usize,
+    /// Of those, existing secrets updated with a newer password.
+    pub updated: usize,
 }
 
-/// What importing `path` would do, without touching the store.
+/// What importing `path` would do, without touching the store: each row checked against the vault.
 pub fn plan(path: &Path, category: Option<&str>, store: &SecretStore) -> Result<PasswordImport> {
-    run(path, category, false, store, false)
+    run_entries(read(path)?, category, &Choices::default(), store, false)
 }
 
-/// Imports `path`. Existing secrets with the same name are skipped unless `overwrite`.
-pub fn import(path: &Path, category: Option<&str>, overwrite: bool, store: &SecretStore) -> Result<PasswordImport> {
+/// Imports `path`, with each row's default choice: what you have already is skipped, another account
+/// with a name you use is added under a clearer name, and a newer password updates yours (keeping
+/// yours in its earlier values) only with `update_newer`. Nothing is ever written over a different
+/// account.
+pub fn import(path: &Path, category: Option<&str>, update_newer: bool, store: &SecretStore) -> Result<PasswordImport> {
+    import_with(path, category, &Choices { update_newer, ..Default::default() }, store)
+}
+
+/// Imports `path` with a choice per row (from the review of a [`plan`]).
+pub fn import_with(path: &Path, category: Option<&str>, choices: &Choices, store: &SecretStore) -> Result<PasswordImport> {
     // One audit entry for the whole import.
     let _audit = crate::changes::Batch::begin(store.data_dir(), "import");
-    run(path, category, overwrite, store, true)
+    run_entries(read(path)?, category, choices, store, true)
 }
 
 /// Whether a file looks like a password manager's CSV export (by its header), and from which app.
@@ -100,24 +171,79 @@ pub fn detect(path: &Path) -> Option<String> {
     columns.password.map(|_| columns.format)
 }
 
-fn run(path: &Path, category: Option<&str>, overwrite: bool, store: &SecretStore, write: bool) -> Result<PasswordImport> {
-    run_entries(read(path)?, category, overwrite, store, write)
-}
-
 /// What importing a Credential Exchange (CXF) export would do, without touching the store.
 pub fn plan_cxf(json: &str, category: Option<&str>, store: &SecretStore) -> Result<PasswordImport> {
-    run_entries(crate::cxf::read(json)?, category, false, store, false)
+    run_entries(crate::cxf::read(json)?, category, &Choices::default(), store, false)
 }
 
-/// Imports a Credential Exchange (CXF) export another app handed Keylo.
-pub fn import_cxf(json: &str, category: Option<&str>, overwrite: bool, store: &SecretStore) -> Result<PasswordImport> {
+/// Imports a Credential Exchange (CXF) export another app handed Keylo (defaults as [`import`]).
+pub fn import_cxf(json: &str, category: Option<&str>, update_newer: bool, store: &SecretStore) -> Result<PasswordImport> {
+    import_cxf_with(json, category, &Choices { update_newer, ..Default::default() }, store)
+}
+
+/// Imports a CXF export with a choice per row.
+pub fn import_cxf_with(json: &str, category: Option<&str>, choices: &Choices, store: &SecretStore) -> Result<PasswordImport> {
     let _audit = crate::changes::Batch::begin(store.data_dir(), "import");
-    run_entries(crate::cxf::read(json)?, category, overwrite, store, true)
+    run_entries(crate::cxf::read(json)?, category, choices, store, true)
 }
 
-fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category: Option<&str>, overwrite: bool, store: &SecretStore, write: bool) -> Result<PasswordImport> {
+fn choices_for(status: Status) -> Vec<Choice> {
+    match status {
+        Status::New | Status::Other => vec![Choice::Add, Choice::Skip],
+        Status::Same => vec![Choice::Skip, Choice::Add],
+        Status::Newer => vec![Choice::Update, Choice::Keep, Choice::Both],
+        Status::Dup => vec![Choice::Merge, Choice::Both],
+    }
+}
+
+/// The choice for a row: what was asked if it makes sense for the row, else its default.
+fn pick(id: usize, status: Status, choices: &Choices, write: bool) -> Choice {
+    let allowed = choices_for(status);
+    match choices.rows.get(&id) {
+        Some(c) if allowed.contains(c) => *c,
+        _ if status == Status::Newer && write && !choices.update_newer => Choice::Keep,
+        _ => allowed[0],
+    }
+}
+
+/// A login row's identity in the export: (base domain, username).
+fn login_key(e: &Entry) -> Option<(String, String)> {
+    if e.note_only || e.password.is_empty() {
+        return None;
+    }
+    Some((crate::doctor::site_key(&e.url)?, crate::doctor::user_key(Some(&e.username))))
+}
+
+/// Rows of the same login, combined: the newest password wins (by the export's dates, else the
+/// later row); the others' differing passwords go to its earlier values; a one-time code or notes
+/// only one has are kept.
+fn combine(rows: &[&Entry]) -> (Entry, Vec<String>) {
+    let winner = rows.iter().enumerate().max_by(|(ia, a), (ib, b)| a.modified.cmp(&b.modified).then(ia.cmp(ib))).map(|(_, e)| *e).unwrap();
+    let mut out = winner.clone();
+    out.row = rows[0].row;
+    out.title = rows[0].title.clone();
+    out.folder = rows[0].folder.clone();
+    let mut older = Vec::new();
+    for e in rows {
+        if *e.password != *out.password && !e.password.is_empty() && !older.contains(&*e.password) {
+            older.push(e.password.to_string());
+        }
+        if out.totp.trim().is_empty() && !e.totp.trim().is_empty() {
+            out.totp = e.totp.clone();
+        }
+        if out.notes.trim().is_empty() && !e.notes.trim().is_empty() {
+            out.notes = e.notes.clone();
+        }
+        if out.url.is_empty() {
+            out.url = e.url.clone();
+        }
+    }
+    (out, older)
+}
+
+fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category: Option<&str>, choices: &Choices, store: &SecretStore, write: bool) -> Result<PasswordImport> {
     let (format, entries, mut skipped) = read;
-    let types = SecretTypeCatalog::default();
+    let types = SecretTypeCatalog::in_dir(store.data_dir());
     let login = types.find(Some("login"))?.ok_or_else(|| Error::msg("The login type is missing."))?;
     let note = types.find(Some("note"))?.ok_or_else(|| Error::msg("The note type is missing."))?;
     let passkey_type = types.find(Some(passkey::TYPE_ID))?.ok_or_else(|| Error::msg("The passkey type is missing."))?;
@@ -134,50 +260,84 @@ fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category: Option<&st
             Some(((rp, id), s.name.clone()))
         })
         .collect();
-    let existing: HashSet<String> = listed.into_iter().map(|s| s.name.to_lowercase()).collect();
+    let mut vault = Matcher::build(store, &types)?;
+
+    // Ids: each passkey, then its row, in file order (the same in a plan and its import).
+    let mut next_id = 0;
+    let ids: Vec<(Vec<usize>, usize)> = entries
+        .iter()
+        .map(|e| {
+            let pk: Vec<usize> = e.passkeys.iter().map(|_| { next_id += 1; next_id - 1 }).collect();
+            next_id += 1;
+            (pk, next_id - 1)
+        })
+        .collect();
+
+    // Rows of one login inside the export: later ones are "dup" rows of the first.
+    let mut first_of: HashMap<(String, String), usize> = HashMap::new();
+    let mut dup_of: Vec<Option<usize>> = vec![None; entries.len()];
+    for (i, e) in entries.iter().enumerate() {
+        if let Some(k) = login_key(e) {
+            match first_of.get(&k) {
+                Some(&f) => dup_of[i] = Some(f),
+                None => drop(first_of.insert(k, i)),
+            }
+        }
+    }
+    // Which dup rows are combined into their first row (the default), by first row.
+    let mut merged_into: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (i, d) in dup_of.iter().enumerate() {
+        if let Some(f) = d {
+            if pick(ids[i].1, Status::Dup, choices, write) == Choice::Merge {
+                merged_into.entry(*f).or_default().push(i);
+            }
+        }
+    }
+
     let mut used: HashSet<String> = HashSet::new();
+    let mut first_names: HashMap<usize, String> = HashMap::new();
     let mut items = Vec::new();
     let mut imported = 0;
+    let mut updated = 0;
 
-    for e in entries {
-        let mut warnings = Vec::new();
-        let base = name_for(&e);
-        let name = unique(&base, &e.username, &mut used);
-        let category = if e.folder_is_path { clean_path(&e.folder) } else { clean_category(&e.folder) }.or_else(|| default_category.clone());
-        let exists = existing.contains(&name.to_lowercase());
+    for (i, raw_entry) in entries.iter().enumerate() {
+        let (pk_ids, id) = (&ids[i].0, ids[i].1);
+        let base = name_for(raw_entry);
+        let category = if raw_entry.folder_is_path { clean_path(&raw_entry.folder) } else { clean_category(&raw_entry.folder) }.or_else(|| default_category.clone());
 
         // Its passkeys, each a secret of its own beside the login.
-        for p in &e.passkeys {
+        for (p, &pk_id) in raw_entry.passkeys.iter().zip(pk_ids) {
             use base64::Engine;
             let key = (p.rp_id.to_lowercase(), base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&p.credential_id));
-            let (pk_name, pk_exists) = match known_passkeys.get(&key) {
-                Some(name) => (name.clone(), true),
-                None => {
-                    let n = unique(&format!("{base} passkey"), &p.user_name, &mut used);
-                    let exists = existing.contains(&n.to_lowercase());
-                    (n, exists)
-                }
+            let known = known_passkeys.get(&key).cloned();
+            let pk_name = match &known {
+                Some(name) => name.clone(),
+                None => unique(&format!("{base} passkey"), &p.user_name, category.as_deref(), &mut used, &vault).0,
             };
+            let status = if known.is_some() { Status::Same } else { Status::New };
+            let choice = if status == Status::Same { Choice::Skip } else { pick(pk_id, status, choices, write) };
             let item = ImportedLogin {
+                id: pk_id,
                 name: pk_name.clone(),
                 type_id: passkey::TYPE_ID.into(),
                 url: Some(format!("https://{}", p.rp_id)),
                 username: Some(p.user_name.clone()).filter(|u| !u.is_empty()),
                 category: category.clone(),
                 has_one_time_code: false,
-                exists: pk_exists,
+                exists: known.is_some(),
+                status,
+                matches: known.clone(),
+                note: if known.is_some() { "You have this passkey already.".into() } else { String::new() },
+                choices: if status == Status::Same { vec![Choice::Skip] } else { choices_for(status) },
+                choice,
                 warnings: Vec::new(),
             };
-            if write && (!pk_exists || overwrite) {
+            if write && choice == Choice::Add {
                 let fields = p.to_fields();
-                let result = typed_draft(&passkey_type, &pk_name, &fields, category.clone(), None, None, None).and_then(|draft| {
-                    let original = if pk_exists { store.find(&pk_name)?.map(|s| s.name) } else { None };
-                    store.save(&draft, original.as_deref())
-                });
-                match result {
+                match typed_draft(&passkey_type, &pk_name, &fields, category.clone(), None, None, None).and_then(|d| store.save(&d, None)) {
                     Ok(_) => imported += 1,
                     Err(err) => {
-                        skipped.push(SkippedRow { row: e.row, title: pk_name, reason: err.to_string() });
+                        skipped.push(SkippedRow { row: raw_entry.row, title: pk_name, reason: err.to_string() });
                         continue;
                     }
                 }
@@ -185,10 +345,44 @@ fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category: Option<&st
             items.push(item);
         }
         // A login that holds only passkeys: they're in, nothing else to add.
-        if !e.note_only && !e.passkeys.is_empty() && e.password.is_empty() && e.totp.trim().is_empty() {
+        if !raw_entry.note_only && !raw_entry.passkeys.is_empty() && raw_entry.password.is_empty() && raw_entry.totp.trim().is_empty() {
             continue;
         }
 
+        // A row of a login the export already had: combined into that row, or added on its own.
+        if let Some(first) = dup_of[i] {
+            if merged_into.get(&first).is_some_and(|v| v.contains(&i)) {
+                let first_name = first_names.get(&first).cloned();
+                items.push(ImportedLogin {
+                    id,
+                    name: first_name.clone().unwrap_or_else(|| base.clone()),
+                    type_id: login.id.clone(),
+                    url: fit_url(&raw_entry.url),
+                    username: Some(raw_entry.username.clone()).filter(|u| !u.is_empty()),
+                    category: category.clone(),
+                    has_one_time_code: !raw_entry.totp.trim().is_empty(),
+                    exists: false,
+                    status: Status::Dup,
+                    matches: first_name,
+                    note: format!("Another row in this export for the same login (\u{201c}{}\u{201d}). Imported once, with the newer password; the other goes to its earlier values.", entries[first].title),
+                    choices: choices_for(Status::Dup),
+                    choice: Choice::Merge,
+                    warnings: Vec::new(),
+                });
+                continue;
+            }
+        }
+        // The first row of a login with rows combined into it: the combined login.
+        let (e, older_in_export) = match merged_into.get(&i) {
+            Some(rest) => {
+                let mut rows: Vec<&Entry> = vec![raw_entry];
+                rows.extend(rest.iter().map(|&j| &entries[j]));
+                combine(&rows)
+            }
+            None => (raw_entry.clone(), Vec::new()),
+        };
+
+        let mut warnings = Vec::new();
         let (type_def, fields) = if e.note_only {
             if e.notes.trim().is_empty() {
                 skipped.push(SkippedRow { row: e.row, title: e.title.clone(), reason: "An empty note".into() });
@@ -197,7 +391,7 @@ fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category: Option<&st
             (&note, HashMap::from([("note".to_string(), e.notes.to_string())]))
         } else {
             if e.password.is_empty() && e.totp.trim().is_empty() {
-                skipped.push(SkippedRow { row: e.row, title: name.clone(), reason: "No password".into() });
+                skipped.push(SkippedRow { row: e.row, title: base.clone(), reason: "No password".into() });
                 continue;
             }
             let mut f = HashMap::new();
@@ -237,25 +431,93 @@ fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category: Option<&st
             }
         };
 
+        // How it compares with the vault.
+        let (name, name_was_taken) = unique(&base, &e.username, category.as_deref(), &mut used, &vault);
+        first_names.insert(i, name.clone());
+        let has_codes = fields.contains_key("totp");
+        let (status, matches, note_text) = if e.note_only {
+            match vault.value(e.notes.as_bytes(), "").first() {
+                Some(m) => (Status::Same, Some(m.clone()), format!("Same as your \u{201c}{m}\u{201d}. Nothing new to add.")),
+                None if name_was_taken => (Status::Other, None, format!("You have another note with this name: imports as \u{201c}{name}\u{201d}.")),
+                None => (Status::New, None, String::new()),
+            }
+        } else {
+            let known = if e.password.is_empty() { &[][..] } else { vault.login(&e.url, &e.username) };
+            let digest = crate::doctor::digest(e.password.as_bytes());
+            if let Some(k) = known.iter().find(|k| k.hash == Some(digest)) {
+                (Status::Same, Some(k.name.clone()), format!("Same as your \u{201c}{}\u{201d} (same site, username and password). Nothing new to add.", k.name))
+            } else if let Some(k) = known.first() {
+                let mut text = format!("Matches your \u{201c}{}\u{201d} (same site and username), with a different password. Yours was last changed {}.", k.name, k.changed.format("%b %-d, %Y"));
+                if has_codes && !k.has_codes {
+                    text.push_str(" This one also has 2FA codes; they'll be added to yours.");
+                }
+                (Status::Newer, Some(k.name.clone()), text)
+            } else if let Some(m) = (crate::doctor::site_key(&e.url).is_none() && !e.password.is_empty())
+                .then(|| vault.value(e.password.as_bytes(), &e.username).first().cloned())
+                .flatten()
+            {
+                (Status::Same, Some(m.clone()), format!("Same as your \u{201c}{m}\u{201d}, under another name. Nothing new to add."))
+            } else if name_was_taken {
+                let mine = compose_path(category.as_deref(), &base).unwrap_or_else(|_| base.clone());
+                (
+                    Status::Other,
+                    Some(mine.clone()),
+                    format!("You have \u{201c}{mine}\u{201d} for another account. This one imports as \u{201c}{name}\u{201d}; yours stays as is."),
+                )
+            } else {
+                (Status::New, None, String::new())
+            }
+        };
+        let choice = pick(id, status, choices, write);
+
         let item = ImportedLogin {
+            id,
             name: name.clone(),
             type_id: type_def.id.clone(),
             url: fields.get("url").cloned(),
             username: fields.get("username").cloned(),
             category: category.clone(),
-            has_one_time_code: fields.contains_key("totp"),
-            exists,
+            has_one_time_code: has_codes,
+            exists: matches!(status, Status::Same | Status::Newer),
+            status,
+            matches: matches.clone(),
+            note: note_text,
+            choices: choices_for(status),
+            choice,
             warnings,
         };
 
-        if write && (!exists || overwrite) {
-            let ordered: std::collections::BTreeMap<String, String> = fields.into_iter().collect();
-            let result = typed_draft(type_def, &name, &ordered, category, notes, None, None).and_then(|draft| {
-                let original = if exists { store.find(&name)?.map(|s| s.name) } else { None };
-                store.save(&draft, original.as_deref())
-            });
+        if write {
+            let earlier = |from: &str| -> Vec<crate::history::Entry> {
+                older_in_export
+                    .iter()
+                    .map(|v| crate::history::Entry { field: "password".into(), value: v.clone(), saved: chrono::Utc::now(), from: Some(from.into()) })
+                    .collect()
+            };
+            let result = match choice {
+                Choice::Add | Choice::Both => {
+                    let ordered: std::collections::BTreeMap<String, String> = fields.into_iter().collect();
+                    typed_draft(type_def, &name, &ordered, category, notes, None, None).and_then(|mut draft| {
+                        let older = earlier("import");
+                        if !older.is_empty() {
+                            if let Some(v) = crate::history::push(&draft.value, older) {
+                                draft.value = v;
+                            }
+                        }
+                        store.save(&draft, None).map(|_| vault.reserve(&name))
+                    })
+                }
+                Choice::Update => {
+                    let target = matches.clone().unwrap_or_default();
+                    update_existing(store, &types, &target, &e, has_codes, notes.as_deref(), earlier("import")).map(|_| updated += 1)
+                }
+                Choice::Skip | Choice::Keep | Choice::Merge => {
+                    items.push(item);
+                    continue;
+                }
+            };
             match result {
-                Ok(_) => imported += 1,
+                Ok(()) => imported += 1,
                 Err(err) => {
                     skipped.push(SkippedRow { row: e.row, title: name, reason: err.to_string() });
                     continue;
@@ -264,7 +526,51 @@ fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category: Option<&st
         }
         items.push(item);
     }
-    Ok(PasswordImport { format, items, skipped, imported })
+    Ok(PasswordImport { format, items, skipped, imported, updated })
+}
+
+/// "Update mine": the import's password goes into the login you have; yours is kept in its earlier
+/// values ([`crate::history`]). A one-time code or notes yours doesn't have are added; nothing else
+/// of yours (name, folder, username, site, rules) changes.
+fn update_existing(
+    store: &SecretStore,
+    types: &SecretTypeCatalog,
+    name: &str,
+    e: &Entry,
+    has_codes: bool,
+    notes: Option<&str>,
+    mut older: Vec<crate::history::Entry>,
+) -> Result<()> {
+    let mine = store.get(name)?;
+    let t = mine
+        .info
+        .type_id
+        .as_deref()
+        .and_then(|id| types.find(Some(id)).ok().flatten())
+        .ok_or_else(|| Error::msg(format!("'{name}' isn't a login, so its password can't be updated.")))?;
+    let mut fields = crate::types::read_fields(&t, &mine.info, &mine.value, false);
+    let pw = t
+        .fields
+        .iter()
+        .find(|f| f.kind == crate::types::FieldKind::Password)
+        .ok_or_else(|| Error::msg(format!("'{name}' has no password field.")))?
+        .id
+        .clone();
+    if let Some(old) = fields.get(&pw).filter(|v| !v.is_empty()) {
+        older.insert(0, crate::history::Entry { field: pw.clone(), value: old.clone(), saved: mine.info.updated_at, from: None });
+    }
+    older.retain(|h| h.value != *e.password);
+    fields.insert(pw, e.password.to_string());
+    if has_codes && t.field("totp").is_some() && fields.get("totp").is_none_or(|v| v.is_empty()) {
+        fields.insert("totp".into(), e.totp.trim().to_string());
+    }
+    let notes = mine.info.notes.clone().or_else(|| notes.map(str::to_string));
+    let mut draft = typed_draft(&t, &mine.info.name, &fields, mine.info.category.clone(), notes, mine.info.icon.clone(), mine.info.color.clone())?;
+    older.extend(crate::history::read(&mine.value));
+    if let Some(v) = crate::history::push(&draft.value, older) {
+        draft.value = v;
+    }
+    store.save(&draft, Some(&mine.info.name)).map(|_| ())
 }
 
 /// Which column holds what, from the header.
@@ -357,6 +663,7 @@ fn read(path: &Path) -> Result<(String, Vec<Entry>, Vec<SkippedRow>)> {
             folder_is_path: false,
             row,
             passkeys: Vec::new(),
+            modified: None,
         };
         match get(c.kind).trim().to_lowercase().as_str() {
             "" | "login" => {}
@@ -417,6 +724,7 @@ fn read_bitwarden_json(path: &Path) -> Result<(String, Vec<Entry>, Vec<SkippedRo
             notes: zeroize::Zeroizing::new(text_of(&item["notes"])),
             folder,
             row,
+            modified: item["revisionDate"].as_str().and_then(|d| chrono::DateTime::parse_from_rfc3339(d).ok()).map(|d| d.with_timezone(&chrono::Utc)),
             ..Default::default()
         };
         match item["type"].as_i64() {
@@ -496,17 +804,21 @@ fn name_for(e: &Entry) -> String {
     cleaned.chars().take(MAX_NAME_LENGTH - 24).collect::<String>().trim().to_string()
 }
 
-/// Two rows with the same name: "github (octocat)", then "github 2", "github 3"…
-fn unique(base: &str, username: &str, used: &mut HashSet<String>) -> String {
+/// A clear name for a row, in its folder: "github", else "github (octocat)", then "github 2",
+/// "github 3"… never one this import used already or one the vault has. Returns the name and whether
+/// the first choice was taken in the vault (another secret already has it).
+fn unique(base: &str, username: &str, category: Option<&str>, used: &mut HashSet<String>, vault: &Matcher) -> (String, bool) {
+    let full = |leaf: &str| compose_path(category, leaf).unwrap_or_else(|_| leaf.to_string()).to_lowercase();
+    let taken_in_vault = vault.taken(&full(base));
     let mut candidates = vec![base.to_string()];
     if !username.is_empty() {
-        let u: String = username.chars().filter(|c| *c != '*' && !c.is_control()).take(20).collect();
+        let u: String = username.chars().filter(|c| *c != '*' && *c != '/' && !c.is_control()).take(20).collect();
         candidates.push(format!("{base} ({u})"));
     }
     for n in 2.. {
-        if let Some(c) = candidates.iter().find(|c| !used.contains(&c.to_lowercase())) {
-            used.insert(c.to_lowercase());
-            return c.clone();
+        if let Some(c) = candidates.iter().find(|c| !used.contains(&full(c)) && !vault.taken(&full(c))) {
+            used.insert(full(c));
+            return (c.clone(), taken_in_vault);
         }
         candidates = vec![format!("{base} {n}")];
     }
@@ -716,5 +1028,108 @@ mod tests {
         let info = s.find("ex").unwrap().unwrap();
         assert_eq!(info.fields["url"], "https://example.com/");
         assert_eq!(info.notes.unwrap().encode_utf16().count(), MAX_NOTES_LENGTH);
+    }
+
+    fn mine(s: &SecretStore, name: &str, url: &str, user: &str, password: &str) {
+        let t = SecretTypeCatalog::default().find(Some("login")).unwrap().unwrap();
+        let f: std::collections::BTreeMap<String, String> =
+            [("url", url), ("username", user), ("password", password)].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let d = typed_draft(&t, name, &f, crate::category::parent(name).map(str::to_string), None, None, None).unwrap();
+        s.save(&d, None).unwrap();
+    }
+
+    fn password_of(s: &SecretStore, name: &str) -> String {
+        let secret = s.get(name).unwrap();
+        let t = SecretTypeCatalog::default().find(Some("login")).unwrap().unwrap();
+        crate::types::read_fields(&t, &secret.info, &secret.value, false)["password"].clone()
+    }
+
+    fn item<'a>(p: &'a PasswordImport, name: &str) -> &'a ImportedLogin {
+        p.items.iter().find(|i| i.name == name).unwrap_or_else(|| panic!("no {name} in {:?}", p.items.iter().map(|i| &i.name).collect::<Vec<_>>()))
+    }
+
+    #[test]
+    fn another_account_with_your_name_is_added_never_written_over() {
+        let s = store();
+        mine(&s, "GitHub", "https://github.com", "octocat", "mine");
+        let f = csv_file("name,url,username,password,note\nGitHub,https://github.com/login,jo-personal,theirs,\n");
+        let p = plan(&f, None, &s).unwrap();
+        let row = item(&p, "GitHub (jo-personal)");
+        assert_eq!((row.status, row.choice, row.matches.as_deref()), (Status::Other, Choice::Add, Some("GitHub")));
+        // Even when asked to update newer passwords, a different account is never written over.
+        let r = import(&f, None, true, &s).unwrap();
+        assert_eq!((r.imported, r.updated), (1, 0));
+        assert_eq!(password_of(&s, "GitHub"), "mine");
+        assert_eq!(password_of(&s, "GitHub (jo-personal)"), "theirs");
+    }
+
+    #[test]
+    fn a_newer_password_updates_yours_and_keeps_the_old_one() {
+        let s = store();
+        mine(&s, "aws/prod-admin", "https://signin.aws.amazon.com", "admin", "old-pw");
+        let f = csv_file("name,url,username,password,note\nAWS console,https://www.console.aws.amazon.com/,Admin,new-pw,\n");
+        let p = plan(&f, None, &s).unwrap();
+        let row = item(&p, "AWS console");
+        assert_eq!((row.status, row.choice, row.matches.as_deref()), (Status::Newer, Choice::Update, Some("aws/prod-admin")));
+        assert_eq!(row.choices, [Choice::Update, Choice::Keep, Choice::Both]);
+
+        // The default for an import without choices keeps yours.
+        let r = import(&f, None, false, &s).unwrap();
+        assert_eq!(r.imported, 0);
+        assert_eq!(password_of(&s, "aws/prod-admin"), "old-pw");
+
+        let choices = Choices { rows: HashMap::from([(row.id, Choice::Update)]), update_newer: false };
+        let r = import_with(&f, None, &choices, &s).unwrap();
+        assert_eq!((r.imported, r.updated), (1, 1));
+        assert_eq!(password_of(&s, "aws/prod-admin"), "new-pw");
+        assert!(!s.exists("AWS console").unwrap(), "updated in place, not added");
+        let h = crate::history::list(&s, "aws/prod-admin").unwrap();
+        assert_eq!(h.len(), 1);
+        assert_eq!(&*crate::history::value(&s, "aws/prod-admin", 0).unwrap(), "old-pw");
+
+        // Keep both: added beside yours under its own name.
+        let f = csv_file("name,url,username,password,note\naws/prod-admin,https://signin.aws.amazon.com,admin,third-pw,\n");
+        let p = plan(&f, None, &s).unwrap();
+        let id = p.items[0].id;
+        let r = import_with(&f, None, &Choices { rows: HashMap::from([(id, Choice::Both)]), ..Default::default() }, &s).unwrap();
+        assert_eq!(r.imported, 1);
+        assert_eq!(password_of(&s, "aws/prod-admin"), "new-pw");
+        assert_eq!(password_of(&s, "aws/prod-admin (admin)"), "third-pw");
+    }
+
+    #[test]
+    fn what_you_have_under_another_name_is_skipped() {
+        let s = store();
+        mine(&s, "stripe/dashboard", "https://dashboard.stripe.com", "jo@acme.com", "pw");
+        let f = csv_file("name,url,username,password,note\nStripe dashboard,https://stripe.com,JO@acme.com,pw,\n");
+        let p = plan(&f, None, &s).unwrap();
+        assert_eq!((p.items[0].status, p.items[0].choice), (Status::Same, Choice::Skip));
+        assert!(p.items[0].exists);
+        let r = import(&f, None, true, &s).unwrap();
+        assert_eq!(r.imported, 0);
+        assert_eq!(s.list().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn rows_for_one_login_inside_the_export_are_combined() {
+        let s = store();
+        let f = csv_file("name,url,username,password,note\nNetflix,https://netflix.com,jo@gmail.com,first,\nNetflix (old),https://www.netflix.com,jo@gmail.com,second,\n");
+        let p = plan(&f, None, &s).unwrap();
+        assert_eq!(p.items.len(), 2);
+        assert_eq!(p.items[0].status, Status::New);
+        assert_eq!((p.items[1].status, p.items[1].matches.as_deref()), (Status::Dup, Some("Netflix")));
+        let r = import(&f, None, false, &s).unwrap();
+        assert_eq!(r.imported, 1);
+        assert_eq!(s.list().unwrap().len(), 1);
+        assert_eq!(password_of(&s, "Netflix"), "second", "the later row wins when the export has no dates");
+        assert_eq!(&*crate::history::value(&s, "Netflix", 0).unwrap(), "first");
+
+        // Keep both: two secrets.
+        let s = store();
+        let id = p.items[1].id;
+        let r = import_with(&f, None, &Choices { rows: HashMap::from([(id, Choice::Both)]), ..Default::default() }, &s).unwrap();
+        assert_eq!(r.imported, 2);
+        assert_eq!(password_of(&s, "Netflix"), "first");
+        assert_eq!(password_of(&s, "Netflix (old)"), "second");
     }
 }

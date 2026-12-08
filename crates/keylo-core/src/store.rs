@@ -355,20 +355,32 @@ impl SecretStore {
             policy::ensure_approved(&format!("where '{name}' may be sent and which commands may use it"))?;
         }
 
+        // The previous value, read once: for earlier values to carry over and for the audit log.
+        let old_value = previous.as_ref().and_then(|p| self.value_of(p, &name).ok());
+        // A typed secret's earlier values (crate::history) survive an edit that saves without them.
+        let carried = match (&old_value, draft.type_id.is_some()) {
+            (Some(old), true) => crate::history::carry(old, &draft.value),
+            _ => None,
+        };
+        let value: &[u8] = carried.as_deref().map(|v| &v[..]).unwrap_or(&draft.value[..]);
+        if value.len() > MAX_VALUE_BYTES {
+            bail!("Value is larger than {} MB.", MAX_VALUE_BYTES / (1024 * 1024));
+        }
+
         let mut new_file_id: Option<Uuid> = None;
-        let blob: Zeroizing<Vec<u8>> = if draft.value.len() <= Self::max_inline_bytes() {
-            let mut b = Zeroizing::new(Vec::with_capacity(draft.value.len() + 1));
+        let blob: Zeroizing<Vec<u8>> = if value.len() <= Self::max_inline_bytes() {
+            let mut b = Zeroizing::new(Vec::with_capacity(value.len() + 1));
             b.push(KIND_INLINE);
-            b.extend_from_slice(&draft.value);
+            b.extend_from_slice(value);
             b
         } else {
             let id = Uuid::new_v4();
-            self.write_blob_file(id, &draft.value)?;
+            self.write_blob_file(id, value)?;
             new_file_id = Some(id);
             let mut b = Zeroizing::new(Vec::with_capacity(21));
             b.push(KIND_FILE);
             b.extend_from_slice(&id.to_bytes_le());
-            b.extend_from_slice(&(draft.value.len() as i32).to_le_bytes());
+            b.extend_from_slice(&(value.len() as i32).to_le_bytes());
             b
         };
 
@@ -387,15 +399,14 @@ impl SecretStore {
         if let Some(v) = visibility {
             attributes.insert(VISIBILITY_ATTRIBUTE.to_string(), v.to_string());
         }
-        if let Some(kind) = crate::binary::describe(&draft.value) {
+        if let Some(kind) = crate::binary::describe(value) {
             attributes.insert(BINARY_ATTRIBUTE.to_string(), kind.to_string());
         }
 
         // What this changes, by field name, for the audit log: worked out now, while a replaced
         // value's encrypted file still exists. Compared in memory; nothing about a value is kept.
         let changed = {
-            let old_value = previous.as_ref().and_then(|p| self.value_of(p, &name).ok());
-            changed_fields(previous.as_ref().map(|p| (p, old_value.as_deref().map(|v| &v[..]))), &draft.value, username.as_deref(), notes.as_deref(), &attributes)
+            changed_fields(previous.as_ref().map(|p| (p, old_value.as_deref().map(|v| &v[..]))), value, username.as_deref(), notes.as_deref(), &attributes)
         };
 
         let write = (|| -> Result<()> {
@@ -1001,8 +1012,10 @@ fn value_changes(old: Option<Option<&[u8]>>, new: &[u8], typed: bool) -> Vec<Str
                 (Some(o), Some(n)) => {
                     let mut out: Vec<String> = Vec::new();
                     for k in o.0.keys().chain(n.0.keys()) {
-                        if o.0.get(k) != n.0.get(k) && !out.contains(k) {
-                            out.push(k.clone());
+                        // Earlier values (crate::history) are named for what they are.
+                        let shown = if k == crate::history::KEY { "history".to_string() } else { k.clone() };
+                        if o.0.get(k) != n.0.get(k) && !out.contains(&shown) {
+                            out.push(shown);
                         }
                     }
                     out

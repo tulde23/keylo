@@ -27,6 +27,8 @@ hmac = "0.13"
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 sha1 = "0.11"
 csv = "1"
+# Doctor (doctor.rs): a site's base domain, so www.github.com and github.com match.
+psl = "2.1"
 toml_edit = "0.25"
 ureq.workspace = true
 rustls.workspace = true

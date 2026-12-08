@@ -637,7 +637,7 @@ pub fn read_fields(t: &SecretTypeDefinition, info: &SecretInfo, value: &[u8], de
         fields.insert(k.clone(), v.clone());
     }
     match serde_json::from_slice::<BTreeMap<String, String>>(value) {
-        Ok(secret) => fields.extend(secret.into_iter().filter(|(k, _)| k != FIELDS_HASH)),
+        Ok(secret) => fields.extend(secret.into_iter().filter(|(k, _)| k != FIELDS_HASH && k != crate::history::KEY)),
         Err(_) => {
             // A value that isn't JSON (a plain secret whose type was set by hand) is the main field.
             if let (Some(p), Ok(raw)) = (t.primary(), std::str::from_utf8(value)) {

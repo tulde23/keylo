@@ -3,9 +3,40 @@ import { useEffect, useRef } from "react";
 // A few small pulsing orbs that wander the lattice behind the lock screens and the splash, one
 // line segment at a time, picking a new direction at each crossing. It only travels where the
 // lattice shows: a crossing hidden under a card, a field or a dialog is never chosen.
+// They shy away from the pointer: a mouse or a finger that comes near makes an orb turn back
+// along its line, speed up, and pick crossings that lead away from it.
 
 const STEP = 22; // the lattice's line spacing, in px
 const SPEED = 34; // px per second
+const SHY = 110; // how near the pointer may come, in px, before an orb runs from it
+const FLEE = 3.2; // how much faster an orb moves while running
+
+// Where the mouse or finger is (window coordinates), shared by every orb; null when it's away.
+let pointer: { x: number; y: number } | null = null;
+let listening = 0;
+const track = (e: PointerEvent) => { pointer = { x: e.clientX, y: e.clientY }; };
+const away = (e: PointerEvent) => { if (e.pointerType !== "mouse") pointer = null; };
+const gone = () => { pointer = null; };
+function listen() {
+  if (listening++ === 0) {
+    addEventListener("pointermove", track, { passive: true });
+    addEventListener("pointerdown", track, { passive: true });
+    addEventListener("pointerup", away, { passive: true });
+    addEventListener("pointercancel", gone);
+    document.documentElement.addEventListener("pointerleave", gone);
+    addEventListener("blur", gone);
+  }
+  return () => {
+    if (--listening === 0) {
+      removeEventListener("pointermove", track);
+      removeEventListener("pointerdown", track);
+      removeEventListener("pointerup", away);
+      removeEventListener("pointercancel", gone);
+      document.documentElement.removeEventListener("pointerleave", gone);
+      removeEventListener("blur", gone);
+    }
+  };
+}
 // The lock card and the splash's logo and words have no background of their own: keep off them too.
 const KEEP_CLEAR = ".lock-card, .vi-stage";
 const SURFACES = ".lock-screen, .vault-intro:not(.leaving)"; // only the lock screens and the splash
@@ -83,6 +114,13 @@ function LatticeOrb() {
         .sort(() => Math.random() - 0.5);
       // Carry straight on about half the time, so it reads as travel rather than jitter.
       if (Math.random() < 0.5) moves.sort((m) => (m.di === dir.di && m.dj === dir.dj ? -1 : 1));
+      // With the pointer near, prefer the crossings that lead farthest from it.
+      const ptr = pointer;
+      if (ptr) {
+        const far = (m: { di: number; dj: number }) => { const q = geo.point({ i: at.i + m.di, j: at.j + m.dj }); return Math.hypot(q.x - ptr.x, q.y - ptr.y); };
+        const here = geo.point(at);
+        if (Math.hypot(here.x - ptr.x, here.y - ptr.y) < SHY * 1.6) moves.sort((m1, m2) => far(m2) - far(m1));
+      }
       for (const m of [...moves, { di: -dir.di, dj: -dir.dj }]) {
         const n = { i: at.i + m.di, j: at.j + m.dj };
         const p = geo.point(n);
@@ -111,9 +149,27 @@ function LatticeOrb() {
         nextTry = now + 800;
       }
       if (from && to) {
-        const a = geo.point(from), b = geo.point(to);
+        let a = geo.point(from), b = geo.point(to);
         seg = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-        t = Math.min(1, t + (SPEED * dt) / seg);
+        let speed = SPEED;
+        const ptr = pointer;
+        if (ptr) {
+          const x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t;
+          const dist = Math.hypot(x - ptr.x, y - ptr.y);
+          if (dist < SHY) {
+            // Heading toward the pointer: turn back along the same line, if the way back is open.
+            const toward = (b.x - a.x) * (ptr.x - x) + (b.y - a.y) * (ptr.y - y) > 0;
+            if (toward && open(a.x, a.y)) {
+              [from, to] = [to, from];
+              [a, b] = [b, a];
+              t = 1 - t;
+              dir = { di: -dir.di, dj: -dir.dj };
+            }
+            // The nearer the pointer, the faster it runs.
+            speed = SPEED * (1 + (FLEE - 1) * (1 - dist / SHY));
+          }
+        }
+        t = Math.min(1, t + (speed * dt) / seg);
         place(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, true);
         if (t >= 1) {
           from = to;
@@ -128,8 +184,9 @@ function LatticeOrb() {
     };
     const resize = () => { geo = geometry(innerWidth, innerHeight); from = null; };
     addEventListener("resize", resize);
+    const unlisten = listen();
     raf = requestAnimationFrame(frame);
-    return () => { cancelAnimationFrame(raf); removeEventListener("resize", resize); };
+    return () => { cancelAnimationFrame(raf); removeEventListener("resize", resize); unlisten(); };
   }, []);
 
   return <div ref={ref} className="lattice-orb" aria-hidden="true"><span style={{ animationDelay: delay }} /></div>;

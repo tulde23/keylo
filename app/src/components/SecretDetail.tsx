@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Bot, Check, Copy, Download, Expand, Eye, EyeOff, FileUp, FolderInput, Globe, Link2, Lock, Monitor, Pencil, Pin, PinOff, Plus, Send, ShieldAlert, Terminal, Trash2, X } from "lucide-react";
-import { api, formatBytes, POLICY_DENY_ALL, timeAgo, type AppInfo, type CategorySummary, type PushPreview, type Secret, type SecretType, type VaultProvider } from "../api";
+import { api, formatBytes, POLICY_DENY_ALL, timeAgo, type AppInfo, type CategorySummary, type EarlierValue, type PushPreview, type Secret, type SecretType, type VaultProvider } from "../api";
 import type { Run } from "../App";
 import { Modal, SecretIcon, useToast, shortcut } from "./ui";
 import { leaf } from "../categoryTree";
@@ -404,6 +404,8 @@ export default function SecretDetail(props: {
           ))}
         </div>
       )}
+
+      {!link && secret.type && <EarlierPasswords key={secret.name} name={secret.name} run={run} />}
 
       {!secret.policyTampered && <VisibilityBox secret={secret} run={run} onChanged={props.onChanged} />}
       {!link && !(secret.appOnly && secret.appOnly.kind !== "untrusted") && <AccessControl secret={secret} inherited={props.category?.inheritedEgress ?? []} inheritedCommands={props.category?.inheritedCommands ?? []} run={run} onChanged={props.onChanged} />}
@@ -901,4 +903,38 @@ function commandsFor(secret: Secret, reference: string): { label: string; comman
   // Resolves the value exactly as a run would and reports only its length — never any of it.
   out.push({ label: "Check it arrives", command: `keylo run --check --env ${v}=${ref}` });
   return out;
+}
+
+/**
+ * Earlier passwords: kept when Doctor combined duplicates or an import updated this one. Listed on
+ * request (it reads the value, so it asks for the identity check); never shown, only copied.
+ */
+function EarlierPasswords({ name, run }: { name: string; run: Run }) {
+  const toast = useToast();
+  const [list, setList] = useState<EarlierValue[] | null>(null);
+  const show = async () => {
+    const r = await run(() => api.secretHistory(name));
+    if (r) setList(r);
+  };
+  const copy = async (i: number) => {
+    const seconds = await run(() => api.copyEarlierValue(name, i));
+    if (seconds !== undefined) toast(`Copied. Clears in ${seconds}s.`);
+  };
+  if (list === null) {
+    return <p className="small-text"><button className="link-button" onClick={show}>Show earlier passwords</button></p>;
+  }
+  if (list.length === 0) return <p className="muted small-text">No earlier passwords.</p>;
+  return (
+    <div className="small-text">
+      <strong>Earlier passwords</strong>
+      <ul className="health-list">
+        {list.map((e, i) => (
+          <li key={i}>
+            {e.field} · {new Date(e.saved).toLocaleDateString()}{e.from ? ` · from ${e.from}` : ""}{" "}
+            <button className="link-button" onClick={() => copy(i)} aria-label={`Copy earlier ${e.field} ${i + 1}`}>Copy</button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }

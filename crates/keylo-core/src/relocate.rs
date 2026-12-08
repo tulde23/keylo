@@ -197,11 +197,14 @@ pub struct Relocator<'a> {
     /// Whether moves are audited (all but references rewritten after an edit, which the store
     /// already recorded).
     audit: bool,
+    /// Whether moves go in the sync move journal (not for a merge: the merged secrets are deleted,
+    /// and other devices see that).
+    journal: bool,
 }
 
 impl<'a> Relocator<'a> {
     pub fn new(store: &'a SecretStore, dir: &Path) -> Self {
-        Relocator { store, dir: dir.to_path_buf(), via: None, audit: true }
+        Relocator { store, dir: dir.to_path_buf(), via: None, audit: true, journal: true }
     }
 
     /// Records each move in the audit log as done by `via` ("you (cli)", "you (app)"); without it,
@@ -464,8 +467,10 @@ impl<'a> Relocator<'a> {
             }
         }
 
-        if let Err(e) = crate::sync::note_moves(&self.dir, moved) {
-            warn("the sync journal", e);
+        if self.journal {
+            if let Err(e) = crate::sync::note_moves(&self.dir, moved) {
+                warn("the sync journal", e);
+            }
         }
 
         // One audit line per moved secret (a change entry), by `via` or whoever is acting now.
@@ -492,6 +497,21 @@ pub fn after_rename(dir: &Path, old: &str, new: &str) -> (References, Vec<String
     relocator.audit = false;
     let mut warnings = Vec::new();
     let refs = relocator.rewrite(&[(old.to_string(), new.to_string())], &[], &[], &mut warnings);
+    (refs, warnings)
+}
+
+/// Points every reference to the secrets in `pairs` `(old, new)` at the new one, where `new` is a
+/// secret that already exists (Doctor combining duplicates into one): access-key and app grants, the
+/// headless set, sandbox profiles, pins and recent uses. A reference that already named `new` stays
+/// one entry. Not a move: nothing goes in the sync move journal or the audit log (the caller records
+/// the merge). The caller has the approval signed changes need. Returns what changed and warnings.
+pub(crate) fn repoint(dir: &Path, pairs: &[(String, String)]) -> (References, Vec<String>) {
+    let store = SecretStore::default();
+    let mut relocator = Relocator::new(&store, dir);
+    relocator.audit = false;
+    relocator.journal = false;
+    let mut warnings = Vec::new();
+    let refs = relocator.rewrite(pairs, &[], &[], &mut warnings);
     (refs, warnings)
 }
 

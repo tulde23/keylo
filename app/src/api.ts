@@ -573,15 +573,32 @@ export interface ClaudeStatus {
   installHint: string;
 }
 
+/** How an import row compares with the vault (Doctor's matching: site + username, or the value). */
+export type ImportStatus = "new" | "same" | "newer" | "other" | "dup";
+/** What to do with an import row. */
+export type ImportChoice = "add" | "skip" | "update" | "keep" | "both" | "merge";
+
 /** One row of another password manager's export, as it will be imported (never its password). */
 export interface ImportedLogin {
+  /** The row's id for choices: the same in the plan and the import of the same file. */
+  id: number;
   name: string;
   type: string;
   url: string | null;
   username: string | null;
   category: string | null;
   hasOneTimeCode: boolean;
+  /** Something like it is in the vault already (status same or newer). */
   exists: boolean;
+  status: ImportStatus;
+  /** The secret it matches: yours (same, newer, other) or the export's first row (dup). */
+  matches: string | null;
+  /** One plain sentence about the match. */
+  note: string;
+  /** The choices that make sense, the default first. */
+  choices: ImportChoice[];
+  /** The default in a plan; what was done in an import. */
+  choice: ImportChoice;
   warnings: string[];
 }
 
@@ -589,7 +606,97 @@ export interface PasswordImport {
   format: string;
   items: ImportedLogin[];
   skipped: { row: number; title: string; reason: string }[];
+  /** Written: added or updated. */
   imported: number;
+  /** Of those, your logins updated with a newer password. */
+  updated: number;
+}
+
+// ---------------------------------------------------------------------------- Doctor
+
+export type DoctorKind = "same" | "newer" | "linkCopy" | "apart";
+
+export interface DoctorMember {
+  name: string;
+  leaf: string;
+  folder: string | null;
+  type: string | null;
+  /** "Login", "Link", "Secret"… */
+  typeName: string;
+  /** The site as saved (host only), for logins. */
+  site: string | null;
+  username: string | null;
+  linked: boolean;
+  changed: string;
+  lastUsed: string | null;
+  uses: number;
+  /** Rules that name it (access keys, apps, headless, sandbox) plus its own allowlists. */
+  rules: number;
+  icon: string | null;
+  color: string | null;
+}
+
+export interface DoctorRow {
+  label: string;
+  /** One per member, in member order: never a value, only "Same", "Different", "Changed <date>"… */
+  values: string[];
+  differs: boolean;
+}
+
+export interface DoctorUser {
+  /** "key" (an agent or tool's access key), "app", "headless" or "sandbox". */
+  kind: string;
+  id: string;
+  name: string;
+  /** Members it names directly: these follow the keeper. */
+  direct: string[];
+  /** Members it reaches through a folder grant (or every secret). */
+  throughFolder: string[];
+}
+
+export interface DoctorGroup {
+  /** The members' lowercase names, sorted, one per line. */
+  id: string;
+  kind: DoctorKind;
+  section: "safe" | "check" | "apart";
+  members: DoctorMember[];
+  /** The suggested one to keep. */
+  keeper: string;
+  why: string;
+  detail: string;
+  rows: DoctorRow[];
+  users: DoctorUser[];
+  /** Keep-apart groups: clearer names. */
+  renames: { from: string; to: string }[];
+}
+
+export interface DoctorReport {
+  groups: DoctorGroup[];
+  safe: number;
+  check: number;
+  apart: number;
+  /** Secrets that would go if every safe and worth-a-look group were combined. */
+  extra: number;
+  checked: number;
+  dismissed: number;
+  checkedAt: string;
+}
+
+export interface MergeOutcome {
+  keeper: string;
+  removed: string[];
+  /** Field labels copied into the keeper. */
+  copied: string[];
+  keptInHistory: number;
+  references: number;
+  warnings: string[];
+}
+
+/** An earlier value of a secret (no value): kept when duplicates were combined or an import updated it. */
+export interface EarlierValue {
+  field: string;
+  saved: string;
+  from: string | null;
 }
 
 export type ExportFormat = "bitwarden" | "browser";
@@ -877,8 +984,9 @@ export const api = {
   pickPasswordExport: () => invoke<string | null>("pick_password_export"),
   passwordExportFormat: (path: string) => invoke<string | null>("password_export_format", { path }),
   passwordImportPlan: (path: string, category: string | null) => invoke<PasswordImport>("password_import_plan", { path, category }),
-  passwordImport: (path: string, category: string | null, overwrite: boolean, deleteFile: boolean) =>
-    invoke<PasswordImport>("password_import", { path, category, overwrite, deleteFile }),
+  /** Imports with a choice per row id (rows not listed take their default; a newer password keeps yours). */
+  passwordImport: (path: string, category: string | null, choices: Record<number, ImportChoice>, deleteFile: boolean) =>
+    invoke<PasswordImport>("password_import", { path, category, choices: { rows: choices, updateNewer: false }, deleteFile }),
   pickPasswordExportSave: (format: ExportFormat) => invoke<string | null>("pick_password_export_save", { format }),
   exportPasswords: (path: string, format: ExportFormat, category: string | null) =>
     invoke<PasswordExport>("export_passwords", { path, format, category }),
@@ -1027,6 +1135,17 @@ export const api = {
   securityPosture: () => invoke<PostureReport>("security_posture"),
   /** Checks every stored password and agent exposure. Asks for the identity check (it reads values). */
   passwordHealth: () => invoke<HealthReport>("password_health"),
+  /** Doctor: duplicates and stale copies. Reads every value to compare (one identity check). */
+  doctorScan: () => invoke<DoctorReport>("doctor_scan"),
+  /** Combines `others` into `keeper`: fields copied, old passwords kept in history, rules repointed, others deleted. */
+  doctorMerge: (keeper: string, others: string[]) => invoke<MergeOutcome>("doctor_merge", { keeper, others }),
+  /** "Not duplicates" / "Leave as is": remembered for this set of secrets. */
+  doctorDismiss: (names: string[]) => invoke<void>("doctor_dismiss", { names }),
+  /** Renames to clearer names (a move: rules follow). Returns the [from, to] pairs done. */
+  doctorRename: (renames: [string, string][]) => invoke<[string, string][]>("doctor_rename", { renames }),
+  secretHistory: (name: string) => invoke<EarlierValue[]>("secret_history", { name }),
+  /** Copies an earlier value; returns the seconds until the clipboard is cleared. */
+  copyEarlierValue: (name: string, index: number) => invoke<number>("copy_earlier_value", { name, index }),
   /** The security score now, and with / without a master passphrase. */
   passphraseScore: () => invoke<{ current: number; with: number; without: number }>("passphrase_score"),
   securityHelp: (topic: string) => invoke<string>("security_help", { topic }),

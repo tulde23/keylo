@@ -21,7 +21,8 @@ when your screen locks, and when your session ends.
 - **Apps**: programs that sign in with your passwords and one-time codes, such as a trading tool.
   They show up as icons on a desktop: double-click one to start it, and the dock shows what's
   running. Keylo starts them with only the secrets you pick. See [Apps Keylo starts](/docs/launch-apps/).
-- **Security**: your security score, a password check, the activity log and a password generator.
+- **Security**: your security score, a password check, duplicates to tidy up, the activity log and a
+  password generator.
 - The **ⓘ** beside a page or section title says what it's for, with a link to its guide here.
 - On the right: the command palette (**Ctrl+K**, or **⌘K** on a Mac), **New**, **Import** (files, a
   folder, or items from another vault), **Lock** (**Ctrl+L**) and **Settings**.
@@ -48,7 +49,7 @@ security score (opens **Security**).
 
 ## Security
 
-The **Security** page has five sections, listed down the left side. Score, Setup and Passwords show a badge with what needs attention.
+The **Security** page has six sections, listed down the left side. Score, Setup, Passwords and Doctor show a badge with what needs attention.
 
 - **Score**: a score from 0 to 100, what helps it, and what to fix first. A lower score means a
   wider attack surface, not a mistake: many choices are a fair trade between safety and convenience.
@@ -58,6 +59,8 @@ The **Security** page has five sections, listed down the left side. Score, Setup
   year), and lists logins without one-time codes, ID documents agents can reach, and secrets agents
   can use with no limits. It runs on this device and sends nothing anywhere. It asks for your
   identity check first, because it reads every password.
+- **Doctor**: finds secrets saved more than once, out-of-date copies, and look-alikes that are
+  different accounts, and helps you combine or rename them. See [Doctor](/docs/doctor/).
 - **Activity**: every use of a secret and every change to your vault. Filter it by **All**,
   **Uses** or **Changes**; by who (**Everyone**, **You**, **Agents** or **Approved**); by app or key,
   action and time range. Group it by day, secret, who or program. It updates by itself every few

@@ -56,6 +56,11 @@ export const HELP = {
     text: "Passwords that are weak, used in more than one place, or not changed in a long time. Open one to fix it.",
     doc: "security",
   },
+  "security.doctor": {
+    title: "Doctor",
+    text: "Finds secrets saved more than once, and look-alikes that are different accounts. Keylo matches by site, username and value, never just the name. Combining keeps old passwords in history and moves rules to the one you keep.",
+    doc: "doctor",
+  },
   "security.activity": {
     title: "Activity",
     text: "Every time a secret was used or changed, and by whom: you, the command line, an AI app or an app Keylo started.",
