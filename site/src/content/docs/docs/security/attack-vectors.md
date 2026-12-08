@@ -34,8 +34,11 @@ local secrets manager, and Keylo is built around it:
 - **Bulk reveal isn't on the command line.** Plain-text export and bulk import are in the app only.
 - **Use is bounded.** Command allowlists apply to `keylo run` and `run_with_secrets` alike, before the
   value is read; output is redacted when it's captured.
-- **Every change asks.** A process can't silently strip a rule and walk through it, and there's no MCP
-  tool that changes anything.
+- **Every rule change asks.** A process can't silently strip a rule and walk through it, and there's
+  no MCP tool that changes anything. Changes to secrets ask too, but after you approve one, more go
+  through for a few minutes (the [change window](/docs/security/unlocking/#changes-in-a-row)). In that
+  time a process running as you could add, edit or delete secrets, never read them or touch a rule.
+  `keylo config change-window-minutes 0` closes that gap.
 - **Edits behind Keylo's back don't count.** Policy is [signed](/docs/security/signed-policy/).
 - **Run the agent sandboxed.** [`keylo shell`](/docs/security/command-isolation/#the-sandbox) makes it a
   lesser principal that can't ride your unlock, without your exported credentials, with your credential

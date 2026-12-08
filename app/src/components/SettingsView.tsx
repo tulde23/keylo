@@ -154,6 +154,10 @@ export default function SettingsView(props: {
                 unit={(n) => (n === 1 ? "minute" : "minutes")} disabled={draft.hello !== "session"}
                 note={draft.hello !== "session" ? "Only for “Once per session”" : "1 minute to 24 hours"}
                 onChange={(n) => setDraft({ ...draft, sessionMinutes: n })} />
+              <NumberTile label="Changes without asking" value={draft.changeWindowMinutes ?? 1} min={0} max={60} step={1}
+                zeroLabel="Always ask" unit={(n) => (n === 1 ? "minute" : "minutes")} disabled={draft.hello !== "session"}
+                note={draft.hello !== "session" ? "Only for “Once per session”" : "For the keylo command, after you approve one. 0 always asks; up to 1 hour"}
+                onChange={(n) => setDraft({ ...draft, changeWindowMinutes: n })} />
               <NumberTile label="Clear the clipboard" value={draft.clipboardSeconds} min={5} max={600} step={5}
                 unit={(n) => (n === 1 ? "second after copying" : "seconds after copying")} note="5 seconds to 10 minutes"
                 onChange={(n) => setDraft({ ...draft, clipboardSeconds: n })} />

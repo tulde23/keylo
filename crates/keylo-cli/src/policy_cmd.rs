@@ -33,7 +33,7 @@ impl Drop for SessionGuard {
 
 /// Asks for the approval that signs a change (one prompt covers everything signed in the session).
 fn approve(c: &mut Context, what: &str) -> CliResult<SessionGuard> {
-    c.mutate(what)?;
+    c.mutate_guard(what)?;
     Ok(SessionGuard)
 }
 

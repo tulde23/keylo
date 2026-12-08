@@ -78,7 +78,9 @@ On a computer, you choose how often it asks (**Settings → General**, or `keylo
 - **Never**: rely on your computer's sign-in alone.
 
 Some things always ask, whatever you choose: showing a value with `keylo get`, and every change to
-your secrets, folders, rules or access keys.
+your folders, rules, access keys or settings. Changes to secrets ask too. Once you approve one from
+the command line, more changes to secrets go through without asking for a minute, so you can add
+several in a row. See [Unlocking](/docs/security/unlocking/#changes-in-a-row).
 
 ## Access keys
 

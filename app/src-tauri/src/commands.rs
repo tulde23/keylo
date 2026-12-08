@@ -1151,6 +1151,10 @@ pub async fn delete_category(
 pub struct SettingsDto {
     hello: HelloMode,
     session_minutes: i64,
+    /// Minutes that ordinary changes from the keylo command skip the prompt after one is approved
+    /// (0: always ask). None keeps it.
+    #[serde(default)]
+    change_window_minutes: Option<i64>,
     clipboard_seconds: i64,
     audit_retention_days: i64,
     /// Types whose secrets are app-only unless a secret says otherwise.
@@ -1164,6 +1168,7 @@ pub async fn settings() -> Res<SettingsDto> {
     Ok(SettingsDto {
         hello: c.hello,
         session_minutes: c.session_minutes,
+        change_window_minutes: Some(c.change_window_minutes),
         clipboard_seconds: c.clipboard_seconds,
         audit_retention_days: c.audit_retention_days,
         app_only_types: Some(visibility::app_only_types(&c)),
@@ -1182,6 +1187,9 @@ pub async fn save_settings(window: WebviewWindow, state: State<'_, AppState>, se
     }
     c.hello = settings.hello;
     c.session_minutes = settings.session_minutes;
+    if let Some(m) = settings.change_window_minutes {
+        c.change_window_minutes = m;
+    }
     c.clipboard_seconds = settings.clipboard_seconds;
     c.audit_retention_days = settings.audit_retention_days;
     if let Some(mut types) = settings.app_only_types {

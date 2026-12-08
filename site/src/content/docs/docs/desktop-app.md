@@ -67,7 +67,7 @@ The **Security** page has five sections, listed down the left side. Score, Setup
 
 | Tab | What's there |
 |---|---|
-| General | The master passphrase and what it does to your score, when to check it's you, session length, clipboard timeout, how long to keep the activity log |
+| General | The master passphrase and what it does to your score, when to check it's you, session length, how long changes from the keylo command go through without asking, clipboard timeout, how long to keep the activity log |
 | Appearance | Light, dark or match your system, and one of ten color themes |
 | Access keys | Keys that let agents use secrets, and how keys work |
 | Secret types | Your own types, icons and colors for built-in ones, and which types are [app only](/docs/app-only/) |

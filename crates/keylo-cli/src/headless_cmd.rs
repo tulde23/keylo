@@ -35,7 +35,7 @@ fn add(c: &mut Context, args: &Args) -> CliResult<i32> {
     }
     let keep = args.flag("sync");
     args.throw_on_unknown(None)?;
-    c.mutate("change the headless set")?;
+    c.mutate_guard("change the headless set")?;
     let mut plan = HeadlessPlan::default();
     let scope = scope(c)?;
     let vault = &scope.names;
@@ -68,7 +68,7 @@ fn remove(c: &mut Context, args: &Args) -> CliResult<i32> {
         usage!("Give one or more secret names to remove.");
     }
     args.throw_on_unknown(None)?;
-    c.mutate("change the headless set")?;
+    c.mutate_guard("change the headless set")?;
     let mut plan = HeadlessPlan::default();
     let mut removed = 0;
     for name in &names {
@@ -84,7 +84,7 @@ fn keep_in_sync(c: &mut Context, args: &Args) -> CliResult<i32> {
     let name = args.positional(1, "secret name")?;
     let off = args.flag("off");
     args.throw_on_unknown(Some(2))?;
-    c.mutate("change the headless set")?;
+    c.mutate_guard("change the headless set")?;
     let mut plan = HeadlessPlan::default();
     if !plan.set_keep_in_sync(&name, !off)? {
         usage!("'{name}' isn't in the headless set. Add it first with 'keylo headless add {name}'.");
@@ -198,7 +198,7 @@ or a server: keylo headless publish --ssh you@server"
     }
     // Publishing reads the chosen values and writes them to the headless vault, so it's held to a
     // fresh presence check — never a standing session unlock.
-    c.mutate("publish secrets to the headless vault")?;
+    c.mutate_guard("publish secrets to the headless vault")?;
 
     // Gather the secrets to publish (files and large values included); note what's gone.
     let mut creds: Vec<RawCredential> = Vec::new();

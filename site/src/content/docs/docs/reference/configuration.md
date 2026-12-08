@@ -11,6 +11,7 @@ Change these in **Settings → General** or with `keylo config`. `keylo config` 
 |---|---|---|---|
 | When to check it's you | `keylo config hello session\|always\|never` | `session` | |
 | Session length (minutes) | `keylo config session-minutes 30` | 15 | 1–1440 |
+| [Changes without asking](/docs/security/unlocking/#changes-in-a-row) (minutes) | `keylo config change-window-minutes 5` | 1 | 0–60 (0 always asks) |
 | Clear the clipboard after (seconds) | `keylo config clipboard-seconds 45` | 30 | 5–600 |
 | Keep the activity log (days) | `keylo config audit-days 365` | 90 | 7–3650, or `forever` |
 

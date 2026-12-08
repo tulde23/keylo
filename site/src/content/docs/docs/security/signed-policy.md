@@ -14,7 +14,7 @@ Keylo signs its policy with a key that needs **you**, so an edit made behind its
 
 | File | Holds |
 |---|---|
-| `config.json` | access keys (hashes) and their scopes, the identity-check mode, session length, providers |
+| `config.json` | access keys (hashes) and their scopes, the identity-check mode, session length, change window, providers |
 | `categories.json` | folders' egress and command rules (restyling a folder needs no approval) |
 | `sandboxes.json` | saved sandbox setups, including any protection turned off |
 | `secret-policy.json` | each secret's egress rules, command rules and environment flags |

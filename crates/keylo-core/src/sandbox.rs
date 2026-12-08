@@ -105,12 +105,12 @@ pub const SECRET_HOME_DIRS: &[&str] =
 
 /// The files in Keylo's data folder that carry **policy**: access keys and the identity-check mode
 /// (`config.json`), folder command/egress floors (`categories.json`), custom types, the store choice,
-/// the presence session, sync and headless settings. Under `--isolate-fs` these are read-only inside
+/// the presence session and change window, sync and headless settings. Under `--isolate-fs` these are read-only inside
 /// the sandbox, so a sandboxed agent can't mint itself a key, turn off the identity check or loosen a
 /// folder's policy for later. The rest of the folder (the vault, the audit log, lock files) stays
 /// writable, because the sandboxed `keylo` itself writes it.
 pub const PROTECTED_DATA_FILES: &[&str] =
-    &["config.json", "categories.json", "types.json", "store.txt", "session.bin", "touchid.bin", "sync.json", "headless.json", "sandboxes.json"];
+    &["config.json", "categories.json", "types.json", "store.txt", "session.bin", "change-window.bin", "touchid.bin", "sync.json", "headless.json", "sandboxes.json"];
 
 /// Places under `$HOME` where an agent could plant code that **you** run later: shell startup files,
 /// the global git config and hooks, and login autostart. Under `--isolate-fs` they are read-only inside

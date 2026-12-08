@@ -26,7 +26,7 @@ pub fn sync_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             args.throw_on_unknown(Some(1))?;
             // A sync reads every value and copies it to the shared folder, so it's held to a fresh
             // presence check — never a standing session unlock.
-            c.mutate("sync now")?;
+            c.mutate_guard("sync now")?;
             report(&sync::sync(&dev)?)
         }
         "status" => {
@@ -37,7 +37,7 @@ pub fn sync_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             let folder = PathBuf::from(args.positional(1, "folder")?);
             let name = args.option("name").unwrap_or_else(sync::default_device_name);
             args.throw_on_unknown(Some(2))?;
-            c.mutate("start syncing this vault to a shared folder")?;
+            c.mutate_guard("start syncing this vault to a shared folder")?;
             let r = sync::create(&dev, &folder, &name)?;
             info(&format!("Syncing {} as '{name}'.", folder.display()));
             info("To add another device, run 'keylo sync code' here, then 'keylo sync join FOLDER' there.");
@@ -47,7 +47,7 @@ pub fn sync_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             let folder = PathBuf::from(args.positional(1, "folder")?);
             let name = args.option("name").unwrap_or_else(sync::default_device_name);
             args.throw_on_unknown(Some(2))?;
-            c.mutate("join a sync set")?;
+            c.mutate_guard("join a sync set")?;
             let code = terminal::read_secret("Join code (from 'keylo sync code' or Settings → Sync on a device that syncs): ", false)?;
             let code = String::from_utf8_lossy(&code).into_owned();
             let r = sync::join(&dev, &folder, &name, &code)?;
@@ -66,7 +66,7 @@ pub fn sync_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
         "rename" => {
             let name = args.positional(1, "device name")?;
             args.throw_on_unknown(Some(2))?;
-            c.mutate("rename this device in the sync set")?;
+            c.mutate_guard("rename this device in the sync set")?;
             sync::rename_device(&dev, &name)?;
             info(&format!("This device is now '{name}'; the others see it after the next sync."));
             Ok(0)
@@ -74,7 +74,7 @@ pub fn sync_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
         "forget" => {
             let which = args.positional(1, "device id or name")?;
             args.throw_on_unknown(Some(2))?;
-            c.mutate("remove a device from the sync set")?;
+            c.mutate_guard("remove a device from the sync set")?;
             let status = sync::status(&dev)?.ok_or_else(|| keylo_core::Error::msg("This device doesn't sync."))?;
             let matches: Vec<_> = status.devices.iter().filter(|d| !d.this_device && (d.id == which || keylo_core::eq_ic(&d.name, &which))).collect();
             let device = match matches.as_slice() {
@@ -100,7 +100,7 @@ pub fn sync_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
                 info("Still syncing.");
                 return Ok(1);
             }
-            c.mutate("stop syncing on this device")?;
+            c.mutate_guard("stop syncing on this device")?;
             sync::leave(&dev)?;
             info("Stopped syncing on this device.");
             Ok(0)
@@ -163,7 +163,7 @@ fn delete_missing(c: &mut Context, args: &Args) -> CliResult<i32> {
     if n != p.count {
         fail!("{} secrets are deleted on this device, not the {n} you confirmed, so nothing was synced. Review them again.", p.count);
     }
-    c.mutate(&format!("delete {n} secrets on every device"))?;
+    c.mutate_guard(&format!("delete {n} secrets on every device"))?;
     let r = sync::sync_with(&dev, &sync::SyncOptions { allow_deletions: Some(n), via: Some("you (cli)".into()) })?;
     if let Some(path) = &r.backup {
         info(&format!("Backed up their last synced copies to {} (restore with 'keylo restore FILE'; the password is the sync join code from 'keylo sync code').", path.display()));
@@ -209,7 +209,7 @@ fn restore_missing(c: &mut Context, args: &Args) -> CliResult<i32> {
     args.throw_on_unknown(Some(1))?;
     refuse_agents()?;
     let dev = Device::local();
-    c.mutate("restore the secrets deleted on this device from the sync folder")?;
+    c.mutate_guard("restore the secrets deleted on this device from the sync folder")?;
     let n = sync::restore_missing(&dev)?;
     info(&match n {
         0 => "Nothing to restore.".to_string(),

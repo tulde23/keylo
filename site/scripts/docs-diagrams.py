@@ -284,7 +284,7 @@ add('security/encryption.md', '  read your data folder can see those names and h
     'Values and details (names, usernames, notes and other fields) are both encrypted in keylo.db.')
 
 # 9. security/unlocking.md: the session window
-d = D('session', 190, 'In session mode, one identity check opens a 15-minute window in which running commands and agent uses don\'t ask again. Showing a value and every change still ask, inside the window too. The window ends after 15 minutes or when your screen locks.')
+d = D('session', 190, 'In session mode, one identity check opens a 15-minute window in which running commands and agent uses don\'t ask again. Showing a value and changing a rule still ask, inside the window too. The window ends after 15 minutes or when your screen locks.')
 x0, x1 = 40, 780
 d.el.append(f'<line x1="{x0}" y1="80" x2="{x1}" y2="80" stroke="#3A3548" stroke-width="2"/>')
 d.el.append('<rect x="80" y="56" width="560" height="48" rx="10" fill="#241B3A" stroke="#6D28D9"/>')

@@ -335,7 +335,7 @@ fn add(c: &mut Context, args: &Args) -> CliResult<i32> {
     }
     let mut app = ConnectedApp::new(&name, &program, apps::fingerprint(Path::new(&program))?);
     scope.apply(c, &mut app)?;
-    c.mutate(&format!("add the app '{}' ({program}), which may use {}", app.name, scope_text(&app)))?;
+    c.mutate_guard(&format!("add the app '{}' ({program}), which may use {}", app.name, scope_text(&app)))?;
     fix_command_rules(c, &app, allow_commands)?;
     if with_shortcuts {
         rewrite_shortcuts(&mut app);
@@ -375,7 +375,7 @@ fn set(c: &mut Context, args: &Args) -> CliResult<i32> {
     if app == c.config.apps[i] && !allow_commands {
         usage!("Nothing to change. Use --program, --rename, --secret/--category/--all, --changes or --allow-commands.");
     }
-    c.mutate(&format!("change the app '{}'", c.config.apps[i].name))?;
+    c.mutate_guard(&format!("change the app '{}'", c.config.apps[i].name))?;
     fix_command_rules(c, &app, allow_commands)?;
     if rename.is_some() && !app.shortcuts.is_empty() {
         info("Its shortcuts use the old name: run keylo apps shortcuts NAME --rewrite to update them.");
@@ -407,7 +407,7 @@ fn remove(c: &mut Context, args: &Args) -> CliResult<i32> {
     args.throw_on_unknown(Some(2))?;
     let i = find_index(c, &name)?;
     let mut app = c.config.apps[i].clone();
-    c.mutate(&format!("remove the app '{}'", app.name))?;
+    c.mutate_guard(&format!("remove the app '{}'", app.name))?;
     restore_all(&mut app);
     let running: Vec<String> = c.config.access_keys.iter().filter(|k| k.app.as_ref().is_some_and(|a| a.id == app.id)).map(|k| k.id.clone()).collect();
     c.config.apps.remove(i);
@@ -446,7 +446,7 @@ fn shortcuts(c: &mut Context, args: &Args) -> CliResult<i32> {
         }
         return Ok(0);
     }
-    c.mutate(&format!("{} the shortcuts of '{}'", if rewrite { "change" } else { "put back" }, app.name))?;
+    c.mutate_guard(&format!("{} the shortcuts of '{}'", if rewrite { "change" } else { "put back" }, app.name))?;
     if rewrite {
         rewrite_shortcuts(&mut app);
     } else {
@@ -466,7 +466,7 @@ fn approve(c: &mut Context, args: &Args) -> CliResult<i32> {
         info("It hasn't changed since you approved it.");
         return Ok(0);
     }
-    c.mutate(&format!("allow the new version of '{}' ({})", c.config.apps[i].name, c.config.apps[i].program))?;
+    c.mutate_guard(&format!("allow the new version of '{}' ({})", c.config.apps[i].name, c.config.apps[i].program))?;
     c.config.apps[i].fingerprint = now;
     c.config.save()?;
     info("Approved this version.");
@@ -494,10 +494,10 @@ pub fn launch_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     let changed = now != app.fingerprint;
     if changed {
         info(&color::yellow(&format!("{} changed since you approved it (an update?). Approve this version to start it.", app.program)));
-        c.mutate(&format!("start '{}': its program changed since you approved it. Allow this version?", app.name))?;
+        c.mutate_guard(&format!("start '{}': its program changed since you approved it. Allow this version?", app.name))?;
         c.config.apps[i].fingerprint = now;
     } else {
-        c.mutate(&format!("start '{}', which may use {}", app.name, scope_text(&app)))?;
+        c.mutate_guard(&format!("start '{}', which may use {}", app.name, scope_text(&app)))?;
     }
     let (key, token) = app.launch_key(std::process::id());
     let key_id = key.id.clone();
