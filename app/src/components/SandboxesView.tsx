@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { Ban, Bookmark, Clock, FileLock2, Globe, KeyRound, Pencil, Play, Square, SquareTerminal, Trash2, Variable, X } from "lucide-react";
+import { Ban, Clock, FileLock2, Globe, KeyRound, Pencil, Play, Square, SquareTerminal, Trash2, Variable, X } from "lucide-react";
 import { api, timeAgo, type AuditRow, type CategorySummary, type SandboxDefaults, type SandboxEvent, type SandboxProfile, type SandboxSummary, type Secret } from "../api";
 import { agentHosts, egressOf } from "./SandboxLauncher";
 import type { Run } from "../App";
 import SandboxTerminal from "./SandboxTerminal";
+import { LetteredTile } from "./AppIcon";
 import { useToast } from "./ui";
 
 /** A request to open the launcher (from the command palette), with settings to start from. */
@@ -35,7 +36,7 @@ export function SandboxDetail({ s, run, onRemoved }: { s: SandboxSummary; run: R
     <>
       <header className="sandbox-head">
         <div className="sandbox-head-title">
-          <span className={`sandbox-dot${s.running ? " on" : ""}`} aria-hidden="true" />
+          <LetteredTile name={s.title} size={36} live={s.running} />
           <div>
             <h3>{s.title}</h3>
             <div className="muted small-text mono">{s.folder} · {s.command.join(" ")}</div>
@@ -66,7 +67,7 @@ export function SandboxDetail({ s, run, onRemoved }: { s: SandboxSummary; run: R
 export function SandboxProfileRow({ p, active, onClick }: { p: SandboxProfile; active: boolean; onClick: () => void }) {
   return (
     <button className={`sandbox-item${active ? " active" : ""}`} onClick={onClick} aria-current={active ? "true" : undefined}>
-      <span className="agents-row-icon"><Bookmark size={15} /></span>
+      <LetteredTile name={p.name} size={32} />
       <span className="sandbox-item-text">
         <span className="sandbox-item-title">{p.name}</span>
         <span className="muted small-text">{(p.command[0] ?? "claude")} · {p.secrets.length} secret{p.secrets.length === 1 ? "" : "s"} · saved</span>
@@ -127,7 +128,7 @@ export function ProfileDetail({ p, defaults, secrets, categoryOf, verifier, onSt
     <>
       <header className="sandbox-head">
         <div className="sandbox-head-title">
-          <span className="agents-row-icon"><Bookmark size={15} /></span>
+          <LetteredTile name={p.name} size={36} />
           <div>
             <h3>{p.name}</h3>
             <div className="muted small-text mono">{p.folder ?? defaults.home} · {command.join(" ")}</div>
@@ -191,7 +192,7 @@ export function SandboxItem({ s, active, onClick }: { s: SandboxSummary; active:
   const blocked = s.events.filter((e) => e.event === "blocked").length;
   return (
     <button className={`sandbox-item${active ? " active" : ""}`} onClick={onClick} aria-current={active ? "true" : undefined}>
-      <span className={`sandbox-dot${s.running ? " on" : ""}`} aria-hidden="true" />
+      <LetteredTile name={s.title} size={32} live={s.running} />
       <span className="sandbox-item-text">
         <span className="sandbox-item-title">{s.title}</span>
         <span className="muted small-text">

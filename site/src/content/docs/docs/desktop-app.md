@@ -19,7 +19,8 @@ when your screen locks, and when your session ends.
 - **Agents**: connect AI apps, manage their access keys and sandboxes, and see or stop the Keylo
   programs running on this computer. See [Connect your AI apps](/docs/connect-agents/).
 - **Apps**: programs that sign in with your passwords and one-time codes, such as a trading tool.
-  Keylo starts them with only the secrets you pick. See [Apps Keylo starts](/docs/launch-apps/).
+  They show up as icons on a desktop: double-click one to start it, and the dock shows what's
+  running. Keylo starts them with only the secrets you pick. See [Apps Keylo starts](/docs/launch-apps/).
 - **Security**: your security score, a password check, the activity log and a password generator.
 - The **ⓘ** beside a page or section title says what it's for, with a link to its guide here.
 - On the right: the command palette (**Ctrl+K**, or **⌘K** on a Mac), **New**, **Import** (files, a
@@ -62,6 +63,22 @@ The **Security** page has five sections, listed down the left side. Score, Setup
   action and time range. Group it by day, secret, who or program. It updates by itself every few
   seconds while it's open. The refresh button next to the title updates it now.
 - **Tools**: make a random password or passphrase.
+
+### The Score page
+
+- **Right now** shows whether Keylo is unlocked and when it locks again, how many agents are
+  connected (with their icons), when this device last synced and with how many devices, and how
+  your rules are signed. **Lock now** locks Keylo right away.
+- **The ring** shows your score and its band. The line under it says what you reach by fixing the
+  items below.
+- **Fix these first** lists what lowers your score the most, with the points each one adds. Click
+  one to open a panel on the right. It says what Keylo found, why it matters and how to fix it.
+  Where it can, one button fixes it, such as **Use 15 minutes** for a long unlock window or **Limit**
+  for an agent key that can use everything. Otherwise the button takes you to the right setting.
+  **Learn more** explains the topic, and **Related activity** shows recent uses that show the risk,
+  such as what a broad key used. **Open in Activity** shows the full log.
+- **What's protecting you** lists what's already set up well. A check mark means it's a strength. A
+  dash means it's fine but optional, like a master passphrase.
 
 ## Settings
 

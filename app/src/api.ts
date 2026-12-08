@@ -29,6 +29,8 @@ export interface PostureCheck {
   tradeoff: string;
   suggestion: string | null;
   helpTopic: string;
+  /** The points the score gains if this becomes a strength (0 when it is one). */
+  points: number;
 }
 
 export interface PostureReport {
@@ -367,6 +369,16 @@ export interface ConnectedApp {
   missing: boolean;
   /** The program changed since it was approved (an update?): the next launch asks. */
   changed: boolean;
+}
+
+/** A program's own icon, from Keylo's icon cache. */
+export interface ProgramIcon {
+  /** A data: URL (PNG; SVG for some Linux apps). */
+  dataUrl: string;
+  /** The file it came from ("doughjo.exe"). */
+  source: string;
+  /** The program is gone: this is the icon saved earlier. */
+  saved: boolean;
 }
 
 /** An app from the system's list of installed apps. */
@@ -964,6 +976,10 @@ export const api = {
   saveApp: (input: AppInput) => invoke<AppSaveReport>("save_app", { input }),
   removeApp: (id: string) => invoke<string[]>("remove_app", { id }),
   launchApp: (id: string) => invoke<void>("launch_app", { id }),
+  appIcon: (id: string) => invoke<ProgramIcon | null>("app_icon", { id }),
+  programIcon: (path: string) => invoke<ProgramIcon | null>("program_icon", { path }),
+  /** A connected AI app's program (a client id, or "claude-code"; none: a plain key, found by name). */
+  agentProgram: (id: string | null, name: string) => invoke<string | null>("agent_program", { id, name }),
   audit: (limit: number) => invoke<AuditRow[]>("audit_log", { limit }),
   generatePassword: (length: number, symbols: boolean) => invoke<string>("generate_password", { length, symbols }),
   generatePassphrase: (words: number) => invoke<string>("generate_passphrase", { words }),
@@ -1060,6 +1076,8 @@ export interface KeyloProcess {
   /** The app that started it ("Claude Code", "cmd.exe"); null when that app has ended. */
   parent: string | null;
   parentPid: number | null;
+  /** That app's program file, when it could be read. */
+  parentPath: string | null;
 }
 
 export interface StopReport {

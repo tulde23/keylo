@@ -40,6 +40,8 @@ pub struct PostureCheck {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub suggestion: Option<String>,
     pub help_topic: String,
+    /// The points the score would gain if this check were a clear strength (0 when it is one).
+    pub points: u8,
 }
 
 /// A posture read of one install: a 0–100 score, a band, and the checks behind it.
@@ -201,6 +203,9 @@ pub fn evaluate(config: &KeyloConfig, env: &PostureEnv) -> PostureReport {
     let penalty: f64 = checks.iter().map(|(c, w)| w * penalty_factor(c.level)).sum();
     let score = if total <= 0.0 { 100 } else { (100.0 * (1.0 - penalty / total)).round() as i64 };
     let score = score.clamp(0, 100) as u8;
+    for (c, w) in checks.iter_mut() {
+        c.points = if total <= 0.0 { 0 } else { (100.0 * *w * penalty_factor(c.level) / total).round().clamp(0.0, 100.0) as u8 };
+    }
 
     // Most pressing first, heavier checks ahead of lighter.
     checks.sort_by(|a, b| b.0.level.cmp(&a.0.level).then(b.1.total_cmp(&a.1)));
@@ -240,6 +245,7 @@ fn check(
             tradeoff: tradeoff.to_string(),
             suggestion,
             help_topic: help_topic.to_string(),
+            points: 0,
         },
         weight,
     )
@@ -770,6 +776,7 @@ mod tests {
         assert_eq!(report.score, 100);
         assert_eq!(report.band, "Hardened");
         assert!(report.checks.iter().all(|c| c.level == PostureLevel::Strong));
+        assert!(report.checks.iter().all(|c| c.points == 0), "a strength has nothing to gain");
     }
 
     #[test]
@@ -779,6 +786,8 @@ mod tests {
         let report = evaluate(&config, &hardened_env());
         assert_eq!(find(&report, "presence-gate").level, PostureLevel::Consider);
         assert!(report.score < 80, "score was {}", report.score);
+        // Fixing it is worth exactly what it cost.
+        assert_eq!(find(&report, "presence-gate").points, 100 - report.score);
     }
 
     #[test]

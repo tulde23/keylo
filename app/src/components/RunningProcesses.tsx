@@ -31,7 +31,56 @@ function RoleIcon({ p }: { p: KeyloProcess }) {
   }
 }
 
-type Confirm = { kind: "one"; p: KeyloProcess } | { kind: "all" } | { kind: "lock" };
+type Confirm = { kind: "one"; p: KeyloProcess } | { kind: "all" };
+
+/**
+ * "Lock and disconnect agents": asks first, then locks Keylo and stops every MCP server (the
+ * Running now page, and the Connected now strip on Agents).
+ */
+export function LockDisconnect({ run, onLock, servers, disabled, primary }: {
+  run: Run;
+  onLock: () => Promise<void>;
+  /** MCP servers running now, for the question. */
+  servers: number;
+  disabled?: boolean;
+  primary?: boolean;
+}) {
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setOpen(false);
+    setBusy(true);
+    try {
+      const r = await run(() => api.lockAndDisconnectAgents());
+      if (r) {
+        if (r.failed.length) toast(r.failed.join(" "), true);
+        else toast(r.stopped === 0 ? "Nothing needed stopping." : `Stopped ${r.stopped}.`);
+        await onLock();
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <button className={`button small${primary ? " primary" : " lock-disconnect"}`} onClick={() => setOpen(true)} disabled={disabled || busy}
+        title="Lock Keylo, then stop every MCP server"><Lock size={14} /> Lock and disconnect agents</button>
+      {open && (
+        <Modal title="Lock Keylo and disconnect agents?" onClose={() => setOpen(false)}
+          footer={<>
+            <button className="button" onClick={() => setOpen(false)}>Cancel</button>
+            <button className="button danger-fill" onClick={go} autoFocus>Lock and disconnect</button>
+          </>}>
+          <p>
+            Keylo locks, then every MCP server stops{servers ? ` (${servers} running now)` : ""}. Agents can't use your
+            secrets until you unlock Keylo and they start Keylo again.
+          </p>
+        </Modal>
+      )}
+    </>
+  );
+}
 
 /**
  * Agents → Running on this computer: the Keylo programs running as you (agents' MCP servers, keylo
@@ -72,20 +121,6 @@ export default function RunningProcesses({ run, onLock }: { run: Run; onLock: ()
     }
   };
 
-  const lockAndDisconnect = async () => {
-    setConfirm(null);
-    setBusy(true);
-    try {
-      const r = await run(() => api.lockAndDisconnectAgents());
-      if (r) {
-        report(r);
-        await onLock();
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
     <div className="agent-detail">
       <header className="agent-head">
@@ -97,8 +132,7 @@ export default function RunningProcesses({ run, onLock }: { run: Run; onLock: ()
         <div className="agent-actions">
           <button className="button small" onClick={() => run(load)} disabled={busy} title="Refresh the list"><RefreshCw size={14} /> Refresh</button>
           <button className="button small" onClick={() => setConfirm({ kind: "all" })} disabled={busy || !list?.length}><CircleStop size={14} /> Stop all</button>
-          <button className="button small primary" onClick={() => setConfirm({ kind: "lock" })} disabled={busy}
-            title="Lock Keylo, then stop every MCP server"><Lock size={14} /> Lock and disconnect agents</button>
+          <LockDisconnect run={run} onLock={onLock} servers={servers.length} disabled={busy} primary />
         </div>
       </header>
 
@@ -154,18 +188,6 @@ export default function RunningProcesses({ run, onLock }: { run: Run; onLock: ()
           <ul className="process-confirm-list small-text">
             {list.map((p) => <li key={p.pid}>{roleLabel(p)}{p.parent ? `, by ${p.parent}` : ""} <span className="muted mono">PID {p.pid}</span></li>)}
           </ul>
-        </Modal>
-      )}
-      {confirm?.kind === "lock" && (
-        <Modal title="Lock Keylo and disconnect agents?" onClose={() => setConfirm(null)}
-          footer={<>
-            <button className="button" onClick={() => setConfirm(null)}>Cancel</button>
-            <button className="button danger-fill" onClick={lockAndDisconnect} autoFocus>Lock and disconnect</button>
-          </>}>
-          <p>
-            Keylo locks, then every MCP server stops{servers.length ? ` (${servers.length} running now)` : ""}. Agents can't use your
-            secrets until you unlock Keylo and they start Keylo again.
-          </p>
         </Modal>
       )}
     </div>

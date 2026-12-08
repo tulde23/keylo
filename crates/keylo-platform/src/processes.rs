@@ -60,6 +60,8 @@ pub struct KeyloProcess {
     /// has ended (or its id now belongs to something newer).
     pub parent: Option<String>,
     pub parent_pid: Option<u32>,
+    /// That app's program file, when it could be read: the Agents page shows its icon.
+    pub parent_path: Option<String>,
 }
 
 /// Which Keylo program an executable is.
@@ -304,27 +306,32 @@ pub fn list(table: &dyn ProcessTable, self_pid: u32) -> Vec<KeyloProcess> {
             continue;
         }
         let role = classify(program, d.args.get(1..).unwrap_or(&[]));
-        let (parent, parent_pid) = parent_of(table, &by_pid, e, d.started_ms);
-        found.push(KeyloProcess { pid: e.pid, role, started_ms: d.started_ms, parent, parent_pid });
+        let (parent, parent_pid, parent_path) = parent_of(table, &by_pid, e, d.started_ms);
+        found.push(KeyloProcess { pid: e.pid, role, started_ms: d.started_ms, parent, parent_pid, parent_path });
     }
     found.sort_by(|a, b| a.role.rank().cmp(&b.role.rank()).then(a.started_ms.cmp(&b.started_ms)).then(a.pid.cmp(&b.pid)));
     found
 }
 
 /// The app that started `child`: its parent, unless that has ended or its id was reused (a "parent"
-/// that started after the child is a different program).
-fn parent_of(table: &dyn ProcessTable, by_pid: &HashMap<u32, &Entry>, child: &Entry, child_started: i64) -> (Option<String>, Option<u32>) {
+/// that started after the child is a different program), with its program's path when that's readable.
+fn parent_of(table: &dyn ProcessTable, by_pid: &HashMap<u32, &Entry>, child: &Entry, child_started: i64) -> (Option<String>, Option<u32>, Option<String>) {
     let ppid = child.parent_pid;
     if ppid == 0 || ppid == child.pid {
-        return (None, None);
+        return (None, None, None);
     }
-    let Some(entry) = by_pid.get(&ppid) else { return (None, None) };
+    let Some(entry) = by_pid.get(&ppid) else { return (None, None, None) };
     let details = table.open(ppid).and_then(|p| p.details());
     match details {
-        Some(d) if d.started_ms > child_started => (None, None),
-        Some(d) if !d.image.is_empty() => (Some(app_name(&d.image)), Some(ppid)),
+        Some(d) if d.started_ms > child_started => (None, None, None),
+        Some(d) if !d.image.is_empty() => {
+            // Only a full path (not a bare file name) is somewhere an icon can be read from.
+            let image = d.image.trim().trim_end_matches(" (deleted)");
+            let path = image.contains(['/', '\\']).then(|| image.to_string());
+            (Some(app_name(&d.image)), Some(ppid), path)
+        }
         // Another user's (or a protected) process can't be opened: name it from the list.
-        _ => (Some(app_name(&entry.name)), Some(ppid)),
+        _ => (Some(app_name(&entry.name)), Some(ppid), None),
     }
 }
 
@@ -902,6 +909,8 @@ mod tests {
         assert_eq!(list[0].role, Role::Mcp);
         assert_eq!(list[0].parent.as_deref(), Some("Claude Code"));
         assert_eq!(list[0].parent_pid, Some(10));
+        assert_eq!(list[0].parent_path.as_deref(), Some(r"C:\Users\me\.local\bin\claude.exe"));
+        assert_eq!(list[1].parent_path, None);
         assert_eq!(list[1].parent, None, "a parent that started after its child is someone else");
         assert_eq!(list[2].role, Role::Sandbox);
         assert_eq!(list[3].role, Role::Cli { command: "run".into() });
@@ -994,9 +1003,10 @@ mod tests {
     fn roles_serialize_for_the_app() {
         assert_eq!(serde_json::to_value(Role::Mcp).unwrap(), serde_json::json!({ "kind": "mcp" }));
         assert_eq!(serde_json::to_value(Role::Cli { command: "run".into() }).unwrap(), serde_json::json!({ "kind": "cli", "command": "run" }));
-        let p = KeyloProcess { pid: 1, role: Role::App, started_ms: 5, parent: None, parent_pid: None };
+        let p = KeyloProcess { pid: 1, role: Role::App, started_ms: 5, parent: None, parent_pid: None, parent_path: None };
         let v = serde_json::to_value(p).unwrap();
         assert_eq!(v["startedMs"], 5);
         assert_eq!(v["parentPid"], serde_json::Value::Null);
+        assert_eq!(v["parentPath"], serde_json::Value::Null);
     }
 }

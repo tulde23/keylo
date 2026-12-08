@@ -9,7 +9,7 @@ import { openPolicyReview } from "./PolicyReview";
 function protectionCheck(p: PolicyStatus): PostureCheck {
   const changed = p.tampered.length + p.tamperedSecrets.length > 0;
   const off = p.documents.length > 0 && p.documents.every((d) => d.status === "unprotected");
-  const base = { id: "settings-protection", title: "Settings protection", helpTopic: "attack-vectors", suggestion: null };
+  const base = { id: "settings-protection", title: "Settings protection", helpTopic: "attack-vectors", suggestion: null, points: 0 };
   if (changed) {
     return { ...base, level: "consider", finding: "Changed outside Keylo — review",
       tradeoff: `Keylo is ignoring the change to ${[...p.tampered, ...p.tamperedSecrets.map((s) => `'${s}'`)].join(", ")} until you review it.` };
@@ -158,7 +158,7 @@ function HelpReader({ topic, onTopic, onBack }: { topic: string; onTopic: (t: st
 // ---------------------------------------------------------------------------- a tiny markdown renderer
 
 /** Just enough markdown for the help topics: headings, paragraphs, bullets, tables, **bold**, `code`. */
-function Markdown({ text }: { text: string }) {
+export function Markdown({ text }: { text: string }) {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   const blocks: ReactNode[] = [];
   let i = 0;

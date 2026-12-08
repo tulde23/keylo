@@ -14,6 +14,8 @@ base64.workspace = true
 rand.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# App icons (app_icons.rs) as PNGs; already in the tree through Tauri.
+png = "0.18"
 
 [target.'cfg(unix)'.dependencies]
 sha2.workspace = true
@@ -80,4 +82,6 @@ features = [
   "Win32_Storage_EnhancedStorage",
   "Win32_System_Com_StructuredStorage",
   "Win32_System_Variant",
+  # Programs' icons as images (app_icons.rs).
+  "Win32_Graphics_Gdi",
 ]

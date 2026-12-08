@@ -2386,6 +2386,7 @@ dependencies = [
  "keylo-core",
  "libc",
  "pbkdf2",
+ "png",
  "rand",
  "rusqlite",
  "secret-service",

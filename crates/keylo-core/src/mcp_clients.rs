@@ -416,8 +416,130 @@ fn write(path: &Path, text: &str) -> Result<()> {
     Ok(())
 }
 
+// ------------------------------------------------------------------------------ programs
+
+/// Where an AI app's program usually lives, so the Agents page can show the app's own icon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProgramHints {
+    /// Its command, looked up on PATH (a CLI, or an editor's launcher on Linux).
+    pub commands: &'static [&'static str],
+    /// Windows install paths, with `%VAR%` for environment variables.
+    pub windows: &'static [&'static str],
+    /// macOS app bundles, in /Applications or ~/Applications.
+    pub mac: &'static [&'static str],
+    /// Its name in the system's list of installed apps (compared ignoring case).
+    pub names: &'static [&'static str],
+}
+
+/// The hints for a client by its id, or `claude-code` for Claude Code.
+pub fn program_hints(id: &str) -> Option<ProgramHints> {
+    let h = |commands, windows, mac, names| Some(ProgramHints { commands, windows, mac, names });
+    match id {
+        "claude-code" => h(&["claude"], &[r"%USERPROFILE%\.local\bin\claude.exe"], &[], &[]),
+        "claude-desktop" => h(&[], &[r"%LOCALAPPDATA%\AnthropicClaude\claude.exe"], &["Claude.app"], &["Claude"]),
+        "codex" => h(&["codex"], &[], &["ChatGPT.app", "Codex.app"], &["ChatGPT", "Codex"]),
+        "vscode" => h(
+            &["code"],
+            &[r"%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe", r"%ProgramFiles%\Microsoft VS Code\Code.exe"],
+            &["Visual Studio Code.app"],
+            &["Microsoft Visual Studio Code", "Microsoft Visual Studio Code (User)", "Visual Studio Code"],
+        ),
+        "cursor" => h(&["cursor"], &[r"%LOCALAPPDATA%\Programs\cursor\Cursor.exe", r"%ProgramFiles%\Cursor\Cursor.exe"], &["Cursor.app"], &["Cursor"]),
+        "windsurf" => h(
+            &["windsurf"],
+            &[r"%LOCALAPPDATA%\Programs\Windsurf\Windsurf.exe", r"%LOCALAPPDATA%\Programs\Devin\Devin.exe"],
+            &["Windsurf.app", "Devin.app"],
+            &["Windsurf", "Devin"],
+        ),
+        "antigravity" => h(&["antigravity"], &[r"%LOCALAPPDATA%\Programs\Antigravity\Antigravity.exe"], &["Antigravity.app"], &["Antigravity", "Google Antigravity"]),
+        "kiro" => h(&["kiro"], &[r"%LOCALAPPDATA%\Programs\Kiro\Kiro.exe"], &["Kiro.app"], &["Kiro"]),
+        "lmstudio" => h(&[], &[r"%LOCALAPPDATA%\Programs\LM Studio\LM Studio.exe"], &["LM Studio.app"], &["LM Studio"]),
+        "gemini" => h(&["gemini"], &[], &[], &[]),
+        "copilot-cli" => h(&["copilot"], &[], &[], &[]),
+        _ => None,
+    }
+}
+
+/// `%VAR%` in a path, expanded; None when a variable isn't set.
+fn expand(path: &str) -> Option<PathBuf> {
+    let mut out = String::new();
+    let mut rest = path;
+    while let Some(start) = rest.find('%') {
+        let end = rest[start + 1..].find('%')? + start + 1;
+        out.push_str(&rest[..start]);
+        out.push_str(&std::env::var(&rest[start + 1..end]).ok().filter(|v| !v.is_empty())?);
+        rest = &rest[end + 1..];
+    }
+    out.push_str(rest);
+    Some(PathBuf::from(out))
+}
+
+/// A program an icon can be read from: on Windows an .exe (not an npm .cmd shim), elsewhere any file.
+fn is_program(p: &Path) -> bool {
+    p.is_file() && (!cfg!(windows) || p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")))
+}
+
+/// The program inside a macOS bundle (the first file in Contents/MacOS), which the icon reader
+/// takes back to its bundle.
+fn bundle_program(bundle: &Path) -> Option<PathBuf> {
+    let mut files: Vec<PathBuf> = fs::read_dir(bundle.join("Contents").join("MacOS")).ok()?.flatten().map(|e| e.path()).filter(|p| p.is_file()).collect();
+    files.sort();
+    files.into_iter().next()
+}
+
+/// The program of an AI app (a client id, or `claude-code`) on this computer, from its command on
+/// PATH or its usual install folder. None when it isn't found that way (the caller can still look
+/// in the installed-apps list, by [`ProgramHints::names`]).
+pub fn find_program(id: &str) -> Option<PathBuf> {
+    let hints = program_hints(id)?;
+    if cfg!(windows) {
+        if let Some(p) = hints.windows.iter().filter_map(|w| expand(w)).find(|p| is_program(p)) {
+            return Some(p);
+        }
+    }
+    if cfg!(target_os = "macos") {
+        let roots = [Some(PathBuf::from("/Applications")), home_dir(&["Applications"])];
+        for bundle in hints.mac {
+            if let Some(p) = roots.iter().flatten().map(|r| r.join(bundle)).filter(|b| b.is_dir()).find_map(|b| bundle_program(&b)) {
+                return Some(p);
+            }
+        }
+    }
+    hints
+        .commands
+        .iter()
+        .filter_map(|c| crate::links::process::which(c))
+        .map(|p| fs::canonicalize(&p).map(|c| strip_verbatim(&c)).unwrap_or(p))
+        .find(|p| is_program(p))
+}
+
+/// `\\?\C:\…` (what canonicalize gives on Windows) as a plain path.
+fn strip_verbatim(p: &Path) -> PathBuf {
+    let s = p.to_string_lossy();
+    PathBuf::from(s.strip_prefix(r"\\?\").unwrap_or(&s))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn every_client_and_claude_code_have_program_hints() {
+        assert!(super::program_hints("claude-code").is_some());
+        for c in super::CLIENTS {
+            if c.id != "junie" {
+                assert!(super::program_hints(c.id).is_some(), "{} has no program hints", c.id);
+            }
+        }
+        assert_eq!(super::program_hints("nope"), None);
+    }
+
+    #[test]
+    fn expands_environment_variables_in_hint_paths() {
+        std::env::set_var("KEYLO_TEST_HINT_DIR", "C:\\Apps");
+        assert_eq!(super::expand(r"%KEYLO_TEST_HINT_DIR%\x\y.exe"), Some(std::path::PathBuf::from(r"C:\Apps\x\y.exe")));
+        assert_eq!(super::expand(r"%KEYLO_TEST_HINT_UNSET%\y.exe"), None);
+        assert_eq!(super::expand("plain"), Some(std::path::PathBuf::from("plain")));
+    }
+
     use super::*;
 
     const DESKTOP: Format = Format::Json { key: "mcpServers", style: Style::Plain };

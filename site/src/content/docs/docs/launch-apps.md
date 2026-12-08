@@ -10,9 +10,46 @@ usually keep them in a settings file.
 Keylo can start the app instead. While it runs, the app asks Keylo for what it needs. When it
 closes, its access ends.
 
+## The Apps page
+
+In the desktop app, open **Apps** in the top bar. Your apps show up like a desktop: each one is an
+icon with its name under it.
+
+- **Click** an app to open its panel, which slides in from the right. It shows the program it
+  starts, what it can use, when you last used it and the `keylo launch` command. **Start**,
+  **Change** and **Remove** are there too. Press Esc, the close button or an empty spot on the
+  desktop to close it.
+- **Double-click** an app to start it. If it's already running, double-click just opens its panel.
+  To run a second copy, choose **Start another** there.
+- **Use the keyboard:** the arrow keys move between apps, and Enter starts the selected one (or opens
+  its panel if it's running).
+- A green dot under an icon means the app is running. The **dock** along the bottom shows every app
+  that's running. Click one there to open its panel.
+- An **Updated** badge means the program changed since you approved it. A **Missing** badge means
+  Keylo can't find the program any more. Choose **Change** to point Keylo at it again.
+
+The panel ends with the app's **Activity**, newest first: each time it started (and that you
+approved it), each secret it used, each time it closed and its key ended, and changes you made to
+it. A colored dot shows the kind: green for a start, your theme color for a use, amber when its
+program changed, gray when it closed. **Open in Activity** shows the full log, already searched for
+the app.
+
+Each icon is the program's own. Keylo reads it when you add the app and saves a copy in its data
+folder, so a program that moved or was uninstalled keeps its icon. Keylo reads it again when the
+program changes. On Windows the icon comes from the app's shortcut or its program file, on macOS
+from the app bundle, and on Linux from its menu entry and icon theme. An app with no icon gets a
+tile with its initials.
+
+Use the buttons at the top right to switch between **Desktop** and **List**, and to pick small,
+medium or large icons. Keylo remembers your choice. The list shows your apps beside the selected
+app's details and recent activity.
+
+When you haven't added an app yet, the page shows a few programs found on your computer. Pick one to
+start adding it, or choose **Browse…** to find the program file yourself.
+
 ## Add an app
 
-In the desktop app, open **Apps** in the top bar and choose **Add an app**. It's all on one screen:
+On the **Apps** page, choose **Add an app**. It's all on one screen:
 
 1. **Pick the app** from the apps installed on your computer. Type in the filter to find it. If it's
    not listed, choose **Choose the program file…**.
@@ -39,7 +76,7 @@ keylo apps add Doughjo --program Doughjo --secret brokers/etrade --allow-command
 ## Start it
 
 - **From its shortcuts**, once Keylo has changed them.
-- **From Keylo:** select the app on the **Apps** page and choose **Start**.
+- **From Keylo:** double-click the app on the **Apps** page, or click it and choose **Start**.
 - **From a terminal:** `keylo launch Doughjo`. Arguments after `--` go to the app.
 
 Each start asks you to approve it. The app then runs with a key that works only for that run. The
@@ -164,5 +201,5 @@ again by hand and the pin starts it directly once more, run `keylo apps shortcut
 
 ## Remove an app
 
-Select it on the **Apps** page and choose **Remove**, or run `keylo apps remove Doughjo`. Its shortcuts are
+Click it on the **Apps** page and choose **Remove**, or run `keylo apps remove Doughjo`. Its shortcuts are
 put back and a run in progress loses access right away.
