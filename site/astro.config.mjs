@@ -69,6 +69,7 @@ export default defineConfig({
             'docs/organize',
             'docs/one-time-codes',
             'docs/import-export-backup',
+            'docs/doctor',
             'docs/linked-vaults',
           ],
         },

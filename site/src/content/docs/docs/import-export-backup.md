@@ -14,7 +14,7 @@ straight to and from another password manager on the same phone: see
 1. Export your passwords as a CSV file from the other app. From Bitwarden, export as JSON to bring
    your passkeys too.
 2. In Keylo, open **Settings → Backup & import → Import passwords**, or drop the file on the window.
-3. Check the preview, then import.
+3. Review what Keylo found, change any choices, then import.
 
 | From | Where to export (menus vary by version) |
 |---|---|
@@ -32,11 +32,29 @@ straight to and from another password manager on the same phone: see
 - Passkeys come across from Bitwarden's JSON export. Each becomes a passkey beside its login, and
   works on your phone like one Keylo made. Keylo uses P-256 passkeys, the kind nearly every site
   uses; any other kind is listed as skipped.
-- Cards, identities and rows without a password aren't imported. The preview lists them with the
+- Cards, identities and rows without a password aren't imported. The review lists them with the
   reason.
 - On your phone, you can skip the file: Android and iOS 26 can move logins, passkeys, one-time codes
   and notes straight from another password manager. See
   [Move between apps on your phone](/docs/mobile-app/#move-between-apps-on-your-phone).
+
+### The review
+
+Before anything is written, Keylo checks every row against your vault the way
+[Doctor](/docs/doctor/) does: logins by site and username,
+everything else by value, never just by name. Each row lands in one of these groups. Click a group
+to see only its rows.
+
+| Group | What happens by default | Your other choices |
+|---|---|---|
+| New | Added | Skip |
+| Already have | Skipped, even if yours has another name | Add anyway |
+| Different password | Yours gets the imported password. Your old one is kept in its earlier passwords. | Keep mine, or keep both |
+| Another account | Added under a clearer name, like "GitHub (jo-personal)". Yours stays as it is. | Skip |
+| Duplicate inside | Two rows in the export for the same login become one, with the newer password. The other goes to its earlier passwords. | Keep both |
+
+The line at the bottom sums it up before you import. Nothing of yours is written over without a
+choice, and a login for a different account never replaces yours, even when the names match.
 
 :::caution
 The export file holds every password in plain text. Delete it when you're done, and empty the
@@ -48,7 +66,8 @@ recycle bin. Keylo can delete it for you after importing.
 Turn files into secrets, one per file, named after the file. Use **Import → Files…** or
 **Import → Folder…** in the top bar, or drop files on the window. Keylo spots SSH keys, database
 addresses, API tokens and passwords, and lets you change each name, type and folder before
-importing.
+importing. A file whose value you already have under another name is skipped, and the result says
+which secret has it.
 
 ## Export to another password manager
 

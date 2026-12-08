@@ -274,8 +274,10 @@ app. It's the same kind of backup as on your computer, so it restores there too.
 **Settings → Import from another app** brings in passwords from another app on your phone (see
 [Move between apps](#move-between-apps-on-your-phone)), or a CSV export from 1Password, Bitwarden, LastPass,
 KeePassXC, Apple Passwords, Chrome, Edge, Brave or Firefox. Choose a folder to put them in, choose the
-file, check the list, then import. Secrets you already have are left alone unless you choose to replace
-them. See [Import from another password manager](/docs/import-export-backup/#import-from-another-password-manager)
+file, check the list, then import. Keylo checks each item against your vault by site, username and
+value, not just the name. What you already have is skipped, even under another name. A login for
+another account is added under a clearer name, never over yours. If a login has a different password,
+yours stays unless you choose to replace it; then your old password is kept in its earlier passwords. See [Import from another password manager](/docs/import-export-backup/#import-from-another-password-manager)
 for where each app keeps its export.
 
 :::caution

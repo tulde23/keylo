@@ -399,6 +399,30 @@ d.text(590, 206, 'identity check.', fs=12, col=C['muted'])
 add('app-only.md', "every secret of that type that hasn't chosen for itself.", d,
     'A folder is a floor: once it says app only, nothing inside can opt out.')
 
+# doctor.md: how Doctor matches, and what combining does
+d = D('doctor-flow', 318, "Doctor checks each secret. Logins with the same site and username: the same password is safe to combine, a different one is worth a look. Other secrets with the same value are safe to combine. The same name but a different account is kept apart, with clearer names. Combining keeps one: fields only the others have are copied, their passwords go to its earlier passwords, rules move to it, and the others are deleted.")
+d.box(20, 20, 200, 52, 'Login', sub=('same site + username',), kind='node', fs=13, subfs=11.5)
+d.box(20, 128, 200, 52, 'Other secret', sub=('same value',), kind='node', fs=13, subfs=11.5)
+d.box(20, 236, 200, 52, 'Same name', sub=('different account',), kind='node', fs=13, subfs=11.5)
+d.box(270, 8, 180, 36, sub=('same password',), kind='ok', subfs=12)
+d.box(270, 52, 180, 36, sub=('different password',), kind='warn', subfs=12)
+d.box(500, 8, 150, 36, sub=('Safe to combine',), kind='ok', subfs=12)
+d.box(500, 52, 150, 36, sub=('Worth a look',), kind='warn', subfs=12)
+d.box(500, 136, 150, 36, sub=('Safe to combine',), kind='ok', subfs=12)
+d.box(500, 244, 150, 36, sub=('Keep apart',), kind='plain', subfs=12, tcol=C['body'])
+d.arrow([(222, 40), (266, 27)])
+d.arrow([(222, 52), (266, 70)])
+d.arrow([(452, 26), (496, 26)])
+d.arrow([(452, 70), (496, 70)])
+d.arrow([(222, 154), (496, 154)])
+d.arrow([(222, 262), (496, 262)], at=(360, 254), label='clearer names')
+d.box(676, 20, 130, 268, 'Combine', sub=('keeps one', 'copies fields', 'old passwords', 'to history', 'rules move', 'others deleted'), kind='keylo', fs=13, subfs=11.5)
+d.arrow([(652, 26), (672, 40)], col='faint')
+d.arrow([(652, 70), (672, 80)], col='faint')
+d.arrow([(652, 154), (672, 154)], col='faint')
+add('doctor.md', '"Same", "Different" or when each one last changed. The check asks for your identity check first,', d,
+    'Doctor matches on what a secret is, never its name alone. Values are compared without being shown.')
+
 # ---- insert ----
 import os
 done = []

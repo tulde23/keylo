@@ -59,7 +59,7 @@ export const HELP = {
   "security.doctor": {
     title: "Doctor",
     text: "Finds secrets saved more than once, and look-alikes that are different accounts. Keylo matches by site, username and value, never just the name. Combining keeps old passwords in history and moves rules to the one you keep.",
-    doc: "security/doctor",
+    doc: "doctor",
   },
   "security.activity": {
     title: "Activity",
