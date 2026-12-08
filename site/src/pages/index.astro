@@ -35,12 +35,12 @@ const description =
   'Keylo is a locked-down vault for your secrets: API keys, passwords, tokens and private files. You decide which secrets each AI agent may use, where it may send them and which commands may touch them. Values stay out of the agent\'s context, and every use is on the record.';
 
 const checks = [
-  { h: 'Its own key', p: 'Each agent gets an access key that covers only the folders and secrets you chose.', no: "No if it's out of scope" },
-  { h: 'Use, not read', p: 'Agents run commands and call APIs with a secret. No agent tool returns a value.', no: 'No to reading, always' },
-  { h: 'Allowed sites', p: 'A secret goes only to the hosts, paths and methods you list for it or its folder.', no: 'No to any other host' },
-  { h: 'Allowed commands', p: 'Limit a secret to aws or git push. Keylo starts the program itself, never through a shell.', no: 'No to pipes, chains or other programs' },
-  { h: 'You, in person', p: 'Anything outside a key, and every use of prod, asks for Windows Hello, Touch ID or your password.', no: 'No unless you approve' },
-  { h: 'Signed rules', p: 'Site and command rules are signed. A changed rule denies, and synced changes wait for your OK.', no: 'No if a rule was tampered with' },
+  { h: 'Its own key', p: 'Each agent gets its own key, and it only opens the folders and secrets you pick.', no: "No if it's not on the agent's key" },
+  { h: 'Use, never see', p: 'An agent can run a command or call a website with a secret, but it never gets the secret itself.', no: 'No to showing the secret, always' },
+  { h: 'Only your sites', p: 'A secret only goes to the websites you list for it, or for its folder.', no: 'No to any other site' },
+  { h: 'Only your tools', p: 'Limit a secret to tools like aws or git. Keylo starts them itself, so nothing can be tacked on.', no: 'No to any other tool' },
+  { h: 'You approve', p: "Anything outside the agent's key, and anything that touches production, asks for your fingerprint, face or password.", no: 'No unless you approve' },
+  { h: 'Rules stay put', p: 'Your site and tool rules are signed. If someone edits them outside Keylo, your last rules stay in force.', no: 'No if a rule was changed outside Keylo' },
 ];
 const log = [
   { t: '10:42:07', who: 'Claude Code', s: 'dev/github-token', r: 'ran gh', c: 'ok' },
@@ -165,15 +165,15 @@ const log = [
 <section id="control" class="sec alt">
   <div class="wrap stack">
     <div class="intro">
-      <h2>Six checks stand between an agent and a secret.</h2>
-      <p>A pasted key or a .env file gives an agent the value for good, and it lands in logs and on its provider's servers. With Keylo the agent asks to use a secret, and each request passes every check below. Any one can say no.</p>
+      <h2>Every time an agent asks for a secret, Keylo checks six things.</h2>
+      <p>Paste a key into a chat or a .env file and the agent has it for good. It can end up in logs and on the AI company's servers. With Keylo, the agent never gets the key. It asks Keylo to use it, and if any check below fails, the answer is no.</p>
     </div>
     <div class="gates">
       {checks.map((c) => (
         <div class="gate"><h3>{c.h}</h3><p>{c.p}</p><p class="no">{c.no}</p></div>
       ))}
     </div>
-    <p class="body">Whatever passes comes back with the secret scrubbed from the output, and the request is written to the activity log either way. <a href="/docs/agents/">How agents use secrets →</a></p>
+    <p class="body">When a request goes through, Keylo blanks out the secret anywhere it shows up in the result. Every request, allowed or not, goes in the activity log. <a href="/docs/agents/">How agents use secrets →</a></p>
   </div>
 </section>
 
