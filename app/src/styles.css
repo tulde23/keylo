@@ -2215,7 +2215,7 @@ button.score-card:hover { border-color: var(--accent); }
 .inline-icon { vertical-align: -2px; color: var(--accent); }
 
 /* A fainter lattice (the lock screen's 7% × 0.45) for the blank screen while Keylo starts. Only the
-   lock screens and the splash show the lattice; the rest of the app has plain backgrounds. */
+   lock screens, the splash and the Apps desktop show the lattice; the rest of the app has the glow below. */
 :root { --lattice:
   repeating-linear-gradient(60deg, color-mix(in srgb, var(--text) 3.2%, transparent) 0 1px, transparent 1px 22px),
   repeating-linear-gradient(-60deg, color-mix(in srgb, var(--text) 3.2%, transparent) 0 1px, transparent 1px 22px); }
@@ -2261,11 +2261,11 @@ body, .detail-pane, .list-pane, .home, .page, .agents-view { background-image: v
 .apps-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .apps-desk { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-/* The Apps desktop has a wallpaper of its own, framed like a screen: a faint grid of dots where icons
-   sit, over a soft two-tone wash in the theme's accent. The panel and the dock float inside it. */
+/* The Apps desktop has a wallpaper of its own, framed like a screen: the lock screen's lattice, at the
+   splash's strength, over a soft two-tone wash in the theme's accent. The panel and the dock float inside it. */
 .apps-view .apps-desk { margin: 4px 16px 16px; border: 1px solid var(--border); border-radius: 16px; overflow: hidden;
   background:
-    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--text) 10%, transparent) 1px, transparent 1.5px) 0 0 / 22px 22px,
+    var(--lattice),
     radial-gradient(ellipse 75% 70% at 0% 100%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 75%),
     radial-gradient(ellipse 65% 60% at 100% 0%, color-mix(in srgb, color-mix(in srgb, var(--accent) 50%, #22D3EE) 12%, transparent), transparent 75%),
     color-mix(in srgb, var(--surface) 55%, var(--bg)); }
