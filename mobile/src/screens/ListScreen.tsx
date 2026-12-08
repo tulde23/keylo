@@ -304,24 +304,28 @@ export default function ListScreen() {
 /** A tappable notice above the list: sync conflicts to settle, a backup to make. */
 function Banner({ icon, title, body, onPress, onClose, testID }: { icon: IconName; title: string; body: string; onPress: () => void; onClose?: () => void; testID?: string }) {
   const t = useTheme();
+  // The close button sits beside the banner's button, not inside it: one button inside another is
+  // hidden from VoiceOver (and from UI tests), so the banner could be opened but never dismissed.
   return (
-    <Pressable testID={testID} accessibilityRole="button" onPress={onPress}
-      style={({ pressed }) => [styles.banner, { backgroundColor: pressed ? t.accentSoft : t.surface, borderColor: t.accent }]}>
-      <Icon name={icon} size={22} color={t.accent} />
-      <View style={styles.rowText}>
-        <Text style={[styles.rowTitle, { color: t.text, fontSize: 15 }]}>{title}</Text>
-        <Text style={[styles.rowSub, { color: t.muted }]}>{body}</Text>
-      </View>
-      {onClose
-        ? <IconButton name="close" label="Not now" onPress={onClose} color={t.muted} />
-        : <Icon name="chevronRight" size={18} color={t.muted} />}
-    </Pressable>
+    <View style={[styles.banner, { backgroundColor: t.surface, borderColor: t.accent }]}>
+      <Pressable testID={testID} accessibilityRole="button" onPress={onPress}
+        style={({ pressed }) => [styles.bannerMain, { opacity: pressed ? 0.6 : 1 }]}>
+        <Icon name={icon} size={22} color={t.accent} />
+        <View style={styles.rowText}>
+          <Text style={[styles.rowTitle, { color: t.text, fontSize: 15 }]}>{title}</Text>
+          <Text style={[styles.rowSub, { color: t.muted }]}>{body}</Text>
+        </View>
+        {!onClose && <Icon name="chevronRight" size={18} color={t.muted} />}
+      </Pressable>
+      {onClose && <IconButton name="close" label="Not now" onPress={onClose} color={t.muted} />}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   head: { paddingTop: 8 },
   banner: { flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 16, marginTop: 14, paddingLeft: 14, paddingRight: 8, paddingVertical: 12, borderRadius: 14, borderWidth: 1 },
+  bannerMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
   recent: { gap: 8, paddingHorizontal: 16 },
   recentChip: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 6, paddingRight: 12, height: 38, borderRadius: 19, borderWidth: StyleSheet.hairlineWidth },
   search: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 16, paddingHorizontal: 14, height: 50, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },

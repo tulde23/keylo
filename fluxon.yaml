@@ -10,6 +10,12 @@ apps:
   phone:
     framework: expo
     root: mobile
+    # Maestro flows (Devices → Tests, or fluxon test). screenshots.yaml walks through the app with
+    # made-up items and takes the store screenshots; Save puts them in store-art/screenshots/<device>/.
+    tests: .maestro
+    screenshots: store-art/screenshots
+    # Face ID passes during test runs on an iOS simulator, so a flow gets past the lock screen.
+    biometrics: match
     android:
       id: dev.keylo.app
       # Keylo Vault's own Play upload key (keystore, alias, storePassword, keyPassword), never shared

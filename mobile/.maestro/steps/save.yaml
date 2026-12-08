@@ -1,0 +1,9 @@
+# Saves the secret being edited, waits for its page (NAME), then goes back to the list.
+appId: dev.keylo.app
+---
+- tapOn:
+    id: save
+- extendedWaitUntil:
+    visible: ${NAME}
+    timeout: 10000
+- tapOn: "Keylo"
