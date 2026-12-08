@@ -19,7 +19,8 @@ when your screen locks, and when your session ends.
 - **Agents**: connect AI apps, manage their access keys and sandboxes, and see or stop the Keylo
   programs running on this computer. See [Connect your AI apps](/docs/connect-agents/).
 - **Apps**: programs that sign in with your passwords and one-time codes, such as a trading tool.
-  Keylo starts them with only the secrets you pick. See [Apps Keylo starts](/docs/launch-apps/).
+  They show up as icons on a desktop: double-click one to start it, and the dock shows what's
+  running. Keylo starts them with only the secrets you pick. See [Apps Keylo starts](/docs/launch-apps/).
 - **Security**: your security score, a password check, the activity log and a password generator.
 - The **ⓘ** beside a page or section title says what it's for, with a link to its guide here.
 - On the right: the command palette (**Ctrl+K**, or **⌘K** on a Mac), **New**, **Import** (files, a

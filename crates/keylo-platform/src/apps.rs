@@ -114,6 +114,14 @@ pub fn spawn_and_wait(program: &str, args: &[String], set: &[(&str, &str)], remo
     Ok(cmd.status()?.code().unwrap_or(1))
 }
 
+/// Where a program's shortcut says its icon is (for keylo_platform::app_icons): on Windows a
+/// shortcut's icon file and index, on Linux a desktop entry's `Icon=` (a theme name or a path).
+/// Shortcuts that already start it through Keylo as `app_name` count too. None elsewhere, or when no
+/// shortcut names one.
+pub(crate) fn shortcut_icon(program: &str, app_name: Option<&str>) -> Option<(String, i32)> {
+    imp::shortcut_icon(program, app_name)
+}
+
 /// Whether process `pid` is running.
 pub fn process_alive(pid: u32) -> bool {
     imp::process_alive(pid)
@@ -400,6 +408,39 @@ mod imp {
         out
     }
 
+    pub fn shortcut_icon(program: &str, app_name: Option<&str>) -> Option<(String, i32)> {
+        let _com = Com::init();
+        // A name no app has: then only shortcuts that start the program itself match.
+        let name = app_name.unwrap_or("\u{1}");
+        find_shortcuts(program, name).into_iter().find_map(|s| {
+            let l = read_path(&s.path)?;
+            let icon = expand_env(l.icon.trim().trim_matches('"'));
+            (!icon.is_empty() && Path::new(&icon).is_file()).then_some((icon, l.icon_index))
+        })
+    }
+
+    /// Expands `%SystemRoot%` and the like, as shortcuts often store their icon's path.
+    fn expand_env(s: &str) -> String {
+        let mut out = String::new();
+        let mut rest = s;
+        while let Some(i) = rest.find('%') {
+            out.push_str(&rest[..i]);
+            let after = &rest[i + 1..];
+            match after.find('%').filter(|j| *j > 0).and_then(|j| std::env::var(&after[..j]).ok().map(|v| (j, v))) {
+                Some((j, v)) => {
+                    out.push_str(&v);
+                    rest = &after[j + 1..];
+                }
+                None => {
+                    out.push('%');
+                    rest = after;
+                }
+            }
+        }
+        out.push_str(rest);
+        out
+    }
+
     pub fn rewrite_shortcut(path: &str, keylo: &Path, app_name: &str, program: &str) -> Result<ShortcutRecord> {
         let _com = Com::init();
         let (link, file) = open(path, true).map_err(|e| denied(path, e))?;
@@ -652,11 +693,12 @@ mod imp {
     struct Entry {
         name: String,
         exec: String,
+        icon: String,
         hidden: bool,
     }
 
     fn parse(text: &str) -> Entry {
-        let (mut name, mut exec, mut hidden, mut app, mut section) = (String::new(), String::new(), false, true, false);
+        let (mut name, mut exec, mut icon, mut hidden, mut app, mut section) = (String::new(), String::new(), String::new(), false, true, false);
         for line in text.lines() {
             let l = line.trim();
             if l.starts_with('[') {
@@ -670,13 +712,15 @@ mod imp {
                 name = v.to_string();
             } else if let Some(v) = l.strip_prefix("Exec=") {
                 exec = v.to_string();
+            } else if let Some(v) = l.strip_prefix("Icon=") {
+                icon = v.trim().to_string();
             } else if l == "NoDisplay=true" || l == "Hidden=true" {
                 hidden = true;
             } else if let Some(v) = l.strip_prefix("Type=") {
                 app = v == "Application";
             }
         }
-        Entry { name, exec, hidden: hidden || !app }
+        Entry { name, exec, icon, hidden: hidden || !app }
     }
 
     /// The program an Exec line runs: its first word, unquoted, found on PATH if it's a bare name.
@@ -745,6 +789,31 @@ mod imp {
             }
         }
         out
+    }
+
+    pub fn shortcut_icon(program: &str, app_name: Option<&str>) -> Option<(String, i32)> {
+        let ours = app_name.map(|n| core_apps::launch_arguments(n, "").to_lowercase());
+        let mut dirs: Vec<PathBuf> = places().into_iter().filter(|(_, p)| *p != "Desktop").map(|(d, _)| d).collect();
+        // Flatpak and Snap export their apps' entries here.
+        dirs.push(home().join(".local/share/flatpak/exports/share/applications"));
+        dirs.push(PathBuf::from("/var/lib/flatpak/exports/share/applications"));
+        dirs.push(PathBuf::from("/var/lib/snapd/desktop/applications"));
+        for dir in dirs {
+            let mut files = Vec::new();
+            walk(&dir, "desktop", 2, &mut files);
+            for f in files {
+                let Ok(text) = std::fs::read_to_string(&f) else { continue };
+                let e = parse(&text);
+                if e.icon.is_empty() {
+                    continue;
+                }
+                let through_keylo = ours.as_ref().is_some_and(|o| exec_args(&e.exec).to_lowercase().starts_with(o.as_str()));
+                if through_keylo || program_of(&e.exec).is_some_and(|p| core_apps::same_program(&p, program)) {
+                    return Some((e.icon, 0));
+                }
+            }
+        }
+        None
     }
 
     fn quote(s: &str) -> String {
@@ -859,6 +928,10 @@ mod imp {
         Vec::new()
     }
 
+    pub fn shortcut_icon(_program: &str, _app_name: Option<&str>) -> Option<(String, i32)> {
+        None
+    }
+
     pub fn rewrite_shortcut(_path: &str, _keylo: &Path, _app_name: &str, _program: &str) -> Result<ShortcutRecord> {
         Err(Error::msg("Shortcuts can't be changed on macOS. Start the app with 'keylo launch' instead."))
     }
@@ -888,6 +961,9 @@ mod imp {
     }
     pub fn find_shortcuts(_program: &str, _app_name: &str) -> Vec<FoundShortcut> {
         Vec::new()
+    }
+    pub fn shortcut_icon(_program: &str, _app_name: Option<&str>) -> Option<(String, i32)> {
+        None
     }
     pub fn rewrite_shortcut(_path: &str, _keylo: &Path, _app_name: &str, _program: &str) -> Result<ShortcutRecord> {
         Err(Error::msg("Shortcuts can't be changed here."))

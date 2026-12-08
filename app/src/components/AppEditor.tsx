@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, AppWindow, Check, Copy, FileSearch, Folder, KeyRound, Link2, Loader2, Play, Search, SlidersHorizontal, Trash2 } from "lucide-react";
 import { api, timeAgo, type AppPlan, type AuditRow, type CategorySummary, type ChangePolicy, type ConnectedApp, type InstalledApp, type KeyScope, type Secret, type SecretType } from "../api";
 import { isUnder } from "../categoryTree";
 import type { Run } from "../App";
 import { ChangesPicker, ScopePicker } from "./SettingsView";
 import UsesChart from "./UsesChart";
+import { ConnectedAppIcon } from "./AppIcon";
 import { Drawer, useToast } from "./ui";
 
 /** The file name of a program path, for people. */
@@ -22,6 +23,10 @@ export function AppEditor(props: {
   types: SecretType[];
   verifier: string;
   run: Run;
+  /** A new app's program, chosen before the editor opened (the empty Apps page's suggestions). */
+  initial?: { name: string; program: string } | null;
+  /** Open the file picker as the editor opens ("Browse…" on the empty Apps page). */
+  autoBrowse?: boolean;
   onClose: () => void;
   onSaved: (id: string) => void;
 }) {
@@ -29,8 +34,8 @@ export function AppEditor(props: {
   const toast = useToast();
   const [installed, setInstalled] = useState<InstalledApp[] | null>(null);
   const [filter, setFilter] = useState("");
-  const [name, setName] = useState(e?.name ?? "");
-  const [program, setProgram] = useState(e?.program ?? "");
+  const [name, setName] = useState(e?.name ?? props.initial?.name ?? "");
+  const [program, setProgram] = useState(e?.program ?? props.initial?.program ?? "");
   const [scope, setScope] = useState<KeyScope>(e?.scope ?? "selected");
   const [cats, setCats] = useState<string[]>(e?.categories ?? []);
   const [names, setNames] = useState<string[]>(e?.secrets ?? []);
@@ -69,6 +74,15 @@ export function AppEditor(props: {
     const p = await props.run(() => api.pickProgram());
     if (p) { setProgram(p); if (!name.trim()) setName(fileOf(p).replace(/\.(exe|cmd|bat)$/i, "")); }
   };
+
+  // Once, as it opens.
+  const browsed = useRef(false);
+  useEffect(() => {
+    if (!props.autoBrowse || browsed.current) return;
+    browsed.current = true;
+    browse();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const save = async () => {
     setSaving(true);
@@ -204,7 +218,7 @@ export function AppItem({ a, uses, active, onClick }: { a: ConnectedApp; uses: A
   const badge = a.missing ? { text: "Missing", tone: "consider" } : a.changed ? { text: "Updated", tone: "reasonable" } : a.running ? { text: "Running", tone: "strong" } : null;
   return (
     <button className={`sandbox-item${active ? " active" : ""}`} onClick={onClick} aria-current={active ? "true" : undefined}>
-      <span className="agents-row-icon"><AppWindow size={16} /></span>
+      <ConnectedAppIcon a={a} size={28} />
       <span className="sandbox-item-text">
         <span className="sandbox-item-title">{a.name}</span>
         <span className="muted small-text">{uses.length ? `last used ${timeAgo(uses[0].time)}` : "never used"}</span>
@@ -232,13 +246,13 @@ export function AppDetail({ a, uses, secrets, verifier, onLaunch, onChange, onRe
   return (
     <div className="agent-detail">
       <header className="agent-head">
-        <span className="connect-icon"><AppWindow size={20} /></span>
+        <ConnectedAppIcon a={a} size={38} />
         <div className="agent-title">
           <strong>{a.name}</strong>
           <span className="muted small-text mono" title={a.program}>{a.program}</span>
         </div>
         <div className="agent-actions">
-          <button className="button small primary" onClick={onLaunch} disabled={a.missing}><Play size={14} /> Start</button>
+          <button className="button small primary" onClick={onLaunch} disabled={a.missing}><Play size={14} /> {a.running > 0 ? "Start another" : "Start"}</button>
           <button className="button small" onClick={onChange}><SlidersHorizontal size={14} /> Change</button>
           <button className="button small" onClick={onRemove}><Trash2 size={14} /> Remove</button>
         </div>

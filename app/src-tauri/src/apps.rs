@@ -74,6 +74,48 @@ pub async fn connected_apps(state: State<'_, AppState>) -> Res<Vec<AppDto>> {
     .map_err(|e| e.to_string())?
 }
 
+/// A program's icon for the page, from Keylo's icon cache (read from the program the first time,
+/// and again when it changes; a missing program keeps the icon saved earlier).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IconDto {
+    /// A data: URL (PNG; SVG for some Linux apps).
+    data_url: String,
+    /// The file it came from ("doughjo.exe").
+    source: String,
+    /// The program is gone: this is the icon saved earlier.
+    saved: bool,
+}
+
+fn icon_of(program: &str, app_name: Option<&str>) -> Option<IconDto> {
+    use base64::Engine;
+    let c = keylo_core::app_icons::icon(program, || keylo_platform::app_icons::read(program, app_name))?;
+    Some(IconDto {
+        data_url: format!("data:{};base64,{}", c.mime, base64::engine::general_purpose::STANDARD.encode(&c.bytes)),
+        source: c.source,
+        saved: c.saved,
+    })
+}
+
+/// The icon of an app you added (None: it has none, and the page draws a lettered tile).
+#[tauri::command]
+pub async fn app_icon(state: State<'_, AppState>, id: String) -> Res<Option<IconDto>> {
+    require_unlocked(&state)?;
+    let config = KeyloConfig::load().map_err(err)?;
+    let Some(app) = config.apps.iter().find(|a| a.id == id).cloned() else { return Ok(None) };
+    tauri::async_runtime::spawn_blocking(move || icon_of(&app.program, Some(&app.name))).await.map_err(|e| e.to_string())
+}
+
+/// The icon of an installed program (the suggestions on the empty Apps page).
+#[tauri::command]
+pub async fn program_icon(state: State<'_, AppState>, path: String) -> Res<Option<IconDto>> {
+    require_unlocked(&state)?;
+    if !Path::new(&path).is_file() {
+        return Ok(None);
+    }
+    tauri::async_runtime::spawn_blocking(move || icon_of(&path, None)).await.map_err(|e| e.to_string())
+}
+
 /// The installed apps, from the system's own list (filtered in the UI).
 #[tauri::command]
 pub async fn installed_apps(state: State<'_, AppState>) -> Res<Vec<InstalledApp>> {
@@ -273,6 +315,8 @@ pub async fn save_app(window: WebviewWindow, state: State<'_, AppState>, input: 
             restore(&mut app, &mut report);
         }
         report.id = app.id.clone();
+        // Read its icon now, while the program is surely there, so it stays if the program moves.
+        let _ = icon_of(&app.program, Some(&app.name));
         match config.apps.iter_mut().find(|a| a.id == app.id) {
             Some(slot) => *slot = app,
             None => config.apps.push(app),

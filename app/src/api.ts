@@ -369,6 +369,16 @@ export interface ConnectedApp {
   changed: boolean;
 }
 
+/** A program's own icon, from Keylo's icon cache. */
+export interface ProgramIcon {
+  /** A data: URL (PNG; SVG for some Linux apps). */
+  dataUrl: string;
+  /** The file it came from ("doughjo.exe"). */
+  source: string;
+  /** The program is gone: this is the icon saved earlier. */
+  saved: boolean;
+}
+
 /** An app from the system's list of installed apps. */
 export interface InstalledApp { name: string; program: string; publisher?: string }
 
@@ -964,6 +974,8 @@ export const api = {
   saveApp: (input: AppInput) => invoke<AppSaveReport>("save_app", { input }),
   removeApp: (id: string) => invoke<string[]>("remove_app", { id }),
   launchApp: (id: string) => invoke<void>("launch_app", { id }),
+  appIcon: (id: string) => invoke<ProgramIcon | null>("app_icon", { id }),
+  programIcon: (path: string) => invoke<ProgramIcon | null>("program_icon", { path }),
   audit: (limit: number) => invoke<AuditRow[]>("audit_log", { limit }),
   generatePassword: (length: number, symbols: boolean) => invoke<string>("generate_password", { length, symbols }),
   generatePassphrase: (words: number) => invoke<string>("generate_passphrase", { words }),

@@ -152,6 +152,8 @@ fn main() {
             apps::save_app,
             apps::remove_app,
             apps::launch_app,
+            apps::app_icon,
+            apps::program_icon,
             commands::audit_log,
             commands::generate_password,
             commands::generate_passphrase,
