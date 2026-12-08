@@ -588,6 +588,9 @@ export interface PasswordExport {
   skipped: { name: string; reason: string }[];
 }
 
+/** Where a device stands with the vault: approved, asking to join, or removed. */
+export type SyncStanding = "trusted" | "waiting" | "removed";
+
 /** One device in the sync folder. */
 export interface SyncDevice {
   id: string;
@@ -595,6 +598,15 @@ export interface SyncDevice {
   platform: string;
   syncedAt: string;
   thisDevice: boolean;
+  standing: SyncStanding;
+  /** Waiting: this device can check its request and approve it. */
+  canApprove: boolean;
+  /** Waiting: how it asked ("code": with a join code; "key": it already had the vault key). */
+  joinedWith?: "code" | "key";
+  /** Its file in the folder is older than one this device already read. */
+  rolledBack: boolean;
+  /** It hasn't synced for two weeks or more. */
+  stale: boolean;
 }
 
 /** Whether and how this device syncs (null from syncStatus when it doesn't). */
@@ -607,6 +619,10 @@ export interface SyncStatus {
   devices: SyncDevice[];
   /** Why the folder couldn't be read, if it couldn't. */
   problem: string | null;
+  /** This device's standing. */
+  standing: SyncStanding;
+  /** Approved, but the vault's newest key (after a device was removed) hasn't arrived yet. */
+  waitingForKey: boolean;
 }
 
 /** This device syncs (null from syncLast when it doesn't); `last` is its most recent sync. */
@@ -624,6 +640,14 @@ export interface SyncReport {
   deletedEverywhere: number;
   /** The backup made of those secrets first, if any. */
   backup: string | null;
+  /** This device isn't approved yet: it synced nothing and waits for another device to approve it. */
+  waiting: boolean;
+  /** Devices asking to join that this device can approve. */
+  requests: number;
+  /** Rule changes from another device that loosen the rules here, held for review (names). */
+  held: string[];
+  /** Devices whose file in the folder was older than one already read (nothing from them applied). */
+  rolledBack: string[];
 }
 
 /** Secrets deleted on this device whose deletion isn't synced yet (syncPendingDeletions). */
@@ -854,12 +878,17 @@ export const api = {
   syncCreate: (folder: string, name: string) => invoke<SyncReport>("sync_create", { folder, name }),
   syncJoin: (folder: string, name: string, code: string) => invoke<SyncReport>("sync_join", { folder, name, code }),
   syncCode: () => invoke<string>("sync_code"),
+  /** The password of the backups sync makes before deleting secrets; asks who you are first. */
+  syncBackupPassword: () => invoke<string>("sync_backup_password"),
+  /** Approves a device waiting to join; asks who you are first. */
+  syncApprove: (id: string) => invoke<SyncReport>("sync_approve", { id }),
   syncNow: () => invoke<SyncReport>("sync_now"),
   syncPendingDeletions: () => invoke<PendingDeletions>("sync_pending_deletions"),
   syncDeleteMissing: (count: number) => invoke<SyncReport>("sync_delete_missing", { count }),
   syncRestoreMissing: () => invoke<number>("sync_restore_missing"),
   syncRename: (name: string) => invoke<void>("sync_rename", { name }),
-  syncForget: (id: string) => invoke<void>("sync_forget", { id }),
+  /** Removes a device, or turns down one waiting (a new vault key); asks who you are first. */
+  syncForget: (id: string) => invoke<SyncReport>("sync_forget", { id }),
   syncLeave: () => invoke<void>("sync_leave"),
   status: () => invoke<Status>("status"),
   unlock: () => invoke<void>("unlock"),

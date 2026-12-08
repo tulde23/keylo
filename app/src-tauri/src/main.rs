@@ -201,6 +201,8 @@ fn main() {
             sync::sync_create,
             sync::sync_join,
             sync::sync_code,
+            sync::sync_backup_password,
+            sync::sync_approve,
             sync::sync_now,
             sync::sync_pending_deletions,
             sync::sync_delete_missing,

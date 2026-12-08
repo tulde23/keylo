@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use keylo_core::sync::{self, Device, LastSync, PendingDeletions, Report, Status, SyncOptions};
+use keylo_core::sync::{self, Device, FsStore, LastSync, PendingDeletions, Report, Status, SyncOptions};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
@@ -84,11 +84,45 @@ pub async fn sync_join(window: WebviewWindow, app: AppHandle, state: State<'_, A
     Ok(report)
 }
 
-/// The join code is the vault key: an identity check every time, even during a session.
+/// A one-time code for one more device (good for a day): an identity check every time, even
+/// during a session. The device that joins with it waits until you approve it.
 #[tauri::command]
 pub async fn sync_code(window: WebviewWindow) -> Res<String> {
     confirm(&window, "Keylo: show the sync join code").await?;
     blocking(|| sync::join_code(&Device::local())).await
+}
+
+/// The password of the backups sync makes before it deletes secrets (`sync-backups/`): an
+/// identity check every time, like the join code.
+#[tauri::command]
+pub async fn sync_backup_password(window: WebviewWindow) -> Res<String> {
+    confirm(&window, "Keylo: show the sync backup password").await?;
+    blocking(|| sync::backup_password(&Device::local())).await
+}
+
+/// A device's name in the sync folder, for the identity check's message (its id if it isn't listed).
+async fn device_name(id: &str) -> String {
+    let id = id.to_string();
+    let found = {
+        let id = id.clone();
+        blocking(move || Ok(sync::status(&Device::local())?.and_then(|s| s.devices.into_iter().find(|d| d.id == id)).map(|d| d.name)))
+            .await
+            .ok()
+            .flatten()
+    };
+    found.unwrap_or(id)
+}
+
+/// Approves a device that asked to join: it gets the vault key on its next sync. An identity check
+/// every time, then a sync.
+#[tauri::command]
+pub async fn sync_approve(window: WebviewWindow, app: AppHandle, state: State<'_, AppState>, id: String) -> Res<Report> {
+    require_unlocked(&state)?;
+    let name = device_name(&id).await;
+    confirm(&window, &format!("Keylo: approve {name} for sync")).await?;
+    let report = blocking(move || sync::approve(&Device::local(), &id)).await?;
+    announce(&app, &report);
+    Ok(report)
 }
 
 #[tauri::command]
@@ -148,9 +182,21 @@ pub async fn sync_rename(name: String) -> Res<()> {
     blocking(move || sync::rename_device(&Device::local(), &name)).await
 }
 
+/// Removes another device (or turns down one waiting to join): a new vault key that only the
+/// devices left get, so an identity check every time, then a sync.
 #[tauri::command]
-pub async fn sync_forget(id: String) -> Res<()> {
-    blocking(move || sync::forget(&Device::local(), &id)).await
+pub async fn sync_forget(window: WebviewWindow, app: AppHandle, state: State<'_, AppState>, id: String) -> Res<Report> {
+    require_unlocked(&state)?;
+    let name = device_name(&id).await;
+    confirm(&window, &format!("Keylo: remove {name} from sync")).await?;
+    let report = blocking(move || {
+        let dev = Device::local();
+        let config = sync::config(&dev)?.ok_or_else(|| keylo_core::Error::msg("This device doesn't sync yet."))?;
+        sync::remove_device_in(&dev, &FsStore::new(config.folder), &id)
+    })
+    .await?;
+    announce(&app, &report);
+    Ok(report)
 }
 
 #[tauri::command]
