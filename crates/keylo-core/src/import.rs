@@ -152,10 +152,16 @@ pub fn import(store: &SecretStore, types: &SecretTypeCatalog, paths: &[String], 
     // One audit entry for the whole import.
     let _audit = crate::changes::Batch::begin(store.data_dir(), "import");
     let mut result = ImportResult { imported: vec![], skipped: planned.skipped };
+    // Doctor's matching: a file whose value you already have under another name isn't added again.
+    let vault = crate::doctor::Matcher::build(store, types)?;
 
     for mut item in planned.imported {
         if let Some(name) = options.names.get(&item.source_path).map(|n| n.trim()).filter(|n| !n.is_empty()) {
             item.name = name.to_string();
+        }
+        if let Some(other) = same_value_elsewhere(&vault, &item) {
+            result.skipped.push(SkippedFile { source_path: item.source_path, reason: format!("Already in your vault as '{other}'") });
+            continue;
         }
         match import_one(store, types, &item, options) {
             Ok(None) => result.skipped.push(SkippedFile { source_path: item.source_path, reason: format!("'{}' already exists", item.name) }),
@@ -168,6 +174,19 @@ pub fn import(store: &SecretStore, types: &SecretTypeCatalog, paths: &[String], 
         }
     }
     Ok(result)
+}
+
+/// Another secret (not the one this file would replace) that holds the file's value, as it is or
+/// trimmed.
+fn same_value_elsewhere(vault: &crate::doctor::Matcher, item: &ImportItem) -> Option<String> {
+    let value = Zeroizing::new(fs::read(&item.source_path).ok()?);
+    let text = std::str::from_utf8(&value).ok().map(str::trim);
+    let mut found = vault.value(&value, "").to_vec();
+    if let Some(t) = text {
+        found.extend(vault.value(t.as_bytes(), "").iter().cloned());
+    }
+    let full = crate::store::compose_path(item.category.as_deref(), &item.name).unwrap_or_else(|_| item.name.clone());
+    found.into_iter().find(|n| !crate::eq_ic(n, &full))
 }
 
 /// Imports one file. None: skipped (exists); Some(type): imported, with that type (or plain).
@@ -273,5 +292,13 @@ mod tests {
         // A second run skips what exists.
         let again = import(&store, &types, &paths, &ImportOptions::new()).unwrap();
         assert_eq!((again.imported.len(), again.skipped.len()), (0, 4));
+
+        // The same value under another name is skipped too, saying where it is.
+        let other = dir.join("elsewhere");
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join("gh"), "ghp_abc").unwrap();
+        let r = import(&store, &types, &[other.display().to_string()], &ImportOptions::new()).unwrap();
+        assert!(r.imported.is_empty());
+        assert!(r.skipped[0].reason.contains("github-token"), "{:?}", r.skipped[0].reason);
     }
 }
