@@ -1,14 +1,35 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, FileUp, KeyRound } from "lucide-react";
-import { api, type CategorySummary, type PasswordImport } from "../api";
+import { api, type CategorySummary, type ImportChoice, type ImportedLogin, type ImportStatus, type PasswordImport } from "../api";
 import CategoryDropdown from "./CategoryDropdown";
 import type { Run } from "../App";
 import { Modal, useToast } from "./ui";
 
+/** The review tiles: what each kind of row is, and what happens to it by default. */
+const KINDS: { id: ImportStatus; label: string; what: string }[] = [
+  { id: "new", label: "New", what: "Added" },
+  { id: "same", label: "Already have", what: "Skipped, nothing differs" },
+  { id: "newer", label: "Different password", what: "Update yours, old one to history" },
+  { id: "other", label: "Another account", what: "Added with a clearer name" },
+  { id: "dup", label: "Duplicate inside", what: "Combined before import" },
+];
+
+const CHOICE_LABEL: Record<ImportChoice, string> = {
+  add: "Add",
+  skip: "Skip",
+  update: "Update mine",
+  keep: "Keep mine",
+  both: "Keep both",
+  merge: "Combine",
+};
+
 /**
  * Import another password manager's CSV export (Chrome, Edge, Firefox, Bitwarden, 1Password,
- * LastPass, KeePassXC, Apple Passwords): a preview of every login it holds, then the import. The
- * preview never includes passwords.
+ * LastPass, KeePassXC, Apple Passwords). Keylo checks every row against the vault first, the way
+ * Doctor matches (site and username, or the value; never just the name), and you review it: new,
+ * already have, a different password, another account with a name you use, or a duplicate inside
+ * the export, each with a choice. Nothing of yours is written over without a choice. The review
+ * never includes passwords.
  */
 export default function PasswordImportDialog({ initialPath, categories, run, onClose, onImported }: {
   initialPath: string | null;
@@ -20,15 +41,21 @@ export default function PasswordImportDialog({ initialPath, categories, run, onC
   const toast = useToast();
   const [path, setPath] = useState<string | null>(initialPath);
   const [category, setCategory] = useState("");
-  const [overwrite, setOverwrite] = useState(false);
   const [deleteFile, setDeleteFile] = useState(true);
   const [plan, setPlan] = useState<PasswordImport | null>(null);
   const [busy, setBusy] = useState(false);
+  const [filter, setFilter] = useState<ImportStatus | "all">("all");
+  const [picks, setPicks] = useState<Record<number, ImportChoice>>({});
 
   useEffect(() => {
     if (!path) return setPlan(null);
     let current = true;
-    run(() => api.passwordImportPlan(path, category.trim() || null)).then((p) => current && p && setPlan(p));
+    run(() => api.passwordImportPlan(path, category.trim() || null)).then((p) => {
+      if (current && p) {
+        setPlan(p);
+        setPicks({});
+      }
+    });
     return () => { current = false; };
   }, [path, category, run]);
 
@@ -38,35 +65,66 @@ export default function PasswordImportDialog({ initialPath, categories, run, onC
   };
 
   const items = plan?.items ?? [];
-  const existing = items.filter((i) => i.exists).length;
-  const count = overwrite ? items.length : items.length - existing;
+  const choiceOf = (i: ImportedLogin): ImportChoice => picks[i.id] ?? i.choice;
+  const counts = useMemo(() => {
+    const c: Record<ImportStatus, number> = { new: 0, same: 0, newer: 0, other: 0, dup: 0 };
+    for (const i of items) c[i.status] += 1;
+    return c;
+  }, [items]);
+  const totals = useMemo(() => {
+    let adds = 0, updates = 0, skips = 0, combined = 0;
+    for (const i of items) {
+      const c = picks[i.id] ?? i.choice;
+      if (c === "add" || c === "both") adds += 1;
+      else if (c === "update") updates += 1;
+      else if (c === "merge") combined += 1;
+      else skips += 1;
+    }
+    return { adds, updates, skips, combined };
+  }, [items, picks]);
+  const writes = totals.adds + totals.updates;
+  const shown = filter === "all" ? items : items.filter((i) => i.status === filter);
+
+  const summary = [
+    totals.adds && `adds ${totals.adds}`,
+    totals.updates && `updates ${totals.updates} (old passwords kept in history)`,
+    totals.combined && `combines ${totals.combined} duplicate ${totals.combined === 1 ? "row" : "rows"}`,
+    totals.skips && `skips ${totals.skips}`,
+  ].filter(Boolean).join(", ");
 
   const start = async () => {
-    if (!path) return;
+    if (!path || !plan) return;
     setBusy(true);
-    const r = await run(() => api.passwordImport(path, category.trim() || null, overwrite, deleteFile));
+    // Every row's choice, so the import does exactly what the review shows.
+    const choices: Record<number, ImportChoice> = {};
+    for (const i of items) choices[i.id] = choiceOf(i);
+    const r = await run(() => api.passwordImport(path, category.trim() || null, choices, deleteFile));
     setBusy(false);
     if (r) {
-      const skipped = r.items.length - r.imported + r.skipped.length;
-      toast(`Imported ${r.imported === 1 ? "1 login" : `${r.imported} logins`}${skipped ? `, skipped ${skipped}` : ""}.${deleteFile && r.imported ? " The export file was deleted." : ""}`);
+      const added = r.imported - r.updated;
+      const parts = [`Added ${added}`, r.updated ? `updated ${r.updated}` : "", r.skipped.length ? `${r.skipped.length} couldn't be imported` : ""].filter(Boolean);
+      toast(`${parts.join(", ")}.${deleteFile && r.imported ? " The export file was deleted." : ""}`);
       onImported();
       onClose();
     }
   };
 
   return (
-    <Modal title="Import from another password manager" onClose={onClose} wide
+    <Modal title={plan ? `Import from ${plan.format}` : "Import from another password manager"} onClose={onClose} wide
       footer={<>
+        {plan && <span className="import-summary muted small-text">{summary ? `${summary[0].toUpperCase()}${summary.slice(1)}.` : "Nothing to import."} Nothing of yours is written over.</span>}
         <button className="button" onClick={onClose}>Cancel</button>
-        <button className="button primary" disabled={!plan || busy || count === 0} onClick={start}>
-          {busy ? "Importing…" : count === 1 ? "Import 1 login" : `Import ${count} logins`}
+        <button className="button primary" disabled={!plan || busy || writes === 0} onClick={start}>
+          {busy ? "Importing…" : "Import"}
         </button>
       </>}>
-      <p className="muted">
-        Export your passwords as CSV from Chrome, Edge, Firefox, Bitwarden, 1Password, LastPass, KeePassXC or Apple Passwords,
-        then choose the file. Logins keep their website, username, notes and one-time codes; folders become categories.
-        To bring your passkeys from Bitwarden too, export as <strong>JSON</strong> (not the encrypted kind).
-      </p>
+      {!plan && (
+        <p className="muted">
+          Export your passwords as CSV from Chrome, Edge, Firefox, Bitwarden, 1Password, LastPass, KeePassXC or Apple Passwords,
+          then choose the file. Logins keep their website, username, notes and one-time codes; folders become categories.
+          To bring your passkeys from Bitwarden too, export as <strong>JSON</strong> (not the encrypted kind).
+        </p>
+      )}
       <div className="import-pick">
         <button className="button" onClick={pick}><FileUp size={15} /> {path ? "Choose another file…" : "Choose the export…"}</button>
         {path && <span className="mono small-text" title={path}>{path}</span>}
@@ -74,9 +132,60 @@ export default function PasswordImportDialog({ initialPath, categories, run, onC
 
       {plan && (
         <>
-          <p><strong>{plan.format}</strong> export: {items.length === 1 ? "1 login" : `${items.length} logins`}
-            {existing > 0 && <span className="muted"> ({existing} already in Keylo)</span>}
-            {plan.skipped.length > 0 && <span className="muted"> · {plan.skipped.length} rows can't be imported</span>}.</p>
+          <p className="muted small-text">
+            {items.length === 1 ? "1 item" : `${items.length} items`}. Keylo checked each one against your vault by site, username and value, not just the name.
+            {plan.skipped.length > 0 && ` ${plan.skipped.length} ${plan.skipped.length === 1 ? "row can't" : "rows can't"} be imported.`}
+          </p>
+
+          <div className="import-tiles" role="tablist" aria-label="Filter the review">
+            <button role="tab" aria-selected={filter === "all"} className={`import-tile${filter === "all" ? " on" : ""}`} onClick={() => setFilter("all")}>
+              <span className="import-tile-label">All</span>
+              <strong>{items.length}</strong>
+              <small className="muted">In this export</small>
+            </button>
+            {KINDS.map((k) => (
+              <button key={k.id} role="tab" aria-selected={filter === k.id} disabled={counts[k.id] === 0}
+                className={`import-tile tone-${k.id}${filter === k.id ? " on" : ""}`} onClick={() => setFilter(k.id)}>
+                <span className="import-tile-label"><span className="import-dot" aria-hidden />{k.label}</span>
+                <strong>{counts[k.id]}</strong>
+                <small className="muted">{k.what}</small>
+              </button>
+            ))}
+          </div>
+
+          <ul className="import-review" aria-label="Rows to import">
+            {shown.map((i) => {
+              const kind = KINDS.find((k) => k.id === i.status)!;
+              const current = choiceOf(i);
+              return (
+                <li key={i.id} className="import-row">
+                  <div className="import-row-text">
+                    <div className="import-row-title">
+                      <strong>{i.name}</strong>
+                      {i.username && <span className="muted"> · {i.username}</span>}
+                      {i.type !== "login" && <span className="chip chip-soft">{i.type}</span>}
+                      {i.hasOneTimeCode && <span className="chip chip-soft" title="Has a one-time code"><KeyRound size={11} /> code</span>}
+                    </div>
+                    <div className="muted small-text">
+                      {i.note || (i.category ? `Goes in ${i.category}.` : "Goes in the top level.")}
+                    </div>
+                    {i.warnings.map((w) => <div key={w} className="warning small-text"><AlertTriangle size={12} /> {w}</div>)}
+                  </div>
+                  <span className={`import-tag tone-${i.status}`}>{kind.label}</span>
+                  {i.choices.length > 1 && (
+                    <div className="seg import-choice" role="radiogroup" aria-label={`What to do with ${i.name}`}>
+                      {i.choices.map((c) => (
+                        <button key={c} role="radio" aria-checked={current === c} className={`seg-option${current === c ? " on" : ""}`}
+                          onClick={() => setPicks((p) => ({ ...p, [i.id]: c }))}>
+                          {i.status === "same" && c === "add" ? "Add anyway" : CHOICE_LABEL[c]}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
 
           <div className="form-grid">
             <div className="form-row">
@@ -85,41 +194,13 @@ export default function PasswordImportDialog({ initialPath, categories, run, onC
             </div>
           </div>
 
-          <div className="table-card pm-preview">
-            <table className="table">
-              <thead><tr><th>Name</th><th>Username</th><th>Website</th><th>Folder</th></tr></thead>
-              <tbody>
-                {items.map((i) => (
-                  <tr key={i.name} className={i.exists && !overwrite ? "muted" : undefined}>
-                    <td>
-                      <strong>{i.name}</strong>
-                      {i.type !== "login" && <span className="chip chip-soft"> {i.type}</span>}
-                      {i.hasOneTimeCode && <span className="chip chip-soft" title="Has a one-time code"> <KeyRound size={11} /> code</span>}
-                      {i.exists && <span className="chip chip-soft">{overwrite ? "replaces existing" : "exists, skipped"}</span>}
-                      {i.warnings.map((w) => <div key={w} className="warning small-text"><AlertTriangle size={12} /> {w}</div>)}
-                    </td>
-                    <td>{i.username ?? ""}</td>
-                    <td className="mono small-text">{i.url ?? ""}</td>
-                    <td>{i.category ?? ""}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
           {plan.skipped.length > 0 && (
             <details className="small-text">
               <summary>{plan.skipped.length} rows won't be imported</summary>
-              <ul>{plan.skipped.map((s) => <li key={s.row}>Row {s.row}{s.title ? ` (${s.title})` : ""}: {s.reason}</li>)}</ul>
+              <ul>{plan.skipped.map((s) => <li key={`${s.row}:${s.title}`}>Row {s.row}{s.title ? ` (${s.title})` : ""}: {s.reason}</li>)}</ul>
             </details>
           )}
 
-          {existing > 0 && (
-            <label className="check">
-              <input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} />
-              <span>Replace the {existing === 1 ? "login" : `${existing} logins`} Keylo already has with the same name</span>
-            </label>
-          )}
           <label className="check">
             <input type="checkbox" checked={deleteFile} onChange={(e) => setDeleteFile(e.target.checked)} />
             <span>Delete the export file afterwards: it holds every password in plain text</span>
