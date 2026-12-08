@@ -35,11 +35,13 @@ pub fn add_command(keylo_exe: &str, token: &str) -> String {
 }
 
 /// Replaces any "keylo" server with one that runs `keylo_exe mcp` with `token` as its access key, in a
-/// **sealed** context (`KEYLO_NO_AMBIENT=1`). The key goes into Claude Code's user config
-/// (~/.claude.json), which only this account can read.
+/// **sealed** context (`KEYLO_NO_AMBIENT=1`). Claude Code's user config (~/.claude.json) gets a
+/// reference to the key, which only Keylo on this computer, for this user, can turn back into it.
 pub fn register(keylo_exe: &str, token: &str) -> Result<()> {
     let cli = find_cli().ok_or_else(|| Error::msg("Claude Code ('claude') wasn't found on PATH."))?;
     run(&cli, &["mcp", "remove", SERVER_NAME, "--scope", "user"], true)?;
+    // ~/.claude.json gets a reference to the key, not the key (see access::store_reference).
+    let token = access::store_reference(token).unwrap_or_else(|_| token.to_string());
     let env = format!("{}={token}", access::ENVIRONMENT_VARIABLE);
     let sealed = format!("{}=1", crate::gate::SEALED_ENV);
     run(&cli, &["mcp", "add", SERVER_NAME, "--scope", "user", "--env", &env, "--env", &sealed, "--", keylo_exe, "mcp"], false)

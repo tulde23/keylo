@@ -144,7 +144,11 @@ struct Sealed {
 
 impl SqliteVault {
     pub fn new(path: PathBuf, os_key: Box<dyn OsKey>) -> Self {
-        SqliteVault { path, os_key, opened: Mutex::new(None), single_file: false }
+        let vault = SqliteVault { path, os_key, opened: Mutex::new(None), single_file: false };
+        // Every Keylo process that starts clears a shared session that has run out (or can't be read),
+        // so an expired unlock doesn't sit on disk until the next lock.
+        vault.sweep_session();
+        vault
     }
 
     /// A vault kept in one self-contained file (see `single_file`).
@@ -555,27 +559,39 @@ impl SqliteVault {
         self.path.with_file_name("keylo-session.bin")
     }
 
-    /// The unlocked vault key from the shared session file, if it's there and unexpired.
+    /// The unlocked vault key from the shared session file, if it's there and unexpired. A file that's
+    /// expired, unreadable, in another format, or that claims a session longer than any Keylo writes
+    /// is deleted.
     fn session_key(&self) -> Result<Option<Zeroizing<Vec<u8>>>> {
         let path = self.session_path();
         let Ok(sealed) = std::fs::read(&path) else { return Ok(None) };
-        let Ok(plain) = self.os_key.unprotect(&sealed) else { return Ok(None) };
-        if plain.len() != 40 {
-            return Ok(None);
+        let now = chrono::Utc::now().timestamp_millis();
+        match self.os_key.unprotect(&sealed).ok().and_then(|plain| session_from(&plain, now)) {
+            Some(key) => Ok(Some(key)),
+            None => {
+                let _ = std::fs::remove_file(&path);
+                Ok(None)
+            }
         }
-        let expires = i64::from_le_bytes(plain[..8].try_into().unwrap());
-        if chrono::Utc::now().timestamp_millis() >= expires {
-            let _ = std::fs::remove_file(&path);
-            return Ok(None);
-        }
-        Ok(Some(Zeroizing::new(plain[8..].to_vec())))
     }
 
-    /// Shares the unlocked vault key with other Keylo processes: OS-sealed, with an expiry.
+    /// Deletes the shared session file if it has run out (or can't be read). The app runs this on a
+    /// timer too, so an expired unlock is gone within a minute even when nothing else reads it.
+    pub fn sweep_session(&self) {
+        if !self.single_file && self.session_path().exists() {
+            let _ = self.session_key();
+        }
+    }
+
+    /// Shares the unlocked vault key with other Keylo processes: OS-sealed, with an expiry and the time
+    /// it was made (both inside the sealed, authenticated blob). At most an hour.
     fn write_session_key(&self, vault_key: &[u8]) -> Result<()> {
-        let minutes: i64 = std::env::var("KEYLO_VAULT_CACHE_MINUTES").ok().and_then(|m| m.parse().ok()).unwrap_or(15);
-        let expires = chrono::Utc::now().timestamp_millis() + minutes * 60_000;
-        let mut plain = Zeroizing::new(expires.to_le_bytes().to_vec());
+        let minutes: i64 = std::env::var("KEYLO_VAULT_CACHE_MINUTES").ok().and_then(|m| m.parse().ok()).unwrap_or(15).clamp(1, SESSION_MAX_MINUTES);
+        let now = chrono::Utc::now().timestamp_millis();
+        let expires = now + minutes * 60_000;
+        let mut plain = Zeroizing::new(SESSION_MAGIC.to_vec());
+        plain.extend_from_slice(&expires.to_le_bytes());
+        plain.extend_from_slice(&now.to_le_bytes());
         plain.extend_from_slice(vault_key);
         let sealed = self.os_key.protect(&plain)?;
         let path = self.session_path();
@@ -609,6 +625,24 @@ impl SqliteVault {
         }
         bail!("Keylo's vault is locked. Unlock it in the Keylo app, or set KEYLO_PASSPHRASE.");
     }
+}
+
+/// The shared session's format: this tag, the expiry and the time it was made (ms since 1970, LE), the key.
+const SESSION_MAGIC: &[u8; 4] = b"KSS2";
+/// The longest a shared session lasts, whatever `KEYLO_VAULT_CACHE_MINUTES` says.
+const SESSION_MAX_MINUTES: i64 = 60;
+
+/// The vault key from a session file's unsealed contents, if it's live at `now` (ms). A session made in
+/// the future, or one that would outlast the longest Keylo writes, is refused. (The first format, 40
+/// bytes without the tag, is no longer read: it just means unlocking once more after an update.)
+fn session_from(plain: &[u8], now: i64) -> Option<Zeroizing<Vec<u8>>> {
+    if plain.len() != 4 + 8 + 8 + 32 || &plain[..4] != SESSION_MAGIC {
+        return None;
+    }
+    let expires = i64::from_le_bytes(plain[4..12].try_into().ok()?);
+    let made = i64::from_le_bytes(plain[12..20].try_into().ok()?);
+    let live = made <= now + 60_000 && now < expires && expires - made <= SESSION_MAX_MINUTES * 60_000;
+    live.then(|| Zeroizing::new(plain[20..].to_vec()))
 }
 
 fn parse_time(s: &str) -> Option<DateTime<Utc>> {
@@ -1283,6 +1317,45 @@ mod tests {
         assert!(locked.unlock("the wrong passphrase").is_err());
         locked.unlock(PASS).unwrap();
         assert_eq!(locked.read("Keylo:a").unwrap().unwrap().blob.as_slice(), inline(b"secret").as_slice());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // The finding: keylo-session.bin (the unlocked vault key, OS-sealed) stayed on disk past its
+    // expiry until something happened to read it. Now any Keylo that starts deletes it, a forged
+    // long-lived one is refused, and the lifetime is capped.
+    #[test]
+    fn an_expired_or_overlong_shared_session_is_refused_and_swept() {
+        let now = 1_000_000_000i64;
+        let make = |expires: i64, made: i64| {
+            let mut p = SESSION_MAGIC.to_vec();
+            p.extend_from_slice(&expires.to_le_bytes());
+            p.extend_from_slice(&made.to_le_bytes());
+            p.extend_from_slice(&[7u8; 32]);
+            p
+        };
+        assert!(session_from(&make(now + 60_000, now), now).is_some());
+        assert!(session_from(&make(now - 1, now - 60_000), now).is_none(), "expired");
+        assert!(session_from(&make(now + 61 * 60_000, now), now).is_none(), "longer than Keylo writes");
+        assert!(session_from(&make(now + 60_000, now + 10 * 60_000), now).is_none(), "made in the future");
+        let mut old = (now + 60_000).to_le_bytes().to_vec();
+        old.extend_from_slice(&[7u8; 32]);
+        assert!(session_from(&old, now).is_none(), "the first format");
+
+        let (dir, v) = temp("sweep");
+        let path = dir.join("keylo.db");
+        v.write("Keylo:a", &inline(b"secret"), None, None, &attrs("x")).unwrap();
+        v.set_passphrase(None, Some(PASS)).unwrap();
+        let session = v.session_path();
+        assert!(session.is_file());
+        // Rewrite it as expired (sealed as Keylo would), then start another Keylo: it's gone.
+        let sealed = v.os_key.protect(&make(now, now - 60_000)).unwrap();
+        std::fs::write(&session, sealed).unwrap();
+        let _other = SqliteVault::new(path.clone(), Box::new(TestKey));
+        assert!(!session.exists(), "an expired session is deleted when Keylo starts");
+        // An unreadable one too.
+        std::fs::write(&session, b"garbage").unwrap();
+        v.sweep_session();
+        assert!(!session.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

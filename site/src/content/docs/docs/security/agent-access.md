@@ -28,7 +28,12 @@ anything outside the agent's grant happens. The agent can name a secret and use 
 ## Access keys
 
 An access key is presented in `KEYLO_ACCESS_KEY`. Keylo stores only its SHA-256 hash; the token is
-shown once. A key lets a tool **use** secrets in an action Keylo performs. It can never read a value
+shown once. When Keylo connects an app (`--add-to-claude`, or **Agents** in the app), the app's
+settings get a **reference** (`kylref_…`), not the key. The key itself is sealed by the OS for your
+account in Keylo's data folder (`key-refs/`), and the MCP server looks it up when it starts. A
+settings file that ends up in a dotfiles repo, a backup or a bug report doesn't carry a working key,
+and revoking the key deletes the sealed copy. A program running as you on the same computer can
+still use the reference the way the app does. A key lets a tool **use** secrets in an action Keylo performs. It can never read a value
 back: printing, copying or exporting always needs you in person. So even a fully compromised agent
 with a broad key can't pull a raw value out through Keylo.
 
@@ -229,6 +234,12 @@ the credential with it, and limits what it can do with one.
 ## A sealed MCP server
 
 An agent registered with `--add-to-claude`, or started inside [`keylo shell`](/docs/keylo-shell/),
-gets a **sealed** MCP server. It can't ride your session unlock, and anything outside its key is
-denied outright, with no approval dialog. In a sandbox, `search_secrets` shows only the key's secrets,
-so out-of-scope names aren't revealed either.
+gets a **sealed** MCP server. The server can't ride your session unlock, and anything outside its key
+is denied outright, with no approval dialog. In a sandbox, `search_secrets` shows only the key's
+secrets, so out-of-scope names aren't revealed either.
+
+The seal covers the MCP server. The agent's own shell (Claude Code's Bash tool, say) is a separate
+door: it can run `keylo` itself. Keylo spots [commands an agent starts](/docs/security/unlocking/#commands-an-agent-starts)
+and makes them ask for a fresh check before using a value, instead of riding your session. That
+check is based on signals a determined program can hide, so inside `keylo shell` the seal also rides
+the sandbox's key, its lock record and (on Windows) its job object.

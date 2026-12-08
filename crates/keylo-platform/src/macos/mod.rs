@@ -403,6 +403,12 @@ pub(crate) fn unlock_store() -> Result<Option<String>> {
     }
 }
 
+pub(crate) fn sweep_session() {
+    if file_vault().is_none() {
+        vault().sweep_session();
+    }
+}
+
 /// `keylo lock`: ends the session and locks the vault (the passphrase file vault, or a master-passphrase
 /// Keychain vault).
 pub(crate) fn lock() {
@@ -886,6 +892,18 @@ impl ProcessAncestry for PsAncestry {
             next = Some(parent);
         }
         chain
+    }
+    fn is_running(&self, pid: u32) -> Option<bool> {
+        // kill(pid, 0): 0 = running; EPERM = running as someone else; ESRCH = gone.
+        let r = unsafe { libc::kill(pid as libc::pid_t, 0) };
+        if r == 0 {
+            return Some(true);
+        }
+        match std::io::Error::last_os_error().raw_os_error() {
+            Some(libc::ESRCH) => Some(false),
+            Some(libc::EPERM) => Some(true),
+            _ => None,
+        }
     }
 }
 

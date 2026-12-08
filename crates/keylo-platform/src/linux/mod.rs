@@ -435,6 +435,9 @@ impl ProcessAncestry for ProcAncestry {
         }
         chain
     }
+    fn is_running(&self, pid: u32) -> Option<bool> {
+        Some(std::path::Path::new(&format!("/proc/{pid}")).exists())
+    }
 }
 
 // ---------------------------------------------------------------------------- clipboard

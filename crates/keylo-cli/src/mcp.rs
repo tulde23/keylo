@@ -637,7 +637,7 @@ impl Server {
             if argv[0].contains(['$', '%']) {
                 tool_fail!("A secret limited to specific commands needs the program named literally, not through a variable ('{}').", argv[0]);
             }
-            if let Err(why) = runner::locked_command_check(&argv) {
+            if let Err(why) = runner::locked_command_check(&argv, dir.as_deref().map(std::path::Path::new)) {
                 tool_fail!("{why}");
             }
         }
@@ -678,12 +678,13 @@ impl Server {
             let Some(argv) = keylo_core::command::direct_argv(&command, &lookup) else {
                 tool_fail!("Couldn't parse the command as a single invocation.");
             };
-            // Re-check after expansion: a value cmd.exe would interpret can't go to a batch file.
-            if let Err(why) = runner::locked_command_check(&argv) {
-                tool_fail!("{why}");
-            }
-            let Some(exe) = runner::resolve(&argv[0]) else { tool_fail!("'{}' wasn't found on PATH.", argv[0]) };
-            run_child(runner::build(&exe, &argv[1..]), &argv[0], dir.as_deref(), &environment, timeout)
+            // Re-check after expansion (a value cmd.exe would interpret can't go to a batch file), and
+            // start the pinned program with its hardening (runner::locked_launch).
+            let launch = match runner::locked_launch(&argv, dir.as_deref().map(std::path::Path::new)) {
+                Ok(l) => l,
+                Err(why) => tool_fail!("{why}"),
+            };
+            run_child(launch.command(), &argv[0], dir.as_deref(), &environment, timeout)
         } else {
             shell_command(&shell, &command).and_then(|cmd| run_child(cmd, &shell, dir.as_deref(), &environment, timeout))
         };
