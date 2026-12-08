@@ -898,9 +898,14 @@ pub fn merge(store: &SecretStore, types: &SecretTypeCatalog, dir: &Path, keeper:
                 d
             }
         };
-        draft.egress = Some(egress);
-        draft.commands = Some(commands);
-        draft.visibility = Some(visibility.unwrap_or_default());
+        // Rules changed outside Keylo stay as they are (denied) rather than be signed by a combine.
+        if !kept.info.policy_tampered {
+            draft.egress = Some(egress);
+            draft.commands = Some(commands);
+            draft.visibility = Some(visibility.unwrap_or_default());
+        } else {
+            (draft.egress, draft.commands, draft.visibility) = (None, None, None);
+        }
         if !history.is_empty() {
             outcome.kept_in_history = history.len();
             history.extend(crate::history::read(&kept.value));
