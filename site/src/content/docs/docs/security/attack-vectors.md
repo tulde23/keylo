@@ -1,155 +1,293 @@
 ---
-title: Attack vectors
-description: The realistic ways secrets get lost, and which of Keylo's layers stops each.
+title: Threat model
+description: Who might go after your secrets, what each attacker can try, what stops them in Keylo, what's left, and how to close the gap.
 ---
 
-For each realistic way secrets get lost, which layer is the defense, where's the gap, and how do you
-harden it?
+This page walks through every realistic attacker, one at a time: what they can try, which part of
+Keylo stops them, what's still possible, and what you can do about it. The deeper pages explain how
+each defense works.
 
-## The disk or laptop is stolen (powered off)
+No secrets manager is unbreakable. Malware with full control of an unlocked device can read what you
+can read, and a stolen device in the right hands with your passcode opens like it does for you. The
+goal is to make every other attack fail, to make the remaining ones need a lot, and to be honest
+about where the lines are. The [known limits](#known-limits) are collected at the end.
 
-- **Defense:** encryption at rest. A vault sealed by your OS needs your account; a vault file needs
-  its passphrase; a mobile vault needs the device's secure hardware and your screen lock.
-- **Gap:** a weak passphrase on a vault file, or an attacker who can also sign in as you.
-- **Harden:** add a **master passphrase** (`keylo passphrase set`), so even a signed-in or cloned disk
-  needs it.
+## At a glance
 
-## Someone grabs your unlocked computer
+| Attacker | Outcome with Keylo set up well |
+|---|---|
+| [Stolen laptop, powered off](#a-stolen-laptop-powered-off) | Stopped by encryption at rest |
+| [Stolen phone, locked](#a-stolen-phone-locked) | Stopped by the phone's secure hardware and screen lock |
+| [Someone at your unlocked computer](#someone-at-your-unlocked-computer) | Stopped by the identity check and short sessions |
+| [Someone with your unlocked phone](#someone-with-your-unlocked-phone) | Limited by auto-lock; your passcode opens Keylo |
+| [A misbehaving AI agent](#a-misbehaving-ai-agent) | Limited to the secrets, sites and tools you allowed |
+| [A program running as you](#a-program-running-as-you) | Bounded while locked; the same-user ceiling while unlocked |
+| [Malware with admin or root](#malware-with-admin-or-root) | Not stoppable by any app |
+| [A malicious app on your phone](#a-malicious-app-on-your-phone) | Stopped: Keylo only answers the system's own requests |
+| [A phishing site or look-alike app](#a-phishing-site-or-look-alike-app) | Stopped by exact site and app matching |
+| [A hostile network](#a-hostile-network) | Stopped by HTTPS-only and end-to-end encryption |
+| [Your cloud storage account](#your-cloud-storage-account) | Can't read or change anything; can delay sync |
+| [A leaked join code](#a-leaked-join-code) | Gets nothing without your approval |
+| [A lost or compromised paired device](#a-lost-or-compromised-paired-device) | Cut off by removing it; it keeps what it had |
+| [Shoulder-surfing and the clipboard](#shoulder-surfing-and-the-clipboard) | Values hidden; copies clear themselves |
+| [Copies elsewhere](#copies-elsewhere) | Encrypted; headless servers need care |
 
-- **Defense:** the identity check, a short session, and locking when the screen locks (by the app at
-  once, or by the next `keylo` command when the app isn't running). In **Always** mode, every use
-  asks again.
-- **Gap:** `hello = never`, or a very long session.
-- **Harden:** `keylo config hello session` and a short `session-minutes`.
+## Devices
 
-## A program running in your unlocked session
+### A stolen laptop, powered off
 
-Any code running under your account, whether malware or an agent you started, shares your identity.
-The identity check proves "the person unlocked recently", not "this caller is the person". While the
-vault is unlocked, Keylo **can't tell your own process from one you started**. That's a ceiling for any
-local secrets manager, and Keylo is built around it:
+The thief has your disk, or a copy of it.
 
-- **An agent's own commands don't ride your session.** A `keylo` command an agent started (its
-  markers, its process, or no terminal at all) asks for a fresh check to use a value. See
-  [Commands an agent starts](/docs/security/unlocking/#commands-an-agent-starts).
-- **Reveal is never ambient.** Showing or copying a value needs a fresh check every time. Access keys
-  can never read a value. The one exception is a run of an [app Keylo starts](/docs/launch-apps/):
-  you approve each start, its program is pinned by a fingerprint, and its key ends when it closes.
-- **Bulk reveal isn't on the command line.** Plain-text export and bulk import are in the app only.
-- **Use is bounded.** Command allowlists apply to `keylo run` and `run_with_secrets` alike, before the
-  value is read; the program is pinned to where it was, options that would make it run another
-  program are refused, and output is redacted when it's captured.
-- **Every rule change asks.** A process can't silently strip a rule and walk through it, and there's
-  no MCP tool that changes anything. Changes to secrets ask too, but after you approve one, more go
-  through for a few minutes (the [change window](/docs/security/unlocking/#changes-in-a-row)). In that
-  time a process running as you could add, edit or delete secrets, never read them or touch a rule.
-  `keylo config change-window-minutes 0` closes that gap.
-- **Edits behind Keylo's back don't count.** Policy is [signed](/docs/security/signed-policy/).
-  Deleting the signing key or the signatures doesn't turn that off: a record in the vault keeps
-  protection on, and the settings fall back to their most restrictive. Putting back an older signed
-  copy is caught by its counter. Turning protection off takes your approval.
-- **Run the agent sandboxed.** [`keylo shell`](/docs/security/command-isolation/#the-sandbox) makes it a
-  lesser principal that can't ride your unlock, without your exported credentials, with your credential
-  folders hidden and its network limited.
-- **Gap:** the agent checks are signals: a program that hides them (clears its environment, fakes a
-  terminal, detaches) looks like you and rides the session. A secret with no command allowlist can
-  still be fed to any program while the vault is unlocked; that same process can read your other
-  on-disk credentials with or without Keylo, and edit the settings files of the programs on an
-  allowlist; on Windows the sandbox has no file isolation yet, its network proxy is cooperative, and
-  a program started for it by a Windows service runs outside it; with only
-  **basic** policy signing, malware aimed at Keylo could re-sign policy, and with sync on, it could
-  use this device's sync keys to vouch for looser rules here, or send tighter ones to your other
-  devices (see [Signed policy](/docs/security/signed-policy/#sync)). It could also approve a device
-  that asks to join, or remove one of yours (see [Attacks on sync](#attacks-on-sync)).
-- **Harden:** set command rules on every secret an agent can reach; prefer `hello = always` or a
-  short session; give agents their own scoped, expiring key; run them in `keylo shell`; set a master
-  passphrase so a locked vault is closed.
+- **What stops them:** [encryption at rest](/docs/security/encryption/). The vault is AES-256-GCM
+  with a per-row and whole-vault integrity check. Its key is sealed by your operating system (DPAPI
+  on Windows, the Keychain on macOS, your desktop keyring on Linux), so the thief
+  also needs to sign in as you. With a **master passphrase**, they need that too (Argon2id).
+- **The session file:** while a passphrase-protected vault is unlocked, the command line shares a
+  short session sealed by your OS. Its expiry is sealed inside it, so it can't be stretched, and Keylo
+  deletes expired ones on every start and every 30 seconds while the app runs. It lasts 15 minutes by
+  default and never more than 60.
+- **What's left:** without a master passphrase, the vault is only as strong as your OS password. A
+  weak passphrase can be guessed offline.
+- **Harden:** `keylo passphrase set` with a long passphrase, and full-disk encryption (BitLocker,
+  FileVault, LUKS).
 
-## A compromised AI agent or tool
+### A stolen phone, locked
 
-An agent you gave a key misbehaves: prompt-injected, or buggy.
+- **What stops them:** the vault key is wrapped by the phone's secure hardware (the Secure Enclave on
+  iPhone and iPad, StrongBox or the Keystore on Android), only works on that device, and needs your
+  fingerprint, face or passcode. It's left out of iCloud and Google backups.
+- **What's left:** someone who knows your passcode. The passcode opens Keylo just like your
+  fingerprint, and they could add their own fingerprint later.
+- **Harden:** a long passcode, not a 4-digit one. See [the phone app](/docs/mobile-app/).
 
-- **Defense:** the key is use-only, scoped and expiring. Values are kept out of its view and redacted
-  from what comes back. Egress and command allowlists bound where a used value can go. "Always ask"
-  environments can't be released by a key.
-  An approval covers only the exact command or address you saw, and redirects are never followed.
-  Allowlists check the host the request actually goes to (a URL like `https://evil.com?@api.github.com/`
-  is refused), and a secret only travels over HTTPS.
-- **Gap:** scope **all**, no expiry, or a reachable secret with no allowlist. Redaction catches an
-  accidental echo, not a value a program is coaxed into writing to a file or a socket.
-- **Harden:** scope and expire the key; set allowlists on every secret it can reach, naming the tool
-  itself rather than a launcher like `npx` or `bash`; set cards, bank
-  details and ID documents to [Keylo app only](/docs/app-only/) so no key can reach them (they are by
-  default). The security score and the password check nudge you.
+### Someone at your unlocked computer
 
-## Shoulder-surfing and the clipboard
+- **What stops them:** the [identity check](/docs/security/unlocking/) (Windows Hello, Touch ID or
+  your passphrase) before any value is shown or copied, a short session, and locking when the screen
+  locks. The app locks at once; without the app, the next `keylo` command ends the session if the
+  screen was locked. In **Always** mode, every use asks.
+- **What's left:** `hello = never`, a long session, or a lock followed by an unlock with no `keylo`
+  command in between while the app isn't running.
+- **Harden:** `keylo config hello session` and a short `session-minutes`. Keep the app running.
 
-- **Defense:** values stay hidden until you approve; copies clear themselves (30 seconds by default)
-  and skip clipboard history and cloud clipboards. On mobile, copies are marked sensitive and stay
-  on the device.
+### Someone with your unlocked phone
+
+- **What stops them:** Keylo locks after its timeout in the background, even if it's never reopened.
+  Its screen is hidden from screenshots, screen recordings and the app switcher.
+- **What's left:** on iPhone, iOS suspends apps after about 30 seconds in the background, so a
+  longer lock time is cut to that. Your passcode opens Keylo.
+- **Harden:** a short lock time.
+
+## Agents and programs on your computer
+
+### A misbehaving AI agent
+
+An agent you gave a key is prompt-injected, or buggy, and tries to use or leak your secrets. See
+[Agent access](/docs/security/agent-access/).
+
+- **Use, never see.** Access keys can use a secret, never read it. No tool returns a value. Values,
+  and the encoded forms Keylo itself produces (Basic auth, URL-encoded, JSON-escaped), are replaced
+  with `[keylo:name]` in anything that comes back.
+- **Scope.** A key covers only the secrets you chose. Anything else asks you, with the exact command
+  or address. An approval covers only that exact request; a different command or address asks again.
+  "Always ask" environments ask every time.
+- **Only your sites.** [Egress rules](/docs/egress-and-command-rules/) are checked on the address the
+  request really goes to, parsed by the same code that sends it. Addresses with a user name in them
+  (`https://evil.com?@api.github.com/`) are refused. Secrets only travel over HTTPS, except to your
+  own computer. Paths are normalized, so `/repos/../admin` doesn't pass a `/repos` rule. Redirects are
+  never followed; the agent gets the new address and has to make a new call, which is checked again.
+- **Only your tools.** [Command rules](/docs/security/command-isolation/) run the program directly,
+  with no shell, so nothing can be chained on. The program is pinned to the path where you allowed
+  it; a copy planted earlier on your `PATH` is refused. Options that make a tool run another program
+  (`git -c`, `--upload-pack`, `ssh -o ProxyCommand`, npm install scripts, and more) are refused, and
+  variables that load code are removed.
+- **Its own shell.** An agent running `keylo run` in its own terminal doesn't ride your unlocked
+  session: when Keylo sees an agent's markers, an agent among the parent processes, or no terminal
+  at all, using a value needs a fresh check.
+- **Its settings file.** Connected agents get a reference to their key, not the key itself; the key
+  stays sealed by your OS.
+- **What's left:** a key with scope **all** and no expiry, or a secret with no rules. Redaction
+  catches values in output, not a value a program is coaxed into writing to a file. An allowed site
+  that echoes a value somewhere else.
+- **Harden:** scope and expire every key; put site and tool rules on every secret an agent can
+  reach, naming the tool itself rather than `npx` or `bash`; keep cards, bank details and IDs
+  [app only](/docs/app-only/) (the default); run agents in [`keylo shell`](/docs/keylo-shell/).
+
+### A program running as you
+
+Malware, or an agent you started outside `keylo shell`, running under your own account.
+
+Any code running as you shares your identity. The identity check proves "you were here recently",
+not "this program is you". While the vault is unlocked, Keylo **can't tell your own program from one
+you started**. That's a ceiling for every local secrets manager, and Keylo is built around it:
+
+- **Reveal is never ambient.** Showing or copying a value needs a fresh check from the command line.
+  Plain-text export and bulk import are in the app only.
+- **Agents don't ride your session** (above), and every rule change asks.
+- **The change window.** After you approve a change to a secret, more changes go through for a
+  minute ([change window](/docs/security/unlocking/#changes-in-a-row)). In that time a program could
+  add, edit or delete secrets, never read them or touch a rule. `keylo config change-window-minutes
+  0` closes it.
+- **Edits behind Keylo's back don't count.** Access keys and rules are
+  [signed](/docs/security/signed-policy/). Deleting the signing key or the signatures falls back to
+  the most restrictive settings, because a record inside the vault keeps protection on. Putting back
+  an older signed copy is caught by its counter. Turning protection off takes your approval.
+- **`keylo shell`.** Runs an agent as a [lesser principal](/docs/security/command-isolation/#the-sandbox)
+  that can't ride your unlock, without your exported credentials, with credential folders hidden.
+  On Windows, it runs in a job it can't leave, and its lock records can't be deleted while it runs.
+- **What's left:** the agent checks are signals; a program that hides them looks like you. A secret
+  with no command rule can be used by any program while the vault is unlocked. On Windows,
+  `keylo shell` has no file isolation, its network limit relies on the program honoring the proxy,
+  and a program started through Task Scheduler, WMI or COM runs outside it. On a computer with sync,
+  malware could use this device's keys to approve or remove a device. With **basic** policy signing,
+  malware aimed at Keylo could re-sign policy.
+- **Harden:** `hello = always` or a short session; command rules on every secret an agent can reach;
+  scoped, expiring keys; `keylo shell`; presence-level policy signing; a master passphrase so a locked
+  vault is closed.
+
+### Malware with admin or root
+
+- **What it can do:** read any process's memory, unseal anything your OS seals for you, install a
+  keylogger, and watch you unlock.
+- **What stops it:** nothing in any app. Keylo's values are only in memory while used, and a locked
+  vault with a master passphrase stays closed until you type it, but the next time you unlock,
+  it's there.
+- **Harden:** keep your OS updated, don't run as admin day to day, and treat a compromised computer
+  as compromised: rebuild it, then change your important passwords from a clean device.
+
+## Phones
+
+### A malicious app on your phone
+
+Another app tries to get Keylo to fill your passwords into it, or to sign in with your passkey.
+
+- **What stops it:** Keylo's fill screen only answers requests that Android or iOS made for it. A
+  request another app forges is refused. The import screen used to move logins to another password
+  manager accepts only a real import request.
+- **Matching:** an app is matched by its package name *and* signing certificate. A website address
+  counts only when it comes from a browser Keylo recognizes. A login guessed from an app's name
+  (`com.paypal.something`) shows as **Possible match** and never fills in one tap. "You chose it
+  here before" is remembered per app and certificate.
+- **Passkeys:** an app gets a site's passkey only if the site's `assetlinks.json` lists that app and
+  certificate, or you confirm it's the real app once.
+- **Web profiles** (name, email, address) fill without unlocking only into a recognized browser or an
+  app you've filled before.
+- **What's left:** you confirming a look-alike app.
+- **Harden:** install apps from their real publishers; read the **Possible match** and "can't confirm
+  this app" warnings.
+
+### A phishing site or look-alike app
+
+- **What stops it:** logins are matched to the site you saved them for, grouped by the
+  [Public Suffix List](https://publicsuffix.org/). That means `evil.github.io` doesn't match a login
+  for `victim.github.io`, and `bank.com.evil.net` doesn't match `bank.com`. On iPhone, the system
+  tells Keylo the site; on Android, only recognized browsers can. Passkeys are tied to the site by
+  design.
+- **What's left:** a login saved for the wrong site, or you picking a login by hand on a phishing page.
+- **Harden:** use passkeys where a site offers them. If Keylo doesn't suggest a login on a page
+  you expected it to, stop and check the address.
+
+## Network and cloud
+
+### A hostile network
+
+Public Wi-Fi, a compromised router, or anyone on the path.
+
+- **What stops it:** secrets only go over HTTPS (TLS with a post-quantum key exchange, see
+  [Post-quantum](/docs/security/post-quantum/)). Plain `http://` is refused except to your own
+  computer. Sync files are encrypted end to end before they leave your device, and pairing moves
+  nothing over the network: you carry the code yourself.
+- **What's left:** a site you allowed that is itself compromised.
+
+### Your cloud storage account
+
+Sync goes through a folder you pick (OneDrive, Dropbox, iCloud Drive, Google Drive). Anyone with that
+account, or the provider itself, can read, change, delete or hold back the files there. Keylo treats
+the folder as untrusted. See [Sync](/docs/sync/).
+
+- **Reading:** everything is encrypted with AES-256-GCM before it's written. The folder never holds
+  the key. Names, values, rules and device names are all inside the encryption.
+- **Changing:** every device file is signed by the device that wrote it, and checked against a
+  signed list of your devices (the roster). A forged file, or one device's file written over
+  another's, is ignored.
+- **Rolling back:** every device file has a sequence number. An older copy put back is refused and
+  reported. A device that hasn't synced in 14 days is flagged, since held-back files look like that.
+- **Far-future versions:** a change dated more than a day ahead is ignored, so nobody can pin a
+  secret forever with a huge version.
+- **What's left:** the provider can see how many devices you have, roughly how big your vault is,
+  and when you sync. It can stop sync by deleting the folder. On Android with Google Drive, Keylo
+  needs access to your Drive files to find the folder.
+
+### A leaked join code
+
+- **What stops it:** a join code works once, for one device, and expires after 24 hours. It only lets
+  a device ask to join. It gets nothing until you approve it, after an identity check, on a device
+  you already trust.
+- **What's left:** you approving a device you don't recognize.
+- **Harden:** never send a join code over email or chat. Approve only a device whose name you expect,
+  right after you added it.
+
+### A lost or compromised paired device
+
+- **What stops it:** remove it from any other device. It's taken off the roster, and a new vault key
+  goes only to the devices left, encrypted to each one. It can't read anything written after that,
+  and anything it writes is ignored. The next time it syncs, it's told it was removed.
+- **Changes it made:** while it was trusted, a device can't loosen rules on your other devices on its
+  own. Looser site, tool and app-only rules wait for your review on each device; tighter ones apply
+  at once. A sync that would delete more than half your secrets is held unless the device says you
+  confirmed it, and every device saves a backup before applying a large delete.
+- **What's left:** it keeps everything it had before you removed it. A secret moved out of a folder
+  that has rules arrives without them and without a review.
+- **Harden:** after removing a device, change the passwords that matter. Set rules on the most
+  important secrets themselves, not only their folder. Remove devices you no longer use.
+
+## Everyday exposure
+
+### Shoulder-surfing and the clipboard
+
+- **What stops it:** values stay hidden until you reveal them. Copies clear themselves (30 seconds by
+  default) and skip clipboard history and cloud clipboards. On phones,
+  copies are marked sensitive and stay on the device.
 - **Harden:** a shorter `clipboard-seconds`.
 
-## A malicious app on your phone
+### Copies elsewhere
 
-Another app installed on your phone tries to get Keylo to fill your passwords into it, or to sign in
-with your passkey.
+- **Backups** are encrypted with your backup password (Argon2id).
+- **Headless vaults** on servers are encrypted under their own passphrase. The server's disk, and the
+  passphrase held for the session while **keep in sync** is on, are the weak points.
+- **Harden:** publish only what a server needs; keep backup files somewhere private.
 
-- **Defense:** Keylo's fill screen only answers requests its own services made. A website address
-  counts only from a verified browser; other apps are matched by package and signing certificate,
-  and a login guessed from an app's name shows as a possible match you have to check. An app gets
-  a site's passkey only if the site's asset links list it, or you confirm it. Web profiles don't
-  fill into an app you haven't used Keylo in without unlocking. Keylo's screen is hidden from
-  screenshots and the app switcher, and it locks on time in the background.
-- **Gap:** you confirming a look-alike app, or someone who knows your screen lock (it opens Keylo
-  just like your fingerprint).
-- **Harden:** install apps from their real publishers; read the **Possible match** and "can't
-  confirm this app" warnings; keep a long screen lock.
+## Known limits
 
-## Copies elsewhere
+Everything Keylo doesn't stop today, in one place:
 
-Sync folders and headless vaults hold copies off the machine.
+- **The same-user ceiling.** While unlocked, a program running as you can use any secret without
+  rules, and can hide the signs that it's an agent.
+- **Admin or root malware** beats every app, Keylo included.
+- **`keylo shell` on Windows** has no file isolation, a cooperative network limit, and doesn't
+  contain programs started through Task Scheduler, WMI or COM.
+- **Passcode fallback on phones.** Your phone passcode opens Keylo, and new fingerprints or faces
+  aren't treated as a reason to lock Keylo out.
+- **iPhone background lock** is effectively capped at about 30 seconds by iOS.
+- **The vault key doesn't change** when you change your master passphrase. A copy of the vault and
+  the old passphrase still opens that copy.
+- **Removed devices keep what they had.** Removing one protects new data, not old.
+- **Trust on first use when updating sync.** When you update from a version before device approval,
+  any device that had the old linking code can ask to be approved, and Keylo can't tell whose it is.
+- **A trusted device with malware** can approve or remove devices.
+- **Secrets moved out of a ruled folder** don't get a sync review.
+- **The sync backup password** is set once and never rotates. On folders updated from the old sync,
+  it's the old linking code, so a removed device knows it. It only opens backup files.
+- **Screen lock without the app.** A lock and unlock with no `keylo` command in between isn't seen
+  when the app isn't running.
 
-- **Defense:** both are encrypted: sync end to end, headless under its own passphrase.
-- **Gap:** a headless server's disk; the headless passphrase held for the session while **keep in
-  sync** is on.
-- **Harden:** publish only what a server needs.
+## How Keylo was reviewed
 
-## Attacks on sync
+Keylo's code had a full internal review in December 2026: the desktop app and command line, the
+agent broker, sync, and the phone apps. The findings were fixed, each with a test that reproduces
+the attack, and what remains is listed under [known limits](#known-limits).
+Keylo hasn't had an outside penetration test yet. Found something? See
+[Reporting a problem](/docs/security/#reporting-a-problem).
 
-Anyone who can write to your sync folder (the storage service, a shared link, malware on any computer
-that syncs the folder) can add, change, delete or hold back files there. Keylo treats the folder as
-untrusted. See [Sync](/docs/sync/) and [Encryption at rest](/docs/security/encryption/#sync).
-
-- **A forged or overwritten device file.** Each device file is signed by its device. Another device
-  reads it only if the signed device list (the roster) vouches for that key, and a device can only
-  write as itself. A file that fails is ignored.
-- **A leaked join code.** A code works once, for one device, and expires after 24 hours. It only lets
-  a device ask to join; it gets nothing until you approve it on the device that showed the code.
-- **A stolen vault key.** The key alone reads what's in the folder, but can't change anything:
-  writes need a device key on the roster. Removing a device makes a new vault key.
-- **Rollback or withholding.** Every device file has a sequence number. An older copy put back, or a
-  newer one held back and then replaced by an older one, is refused and reported ("ignored an older
-  copy of Desktop's file"). A device that hasn't synced in 14 days is flagged, since held-back files
-  look like that too.
-- **A lost or stolen device.** Remove it from another device. It goes off the roster, and a new vault
-  key goes only to the devices left, so it can't read anything written after. It keeps what it already
-  had: change the passwords that matter.
-- **A mass delete.** A sync that would delete more than half your secrets (and more than five) is
-  held unless the device that made it says you confirmed it. Even then, every device saves a backup
-  before it deletes anything.
-- **Far-future versions.** A change dated more than a day ahead of this device's clock is ignored,
-  so a device can't pin a secret forever with a huge version.
-- **Looser rules from a trusted device.** A device on the roster may be one malware took over. Rules
-  that tighten apply as they arrive; rules that loosen wait for your review on each device.
-- **Gap:** trust starts on first use when you update from a version without a roster: any device
-  that held the old linking code can ask to be approved, and Keylo can't tell whose device it is.
-  Malware running as you on a trusted device can still approve a device or remove one of yours (the
-  identity check proves you're there, not which program asked), and can use that device's keys. A secret
-  moved out of a folder that has rules isn't treated as loosening, so it arrives without the folder's
-  rules and without a review.
-- **Harden:** approve only devices you recognize, and check the device list after updating; remove
-  devices you no longer use; never send a join code over email or chat; set rules on the secret
-  itself, not only its folder, for secrets that matter most.
-
-No layer covers every case. That's why the security score looks at the combination rather than any
-one setting.
+No layer covers every case. That's why the [security score](/docs/security/) looks at the
+combination rather than any one setting.

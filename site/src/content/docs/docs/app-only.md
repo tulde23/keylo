@@ -100,4 +100,4 @@ The [mobile app](/docs/mobile-app/) is the Keylo app too, so it shows app-only s
 App only is enforced by Keylo: the app, the `keylo` command, the MCP server and headless publishing.
 It can't stop malware that already runs as you and reads the vault directly while it's unlocked. A
 [master passphrase](/docs/security/unlocking/) helps there. See
-[Attack vectors](/docs/security/attack-vectors/) for the full picture.
+[Threat model](/docs/security/attack-vectors/) for the full picture.

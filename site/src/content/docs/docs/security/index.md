@@ -49,6 +49,10 @@ Security page in the app (and `keylo audit`) scores how each is set on your mach
 <figcaption>Each boundary holds even if one outside it fails. Signed policy keeps the rules themselves from being quietly loosened.</figcaption>
 </figure>
 
+For every attacker, one at a time (a stolen device, a misbehaving agent, a phishing site, your
+cloud account, a lost paired device and more), what stops them and what's left, see the
+[Threat model](/docs/security/attack-vectors/). It also lists Keylo's known limits in one place.
+
 ## What Keylo protects against
 
 - **Values reaching an agent.** No MCP tool returns a value. Access keys are use-only. Values that
@@ -69,7 +73,7 @@ Security page in the app (and `keylo audit`) scores how each is set on your mach
 - **A command you approve.** It gets the real value and can do anything with it. Redaction catches
   accidents, not a program trying to leak.
 - **Malware running as you while Keylo is unlocked.** It shares your identity. Keylo narrows what it
-  can do (see [Attack vectors](/docs/security/attack-vectors/)), and a master passphrase keeps the
+  can do (see [Threat model](/docs/security/attack-vectors/)), and a master passphrase keeps the
   vault closed while locked, but no app can fully defend against your own account.
 - **The other vault's security** for linked secrets. Keylo is only as strong as your 1Password or AWS setup.
 - **A synced device you approved and no longer control.** It can read and change your synced
