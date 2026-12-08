@@ -149,7 +149,7 @@ const styles = StyleSheet.create({
   close: { position: 'absolute', right: 16 },
   section: { fontSize: 13, marginTop: 20, marginBottom: 6, marginHorizontal: 32 },
   row: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 16, paddingHorizontal: 16, paddingVertical: 11, minHeight: 56, gap: 8 },
-  scrim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
-  sheet: { maxHeight: '80%', borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: 'hidden' },
+  scrim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.4)' },
+  sheet: { maxHeight: '80%', marginTop: 'auto', width: '100%', maxWidth: 640, alignSelf: 'center', borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: 'hidden' },
   grabber: { alignSelf: 'center', width: 36, height: 5, borderRadius: 3, marginTop: 8 },
 });

@@ -150,7 +150,7 @@ const styles = StyleSheet.create({
   filter: { flexDirection: 'row', alignItems: 'center', gap: 10, margin: 12, marginBottom: 4, paddingHorizontal: 12, height: 44, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth },
   filterInput: { flex: 1, fontSize: 16, paddingVertical: 0 },
   none: { textAlign: 'center', fontSize: 15, paddingVertical: 32 },
-  scrim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' },
-  sheet: { height: '75%', borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: 'hidden' },
+  scrim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.45)' },
+  sheet: { height: '75%', marginTop: 'auto', width: '100%', maxWidth: 640, alignSelf: 'center', borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: 'hidden' },
   grabber: { alignSelf: 'center', width: 36, height: 5, borderRadius: 3, marginTop: 8 },
 });

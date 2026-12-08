@@ -3,7 +3,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useState } from 'react';
-import { AppState, Linking } from 'react-native';
+import { AppState, Linking, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { IntroProvider } from './src/brand/Intro';
@@ -34,8 +34,12 @@ import { iosExchange, registerExport } from './src/exchange';
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 SplashScreen.setOptions({ fade: false, duration: 0 });
 
-/** On an iPad, screens keep a readable width, centered; headers still span the screen. */
-const CONTENT = { width: '100%', maxWidth: 760, alignSelf: 'center' } as const;
+/** On an iPad, screens keep a readable width, centered. The screen behind still spans the full
+ *  width and keeps the theme background; only the content is narrowed. Headers span the screen. */
+const CONTENT = { flex: 1, width: '100%', maxWidth: 760, alignSelf: 'center' } as const;
+// The list stays full width so its rows line up with its large title, which the header places.
+const readableWidth = ({ route, children }: { route: { name: string }; children: React.ReactElement }) =>
+  route.name === 'List' ? children : <View style={CONTENT}>{children}</View>;
 
 const Stack = createNativeStackNavigator<Routes>();
 const nav = createNavigationContainerRef<Routes>();
@@ -116,8 +120,8 @@ function Main() {
       <StatusBar style={t.dark ? 'light' : 'dark'} />
       {unlocked ? (
         <NavigationContainer ref={nav} theme={navTheme} onReady={() => setNavReady(true)}>
-          <Stack.Navigator initialRouteName={justCreated ? 'Setup' : 'List'} screenOptions={{ headerTintColor: t.accent, headerTitleStyle: { color: t.text }, headerShadowVisible: false, contentStyle: CONTENT }}>
-            <Stack.Screen name="List" component={ListScreen} options={{ title: 'Keylo', headerLargeTitle: true, contentStyle: undefined }} />
+          <Stack.Navigator initialRouteName={justCreated ? 'Setup' : 'List'} screenOptions={{ headerTintColor: t.accent, headerTitleStyle: { color: t.text }, headerShadowVisible: false }} screenLayout={readableWidth}>
+            <Stack.Screen name="List" component={ListScreen} options={{ title: 'Keylo', headerLargeTitle: true }} />
             <Stack.Screen name="Detail" component={DetailScreen} options={{ title: '' }} />
             <Stack.Screen name="Edit" component={EditScreen} options={{ presentation: 'modal' }} />
             <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: 'Settings', headerRight: () => <HelpButton topic="Settings" /> }} />
