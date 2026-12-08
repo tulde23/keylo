@@ -77,7 +77,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use aes_gcm::aead::{Aead, Payload as AeadPayload};
@@ -85,7 +85,6 @@ use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
 use base64::Engine;
 use chrono::{DateTime, TimeZone, Utc};
 use hmac::{Hmac, Mac};
-use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use zeroize::Zeroizing;
@@ -1352,6 +1351,8 @@ fn fs_store(config: &SyncConfig) -> FsStore {
 /// An older Keylo's device file (sealed with the vault key alone; tests make them).
 #[cfg(test)]
 fn seal(key: &[u8], device_id: &str, plain: &[u8]) -> Result<Vec<u8>> {
+    use rand::RngCore;
+    use std::io::Write;
     let mut packed = Vec::new();
     {
         let mut gz = flate2::write::GzEncoder::new(&mut packed, flate2::Compression::default());

@@ -51,16 +51,53 @@ pub fn sync_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             let code = terminal::read_secret("Join code (from 'keylo sync code' or Settings → Sync on a device that syncs): ", false)?;
             let code = String::from_utf8_lossy(&code).into_owned();
             let r = sync::join(&dev, &folder, &name, &code)?;
-            info(&format!("Joined {} as '{name}'.", folder.display()));
+            info(&format!("Asked to join {} as '{name}'.", folder.display()));
+            if r.waiting {
+                info("Now approve this device on the one that showed the code: 'keylo sync approve' there, or Settings → Sync. Then run 'keylo sync' here.");
+                return Ok(0);
+            }
             report(&r)
         }
         "code" => {
             args.throw_on_unknown(Some(1))?;
-            // The code is the vault key: always ask, even during a session.
-            c.gate.confirm(0, "Keylo: show the sync join code")?;
+            // A code lets a device ask to join: always ask, even during a session.
+            c.gate.confirm(0, "Keylo: show a sync join code")?;
             let code = sync::join_code(&dev)?;
-            info("Enter this on the device that's joining. Anyone with it and the folder can read every synced secret.");
+            info("Enter this on the device that's joining, then approve it here with 'keylo sync approve'. The code works once, for 24 hours.");
             println!("{code}");
+            Ok(0)
+        }
+        "approve" => {
+            let which = args.optional_positional(1);
+            args.throw_on_unknown(Some(2))?;
+            refuse_agents()?;
+            let status = sync::status(&dev)?.ok_or_else(|| keylo_core::Error::msg("This device doesn't sync."))?;
+            let waiting: Vec<_> = status.devices.iter().filter(|d| !d.this_device && d.standing == sync::Standing::Waiting).collect();
+            let device = match which {
+                Some(w) => pick(&waiting, &w, "waiting to join")?,
+                None => match waiting.as_slice() {
+                    [d] => *d,
+                    [] => {
+                        info("No device is waiting to join.");
+                        return Ok(1);
+                    }
+                    _ => usage!("More than one device is waiting; name one: keylo sync approve DEVICE ('keylo sync status' lists them)."),
+                },
+            };
+            if !device.can_approve {
+                fail!("'{}' joined with a code from another device. Approve it there.", device.name);
+            }
+            info(&format!("'{}' ({}) asks to join. Approve it only if it's your device and you just set it up.", device.name, device.id));
+            c.gate.confirm(0, &format!("Keylo: approve {} for sync", device.name))?;
+            let r = sync::approve(&dev, &device.id)?;
+            info(&format!("Approved '{}'. It gets everything at its next sync.", device.name));
+            report(&r)
+        }
+        "backup-password" => {
+            args.throw_on_unknown(Some(1))?;
+            refuse_agents()?;
+            c.gate.confirm(0, "Keylo: show the sync backup password")?;
+            println!("{}", sync::backup_password(&dev)?);
             Ok(0)
         }
         "rename" => {
@@ -71,22 +108,23 @@ pub fn sync_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             info(&format!("This device is now '{name}'; the others see it after the next sync."));
             Ok(0)
         }
-        "forget" => {
+        "remove" | "forget" => {
             let which = args.positional(1, "device id or name")?;
             args.throw_on_unknown(Some(2))?;
-            c.mutate_guard("remove a device from the sync set")?;
+            refuse_agents()?;
             let status = sync::status(&dev)?.ok_or_else(|| keylo_core::Error::msg("This device doesn't sync."))?;
-            let matches: Vec<_> = status.devices.iter().filter(|d| !d.this_device && (d.id == which || keylo_core::eq_ic(&d.name, &which))).collect();
-            let device = match matches.as_slice() {
-                [d] => *d,
-                [] => usage!("No other device '{which}'. 'keylo sync status' lists them."),
-                _ => usage!("More than one device is called '{which}'; use its id from 'keylo sync status'."),
-            };
+            let others: Vec<_> = status.devices.iter().filter(|d| !d.this_device).collect();
+            let device = pick(&others, &which, "other")?;
+            c.gate.confirm(0, &format!("Keylo: remove {} from sync", device.name))?;
             sync::forget(&dev, &device.id)?;
-            info(&format!(
-                "Removed '{}' from the sync folder. It still knows the vault's code and secrets; if it still syncs, its file comes back.",
-                device.name
-            ));
+            info(&if device.standing == sync::Standing::Waiting {
+                format!("Turned down '{}'.", device.name)
+            } else {
+                format!(
+                    "Removed '{}'. The other devices switch to a new vault key, so it can't read anything synced from now on. It keeps what it already had.",
+                    device.name
+                )
+            });
             Ok(0)
         }
         "leave" => {
@@ -105,7 +143,17 @@ pub fn sync_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             info("Stopped syncing on this device.");
             Ok(0)
         }
-        _ => usage!("keylo sync [now | status | create FOLDER | join FOLDER | code | rename NAME | forget DEVICE | leave | --delete-missing [--yes N] | --restore-missing]"),
+        _ => usage!("keylo sync [now | status | create FOLDER | join FOLDER | code | approve [DEVICE] | remove DEVICE | rename NAME | leave | backup-password | --delete-missing [--yes N] | --restore-missing]"),
+    }
+}
+
+/// The one device in `list` with this id or name.
+fn pick<'a>(list: &[&'a sync::DeviceSummary], which: &str, what: &str) -> CliResult<&'a sync::DeviceSummary> {
+    let matches: Vec<&sync::DeviceSummary> = list.iter().copied().filter(|d| d.id == which || keylo_core::eq_ic(&d.name, which)).collect();
+    match matches.as_slice() {
+        [d] => Ok(*d),
+        [] => usage!("No {what} device '{which}'. 'keylo sync status' lists them."),
+        _ => usage!("More than one device is called '{which}'; use its id from 'keylo sync status'."),
     }
 }
 
@@ -166,7 +214,7 @@ fn delete_missing(c: &mut Context, args: &Args) -> CliResult<i32> {
     c.mutate_guard(&format!("delete {n} secrets on every device"))?;
     let r = sync::sync_with(&dev, &sync::SyncOptions { allow_deletions: Some(n), via: Some("you (cli)".into()) })?;
     if let Some(path) = &r.backup {
-        info(&format!("Backed up their last synced copies to {} (restore with 'keylo restore FILE'; the password is the sync join code from 'keylo sync code').", path.display()));
+        info(&format!("Backed up their last synced copies to {} (restore with 'keylo restore FILE'; the password is from 'keylo sync backup-password').", path.display()));
     }
     report(&r)
 }
@@ -224,6 +272,12 @@ fn report(r: &sync::Report) -> CliResult<i32> {
     for name in &r.conflicts {
         info(&format!("  Kept a conflicting version as '{name}'."));
     }
+    for name in &r.held {
+        info(&format!("  {name} loosens the rules here, so it waits for your review: keylo policy review"));
+    }
+    if r.requests > 0 {
+        info("  Approve the devices asking to join with 'keylo sync approve', or turn them down with 'keylo sync remove DEVICE'.");
+    }
     for e in &r.errors {
         info(&format!("  Not applied: {e}"));
     }
@@ -244,19 +298,39 @@ fn print_status(dev: &Device) -> CliResult<i32> {
     if let Some(p) = &s.problem {
         println!("problem    {p}");
     }
+    match s.standing {
+        sync::Standing::Waiting => println!("standing   waiting for approval on a device that already syncs"),
+        sync::Standing::Removed => println!("standing   removed from sync on another device"),
+        sync::Standing::Trusted if s.waiting_for_key => println!("standing   waiting for the new vault key (another device sends it when it syncs)"),
+        sync::Standing::Trusted => {}
+    }
     let rows: Vec<Vec<String>> = s
         .devices
         .iter()
         .map(|d| {
+            let mut notes = Vec::new();
+            match d.standing {
+                sync::Standing::Waiting if d.this_device => notes.push("waiting for approval".to_string()),
+                sync::Standing::Waiting if d.can_approve => notes.push("asks to join: keylo sync approve".to_string()),
+                sync::Standing::Waiting => notes.push("asks to join (approve it on the device that showed its code)".to_string()),
+                _ => {}
+            }
+            if d.stale {
+                notes.push("hasn't synced in 2 weeks".into());
+            }
+            if d.rolled_back {
+                notes.push("its file is older than one already seen".into());
+            }
             vec![
                 if d.this_device { format!("{} (this)", d.name) } else { d.name.clone() },
                 d.platform.clone(),
                 d.synced_at.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string(),
                 d.id.clone(),
+                notes.join("; "),
             ]
         })
         .collect();
     println!();
-    print_table(&["DEVICE", "OS", "LAST SYNC", "ID"], &rows);
+    print_table(&["DEVICE", "OS", "LAST SYNC", "ID", "NOTE"], &rows);
     Ok(0)
 }
