@@ -203,6 +203,13 @@ fn run(argv: &[String]) -> CliResult<i32> {
     }
 
     let mut c = Context::new()?;
+    // While the screen is locked nobody is at the keyboard: end the unlock (the session, the change
+    // window, a master-passphrase vault's shared key) as the app does when the screen locks, so a
+    // CLI-only setup is covered too and nothing started meanwhile can ride it.
+    if keylo_platform::is_screen_locked() {
+        c.gate.lock();
+        keylo_platform::lock_store();
+    }
     // A command an agent started (its shell tool, or anything without a terminal) uses a value only
     // after a fresh presence check, never on the strength of your unlock session. The MCP server is
     // an agent by definition and authorizes through its access key instead.

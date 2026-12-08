@@ -403,6 +403,12 @@ pub(crate) fn unlock_store() -> Result<Option<String>> {
     }
 }
 
+pub(crate) fn sweep_session() {
+    if file_vault().is_none() {
+        vault().sweep_session();
+    }
+}
+
 /// `keylo lock`: ends the session and locks the vault (the passphrase file vault, or a master-passphrase
 /// Keychain vault).
 pub(crate) fn lock() {

@@ -51,6 +51,12 @@ pub(crate) fn lock() {
     }
 }
 
+pub(crate) fn sweep_session() {
+    if let Some(v) = VAULT.get() {
+        v.sweep_session();
+    }
+}
+
 pub(crate) fn has_passphrase() -> Result<bool> {
     match VAULT.get() {
         Some(v) => v.has_passphrase(),
@@ -724,8 +730,29 @@ fn last_error() -> String {
 
 /// While Windows shows the lock screen (or the session is disconnected), the input desktop is the
 /// secure Winlogon desktop, which a user process can't open.
+///
+/// Only a process on the interactive window station (WinSta0) can tell: one started over SSH or by a
+/// service runs elsewhere, can never open the input desktop, and reads as unlocked.
 pub fn is_screen_locked() -> bool {
-    use windows::Win32::System::StationsAndDesktops::{CloseDesktop, OpenInputDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_SWITCHDESKTOP};
+    use windows::Win32::System::StationsAndDesktops::{
+        CloseDesktop, GetProcessWindowStation, GetUserObjectInformationW, OpenInputDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_SWITCHDESKTOP, UOI_NAME,
+    };
+    unsafe {
+        let Ok(station) = GetProcessWindowStation() else { return false };
+        let mut name = [0u16; 64];
+        let mut needed = 0u32;
+        let read = GetUserObjectInformationW(
+            windows::Win32::Foundation::HANDLE(station.0),
+            UOI_NAME,
+            Some(name.as_mut_ptr() as *mut c_void),
+            (name.len() * 2) as u32,
+            Some(&mut needed),
+        );
+        let len = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+        if read.is_err() || !String::from_utf16_lossy(&name[..len]).eq_ignore_ascii_case("WinSta0") {
+            return false;
+        }
+    }
     unsafe {
         match OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_SWITCHDESKTOP) {
             Ok(desk) => {
