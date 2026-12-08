@@ -6,8 +6,8 @@ description: Keylo Vault for Android, iPhone and iPad. Your secrets on your phon
 **Keylo Vault** is Keylo for your phone and tablet. It keeps your logins, keys, cards, notes and one-time codes
 in an encrypted vault on the device, and can [sync with Keylo on your computer](/docs/sync/).
 
-:::note[Availability]
-The Android app is in testing on Google Play. The iPhone and iPad app is coming soon.
+:::note[Beta]
+Keylo Vault is in beta for iPhone, iPad and Android. See [Join the beta](#join-the-beta).
 :::
 
 <div class="phone-shots">
@@ -17,6 +17,15 @@ The Android app is in testing on Google Play. The iPhone and iPad app is coming 
 ![A login open in the mobile app: its password hidden, and the current one-time code with a countdown](../../../assets/screens/phone-detail.png)
 
 </div>
+
+## Join the beta
+
+- **iPhone and iPad:** the beta runs through Apple's **TestFlight** app. Ask for an invite on the
+  [Support](/support/) page. When it arrives, open it on your device and choose **Accept**, then **Install**.
+- **Android:** on your phone, open the [Keylo Vault testing page](https://play.google.com/apps/testing/dev.keylo.app),
+  choose **Become a tester**, then install Keylo Vault from Google Play.
+
+Updates arrive through TestFlight and Google Play like any other app.
 
 ## Getting started
 

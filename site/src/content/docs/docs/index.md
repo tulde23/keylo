@@ -40,6 +40,6 @@ Keylo is also your personal vault, on your computer and on your phone or tablet.
 | **Desktop app** | The Keylo app for Windows, macOS and Linux (the program is called `keylow`). |
 | **Command line** | The `keylo` command. It does almost everything the app does, and more. |
 | **MCP server** | `keylo mcp`, which AI agents start to find and use your secrets. |
-| **Mobile app** | Keylo Vault for Android phones and tablets (iOS coming soon). |
+| **Mobile app** | Keylo Vault for iPhone, iPad and Android, in beta. |
 
 Found a mistake in these docs? Every page has an **Edit page** link at the bottom.

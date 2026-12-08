@@ -12,6 +12,30 @@
     macos: /^keylo-.*-macos-arm64\.zip$/,
     linux: /^Keylo_.*_amd64\.deb$/,
   };
+  // The hero's main button offers the visitor's own platform (it says Windows until we know).
+  // The phones get their beta; the glyph and link come from that platform's button in the list.
+  const ua = navigator.userAgent;
+  const os = /Android/i.test(ua) ? 'android'
+    : /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'ios'
+    : /Mac OS X|Macintosh/.test(ua) ? 'macos'
+    : /Linux|X11|CrOS/.test(ua) ? 'linux'
+    : 'windows';
+  const LABEL: Record<string, string> = {
+    windows: 'Download for Windows', macos: 'Download for macOS', linux: 'Download for Linux',
+    ios: 'Get the iOS beta', android: 'Get the Android beta',
+  };
+  const main = document.querySelector<HTMLAnchorElement>('a[data-detect]');
+  const match = document.querySelector<HTMLAnchorElement>(`.platforms a[data-os="${os}"]`);
+  if (main && match && os !== 'windows') {
+    main.href = match.href;
+    if (match.dataset.download) main.dataset.download = match.dataset.download;
+    else delete main.dataset.download;
+    main.querySelector('svg')?.replaceWith(match.querySelector('svg')!.cloneNode(true));
+    main.querySelector('svg')?.setAttribute('width', '18');
+    main.querySelector('svg')?.setAttribute('height', '18');
+    main.querySelector('span')!.textContent = LABEL[os];
+  }
+
   for (const a of document.querySelectorAll<HTMLAnchorElement>('a[data-download]')) {
     a.addEventListener('click', async (ev) => {
       const re = MATCH[a.dataset.download ?? ''];

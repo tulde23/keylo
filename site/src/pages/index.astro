@@ -11,6 +11,7 @@ import '@fontsource/jetbrains-mono/400.css';
 import { Image } from 'astro:assets';
 import Mark from '../components/Mark.astro';
 import DownloadScript from '../components/DownloadScript.astro';
+import OsGlyph from '../components/OsGlyph.astro';
 import homeShot from '../assets/screens/desktop-home.png';
 
 // Mobile screenshots are optional: until phone-list.png is added, a marked placeholder shows.
@@ -19,6 +20,16 @@ const mobileList = screens['../assets/screens/phone-list.png']?.default;
 
 const GH = 'https://github.com/tulde23/keylo';
 const RELEASES = `${GH}/releases/latest`;
+// The phone apps are in beta: TestFlight on iPhone and iPad, Google Play testing on Android.
+const IOS_BETA = '/docs/mobile-app/#join-the-beta';
+const ANDROID_BETA = 'https://play.google.com/apps/testing/dev.keylo.app';
+const platforms = [
+  { os: 'windows', label: 'Windows', href: RELEASES, download: 'windows' },
+  { os: 'macos', label: 'macOS', href: RELEASES, download: 'macos' },
+  { os: 'linux', label: 'Linux', href: RELEASES, download: 'linux' },
+  { os: 'ios', label: 'iOS', href: IOS_BETA, beta: true },
+  { os: 'android', label: 'Android', href: ANDROID_BETA, beta: true },
+] as const;
 const title = 'Keylo: your agents use your secrets. They never see them.';
 const description =
   'Keylo is a locked-down vault for your secrets: API keys, passwords, tokens and private files. You decide which secrets each AI agent may use, where it may send them and which commands may touch them. Values stay out of the agent\'s context, and every use is on the record.';
@@ -83,10 +94,17 @@ const log = [
       <h1>Your agents use your secrets. They never see them.</h1>
       <p class="lead">Keylo is a locked-down vault for your secrets: API keys, passwords, tokens and private files. You decide which secrets each AI agent may use, which sites it may send them to and which commands may touch them. Values stay out of the agent's context, and every use is on the record.</p>
       <div class="ctas">
-        <a href={RELEASES} data-download="windows" class="btn primary lg">Download for Windows</a>
+        <a href={RELEASES} data-download="windows" data-detect class="btn primary lg"><OsGlyph os="windows" /><span>Download for Windows</span></a>
         <a href="#shell" class="btn ghost lg">See the sandbox</a>
       </div>
-      <p class="fine">Windows, macOS and Linux, with mobile apps. Free to use, source available (<a href="/license/">BUSL-1.1</a>). No account and no cloud of ours.</p>
+      <nav class="platforms" aria-label="Download for your platform">
+        {platforms.map((p) => (
+          <a href={p.href} data-os={p.os} data-download={'download' in p ? p.download : undefined} class="plat">
+            <OsGlyph os={p.os} size={16} /><span>{p.label}</span>{'beta' in p && <em class="beta">Beta</em>}
+          </a>
+        ))}
+      </nav>
+      <p class="fine">Windows, macOS and Linux, with iOS and Android apps in beta. Free to use, source available (<a href="/license/">BUSL-1.1</a>). No account and no cloud of ours.</p>
     </div>
 
     <figure class="panel hero-fig">
@@ -323,13 +341,13 @@ keylo headless publish --to ./keylo</pre>
       <h2>Lock it down in three commands.</h2>
       <p class="body">Add a secret, limit where it can go, and give your agent a key of its own.</p>
       <div class="dl-btns">
-        <a href={RELEASES} data-download="windows" class="btn primary">Windows</a>
-        <a href={RELEASES} data-download="macos" class="btn ghost">macOS</a>
-        <a href={RELEASES} data-download="linux" class="btn ghost">Linux</a>
-        <span class="btn ghost soon" aria-disabled="true">iOS · Coming soon</span>
-        <span class="btn ghost soon" aria-disabled="true">Android · Coming soon</span>
+        {platforms.map((p, i) => (
+          <a href={p.href} data-download={'download' in p ? p.download : undefined} class={i === 0 ? 'btn primary' : 'btn ghost'}>
+            <OsGlyph os={p.os} /><span>{p.label}</span>{'beta' in p && <em class="beta">Beta</em>}
+          </a>
+        ))}
       </div>
-      <p class="fine">Windows 10 or 11 (x64) · macOS on Apple silicon · Linux x64 and ARM64. Other files, winget and Chocolatey: <a href="/docs/install/">Install</a>.</p>
+      <p class="fine">Windows 10 or 11 (x64) · macOS on Apple silicon · Linux x64 and ARM64 · iPhone and iPad (beta, TestFlight) · Android (beta, Google Play). Other files, winget and Chocolatey: <a href="/docs/install/">Install</a>.</p>
     </div>
 <pre class="code"><span class="c"># 1. add a secret (the value is asked for, never shown)</span>
 keylo set github-token --category dev
@@ -378,8 +396,14 @@ keylo keys create "Claude Code" --category dev --add-to-claude</pre>
   .btn.ghost:hover { border-color: #6D28D9; color: #fff; }
   .btn.sm { padding: 10px 18px; }
   .btn.lg { padding: 14px 24px; border-radius: 12px; font-size: 16px; }
-  .btn.soon { color: #8C869B; border-style: dashed; cursor: default; }
-  .btn.soon:hover { border-color: #3A3548; color: #8C869B; }
+  .btn { display: inline-flex; align-items: center; gap: 9px; }
+  .btn .os-glyph { flex: none; }
+  .beta { font-style: normal; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #C4B5FD; background: rgba(109,40,217,0.22); border: 1px solid rgba(196,181,253,0.28); border-radius: 999px; padding: 1px 7px; }
+  .platforms { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 16px; }
+  .plat { display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; color: #B8B2C8; font-size: 13.5px; font-weight: 500; }
+  .plat .beta { font-size: 9.5px; padding: 0 5px; }
+  .plat:hover { color: #fff; }
+  .plat:hover span { text-decoration: underline; text-decoration-color: #6D28D9; text-underline-offset: 3px; }
 
   .hero-sec { position: relative; overflow: hidden; }
   .aurora { position: absolute; inset: -120px -200px auto -200px; height: 760px; pointer-events: none;
