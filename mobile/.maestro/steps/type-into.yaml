@@ -1,0 +1,14 @@
+# Types TEXT into the one-line field with the test id FIELD, then Return, which puts the
+# keyboard away so it covers nothing the next step taps. The field is scrolled to the middle
+# of the screen first.
+appId: dev.keylo.app
+---
+- scrollUntilVisible:
+    element:
+      id: ${FIELD}
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: ${FIELD}
+- inputText: ${TEXT}
+- pressKey: Enter

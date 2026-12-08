@@ -1,0 +1,18 @@
+# Adds a login from the list: NAME, USERNAME, PASSWORD and URL come from the caller.
+appId: dev.keylo.app
+---
+- runFlow:
+    file: new-secret.yaml
+    env: { TYPE: login, NAME: "${NAME}" }
+- runFlow:
+    file: type-into.yaml
+    env: { FIELD: field-username, TEXT: "${USERNAME}" }
+- runFlow:
+    file: type-into.yaml
+    env: { FIELD: field-password, TEXT: "${PASSWORD}" }
+- runFlow:
+    file: type-into.yaml
+    env: { FIELD: field-url, TEXT: "${URL}" }
+- runFlow:
+    file: save.yaml
+    env: { NAME: "${NAME}" }
