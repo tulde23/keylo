@@ -203,6 +203,12 @@ fn run(argv: &[String]) -> CliResult<i32> {
     }
 
     let mut c = Context::new()?;
+    // A command an agent started (its shell tool, or anything without a terminal) uses a value only
+    // after a fresh presence check, never on the strength of your unlock session. The MCP server is
+    // an agent by definition and authorizes through its access key instead.
+    if command != "mcp" {
+        c.gate.set_agent_context(agent_context());
+    }
     policy_cmd::warn_if_tampered(&command, &args);
     match command.as_str() {
         "version" | "--version" | "-v" => {
@@ -266,6 +272,15 @@ fn run(argv: &[String]) -> CliResult<i32> {
         "provider" | "providers" => vaults::provider_cmd(&mut c, &args),
         _ => usage!("Unknown command '{first}'. Run 'keylo help'."),
     }
+}
+
+/// Why this command looks like an agent's rather than yours, if it does (see
+/// [`keylo_core::gate::agent_reason`]).
+fn agent_context() -> Option<String> {
+    use std::io::IsTerminal;
+    let interactive = std::io::stdin().is_terminal() || std::io::stdout().is_terminal() || std::io::stderr().is_terminal();
+    let ancestors: Vec<String> = platform::current().processes().current(24).into_iter().map(|p| p.executable_name).collect();
+    keylo_core::gate::agent_reason(&|n| std::env::var_os(n).is_some_and(|v| !v.is_empty()), &ancestors, interactive)
 }
 
 pub struct Context {
@@ -881,6 +896,10 @@ fn set(c: &mut Context, args: &Args) -> CliResult<i32> {
     // Setting allowlists changes a guard; the rest is the secret's data.
     if egress.is_some() || commands.is_some() {
         c.mutate_guard(&format!("add or update '{name}' and its allowlists"))?;
+        // You approved these programs where they are now: later runs must find them there.
+        if let Some(rules) = &commands {
+            runner::pin_rules(rules);
+        }
     } else {
         c.mutate_data(&format!("add or update '{name}'"))?;
     }
@@ -977,6 +996,10 @@ fn edit(c: &mut Context, args: &Args) -> CliResult<i32> {
     // Changing allowlists changes a guard; the rest is the secret's data.
     if egress.is_some() || commands.is_some() {
         c.mutate_guard(&format!("edit '{name}' and its allowlists"))?;
+        // You approved these programs where they are now: later runs must find them there.
+        if let Some(rules) = &commands {
+            runner::pin_rules(rules);
+        }
     } else {
         c.mutate_data(&format!("edit '{name}'"))?;
     }
@@ -1485,11 +1508,21 @@ fn run_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             d.secret
         );
     }
-    if infos.iter().any(|i| !categories.effective_commands_for(i).is_empty()) {
-        if let Err(why) = runner::locked_command_check(&args.rest) {
-            usage!("{why} Refused before the value was read.");
+    // A command-locked secret goes only to the program checked here: pinned to where it ran before,
+    // never a planted copy ahead of it on PATH, with no option or variable that would make it run
+    // another program (see runner::locked_command_check).
+    let launch = if infos.iter().any(|i| !categories.effective_commands_for(i).is_empty()) {
+        if let Some((program, now, was)) = runner::moved_program(&args.rest) {
+            c.mutate_guard(&format!("run '{program}' from {} (Keylo ran it from {} before)", now.display(), was.display()))?;
+            runner::pin_program(&program, &now);
         }
-    }
+        match runner::locked_launch(&args.rest, None) {
+            Ok(l) => Some(l),
+            Err(why) => usage!("{why} Refused before the value was read."),
+        }
+    } else {
+        None
+    };
 
     // Opting out of redaction is explicit and loud, like turning off a sandbox protection.
     if reveal {
@@ -1516,7 +1549,11 @@ fn run_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             env.insert(var.clone(), value);
         }
     }
-    let code = runner::run(&args.rest, &env, if reveal { &[] } else { &redact });
+    let shown: &[(String, String)] = if reveal { &[] } else { &redact };
+    let code = match &launch {
+        Some(l) => runner::run_locked(l, &env, shown),
+        None => runner::run(&args.rest, &env, shown),
+    };
     for v in env.values_mut() {
         zeroize::Zeroize::zeroize(v);
     }
@@ -2475,8 +2512,10 @@ fn keys(c: &mut Context, args: &Args) -> CliResult<i32> {
             }
             info(&format!("Created '{name}'. This is the only time the key is shown:"));
             println!("{token}");
+            // The command carries a reference to the key, not the key, so ~/.claude.json never holds it.
+            let reference = access::store_reference(&token).unwrap_or_else(|_| token.clone());
             info("Register it with Claude Code (user scope; never put it in a project's .mcp.json):");
-            info(&format!("  {}", keylo_core::claude_code::add_command(&self_path(), &token)));
+            info(&format!("  {}", keylo_core::claude_code::add_command(&self_path(), &reference)));
             Ok(0)
         }
         "changes" => {
