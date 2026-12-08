@@ -117,7 +117,7 @@ function Main() {
       {unlocked ? (
         <NavigationContainer ref={nav} theme={navTheme} onReady={() => setNavReady(true)}>
           <Stack.Navigator initialRouteName={justCreated ? 'Setup' : 'List'} screenOptions={{ headerTintColor: t.accent, headerTitleStyle: { color: t.text }, headerShadowVisible: false, contentStyle: CONTENT }}>
-            <Stack.Screen name="List" component={ListScreen} options={{ title: 'Keylo', headerLargeTitle: true }} />
+            <Stack.Screen name="List" component={ListScreen} options={{ title: 'Keylo', headerLargeTitle: true, contentStyle: undefined }} />
             <Stack.Screen name="Detail" component={DetailScreen} options={{ title: '' }} />
             <Stack.Screen name="Edit" component={EditScreen} options={{ presentation: 'modal' }} />
             <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: 'Settings', headerRight: () => <HelpButton topic="Settings" /> }} />

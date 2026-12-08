@@ -9,7 +9,7 @@ already use, and that service only ever sees encrypted files.
 
 - **Computers only:** any synced folder works: Google Drive, iCloud Drive, OneDrive, Dropbox, a
   network share, or Syncthing.
-- **With a phone or tablet:** use a folder in **Google Drive** (Android or iPhone) or **iCloud Drive**
+- **With a phone or tablet:** use a folder in **Google Drive** (Android, iPhone or iPad) or **iCloud Drive**
   (iPhone), so the device can reach it too.
 
 <figure class="diagram" data-diagram="sync">
