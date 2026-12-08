@@ -21,7 +21,7 @@ function store(key: string, value: string) {
   try { localStorage.setItem(key, value); } catch { /* not kept; the default comes back next time */ }
 }
 
-type Editor = { existing: ConnectedApp | null; initial?: { name: string; program: string } | null; browse?: boolean };
+type Editor = { existing: ConnectedApp | null; initial?: { name: string; program: string } | null };
 
 /**
  * Apps: programs on this computer that sign in with your secrets (a trading tool that needs a
@@ -92,6 +92,13 @@ export default function AppsView(props: {
   };
   const add = () => setEditor({ existing: null });
   const pick = (a: InstalledApp) => setEditor({ existing: null, initial: { name: a.name, program: a.program } });
+  // "Browse…": the file picker first; the editor only opens once a program is chosen.
+  const browse = async () => {
+    const p = await run(() => api.pickProgram());
+    if (!p) return;
+    const file = p.split(/[\\/]/).pop() ?? p;
+    setEditor({ existing: null, initial: { name: file.replace(/\.(exe|cmd|bat|app)$/i, ""), program: p } });
+  };
 
   return (
     <main className="agents-view apps-view">
@@ -126,7 +133,7 @@ export default function AppsView(props: {
       {view === "desktop" ? (
         apps === null ? <div className="apps-desk" /> : apps.length === 0 ? (
           <div className="apps-desk">
-            <AppsEmpty verifier={props.info.verifierName} onPick={pick} onBrowse={() => setEditor({ existing: null, browse: true })} />
+            <AppsEmpty verifier={props.info.verifierName} onPick={pick} onBrowse={browse} />
           </div>
         ) : (
           <AppDesktop apps={apps} usesOf={usesOf} secrets={props.secrets} verifier={props.info.verifierName} iconSize={size}
@@ -169,7 +176,7 @@ export default function AppsView(props: {
       )}
 
       {editor && (
-        <AppEditor existing={editor.existing} initial={editor.initial} autoBrowse={editor.browse} categories={props.categories}
+        <AppEditor existing={editor.existing} initial={editor.initial} categories={props.categories}
           secrets={props.secrets} types={props.types} verifier={props.info.verifierName} run={run}
           onClose={() => setEditor(null)}
           onSaved={(id) => { setEditor(null); setSelected(id); run(load); }} />

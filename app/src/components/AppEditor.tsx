@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, AppWindow, Check, Copy, FileSearch, Folder, KeyRound, Link2, Loader2, Play, Search, SlidersHorizontal, Trash2 } from "lucide-react";
 import { api, timeAgo, type AppPlan, type AuditRow, type CategorySummary, type ChangePolicy, type ConnectedApp, type InstalledApp, type KeyScope, type Secret, type SecretType } from "../api";
 import { isUnder } from "../categoryTree";
@@ -25,8 +25,6 @@ export function AppEditor(props: {
   run: Run;
   /** A new app's program, chosen before the editor opened (the empty Apps page's suggestions). */
   initial?: { name: string; program: string } | null;
-  /** Open the file picker as the editor opens ("Browse…" on the empty Apps page). */
-  autoBrowse?: boolean;
   onClose: () => void;
   onSaved: (id: string) => void;
 }) {
@@ -74,15 +72,6 @@ export function AppEditor(props: {
     const p = await props.run(() => api.pickProgram());
     if (p) { setProgram(p); if (!name.trim()) setName(fileOf(p).replace(/\.(exe|cmd|bat)$/i, "")); }
   };
-
-  // Once, as it opens.
-  const browsed = useRef(false);
-  useEffect(() => {
-    if (!props.autoBrowse || browsed.current) return;
-    browsed.current = true;
-    browse();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const save = async () => {
     setSaving(true);
