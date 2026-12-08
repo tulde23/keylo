@@ -64,12 +64,14 @@ function Shell() {
   const [linking, setLinking] = useState(false);
   const [posture, setPosture] = useState<PostureReport | null>(null);
   // Which settings section to open on. The gear opens "general"; the footer version opens "about".
-  const [settingsTab, setSettingsTab] = useState<"general" | "about" | "sync">("general");
-  const openSettings = (tab: "general" | "about" | "sync") => { setSettingsTab(tab); setView("settings"); setQuery(""); setSelected(null); };
+  const [settingsTab, setSettingsTab] = useState<"general" | "about" | "sync" | "headless">("general");
+  const openSettings = (tab: "general" | "about" | "sync" | "headless") => { setSettingsTab(tab); setView("settings"); setQuery(""); setSelected(null); };
   const [securityTab, setSecurityTab] = useState<SecurityTab>("score");
   const showSecurity = (tab: SecurityTab = "score") => { setSecurityTab(tab); setView("security"); setQuery(""); setSelected(null); };
   // Activity, opened from another page with a search already in it (an app's name, say).
   const [activitySearch, setActivitySearch] = useState<{ q: string; nonce: number } | null>(null);
+  // Agents, opened from another page on one access key's editor (Security → Score's "Limit it").
+  const [agentsFocus, setAgentsFocus] = useState<{ keyId: string; nonce: number } | null>(null);
   const showActivityFor = (q: string) => { setActivitySearch({ q, nonce: Date.now() }); showSecurity("activity"); };
   const [dropping, setDropping] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -465,11 +467,13 @@ function Shell() {
             onMoveSecrets={(names) => setMoving({ kind: "secrets", names })}
           />
         ) : view === "agents" ? (
-          <AgentsView info={info} secrets={secrets} types={types} categories={categories} categoryOf={categoryOf} run={run} version={dataVersion} launch={launch} onApps={() => go("apps")} onLock={lock} />
+          <AgentsView info={info} secrets={secrets} types={types} categories={categories} categoryOf={categoryOf} run={run} version={dataVersion} launch={launch} onApps={() => go("apps")} onLock={lock} focus={agentsFocus} />
         ) : view === "apps" ? (
           <AppsView info={info} secrets={secrets} types={types} categories={categories} run={run} version={dataVersion} onOpenActivity={showActivityFor} />
         ) : view === "security" || view === "activity" ? (
           <SecurityView run={run} version={dataVersion} tab={view === "activity" ? "activity" : securityTab} activitySearch={activitySearch}
+            secrets={secrets} status={status} onLock={lock} onSettings={openSettings} onActivityFor={showActivityFor}
+            onEditKey={(keyId) => { setAgentsFocus({ keyId, nonce: Date.now() }); go("agents"); }}
             onTab={(t) => { setSecurityTab(t); setView("security"); }} onOpenSecret={setSelected} />
         ) : view === "settings" ? (
           <SettingsView

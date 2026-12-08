@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Activity, Copy, Gauge, KeyRound, RefreshCw, ShieldCheck, Wrench, ListChecks, ChevronRight, CheckCircle2 } from "lucide-react";
+import { Activity, Copy, Gauge, KeyRound, RefreshCw, ShieldCheck, Wrench, ListChecks } from "lucide-react";
 import InfoTip from "./InfoTip";
-import { api, bandClass, type HealthFinding, type HealthReport, type PostureReport } from "../api";
+import { api, bandClass, type HealthFinding, type HealthReport, type PostureReport, type Secret, type Status } from "../api";
 import type { Run } from "../App";
 import SecuritySection from "./SecuritySection";
 import ActivityView from "./ActivityView";
+import ScoreTab from "./ScoreTab";
 import { useToast } from "./ui";
 
 export type SecurityTab = "score" | "setup" | "passwords" | "activity" | "tools";
@@ -21,10 +22,16 @@ const TABS: { id: SecurityTab; label: string; hint: string; icon: typeof Gauge }
  * Security, in one place: the score and what to fix first, how Keylo is set up, the password check,
  * every use of a secret (Activity), and tools such as the password generator.
  */
-export default function SecurityView({ run, version, tab, activitySearch, onTab, onOpenSecret }: {
+export default function SecurityView({ run, version, tab, activitySearch, onTab, onOpenSecret, secrets, onLock, onSettings, onActivityFor, onEditKey }: {
   run: Run;
   version: number;
   tab: SecurityTab;
+  secrets: Secret[];
+  status?: Status | null;
+  onLock: () => Promise<void>;
+  onSettings: (tab: "general" | "about" | "sync" | "headless") => void;
+  onActivityFor: (q: string) => void;
+  onEditKey: (keyId: string) => void;
   /** A search to start Activity with (from another page); a new nonce applies it again. */
   activitySearch?: { q: string; nonce: number } | null;
   onTab: (tab: SecurityTab) => void;
@@ -46,7 +53,8 @@ export default function SecurityView({ run, version, tab, activitySearch, onTab,
 
   // The score, for the side list's badges and the Score page (refreshed when the vault changes).
   const [report, setReport] = useState<PostureReport | null>(null);
-  useEffect(() => { run(api.securityPosture).then((r) => r && setReport(r)); }, [version]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [scored, setScored] = useState(0);
+  useEffect(() => { run(api.securityPosture).then((r) => r && setReport(r)); }, [version, scored]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toFix = report?.checks.filter((c) => c.level === "consider").length ?? 0;
   const passwordIssues = health
@@ -77,85 +85,15 @@ export default function SecurityView({ run, version, tab, activitySearch, onTab,
           );
         })}
       </nav>
-      {tab === "score" && <ScoreTab report={report} health={health} checking={checking} onCheck={checkPasswords} onTab={onTab} />}
+      {tab === "score" && (
+        <ScoreTab report={report} health={health} checking={checking} onCheck={checkPasswords} onTab={onTab} run={run} secrets={secrets}
+          onLock={onLock} onSettings={onSettings} onActivityFor={onActivityFor} onEditKey={onEditKey} onChanged={() => setScored((n) => n + 1)} />
+      )}
       {tab === "setup" && <SecuritySection run={run} />}
       {tab === "passwords" && <PasswordsTab health={health} checking={checking} onCheck={checkPasswords} onOpenSecret={onOpenSecret} />}
       {tab === "activity" && <ActivityView run={run} version={version} search={activitySearch} />}
       {tab === "tools" && <ToolsTab />}
     </div>
-  );
-}
-
-// ---------------------------------------------------------------------------- Score
-
-function ScoreTab({ report, health, checking, onCheck, onTab }: {
-  report: PostureReport | null;
-  health: HealthReport | null;
-  checking: boolean;
-  onCheck: () => void;
-  onTab: (tab: SecurityTab) => void;
-}) {
-  const fixes: { key: string; title: string; detail: string; tab: SecurityTab }[] = [];
-  for (const c of report?.checks.filter((c) => c.level === "consider") ?? []) {
-    fixes.push({ key: c.id, title: c.title, detail: c.finding, tab: "setup" });
-  }
-  if (health) {
-    const reused = health.reused.reduce((n, g) => n + g.length, 0);
-    if (health.reachableDocuments.length) fixes.push({ key: "docs", title: "ID documents agents can use", detail: `${count(health.reachableDocuments.length, "secret")}: set them to Keylo app only`, tab: "passwords" });
-    if (reused) fixes.push({ key: "reused", title: "Reused passwords", detail: `${count(reused, "secret")} share a password`, tab: "passwords" });
-    if (health.weak.length) fixes.push({ key: "weak", title: "Weak passwords", detail: count(health.weak.length, "password"), tab: "passwords" });
-    if (health.noCodes.length) fixes.push({ key: "codes", title: "Logins without one-time codes", detail: count(health.noCodes.length, "login"), tab: "passwords" });
-    if (health.old.length) fixes.push({ key: "old", title: "Old passwords", detail: `${count(health.old.length, "password")} not changed in over a year`, tab: "passwords" });
-  }
-  const issues = health ? health.weak.length + health.reused.reduce((n, g) => n + g.length, 0) + health.old.length + health.noCodes.length + health.reachableDocuments.length : 0;
-
-  return (
-    <main className="page wide security-page">
-      <div className="security-head">
-        <h1 className="page-title"><ShieldCheck size={22} /> Score <InfoTip topic="security.score" /></h1>
-        <p className="muted">How safe your vault is, and what to fix first.</p>
-      </div>
-      <div className="score-cards">
-        <button className="card score-card" onClick={() => onTab("setup")}>
-          <span className="muted small-text">Setup</span>
-          {report ? (
-            <span className={`posture-number ${bandClass(report.score)}`}><strong>{report.score}</strong><span>/100</span></span>
-          ) : <span className="muted">Loading…</span>}
-          <span className="muted small-text">{report ? `${report.band}: how Keylo is locked and protected` : ""}</span>
-        </button>
-        <div className="card score-card">
-          <span className="muted small-text">Passwords</span>
-          {health ? (
-            <>
-              <span className={`posture-number ${issues ? "consider" : "strong"}`}><strong>{issues}</strong><span>{issues === 1 ? " issue" : " issues"}</span></span>
-              <span className="muted small-text">{count(health.checked, "password")} checked</span>
-            </>
-          ) : (
-            <>
-              <span className="muted">Not checked yet</span>
-              <button className="button small primary" disabled={checking} onClick={onCheck}><KeyRound size={14} /> {checking ? "Checking…" : "Check passwords"}</button>
-            </>
-          )}
-        </div>
-      </div>
-      <section className="card">
-        <h2>Fix these first</h2>
-        {fixes.length === 0 ? (
-          <p className="muted"><CheckCircle2 size={14} /> {health ? "Nothing urgent. Nice work." : "Nothing urgent in your setup. Check your passwords to see the rest."}</p>
-        ) : (
-          <ul className="fix-list">
-            {fixes.map((f) => (
-              <li key={f.key}>
-                <button className="fix-row" onClick={() => onTab(f.tab)}>
-                  <span><strong>{f.title}</strong><small className="muted">{f.detail}</small></span>
-                  <ChevronRight size={16} aria-hidden />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </main>
   );
 }
 

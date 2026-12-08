@@ -29,6 +29,8 @@ export interface PostureCheck {
   tradeoff: string;
   suggestion: string | null;
   helpTopic: string;
+  /** The points the score gains if this becomes a strength (0 when it is one). */
+  points: number;
 }
 
 export interface PostureReport {

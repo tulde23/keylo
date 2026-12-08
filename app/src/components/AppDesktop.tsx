@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { Copy, FolderOpen, Folder, KeyRound, Lock, Play, Plus, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { Copy, FolderOpen, Folder, KeyRound, Lock, Play, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { api, timeAgo, type AuditRow, type ConnectedApp, type InstalledApp, type Secret } from "../api";
 import { AppIconTile, ConnectedAppIcon, useAppIcon, useProgramIcon } from "./AppIcon";
+import SlidePanel from "./SlidePanel";
 import { useToast } from "./ui";
 
 /** Icon sizes on the desktop, in pixels. */
@@ -196,16 +197,9 @@ function AppPanel({ a, uses, log, secrets, verifier, onClose, onLaunch, onChange
   const iconLine = icon?.saved ? "Icon saved when you added it" : icon ? `Icon from ${icon.source}` : icon === null ? "No icon in the program, so Keylo drew one" : "";
   const lines = useMemo(() => log.map((r) => ({ r, d: describe(r, verifier) })).filter((x) => x.d).slice(0, LOG_LINES), [log, verifier]);
   return (
-    <aside className="apps-panel" aria-label={`${a.name} details`}>
-      <header className="apps-info-head">
-        <AppIconTile name={a.name} icon={icon} size={44} dim={a.missing} />
-        <div className="apps-info-title">
-          <strong>{a.name}</strong>
-          <span className={`apps-status ${status.tone}`}><span className="apps-status-dot" />{status.text}</span>
-        </div>
-        <button className="icon-button" onClick={onClose} aria-label="Close details"><X size={16} /></button>
-      </header>
-      <div className="apps-info-body">
+    <SlidePanel label={`${a.name} details`} onClose={onClose} escape={false}
+      icon={<AppIconTile name={a.name} icon={icon} size={44} dim={a.missing} />} title={a.name}
+      status={<span className={`apps-status ${status.tone}`}><span className="apps-status-dot" />{status.text}</span>}>
         {a.missing && (
           <div className="apps-note missing" role="status">The program moved or was uninstalled. Choose Change to point Keylo at {a.name} again.</div>
         )}
@@ -259,8 +253,7 @@ function AppPanel({ a, uses, log, secrets, verifier, onClose, onLaunch, onChange
             </ol>
           )}
         </section>
-      </div>
-    </aside>
+    </SlidePanel>
   );
 }
 

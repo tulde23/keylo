@@ -64,6 +64,22 @@ The **Security** page has five sections, listed down the left side. Score, Setup
   seconds while it's open. The refresh button next to the title updates it now.
 - **Tools**: make a random password or passphrase.
 
+### The Score page
+
+- **Right now** shows whether Keylo is unlocked and when it locks again, how many agents are
+  connected (with their icons), when this device last synced and with how many devices, and how
+  your rules are signed. **Lock now** locks Keylo right away.
+- **The ring** shows your score and its band. The line under it says what you reach by fixing the
+  items below.
+- **Fix these first** lists what lowers your score the most, with the points each one adds. Click
+  one to open a panel on the right. It says what Keylo found, why it matters and how to fix it.
+  Where it can, one button fixes it, such as **Use 15 minutes** for a long unlock window or **Limit**
+  for an agent key that can use everything. Otherwise the button takes you to the right setting.
+  **Learn more** explains the topic, and **Related activity** shows recent uses that show the risk,
+  such as what a broad key used. **Open in Activity** shows the full log.
+- **What's protecting you** lists what's already set up well. A check mark means it's a strength. A
+  dash means it's fine but optional, like a master passphrase.
+
 ## Settings
 
 | Tab | What's there |

@@ -38,6 +38,8 @@ export default function AgentsView(props: {
   onApps: () => void;
   /** Locks Keylo (the app's lock flow), after "Lock and disconnect agents". */
   onLock: () => Promise<void>;
+  /** Open on this key, with its editor (from Security → Score). */
+  focus?: { keyId: string; nonce: number } | null;
 }) {
   const { run } = props;
   const toast = useToast();
@@ -87,6 +89,17 @@ export default function AgentsView(props: {
   useEffect(() => {
     if (props.launch) setLauncher({ initial: props.launch.initial });
   }, [props.launch]);
+  // Sent here to change one key: select it and open its editor, once the keys are in.
+  const [focused, setFocused] = useState<number | null>(null);
+  useEffect(() => {
+    const f = props.focus;
+    if (!f || focused === f.nonce || keys === null) return;
+    setFocused(f.nonce);
+    const k = keys.find((x) => x.id === f.keyId);
+    if (!k) return;
+    setSelected({ kind: "key", id: k.id });
+    setEditing({ kind: "change", existing: k });
+  }, [props.focus, keys, focused]);
 
   // The apps: your access keys, but not sandboxes' short-lived ones (those are the sandboxes).
   const agents = useMemo(() => (keys ?? []).filter((k) => !k.sandboxed && !k.app && !/^keylo (shell|sandbox) /.test(k.name)), [keys]);

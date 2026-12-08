@@ -2221,6 +2221,19 @@ button.score-card:hover { border-color: var(--accent); }
   repeating-linear-gradient(-60deg, color-mix(in srgb, var(--text) 3.2%, transparent) 0 1px, transparent 1px 22px); }
 .splash { background-image: var(--lattice); background-attachment: fixed; }
 
+/* The rest of the app: an ambient glow rising from the bottom corners of the window, in the theme's
+   accent (left) and the accent shifted cooler (right), with a faint wash between them. Fixed to the
+   window, so it runs on across panes; cards and panels stay solid. Still: nothing redraws. */
+:root {
+  --glow-l: color-mix(in srgb, var(--accent) 20%, transparent);
+  --glow-r: color-mix(in srgb, color-mix(in srgb, var(--accent) 50%, #22D3EE) 16%, transparent);
+  --ambient:
+    radial-gradient(ellipse 85% 75% at 0% 100%, var(--glow-l), transparent 100%),
+    radial-gradient(ellipse 85% 75% at 100% 100%, var(--glow-r), transparent 100%),
+    radial-gradient(ellipse 120% 45% at 50% 100%, color-mix(in srgb, var(--accent) 6%, transparent), transparent 100%);
+}
+body, .detail-pane, .list-pane, .home, .page, .agents-view { background-image: var(--ambient); background-attachment: fixed; }
+
 /* The orbs that wander the lattice on the lock screens and the splash (components/LatticeOrb.tsx). */
 .lattice-orb { position: fixed; left: 0; top: 0; z-index: 40; pointer-events: none; width: 0; height: 0;
   opacity: 0; transition: opacity 0.8s ease-out; will-change: transform; }
@@ -2282,11 +2295,11 @@ button.score-card:hover { border-color: var(--accent); }
 .app-tile.dim { filter: grayscale(1) opacity(0.55); }
 
 /* the panel that slides in from the right */
-.apps-panel { position: absolute; top: 0; right: 0; bottom: 0; z-index: 5; width: 400px; max-width: 100%; display: flex; flex-direction: column;
+.slide-panel { position: absolute; top: 0; right: 0; bottom: 0; z-index: 5; width: 400px; max-width: 100%; display: flex; flex-direction: column;
   background: var(--surface); border-left: 1px solid var(--border); box-shadow: -16px 0 40px rgba(0, 0, 0, 0.12); animation: apps-panel-in 0.22s ease-out; }
 @keyframes apps-panel-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .apps-panel { animation: none; } }
-.apps-panel .apps-info-body { flex: 1; min-height: 0; overflow-y: auto; }
+@media (prefers-reduced-motion: reduce) { .slide-panel { animation: none; } }
+.slide-panel .apps-info-body { flex: 1; min-height: 0; overflow-y: auto; }
 @media (min-width: 901px) { .apps-desk.has-info .apps-dock { left: calc((100% - 400px) / 2); } }
 .apps-log { border-top: 1px solid var(--border); padding-top: 14px; }
 .apps-log-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
@@ -2344,7 +2357,7 @@ button.score-card:hover { border-color: var(--accent); }
 @media (max-width: 900px) {
   .apps-header { padding: 16px 16px 8px; }
   .apps-desk-scroll { padding: 8px 10px 110px; }
-  .apps-panel { width: 100%; border-left: 0; }
+  .slide-panel { width: 100%; border-left: 0; }
   .apps-desk.has-info .apps-dock { display: none; }
 }
 @media (max-width: 560px) { .apps-dock-note { display: none; } .apps-dock-sep { display: none; } }
@@ -2366,3 +2379,66 @@ button.score-card:hover { border-color: var(--accent); }
 .apps-found-name { max-width: 100%; font-size: 12.5px; font-weight: 500; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .apps-browse-tile { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 22%; background: var(--accent-soft); color: var(--accent); }
 .apps-empty-code { font-family: "JetBrains Mono", ui-monospace, monospace; padding: 2px 6px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border); color: var(--text); }
+
+/* ------------------------------------------------------------------ Security → Score (ScoreTab) */
+.security-view { position: relative; }
+.score-now { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 16px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); }
+.score-now-title { font-size: 13px; font-weight: 600; margin-right: 4px; }
+.score-now-gap { flex: 1; }
+.score-pill { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 500; white-space: nowrap; }
+.score-pill.plain { border: 1px solid var(--border); }
+.score-pill.plain svg { color: var(--accent); flex: none; }
+.score-pill.warn svg { color: #d97706; }
+.score-pill.open { background: color-mix(in srgb, #16a34a 12%, var(--surface)); color: color-mix(in srgb, #16a34a 80%, var(--text)); }
+.score-pill.shut { background: var(--row-hover); color: var(--muted); }
+.score-pill-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+.score-pill.open .score-pill-dot { background: #16a34a; animation: apps-pulse 2.4s ease-in-out infinite; }
+.score-stack { display: inline-flex; margin-left: -6px; }
+.score-stack > * + * { margin-left: -6px; }
+.score-stack .app-tile { box-shadow: 0 0 0 2px var(--surface); }
+.score-top { display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch; }
+.score-ring-card { flex: 1 1 240px; max-width: 320px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+.score-ring { position: relative; width: 148px; height: 148px; --level: #1a9e5f; }
+.score-ring.reasonable { --level: #c58a1a; }
+.score-ring.consider { --level: #d1453b; }
+.score-ring circle { fill: none; stroke-width: 12; }
+.score-ring-track { stroke: color-mix(in srgb, var(--muted) 18%, transparent); }
+.score-ring-value { stroke: var(--level); stroke-linecap: round; transition: stroke-dasharray 0.5s ease; }
+.score-ring-text { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.score-ring-text strong { font-size: 40px; line-height: 1; font-weight: 700; }
+.score-ring-text span { margin-top: 4px; font-size: 13px; font-weight: 600; color: var(--level); }
+.score-ring-line { margin: 0; text-align: center; font-size: 13.5px; line-height: 20px; }
+.score-ring-line strong { color: var(--text); }
+.score-fixes { flex: 999 1 380px; min-width: 0; }
+.score-fixes h2, .score-guards h2 { margin: 0 0 10px; font-size: 16px; }
+.score-fix-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.score-fix { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface);
+  color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.score-fix:hover { background: var(--row-hover); }
+.score-fix.on { border-color: var(--accent); background: var(--accent-soft); }
+.score-fix:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.score-fix-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.score-fix-text strong { font-size: 14px; }
+.score-fix-text small { font-size: 13px; }
+.score-warn { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; flex: none;
+  background: color-mix(in srgb, #f59e0b 18%, var(--surface)); color: color-mix(in srgb, #b45309 85%, var(--text)); }
+.score-warn.big { width: 40px; height: 40px; border-radius: 12px; }
+.score-points { padding: 3px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.score-check { margin-top: 10px; }
+.score-guard-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.score-guard { display: flex; gap: 10px; padding: 12px; border-radius: 12px; background: var(--bg); }
+.score-guard-mark { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; flex: none; background: var(--row-hover); color: var(--muted); }
+.score-guard.strong .score-guard-mark { background: color-mix(in srgb, #16a34a 16%, var(--surface)); color: color-mix(in srgb, #16a34a 80%, var(--text)); }
+.score-guard-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.score-guard-text strong { font-size: 13.5px; }
+.score-guard-text small { font-size: 12.5px; line-height: 17px; overflow-wrap: anywhere; }
+.score-panel-status { font-size: 12.5px; font-weight: 500; color: color-mix(in srgb, #b45309 85%, var(--text)); }
+.score-panel-p { margin: 6px 0 0; font-size: 14px; line-height: 21px; }
+.score-howto { padding: 14px; border-radius: 12px; background: var(--accent-soft); }
+.score-howto .apps-info-label { color: var(--accent); }
+.score-howto-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 12px; }
+.score-help { margin-top: 12px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--accent) 20%, transparent); font-size: 13px; max-height: 320px; overflow-y: auto; }
+.score-log-row { align-items: flex-start; }
+.score-you { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 22%; flex: none; background: var(--accent-soft); color: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .score-pill.open .score-pill-dot { animation: none; } .score-ring-value { transition: none; } }
+@media (max-width: 700px) { .score-ring-card { max-width: none; } .score-now-gap { display: none; } }
