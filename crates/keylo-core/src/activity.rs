@@ -87,6 +87,22 @@ impl Activity {
         latest
     }
 
+    /// For each secret used lately (by lowercase name): how many uses are on record and the latest,
+    /// yours and tools' (the recent audit log only, so it's a guide, not a full count).
+    pub fn usage(&self) -> std::collections::HashMap<String, (usize, DateTime<FixedOffset>)> {
+        let mut out: std::collections::HashMap<String, (usize, DateTime<FixedOffset>)> = std::collections::HashMap::new();
+        let mut all: Vec<RecentUse> = load(&self.recent_path()).unwrap_or_default();
+        all.extend(self.tool_uses());
+        for u in all {
+            let e = out.entry(u.name.to_lowercase()).or_insert((0, u.time));
+            e.0 += 1;
+            if u.time > e.1 {
+                e.1 = u.time;
+            }
+        }
+        out
+    }
+
     fn tool_uses(&self) -> Vec<RecentUse> {
         let Ok(text) = fs::read_to_string(audit_path_in(&self.dir)) else { return vec![] };
         let lines: Vec<&str> = text.lines().collect();
