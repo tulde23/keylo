@@ -72,6 +72,22 @@ An agent you gave a key misbehaves: prompt-injected, or buggy.
   on the device.
 - **Harden:** a shorter `clipboard-seconds`.
 
+## A malicious app on your phone
+
+Another app installed on your phone tries to get Keylo to fill your passwords into it, or to sign in
+with your passkey.
+
+- **Defense:** Keylo's fill screen only answers requests its own services made. A website address
+  counts only from a verified browser; other apps are matched by package and signing certificate,
+  and a login guessed from an app's name shows as a possible match you have to check. An app gets
+  a site's passkey only if the site's asset links list it, or you confirm it. Web profiles don't
+  fill into an app you haven't used Keylo in without unlocking. Keylo's screen is hidden from
+  screenshots and the app switcher, and it locks on time in the background.
+- **Gap:** you confirming a look-alike app, or someone who knows your screen lock (it opens Keylo
+  just like your fingerprint).
+- **Harden:** install apps from their real publishers; read the **Possible match** and "can't
+  confirm this app" warnings; keep a long screen lock.
+
 ## Copies elsewhere
 
 Sync folders and headless vaults hold copies off the machine.
