@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import Approve from "./components/Approve";
 import HelloNotice from "./components/HelloNotice";
+import LatticeOrb from "./components/LatticeOrb";
 import "./styles.css";
 import "./themes.css";
 import { initAppearance } from "./theme";
@@ -14,6 +15,7 @@ initAppearance();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     {approving ? <Approve /> : <App />}
+    {!approving && <LatticeOrb />}
     <HelloNotice />
   </StrictMode>,
 );

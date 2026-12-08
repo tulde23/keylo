@@ -74,6 +74,8 @@ function Shell() {
   // False from unlock until the first load finishes, so a slow vault (e.g. just after a reinstall)
   // shows a splash instead of flashing an empty "no secrets" screen.
   const [loaded, setLoaded] = useState(false);
+  // Just after the first load: the splash stays on top of the app for a moment, fading out.
+  const [introLeaving, setIntroLeaving] = useState(false);
 
   /** Runs a backend call; a "locked" error shows the lock screen, others a toast. */
   const run = useCallback(async <T,>(call: () => Promise<T>): Promise<T | undefined> => {
@@ -160,7 +162,11 @@ function Shell() {
     let active = true;
     const minShow = new Promise<void>((resolve) => setTimeout(resolve, 2000));
     Promise.all([run(refresh), minShow]).then(() => {
-      if (active) setLoaded(true);
+      if (active) {
+        setLoaded(true);
+        setIntroLeaving(true);
+        setTimeout(() => setIntroLeaving(false), 700);
+      }
     });
     return () => {
       active = false;
@@ -327,8 +333,10 @@ function Shell() {
       />
     );
   }
+  // The splash keeps its place (second child) in both returns, so React keeps it mounted and its
+  // animations carry on while it fades out over the app.
   if (!loaded) {
-    return <VaultLoading info={info} />;
+    return <>{null}<VaultLoading info={info} /></>;
   }
 
   const lock = async () => {
@@ -379,6 +387,7 @@ function Shell() {
     : "Lock";
 
   return (
+    <>
     <div className="shell">
       <TopBar
         onHome={() => { setView("home"); setQuery(""); setSelected(null); }}
@@ -584,6 +593,8 @@ function Shell() {
         />
       )}
     </div>
+    {introLeaving && <VaultLoading info={info} leaving />}
+    </>
   );
 }
 

@@ -337,8 +337,8 @@ kbd { font-size: 11px; border: 1px solid var(--border); border-radius: 4px; padd
 /* Detail view: "Where agents can send it" — the egress allowlist, edited in place. */
 /* Tabbed access control: API control (egress) + Command control (command allowlist). */
 .access-control { margin-top: 20px; }
-.visibility-box { margin-top: 20px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); }
-.visibility-box.app-only { background: var(--accent-soft); }
+.visibility-box { margin-top: 20px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.visibility-box.app-only { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--surface); }
 .visibility-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .visibility-top h3 { font-size: 14px; margin: 0; }
 .visibility-box p { margin: 8px 0 0; }
@@ -368,7 +368,7 @@ kbd { font-size: 11px; border: 1px solid var(--border); border-radius: 4px; padd
    amber/green glyph, pill and text are what signal open vs limited. */
 .access-control .egress-box,
 .access-control .egress-box.on { margin-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; border-style: solid; border-color: var(--border); }
-.egress-box { margin-top: 20px; padding: 14px; border: 1px dashed var(--border); border-radius: var(--radius); }
+.egress-box { margin-top: 20px; padding: 14px; border: 1px dashed var(--border); border-radius: var(--radius); background: var(--surface); }
 .egress-box h3 { display: flex; align-items: center; gap: 6px; font-size: 14px; }
 .egress-box p { margin: 6px 0 10px; }
 .egress-sites { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -404,7 +404,7 @@ kbd { font-size: 11px; border: 1px solid var(--border); border-radius: 4px; padd
 
 /* folder egress rollup (banner in the folder view) */
 .folder-egress { margin-top: 0; margin-bottom: 16px; padding: 0; overflow: hidden;
-  background: linear-gradient(0deg, transparent, color-mix(in srgb, var(--accent) 6%, transparent)); }
+  background: linear-gradient(0deg, transparent, color-mix(in srgb, var(--accent) 6%, transparent)), var(--surface); }
 .egress-top { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 10px; }
 .folder-egress .egress-top { padding: 13px 15px 2px; margin-bottom: 0; }
 .egress-glyph { width: 28px; height: 28px; border-radius: 8px; background: var(--accent-soft); color: var(--accent);
@@ -425,7 +425,7 @@ kbd { font-size: 11px; border: 1px solid var(--border); border-radius: 4px; padd
 .main.with-rail > .folder-rail { flex: 0 0 248px; }
 .main.with-rail.rail-collapsed > .folder-rail { flex: 0 0 52px; }
 .main.with-rail > .home, .main.with-rail > * { min-width: 0; }
-.folder-rail { background: color-mix(in srgb, var(--sidebar) 86%, transparent); border-right: 1px solid var(--border);
+.folder-rail { background: var(--sidebar); border-right: 1px solid var(--border);
   display: flex; flex-direction: column; min-height: 0; }
 .rail-head { padding: 10px 10px 8px; display: flex; flex-direction: column; gap: 8px; }
 .rail-head-row { display: flex; align-items: center; gap: 2px; }
@@ -700,8 +700,10 @@ select {
 .about-updates label { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 
 /* ------------------------------------------------------------------ lock screen */
-.lock-screen { height: 100%; display: grid; place-items: center; background: var(--bg); }
-.lock-card { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; max-width: 380px; padding: 24px; }
+.lock-screen { position: relative; overflow: hidden; height: 100%; display: grid; place-items: center; background: var(--bg); }
+/* The splash's lattice (.vi-grain) stays on behind the lock, at the strength the splash leaves it. */
+.lock-screen::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0.45; }
+.lock-card { position: relative; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; max-width: 380px; padding: 24px; }
 .lock-card p { margin: 0; }
 .lock-logo { width: 72px; height: 72px; margin-bottom: 4px; }
 .lock-card .button { margin-top: 10px; }
@@ -710,16 +712,21 @@ select {
 /* The "opening your vault" screen: the phone's intro (VaultLoading.tsx). The mark stays violet; the
    aurora, glow, grain and words take the theme. The key-and-sweep part repeats every 2.4 s. */
 .vault-intro { position: relative; height: 100%; overflow: hidden; display: grid; place-items: center; background: var(--bg); }
+/* After the first load the splash stays over the app for a moment and fades out. */
+.vault-intro.leaving { position: fixed; inset: 0; z-index: 100; pointer-events: none; animation: vi-leave 0.6s ease forwards; }
+@keyframes vi-leave { to { opacity: 0; } }
 .vi-aurora { position: absolute; inset: -30%; pointer-events: none; opacity: 0; filter: blur(40px);
   background:
     radial-gradient(ellipse 40% 32% at 30% 38%, color-mix(in srgb, var(--accent) 55%, transparent), transparent 80%),
     radial-gradient(ellipse 36% 30% at 72% 58%, color-mix(in srgb, var(--accent) 45%, transparent), transparent 80%),
     radial-gradient(ellipse 50% 40% at 50% 90%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 80%);
   animation: vi-aurora 1.9s ease-out forwards; }
-.vi-grain { position: absolute; inset: 0; pointer-events: none; opacity: 0;
+/* A lattice of fine lines 22 px apart at ±60°: behind the splash, and behind the lock screens. */
+.vi-grain, .lock-screen::before {
   background:
     repeating-linear-gradient(60deg, color-mix(in srgb, var(--text) 7%, transparent) 0 1px, transparent 1px 22px),
-    repeating-linear-gradient(-60deg, color-mix(in srgb, var(--text) 7%, transparent) 0 1px, transparent 1px 22px);
+    repeating-linear-gradient(-60deg, color-mix(in srgb, var(--text) 7%, transparent) 0 1px, transparent 1px 22px); }
+.vi-grain { position: absolute; inset: 0; pointer-events: none; opacity: 0;
   animation: vi-grain 1.9s ease-out forwards; }
 .vi-stage { position: relative; display: flex; flex-direction: column; align-items: center; }
 .vi-glow { position: absolute; top: -60px; width: 240px; height: 240px; border-radius: 50%; pointer-events: none; opacity: 0;
@@ -2181,3 +2188,21 @@ button.score-card:hover { border-color: var(--accent); }
 .agents-elsewhere { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--border); }
 .page-title .info-tip svg, .security-nav-title .info-tip svg { color: inherit; }
 .inline-icon { vertical-align: -2px; color: var(--accent); }
+
+/* The lock screen's lattice behind the content panes too, at the same strength (7% × 0.45). Fixed to the window, so its lines run straight across panes. */
+:root { --lattice:
+  repeating-linear-gradient(60deg, color-mix(in srgb, var(--text) 3.2%, transparent) 0 1px, transparent 1px 22px),
+  repeating-linear-gradient(-60deg, color-mix(in srgb, var(--text) 3.2%, transparent) 0 1px, transparent 1px 22px); }
+body, .splash, .detail-pane, .list-pane, .home { background-image: var(--lattice); background-attachment: fixed; }
+
+/* The orbs that wander the lattice on the lock screens and the splash (components/LatticeOrb.tsx). */
+.lattice-orb { position: fixed; left: 0; top: 0; z-index: 40; pointer-events: none; width: 0; height: 0;
+  opacity: 0; transition: opacity 0.8s ease-out; will-change: transform; }
+.lattice-orb span { position: absolute; left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 6px 1px color-mix(in srgb, var(--accent) 70%, transparent), 0 0 18px 4px color-mix(in srgb, var(--accent) 28%, transparent);
+  animation: lattice-orb-pulse 2.4s ease-in-out infinite; }
+@keyframes lattice-orb-pulse {
+  0%, 100% { transform: scale(0.75); opacity: 0.45; }
+  50% { transform: scale(1.15); opacity: 0.9; } }
+@media (prefers-reduced-motion: reduce) { .lattice-orb { display: none; } }
