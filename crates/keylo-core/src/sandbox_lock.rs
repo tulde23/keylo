@@ -231,13 +231,10 @@ fn detect_now(data_dir: &Path) -> Option<String> {
     if records.is_empty() {
         return None;
     }
-    let (ancestors, in_job): (Vec<u32>, Box<dyn Fn(&str) -> bool>) = if installed {
-        let p = crate::platform::current().processes();
-        (p.current(32).into_iter().map(|a| a.process_id).collect(), Box::new(move |name: &str| p.in_job(name)))
-    } else {
-        (Vec::new(), Box::new(|_: &str| false))
-    };
-    detect(&records, &|id| fs::read_to_string(probe_path_in(data_dir, id)).ok(), &ancestors, &*in_job)
+    let processes = installed.then(|| crate::platform::current().processes());
+    let ancestors: Vec<u32> = processes.map(|p| p.current(32).into_iter().map(|a| a.process_id).collect()).unwrap_or_default();
+    let in_job = |name: &str| processes.is_some_and(|p| p.in_job(name));
+    detect(&records, &|id| fs::read_to_string(probe_path_in(data_dir, id)).ok(), &ancestors, &in_job)
 }
 
 /// The sandbox key this process is locked to, if it runs inside a sandbox. Worked out once per

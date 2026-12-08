@@ -80,6 +80,22 @@ A secret with command rules can only be used by **one plain command**:
 - the program must be a plain name found on your PATH (`aws`, not `./aws`);
 - Keylo starts the program directly, never through a shell.
 
+Keylo also makes sure it's the real program:
+
+- **It stays where it was.** Keylo remembers where the program ran from, when you set the rule or on
+  its first run. If it later runs from somewhere else, `keylo run` asks you to approve the new place,
+  and an agent's request is refused until you do.
+- **No planted copies.** A copy in a folder you can write that comes before the real one on your
+  PATH is refused. On Windows, a real program (`.exe`) wins over a script with the same name (`.cmd`,
+  `.bat`) unless the command names the script.
+- **No options that run something else.** Some options make a program run another program, which
+  would get the secret too. Keylo refuses them: git's `-c`, `--upload-pack` and aliases, ssh's
+  `-o ProxyCommand`, npm's `--script-shell`, and others. git runs without hooks, and npm without
+  install scripts. Settings that load extra code, like `NODE_OPTIONS` or `LD_PRELOAD`, are removed.
+
+Name the tool itself, not a launcher. A rule for `npx`, `node`, `python`, `bash` or `npm run` lets
+that program run any code, including code an agent wrote.
+
 Command rules also bind [apps Keylo starts](/docs/launch-apps/). An app reading a value itself counts
 as handing it to the app's program, so the app has to be on the list too.
 

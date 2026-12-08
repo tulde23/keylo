@@ -44,11 +44,12 @@ A badge marks an app that needs you:
 keylo keys create "Claude Code" --category dev --add-to-claude      # or --all
 ```
 
-This makes a key covering the `dev` folder and registers Keylo in Claude Code's user settings. To do
-it by hand:
+This makes a key covering the `dev` folder and registers Keylo in Claude Code's user settings. The
+settings get a reference to the key (`kylref_…`), not the key itself. To do it by hand, run
+`keylo keys create "Claude Code" --category dev` and paste the command it prints:
 
 ```bash
-claude mcp add keylo --scope user --env KEYLO_ACCESS_KEY=kyl_… -- "/path/to/keylo" mcp
+claude mcp add keylo --scope user --env KEYLO_ACCESS_KEY=kylref_… --env KEYLO_NO_AMBIENT=1 -- "/path/to/keylo" mcp
 ```
 
 :::caution

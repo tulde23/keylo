@@ -167,6 +167,17 @@ laptop, a cloned disk, or a program running as you can't open the vault while it
 | Forgetting it | nothing to forget | lose the passphrase, lose the vault (keep a backup) |
 | Effort | opens silently | unlock once per session |
 
+While the vault is unlocked, the CLI and the MCP server open it through a shared session file,
+`keylo-session.bin`: the vault key, sealed for your OS account, with its expiry and the time it was
+made inside the sealed data. It lasts 15 minutes (`KEYLO_VAULT_CACHE_MINUTES`, at most 60). It's
+deleted when Keylo locks, when your screen locks, and by any Keylo program (or the running app,
+within 30 seconds) once it has run out. While it exists, a program running as you can unseal it the
+way Keylo does. That's the cost of not typing the passphrase for every command.
+
+Changing the passphrase re-wraps the same vault key; it doesn't re-encrypt the vault. So a copy of
+`keylo.db` taken earlier still opens with the old passphrase (and your OS account). If an old
+passphrase leaked and someone may have a copy of the vault file, change the secrets in it.
+
 With a passphrase set, you can turn on **Unlock with Windows Hello** or **Unlock with Touch ID**. The
 vault key is wrapped a second way, under a key the gesture releases from the TPM (Windows Hello's
 `KeyCredentialManager`) or the Secure Enclave. The private key never leaves the chip. The passphrase

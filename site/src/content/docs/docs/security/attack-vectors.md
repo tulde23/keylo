@@ -16,8 +16,9 @@ harden it?
 
 ## Someone grabs your unlocked computer
 
-- **Defense:** the identity check, a short session, and locking when the screen locks. In **Always**
-  mode, every use asks again.
+- **Defense:** the identity check, a short session, and locking when the screen locks (by the app at
+  once, or by the next `keylo` command when the app isn't running). In **Always** mode, every use
+  asks again.
 - **Gap:** `hello = never`, or a very long session.
 - **Harden:** `keylo config hello session` and a short `session-minutes`.
 
@@ -28,12 +29,16 @@ The identity check proves "the person unlocked recently", not "this caller is th
 vault is unlocked, Keylo **can't tell your own process from one you started**. That's a ceiling for any
 local secrets manager, and Keylo is built around it:
 
+- **An agent's own commands don't ride your session.** A `keylo` command an agent started (its
+  markers, its process, or no terminal at all) asks for a fresh check to use a value. See
+  [Commands an agent starts](/docs/security/unlocking/#commands-an-agent-starts).
 - **Reveal is never ambient.** Showing or copying a value needs a fresh check every time. Access keys
   can never read a value. The one exception is a run of an [app Keylo starts](/docs/launch-apps/):
   you approve each start, its program is pinned by a fingerprint, and its key ends when it closes.
 - **Bulk reveal isn't on the command line.** Plain-text export and bulk import are in the app only.
 - **Use is bounded.** Command allowlists apply to `keylo run` and `run_with_secrets` alike, before the
-  value is read; output is redacted when it's captured.
+  value is read; the program is pinned to where it was, options that would make it run another
+  program are refused, and output is redacted when it's captured.
 - **Every rule change asks.** A process can't silently strip a rule and walk through it, and there's
   no MCP tool that changes anything. Changes to secrets ask too, but after you approve one, more go
   through for a few minutes (the [change window](/docs/security/unlocking/#changes-in-a-row)). In that
@@ -43,9 +48,12 @@ local secrets manager, and Keylo is built around it:
 - **Run the agent sandboxed.** [`keylo shell`](/docs/security/command-isolation/#the-sandbox) makes it a
   lesser principal that can't ride your unlock, without your exported credentials, with your credential
   folders hidden and its network limited.
-- **Gap:** a secret with no command allowlist can still be fed to any program while the vault is
-  unlocked; that same process can read your other on-disk credentials with or without Keylo; on
-  Windows the sandbox has no file isolation yet and its network proxy is cooperative; with only
+- **Gap:** the agent checks are signals: a program that hides them (clears its environment, fakes a
+  terminal, detaches) looks like you and rides the session. A secret with no command allowlist can
+  still be fed to any program while the vault is unlocked; that same process can read your other
+  on-disk credentials with or without Keylo, and edit the settings files of the programs on an
+  allowlist; on Windows the sandbox has no file isolation yet, its network proxy is cooperative, and
+  a program started for it by a Windows service runs outside it; with only
   **basic** policy signing, malware aimed at Keylo could re-sign policy, and with sync on, it could
   change folder and secret rules through the sync key (see [Signed policy](/docs/security/signed-policy/#sync)).
 - **Harden:** set command rules on every secret an agent can reach; prefer `hello = always` or a
@@ -61,7 +69,8 @@ An agent you gave a key misbehaves: prompt-injected, or buggy.
   environments can't be released by a key.
 - **Gap:** scope **all**, no expiry, or a reachable secret with no allowlist. Redaction catches an
   accidental echo, not a value a program is coaxed into writing to a file or a socket.
-- **Harden:** scope and expire the key; set allowlists on every secret it can reach; set cards, bank
+- **Harden:** scope and expire the key; set allowlists on every secret it can reach, naming the tool
+  itself rather than a launcher like `npx` or `bash`; set cards, bank
   details and ID documents to [Keylo app only](/docs/app-only/) so no key can reach them (they are by
   default). The security score and the password check nudge you.
 

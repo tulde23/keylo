@@ -86,6 +86,56 @@ re-splits an expanded value. Anything that would be a substitution in a shell st
   `!VAR!` even inside quotes. Every argument is quoted, and an argument containing `"`, `%`, `!` or a
   newline is refused for a batch file.
 
+### The program is pinned
+
+A rule names a program, so the program Keylo finds has to be the one you meant:
+
+- **Only absolute PATH entries are searched.** A relative entry (`.`, `bin`) would resolve against
+  the working folder, where an agent can write.
+- **On Windows, real programs first.** `.exe` and `.com` beat `.cmd` and `.bat` across the whole
+  PATH, unless the command names the extension.
+- **No shadowing.** If the first match is in a folder you can write and the same program is also in a
+  system folder later on PATH (Windows' own folder or Program Files, found from the OS rather than
+  from variables; on Unix a root-owned folder nobody else can write), the run is refused. That's the
+  shape of `PATH=/tmp/x:$PATH` with a planted `aws`.
+- **Pinned path.** Keylo records where each command-limited program resolved, when you set a rule
+  for it and on its first run (`command-pins.bin`, sealed by the OS). A later run that resolves
+  elsewhere is refused. `keylo run` offers a fresh identity check to approve the new place; an agent
+  gets an error.
+
+### Options that run another program
+
+A permitted program can still be told to run another one, which inherits the secret. Keylo refuses
+those options for the programs it knows, before the value is read:
+
+| Program | Refused |
+|---|---|
+| git | `-c`, `--config`, `--config-env`, `--exec-path`, `--upload-pack`, `--receive-pack`, `--exec`, `--template`, `clone -u`, `-C`, `--git-dir`, `--work-tree`, and any subcommand that isn't git's own (an alias can be a shell command) |
+| ssh, scp, sftp | `-o ProxyCommand`, `LocalCommand`, `PermitLocalCommand`, `KnownHostsCommand`, `Match`, `Include`; `-F`; `scp`/`sftp -S`; `sftp -D` |
+| rsync | `-e`, `--rsh`, `--rsync-path` |
+| npm, npx, pnpm, yarn | `--script-shell`, `--node-options`, `--userconfig`, `--globalconfig`, `--ignore-scripts=false` |
+
+And it changes how they start:
+
+- **Every command-limited program** loses variables that load extra code: `LD_PRELOAD`, `DYLD_*`,
+  `NODE_OPTIONS`, `PYTHONPATH`, `PYTHONSTARTUP`, `PERL5OPT`, `RUBYOPT`, `BASH_ENV`,
+  `JAVA_TOOL_OPTIONS`, `DOTNET_STARTUP_HOOKS`, `SSH_ASKPASS` and similar.
+- **git** loses every `GIT_*` variable and runs with `-c core.hooksPath=<a folder that doesn't
+  exist>`, `core.fsmonitor=false` and the `ext::` and `fd::` transports off. A repository whose own
+  `.git/config` sets something that runs a program (an alias, `core.sshCommand`, a credential helper,
+  a filter or diff driver, a pager, an editor, an `include`) is refused, since an agent working in the
+  folder can write that file.
+- **npm, pnpm and yarn** lose `npm_config_*`, `YARN_*` and `PNPM_*` variables and run with
+  lifecycle scripts off (`npm_config_ignore_scripts=true`, `YARN_ENABLE_SCRIPTS=false`) and the
+  system shell for scripts. A script you name (`npm run build`) still runs; its `pre`/`post` scripts
+  and dependencies' install scripts don't.
+
+**What this doesn't cover.** A program that runs code by design (`node`, `python`, `bash`, `npx`, a
+`make` or `npm run` target) runs whatever the project says, and the project is in the agent's
+folder. Files the program reads for settings (`~/.ssh/config`, `~/.aws/config`, `~/.gitconfig`,
+`~/.npmrc`) can name programs too, and a process running as you can edit them; inside
+[`keylo shell`](#the-sandbox) the startup files and git config are read-only on Linux and macOS.
+
 ### Folder floor
 
 ```bash
@@ -112,8 +162,12 @@ most remaining risk: that the agent has your identity.
    the **key**, not just an environment variable, so clearing `KEYLO_NO_AMBIENT` doesn't lift it.
 3. **The sandbox key lock.** Apps other than Claude Code load Keylo from their own settings, with a
    standing key. Keylo registers each sandbox in `sandbox-locks/`; a Keylo process that finds itself
-   inside a sandbox (by a masked probe file under a kernel sandbox, or by process ancestry otherwise)
-   accepts **only** the sandbox's key.
+   inside a sandbox accepts **only** the sandbox's key. It knows by a masked probe file under a kernel
+   sandbox (the folder is read-only inside), by membership in the sandbox's job object on Windows, and
+   by process ancestry otherwise. On Windows the shell holds its record open so it can't be deleted
+   while the sandbox runs. If a shell disappears without closing (it crashed, or something inside
+   killed it to get out of its job), the next Keylo process revokes the sandbox's key and ends your
+   unlock session, so nothing the sandbox left running can ride it.
 4. **Environment scrub.** Well-known credential variables and names ending in `_TOKEN`, `_API_KEY`,
    `_SECRET`, `_PASSWORD`, `_PRIVATE_KEY` and similar are removed. Keylo's own variables and the
    agent's model sign-in are kept.
@@ -129,9 +183,21 @@ most remaining risk: that the agent has your identity.
 
 | | Linux | macOS | Windows |
 |---|---|---|---|
-| Key, seal, scrub, shield | ✓ | ✓ | ✓ |
+| Key, scrub, shield | ✓ | ✓ | ✓ |
+| Seal: what tells Keylo a process is inside | kernel: a masked probe in a read-only folder (with file isolation); process ancestry without it | kernel: an unreadable probe | the sandbox's job object, which processes can't leave; process ancestry as a fallback |
+| Seal: how a process gets out | none through Keylo with file isolation on | none through Keylo | a program started for it by a Windows service (Task Scheduler, WMI, a COM server) runs outside the job |
+| Keylo's own files | read-only inside (policy, sandbox locks) | read-only inside | only the sandbox's lock record is protected; the rest of Keylo's folder is writable |
 | File isolation | bubblewrap; Landlock when bubblewrap isn't installed | `sandbox-exec` | not yet |
 | Network isolation | kernel: `bwrap --unshare-net` with a bound-in proxy socket (Landlock: Linux 6.7+) | kernel: `sandbox-exec` denies all outbound but the proxy | cooperative proxy; a raw socket can ignore it |
+
+**On Windows the sandbox is a boundary for Keylo, not for Windows.** Processes inside run as you,
+with your files and your network. Keylo won't let them use more than the sandbox's key through
+Keylo, but code that calls Windows directly can do anything you can: read `~/.ssh`, call DPAPI to
+unseal what Keylo seals for your account (the vault, unless a master passphrase locks it), or ask Task
+Scheduler to start a program outside the job, which then looks like any other program of yours.
+Combined with an [agent's command check](/docs/security/unlocking/#commands-an-agent-starts) and a
+master passphrase, that program still can't use a value without you, but treat the Windows sandbox as
+protection against a confused agent, not a hostile one.
 
 File and network isolation are on by default. Where a backend is missing, the sandbox says what isn't
 enforced; `--isolate-fs` / `--isolate-net` make that an error. Turning a protection off
