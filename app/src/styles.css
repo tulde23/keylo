@@ -2513,3 +2513,11 @@ body, .detail-pane, .list-pane, .home, .page, .agents-view { background-image: v
 .account-kind-row .inline-form input { flex: 1; }
 .account-kind-box .warn-text { color: var(--danger); }
 .account-kind-box { margin-top: 12px; }
+
+/* A long password shown once: one block that wraps like text, with Copy beside it. */
+.password-block { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
+.password-block { align-items: center; }
+.password-block code { flex: 1; font-size: 15px; letter-spacing: .03em; word-spacing: .15em; user-select: all; white-space: nowrap; }
+/* Wide enough for the whole password on one line; on a narrow window it wraps instead. */
+.modal:has(.password-block) { width: max-content; max-width: min(900px, 100%); }
+@media (max-width: 880px) { .password-block code { white-space: normal; overflow-wrap: anywhere; } }

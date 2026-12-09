@@ -577,6 +577,7 @@ function CodeDialog({ run, verifierName, onClose }: { run: Run; verifierName: st
 
 /** The password of the backups sync makes before deleting secrets, hidden until you confirm it's you. */
 function BackupPasswordDialog({ run, verifierName, onClose }: { run: Run; verifierName: string; onClose: () => void }) {
+  const toast = useToast();
   const [password, setPassword] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const reveal = async () => {
@@ -593,9 +594,13 @@ function BackupPasswordDialog({ run, verifierName, onClose }: { run: Run; verifi
         To restore one, go to Settings → Backup and enter this password.
       </p>
       {password ? (
-        <p className="code-groups mono" aria-label={`Backup password ${password}`}>
-          {password.split("-").map((g, i) => <span key={i}>{g}</span>)}
-        </p>
+        <div className="password-block">
+          <code className="mono" aria-label="Backup password">{password.split("-").join(" ")}</code>
+          <button className="button small" onClick={() => run(async () => {
+            const seconds = await api.copySensitive(password);
+            toast(`Copied. The clipboard clears in ${seconds}s.`);
+          })}><Copy size={14} /> Copy</button>
+        </div>
       ) : (
         <div className="add-device-locked">
           <span className="add-device-locked-icon"><LockKeyhole size={22} aria-hidden /></span>

@@ -126,6 +126,7 @@ fn main() {
             commands::delete_category,
             commands::reveal,
             commands::copy_field,
+            commands::copy_sensitive,
             commands::otp_code,
             commands::save_secret,
             commands::check_pem,

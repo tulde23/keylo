@@ -1024,6 +1024,7 @@ export const api = {
   setVaultHello: (enable: boolean, passphrase: string | null) => invoke<void>("set_vault_hello", { enable, passphrase }),
   vaultUnlockHello: () => invoke<void>("vault_unlock_hello"),
   lock: () => invoke<void>("lock"),
+  copySensitive: (text: string) => invoke<number>("copy_sensitive", { text }),
   panicStatus: () => invoke<PanicState>("panic_status"),
   panicCutoff: (exposure: Exposure) => invoke<CutoffReport>("panic_cutoff", { exposure }),
   panicRemoveDevices: (ids: string[]) => invoke<string[]>("panic_remove_devices", { ids }),
