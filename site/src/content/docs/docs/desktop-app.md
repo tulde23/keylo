@@ -3,7 +3,7 @@ title: The desktop app
 description: A tour of the Keylo app on Windows, macOS and Linux.
 ---
 
-![The Keylo app's Home page: a search box, pinned folders and secrets, and recent secrets](../../../assets/screens/desktop-home.png)
+![The Keylo app's Home page: the folder list on the left, and a search box in the middle](../../../assets/screens/desktop-home.png)
 
 Open **Keylo** from the Start menu, Applications or your desktop's app menu. Only one copy runs at a
 time.
@@ -97,6 +97,7 @@ The **Security** page has six sections, listed down the left side. Score, Setup,
 | Vault providers | Connect 1Password or AWS, and set up AWS environments |
 | Sync | [Sync your devices](/docs/sync/) |
 | Headless access | Secrets and folders you publish for servers, WSL, containers and SSH sessions. See [Servers, WSL and containers](/docs/servers-and-containers/) |
+| Command line (macOS) | Whether the `keylo` command is on your PATH, and **Install the keylo command** or **Remove**. See [Install](/docs/install/#macos) |
 | Backup & import | Backups, and importing or exporting passwords |
 | Diagnostics | Keylo's own error log (never values), with a summary of the last 24 hours, search and filters |
 | Help | How Keylo works, in short topics that link to the right setting |

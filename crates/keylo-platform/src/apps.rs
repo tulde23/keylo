@@ -10,7 +10,9 @@
 //! - macOS: installed apps are the bundles in the Applications folders. Dock items and aliases
 //!   can't be rewritten, so there are no shortcuts to change.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+use std::path::PathBuf;
 
 use keylo_core::apps::{self as core_apps, InstalledApp, ShortcutRecord};
 use keylo_core::{Error, Result};
@@ -117,7 +119,8 @@ pub fn spawn_and_wait(program: &str, args: &[String], set: &[(&str, &str)], remo
 /// Where a program's shortcut says its icon is (for keylo_platform::app_icons): on Windows a
 /// shortcut's icon file and index, on Linux a desktop entry's `Icon=` (a theme name or a path).
 /// Shortcuts that already start it through Keylo as `app_name` count too. None elsewhere, or when no
-/// shortcut names one.
+/// shortcut names one. Only the Windows and Linux icon readers ask.
+#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn shortcut_icon(program: &str, app_name: Option<&str>) -> Option<(String, i32)> {
     imp::shortcut_icon(program, app_name)
 }
@@ -128,6 +131,7 @@ pub fn process_alive(pid: u32) -> bool {
 }
 
 /// Every place a shortcut can be, existing or not, for people and for the search.
+#[cfg(any(windows, target_os = "linux"))]
 fn walk(dir: &Path, ext: &str, depth: usize, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for e in entries.flatten() {
@@ -928,9 +932,6 @@ mod imp {
         Vec::new()
     }
 
-    pub fn shortcut_icon(_program: &str, _app_name: Option<&str>) -> Option<(String, i32)> {
-        None
-    }
 
     pub fn rewrite_shortcut(_path: &str, _keylo: &Path, _app_name: &str, _program: &str) -> Result<ShortcutRecord> {
         Err(Error::msg("Shortcuts can't be changed on macOS. Start the app with 'keylo launch' instead."))
@@ -961,9 +962,6 @@ mod imp {
     }
     pub fn find_shortcuts(_program: &str, _app_name: &str) -> Vec<FoundShortcut> {
         Vec::new()
-    }
-    pub fn shortcut_icon(_program: &str, _app_name: Option<&str>) -> Option<(String, i32)> {
-        None
     }
     pub fn rewrite_shortcut(_path: &str, _keylo: &Path, _app_name: &str, _program: &str) -> Result<ShortcutRecord> {
         Err(Error::msg("Shortcuts can't be changed here."))

@@ -1,6 +1,8 @@
 ---
-// keylo.dev landing page. Security-broker first: controlled access, the six checks, the Keylo
-// shell sandbox, the activity log; the personal vault comes after. Matches the approved artboard.
+// keylo.dev landing page, in the tagline's order: secrets for you (the password manager on every
+// device), then access for your agents (the six checks, the Keylo shell sandbox, the activity log).
+// Matches the approved artboard. The desktop window, terminal and browser in the pictures are drawn
+// here in HTML; the phone is the App Store screenshot (demo data).
 import '@fontsource/inter/400.css';
 import '@fontsource/inter/500.css';
 import '@fontsource/inter/600.css';
@@ -12,11 +14,7 @@ import { Image } from 'astro:assets';
 import Mark from '../components/Mark.astro';
 import DownloadScript from '../components/DownloadScript.astro';
 import OsGlyph from '../components/OsGlyph.astro';
-import homeShot from '../assets/screens/desktop-home.png';
-
-// Mobile screenshots are optional: until phone-list.png is added, a marked placeholder shows.
-const screens = import.meta.glob<{ default: ImageMetadata }>('../assets/screens/phone-*.png', { eager: true });
-const mobileList = screens['../assets/screens/phone-list.png']?.default;
+import phoneList from '../assets/screens/phone-list.png';
 
 const GH = 'https://github.com/tulde23/keylo';
 // Each platform's newest file: keylo.dev/download/<os> redirects to it (public/_redirects).
@@ -33,6 +31,22 @@ const platforms = [
 const title = 'Keylo: secrets for you, access for your agents';
 const description =
   'Keylo is a password manager and a locked-down vault: your logins, passkeys, API keys, tokens and private files. Your AI agents get controlled access: you decide which secrets each may use, where it may send them and which commands may touch them. They never see the values, and every use is on the record.';
+
+const yours = [
+  { h: 'Fills in your browser', p: 'Chrome, Edge and Brave. Only on the site a login is saved for, and only when you click.' },
+  { h: 'Passkeys everywhere', p: "Make one in your browser and sign in with it on your phone. Each use asks that it's you." },
+  { h: 'Phone autofill', p: 'iPhone, iPad and Android fill logins, passkeys and one-time codes in any app.' },
+  { h: 'Warns about lookalikes', p: 'A page posing as your bank gets nothing unless you approve it in Keylo.' },
+  { h: 'Syncs on your terms', p: 'Encrypted end to end, through a folder in Google Drive or iCloud Drive. Your data never touches a server of ours.' },
+  { h: 'Moves in easily', p: 'Import from 1Password, Bitwarden or your browser, or link live to 1Password and AWS Secrets Manager.' },
+];
+const folders = ['All secrets', 'Personal', 'Work', 'Servers', 'Passkeys', 'Home'];
+const rows = [
+  { i: 'N', c: '#2563EB', n: 'Northwind Bank', d: 'alex.rivera@example.com · Login', code: true },
+  { i: 'G', c: '#0F766E', n: 'github.com', d: 'alex-rivera · Passkey' },
+  { i: 'E', c: '#B45309', n: 'Email', d: 'alex.rivera@example.com · Login' },
+  { i: 'H', c: '#6D28D9', n: 'Home Wi-Fi', d: 'Password' },
+];
 
 const checks = [
   { h: 'Its own key', p: 'Each agent gets its own key, and it only opens the folders and secrets you pick.', no: "No if it's not on the agent's key" },
@@ -75,9 +89,9 @@ const log = [
   <div class="wrap bar">
     <a href="/" class="brand" aria-label="Keylo home"><Mark size={30} /><span>Keylo</span></a>
     <nav class="navlinks" aria-label="Main">
-      <a href="#control">Access control</a>
+      <a href="#you">For you</a>
+      <a href="#control">For your agents</a>
       <a href="#shell">Keylo shell</a>
-      <a href="#record">Activity log</a>
       <a href="#security">Security</a>
       <a href="/docs/">Docs</a>
       <a href={GH}>GitHub</a>
@@ -92,10 +106,10 @@ const log = [
   <div class="wrap hero">
     <div class="hero-copy">
       <h1>Secrets for you. Access for your agents.</h1>
-      <p class="lead">Keylo is a password manager and a locked-down vault: your logins, passkeys, API keys, tokens and private files, on your computer and phone. Your AI agents get controlled access. You decide which secrets each one may use, which sites it may send them to and which commands may touch them. Agents use your secrets but never see them, and every use is on the record.</p>
+      <p class="lead">Keylo is a password manager and a locked-down vault: your logins, passkeys, API keys, tokens and private files, on your computer and phone. Your AI agents get controlled access. They use your secrets but never see them, and every use is on the record.</p>
       <div class="ctas">
         <a href="/download/windows" data-detect class="btn primary lg"><OsGlyph os="windows" /><span>Download for Windows</span></a>
-        <a href="#shell" class="btn ghost lg">See the sandbox</a>
+        <a href="#control" class="btn ghost lg">How agents use it</a>
       </div>
       <nav class="platforms" aria-label="Download for your platform">
         {platforms.map((p) => (
@@ -107,7 +121,87 @@ const log = [
       <p class="fine">Windows, macOS and Linux, with iOS and Android apps in beta. Free to use, source available (<a href="/license/">BUSL-1.1</a>). No account and no cloud of ours.</p>
     </div>
 
-    <figure class="panel hero-fig">
+    <div class="comp" role="img" aria-label="The Keylo desktop app with folders and logins, the Keylo phone app, and a terminal where an AI agent runs a command with a GitHub token. When the agent asks for the token itself, it gets [keylo:dev/github-token] instead.">
+      <div class="comp-in" aria-hidden="true">
+        <div class="win">
+          <div class="win-bar">
+            <span class="lights"><i></i><i></i><i></i></span>
+            <b>Home</b><span>Agents</span><span>Apps</span><span>Security</span>
+            <span class="win-new">+ New</span><span>Settings</span>
+          </div>
+          <div class="win-body">
+            <div class="win-side">
+              <span class="cap">FOLDERS</span>
+              {folders.map((f, i) => <span class={i === 1 ? 'on' : ''}>{f}</span>)}
+            </div>
+            <div class="win-main">
+              <div class="win-search">Search secrets, or paste a reference…</div>
+              <span class="cap">PERSONAL</span>
+              <div class="win-list">
+                {rows.map((r) => (
+                  <div class="row"><span class="av" style={`background:${r.c}`}>{r.i}</span><span class="rt"><b>{r.n}</b><span>{r.d}</span></span>{r.code && <span class="tag">Code</span>}</div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="term">
+          <div class="term-bar"><span class="lights"><i></i><i></i><i></i></span><span>Claude Code · ~/orders-api</span></div>
+<pre class="term-body"><span class="pr">agent $</span> keylo run --env GH_TOKEN=dev/github-token \
+    -- gh release list
+v1.4.0   Latest   Dec 9
+v1.3.2            Dec 2
+<span class="pr">agent $</span> keylo run --env GH_TOKEN=dev/github-token \
+    -- printenv GH_TOKEN
+<span class="red">[keylo:dev/github-token]</span></pre>
+        </div>
+        <div class="phone"><Image src={phoneList} alt="" widths={[240, 480]} sizes="230px" /></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="you" class="sec alt">
+  <div class="wrap stack">
+    <div class="intro">
+      <span class="eyebrow">For you</span>
+      <h2>A full password manager, on every device.</h2>
+      <p>Logins, passkeys, one-time codes, API keys, SSH keys, cards, notes and files such as a scan of your passport, in folders, with search. They fill in your browser and on your phone, and sync between your devices, encrypted.</p>
+    </div>
+    <div class="g2 split mine">
+      <div class="browser" role="img" aria-label="A bank's sign-in page in the browser, with Keylo's window under the email field offering the saved login for that site">
+        <div aria-hidden="true">
+          <div class="br-bar"><span class="br-url">https://northwindbank.com/sign-in</span><Mark size={20} /></div>
+          <div class="br-page">
+            <b class="br-h">Sign in to Northwind Bank</b>
+            <span class="br-l">Email</span>
+            <div class="br-field"><span class="br-mark"><Mark size={15} /></span></div>
+          </div>
+          <div class="pop">
+            <div class="pop-head"><Mark size={18} /><b>Keylo</b><span class="pop-site">northwindbank.com</span></div>
+            <span class="pop-cap">FOR THIS SITE</span>
+            <div class="pop-row"><span class="av" style="background:#2563EB">N</span><span class="rt"><b>Northwind Bank</b><span>alex.rivera@example.com</span></span><span class="tag">Code</span></div>
+            <div class="pop-foot"><span>Search</span><span>New password</span><span>Open Keylo</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="cards">
+        {yours.map((y) => <div class="card"><h3>{y.h}</h3><p>{y.p}</p></div>)}
+      </div>
+    </div>
+    <a href="/docs/browser-extension/" class="more">The browser extension →</a>
+  </div>
+</section>
+
+<section id="control" class="sec">
+  <div class="wrap stack">
+    <div class="g2 split">
+      <div class="intro">
+        <span class="eyebrow">For your agents</span>
+        <h2>Every time an agent asks for a secret, Keylo checks six things.</h2>
+        <p>Paste a key into a chat or a .env file and the agent has it for good. It can end up in logs and on the AI company's servers. With Keylo, the agent never gets the key. It asks Keylo to use it, and if any check below fails, the answer is no.</p>
+      </div>
+      <figure class="panel hero-fig">
       <svg viewBox="0 0 580 400" role="img" aria-label="An agent asks Keylo to use a token. Keylo checks the agent's key, the allowed host and command, and asks you for production. Keylo runs the command with the token and returns the output with the token redacted. A request to read the value is refused.">
         <defs>
           <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C4B5FD"/></marker>
@@ -156,17 +250,9 @@ const log = [
         <text x="84" y="60" fill="#F87171" font-size="12" font-weight="600">refused</text>
         <rect x="18" y="300" width="182" height="60" rx="10" fill="#0F0E14" stroke="#2A2635"/>
         <text x="30" y="324" class="t-code" fill="#8C869B" font-size="11">the agent sees</text>
-        <text x="30" y="344" class="t-code" fill="#F0ABFC" font-size="11">[keylo: dev/github-token]</text>
+        <text x="30" y="344" class="t-code" fill="#F0ABFC" font-size="11">[keylo:dev/github-token]</text>
       </svg>
-    </figure>
-  </div>
-</section>
-
-<section id="control" class="sec alt">
-  <div class="wrap stack">
-    <div class="intro">
-      <h2>Every time an agent asks for a secret, Keylo checks six things.</h2>
-      <p>Paste a key into a chat or a .env file and the agent has it for good. It can end up in logs and on the AI company's servers. With Keylo, the agent never gets the key. It asks Keylo to use it, and if any check below fails, the answer is no.</p>
+      </figure>
     </div>
     <div class="gates">
       {checks.map((c) => (
@@ -177,7 +263,7 @@ const log = [
   </div>
 </section>
 
-<section id="shell" class="sec">
+<section id="shell" class="sec alt">
   <div class="wrap stack">
     <div class="shell">
       <div class="stack-sm">
@@ -269,7 +355,7 @@ keylo shell --profile ci-agent</pre>
   </div>
 </section>
 
-<section id="record" class="sec alt">
+<section id="record" class="sec">
   <div class="wrap g2 split">
     <div class="stack-sm">
       <h2>Every use is on the record.</h2>
@@ -290,7 +376,7 @@ keylo shell --profile ci-agent</pre>
   </div>
 </section>
 
-<section class="sec">
+<section class="sec alt">
   <div class="wrap g2 split">
     <div class="stack-sm">
       <h2>Servers, WSL and containers get only what they need.</h2>
@@ -301,25 +387,6 @@ keylo shell --profile ci-agent</pre>
 keylo headless add deploy-key work/ci/ --sync
 <span class="c"># write them where WSL or a container reads them</span>
 keylo headless publish --to ./keylo</pre>
-  </div>
-</section>
-
-<section id="you" class="sec alt">
-  <div class="wrap g2 you">
-    <div class="stack-sm">
-      <h2>And it's your own vault, on your computer and on mobile.</h2>
-      <p class="body">Logins, API keys, SSH keys, cards, notes, one-time codes and files such as certificates or a scan of your passport, in folders, with search. The mobile app unlocks with your fingerprint or face and keeps its key in the device's secure hardware.</p>
-      <ul class="dots-list">
-        <li>Sync between your devices through a folder in Google Drive or iCloud Drive. Your data never touches a server of ours.</li>
-        <li>Import from 1Password, Bitwarden or your browser, or link live to 1Password and AWS Secrets Manager.</li>
-      </ul>
-    </div>
-    <div class="shots">
-      <Image src={homeShot} alt="The Keylo desktop app's Home: a search box, pinned folders and secrets, and recent secrets" class="shot-desk" widths={[640, 1100]} sizes="(max-width: 860px) 100vw, 560px" />
-      {mobileList
-        ? <Image src={mobileList} alt="The Keylo mobile app: a list of secrets in folders" class="shot-mobile" widths={[240, 480]} sizes="200px" />
-        : <div class="shot-mobile placeholder" role="img" aria-label="Mobile app screenshot coming soon">[Mobile screenshot: coming soon]</div>}
-    </div>
   </div>
 </section>
 
@@ -347,7 +414,7 @@ keylo headless publish --to ./keylo</pre>
           </a>
         ))}
       </div>
-      <p class="fine">Windows 10 or 11 (x64) · macOS on Apple silicon · Linux x64 and ARM64 · iPhone and iPad (beta, TestFlight) · Android (beta, Google Play). Other files, winget and Chocolatey: <a href="/docs/install/">Install</a>.</p>
+      <p class="fine">Windows 10 or 11 (x64) · macOS on Apple silicon · Linux x64 and ARM64 · iPhone and iPad (beta, TestFlight) · Android (beta, Google Play). Other files (.rpm, tarball), Homebrew, winget and Chocolatey: <a href="/docs/install/">Install</a>.</p>
     </div>
 <pre class="code"><span class="c"># 1. add a secret (the value is asked for, never shown)</span>
 keylo set github-token --category dev
@@ -419,7 +486,6 @@ keylo keys create "Claude Code" --category dev --add-to-claude</pre>
   .fine a { color: #B8B2C8; text-decoration: underline; text-decoration-color: #3A3548; }
 
   .panel { margin: 0; background: #17151F; border: 1px solid #2A2635; border-radius: 20px; padding: 20px; }
-  .hero-fig { background: rgba(23,21,31,.85); }
   .panel svg { width: 100%; height: auto; display: block; font-family: Inter, system-ui, sans-serif; }
   .t-h { fill: #F4F2FA; font-family: 'Space Grotesk', sans-serif; font-weight: 600; }
   .t-m { fill: #8C869B; }
@@ -466,14 +532,66 @@ keylo keys create "Claude Code" --category dev --add-to-claude</pre>
   .log .tbl { min-width: 500px; }
   .sample { margin: 6px 12px 8px; font-size: 13px; color: #8C869B; }
 
-  .you { align-items: center; gap: 64px; }
-  .dots-list { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 12px; font-size: 15.5px; color: #D8D3E6; line-height: 1.55; }
-  .dots-list li { display: flex; gap: 10px; }
-  .dots-list li::before { content: '●'; color: #A78BFA; flex: none; }
-  .shots { position: relative; padding-bottom: 40px; padding-right: 60px; }
-  .shot-desk { width: 100%; height: auto; border-radius: 14px; border: 1px solid #2E2A3B; box-shadow: 0 30px 80px rgba(0,0,0,.5); display: block; }
-  .shot-mobile { position: absolute; right: 0; bottom: 0; width: 34%; max-width: 200px; height: auto; border-radius: 22px; border: 6px solid #22202B; box-shadow: 0 0 0 1px #3A3548, 0 20px 60px rgba(0,0,0,.6); }
-  .shot-mobile.placeholder { aspect-ratio: 9 / 19; display: flex; align-items: center; justify-content: center; text-align: center; padding: 12px; background: #1B1A21; color: #8C869B; font-size: 12px; }
+  .eyebrow { font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #C4B5FD; }
+
+  /* hero picture: sized in em, 1em = 1/64 of its width, so it scales as one piece */
+  .comp { container-type: inline-size; }
+  .comp-in { position: relative; aspect-ratio: 64 / 56; font-size: calc(100cqw / 64); color: #F4F2FA; }
+  .comp .lights { display: flex; gap: .6em; }
+  .comp .lights i { width: 1em; height: 1em; border-radius: 50%; background: #3A3548; }
+  .comp .cap { font-size: 1.1em; color: #8C869B; letter-spacing: .04em; }
+  .win { position: absolute; left: 0; top: 0; width: 87.5%; height: 71.4%; background: #17151F; border: 1px solid #3A3548; border-radius: 1.4em; overflow: hidden; box-shadow: 0 3em 6em rgba(0,0,0,.45); display: flex; flex-direction: column; }
+  .win-bar { height: 4em; flex: none; display: flex; align-items: center; gap: 1.8em; padding: 0 1.6em; border-bottom: 1px solid #2A2635; font-size: 1.25em; color: #B8B2C8; }
+  .win-bar .lights { font-size: .8em; }
+  .win-bar b { color: #C4B5FD; font-weight: 600; }
+  .win-new { margin-left: auto; background: #6D28D9; color: #fff; padding: .3em .8em; border-radius: .6em; font-weight: 600; }
+  .win-body { display: flex; flex: 1; min-height: 0; }
+  .win-side { width: 15em; flex: none; border-right: 1px solid #2A2635; padding: 1.4em 1em; display: flex; flex-direction: column; gap: .4em; }
+  .win-side .cap { padding: 0 .8em .6em; }
+  .win-side span:not(.cap) { font-size: 1.25em; color: #B8B2C8; padding: .5em .65em; border-radius: .55em; }
+  .win-side span.on { background: #241B3A; color: #F4F2FA; }
+  .win-main { flex: 1; min-width: 0; padding: 1.6em; display: flex; flex-direction: column; gap: 1em; }
+  .win-search { flex: none; border: 1px solid #3A3548; border-radius: 1.7em; display: flex; align-items: center; padding: 0 1.4em; font-size: 1.25em; height: 2.7em; color: #8C869B; white-space: nowrap; overflow: hidden; }
+  .win-list { border: 1px solid #2A2635; border-radius: 1em; overflow: hidden; }
+  .row { display: flex; align-items: center; gap: 1em; padding: 1em 1.2em; border-bottom: 1px solid #2A2635; }
+  .row:last-child { border-bottom: 0; }
+  .av { width: 2.2em; height: 2.2em; flex: none; border-radius: .7em; color: #fff; font-size: 1.2em; font-weight: 700; display: grid; place-items: center; }
+  .rt { display: flex; flex-direction: column; min-width: 0; }
+  .rt b { font-size: 1.3em; font-weight: 600; }
+  .rt span { font-size: 1.15em; color: #8C869B; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tag { margin-left: auto; font-size: 1.05em; border: 1px solid #3A3548; border-radius: .5em; padding: .1em .6em; color: #B8B2C8; }
+  .term { position: absolute; left: 4%; top: 52%; width: 61%; background: #0B0A10; border: 1px solid #3A3548; border-radius: 1.2em; overflow: hidden; box-shadow: 0 3em 6em rgba(0,0,0,.55); }
+  .term-bar { height: 3em; display: flex; align-items: center; gap: 1.4em; padding: 0 1.2em; border-bottom: 1px solid #2A2635; font-size: 1.15em; color: #8C869B; }
+  .term-bar .lights { font-size: .8em; }
+  .term-body { margin: 0; padding: 1em 1.2em; font-family: 'JetBrains Mono', monospace; font-size: 1.05em; line-height: 1.6; color: #D9D4E8; white-space: pre; overflow: hidden; }
+  .term-body .pr { color: #86EFAC; }
+  .term-body .red { color: #F0ABFC; }
+  .phone { position: absolute; right: 0; top: 12.5%; width: 35.6%; height: 85%; border-radius: 3.6em; background: #000; padding: .8em; border: 1px solid #3A3548; box-shadow: 0 3em 6em rgba(0,0,0,.55); }
+  .phone img { width: 100%; height: 100%; object-fit: cover; object-position: top; border-radius: 2.9em; display: block; }
+
+  /* for you: the browser and its Keylo window */
+  .mine { align-items: center; }
+  .browser { background: #F6F5FA; color: #1D1B26; border: 1px solid #3A3548; border-radius: 16px; overflow: hidden; position: relative; min-height: 400px; }
+  .br-bar { height: 42px; background: #E9E7F0; display: flex; align-items: center; gap: 10px; padding: 0 14px; }
+  .br-url { flex: 1; min-width: 0; height: 26px; border-radius: 13px; background: #fff; display: flex; align-items: center; padding: 0 12px; font-size: 12.5px; color: #5B5870; white-space: nowrap; overflow: hidden; }
+  .br-page { padding: 36px 9% 0; display: flex; flex-direction: column; gap: 10px; max-width: 400px; }
+  .br-h { font-size: 20px; font-weight: 700; }
+  .br-l { font-size: 13px; font-weight: 600; margin-top: 4px; }
+  .br-field { height: 40px; border: 2px solid #6D28D9; border-radius: 8px; background: #fff; display: flex; align-items: center; justify-content: flex-end; padding: 0 7px; }
+  .br-mark { width: 24px; height: 24px; border: 1px solid #E3E1EE; border-radius: 6px; display: grid; place-items: center; }
+  .pop { position: absolute; left: 9%; right: 9%; max-width: 340px; top: 196px; background: #fff; border-radius: 14px; box-shadow: 0 14px 34px rgba(29,27,38,.18), 0 2px 6px rgba(29,27,38,.08); padding: 12px; display: flex; flex-direction: column; gap: 8px; font-size: 10px; }
+  .pop-head { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+  .pop-site { margin-left: auto; font-size: 11.5px; background: #ECFDF5; color: #15803D; border-radius: 10px; padding: 2px 8px; }
+  .pop-cap { font-size: 11px; color: #5B5870; font-weight: 600; letter-spacing: .04em; }
+  .pop-row { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 9px; background: #F1EBFD; }
+  .pop-row .rt b { color: #1D1B26; }
+  .pop-row .rt span { color: #5B5870; }
+  .pop-row .tag { border-color: #E3E1EE; color: #5B5870; }
+  .pop-foot { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: #5B5870; border-top: 1px solid #EEECF4; padding-top: 8px; }
+  .cards { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 16px; }
+  .card { background: #1D1A27; border: 1px solid #2A2635; border-radius: 14px; padding: 20px; display: flex; flex-direction: column; gap: 8px; }
+  .card h3 { margin: 0; font-size: 16.5px; }
+  .card p { margin: 0; font-size: 14.5px; line-height: 1.55; color: #B8B2C8; }
 
   .dl { gap: 56px; align-items: start; }
   .dl-btns { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
@@ -496,9 +614,10 @@ keylo keys create "Claude Code" --category dev --add-to-claude</pre>
     h1 { font-size: 42px; }
     h2 { font-size: 32px; }
     .sec { padding: 64px 0; }
-    .split, .you { gap: 40px; }
+    .split { gap: 40px; }
   }
   @media (max-width: 560px) {
+    .cards { grid-template-columns: minmax(0,1fr); }
     .gates { grid-template-columns: minmax(0,1fr); }
     .gate { border-left: 0; padding-left: 0; border-top: 1px solid #2A2635; padding-bottom: 4px; }
     .gate:first-child { border-top: 0; }

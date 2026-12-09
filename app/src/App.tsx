@@ -26,6 +26,7 @@ import Footer from "./components/Footer";
 import TopBar from "./components/TopBar";
 import MergeConflicts, { conflictPairs } from "./components/MergeConflicts";
 import { PolicyBanner } from "./components/PolicyReview";
+import { CliInstallCard } from "./components/CommandLineSection";
 import { AlertTriangle, X } from "lucide-react";
 import UpdateNotice from "./components/UpdateNotice";
 import RekeyDialog from "./components/RekeyDialog";
@@ -434,6 +435,7 @@ function Shell() {
         lockTitle={lockTitle}
       />
       <PolicyBanner run={run} onOpenSecret={paletteActions.openSecret} />
+      {view === "home" && info && <CliInstallCard run={run} platform={info.platform} />}
       {rekey && (
         <RekeyDialog required={rekey === "required"} onCancel={() => setRekey(null)}
           onDone={async (helloRemoved) => {

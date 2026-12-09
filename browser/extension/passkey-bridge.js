@@ -3,7 +3,8 @@
 //
 // - Passes the site's request on, with nothing from the page but the request itself: the background
 //   takes the page's address from the browser, never from the page.
-// - Shows Keylo's passkey window (menu.html in "passkey" mode) at the top right of the page, in a
+// - Shows Keylo's passkey window (menu.html in "passkey" mode), and its offer to save the login you
+//   just signed in with ("save" mode), at the top right of the page, in a
 //   frame inside a closed shadow root at a per-session random address: the page can't read, script
 //   or click it for you.
 "use strict";
@@ -17,7 +18,7 @@
 
   let sheet = null; // {id, host, frame}
 
-  function openSheet(id, kind) {
+  function openSheet(id, kind, mode = "passkey") {
     closeSheet();
     const host = document.createElement("keylo-passkey");
     host.style.cssText = "all: initial; position: fixed; top: 12px; right: 12px; z-index: 2147483647;";
@@ -29,7 +30,7 @@
     const frame = document.createElement("iframe");
     frame.setAttribute("title", "Keylo");
     frame.setAttribute("allowtransparency", "true");
-    frame.src = `${chrome.runtime.getURL("menu.html")}?${new URLSearchParams({ mode: "passkey", kind })}`;
+    frame.src = `${chrome.runtime.getURL("menu.html")}?${new URLSearchParams({ mode, kind })}`;
     root.append(frame);
     document.documentElement.append(host);
     frame.addEventListener("load", () => frame.focus(), { once: true });
@@ -67,6 +68,13 @@
       case "keylo-passkey-reply":
         closeSheet(msg.id);
         post({ id: String(msg.id), credential: msg.credential, fallback: !!msg.fallback, error: msg.error || undefined });
+        break;
+      case "keylo-sheet":
+        // Keylo's offer to save the login you just signed in with.
+        if (!sheet) openSheet(String(msg.id), "", "save");
+        break;
+      case "keylo-sheet-close":
+        if (sheet && sheet.id.startsWith("save-")) closeSheet();
         break;
       case "keylo-menu-size":
         if (sheet) sheet.frame.style.height = `${Math.min(Math.max(Number(msg.height) || 260, 90), 460)}px`;

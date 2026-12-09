@@ -9,8 +9,8 @@ These links always get the newest version:
 |---|---|
 | Windows 10 or 11 (x64) | [Installer](/download/windows) (recommended) · [Zip](/download/windows-zip) |
 | macOS (Apple silicon) | [Keylo for Mac](/download/macos) |
-| Linux x64 | [Debian/Ubuntu package](/download/linux) · [Tarball](/download/linux-tar) |
-| Linux ARM64 | [Debian/Ubuntu package](/download/linux-arm64) · [Tarball](/download/linux-arm64-tar) |
+| Linux x64 | [Debian/Ubuntu package](/download/linux) · [Fedora/openSUSE package](/download/linux-rpm) · [Tarball](/download/linux-tar) |
+| Linux ARM64 | [Debian/Ubuntu package](/download/linux-arm64) · [Fedora/openSUSE package](/download/linux-arm64-rpm) · [Tarball](/download/linux-arm64-tar) |
 
 The files come from Keylo's [latest release on GitHub](/download). There, each file is also listed with
 its version in the name, like `Keylo_2.4.130_x64-setup.exe` for `Keylo-windows-x64-setup.exe`. Either
@@ -50,13 +50,28 @@ in `%LOCALAPPDATA%\Keylo` until you delete that folder.
 
 You need a Mac with Apple silicon (M1 or later).
 
+**With Homebrew (recommended):**
+
+```bash
+brew install --cask tulde23/keylo/keylo
+```
+
+This installs Keylo.app in Applications and puts the `keylo` command on your PATH. Keylo updates
+itself from the app, or you can run `brew upgrade`.
+
+**The zip:**
+
 1. Unzip `Keylo-macos-arm64.zip` and move **Keylo.app** to Applications.
 2. Open it. The app is signed and notarized by Apple, so it opens like any other app.
-3. Put the `keylo` command on your PATH:
+3. Put the `keylo` command on your PATH. In Keylo, choose **Install the keylo command** (on the home
+   screen, or in **Settings → Command line**). macOS asks for your password, then links
+   `/usr/local/bin/keylo` to the app. Or run this yourself:
 
    ```bash
    mkdir -p ~/.local/bin && ln -sf /Applications/Keylo.app/Contents/MacOS/keylo ~/.local/bin/keylo
    ```
+
+   Open a new Terminal window to use `keylo`.
 
 If macOS asks whether Keylo may use an item in your keychain, choose **Always Allow**.
 
@@ -69,6 +84,15 @@ Keylo runs on x64 and ARM64, with a desktop or without one (servers, containers,
 ```bash
 sudo apt install ./Keylo-linux-amd64.deb      # or Keylo-linux-arm64.deb
 ```
+
+**Fedora and openSUSE:**
+
+```bash
+sudo dnf install ./Keylo-linux-x86_64.rpm      # or Keylo-linux-aarch64.rpm
+sudo zypper install --allow-unsigned-rpm ./Keylo-linux-x86_64.rpm      # openSUSE
+```
+
+The `.deb` and `.rpm` install the app and put the `keylo` command on your PATH.
 
 **Other distributions:** unpack the tarball and run its install script:
 
@@ -115,7 +139,7 @@ says so. Nothing is installed until you choose to.
 - **Windows and macOS:** choose **Install and restart**. Keylo downloads the update, checks its
   signature and restarts. The `keylo` command is updated too. On macOS, Keylo must run from
   Applications.
-- **Linux:** the card links to the release. Install the new `.deb` or tarball the same way.
+- **Linux:** the card links to the release. Install the new `.deb`, `.rpm` or tarball the same way.
 - **From a terminal:** `keylo update --check` says whether there's a new version. On Windows,
   `keylo update` installs it.
 

@@ -619,6 +619,138 @@ pub fn save_draft(
     Ok((saved, existing.is_none()))
 }
 
+// ---------------------------------------------------------------------------- saving after sign-in
+
+/// A login Keylo has for the page, with its values, for [`save_offer`].
+#[derive(Debug, Clone)]
+pub struct KnownLogin {
+    pub name: String,
+    pub username: Option<String>,
+    pub password: Option<String>,
+}
+
+/// What to offer after you sign in (or sign up, or change a password) on a page.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "offer", rename_all = "camelCase")]
+pub enum SaveOffer {
+    /// Keylo already has this password for the site.
+    Nothing,
+    /// A new login, to be named `name`.
+    Save { name: String },
+    /// The saved login `name` has this username and another password.
+    Update { name: String },
+    /// Keylo's draft `name` (a password it suggested) has this password: keep it as the login `to`.
+    Confirm { name: String, to: String },
+}
+
+/// The name a new login for `site` gets: the site, then "site (username)", then "site 2"…
+fn login_name(site: &str, username: &str, taken: &dyn Fn(&str) -> bool) -> String {
+    let base = site.replace('/', "-");
+    if !taken(&base) {
+        return base;
+    }
+    let with_user = if username.trim().is_empty() { base.clone() } else { format!("{base} ({})", username.trim().replace('/', "-")) };
+    if !taken(&with_user) {
+        return with_user;
+    }
+    (2..).map(|i| format!("{with_user} {i}")).find(|n| !taken(n)).unwrap_or(with_user)
+}
+
+/// What to offer for `username` and `password`, just sent from a page on `site`, given `known`: the
+/// logins Keylo has for that page (its draft too, named "Drafts/<site>"). `taken` says whether a
+/// name is in use.
+pub fn save_offer(known: &[KnownLogin], site: &str, username: &str, password: &str, taken: &dyn Fn(&str) -> bool) -> SaveOffer {
+    if password.is_empty() {
+        return SaveOffer::Nothing;
+    }
+    let user = username.trim();
+    let same_user = |k: &KnownLogin| k.username.as_deref().unwrap_or("").trim().eq_ignore_ascii_case(user);
+    let is_draft = |k: &KnownLogin| k.name.starts_with(&format!("{DRAFTS_FOLDER}/"));
+    let (drafts, saved): (Vec<&KnownLogin>, Vec<&KnownLogin>) = known.iter().partition(|k| is_draft(k));
+    // Saved already: this password, for this username or for one with no username.
+    if saved.iter().any(|k| k.password.as_deref() == Some(password) && (same_user(k) || k.username.as_deref().unwrap_or("").is_empty() || user.is_empty())) {
+        return SaveOffer::Nothing;
+    }
+    if let Some(d) = drafts.iter().find(|k| k.password.as_deref() == Some(password)) {
+        return SaveOffer::Confirm { name: d.name.clone(), to: login_name(site, user, taken) };
+    }
+    if !user.is_empty() {
+        if let Some(k) = saved.iter().find(|k| same_user(k)) {
+            return SaveOffer::Update { name: k.name.clone() };
+        }
+    } else if saved.len() == 1 {
+        // No username on the page (a password-only step): the site's one login is the one.
+        return SaveOffer::Update { name: saved[0].name.clone() };
+    }
+    SaveOffer::Save { name: login_name(site, user, taken) }
+}
+
+/// Does what `offer` says with the password sent from `page_url`: saves a new login, puts the new
+/// password on a saved one (and the username, if it had none), or keeps a draft as a login. Returns
+/// the login. `browser` and `when` go in its notes.
+pub fn save_login(
+    store: &crate::store::SecretStore,
+    offer: &SaveOffer,
+    page_url: &str,
+    username: &str,
+    password: &str,
+    browser: &str,
+    when: &str,
+) -> Result<crate::secrets::SecretInfo> {
+    if password.is_empty() || password.chars().count() > 512 {
+        bail!("That isn't a password Keylo can save.");
+    }
+    let origin = page_origin(page_url).ok_or_else(|| Error::msg("Which page?"))?;
+    let user = username.trim();
+    let notes = format!("Saved by Keylo in {browser} on {when}.");
+    let catalog = crate::types::built_in();
+    let login = catalog.iter().find(|t| t.id == "login").ok_or_else(|| Error::msg("No Login type."))?;
+    match offer {
+        SaveOffer::Nothing => bail!("Keylo already has this login."),
+        SaveOffer::Save { name } => {
+            let mut fields = std::collections::BTreeMap::new();
+            if !user.is_empty() {
+                fields.insert("username".to_string(), user.to_string());
+            }
+            fields.insert("password".to_string(), password.to_string());
+            fields.insert("url".to_string(), origin);
+            let draft = crate::types::typed_draft(login, name, &fields, None, Some(notes), None, None)?;
+            store.save(&draft, None)
+        }
+        SaveOffer::Update { name } | SaveOffer::Confirm { name, .. } => {
+            let info = store.find(name)?.ok_or_else(|| Error::NotFound(name.clone()))?;
+            let t = catalog
+                .iter()
+                .find(|t| info.type_id.as_deref().is_some_and(|id| t.id.eq_ignore_ascii_case(id)))
+                .ok_or_else(|| Error::msg(format!("'{name}' isn't a login Keylo can update.")))?;
+            let pw_field = t.fields.iter().find(|f| f.kind == crate::types::FieldKind::Password).ok_or_else(|| Error::msg(format!("'{name}' has no password field.")))?;
+            let secret = store.get(name)?;
+            let mut fields = crate::types::read_fields(t, &info, &secret.value, false);
+            let old_password = fields.insert(pw_field.id.clone(), password.to_string()).filter(|o| !o.is_empty() && o != password);
+            if !user.is_empty() && t.field("username").is_some() && fields.get("username").is_none_or(|u| u.trim().is_empty()) {
+                fields.insert("username".to_string(), user.to_string());
+            }
+            let (leaf, category, notes) = match offer {
+                SaveOffer::Confirm { to, .. } => (to.clone(), None, Some(notes)),
+                _ => {
+                    let leaf = info.name.rsplit('/').next().unwrap_or(&info.name).to_string();
+                    (leaf, info.category.clone(), info.notes.clone())
+                }
+            };
+            let mut draft = crate::types::typed_draft(t, &leaf, &fields, category, notes, info.icon.clone(), info.color.clone())?;
+            // The password it replaces goes into the login's history.
+            if let Some(old) = old_password {
+                let mut older = vec![crate::history::Entry { field: pw_field.id.clone(), value: old, saved: info.updated_at, from: None }];
+                older.extend(crate::history::read(&secret.value));
+                if let Some(v) = crate::history::push(&draft.value, older) {
+                    draft.value = v;
+                }
+            }
+            store.save(&draft, Some(&info.name))
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------- consents
 
 /// How long a consent given in Keylo's window lasts.
@@ -951,6 +1083,57 @@ mod tests {
         assert_eq!(only.len(), 1);
         assert_eq!(only[0].name, "Passkeys/github.com 2");
         assert!(passkeys_for(&list, "example.com", &[]).is_empty());
+    }
+
+    #[test]
+    fn after_sign_in_keylo_offers_to_save_update_or_confirm() {
+        let k = |name: &str, user: Option<&str>, pw: &str| KnownLogin { name: name.into(), username: user.map(str::to_string), password: Some(pw.into()) };
+        let none = |_: &str| false;
+        let known = vec![k("github.com", Some("me@x.com"), "old"), k("Drafts/github.com", None, "suggested")];
+        // The same password: nothing. Another password for the same username: update.
+        assert_eq!(save_offer(&known, "github.com", "ME@x.com", "old", &none), SaveOffer::Nothing);
+        assert_eq!(save_offer(&known, "github.com", "me@x.com", "new", &none), SaveOffer::Update { name: "github.com".into() });
+        // Keylo's suggested password: keep the draft as the login.
+        let taken = |n: &str| n == "github.com";
+        assert_eq!(
+            save_offer(&known, "github.com", "work@x.com", "suggested", &taken),
+            SaveOffer::Confirm { name: "Drafts/github.com".into(), to: "github.com (work@x.com)".into() }
+        );
+        // Another account: a new login, named so it doesn't clash.
+        assert_eq!(save_offer(&known, "github.com", "work@x.com", "other", &taken), SaveOffer::Save { name: "github.com (work@x.com)".into() });
+        assert_eq!(save_offer(&[], "github.com", "me", "pw", &none), SaveOffer::Save { name: "github.com".into() });
+        // A password-only step: the site's one login.
+        assert_eq!(save_offer(&known[..1], "github.com", "", "newer", &none), SaveOffer::Update { name: "github.com".into() });
+        assert_eq!(save_offer(&known, "github.com", "me@x.com", "", &none), SaveOffer::Nothing);
+    }
+
+    #[test]
+    fn saving_after_sign_in_writes_the_login() {
+        let dir = crate::testing::setup();
+        let store = crate::store::SecretStore::new(Some(&dir), Some(&crate::testing::prefix()));
+        let login = crate::types::built_in().into_iter().find(|t| t.id == "login").unwrap();
+        let fields = |name: &str| {
+            let info = store.find(name).unwrap().unwrap();
+            let secret = store.get(name).unwrap();
+            crate::types::read_fields(&login, &info, &secret.value, false)
+        };
+        let page = "https://github.com/login";
+        let saved = save_login(&store, &SaveOffer::Save { name: "github.com".into() }, page, "me@x.com", "pw1", "Microsoft Edge", "today").unwrap();
+        assert_eq!(saved.name, "github.com");
+        assert_eq!(fields("github.com")["password"], "pw1");
+        assert_eq!(fields("github.com")["url"], "https://github.com");
+        save_login(&store, &SaveOffer::Update { name: "github.com".into() }, page, "me@x.com", "pw2", "Microsoft Edge", "today").unwrap();
+        assert_eq!(fields("github.com")["password"], "pw2");
+        assert_eq!(fields("github.com")["username"], "me@x.com");
+        let earlier = crate::history::read(&store.get("github.com").unwrap().value);
+        assert_eq!(earlier.iter().map(|e| e.value.as_str()).collect::<Vec<_>>(), ["pw1"], "the old password is kept");
+        // A draft kept as a login: it moves out of Drafts, with the username.
+        save_draft(&store, page, "pw3", None, "Microsoft Edge", "today").unwrap();
+        let kept = save_login(&store, &SaveOffer::Confirm { name: "Drafts/github.com".into(), to: "github.com (work)".into() }, page, "work", "pw3", "Microsoft Edge", "today").unwrap();
+        assert_eq!(kept.name, "github.com (work)");
+        assert!(store.find("Drafts/github.com").unwrap().is_none());
+        assert_eq!(fields("github.com (work)")["username"], "work");
+        assert!(save_login(&store, &SaveOffer::Nothing, page, "me", "pw", "Edge", "today").is_err());
     }
 
 }
