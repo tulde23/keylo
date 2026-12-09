@@ -236,6 +236,28 @@ Pick one and confirm it's you. A passkey made on your phone works here too.
 
 Passkeys work on `https` pages, and on `http://localhost` for testing.
 
+## Sign-in forms in frames
+
+Some pages show a sign-in form inside a frame: a box that holds a page of its own, often from another
+site. A shop's checkout might show its payment company's sign-in, or a bank might use a sign-in
+service. Keylo works there too: the mark appears in the frame's fields, and filling, one-time codes,
+suggested passwords and saving after you sign in all work.
+
+- **The frame's own site decides.** Keylo offers only the logins saved for the frame's site, the
+  same rule as on any page.
+- **Keylo's window opens at the top right of the page,** not inside the frame, so a small frame
+  doesn't squeeze it. Click anywhere else, press Esc or choose **×** to close it.
+- **A frame from the page's own site** (`login.shop.com` inside `shop.com`) fills like the page
+  itself.
+- **A frame from another site asks first.** Keylo shows both sites ("This sign-in form is from
+  paymentco.com, inside shop.com") and fills only once you choose **Fill**. A fake page can wrap a
+  real sign-in frame to look trustworthy, so check that you expect the page to use that site.
+- **Don't ask again** fills that pair of sites without asking from then on. Keylo lists the pairs in
+  **Settings → Browser**, where **Ask again** removes one. It covers only that frame site inside
+  that page site, not the frame inside any other page.
+- **Passkeys** work in a frame from the page's own origin (the same address up to the first `/`). In
+  a frame from anywhere else, the browser's own passkey window handles them.
+
 ## How site matching protects you
 
 A phishing page can look exactly like your bank. It can't have your bank's address. Keylo offers a
@@ -302,7 +324,8 @@ You can only approve this in the Keylo app, never in the page or the popover alo
 
 Each fill shows in **Activity** as **You · Google Chrome** (or your browser's name), with the login
 it used. So do passwords copied from the popover, drafts Keylo saves, passkeys made and used, logins
-saved or updated after you sign in, and your answers on flagged pages. Linking and unlinking a browser show there as settings changes.
+saved or updated after you sign in, and your answers on flagged pages. A fill into a sign-in frame
+from another site says so, with the page's site. Linking and unlinking a browser show there as settings changes.
 
 ## App-only secrets
 
@@ -338,13 +361,16 @@ access of its own.
   doesn't fill.
 - **No fills in automated browsers.** If the browser is controlled by an AI agent or a test tool,
   the extension won't fill.
-- **Top frame only.** It fills the page itself, never a frame embedded in it.
+- **Frames fill only their own site's logins.** A sign-in frame from another site than the page is
+  filled only after you confirm it, or for a pair of sites you said not to ask about again.
 - **Only Keylo's extension.** The Keylo app answers only Keylo's own extension, through the `keylo`
   command installed beside it, and only with a valid link.
 
 ## Turn it off
 
 - **Unlink a browser:** **Settings → Browser → Unlink** in the Keylo app.
+- **Ask again about a sign-in frame:** **Settings → Browser → Sign-in frames from other sites**, then
+  **Ask again**.
 - **Stop a browser from starting `keylo`:** **Settings → Browser**, then **Turn off** next to the
   browser. Or run `keylo browser disconnect chrome`. It stays off until you choose **Set up** or run
   `keylo browser connect chrome`.
@@ -354,8 +380,8 @@ See `keylo browser` in the [CLI reference](/docs/reference/cli/).
 
 ## What Keylo can't see
 
-- **Frames.** Keylo works in the page itself, not in frames embedded in it, even frames from the same
-  site. Right-clicking a field inside a frame does nothing yet.
+- **Frames without an address of their own.** A frame a page writes itself (`about:blank` or
+  `srcdoc`) has no site for Keylo to check, so Keylo stays out of it.
 - **Closed shadow roots.** Some web components hide their fields completely (a closed shadow root).
   The page's own scripts can reach them, but Keylo can't. Fields in open shadow roots work.
 
@@ -364,7 +390,7 @@ See `keylo browser` in the [CLI reference](/docs/reference/cli/).
 This is the first version. It doesn't yet:
 
 - save this site onto another login you pick;
-- fill logins that live in [another vault](/docs/linked-vaults/), or fill inside embedded frames;
-- use passkeys inside embedded frames;
+- fill logins that live in [another vault](/docs/linked-vaults/);
+- use passkeys inside frames from another origin than the page;
 - come from the browser stores, or for Firefox and Safari. A Firefox build is in the release for
   testing.

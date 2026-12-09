@@ -729,6 +729,13 @@ export interface BrowserLink {
   lastUsed: string | null;
 }
 
+/** A sign-in frame from another site that Keylo fills without asking: `frame`'s site inside `top`'s. */
+export interface BrowserFrameTrust {
+  frame: string;
+  top: string;
+  added: string;
+}
+
 /** A browser asking to be linked: the code its extension shows. */
 export interface BrowserLinkRequest {
   id: string;
@@ -1061,6 +1068,8 @@ export const api = {
   browserDisconnect: (id: string) => invoke<BrowserStatus[]>("browser_disconnect", { id }),
   browserLinks: () => invoke<BrowserLink[]>("browser_links"),
   browserUnlink: (id: string) => invoke<BrowserLink[]>("browser_unlink", { id }),
+  browserFrameTrust: () => invoke<BrowserFrameTrust[]>("browser_frame_trust"),
+  browserFrameUntrust: (frame: string, top: string) => invoke<BrowserFrameTrust[]>("browser_frame_untrust", { frame, top }),
   browserLinkRequests: () => invoke<BrowserLinkRequest[]>("browser_link_requests"),
   browserLinkAnswer: (id: string, approve: boolean, replace = false) => invoke<void>("browser_link_answer", { id, approve, replace }),
   browserConsentRequests: () => invoke<BrowserConsentRequest[]>("browser_consent_requests"),

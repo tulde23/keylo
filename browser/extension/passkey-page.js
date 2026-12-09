@@ -1,5 +1,6 @@
 // Keylo's passkeys on web pages. This part runs in the page's own world, because that's where
-// navigator.credentials lives, top frame only, before the page's own scripts. It holds nothing: it
+// navigator.credentials lives, before the page's own scripts: in the page, and in frames from the
+// page's own origin. A frame from anywhere else is left to the browser (WebAuthn answers differ there). It holds nothing: it
 // hands the site's request to Keylo's bridge (passkey-bridge.js, in the extension's world) and turns
 // the answer back into what the site expects.
 //
@@ -14,7 +15,9 @@
 (() => {
   "use strict";
   const C = navigator.credentials;
-  if (window.top !== window || !C || !window.PublicKeyCredential || C.__keylo) return;
+  let sameOrigin = window.top === window;
+  try { sameOrigin = sameOrigin || window.top.location.origin === location.origin; } catch { /* another origin */ }
+  if (!sameOrigin || !C || !window.PublicKeyCredential || C.__keylo) return;
   const nativeCreate = C.create.bind(C);
   const nativeGet = C.get.bind(C);
   const TAG = "keylo-passkey";

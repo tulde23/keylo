@@ -1,5 +1,5 @@
 // The Keylo mark in sign-in and sign-up fields. Runs on web pages in the extension's isolated world,
-// top frame only.
+// in the page and in every frame in it.
 //
 // - Finds the sign-in form's username and password fields, and new-password fields (sign-up,
 //   change password), also inside open shadow roots, in fields added later, and in fields that
@@ -9,14 +9,17 @@
 // - Clicking it opens Keylo's popover: an extension page in a frame, inside a closed shadow root, at
 //   a per-session random address. The page can't read, script or reuse it. Filling happens only from
 //   a click (or Enter) in that popover; Keylo still checks the page's address before releasing anything.
+// - In a frame (a sign-in form embedded in the page), the mark opens Keylo's window at the top right
+//   of the page instead, which has room for it. The frame's own address decides which logins fit.
 // - Remembers the field you last clicked in and the one you right-clicked, for the toolbar button,
 //   the right-click menu and the Ctrl+Shift+G shortcut. Never their values.
 // - Nothing is shown in browsers driven by automation (navigator.webdriver).
 "use strict";
 
 (() => {
-  if (window.top !== window || navigator.webdriver || window.__keyloInline) return;
+  if (navigator.webdriver || window.__keyloInline) return;
   window.__keyloInline = true;
+  const inFrame = window.top !== window;
 
   // The Keylo logo (icons/32.png), inline so the page never learns an extension URL.
   const MARK = `<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAHX0lEQVR42t1Xe4hU1xn/zrnn3rn7HHeycdVEiWjzMKYNto1/NGLtH20w0AepC6W0JcQqhTwIBJGadplErW1oWrNQKBJC/ihU19KQNkGEst3a0hAwWNTJrjua3VU3O7M775n7PI9+58zs6qINbpsQ6Oye3blzzz2/7/t9v+8xFD7lF/20DWC3sklKSW7VZApUfWwMHNuhLLOJUrWw4KPXx8aAHJCUponQ7488W05FTnfz8MrN9wdxlVCu5LOv95SXYgD5T573DxHxhyf9rxRtNSgVrFSSKHzhHzROmyIBlGy9V6CUwCtCkl4xeOXHf0w9N3/GkhkYQM/70fM3n/bWUAEnO1mbVeUxUELAYKmm1Yo0l/lA/2MSopwD+YtXDEedDwOTR6UOm1ySBr48/5kgL3U5riX8IOCcK85jFePirRWbFZn3AoQoTtRgcnTssgiyv9CPb3+GhBpcDkuGIqa3ZICmbVua8j896W1JWG5/1QukzVUCmSd6Qeu/WUi4viaEkrlsUTSucCDMOjSY3R7qsyYvya9PXVQP0G2UG0OkZJrdj9SATjet9Dd/5L/jMnezHwZCKKA5pkCAATWMS6HjgPhSqfyFgvDnYiZJdHFX+p4NG/tJdPmCfOz2PnJ8Jmd2viotemDdOjLVwmCIwW9gYHjA3FBv7Pa+3+m4m70w4OipZUlCGEpJGNEpBNdaIyBiqT7M5KGWr4PD2rUgXtTgO+AYPqL2l5u5QHqSdBflcvzS++LlM2fU8uvBFxiQgJ5jDr/2gw/clLty3KaJO6M4QP+QXwSuEKmKFuKiP4RaEAexmhmdhaAWKId10lh6517J3P05DIecGOU7l6WsI+Wy1A4wNFqHgCWTANU6eNQS+1evZT9bxMDIAJiCk3JX7e1yEDxCBAQ3aYbL0ckkDB8QNkI1fT4HYS1CPEtSwoAyeEGDH/3lVBumyz7P02Fqns1syoglVaEg4+K0bJ8dsw7+/uXwu/Oss2bBofzYLm+NEnJvzY81KNM5p1p5Z6PYHJuoStlXs2NzwCOhtSds2s4iUX33cObeocPI5Re3r961LAl3VaqS2wnC4kipUl5CYVpCaQaYV1VRR5vjoKDu0wZcWIW6PZ4hJgwOoQe63ESiGoQclaipMzEXmkiugFdCkZsoURFwiuBoF6oTw4H14QV9wr/+VuqxHbm34VFoVIAUpoUqzijwKoqImABuBdsBmnABooaKDf+n3wOmq9XvvlPt5b78RqHmQxxyih4qESFoJFFsGHdB4FIpS0l7LyRTvSoMPcEgwfy4cvLw2Xve0kqynK4dQZmuyGbiuDYHdhwqI1ZqEWBOM97K/IDJ3kWVsF6rQcNzCME0xaJDUJOm5DZDYFJH1XiNRJUytPc9CJ1dScKoC47E/GwddeJXdejuToK9nEN7L5rXQZE9fJY3DyFkUb5fK0S6+Oz+8x1zSPcbbVY3nkdEczcx4AR7nM8DiCRHgzj5sHAeuAhpKOoyYXV97Sdb8o/qg2bPq6HLmUJu6hS3x082xNUzvvJLXKFAgSXwVAtM2KSpJWqha9LzG1oXMdtXC0sRKIth+dDNxRQcggW/ITzUDUevGUSxR3KlMWOeIZTAT/XjPz/XU8Lbh2zaCV5RqNzZiFwcbsClv9ZVfixQYR2NsbGloUES9WswP48GpNNUDm+VbPc/UlNKkENtJKm7HJ+vehqpIRoLMWSWDX5UIflKFruvx12WfOj5h3Pf1verofdbPy5OuK7LmKsDCaQxK8nV0z5k/1LnE6c8pzqBBsTwvt4/Pb1JLS5EWz9wG17HuAXOnVyGuuRR3QXPVTOqihpgKGVsyGgTakVF0NN5B1/RswHFWD3LTv3mwTSk5fNbCjs77OQRLy5xfBRFgnHDYpGg3VDzC74Ixf6X3lt9cFEh0uADyMLjI2sD1Ns+h7Zrz6UGj1WkfBnoqajZfk0PwkKBfJdqV1i+Mh51Jm57IPzSD7+n7352Reo1Ly6P2lYCG7SULlvGhOCxFxV+Tdr8tdeD39iMWkwMfiH/TsJq38yVL8q8QjPVUWJp780TrdRo/iKEEKtuu99yE13Z0bn8/UOZjZEOSbe7fKga5rSKXkXVHjzwz1WTZt5AR9MjN2lG+nV8BzHXhPA9WD5A898QdTSrNYWQZm6qFrjZS4l1tXguRubW39vbt1N/tv/vfcdrYe6biL7pwKm+3RpcAw/AAL0e/KYj2cDWYbRwGx98aOZot9Pbf7r0bjAXFRIm/upa/qoFEzBblO6xrnX7snVTjz+y/jMb0yS6dp5kMAIyDTefjG4cSke2mo3EcvaUo/xjOGa4mn4KWoB0Abw1oDVLMlhWFDegVi+sOfJ2tEeT8NQjFxKpzetjzDK+pJlQW9oaKCdf3JT9qscrg+jiSoFynFeAmUhbhbU5pEp8R0XJu5KshnaP3jFz4gwfPHG3/K+mYkMdJsE8bU9sOJHyaHzjzH/diB4rj3RYjnx98lv/+1h+bUY8hkz0i0/yqxm5tW2SLOHLlvoEDPg//nb8by9uYn5pBpzfAAAAAElFTkSuQmCC" width="16" height="16" alt="" draggable="false">`;
@@ -169,7 +172,7 @@
       icon.style.left = `${Math.round(r.right - 30)}px`;
       icon.style.top = `${Math.round(r.top + (r.height - 22) / 2)}px`;
     }
-    if (openFor) {
+    if (openFor && !inFrame) {
       if (!openFor.isConnected) return closeMenu();
       const r = openFor.getBoundingClientRect();
       const below = r.bottom + 6 + menuHeight <= window.innerHeight;
@@ -204,6 +207,11 @@
     openFor = input;
     window.__keyloAnchor = input;
     const info = fieldInfo(input);
+    if (inFrame) {
+      // Keylo's window opens at the top right of the page, for this frame.
+      chrome.runtime.sendMessage({ type: "frame-open", mode, field: info }, () => void chrome.runtime.lastError);
+      return;
+    }
     const q = new URLSearchParams({ mode, min: info.minLength, max: info.maxLength, rules: info.rules, pattern: info.pattern });
     // A fresh frame each time: the popover loads this page's logins when it opens.
     menu.src = `${chrome.runtime.getURL("menu.html")}?${q}`;
@@ -214,6 +222,11 @@
   }
 
   function closeMenu() {
+    if (inFrame) {
+      if (openFor) chrome.runtime.sendMessage({ type: "frame-close" }, () => void chrome.runtime.lastError);
+      openFor = null;
+      return;
+    }
     if (openFor && openFor.isConnected) openFor.focus({ preventScroll: true });
     openFor = null;
     menu.style.display = "none";
@@ -319,7 +332,8 @@
     if (!msg || sender.id !== chrome.runtime.id) return false;
     switch (msg.type) {
       case "keylo-close-menu":
-        closeMenu();
+        if (inFrame) openFor = null; // Keylo's window on the page closed
+        else closeMenu();
         return false;
       case "keylo-state":
         state = msg.state;
@@ -335,6 +349,8 @@
         schedulePlace();
         return false;
       case "keylo-open": {
+        // The shortcut goes to every frame: only the one holding the focused field answers.
+        if (msg.where === "focus" && !(document.hasFocus() && !/^(IFRAME|FRAME)$/.test(document.activeElement?.tagName || ""))) return false;
         const target = msg.where === "context" ? contextField : focused() || lastField;
         if (!target || !target.isConnected || !typable(target)) {
           sendResponse({ ok: false });
@@ -350,6 +366,10 @@
         sendResponse(fieldInfo(el && el.isConnected ? el : null));
         return false;
       }
+      case "keylo-fill-form":
+        // A fill Keylo approved for this frame (see keylo.js).
+        sendResponse(Array.isArray(msg.args) ? keylo.fillForm(...msg.args) : { ok: false, error: "Keylo didn't understand that." });
+        return false;
       case "keylo-fill-new": {
         const el = msg.which === "anchor" ? window.__keyloAnchor : lastField;
         const r = fillNew(el, String(msg.password || ""), String(msg.origin || ""), !!msg.dryRun);
@@ -425,6 +445,7 @@
   }, true);
 
   // Clicking anywhere else closes the popover; Esc closes it; ↓ in the field opens it or moves into it.
+  // (In a frame, this closes Keylo's window on the page.)
   document.addEventListener("mousedown", (e) => { if (openFor && e.target !== host) closeMenu(); }, true);
   document.addEventListener("keydown", (e) => {
     if (!e.isTrusted) return;
@@ -435,6 +456,7 @@
     if (e.key !== "ArrowDown" || e.altKey || e.ctrlKey || e.metaKey) return;
     const el = target(e);
     if (openFor && el === openFor) {
+      if (inFrame) return; // Keylo's window is on the page: Tab or a click gets there
       e.preventDefault();
       menu.focus();
     } else if (el && modes.has(el) && icons.get(el)?.style.display !== "none") {

@@ -230,8 +230,8 @@ with a script injected into it.
 - **Clicks:** values go out only after a trusted click or key press in the extension's own popup or
   menu. The menu is an extension page in a frame inside a closed shadow root, at a random address,
   so the page can't read it, script it or click it. It refuses to fill when the page covers or hides
-  it (IntersectionObserver v2, in Chromium browsers). The fill runs in the top frame only, and only if
-  the tab is still on the origin Keylo checked. It refuses in a browser that reports automation
+  it (IntersectionObserver v2, in Chromium browsers). The fill runs only in the frame Keylo checked,
+  and only if that frame is still on the origin Keylo checked. It refuses in a browser that reports automation
   (`navigator.webdriver`).
 - **What's left:** a page on the login's real site can read what's filled into its own form, like
   any password manager's fill. A site that serves other people's content from its own domain counts

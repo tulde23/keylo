@@ -420,6 +420,66 @@ pub fn remove_link(config: &mut KeyloConfig, id: &str) -> bool {
     all.len() != before
 }
 
+// ---------------------------------------------------------------------------- sign-in frames
+
+const FRAME_TRUST_SETTING: &str = "browserFrameTrust";
+
+/// A sign-in frame from another site that you said Keylo may fill without asking: the frame's site
+/// inside the page's site ("paymentco.com" inside "shop.com"). Sites, not addresses: the pair holds
+/// for every page of the one and every frame of the other.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrameTrust {
+    pub frame: String,
+    pub top: String,
+    /// RFC 3339.
+    pub added: String,
+}
+
+pub fn frame_trust(config: &KeyloConfig) -> Vec<FrameTrust> {
+    config.other.get(FRAME_TRUST_SETTING).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default()
+}
+
+fn set_frame_trust(config: &mut KeyloConfig, all: &[FrameTrust]) {
+    if all.is_empty() {
+        config.other.remove(FRAME_TRUST_SETTING);
+    } else {
+        config.other.insert(FRAME_TRUST_SETTING.into(), serde_json::to_value(all).unwrap());
+    }
+}
+
+/// Whether a frame at `frame_url` inside `top_url` may be filled without asking: the same site, or a
+/// pair you trusted.
+pub fn frame_trusted(config: &KeyloConfig, frame_url: &str, top_url: &str) -> bool {
+    if !crate::sites::cross_site_frame(frame_url, top_url) {
+        return true;
+    }
+    let (Some(frame), Some(top)) = (crate::sites::site_of_url(frame_url), crate::sites::site_of_url(top_url)) else { return false };
+    frame_trust(config).iter().any(|t| t.frame == frame && t.top == top)
+}
+
+/// Trusts the frame's site inside the page's site. False when they're the same site, or already
+/// trusted. The caller saves the config (signed).
+pub fn trust_frame(config: &mut KeyloConfig, frame_url: &str, top_url: &str) -> bool {
+    if frame_trusted(config, frame_url, top_url) {
+        return false;
+    }
+    let (Some(frame), Some(top)) = (crate::sites::site_of_url(frame_url), crate::sites::site_of_url(top_url)) else { return false };
+    let mut all = frame_trust(config);
+    all.push(FrameTrust { frame, top, added: chrono::Local::now().fixed_offset().to_rfc3339() });
+    set_frame_trust(config, &all);
+    true
+}
+
+/// Asks again for this pair. The caller saves the config.
+pub fn untrust_frame(config: &mut KeyloConfig, frame: &str, top: &str) -> bool {
+    let mut all = frame_trust(config);
+    let before = all.len();
+    all.retain(|t| !(t.frame == frame && t.top == top));
+    set_frame_trust(config, &all);
+    all.len() != before
+}
+
 /// The link a token belongs to. None for a wrong, malformed or removed token.
 pub fn find_link(config: &KeyloConfig, token: &str) -> Option<BrowserLink> {
     if !token.starts_with(TOKEN_PREFIX) || token.len() > 200 {
@@ -489,6 +549,11 @@ impl HostRequest {
 
     pub fn str(&self, name: &str) -> Option<&str> {
         self.request.get(name).and_then(|v| v.as_str())
+    }
+
+    /// A yes/no field: true only when it's JSON `true`.
+    pub fn flag(&self, name: &str) -> bool {
+        self.request.get(name).and_then(|v| v.as_bool()).unwrap_or(false)
     }
 }
 
@@ -939,6 +1004,29 @@ mod tests {
         assert_eq!(find_link(&config, &token), None);
         assert!(find_link(&config, &other).is_some());
         assert!(!remove_link(&mut config, &link.id));
+    }
+
+    #[test]
+    fn a_frame_from_another_site_is_trusted_only_for_the_pair_you_chose() {
+        let mut config = KeyloConfig::default();
+        let (frame, top) = ("https://accounts.paymentco.com/sign-in", "https://www.shop.com/checkout");
+        // The page's own site: always fine, and nothing to trust.
+        assert!(frame_trusted(&config, "https://login.shop.com/", top));
+        assert!(!trust_frame(&mut config, "https://login.shop.com/", top));
+        // Another site: asked until you trust the pair, by site (any page, any subdomain).
+        assert!(!frame_trusted(&config, frame, top));
+        assert!(trust_frame(&mut config, frame, top));
+        assert!(!trust_frame(&mut config, frame, top), "once");
+        assert!(frame_trusted(&config, "https://pay.paymentco.com/x", "https://shop.com/cart"));
+        assert_eq!(frame_trust(&config)[0].frame, "paymentco.com");
+        assert_eq!(frame_trust(&config)[0].top, "shop.com");
+        // The same frame inside another page, or another frame inside this page: asked.
+        assert!(!frame_trusted(&config, frame, "https://lookalike-shop.com/"));
+        assert!(!frame_trusted(&config, "https://evil.example/", top));
+        // Removed: asked again.
+        assert!(untrust_frame(&mut config, "paymentco.com", "shop.com"));
+        assert!(!frame_trusted(&config, frame, top));
+        assert!(!config.other.contains_key(FRAME_TRUST_SETTING));
     }
 
     #[test]

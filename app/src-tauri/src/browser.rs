@@ -128,6 +128,25 @@ pub async fn browser_unlink(window: WebviewWindow, id: String) -> Res<Vec<LinkDt
     link_list()
 }
 
+/// Sign-in frames from another site that Keylo fills without asking (see `fill`).
+#[tauri::command]
+pub async fn browser_frame_trust() -> Res<Vec<browser::FrameTrust>> {
+    Ok(browser::frame_trust(&KeyloConfig::load().map_err(err)?))
+}
+
+/// Asks again before filling a sign-in frame from `frame` inside `top`. A change to the signed config,
+/// so it takes your approval.
+#[tauri::command]
+pub async fn browser_frame_untrust(window: WebviewWindow, frame: String, top: String) -> Res<Vec<browser::FrameTrust>> {
+    let mut c = KeyloConfig::load().map_err(err)?;
+    if browser::frame_trust(&c).iter().any(|t| t.frame == frame && t.top == top) {
+        confirm(&window, &format!("Keylo: ask again before filling {frame} inside {top}")).await?;
+        browser::untrust_frame(&mut c, &frame, &top);
+        c.save().map_err(err)?;
+    }
+    Ok(browser::frame_trust(&c))
+}
+
 // ---------------------------------------------------------------------------- linking
 
 enum PendingState {
@@ -598,6 +617,26 @@ fn logins(app: &AppHandle, r: &HostRequest) -> Value {
         "logins": rows.into_iter().map(|(v, _)| v).collect::<Vec<_>>(),
         "warning": warning.as_ref().map(warning_json),
         "verifier": platform::current().verifier_name(),
+        "frame": frame_json(url, r.str("top")),
+    })
+}
+
+/// The page a sign-in form sits in, when it's in a frame: the main page's address (`top`), if it's
+/// another page than the frame's own.
+fn top_of<'a>(url: &str, top: Option<&'a str>) -> Option<&'a str> {
+    top.filter(|t| !t.is_empty() && *t != url)
+}
+
+/// For a form in a frame: the frame's site, the main page's, whether they differ, and whether you
+/// said Keylo may fill this pair without asking. Null for a form in the main page.
+fn frame_json(url: &str, top: Option<&str>) -> Value {
+    let Some(top) = top_of(url, top) else { return Value::Null };
+    let cross = sites::cross_site_frame(url, top);
+    json!({
+        "site": sites::site_of_url(url),
+        "topSite": sites::site_of_url(top),
+        "crossSite": cross,
+        "trusted": cross && KeyloConfig::load().is_ok_and(|c| browser::frame_trusted(&c, url, top)),
     })
 }
 
@@ -637,8 +676,25 @@ fn fill(app: &AppHandle, r: &HostRequest, link: &browser::BrowserLink) -> Value 
             return needs_consent(w);
         }
     }
+    // A sign-in frame from another site than the page around it: only once you've confirmed it in
+    // Keylo's window on the page (`frameOk`), or said not to ask for this pair of sites again.
+    let cross_top = top_of(url, r.str("top")).filter(|t| sites::cross_site_frame(url, t));
+    if let Some(top) = cross_top {
+        let trusted = KeyloConfig::load().is_ok_and(|c| browser::frame_trusted(&c, url, top));
+        if !trusted && !r.flag("frameOk") {
+            let (frame, page) = (sites::site_of_url(url).unwrap_or_default(), sites::site_of_url(top).unwrap_or_default());
+            return json!({ "ok": false, "frameCheck": true, "error": format!("This sign-in form is from {frame}, inside {page}. Confirm it in Keylo's window first.") });
+        }
+    }
     if let Err(e) = ensure(app, &format!("Keylo: fill '{name}' in {}", link.browser), true) {
         return e;
+    }
+    if let Some(top) = cross_top.filter(|_| r.flag("remember")) {
+        if let Ok(mut c) = KeyloConfig::load() {
+            if browser::trust_frame(&mut c, url, top) {
+                let _ = c.save();
+            }
+        }
     }
     let fields = match crate::commands::read_fields(&entry.info.name, true, None) {
         Ok(f) => f,
@@ -652,7 +708,8 @@ fn fill(app: &AppHandle, r: &HostRequest, link: &browser::BrowserLink) -> Value 
     match &warning {
         Some(w) => record_flagged(&entry.info.name, w, &link.browser, "filled"),
         None => {
-            let _ = Activity::default().record_use(&entry.info.name, &format!("filled in {}", link.browser));
+            let inside = cross_top.and_then(sites::site_of_url).map(|t| format!(", in a sign-in frame on {t}")).unwrap_or_default();
+            let _ = Activity::default().record_use(&entry.info.name, &format!("filled in {}{inside}", link.browser));
         }
     }
     json!({ "ok": true, "username": username, "password": password, "code": code })

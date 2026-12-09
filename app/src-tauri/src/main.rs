@@ -224,6 +224,8 @@ fn main() {
             browser::browser_disconnect,
             browser::browser_links,
             browser::browser_unlink,
+            browser::browser_frame_trust,
+            browser::browser_frame_untrust,
             browser::browser_link_requests,
             browser::browser_link_answer,
             browser::browser_icon,

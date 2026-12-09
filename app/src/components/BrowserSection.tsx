@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { Globe, Link2, Unlink } from "lucide-react";
-import { api, timeAgo, type BrowserLink, type BrowserStatus } from "../api";
+import { Frame, Globe, Link2, Unlink } from "lucide-react";
+import { api, timeAgo, type BrowserFrameTrust, type BrowserLink, type BrowserStatus } from "../api";
 import type { Run } from "../App";
 import { useToast } from "./ui";
 
 /**
- * Settings → Browser: the browsers linked to Keylo (with Unlink), whether each installed browser can
- * start Keylo for the extension, and how to add the extension.
+ * Settings → Browser: the browsers linked to Keylo (with Unlink), sign-in frames from other sites you
+ * said Keylo may fill without asking (with Ask again), whether each installed browser can start Keylo
+ * for the extension, and how to add the extension.
  */
 /** Each browser's icon, read once from its program. */
 const iconCache = new Map<string, Promise<string | null>>();
@@ -34,8 +35,12 @@ export default function BrowserSection({ run, verifierName }: { run: Run; verifi
   const toast = useToast();
   const [browsers, setBrowsers] = useState<BrowserStatus[] | null>(null);
   const [links, setLinks] = useState<BrowserLink[] | null>(null);
+  const [frames, setFrames] = useState<BrowserFrameTrust[]>([]);
 
-  const loadLinks = useCallback(() => api.browserLinks().then(setLinks).catch(() => {}), []);
+  const loadLinks = useCallback(() => {
+    api.browserLinks().then(setLinks).catch(() => {});
+    api.browserFrameTrust().then(setFrames).catch(() => {});
+  }, []);
   useEffect(() => {
     run(() => api.browserStatus()).then((b) => b && setBrowsers(b));
     loadLinks();
@@ -57,6 +62,14 @@ export default function BrowserSection({ run, verifierName }: { run: Run; verifi
     if (next) {
       setLinks(next);
       toast(`Unlinked ${l.browser}. Its extension has to be linked again.`);
+    }
+  };
+
+  const askAgain = async (t: BrowserFrameTrust) => {
+    const next = await run(() => api.browserFrameUntrust(t.frame, t.top));
+    if (next) {
+      setFrames(next);
+      toast(`Keylo asks again before filling ${t.frame} inside ${t.top}.`);
     }
   };
 
@@ -92,6 +105,28 @@ export default function BrowserSection({ run, verifierName }: { run: Run; verifi
           </ul>
         )}
       </section>
+
+      {frames.length > 0 && (
+        <section className="card">
+          <h2>Sign-in frames from other sites</h2>
+          <p className="muted">
+            Some pages show a sign-in form from another site, in a frame. Keylo asks before it fills one. You said not to
+            ask for these:
+          </p>
+          <ul className="key-list">
+            {frames.map((t) => (
+              <li key={`${t.frame} ${t.top}`} className="key-row">
+                <Frame size={18} />
+                <div className="key-text">
+                  <strong>{t.frame} inside {t.top}</strong>
+                  <span className="muted">Since {timeAgo(t.added)}</span>
+                </div>
+                <button className="button small" onClick={() => askAgain(t)}>Ask again</button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="card">
         <h2>Browsers on this computer</h2>

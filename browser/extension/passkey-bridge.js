@@ -1,16 +1,18 @@
 // Keylo's passkeys on web pages: the bridge between the page (passkey-page.js, in the page's world)
-// and the background worker. Runs in the extension's isolated world, top frame only, from the start.
+// and the background worker. Runs in the extension's isolated world, from the start: in the page, and
+// in frames (where it only passes requests on; the background takes them from the page's own origin).
 //
 // - Passes the site's request on, with nothing from the page but the request itself: the background
 //   takes the page's address from the browser, never from the page.
-// - Shows Keylo's passkey window (menu.html in "passkey" mode), and its offer to save the login you
-//   just signed in with ("save" mode), at the top right of the page, in a
+// - Shows Keylo's passkey window (menu.html in "passkey" mode), its offer to save the login you
+//   just signed in with ("save" mode), and Keylo's window for a sign-in field inside a frame
+//   ("frame=1"), at the top right of the page, in a
 //   frame inside a closed shadow root at a per-session random address: the page can't read, script
 //   or click it for you.
 "use strict";
 
 (() => {
-  if (window.top !== window || window.__keyloPasskeyBridge) return;
+  if (window.__keyloPasskeyBridge) return;
   window.__keyloPasskeyBridge = true;
   const TAG = "keylo-passkey";
   const WIDTH = 340;
@@ -18,7 +20,8 @@
 
   let sheet = null; // {id, host, frame}
 
-  function openSheet(id, kind, mode = "passkey") {
+  function openSheet(id, kind, mode = "passkey", extra = {}) {
+    if (window.top !== window) return; // only the page shows Keylo's window
     closeSheet();
     const host = document.createElement("keylo-passkey");
     host.style.cssText = "all: initial; position: fixed; top: 12px; right: 12px; z-index: 2147483647;";
@@ -30,7 +33,7 @@
     const frame = document.createElement("iframe");
     frame.setAttribute("title", "Keylo");
     frame.setAttribute("allowtransparency", "true");
-    frame.src = `${chrome.runtime.getURL("menu.html")}?${new URLSearchParams({ mode, kind })}`;
+    frame.src = `${chrome.runtime.getURL("menu.html")}?${new URLSearchParams({ mode, kind, ...extra })}`;
     root.append(frame);
     document.documentElement.append(host);
     frame.addEventListener("load", () => frame.focus(), { once: true });
@@ -42,6 +45,16 @@
     sheet.host.remove();
     sheet = null;
   }
+
+  // Keylo's window for a field in a frame closes on a click anywhere else on the page, or Esc.
+  const dismiss = (e) => {
+    if (!e.isTrusted || !sheet || !sheet.id.startsWith("frame-") || e.composedPath().includes(sheet.host)) return;
+    if (e.type === "keydown" && e.key !== "Escape") return;
+    closeSheet();
+    chrome.runtime.sendMessage({ type: "frame-close" }, () => void chrome.runtime.lastError);
+  };
+  document.addEventListener("mousedown", dismiss, true);
+  document.addEventListener("keydown", dismiss, true);
 
   window.addEventListener("message", (e) => {
     const d = e.data;
@@ -70,11 +83,18 @@
         post({ id: String(msg.id), credential: msg.credential, fallback: !!msg.fallback, error: msg.error || undefined });
         break;
       case "keylo-sheet":
-        // Keylo's offer to save the login you just signed in with.
-        if (!sheet) openSheet(String(msg.id), "", "save");
+        if (msg.frame) {
+          // A field in a frame: replaces a save offer or an earlier one, never a site's passkey request.
+          if (sheet && !sheet.id.startsWith("save-") && !sheet.id.startsWith("frame-")) break;
+          const f = msg.field || {};
+          openSheet(String(msg.id), "", String(msg.mode || "login"), { frame: "1", min: f.min || 0, max: f.max || 0, rules: f.rules || "", pattern: f.pattern || "" });
+        } else if (!sheet) {
+          // Keylo's offer to save the login you just signed in with.
+          openSheet(String(msg.id), "", "save");
+        }
         break;
       case "keylo-sheet-close":
-        if (sheet && sheet.id.startsWith("save-")) closeSheet();
+        if (sheet && sheet.id.startsWith(msg.frame ? "frame-" : "save-")) closeSheet();
         break;
       case "keylo-menu-size":
         if (sheet) sheet.frame.style.height = `${Math.min(Math.max(Number(msg.height) || 260, 90), 460)}px`;

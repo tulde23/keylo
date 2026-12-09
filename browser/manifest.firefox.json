@@ -62,7 +62,7 @@
       ],
       "run_at": "document_start",
       "world": "MAIN",
-      "all_frames": false
+      "all_frames": true
     },
     {
       "matches": [
@@ -74,7 +74,7 @@
         "passkey-bridge.js"
       ],
       "run_at": "document_start",
-      "all_frames": false
+      "all_frames": true
     },
     {
       "matches": [
@@ -83,10 +83,11 @@
       ],
       "js": [
         "fields.js",
+        "keylo.js",
         "inline.js"
       ],
       "run_at": "document_idle",
-      "all_frames": false
+      "all_frames": true
     }
   ],
   "web_accessible_resources": [

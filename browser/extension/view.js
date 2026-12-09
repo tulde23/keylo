@@ -1,7 +1,8 @@
 // Keylo's popover, shared by the frame under a field (menu.html) and the toolbar popup (popup.html).
 // It holds no secrets: it shows names, usernames and sites, and asks the background worker to fill,
 // copy or suggest. A login is filled only on the site it's saved for; a search result can only be
-// copied. On a page Keylo flagged, nothing goes ahead without your consent in Keylo's own window.
+// copied. On a page Keylo flagged, nothing goes ahead without your consent in Keylo's own window. A
+// sign-in form in a frame from another site than the page is filled only once you confirm it here.
 "use strict";
 
 const keyloView = (() => {
@@ -21,6 +22,8 @@ const keyloView = (() => {
   };
 
   let ctx = "menu"; // "menu": the frame under a field; "popup": the toolbar popup
+  // Keylo's window at the top right of the page, for a field inside a frame: it has a close button.
+  const inSheet = new URLSearchParams(location.search).get("frame") === "1";
   let mode = "login"; // "login", "suggest" or "both" (the field could be either)
   let field = {}; // the field's rules for a suggested password
   let page = null; // the last answer to "logins"
@@ -46,7 +49,7 @@ const keyloView = (() => {
         if (chrome.runtime.lastError) return reject(new Error(chrome.runtime.lastError.message));
         if (!reply || reply.error) {
           const e = new Error((reply && reply.error) || "Keylo didn't answer.");
-          for (const k of ["locked", "unlinked", "notRunning", "unreachable", "flagged", "needsConsent", "refused"]) e[k] = !!(reply && reply[k]);
+          for (const k of ["locked", "unlinked", "notRunning", "unreachable", "flagged", "needsConsent", "refused", "frameCheck"]) e[k] = !!(reply && reply[k]);
           return reject(e);
         }
         resolve(reply);
@@ -99,7 +102,10 @@ const keyloView = (() => {
         ? el("span", { className: "site warn", title: page.warning.message }, icon("alert"), page.warning.pageSite || page.site)
         : el("span", { className: "site", title: "The site Keylo checked" }, icon("shield", "ic ok"), page.site)
       : null;
-    $("head").replaceChildren(el("span", { className: "mark", html: ICONS.mark, ariaHidden: "true" }), el("strong", { textContent: title || "Keylo" }), ...(pill ? [pill] : []));
+    const close = inSheet && ctx === "menu"
+      ? el("button", { className: "x", type: "button", title: "Close", ariaLabel: "Close", textContent: "×", onclick: () => send("close").catch(() => {}) })
+      : null;
+    $("head").replaceChildren(el("span", { className: "mark", html: ICONS.mark, ariaHidden: "true" }), el("strong", { textContent: title || "Keylo" }), ...(pill ? [pill] : []), ...(close ? [close] : []));
   }
 
   function banner() {
@@ -268,12 +274,26 @@ const keyloView = (() => {
 
   // ------------------------------------------------------------------ this site's logins
 
+  /** A sign-in form in a frame from another site than the page, that you haven't said to trust. */
+  const askFrame = () => !!(page && page.frame && page.frame.crossSite && !page.frame.trusted);
+
+  function frameNote() {
+    const f = page && page.frame;
+    if (!f || !f.crossSite) return null;
+    const text = f.trusted
+      ? `This sign-in form is from ${f.site}, inside ${f.topSite}. You said Keylo may fill it without asking.`
+      : `This sign-in form is from ${f.site}, inside ${f.topSite}. Keylo asks before it fills.`;
+    return el("p", { className: "hint frame-note", textContent: text });
+  }
+
   function showLogins() {
     header();
     banner();
     standardFooter();
     const logins = page.logins || [];
     const parts = [];
+    const note = frameNote();
+    if (note) parts.push(note);
     if (!page.fillable) {
       parts.push(el("p", { className: "empty", textContent: page.insecure ? "This page isn't secure (http). Keylo never fills passwords on insecure pages." : "Keylo doesn't fill this kind of page." }));
     } else if (!logins.length && !(page.passkeys || []).length) {
@@ -321,17 +341,18 @@ const keyloView = (() => {
     return () => { sub.textContent = before; spin.remove(); };
   }
 
-  async function fill(login, e, consent) {
+  async function fill(login, e, consent, frame) {
     if (busy || !allowed(e)) return;
     if (login.blocked && !consent) {
       say(page.warning.consentable ? "Keylo won't fill this page unless you choose Fill anyway… and approve it in Keylo." : page.warning.message, true);
       return;
     }
+    if (askFrame() && !(frame && frame.ok)) return showFrameConfirm(login, consent);
     busy = true;
     say("");
     const done = waiting(login);
     try {
-      const r = await send("fill", { name: login.name, consent });
+      const r = await send("fill", { name: login.name, consent, frameOk: !!(frame && frame.ok), remember: !!(frame && frame.remember) });
       if (!r.ok) {
         done();
         return say(r.error || "Couldn't fill.", true);
@@ -341,10 +362,34 @@ const keyloView = (() => {
     } catch (err) {
       done();
       if (err.locked) return load();
+      if (err.frameCheck && !(frame && frame.ok)) {
+        busy = false;
+        return showFrameConfirm(login, consent);
+      }
       say(err.message, true);
     } finally {
       busy = false;
     }
+  }
+
+  /** A sign-in frame from another site: shows both sites, and fills once you confirm. */
+  function showFrameConfirm(login, consent) {
+    const f = page.frame;
+    header("Fill this sign-in form?");
+    banner();
+    footer(footButton("back", "Back", () => showLogins()));
+    const r = row(login, { sub: login.username || login.site || "" });
+    r.removeAttribute("tabindex");
+    r.querySelector(".kbd")?.remove();
+    const remember = el("input", { type: "checkbox", id: "remember-frame" });
+    const go = el("button", { className: "btn wide", type: "button", textContent: "Fill" });
+    go.onclick = (e) => fill(login, e, consent, { ok: true, remember: remember.checked });
+    const cancel = el("button", { className: "btn2 wide", type: "button", textContent: "Cancel", onclick: () => showLogins() });
+    main(el("div", { className: "list" }, r),
+      el("p", { className: "us", textContent: `The form is from ${f.site}, shown inside ${f.topSite}. Fill it only if you expect ${f.topSite} to use ${f.site} for signing in.` }),
+      el("label", { className: "check", htmlFor: "remember-frame" }, remember, `Don't ask again for ${f.site} inside ${f.topSite}`),
+      el("div", { className: "actions" }, go, cancel));
+    go.focus();
   }
 
   /** On a flagged page: Keylo's window asks you (with your identity check), then it fills. */
