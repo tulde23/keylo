@@ -1,9 +1,12 @@
-# Homebrew cask for Keylo. Lives in the tap repository tulde23/homebrew-keylo as Casks/keylo.rb:
+# Homebrew cask for Keylo: the template for Casks/keylo.rb in the tap tulde23/homebrew-keylo, which
+# is what people install from:
 #   brew install --cask tulde23/keylo/keylo
-# On a new release, update version and sha256 (the macos-arm64.zip line of SHA256SUMS.txt).
+# The release workflow (.github/workflows/release.yml, "Update the Homebrew tap") keeps the tap
+# current: on every release it sets version and sha256 (the macos-arm64.zip line of
+# SHA256SUMS.txt) there. Change anything else here and in the tap together.
 cask "keylo" do
-  version "1.6.16"
-  sha256 "163eeef60f07895bcf532d54126370c7d1585e7bba44297f076c1fdb109a4e02"
+  version "2.5.107"
+  sha256 "55a6162aa5c3d159b31de67e090a0346edd0da22ccf0410da3cbe020b93f89a8"
 
   url "https://github.com/tulde23/keylo/releases/download/v#{version}/keylo-#{version}-macos-arm64.zip"
   name "Keylo"

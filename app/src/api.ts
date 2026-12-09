@@ -834,6 +834,24 @@ export interface UpdateInfo {
   reason: string | null;
 }
 
+/** Whether `keylo` is on your PATH (macOS: Settings → Command line). */
+export interface CliStatus {
+  /** macOS only; elsewhere the installer puts keylo on your PATH. */
+  supported: boolean;
+  /** "this": keylo on your PATH is this app's; "other": a different keylo; "none": not found. */
+  state: "this" | "other" | "none";
+  found: string | null;
+  target: string | null;
+  /** Homebrew installed it (and keeps it current). */
+  homebrew: boolean;
+  bundled: string | null;
+  canInstall: boolean;
+  /** /usr/local/bin/keylo is a link into a Keylo.app. */
+  removable: boolean;
+  /** Why Install can't run, or a warning about it. */
+  note: string | null;
+}
+
 /** The error the backend returns when the session has ended. */
 export interface SandboxProfile {
   name: string;
@@ -1020,6 +1038,10 @@ export const api = {
   checkUpdate: () => invoke<UpdateInfo>("check_update"),
   installUpdate: () => invoke<void>("install_update"),
   openReleases: () => invoke<void>("open_releases"),
+  cliStatus: () => invoke<CliStatus>("cli_status"),
+  /** Links /usr/local/bin/keylo to this app's keylo (macOS asks for an administrator). */
+  cliInstall: () => invoke<CliStatus>("cli_install"),
+  cliRemove: () => invoke<CliStatus>("cli_remove"),
   /** Opens keylo.dev's Terms of use, Privacy or License page. */
   openLegal: (page: "terms" | "privacy" | "license") => invoke<void>("open_legal", { page }),
   /** Opens keylo.dev/docs, or one page of it (e.g. "launch-apps"). */

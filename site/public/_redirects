@@ -6,6 +6,8 @@
 /download/macos            https://github.com/tulde23/keylo/releases/latest/download/Keylo-macos-arm64.zip        302
 /download/linux            https://github.com/tulde23/keylo/releases/latest/download/Keylo-linux-amd64.deb        302
 /download/linux-arm64      https://github.com/tulde23/keylo/releases/latest/download/Keylo-linux-arm64.deb        302
+/download/linux-rpm        https://github.com/tulde23/keylo/releases/latest/download/Keylo-linux-x86_64.rpm      302
+/download/linux-arm64-rpm  https://github.com/tulde23/keylo/releases/latest/download/Keylo-linux-aarch64.rpm     302
 /download/linux-tar        https://github.com/tulde23/keylo/releases/latest/download/Keylo-linux-x64.tar.gz       302
 /download/linux-arm64-tar  https://github.com/tulde23/keylo/releases/latest/download/Keylo-linux-arm64.tar.gz     302
 /download/checksums        https://github.com/tulde23/keylo/releases/latest/download/SHA256SUMS.txt               302

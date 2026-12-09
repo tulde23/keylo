@@ -12,7 +12,8 @@
 #   keylo-<v>-windows-x64.zip        keylow.exe (app), keylo.exe (command), install.ps1
 #   Keylo_<v>_x64-setup.exe          the app's installer (keylo.exe installed next to it)
 #   keylo-<v>-linux-<arch>.tar.gz    keylow, keylo, install.sh, the polkit policy
-#   Keylo_<v>_<arch>.deb             the same as a Debian/Ubuntu package
+#   Keylo_<v>_<arch>.deb             the same as a Debian/Ubuntu package (amd64, arm64)
+#   Keylo-<v>-1.<arch>.rpm           the same as a Fedora/openSUSE package (x86_64, aarch64)
 #   keylo-<v>-macos-arm64.zip        Keylo.app with keylo and keylo-mac inside, signed with the
 #                                    Developer ID and notarized (the ticket is stapled)
 #   keylo-<v>-macos-arm64.app.tar.gz the same Keylo.app, for the in-app updater
@@ -31,6 +32,13 @@
 #   APPLE_API_KEY               an App Store Connect API key (the .p8 file's text), for notarizing
 #   APPLE_API_KEY_ID            its key id
 #   APPLE_API_ISSUER            its issuer id
+#
+# Homebrew secret (optional: without it the release still publishes, with a warning, and the tap
+# keeps the previous version):
+#   HOMEBREW_TAP_TOKEN          a fine-grained personal access token with Contents: read and write
+#                               on tulde23/homebrew-keylo only. After publishing, the release job sets
+#                               Casks/keylo.rb's version and sha256 there (brew install --cask
+#                               tulde23/keylo/keylo); packaging/homebrew/keylo.rb is its template.
 name: release
 
 on:
@@ -173,7 +181,7 @@ jobs:
         run: |
           mkdir -p app/src-tauri/binaries
           cp target/release/keylo "app/src-tauri/binaries/keylo-$(rustc -vV | sed -n 's/host: //p')"
-          cd app && npm ci && npx tauri build --bundles deb --config "$GITHUB_WORKSPACE/app/src-tauri/release/linux.json"
+          cd app && npm ci && npx tauri build --bundles deb,rpm --config "$GITHUB_WORKSPACE/app/src-tauri/release/linux.json"
 
       - name: Package
         run: |
@@ -184,6 +192,7 @@ jobs:
           chmod +x "out/$name/install.sh"
           tar -czf "out/$name.tar.gz" -C out "$name"
           cp target/release/bundle/deb/*.deb out/
+          cp target/release/bundle/rpm/*.rpm out/
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -191,6 +200,7 @@ jobs:
           path: |
             out/*.tar.gz
             out/*.deb
+            out/*.rpm
           if-no-files-found: error
 
   macos:
@@ -378,6 +388,12 @@ jobs:
           cp keylo-*-macos-arm64.zip Keylo-macos-arm64.zip
           for a in amd64 arm64; do cp Keylo_*_"$a".deb "Keylo-linux-$a.deb"; done
           for a in x64 arm64; do cp keylo-*-linux-"$a".tar.gz "Keylo-linux-$a.tar.gz"; done
+          # The .rpm is new: if its name isn't the expected Keylo-<v>-1.<arch>.rpm, warn instead of
+          # failing the release (its keylo.dev link then 404s until this is fixed).
+          for a in x86_64 aarch64; do
+            set -- Keylo-*-1."$a".rpm
+            if [ $# -eq 1 ] && [ -f "$1" ]; then cp "$1" "Keylo-linux-$a.rpm"; else echo "::warning::no single .rpm for $a: $*"; fi
+          done
 
       - name: Checksums
         working-directory: out
@@ -396,11 +412,49 @@ jobs:
             --notes "Built from $GITHUB_SHA on merge to main.
 
           - Windows: the setup .exe (adds keylo to your PATH), or keylo-$version-windows-x64.zip (run install.ps1). Also on winget (tulde23.Keylo) and Chocolatey (keylo). Either updates itself from the app.
-          - Linux: the .deb, or the tarball (run install.sh; the app needs libwebkit2gtk-4.1-0).
+          - Linux: the .deb, the .rpm (Fedora, openSUSE), or the tarball (run install.sh; the app needs libwebkit2gtk-4.1-0).
+          - macOS (Homebrew): brew install --cask tulde23/keylo/keylo
           - macOS (Apple silicon): signed with a Developer ID and notarized; unzip and move Keylo.app to Applications. It updates itself from the app.
           - Browser extension (preview): keylo-$version-browser-chrome.zip for Chrome, Edge and Brave (load unpacked). See https://keylo.dev/docs/browser-extension/.
 
           Check downloads against SHA256SUMS.txt."
+
+      # Homebrew: point the tap's cask (tulde23/homebrew-keylo, Casks/keylo.rb) at this release. The
+      # release is already out, so a failure here is reported but doesn't fail the run.
+      - name: Update the Homebrew tap
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::HOMEBREW_TAP_TOKEN isn't set, so the Homebrew tap still has the previous version (see the top of this file)"
+            exit 0
+          fi
+          zip="keylo-$VERSION-macos-arm64.zip"
+          sha=$(awk -v f="$zip" '$2 == f || $2 == "*" f { print $1 }' out/SHA256SUMS.txt)
+          if ! [[ "$sha" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::No checksum for $zip in SHA256SUMS.txt; the Homebrew tap wasn't updated"
+            exit 1
+          fi
+          api=repos/tulde23/homebrew-keylo/contents/Casks/keylo.rb
+          gh api "$api?ref=main" > "$RUNNER_TEMP/cask.json"
+          jq -r .content "$RUNNER_TEMP/cask.json" | base64 -d > "$RUNNER_TEMP/keylo.rb"
+          cp "$RUNNER_TEMP/keylo.rb" "$RUNNER_TEMP/keylo.rb.old"
+          sed -i -E "s/^(  version )\"[^\"]*\"/\1\"$VERSION\"/; s/^(  sha256 )\"[^\"]*\"/\1\"$sha\"/" "$RUNNER_TEMP/keylo.rb"
+          if ! grep -q "^  version \"$VERSION\"$" "$RUNNER_TEMP/keylo.rb" || ! grep -q "^  sha256 \"$sha\"$" "$RUNNER_TEMP/keylo.rb"; then
+            echo "::error::Couldn't set version and sha256 in the tap's Casks/keylo.rb; the Homebrew tap wasn't updated"
+            exit 1
+          fi
+          if cmp -s "$RUNNER_TEMP/keylo.rb" "$RUNNER_TEMP/keylo.rb.old"; then
+            echo "The tap already has $VERSION."
+            exit 0
+          fi
+          gh api -X PUT "$api" \
+            -f message="keylo $VERSION" \
+            -f branch=main \
+            -f sha="$(jq -r .sha "$RUNNER_TEMP/cask.json")" \
+            -f content="$(base64 -w0 "$RUNNER_TEMP/keylo.rb")" > /dev/null
+          echo "The Homebrew tap now installs Keylo $VERSION."
 
   # Chocolatey and winget (see packages.yml). A failure here doesn't undo the release.
   # Temporarily disabled: the Chocolatey push has been failing (community-repo moderation). Set these

@@ -1494,6 +1494,9 @@ select {
 }
 .policy-protect > svg { flex: none; color: var(--accent); }
 .policy-protect > span { flex: 1; min-width: 0; }
+.cli-status { display: flex; align-items: flex-start; gap: 8px; }
+.cli-status > svg { flex: none; margin-top: 2px; }
+.cli-status code { word-break: break-all; }
 .policy-rules-group { display: flex; flex-direction: column; gap: 6px; width: 100%; }
 .policy-denied { display: flex; align-items: center; gap: 6px; color: var(--danger); font-size: 13px; font-weight: 500; }
 .policy-doc svg { margin-right: 4px; vertical-align: -1px; }
