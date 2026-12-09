@@ -323,9 +323,10 @@ Once your phone syncs, its sync screen lists your devices. From there you can:
 - **Remove a device.** It stops getting anything new, and Keylo makes a new key for the devices left.
   Confirm with your fingerprint, face or screen lock.
 - **Review rule changes.** See [below](#review-rule-changes-from-your-other-devices).
-- **See the backup password.** Before sync deletes secrets on every device, Keylo saves a backup of
-  them. Tap **Backup password → Show…** and confirm with your fingerprint, face or screen lock. It's
-  the same password on all your devices. **Copy** clears it from the clipboard after your usual time.
+- **See the password for copies of deleted secrets.** Before sync deletes secrets on every device,
+  Keylo saves a copy of them. Tap **Copies of deleted secrets → Password** and confirm with your
+  fingerprint, face or screen lock. It's the same password on all your devices, and it changes when a
+  device is removed. **Copy** clears it from the clipboard after your usual time.
 - **Stop syncing on this device.** Your secrets stay on the phone.
 
 A phone or tablet can't show a join code. Add new devices from a computer. See [Sync](/docs/sync/)
@@ -428,7 +429,7 @@ right. Tap it for a short note on what the screen is for, with a link to its par
 | Sync conflicts | Shows when a secret changed in two places (only when there are some) |
 | Theme | The desktop app's color themes: Quiet violet (the default), Graphite, Ocean, Evergreen, Ember, Rose, Teal, Gold, Plum or Sand |
 | Light or dark | Match your device (the default), light or dark |
-| Sync with your computer | Turn on [sync](/docs/sync/), see your devices, approve or remove them, review rule changes, see the backup password. A red count means rule changes wait for review |
+| Sync with your computer | Turn on [sync](/docs/sync/), see your devices, approve or remove them, review rule changes, see the password for copies of deleted secrets. A red count means rule changes wait for review |
 | Vault key | Shows where the key is kept on this device |
 
 ## What the mobile app doesn't do (yet)

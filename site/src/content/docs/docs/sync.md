@@ -236,7 +236,12 @@ Each is a regular Keylo backup: restore it in **Settings → Backup**. Its passw
 **password for copies of deleted secrets**, which every device in your sync group shares. It's not
 the password of backups you make yourself. Keylo shows it after checking it's you:
 `keylo sync backup-password`, or **Show…** at the bottom of the Sync card in **Settings → Sync** in
-the desktop app, or in Settings → Sync on your phone. If you set up sync before this version, it's the same as your old linking code.
+the desktop app, or in Settings → Sync on your phone.
+
+The password is made from the current sync key, so it changes whenever a device is removed. A
+removed device never learns the new one, and seeing the password doesn't reveal the key. On each
+device's next sync, Keylo re-encrypts its older copies to the new password. A copy it can't open
+there is renamed to end in `-old` and keeps the password it had.
 
 ## Removing a device
 

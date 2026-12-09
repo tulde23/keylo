@@ -280,8 +280,6 @@ Everything Keylo doesn't stop today, in one place:
   any device that had the old linking code can ask to be approved, and Keylo can't tell whose it is.
 - **A trusted device with malware** can approve or remove devices.
 - **Secrets moved out of a ruled folder** don't get a sync review.
-- **The sync backup password** is set once and never rotates. On folders updated from the old sync,
-  it's the old linking code, so a removed device knows it. It only opens backup files.
 - **Screen lock without the app.** A lock and unlock with no `keylo` command in between isn't seen
   when the app isn't running.
 

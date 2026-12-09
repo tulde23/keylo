@@ -614,13 +614,71 @@ pub fn join_code_in(dev: &Device, store: &dyn SyncStore) -> Result<String> {
     Ok(encode_code(&secret))
 }
 
-/// The password of the backups sync makes before deleting secrets (`sync-backups/`): the vault's
-/// first key, as a code. Show it only after an identity check.
+/// The password for the copies sync saves before deleting secrets (`sync-backups/`). It's made
+/// one-way from the current vault key, so it changes whenever the key does (a device is removed)
+/// and doesn't reveal the key. Older copies are re-encrypted to it on the next sync. Show it only
+/// after an identity check.
 pub fn backup_password(dev: &Device) -> Result<String> {
     load_config(dev)?.ok_or_else(not_set_up)?;
     let t = load_trust(dev)?;
-    let content = t.content_key().ok_or_else(|| Error::msg("This device doesn't have the vault key yet."))?;
-    Ok(encode_code(&content))
+    let epoch = t.roster().map(|r| r.key_epoch).ok_or_else(|| Error::msg("This device isn't approved yet."))?;
+    copies_password(&t, epoch).map(|p| p.to_string()).ok_or_else(|| Error::msg("This device doesn't have the vault key yet."))
+}
+
+/// The password for copies made under the vault key of `epoch`.
+fn copies_password(t: &trust::Trust, epoch: u64) -> Option<Zeroizing<String>> {
+    let key = t.key(epoch)?;
+    Some(Zeroizing::new(encode_code(&trust::copies_secret(&key, epoch))))
+}
+
+/// A copy's file name: `deleted-{time}-e{epoch}.keylo`; before the password changed with the key,
+/// `deleted-{time}.keylo` (its password was the vault's first key as a code). The part before the
+/// epoch, and the epoch (None: the old kind). Others (`…-old.keylo`, anything else) aren't touched.
+fn copy_name(file: &str) -> Option<(&str, Option<u64>)> {
+    let stem = file.strip_prefix("deleted-")?.strip_suffix(&format!(".{}", crate::backup::FILE_EXTENSION))?;
+    match stem.rsplit_once("-e") {
+        Some((time, e)) if !e.is_empty() && e.chars().all(|c| c.is_ascii_digit()) => Some((time, e.parse().ok())).filter(|(_, e)| e.is_some()),
+        _ if stem.len() == 15 && stem.as_bytes()[8] == b'-' && stem.chars().filter(|c| *c != '-').all(|c| c.is_ascii_digit()) => Some((stem, None)),
+        _ => None,
+    }
+}
+
+/// Re-encrypts copies of deleted secrets made under an older vault key (or the old password) to
+/// the current password, so an old password (which a removed device may know) opens none of them.
+/// A copy that can't be opened is renamed `…-old.keylo` and left alone: it still opens with the
+/// password it had. Returns problems to report.
+fn refresh_copies(dev: &Device, t: &trust::Trust, epoch: u64) -> Vec<String> {
+    let dir = dev.data_dir.join(BACKUP_DIR);
+    let Ok(entries) = fs::read_dir(&dir) else { return Vec::new() };
+    let Some(new_password) = copies_password(t, epoch) else { return Vec::new() };
+    let mut problems = Vec::new();
+    for entry in entries.flatten() {
+        let file = entry.file_name().to_string_lossy().to_string();
+        let Some((time, old_epoch)) = copy_name(&file) else { continue };
+        if old_epoch == Some(epoch) {
+            continue;
+        }
+        let path = entry.path();
+        let old_password = match old_epoch {
+            Some(e) => copies_password(t, e),
+            None => t.content_key().map(|k| Zeroizing::new(encode_code(&k))),
+        };
+        let ext = crate::backup::FILE_EXTENSION;
+        let done = old_password
+            .ok_or_else(|| Error::msg("its key isn't on this device"))
+            .and_then(|old| crate::backup::read(&path, &old))
+            .and_then(|contents| {
+                let to = dir.join(format!("deleted-{time}-e{epoch}.{ext}"));
+                crate::backup::write(&contents, &to, &new_password, crate::backup::DEFAULT_ITERATIONS)?;
+                fs::remove_file(&path)?;
+                Ok(())
+            });
+        if let Err(e) = done {
+            let _ = fs::rename(&path, dir.join(format!("deleted-{time}-old.{ext}")));
+            problems.push(format!("{file}: couldn't move it to the new password ({e}); it still opens with the old one."));
+        }
+    }
+    problems
 }
 
 /// Approves a device that asked to join (see [`join`]): puts it on the roster and sends it the
@@ -1703,7 +1761,7 @@ fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &
     // The last copies of these secrets are about to leave every device: keep a backup here first.
     let copies = if confirmed { last_copies(&all_files, &gone) } else { BTreeMap::new() };
     if confirmed {
-        report.backup = backup_copies(dev, &key, &copies)?;
+        report.backup = backup_copies(dev, &t, roster.key_epoch, &copies)?;
         for k in &gone {
             if let Some((r, _)) = mine.get_mut(k) {
                 r.confirmed = true;
@@ -1763,7 +1821,7 @@ fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &
             .iter()
             .filter_map(|k| local.get(*k).map(|item| ((*k).clone(), record_of(k, 0, &config.device_id, false, item))))
             .collect();
-        let path = backup_copies(dev, &key, &doomed)?;
+        let path = backup_copies(dev, &t, roster.key_epoch, &doomed)?;
         report.backup = report.backup.take().or(path);
     }
 
@@ -1922,6 +1980,8 @@ fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &
     }
     write_own(store, config, &mut t, &keys, &scanned, Some(&plain))?;
     save_trust(dev, &t)?;
+    // Copies made under an older key (before a device was removed) move to the new password.
+    report.errors.extend(refresh_copies(dev, &t, roster.key_epoch));
 
     state.base = new_base;
     state.save(dev)?;
@@ -2094,9 +2154,9 @@ fn by_folder(keys: &[String], copies: &BTreeMap<String, Record>) -> Vec<FolderDe
 
 /// Writes the last synced copies of secrets about to be deleted everywhere to
 /// `sync-backups/deleted-{time}.keylo` in the data folder: a regular Keylo backup (Settings →
-/// Backup → Restore, or `keylo restore`), whose password is this vault's sync join code. None when
+/// Backup → Restore, or `keylo restore`), whose password is [`backup_password`]. None when
 /// there was nothing to keep.
-fn backup_copies(dev: &Device, key: &[u8], copies: &BTreeMap<String, Record>) -> Result<Option<PathBuf>> {
+fn backup_copies(dev: &Device, t: &trust::Trust, epoch: u64, copies: &BTreeMap<String, Record>) -> Result<Option<PathBuf>> {
     let mut secrets = Vec::new();
     for r in copies.values() {
         let Some(p) = &r.secret else { continue };
@@ -2131,8 +2191,8 @@ fn backup_copies(dev: &Device, key: &[u8], copies: &BTreeMap<String, Record>) ->
     };
     let dir = dev.data_dir.join(BACKUP_DIR);
     fs::create_dir_all(&dir)?;
-    let path = dir.join(format!("deleted-{}.{}", chrono::Local::now().format("%Y%m%d-%H%M%S"), crate::backup::FILE_EXTENSION));
-    let password = Zeroizing::new(encode_code(key));
+    let path = dir.join(format!("deleted-{}-e{epoch}.{}", chrono::Local::now().format("%Y%m%d-%H%M%S"), crate::backup::FILE_EXTENSION));
+    let password = copies_password(t, epoch).ok_or_else(|| Error::msg("This device doesn't have the vault key, so nothing was synced."))?;
     crate::backup::write(&contents, &path, &password, crate::backup::DEFAULT_ITERATIONS)
         .map_err(|e| Error::msg(format!("Couldn't back up the secrets before deleting them, so nothing was synced: {e}")))?;
     Ok(Some(path))
@@ -3887,6 +3947,74 @@ mod tests {
         sync(&a).unwrap();
         sync(&b).unwrap();
         assert!(review_items(&b).is_empty(), "{:?}", review_items(&b));
+    }
+
+    #[test]
+    fn copy_names_carry_their_key_epoch() {
+        assert_eq!(copy_name("deleted-20261209-101500-e3.keylo"), Some(("20261209-101500", Some(3))));
+        assert_eq!(copy_name("deleted-20261209-101500.keylo"), Some(("20261209-101500", None)));
+        for other in ["deleted-20261209-101500-old.keylo", "deleted-x.keylo", "mine.keylo", "deleted-20261209-101500-e.keylo", "deleted-20261209-101500-e3.txt"] {
+            assert_eq!(copy_name(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn removing_a_device_changes_the_copies_password_and_moves_old_copies_to_it() {
+        let (a, _b, f) = pair();
+        let c = device();
+        admit(&a, &c, &f, "Old phone");
+        let t = load_trust(&a).unwrap();
+        let old_epoch = t.roster().unwrap().key_epoch;
+        let old_password = backup_password(&a).unwrap();
+        let legacy_password = encode_code(&vault_key(&a));
+        // The password is made from the key, not the key itself, and the removed device knows it.
+        assert_ne!(old_password, legacy_password);
+        assert_eq!(backup_password(&c).unwrap(), old_password);
+
+        // A copy made under the current key, one from before this version, and one that can't be
+        // opened (its password is unknown here).
+        let dir = a.data_dir.join(BACKUP_DIR);
+        fs::create_dir_all(&dir).unwrap();
+        let contents = || crate::backup::BackupContents {
+            created_at: chrono::Local::now().fixed_offset(),
+            secrets: Vec::new(),
+            categories: BTreeMap::new(),
+            icons: BTreeMap::new(),
+            types: Vec::new(),
+            accounts: BTreeMap::new(),
+        };
+        let write = |name: &str, password: &str| crate::backup::write(&contents(), &dir.join(name), password, crate::backup::DEFAULT_ITERATIONS).unwrap();
+        write(&format!("deleted-20261201-090000-e{old_epoch}.keylo"), &old_password);
+        write("deleted-20261101-090000.keylo", &legacy_password);
+        write("deleted-20261001-090000.keylo", "something-else-entirely");
+        drop(t);
+
+        remove_device_in(&a, &FsStore::new(&f), &id_of(&c)).unwrap();
+        let new_epoch = load_trust(&a).unwrap().roster().unwrap().key_epoch;
+        let new_password = backup_password(&a).unwrap();
+        assert!(new_epoch > old_epoch);
+        assert_ne!(new_password, old_password, "a new key, a new password");
+
+        let mut files: Vec<String> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
+        files.sort();
+        assert_eq!(
+            files,
+            [
+                "deleted-20261001-090000-old.keylo".to_string(),
+                format!("deleted-20261101-090000-e{new_epoch}.keylo"),
+                format!("deleted-20261201-090000-e{new_epoch}.keylo"),
+            ]
+        );
+        for moved in &files[1..] {
+            let path = dir.join(moved);
+            assert!(crate::backup::read(&path, &new_password).is_ok(), "{moved} opens with the new password");
+            assert!(crate::backup::read(&path, &old_password).is_err(), "{moved} no longer opens with the old one");
+            assert!(crate::backup::read(&path, &legacy_password).is_err(), "{moved} no longer opens with the first key");
+        }
+        // The one it couldn't open keeps its password, and a later sync leaves it be.
+        assert!(crate::backup::read(&dir.join(&files[0]), "something-else-entirely").is_ok());
+        let r = sync(&a).unwrap();
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
     }
 
     #[test]

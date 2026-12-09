@@ -113,7 +113,7 @@ const SECTIONS: &[Section] = &[
             e("sync approve", "[DEVICE]", "Approve a device that asked to join ({v})"),
             e("sync remove", "DEVICE", "Remove a device, or turn one down; the others switch to a new key ({v})"),
             e("sync", "rename NAME | leave", "Rename this device, or stop syncing on it"),
-            e("sync backup-password", "", "Show the password of the backups sync makes before deleting secrets ({v})"),
+            e("sync backup-password", "", "Show the password for the copies sync saves before deleting secrets; it changes when a device is removed ({v})"),
             e("sync", "--delete-missing [--yes N]", "Review secrets deleted here that sync holds back, then delete them everywhere"),
             e("sync", "--restore-missing", "Bring back secrets deleted here that aren't synced, from the sync folder"),
         ],

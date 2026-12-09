@@ -69,7 +69,8 @@ turned off, because it unlocked the old key. Set it up again in **Settings**.
 
 If you [sync](/docs/sync/), the panic button lists your other devices, all checked. Choose
 **Remove from sync**. The devices you keep get a new sync key, so a lost or stolen device can't read
-anything saved after. You can add a device back later with a join code.
+anything saved after. The password for copies of deleted secrets changes too, and the copies on your
+devices move to the new one. You can add a device back later with a join code.
 
 ## 3. Change these passwords
 

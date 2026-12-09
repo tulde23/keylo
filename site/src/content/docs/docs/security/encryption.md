@@ -268,9 +268,12 @@ Sync never sends anything to a Keylo server; it uses a folder you choose.
 - Without the vault key, the folder shows only how many devices sync and roughly how much data each
   holds. A changed, damaged or unsigned file is ignored.
 - Before applying a confirmed mass deletion, each device saves the last copies to `sync-backups/`,
-  as an encrypted Keylo backup. Its password is the **backup password** (the vault's first key, as a
-  code; for a folder made before device approval, the old linking code). `keylo sync backup-password`
-  shows it after an identity check.
+  as an encrypted Keylo backup. Its password is the **password for copies of deleted secrets**:
+  HMAC-SHA256 of the current vault key and its epoch, under a fixed label, as a 52-character code.
+  It's one-way, so showing it reveals no key, and it changes with every key rotation (removing a
+  device). On the next sync, each device re-encrypts copies made under an older epoch, or with the
+  pre-2026-12 password (the vault's first key as a code), to the current one. `keylo sync
+  backup-password` shows it after an identity check.
 
 ## Backups
 

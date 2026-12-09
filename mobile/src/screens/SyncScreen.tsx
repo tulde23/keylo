@@ -335,7 +335,7 @@ function Synced({ state, reload, changed }: { state: engine.PhoneSyncState; relo
 
   /** The sync backup password, after checking it's you (as on the desktop). */
   const showBackupPassword = async () => {
-    const auth = await authenticate('Show the sync backup password');
+    const auth = await authenticate('Show the password for copies of deleted secrets');
     if (!auth.ok) {
       if (!auth.canceled) setError(auth.message);
       return;
@@ -595,12 +595,12 @@ function Synced({ state, reload, changed }: { state: engine.PhoneSyncState; relo
 
       {trusted && (
         <Card
-          title="BACKUP PASSWORD"
-          footer="Before sync deletes secrets on every device, Keylo saves a backup of them. This password opens those backups. It's the same on all your devices."
+          title="COPIES OF DELETED SECRETS"
+          footer="Before sync deletes secrets on every device, Keylo saves a copy of them. This password opens those copies. It's the same on all your devices, and it changes when a device is removed."
         >
           {backupPassword ? (
             <View style={{ padding: 14, gap: 10 }}>
-              <Text selectable={false} style={[styles.code, { color: t.text }]} accessibilityLabel={`Backup password ${backupPassword}`}>
+              <Text selectable={false} style={[styles.code, { color: t.text }]} accessibilityLabel={`Password for copies of deleted secrets ${backupPassword}`}>
                 {backupPassword}
               </Text>
               <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -615,7 +615,7 @@ function Synced({ state, reload, changed }: { state: engine.PhoneSyncState; relo
               </View>
             </View>
           ) : (
-            <Row first label="Backup password" value="Show…" onPress={() => void showBackupPassword()} />
+            <Row first label="Password" value="Show…" onPress={() => void showBackupPassword()} />
           )}
         </Card>
       )}
