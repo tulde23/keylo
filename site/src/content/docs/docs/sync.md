@@ -327,7 +327,8 @@ What it can't do:
   shares. Absence from the log doesn't prove a device didn't read a secret.
 - **It shows how you use your secrets.** Anyone with your sync key (every device you sync) can see
   which secrets each device used and when. If that's too much, keep activity on that device.
-- **Phones download the last three months** of the other devices' activity, to save data.
+- **Phones download the last three months** of the other devices' activity, to save data. A
+  phone shares the changes made on it, not each time you copy or fill a secret there.
 
 ## Updating from an earlier version
 

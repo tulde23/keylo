@@ -1,6 +1,6 @@
 /**
- * Activity: what happened on this phone, newest first (its own audit log: every use of a secret and
- * every change, names only), and with sync, on your other devices too (All devices: what they shared,
+ * Activity: what happened on this phone, newest first (its own audit log: every change to the vault,
+ * names only), and with sync, on your other devices too (All devices: what they shared,
  * as the last sync read it; see keylo-core sync/activity.rs). Alerts about the other devices show on
  * top: a burst of reads, or reads at hours that device doesn't usually use. At the bottom, with sync,
  * the switch that keeps this phone's activity to itself.
@@ -139,7 +139,7 @@ export default function ActivityScreen() {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
       ListHeaderComponent={header}
       ListFooterComponent={footer}
-      ListEmptyComponent={!error ? <Para>Nothing yet. Each time a secret is used or changed, it shows here.</Para> : null}
+      ListEmptyComponent={!error ? <Para>Nothing yet. Each time you add, change or delete a secret, it shows here.</Para> : null}
       stickySectionHeadersEnabled={false}
       renderSectionHeader={({ section }) => <Text style={[styles.day, { color: t.muted }]}>{section.title}</Text>}
       renderItem={({ item, index, section }) => (

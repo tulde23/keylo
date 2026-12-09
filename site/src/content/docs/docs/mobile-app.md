@@ -460,13 +460,13 @@ holds even if someone knows your passcode.
   Your original photo stays in your library.
 - The vault isn't included in device backups. To move to a new device, use [sync](/docs/sync/) or a
   [Keylo backup](#back-up-and-restore).
-- Keylo keeps an activity log of every use of a secret and every change on mobile, as on your
-  computer. See [Activity](#activity).
+- Keylo keeps an activity log of every change on mobile. See [Activity](#activity).
 
 ## Activity
 
-**Settings → Activity** lists what happened on this phone, newest first: each secret you used
-(copied, filled, opened) and each change. It shows names only, never values.
+**Settings → Activity** lists what changed on this phone, newest first: each secret you added,
+edited or deleted, and each setting. It shows names only, never values. (The phone doesn't log each
+time you copy or fill a secret, as your computer does.)
 
 If you [sync](/docs/sync/), you can choose **This phone** or **All devices**. All devices adds what
 your other devices shared, marked with each device's name. Pull down to refresh after a sync. On top,

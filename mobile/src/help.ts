@@ -46,7 +46,7 @@ export const HELP = {
   },
   Activity: {
     title: 'Activity',
-    text: 'Every use of a secret and every change, on this phone. With sync, All devices adds what your other devices shared. Names only, never values.',
+    text: 'Every change to your secrets on this phone. With sync, All devices adds what your other devices shared, including which secrets they used. Names only, never values.',
     doc: 'mobile-app#activity',
   },
   HeldChanges: {
