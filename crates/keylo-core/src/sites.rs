@@ -120,6 +120,21 @@ fn same_site(login_url: &str, page_url: &str) -> bool {
     site_of(&login.host) == site_of(&page.host)
 }
 
+/// The site a web address belongs to ([`site_of`] of its host), or None when it has no host.
+pub fn site_of_url(url: &str) -> Option<String> {
+    parse(url).map(|a| site_of(&a.host))
+}
+
+/// Whether a frame at `frame_url` is from another site than the page it sits in (`top_url`): another
+/// registrable domain, or another scheme. A frame from the page's own site, on any subdomain, isn't.
+/// An address without a host counts as another site.
+pub fn cross_site_frame(frame_url: &str, top_url: &str) -> bool {
+    match (parse(frame_url), parse(top_url)) {
+        (Some(f), Some(t)) => f.scheme != t.scheme || site_of(&f.host) != site_of(&t.host),
+        _ => true,
+    }
+}
+
 /// Whether any of the addresses in a field (one per line) fits the page.
 pub fn any_fits_page(field_value: &str, page_url: &str) -> bool {
     crate::types::addresses(field_value).into_iter().any(|a| login_fits_page(a, page_url))
@@ -386,6 +401,17 @@ fn punycode_decode(input: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_frame_from_the_pages_own_site_is_not_cross_site() {
+        assert!(!cross_site_frame("https://login.shop.com/frame", "https://www.shop.com/checkout"));
+        assert!(!cross_site_frame("https://shop.co.uk/a", "https://pay.shop.co.uk/b"));
+        assert!(cross_site_frame("https://accounts.paymentco.com/", "https://shop.com/"));
+        assert!(cross_site_frame("https://bob.github.io/", "https://alice.github.io/"));
+        assert!(cross_site_frame("http://shop.com/", "https://shop.com/"));
+        assert!(cross_site_frame("about:blank", "https://shop.com/"));
+        assert_eq!(site_of_url("https://accounts.paymentco.com/sign-in").as_deref(), Some("paymentco.com"));
+    }
 
     #[test]
     fn sites_follow_the_public_suffix_list() {

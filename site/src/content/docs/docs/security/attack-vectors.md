@@ -230,8 +230,8 @@ with a script injected into it.
 - **Clicks:** values go out only after a trusted click or key press in the extension's own popup or
   menu. The menu is an extension page in a frame inside a closed shadow root, at a random address,
   so the page can't read it, script it or click it. It refuses to fill when the page covers or hides
-  it (IntersectionObserver v2, in Chromium browsers). The fill runs in the top frame only, and only if
-  the tab is still on the origin Keylo checked. It refuses in a browser that reports automation
+  it (IntersectionObserver v2, in Chromium browsers). The fill runs only in the frame Keylo checked,
+  and only if that frame is still on the origin Keylo checked. It refuses in a browser that reports automation
   (`navigator.webdriver`).
 - **What's left:** a page on the login's real site can read what's filled into its own form, like
   any password manager's fill. A site that serves other people's content from its own domain counts
@@ -246,7 +246,11 @@ The Keylo extension itself is changed, or another program pretends to be it.
 - **What stops it:** the browser starts the `keylo` helper only for Keylo's extension ids (fixed by
   the extension's signing key, and listed in the host's manifest). The helper forwards requests to
   the Keylo app over its local channel and checks the app's program first. The app answers only the
-  `keylo` program installed beside it, and only for Keylo's extension ids.
+  `keylo` program installed beside it, and only for Keylo's extension ids. Safari starts no helper:
+  it hands the extension's messages to the app extension inside Keylo.app (sandboxed), which reaches
+  the app over a socket in Keylo's app group container. Before it sends anything it checks that the
+  process answering meets Keylo.app's designated code requirement (its Developer ID and bundle id),
+  and the app answers that socket only for the app extension inside its own bundle.
 - **Linking:** a browser profile gets nothing until you link it: the extension and the app show the
   same code, and you approve it with your identity check. The app keeps only a hash of the link's
   token, in the [signed config](/docs/security/signed-policy/), so a program that writes Keylo's
@@ -291,8 +295,13 @@ the folder as untrusted. See [Sync](/docs/sync/).
   reported. A device that hasn't synced in 14 days is flagged, since held-back files look like that.
 - **Far-future versions:** a change dated more than a day ahead is ignored, so nobody can pin a
   secret forever with a huge version.
+- **Activity logs:** each device's [shared activity](/docs/sync/#shared-activity) is encrypted under
+  a key derived from the vault key, and each block is signed with the device's own key and names the
+  block before it. A changed, reordered or forged block is left out, and a file put in another
+  device's name doesn't verify. A file started over can't take back entries other devices already read.
 - **What's left:** the provider can see how many devices you have, roughly how big your vault is,
-  and when you sync. It can stop sync by deleting the folder. On Android with Google Drive, Keylo
+  and when you sync. The size and timing of the monthly activity files show roughly how much each
+  device uses Keylo. It can stop sync by deleting the folder. On Android with Google Drive, Keylo
   needs access to your Drive files to find the folder.
 
 ### A leaked join code
@@ -313,8 +322,13 @@ the folder as untrusted. See [Sync](/docs/sync/).
   own. Looser site, tool and app-only rules wait for your review on each device; tighter ones apply
   at once. A sync that would delete more than half your secrets is held unless the device says you
   confirmed it, and every device saves a backup before applying a large delete.
+- **What it did:** **Activity → All devices** and the panic button show what each device shared
+  about its own use, so you can see which device read a secret and when. Bursts of reads and reads at
+  unusual hours on another device are flagged.
 - **What's left:** it keeps everything it had before you removed it. A secret moved out of a folder
-  that has rules arrives without them and without a review.
+  that has rules arrives without them and without a review. A compromised device can leave its own
+  reads out of what it shares, so its shared activity shows what it chose to report, not proof of
+  what it didn't do. Its activity that was read before you removed it stays.
 - **Harden:** after removing a device, change the passwords that matter. Set rules on the most
   important secrets themselves, not only their folder. Remove devices you no longer use.
 
@@ -355,6 +369,9 @@ Everything Keylo doesn't stop today, in one place:
 - **Trust on first use when updating sync.** When you update from a version before device approval,
   any device that had the old linking code can ask to be approved, and Keylo can't tell whose it is.
 - **A trusted device with malware** can approve or remove devices.
+- **Shared activity is self-reported.** A device can leave entries out of its own log; signatures only
+  stop it forging or changing another device's. And every device you sync can see how and when the
+  others use your secrets. Turn on **Keep activity on this device** where that's too much.
 - **Secrets moved out of a ruled folder** don't get a sync review.
 - **A linked browser profile** can ask for the logins of any site it opens while Keylo is unlocked.
   Unlink browsers you don't use.

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Keylo's app group: the Keylo app serves Safari's app extension a socket in its container
+	     (see safari/). Without it, macOS asks you before the app may use that folder. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>8R4JRSZ8KB.io.github.tulde23.keylo</string>
+	</array>
+</dict>
+</plist>

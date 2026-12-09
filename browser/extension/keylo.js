@@ -30,6 +30,7 @@ const keylo = (() => {
           e.needsConsent = !!(reply && reply.needsConsent);
           e.refused = !!(reply && reply.refused);
           e.exists = !!(reply && reply.exists);
+          e.frameCheck = !!(reply && reply.frameCheck);
           return reject(e);
         }
         resolve(reply);
@@ -62,7 +63,7 @@ const keylo = (() => {
   }
 
   /**
-   * Runs in the page (the extension's isolated world, top frame only): fills the sign-in form's
+   * Runs in the page (the extension's isolated world, in the frame the form is in): fills the sign-in form's
    * username and password, or a one-time code field. Returns {ok, error?}. Refuses when the page
    * moved to another site since Keylo checked it, when the form's destination changed since Keylo
    * checked it, and in browsers driven by automation (agents, Playwright, Selenium), which set
@@ -133,33 +134,52 @@ const keylo = (() => {
     return { ok: true, password: !!pw, code: !!codeField };
   }
 
-  async function run(tab, args) {
-    const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, func: fillForm, args });
+  /**
+   * Where a fill happens: a tab and one frame in it (`frameId`, 0 for the page itself), the frame's
+   * address (`url`) and the page's (`top`). Keylo checks a login against the frame's own site.
+   */
+  const target = (tab, frameId = 0, url = tab.url) => ({ tab, frameId, url, top: tab.url });
+
+  /**
+   * Runs fillForm in the target's frame: through Keylo's own script there (inline.js, which loads this
+   * file too), so a frame needs no site permission. Where that script isn't running (a page opened
+   * before the extension was), the browser runs it, which works in the page you're on (activeTab).
+   */
+  async function run(t, args) {
+    try {
+      const r = await chrome.tabs.sendMessage(t.tab.id, { type: "keylo-fill-form", args }, { frameId: t.frameId });
+      if (r) return r;
+    } catch {
+      // No Keylo script in that frame: try the other way.
+    }
+    const [result] = await chrome.scripting.executeScript({ target: { tabId: t.tab.id, frameIds: [t.frameId] }, func: fillForm, args });
     return (result && result.result) || { ok: false, error: "The page didn't respond." };
   }
 
-  /** Where the tab's sign-in form sends to, for Keylo to check before it fills. */
-  async function formActions(tab) {
-    const r = await run(tab, [new URL(tab.url).origin, "", "", "", true, null]);
+  /** Where the frame's sign-in form sends to, for Keylo to check before it fills. */
+  async function formActions(t) {
+    const r = await run(t, [new URL(t.url).origin, "", "", "", true, null]);
     return (r && r.formActions) || [];
   }
 
   /**
-   * Fills `name` into the tab, after the Keylo app checks it belongs to the tab's site and the
-   * form doesn't send it somewhere unsafe. On a flagged page, `consent` from Keylo's window.
+   * Fills `name` into the target's frame, after the Keylo app checks it belongs to the frame's site
+   * and the form doesn't send it somewhere unsafe. On a flagged page, `consent` from Keylo's window.
+   * A sign-in frame from another site than the page needs `frame.ok` (you confirmed it in Keylo's
+   * window), unless you said not to ask for that pair; `frame.remember` says so.
    */
-  async function fill(tab, name, consent) {
-    const origin = new URL(tab.url).origin;
-    const look = await run(tab, [origin, "", "", "", true, null]);
+  async function fill(t, name, consent, frame = {}) {
+    const origin = new URL(t.url).origin;
+    const look = await run(t, [origin, "", "", "", true, null]);
     if (!look.ok) return look;
-    const values = await ask("fill", { name, url: tab.url, formActions: look.formActions, consent });
+    const values = await ask("fill", { name, url: t.url, top: t.top, formActions: look.formActions, consent, frameOk: !!frame.ok, remember: !!frame.remember });
     try {
-      return await run(tab, [origin, values.username || "", values.password || "", values.code || "", false, look.formActions]);
+      return await run(t, [origin, values.username || "", values.password || "", values.code || "", false, look.formActions]);
     } finally {
       values.password = "";
       values.code = "";
     }
   }
 
-  return { raw, ask, fill, formActions, newCode, TOKEN };
+  return { raw, ask, fill, fillForm, formActions, target, newCode, TOKEN };
 })();

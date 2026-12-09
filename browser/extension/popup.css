@@ -60,6 +60,9 @@ header { display: flex; align-items: center; gap: 8px; padding: 10px 12px; borde
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .site.warn { background: var(--warn-bg); color: var(--warn-text); }
+.x { margin-left: auto; width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; flex: none; }
+.x:hover { background: var(--surface); color: var(--text); }
+.site + .x { margin-left: 2px; }
 
 .banner { display: flex; gap: 8px; align-items: flex-start; margin: 8px 8px 0; padding: 9px 10px; border-radius: 10px;
           background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn-text); font-size: 12px; }
@@ -90,6 +93,9 @@ main { padding: 6px; max-height: 340px; overflow-y: auto; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .empty { margin: 10px 8px; color: var(--muted); }
 .hint { margin: 6px 8px 2px; color: var(--muted); font-size: 12px; }
+.frame-note { margin: 2px 8px 8px; padding: 8px 10px; border-radius: 8px; background: var(--accent-soft); color: var(--text-2); font-size: 12px; }
+.check { display: flex; gap: 8px; align-items: center; margin: 4px 2px 10px; font-size: 12.5px; cursor: pointer; }
+.check input { margin: 0; width: 15px; height: 15px; accent-color: var(--accent); }
 .anyway-row { display: flex; justify-content: flex-end; padding: 6px 4px 2px; }
 
 footer { display: flex; gap: 2px; padding: 6px; border-top: 1px solid var(--line); background: var(--subtle); }

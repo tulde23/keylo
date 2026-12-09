@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Safari runs only sandboxed app extensions. -->
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<!-- Keylo's app group: its container holds the socket to the Keylo app. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>8R4JRSZ8KB.io.github.tulde23.keylo</string>
+	</array>
+</dict>
+</plist>

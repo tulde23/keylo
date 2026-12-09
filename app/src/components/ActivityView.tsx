@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Activity, Ban, Bot, ChevronDown, ChevronRight, KeyRound, MinusCircle, RefreshCw, Search, ShieldCheck, Terminal, User, X } from "lucide-react";
+import { Activity, AlertTriangle, Ban, Bot, ChevronDown, ChevronRight, KeyRound, Laptop, MinusCircle, RefreshCw, Search, ShieldCheck, Terminal, User, X } from "lucide-react";
 import InfoTip from "./InfoTip";
-import { api, type AccessKey, type AuditRow, type McpClient } from "../api";
+import { api, type AccessKey, type ActivityAlert, type AuditRow, type McpClient } from "../api";
 import type { Run } from "../App";
 import UsesChart from "./UsesChart";
 import { useToast } from "./ui";
@@ -18,6 +18,7 @@ type Who = "all" | "you" | "agents" | "approved";
 type What = "all" | "uses" | "changes";
 type Range = "1" | "7" | "30" | "all";
 type Group = "day" | "secret" | "who" | "program";
+type Where = "this" | "all";
 
 /** A log line, with the things people filter and group by worked out once. */
 interface Entry {
@@ -74,14 +75,30 @@ function toEntry(row: AuditRow, i: number): Entry {
   return { i, row, t: new Date(row.time).getTime(), kind, change, actor, program, verb };
 }
 
+/** Loads the other synced devices' activity (as the last sync read it) and any alerts about it. */
+function fetchShared(setRemote: (f: (prev: AuditRow[]) => AuditRow[]) => void, setAlerts: (a: ActivityAlert[]) => void) {
+  api.sharedActivity(5000).then((r) => setRemote((prev) => (prev.length === r.length && prev[0]?.time === r[0]?.time ? prev : r))).catch(() => {});
+  api.activityAlerts().then(setAlerts).catch(() => {});
+}
+
+/** This device's rows and, for "All devices", the other synced devices' too, newest first. */
+function merged(rows: AuditRow[], remote: AuditRow[], where: Where): AuditRow[] {
+  if (where === "this" || remote.length === 0) return rows;
+  return [...rows, ...remote].sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
+}
+
 /**
  * Activity: every use of a secret — by you, by an agent through its access key, or with your
  * approval. Filter by who, which app or key, what it did and when, search everything, and group by
- * day, secret, who or program.
+ * day, secret, who or program. With sync, This device or All devices (what the others shared).
  */
 export default function ActivityView({ run, version, search }: { run: Run; version: number; search?: { q: string; nonce: number } | null }) {
   const toast = useToast();
   const [rows, setRows] = useState<AuditRow[] | null>(null);
+  // The other synced devices' activity, as the last sync read it.
+  const [remote, setRemote] = useState<AuditRow[]>([]);
+  const [alerts, setAlerts] = useState<ActivityAlert[]>([]);
+  const [where, setWhere] = useState<Where>("all");
   const [keys, setKeys] = useState<AccessKey[]>([]);
   const [clients, setClients] = useState<McpClient[]>([]);
   const [q, setQ] = useState("");
@@ -101,12 +118,14 @@ export default function ActivityView({ run, version, search }: { run: Run; versi
     run(() => api.audit(2000)).then((r) => setRows(r ?? []));
     api.keys().then(setKeys).catch(() => {});
     api.mcpClients().then(setClients).catch(() => {});
+    fetchShared(setRemote, setAlerts);
   }, [run]);
   // Agents write the log from their own process: pick up new lines while the page is in view.
   const refresh = useCallback(() => {
     if (document.visibilityState !== "visible") return;
     api.audit(2000).then((a) => setRows((prev) => (prev && prev.length === a.length && prev[0]?.time === a[0]?.time ? prev : a))).catch(() => {});
     api.keys().then(setKeys).catch(() => {});
+    fetchShared(setRemote, setAlerts);
   }, []);
   // The Refresh button: always reloads, and a locked session shows the lock screen (the quiet
   // refresh above can't, so a page left open past the session would just stop updating).
@@ -116,12 +135,14 @@ export default function ActivityView({ run, version, search }: { run: Run; versi
     const a = await run(() => api.audit(2000));
     if (a) setRows(a);
     api.keys().then(setKeys).catch(() => {});
+    fetchShared(setRemote, setAlerts);
     window.setTimeout(() => setRefreshing(false), 400);
   };
 
   const actions: Actions = useMemo(() => ({
     keyOf: (e) => {
-      if (e.kind === "you" || !e.row.keyId) return null;
+      // Another device's keys aren't this device's to revoke.
+      if (e.kind === "you" || !e.row.keyId || e.row.device) return null;
       return keys.find((k) => k.id === e.row.keyId) ?? "revoked";
     },
     // Revoking an app's key also takes Keylo out of that app's settings, so it stops offering the tools.
@@ -150,7 +171,7 @@ export default function ActivityView({ run, version, search }: { run: Run; versi
     return () => { clearInterval(t); window.removeEventListener("focus", refresh); };
   }, [refresh]);
 
-  const entries = useMemo(() => (rows ?? []).map(toEntry), [rows]);
+  const entries = useMemo(() => merged(rows ?? [], remote, where).map(toEntry), [rows, remote, where]);
   const actors = useMemo(() => [...new Set(entries.map((e) => e.actor))].sort(), [entries]);
   const ops = useMemo(() => [...new Set(entries.map((e) => e.row.operation))].sort(), [entries]);
 
@@ -168,6 +189,7 @@ export default function ActivityView({ run, version, search }: { run: Run; versi
 
   const filtered = q.trim() !== "" || what !== "all" || who !== "all" || !!actor || !!op || range !== "all";
   const clear = () => { setQ(""); setWhat("all"); setWho("all"); setActor(""); setOp(""); setRange("all"); };
+  const synced = remote.length > 0;
 
   return (
     <main className="page wide activity-page">
@@ -199,6 +221,7 @@ export default function ActivityView({ run, version, search }: { run: Run; versi
               {ops.map((o) => <option key={o} value={o}>{VERBS[o] ?? o}</option>)}
             </select>
             <Segmented label="When" value={range} onChange={setRange} options={[["1", "24 h"], ["7", "7 days"], ["30", "30 days"], ["all", "All"]]} />
+            {synced && <Segmented label="Devices" value={where} onChange={setWhere} options={[["this", "This device"], ["all", "All devices"]]} />}
             <div className="activity-toolbar-end">
               <label className="activity-group">
                 <span className="muted small-text">Group by</span>
@@ -211,6 +234,18 @@ export default function ActivityView({ run, version, search }: { run: Run; versi
               </label>
             </div>
           </div>
+
+          {alerts.length > 0 && (
+            <div className="activity-alerts">
+              {alerts.map((a) => (
+                <div key={`${a.deviceId}-${a.kind}`} className="activity-banner warning">
+                  <AlertTriangle size={16} />
+                  <span>{a.message} <span className="muted small-text">{new Date(a.at).toLocaleString()}</span></span>
+                  <button className="link-button" onClick={() => { setWhere("all"); setQ(""); setActor(""); setRange("7"); setGroup("day"); }}>Show the week</button>
+                </div>
+              ))}
+            </div>
+          )}
 
           <Summary entries={shown} range={range} />
 
@@ -383,6 +418,11 @@ function Row({ e, actions, onSecret, onActor, showDate }: { e: Entry; actions: A
           {icon}<span>{e.actor}</span>
         </span>
         <span className="activity-what">
+          {e.row.device && (
+            <span className={`activity-device small-text${e.row.device.removed ? " removed" : ""}`} title={e.row.device.removed ? `${e.row.device.name} was removed from sync` : `On ${e.row.device.name}`}>
+              <Laptop size={12} />{e.row.device.name}{e.row.device.removed ? " (removed)" : ""}
+            </span>
+          )}
           {e.change && <span className="activity-change small-text">change</span>}
           <span className="muted">{e.verb}{e.row.count != null ? ` ${e.row.count}` : ""}</span>
           {subjects.slice(0, 3).map((s) => (
@@ -400,6 +440,7 @@ function Row({ e, actions, onSecret, onActor, showDate }: { e: Entry; actions: A
       {open && (
         <dl className="activity-detail small-text">
           <dt>When</dt><dd>{d.toLocaleString([], { dateStyle: "full", timeStyle: "medium" })}</dd>
+          <dt>Device</dt><dd>{e.row.device ? `${e.row.device.name}${e.row.device.removed ? " (removed from sync; its entries stay)" : ""}` : "This device"}</dd>
           <dt>{e.change ? "By" : "Allowed by"}</dt><dd>{e.row.via}{e.row.key ? ` (key '${e.row.key}')` : ""}</dd>
           {e.change && e.row.count != null && (
             <><dt>How many</dt><dd>{e.row.count}{Object.keys(e.row.counts).length > 0 && ` (${Object.entries(e.row.counts).map(([o, n]) => `${n} ${VERBS[o]?.toLowerCase() ?? o}`).join(", ")})`}{e.row.topFolders.length > 0 && ` in ${e.row.topFolders.join(", ")}`}</dd></>

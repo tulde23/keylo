@@ -1403,6 +1403,11 @@ select {
 .link-button:hover { text-decoration: underline; }
 .activity-banner { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 10px; background: var(--accent-soft); }
 .activity-banner > span { flex: 1; min-width: 0; }
+.activity-banner.warning { background: color-mix(in srgb, var(--danger) 10%, var(--surface)); }
+.activity-banner.warning > svg { color: var(--danger); }
+.activity-alerts { display: flex; flex-direction: column; gap: 8px; }
+.activity-device { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: 5px; background: var(--accent-soft); }
+.activity-device.removed { background: none; border: 1px dashed var(--border); color: var(--muted); }
 .activity-list { padding: 0; flex: none; overflow: clip; } /* full height: the page scrolls, and day headers stick to it */
 .activity-day + .activity-day { border-top: 1px solid var(--border); }
 .activity-day-head { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: baseline; margin: 0; padding: 10px 16px 6px; font-size: 13px; font-weight: 600; background: var(--surface); }

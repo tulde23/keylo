@@ -65,6 +65,13 @@ The **Security** page has six sections, listed down the left side. Score, Setup,
   **Uses** or **Changes**; by who (**Everyone**, **You**, **Agents** or **Approved**); by app or key,
   action and time range. Group it by day, secret, who or program. It updates by itself every few
   seconds while it's open. The refresh button next to the title updates it now.
+  - If you [sync](/docs/sync/#shared-activity), choose **This device** or **All devices**. All devices
+    adds what your other devices shared, each entry marked with the device it came from. Entries
+    from a device you removed stay, marked **(removed)**. Your other devices' activity arrives when
+    this device syncs.
+  - A warning at the top flags a burst of reads (30 or more within 10 minutes) or reads at an hour
+    another device doesn't usually use secrets, in the past week.
+  - Another device's access keys can't be revoked from here. Do that on that device.
 - **Tools**: make a random password or passphrase.
 - **Panic button**: for when you think an account, a device or your vault was exposed. It cuts off
   access, removes your other devices, replaces the vault key and lists the passwords to change. See
@@ -90,7 +97,7 @@ The **Security** page has six sections, listed down the left side. Score, Setup,
 
 | Tab | What's there |
 |---|---|
-| General | The master passphrase and what it does to your score, when to check it's you, session length, how long changes from the keylo command go through without asking, clipboard timeout, how long to keep the activity log |
+| General | The master passphrase and what it does to your score, when to check it's you, session length, how long changes from the keylo command go through without asking, clipboard timeout, how long to keep the activity log, and **Keep activity on this device** (don't [share it with your other devices](/docs/sync/#shared-activity)) |
 | Appearance | Light, dark or match your system, and one of ten color themes |
 | Access keys | Keys that let agents use secrets, and how keys work |
 | Secret types | Your own types, icons and colors for built-in ones, and which types are [app only](/docs/app-only/) |

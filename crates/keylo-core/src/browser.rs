@@ -3,7 +3,9 @@
 //! The path a fill takes: the page → the Keylo extension → `keylo` (the "native messaging host" the
 //! browser starts, only for the extension ids listed in the host's manifest) → the Keylo app, over
 //! its local channel (`keylo_platform::desktop_link`), which checks that the program on the other end
-//! is the `keylo` installed beside it. The extension never holds the vault: the Keylo app decides
+//! is the `keylo` installed beside it. Safari has no native messaging hosts: its extension talks to
+//! an app extension inside Keylo.app (KeyloSafari.appex), which relays to the Keylo app over a socket
+//! of its own (`keylo_platform::desktop_link::safari`, which checks it's the extension in its bundle). The extension never holds the vault: the Keylo app decides
 //! what goes out, shows its own prompts, and records each fill.
 //!
 //! This module has:
@@ -32,6 +34,11 @@ pub const HOST_NAME: &str = "dev.keylo.browser";
 pub const CHROME_EXTENSION_ID: &str = "dhkipcgiinpgfnokinhdppcnnpcajein";
 /// The extension's id in Firefox.
 pub const FIREFOX_EXTENSION_ID: &str = "browser@keylo.dev";
+/// The origin the Keylo app gives requests from Safari's Keylo extension. Safari's own origin for an
+/// extension is random per install; the app knows a request is from Keylo's because it came from the
+/// app extension inside its own bundle. `keylo` never takes this from its arguments (see
+/// [`origin_from_args`]).
+pub const SAFARI_ORIGIN: &str = "safari:io.github.tulde23.keylo.safari";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Browser {
@@ -344,7 +351,30 @@ pub fn origin_from_args(argv: &[String]) -> Option<String> {
 
 /// Whether `origin` is Keylo's own extension.
 pub fn is_keylo_extension(origin: &str) -> bool {
-    origin == format!("chrome-extension://{CHROME_EXTENSION_ID}/") || origin == FIREFOX_EXTENSION_ID
+    origin == format!("chrome-extension://{CHROME_EXTENSION_ID}/") || origin == FIREFOX_EXTENSION_ID || origin == SAFARI_ORIGIN
+}
+
+/// A page's password rules, from the field the password is for: its `passwordrules` attribute
+/// ("rules"), and its `minlength` and `maxlength` ("minLength", "maxLength"). The stricter wins.
+pub fn site_rules(fields: &serde_json::Map<String, serde_json::Value>) -> crate::password::Rules {
+    let mut rules = crate::password::parse_rules(fields.get("rules").and_then(serde_json::Value::as_str).unwrap_or(""));
+    let num = |k: &str| fields.get(k).and_then(serde_json::Value::as_u64).filter(|n| *n > 0).map(|n| n.min(1024) as usize);
+    if let Some(min) = num("minLength") {
+        rules.min_length = Some(rules.min_length.map_or(min, |m| m.max(min)));
+    }
+    if let Some(max) = num("maxLength") {
+        rules.max_length = Some(rules.max_length.map_or(max, |m| m.min(max)));
+    }
+    rules
+}
+
+/// A new password for the extension's "generate" request: {length, symbols, rules?, minLength?,
+/// maxLength?}. Nothing is read from the vault.
+pub fn generate_for(fields: &serde_json::Map<String, serde_json::Value>) -> serde_json::Value {
+    let length = fields.get("length").and_then(serde_json::Value::as_u64).unwrap_or(20).clamp(8, 128) as usize;
+    let symbols = fields.get("symbols").and_then(serde_json::Value::as_bool).unwrap_or(true);
+    let (password, bits) = crate::password::generate_with(length, symbols, &site_rules(fields));
+    serde_json::json!({ "password": password, "bits": bits })
 }
 
 // ---------------------------------------------------------------------------- links
@@ -420,6 +450,66 @@ pub fn remove_link(config: &mut KeyloConfig, id: &str) -> bool {
     all.len() != before
 }
 
+// ---------------------------------------------------------------------------- sign-in frames
+
+const FRAME_TRUST_SETTING: &str = "browserFrameTrust";
+
+/// A sign-in frame from another site that you said Keylo may fill without asking: the frame's site
+/// inside the page's site ("paymentco.com" inside "shop.com"). Sites, not addresses: the pair holds
+/// for every page of the one and every frame of the other.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrameTrust {
+    pub frame: String,
+    pub top: String,
+    /// RFC 3339.
+    pub added: String,
+}
+
+pub fn frame_trust(config: &KeyloConfig) -> Vec<FrameTrust> {
+    config.other.get(FRAME_TRUST_SETTING).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default()
+}
+
+fn set_frame_trust(config: &mut KeyloConfig, all: &[FrameTrust]) {
+    if all.is_empty() {
+        config.other.remove(FRAME_TRUST_SETTING);
+    } else {
+        config.other.insert(FRAME_TRUST_SETTING.into(), serde_json::to_value(all).unwrap());
+    }
+}
+
+/// Whether a frame at `frame_url` inside `top_url` may be filled without asking: the same site, or a
+/// pair you trusted.
+pub fn frame_trusted(config: &KeyloConfig, frame_url: &str, top_url: &str) -> bool {
+    if !crate::sites::cross_site_frame(frame_url, top_url) {
+        return true;
+    }
+    let (Some(frame), Some(top)) = (crate::sites::site_of_url(frame_url), crate::sites::site_of_url(top_url)) else { return false };
+    frame_trust(config).iter().any(|t| t.frame == frame && t.top == top)
+}
+
+/// Trusts the frame's site inside the page's site. False when they're the same site, or already
+/// trusted. The caller saves the config (signed).
+pub fn trust_frame(config: &mut KeyloConfig, frame_url: &str, top_url: &str) -> bool {
+    if frame_trusted(config, frame_url, top_url) {
+        return false;
+    }
+    let (Some(frame), Some(top)) = (crate::sites::site_of_url(frame_url), crate::sites::site_of_url(top_url)) else { return false };
+    let mut all = frame_trust(config);
+    all.push(FrameTrust { frame, top, added: chrono::Local::now().fixed_offset().to_rfc3339() });
+    set_frame_trust(config, &all);
+    true
+}
+
+/// Asks again for this pair. The caller saves the config.
+pub fn untrust_frame(config: &mut KeyloConfig, frame: &str, top: &str) -> bool {
+    let mut all = frame_trust(config);
+    let before = all.len();
+    all.retain(|t| !(t.frame == frame && t.top == top));
+    set_frame_trust(config, &all);
+    all.len() != before
+}
+
 /// The link a token belongs to. None for a wrong, malformed or removed token.
 pub fn find_link(config: &KeyloConfig, token: &str) -> Option<BrowserLink> {
     if !token.starts_with(TOKEN_PREFIX) || token.len() > 200 {
@@ -489,6 +579,11 @@ impl HostRequest {
 
     pub fn str(&self, name: &str) -> Option<&str> {
         self.request.get(name).and_then(|v| v.as_str())
+    }
+
+    /// A yes/no field: true only when it's JSON `true`.
+    pub fn flag(&self, name: &str) -> bool {
+        self.request.get(name).and_then(|v| v.as_bool()).unwrap_or(false)
     }
 }
 
@@ -909,6 +1004,14 @@ mod tests {
     }
 
     #[test]
+    fn safaris_origin_is_keylos_but_never_comes_from_arguments() {
+        assert!(is_keylo_extension(SAFARI_ORIGIN));
+        let argv = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(origin_from_args(&argv(&[SAFARI_ORIGIN])), None);
+        assert_eq!(origin_from_args(&argv(&["/tmp/x.json", SAFARI_ORIGIN])), None);
+    }
+
+    #[test]
     fn the_host_finds_its_caller_in_its_arguments() {
         let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let chrome = format!("chrome-extension://{CHROME_EXTENSION_ID}/");
@@ -939,6 +1042,29 @@ mod tests {
         assert_eq!(find_link(&config, &token), None);
         assert!(find_link(&config, &other).is_some());
         assert!(!remove_link(&mut config, &link.id));
+    }
+
+    #[test]
+    fn a_frame_from_another_site_is_trusted_only_for_the_pair_you_chose() {
+        let mut config = KeyloConfig::default();
+        let (frame, top) = ("https://accounts.paymentco.com/sign-in", "https://www.shop.com/checkout");
+        // The page's own site: always fine, and nothing to trust.
+        assert!(frame_trusted(&config, "https://login.shop.com/", top));
+        assert!(!trust_frame(&mut config, "https://login.shop.com/", top));
+        // Another site: asked until you trust the pair, by site (any page, any subdomain).
+        assert!(!frame_trusted(&config, frame, top));
+        assert!(trust_frame(&mut config, frame, top));
+        assert!(!trust_frame(&mut config, frame, top), "once");
+        assert!(frame_trusted(&config, "https://pay.paymentco.com/x", "https://shop.com/cart"));
+        assert_eq!(frame_trust(&config)[0].frame, "paymentco.com");
+        assert_eq!(frame_trust(&config)[0].top, "shop.com");
+        // The same frame inside another page, or another frame inside this page: asked.
+        assert!(!frame_trusted(&config, frame, "https://lookalike-shop.com/"));
+        assert!(!frame_trusted(&config, "https://evil.example/", top));
+        // Removed: asked again.
+        assert!(untrust_frame(&mut config, "paymentco.com", "shop.com"));
+        assert!(!frame_trusted(&config, frame, top));
+        assert!(!config.other.contains_key(FRAME_TRUST_SETTING));
     }
 
     #[test]

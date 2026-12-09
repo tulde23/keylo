@@ -18,6 +18,9 @@ use crate::headless::HeadlessPlan;
 use crate::store::SecretStore;
 use crate::Result;
 
+/// Set (in state.json) once a pass has also moved secrets whose path was already taken.
+const LEFTOVERS_MARK: &str = "pathsMigratedKeepBoth";
+
 /// The result of a migration pass: the `(old, new)` secret renames applied, so a caller can log them.
 #[derive(Debug, Default, Clone)]
 pub struct Migration {
@@ -39,7 +42,10 @@ impl Migration {
 /// Never reads or decrypts a secret value (re-keying carries the encrypted blob verbatim), so it is
 /// safe to call before the identity gate, at launch.
 pub fn to_paths_if_needed(store: &SecretStore, config: &mut KeyloConfig, dir: &Path) -> Result<Migration> {
-    if config.paths_migrated {
+    // Earlier versions left a secret behind when its new path was taken: a vault migrated by one of
+    // them gets one more pass, which keeps both ("name (2)").
+    let leftovers_done = crate::policy::state_in(dir).get(LEFTOVERS_MARK).and_then(serde_json::Value::as_bool) == Some(true);
+    if config.paths_migrated && leftovers_done {
         return Ok(Migration::default());
     }
 
@@ -54,6 +60,7 @@ pub fn to_paths_if_needed(store: &SecretStore, config: &mut KeyloConfig, dir: &P
         config.save_to(dir)?;
     }
     crate::policy::set_state_in(dir, "pathsMigrated", serde_json::Value::Bool(true))?;
+    crate::policy::set_state_in(dir, LEFTOVERS_MARK, serde_json::Value::Bool(true))?;
 
     Ok(Migration { renames, grants_rewritten, headless_rewritten })
 }
@@ -196,6 +203,27 @@ mod tests {
 
         let secret = store.find("work/github").unwrap().unwrap();
         assert!(config.access_keys[0].covers(&secret), "the rewritten grant should still cover the secret");
+    }
+
+    #[test]
+    fn a_secret_whose_path_is_taken_is_kept_beside_it() {
+        let dir = testing::setup();
+        let prefix = testing::prefix();
+        let store = SecretStore::new(Some(&dir), Some(&prefix));
+        let taken = crate::secrets::SecretDraft { name: "Chrome/site.com".into(), value: zeroize::Zeroizing::new(b"new".to_vec()), ..Default::default() };
+        store.save(&taken, None).unwrap();
+        store.save_legacy_for_test("site.com", "Chrome");
+
+        // A vault an earlier version migrated (it skipped the leftover): one more pass moves it.
+        let mut config = KeyloConfig { paths_migrated: true, ..Default::default() };
+        let result = to_paths_if_needed(&store, &mut config, &dir).unwrap();
+        assert_eq!(result.renames, vec![("site.com".to_string(), "Chrome/site.com (2)".to_string())]);
+        assert!(store.find("site.com").unwrap().is_none());
+        assert!(store.find("Chrome/site.com").unwrap().is_some());
+        assert!(store.find("Chrome/site.com (2)").unwrap().is_some());
+        // And only once.
+        store.save_legacy_for_test("other.com", "Chrome");
+        assert!(to_paths_if_needed(&store, &mut config, &dir).unwrap().is_empty());
     }
 
     #[test]
