@@ -411,6 +411,11 @@ RustBuffer uniffi_keylo_ffi_fn_method_vault_list(uint64_t ptr, RustCallStatus *_
 void uniffi_keylo_ffi_fn_method_vault_lock(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_REPROTECT_KEY
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_REPROTECT_KEY
+void uniffi_keylo_ffi_fn_method_vault_reprotect_key(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SEARCH
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SEARCH
 RustBuffer uniffi_keylo_ffi_fn_method_vault_search(uint64_t ptr, RustBuffer query, RustBuffer folder, RustCallStatus *_Nonnull out_status
@@ -496,6 +501,21 @@ RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_search(uint64_t ptr, RustBu
 RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_values(uint64_t ptr, RustBuffer name, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_APPLY_HELD_CHANGE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_APPLY_HELD_CHANGE
+void uniffi_keylo_ffi_fn_method_vault_apply_held_change(uint64_t ptr, RustBuffer id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_HELD_CHANGES
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_HELD_CHANGES
+RustBuffer uniffi_keylo_ffi_fn_method_vault_held_changes(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_REJECT_HELD_CHANGE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_REJECT_HELD_CHANGE
+void uniffi_keylo_ffi_fn_method_vault_reject_held_change(uint64_t ptr, RustBuffer id, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSKEY_ASSERT
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSKEY_ASSERT
 RustBuffer uniffi_keylo_ffi_fn_method_vault_passkey_assert(uint64_t ptr, RustBuffer name, RustBuffer rp_id, RustBuffer client_data_hash, RustBuffer allow, RustCallStatus *_Nonnull out_status
@@ -549,6 +569,11 @@ void uniffi_keylo_ffi_fn_method_vault_set_sync_location(uint64_t ptr, RustBuffer
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SYNC_APPROVE
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SYNC_APPROVE
 RustBuffer uniffi_keylo_ffi_fn_method_vault_sync_approve(uint64_t ptr, RustBuffer device_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SYNC_BACKUP_PASSWORD
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SYNC_BACKUP_PASSWORD
+RustBuffer uniffi_keylo_ffi_fn_method_vault_sync_backup_password(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SYNC_CONNECTED
@@ -1110,6 +1135,12 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_lock(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_REPROTECT_KEY
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_REPROTECT_KEY
+uint16_t uniffi_keylo_ffi_checksum_method_vault_reprotect_key(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SEARCH
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SEARCH
 uint16_t uniffi_keylo_ffi_checksum_method_vault_search(void
@@ -1212,6 +1243,24 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_autofill_values(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_APPLY_HELD_CHANGE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_APPLY_HELD_CHANGE
+uint16_t uniffi_keylo_ffi_checksum_method_vault_apply_held_change(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_HELD_CHANGES
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_HELD_CHANGES
+uint16_t uniffi_keylo_ffi_checksum_method_vault_held_changes(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_REJECT_HELD_CHANGE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_REJECT_HELD_CHANGE
+uint16_t uniffi_keylo_ffi_checksum_method_vault_reject_held_change(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PASSKEY_ASSERT
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PASSKEY_ASSERT
 uint16_t uniffi_keylo_ffi_checksum_method_vault_passkey_assert(void
@@ -1275,6 +1324,12 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_set_sync_location(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SYNC_APPROVE
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SYNC_APPROVE
 uint16_t uniffi_keylo_ffi_checksum_method_vault_sync_approve(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SYNC_BACKUP_PASSWORD
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SYNC_BACKUP_PASSWORD
+uint16_t uniffi_keylo_ffi_checksum_method_vault_sync_backup_password(void
     
 );
 #endif

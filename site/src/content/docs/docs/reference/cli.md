@@ -551,7 +551,7 @@ Read a help topic (overview, at-rest, presence-gate, agent-access, command-isola
 keylo passphrase set | change | remove
 ```
 
-Master passphrase for the vault, on top of your OS account (needed on a copied disk)
+Master passphrase for the vault, on top of your OS account (needed on a copied disk). Set and change also replace the vault key, and turn off Windows Hello / Touch ID unlock until you set it up again
 
 ### `keylo config`
 

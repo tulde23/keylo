@@ -114,7 +114,10 @@ const MAX_SKEW_MS: u64 = 24 * 60 * 60 * 1000;
 /// A device that hasn't synced for this long is flagged in the status.
 const STALE_DAYS: i64 = 14;
 /// Files in the data folder that sync whole (newest wins).
-const SYNCED_FILES: &[&str] = &["types.json", "categories.json"];
+/// `account-settings.json` (account kinds and reset links) is unsigned, non-secret metadata like
+/// `types.json`: it loosens no rule, so it syncs without review. A panic plan's progress is per
+/// device and doesn't sync.
+const SYNCED_FILES: &[&str] = &["types.json", "categories.json", crate::account_kind::SETTINGS_FILE];
 /// Moves made here since the last sync (see the module docs).
 const MOVES_FILE: &str = "sync-moves.json";
 const MAX_MOVE_NOTES: usize = 5000;
@@ -174,6 +177,16 @@ pub struct LastSync {
     /// aren't synced (see [`pending_deletions`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_deletions: Option<usize>,
+    /// This device isn't approved yet: it waits for another device to approve it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub waiting: bool,
+    /// Devices asking to join that this device can approve.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub requests: usize,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 /// What a sync did.
@@ -1501,6 +1514,8 @@ pub fn sync_with_in(dev: &Device, store: &dyn SyncStore, opts: &SyncOptions) -> 
             Err(e) => e.to_string(),
         },
         pending_deletions: blocked,
+        waiting: result.as_ref().is_ok_and(|r| r.waiting),
+        requests: result.as_ref().map_or(0, |r| r.requests),
     });
     if let Err(e) = save_config(dev, &config) {
         crate::diag::warn("sync", format!("couldn't save the sync state: {e}"));
@@ -2112,6 +2127,7 @@ fn backup_copies(dev: &Device, key: &[u8], copies: &BTreeMap<String, Record>) ->
         categories: BTreeMap::new(),
         icons: BTreeMap::new(),
         types: Vec::new(),
+        accounts: BTreeMap::new(),
     };
     let dir = dev.data_dir.join(BACKUP_DIR);
     fs::create_dir_all(&dir)?;
@@ -3606,6 +3622,19 @@ mod tests {
         fs::write(a.data_dir.join("types.json"), br#"{"custom":[]}"#).unwrap();
         settle(&a, &b);
         assert!(review_items(&b).is_empty(), "{:?}", review_items(&b));
+    }
+
+    #[test]
+    fn account_kinds_sync_without_review_and_panic_progress_stays_here() {
+        let (a, b, _) = protected_pair();
+        let mut settings = crate::account_kind::AccountSettings::load(&a.data_dir);
+        settings.set_kind("Phone/att", Some(crate::account_kind::AccountKind::Carrier)).unwrap();
+        crate::panic_plan::start(&a.data_dir, crate::panic_plan::Exposure::Device).unwrap();
+        settle(&a, &b);
+        assert!(review_items(&b).is_empty(), "{:?}", review_items(&b));
+        let there = crate::account_kind::AccountSettings::load(&b.data_dir);
+        assert_eq!(there.get("Phone/att").unwrap().kind, Some(crate::account_kind::AccountKind::Carrier));
+        assert!(crate::panic_plan::load(&b.data_dir).is_none(), "a panic plan is per device");
     }
 
     // ------------------------------------------------------------------ through a SyncStore

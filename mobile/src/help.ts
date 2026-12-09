@@ -44,6 +44,11 @@ export const HELP = {
     text: 'A secret was changed here and on another device before they synced. Pick the version to keep, or keep both.',
     doc: 'mobile-app#when-a-secret-changed-in-two-places',
   },
+  HeldChanges: {
+    title: 'Rule changes',
+    text: 'Another device made the rules for a secret or folder looser. Keylo keeps the stricter rules here until you review the change.',
+    doc: 'mobile-app#review-rule-changes-from-your-other-devices',
+  },
 } satisfies Partial<Record<keyof Routes, HelpTopic>>;
 
 export type HelpKey = keyof typeof HELP;

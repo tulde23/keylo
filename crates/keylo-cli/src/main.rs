@@ -2755,6 +2755,15 @@ fn passphrase_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     // Changing how the vault is protected always verifies your identity first.
     c.gate.confirm(0, "Keylo: change the master passphrase")?;
     let has = keylo_platform::vault_has_passphrase()?;
+    // Setting or changing the passphrase replaces the vault key, which turns off Windows Hello /
+    // Touch ID unlock (it was tied to the old key).
+    let had_hello = keylo_platform::vault_has_hello().unwrap_or(false);
+    let biometric = if cfg!(target_os = "macos") { "Touch ID" } else { "Windows Hello" };
+    let hello_note = || {
+        if had_hello {
+            info(&format!("{biometric} unlock was turned off. Set it up again to use it."));
+        }
+    };
     match action.as_str() {
         "set" => {
             if has {
@@ -2762,7 +2771,8 @@ fn passphrase_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             }
             let new = terminal::read_password("New master passphrase: ", true, from_stdin)?;
             keylo_platform::set_vault_passphrase(None, Some(&new))?;
-            info(&format!("Master passphrase set. The vault now needs it, plus your {} account, to open.", platform::current().name()));
+            info(&format!("Master passphrase set, and the vault key replaced. The vault now needs the passphrase, plus your {} account, to open.", platform::current().name()));
+            hello_note();
             info("Keep it somewhere safe: without it the vault can't be opened on another machine.");
         }
         "change" => {
@@ -2772,7 +2782,8 @@ fn passphrase_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             let current = terminal::read_password("Current master passphrase: ", false, from_stdin)?;
             let new = terminal::read_password("New master passphrase: ", true, from_stdin)?;
             keylo_platform::set_vault_passphrase(Some(&current), Some(&new))?;
-            info("Master passphrase changed.");
+            info("Master passphrase changed, and the vault key replaced. Old copies of the vault can't open anything saved from now on.");
+            hello_note();
         }
         "remove" => {
             if !has {
@@ -2781,6 +2792,7 @@ fn passphrase_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             let current = terminal::read_password("Current master passphrase: ", false, from_stdin)?;
             keylo_platform::set_vault_passphrase(Some(&current), None)?;
             info(&format!("Master passphrase removed. The vault now opens with your {} account alone.", platform::current().name()));
+            hello_note();
         }
         _ => usage!("passphrase set | change | remove"),
     }

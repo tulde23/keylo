@@ -171,6 +171,13 @@ fn a_phone_vault_end_to_end() {
     assert!(vault.delete("pin".into()).unwrap());
     assert!(!vault.delete("pin".into()).unwrap());
 
+    // Re-protecting the key (the app made a new hardware key): the vault opens as before.
+    vault.reprotect_key().unwrap();
+    vault.lock();
+    assert!(matches!(vault.reprotect_key(), Err(KeyloError::Locked)));
+    vault.unlock().unwrap();
+    assert_eq!(vault.list().unwrap().len(), 1);
+
     phone_tools(&vault, &dir);
     autofill(&vault);
     passkeys(&vault);
@@ -179,6 +186,7 @@ fn a_phone_vault_end_to_end() {
     // Settings are readable while locked.
     vault.lock();
     assert_eq!(vault.settings().lock_after_seconds, 60);
+    assert!(!vault.settings().require_biometrics, "biometrics only is off by default");
     vault.set_settings(MobileSettings { lock_after_seconds: 0, clipboard_clear_seconds: 15, ..Default::default() }).unwrap();
     assert_eq!(vault.settings().clipboard_clear_seconds, 15);
 
@@ -301,6 +309,51 @@ fn phone_sync(vault: &Vault, dir: &std::path::Path) {
     assert_eq!(vault.sync_now().unwrap().received, 1);
     assert_eq!(vault.field_value("work/db".into(), PLAIN_FIELD.into()).unwrap(), "pg2");
     assert_eq!(vault.sync_pending_deletions().unwrap().count, 0);
+
+    // The backup password is the same as the desktop's.
+    assert_eq!(vault.sync_backup_password().unwrap(), core::backup_password(&desktop).unwrap());
+
+    // Rules: a tighter one applies at once; a looser one waits for review here.
+    let ruled = |egress: Vec<&str>| keylo_core::secrets::SecretDraft {
+        name: "db".into(),
+        value: Zeroizing::new(b"pg2".to_vec()),
+        category: Some("work".into()),
+        egress: Some(egress.into_iter().map(String::from).collect()),
+        ..Default::default()
+    };
+    desktop.store.save(&ruled(vec!["api.example.com"]), Some("work/db")).unwrap();
+    core::sync(&desktop).unwrap();
+    assert!(vault.sync_now().unwrap().held.is_empty());
+    assert!(vault.held_changes().unwrap().is_empty());
+    desktop.store.save(&ruled(vec!["api.example.com", "evil.example.net"]), Some("work/db")).unwrap();
+    core::sync(&desktop).unwrap();
+    assert_eq!(vault.sync_now().unwrap().held, ["'work/db'"]);
+    let held = vault.held_changes().unwrap();
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert_eq!((held[0].kind.as_str(), held[0].name.as_str(), held[0].from_device.as_deref()), ("secret", "work/db", Some("Desktop")));
+    assert!(held[0].rules.iter().any(|r| r.rule == "Sites" && r.proposed == "api.example.com, evil.example.net"));
+    assert!(held[0].changed_ms.is_some());
+    assert!(vault.apply_held_change("nothing:here".into()).is_err());
+    // Applied: the looser rules take effect here.
+    vault.apply_held_change(held[0].id.clone()).unwrap();
+    assert!(vault.held_changes().unwrap().is_empty());
+    let info = SecretStore::new(Some(dir), None).find("work/db").unwrap().unwrap();
+    assert!(!info.policy_tampered && info.egress.len() == 2);
+    // Removed on the desktop (looser still): held again. A secret's change can't be rejected here;
+    // it stays held, and blocked, until applied.
+    desktop.store.save(&ruled(vec![]), Some("work/db")).unwrap();
+    core::sync(&desktop).unwrap();
+    vault.sync_now().unwrap();
+    let held = vault.held_changes().unwrap();
+    assert_eq!(held.len(), 1);
+    assert!(held[0].rules.iter().any(|r| r.rule == "Sites" && r.proposed == "Any site"));
+    assert!(vault.reject_held_change(held[0].id.clone()).is_err());
+    assert_eq!(vault.held_changes().unwrap().len(), 1);
+    let info = SecretStore::new(Some(dir), None).find("work/db").unwrap().unwrap();
+    assert!(info.policy_tampered, "still blocked");
+    assert_eq!(vault.field_value("work/db".into(), PLAIN_FIELD.into()).unwrap(), "pg2");
+    vault.apply_held_change(held[0].id.clone()).unwrap();
+    assert!(vault.held_changes().unwrap().is_empty());
 
     // A laptop joins with the desktop's code. Only the desktop can check that request, so the phone
     // can't approve it, but it can turn it down.

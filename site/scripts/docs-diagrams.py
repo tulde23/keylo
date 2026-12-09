@@ -443,6 +443,21 @@ d.text(20, 290, 'While it runs: its secrets go through while Keylo is unlocked. 
 add('launch-apps.md', 'any program could start it that way. (To let shortcuts skip it, see [Shortcuts](#shortcuts).)', d,
     'Only a start you make in Keylo skips the prompt. Anything another program can do asks first.')
 
+# panic-button.md: the three steps
+d = D('panic-steps', 250, "The panic button in three steps. Cut off access now: every access key revoked, agents and sandboxes stopped; the vault key is replaced, under a new passphrase, when you lock. Remove other devices: the devices left get a new sync key. Change passwords: a ranked list, most important first, each with a change-password link.")
+steps = [
+    (20, '1  Cut off access', ('every access key revoked', 'agents and sandboxes stopped', 'new vault key when you lock'), 'keylo'),
+    (290, '2  Remove devices', ('the devices left get', 'a new sync key', 'stolen phone: nothing new'), 'check'),
+    (560, '3  Change passwords', ('ranked: email, bank, cards…', 'a change-password link each', 'check them off as you go'), 'ok'),
+]
+for x, t, sub, k in steps:
+    d.box(x, 20, 240, 130, t, sub=sub, kind=k, fs=14, subfs=12)
+d.arrow([(262, 85), (286, 85)])
+d.arrow([(532, 85), (556, 85)])
+d.box(20, 178, 780, 52, sub=('It stops access from now on. A copy already taken still opens with the old passphrase,', 'so changing the passwords at the sites is the step that protects you.'), kind='warn', subfs=12)
+add('panic-button.md', 'It works in three steps.', d,
+    'Cut off, remove devices, then change passwords in order. Only the last step undoes a leak.')
+
 # ---- insert ----
 import os
 done = []

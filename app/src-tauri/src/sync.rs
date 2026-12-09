@@ -37,13 +37,20 @@ fn starting(app: &AppHandle) {
 /// `None` when this device doesn't sync.
 #[tauri::command]
 pub async fn sync_last() -> Res<Option<SyncLast>> {
-    blocking(|| Ok(sync::config(&Device::local())?.map(|c| SyncLast { last: c.last }))).await
+    blocking(|| {
+        let Some(c) = sync::config(&Device::local())? else { return Ok(None) };
+        let held = keylo_core::policy::held_by_sync(&keylo_core::paths::data_dir());
+        Ok(Some(SyncLast { last: c.last, held: held.documents.len() + held.secrets.len() }))
+    })
+    .await
 }
 
-/// This device syncs; `last` is its most recent sync, if it has had one.
+/// This device syncs; `last` is its most recent sync, if it has had one. `held`: rule changes from
+/// other devices waiting for your review here.
 #[derive(serde::Serialize)]
 pub struct SyncLast {
     last: Option<LastSync>,
+    held: usize,
 }
 
 #[tauri::command]

@@ -19,7 +19,8 @@ function moved(r: SyncReport): string | null {
 /**
  * Sync in the footer: when the last sync was, "Syncing…" while one runs (after a moment, so a quick
  * one doesn't flicker), and for a few seconds what a sync brought or sent. Background syncs every
- * 30 seconds that move nothing only refresh the time. Held back or failed shows in colour. Hidden
+ * 30 seconds that move nothing only refresh the time. Rule changes to review, this device waiting
+ * for approval, devices asking to join, held back or failed show in colour. Hidden
  * when this device doesn't sync; a click opens Settings → Sync.
  */
 function SyncStat({ onOpen }: { onOpen: () => void }) {
@@ -59,17 +60,24 @@ function SyncStat({ onOpen }: { onOpen: () => void }) {
   if (!state) return null;
   const last = state.last;
   const held = last && !last.ok && last.pendingDeletions != null;
+  const requests = last?.requests ?? 0;
   const [text, tone] = syncing
     ? ["Syncing…", "busy"]
     : note
       ? [note, "fresh"]
-      : !last
-        ? ["Not synced yet", ""]
-        : held
-          ? ["Sync held", "warn"]
-          : !last.ok
-            ? ["Sync failed", "bad"]
-            : [`Synced ${timeAgo(last.at)}`, ""];
+      : state.held > 0
+        ? [`${plural(state.held, "rule change")} to review`, "warn"]
+        : last?.waiting
+          ? ["Waiting for approval", "warn"]
+          : requests > 0
+            ? [`${plural(requests, "device")} asking to join`, "warn"]
+            : !last
+              ? ["Not synced yet", ""]
+              : held
+                ? ["Sync held", "warn"]
+                : !last.ok
+                  ? ["Sync failed", "bad"]
+                  : [`Synced ${timeAgo(last.at)}`, ""];
   const detail = last ? `${last.summary} (${new Date(last.at).toLocaleString()})` : "This device hasn't synced yet.";
   return (
     <button type="button" className={`footer-stat footer-sync ${tone}`} onClick={onOpen}

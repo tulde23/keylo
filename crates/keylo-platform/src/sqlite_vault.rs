@@ -18,6 +18,11 @@
 //!   the vault can't be opened on a copied disk, or by same-user code, without it. The value and HMAC
 //!   keys are derived from the vault key with HKDF-SHA256. When a passphrase is set, the unlocked key
 //!   is shared with other Keylo processes through a short-lived, OS-sealed session file.
+//! - **Rotating the key** ([`SqliteVault::rotate_key`], and every passphrase set or change) makes a
+//!   new random vault key and seals every row again under it in one transaction, so an old copy of
+//!   the file or of its wrapped key, with the old passphrase, opens nothing written afterwards. The
+//!   Windows Hello / Touch ID wrap (of the old key) is removed; other processes notice the new
+//!   wrapped key and open again.
 //!
 //! Every change is one SQLite transaction (WAL, synchronous=FULL): durable when it returns, and
 //! serialized between the app, the CLI and the MCP server by SQLite's own locking.
@@ -41,6 +46,7 @@ use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use crate::crypto::{open, random_key, seal};
+use crate::RotateReport;
 
 /// The schema this build writes. Schema 1 (Keylo 2.0, a weaker manifest) is read and upgraded; a
 /// newer schema is refused rather than rewritten.
@@ -70,9 +76,13 @@ pub trait OsKey: Send + Sync {
 struct Opened {
     conn: Connection,
     keys: Keys,
+    /// The wrapped key (meta `key`) as it was when this was opened. When it differs from the file's,
+    /// another process changed the key (rotated it, or re-wrapped it), so this is opened again.
+    stored: Vec<u8>,
 }
 
 /// The keys derived from the vault key (HKDF-SHA256).
+#[derive(Clone)]
 struct Keys {
     value: Zeroizing<Vec<u8>>,
     mac: Zeroizing<Vec<u8>>,
@@ -158,24 +168,38 @@ impl SqliteVault {
 
     /// Whether the vault is open (its key unlocked) in this process.
     pub fn is_open(&self) -> bool {
-        self.opened.lock().unwrap().is_some()
+        let mut g = self.opened.lock().unwrap();
+        self.drop_if_stale(&mut g);
+        g.is_some()
     }
 
     fn with<T>(&self, f: impl FnOnce(&mut Opened) -> Result<T>) -> Result<T> {
         let mut guard = self.opened.lock().unwrap();
+        self.drop_if_stale(&mut guard);
         if guard.is_none() {
             *guard = Some(self.open(None)?);
         }
         f(guard.as_mut().unwrap())
     }
 
-    fn open(&self, passphrase: Option<&str>) -> Result<Opened> {
+    /// Drops this process's open vault when the file's wrapped key has changed since it was opened
+    /// (another process rotated or re-wrapped it), so the next use opens it again with the current key.
+    fn drop_if_stale(&self, g: &mut Option<Opened>) {
+        if let Some(o) = g.as_ref() {
+            if meta_value(&o.conn, "key").map(|k| k != o.stored).unwrap_or(true) {
+                *g = None;
+            }
+        }
+    }
+
+    /// A connection to the vault file, set up as every Keylo connection is.
+    fn connect(&self) -> Result<Connection> {
         if let Some(dir) = self.path.parent() {
             std::fs::create_dir_all(dir)?;
         }
         // CREATE only makes a missing file; an existing one that can't be opened is an error, never
         // replaced.
-        let mut conn = Connection::open_with_flags(
+        let conn = Connection::open_with_flags(
             &self.path,
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
@@ -187,7 +211,11 @@ impl SqliteVault {
         conn.pragma_update(None, "secure_delete", "ON").map_err(db_err)?;
         conn.pragma_update(None, "journal_mode", if self.single_file { "DELETE" } else { "WAL" }).map_err(db_err)?;
         conn.pragma_update(None, "synchronous", "FULL").map_err(db_err)?;
+        Ok(conn)
+    }
 
+    fn open(&self, passphrase: Option<&str>) -> Result<Opened> {
+        let mut conn = self.connect()?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_err)?;
         tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value BLOB NOT NULL) WITHOUT ROWID;
@@ -216,6 +244,7 @@ impl SqliteVault {
             }
         }
 
+        let mut share = false;
         let vault_key = match (meta("protection")?, meta("key")?) {
             (Some(protection), Some(stored)) => {
                 let protection = String::from_utf8_lossy(&protection).to_string();
@@ -248,7 +277,8 @@ impl SqliteVault {
                             if key.len() != 32 {
                                 return Err(bad_key());
                             }
-                            self.write_session_key(&key)?;
+                            // Shared once the vault has verified under it (below), never before.
+                            share = true;
                             key
                         }
                     }
@@ -273,17 +303,7 @@ impl SqliteVault {
             }
             _ => bail!("Keylo's vault ({}) is damaged: its key is incomplete.", self.path.display()),
         };
-        let derive = |info: &[u8]| -> Result<Zeroizing<Vec<u8>>> {
-            let mut k = Zeroizing::new(vec![0u8; 32]);
-            Hkdf::<Sha256>::new(None, &vault_key).expand(info, &mut k).map_err(|_| Error::msg("HKDF failed."))?;
-            Ok(k)
-        };
-        let keys = Keys {
-            value: derive(b"keylo:vault:value-key:v1")?,
-            mac: derive(b"keylo:vault:mac-key:v1")?,
-            details: derive(b"keylo:vault:details-key:v1")?,
-            index: derive(b"keylo:vault:index-key:v1")?,
-        };
+        let keys = derive_keys(&vault_key)?;
         let mac_key = &keys.mac;
         let rows: i64 = tx.query_row("SELECT count(*) FROM items", [], |r| r.get(0)).map_err(db_err)?;
         match meta("state")? {
@@ -322,12 +342,16 @@ impl SqliteVault {
             sign_state(&tx, &keys.mac)?;
         }
         tx.commit().map_err(db_err)?;
+        if share {
+            self.write_session_key(&vault_key)?;
+        }
         if upgraded {
             // Rewrite the file so no page (free, or in the journal) still holds the old readable text.
             conn.execute_batch("VACUUM").map_err(db_err)?;
             conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())).map_err(db_err)?;
         }
-        Ok(Opened { conn, keys })
+        let stored = meta_value(&conn, "key")?;
+        Ok(Opened { conn, keys, stored })
     }
 
     /// Adds `credentials` with their original times, keeping a vault item that's newer. Returns how
@@ -375,6 +399,7 @@ impl SqliteVault {
     /// process and, for other Keylo processes, in a short-lived OS-sealed session file.
     pub fn unlock(&self, passphrase: &str) -> Result<()> {
         let mut g = self.opened.lock().unwrap();
+        self.drop_if_stale(&mut g);
         if g.is_none() {
             *g = Some(self.open(Some(passphrase))?);
         }
@@ -385,6 +410,7 @@ impl SqliteVault {
     /// afterwards; always true when there's no passphrase.
     pub fn try_unlock_quietly(&self) -> Result<bool> {
         let mut g = self.opened.lock().unwrap();
+        self.drop_if_stale(&mut g);
         if g.is_some() {
             return Ok(true);
         }
@@ -406,10 +432,23 @@ impl SqliteVault {
         }
     }
 
-    /// Sets, changes or removes the master passphrase. When one is already set, `current` must be
-    /// given and correct. `new` of `None` removes it (back to the OS key alone). The vault key, and
-    /// so every secret, is unchanged — only how the key is wrapped at rest.
+    /// Sets, changes or removes the master passphrase.
+    ///
+    /// Setting or changing it (`new` of `Some`) replaces the vault key ([`SqliteVault::rotate_key`]):
+    /// every secret is sealed again under a new random key, so an old copy of the wrapped key or of
+    /// keylo.db, with the old passphrase, opens nothing written from now on. Any Windows Hello /
+    /// Touch ID unlock is removed (it wrapped the old key) and has to be set up again; the report says
+    /// whether there was one. When a passphrase is set, `current` must be correct if given; if it's
+    /// `None`, the vault must be unlocked (in this process, or through the shared session).
+    ///
+    /// Removing it (`new` of `None`, back to the OS key alone) needs `current` and only re-wraps the
+    /// same vault key; it removes any Hello / Touch ID unlock too.
     pub fn set_passphrase(&self, current: Option<&str>, new: Option<&str>) -> Result<()> {
+        self.change_passphrase(current, new).map(|_| ())
+    }
+
+    /// [`SqliteVault::set_passphrase`], saying whether a Windows Hello / Touch ID unlock was removed.
+    pub fn change_passphrase(&self, current: Option<&str>, new: Option<&str>) -> Result<RotateReport> {
         if let Some(p) = new {
             if let Some(problem) = keylo_core::backup::check_password(p) {
                 bail!("{problem}");
@@ -418,47 +457,152 @@ impl SqliteVault {
         if !self.path.is_file() {
             bail!("There's no Keylo vault to protect yet.");
         }
+        if let Some(new) = new {
+            // Verify the current passphrase when it's given; otherwise the unlocked key is used.
+            let old = match current {
+                Some(cur) if self.has_passphrase()? => Some(self.unwrap_with(cur)?),
+                _ => None,
+            };
+            let mut g = self.opened.lock().unwrap();
+            let (report, vault_key) = self.rotate_locked(&mut g, old, Some(new))?;
+            // Keep this unlock going for the other Keylo processes, under the new key.
+            if !self.single_file {
+                self.write_session_key(&vault_key)?;
+            }
+            return Ok(report);
+        }
+        // Removing: the same vault key, now protected by the OS key alone.
+        let had_hello = self.has_hello()?;
+        let vault_key = if self.has_passphrase()? {
+            let cur = current.ok_or_else(|| Error::msg("A master passphrase is set; give the current one to remove it."))?;
+            self.unwrap_with(cur)?
+        } else {
+            let conn = Connection::open_with_flags(&self.path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
+                .map_err(|e| Error::msg(format!("Couldn't open Keylo's vault ({}): {e}", self.path.display())))?;
+            let key = self.os_key.unprotect(&meta_value(&conn, "key")?).map_err(|e| Error::msg(format!("Couldn't open Keylo's vault: {e}")))?;
+            if key.len() != 32 {
+                bail!("Keylo's vault is damaged: its key isn't valid.");
+            }
+            key
+        };
+        let new_stored = self.os_key.protect(&vault_key)?;
         let mut conn = Connection::open_with_flags(&self.path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)
             .map_err(|e| Error::msg(format!("Couldn't open Keylo's vault ({}): {e}", self.path.display())))?;
         conn.busy_timeout(Duration::from_secs(30)).map_err(db_err)?;
-        let guarded = meta_value(&conn, "guard")?.as_slice() == b"passphrase";
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_err)?;
+        tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('key', ?1)", [new_stored]).map_err(db_err)?;
+        tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('guard', ?1)", [b"none".to_vec()]).map_err(db_err)?;
+        // The Hello wrap sits on top of the passphrase; removing the passphrase removes it too.
+        tx.execute("DELETE FROM meta WHERE key IN ('kdf', 'kdf_salt', 'hello')", []).map_err(db_err)?;
+        tx.commit().map_err(db_err)?;
+        // The passphrase is gone, so the shared session goes too; other processes open with the OS key.
+        let _ = std::fs::remove_file(self.session_path());
+        Ok(RotateReport { hello_removed: had_hello })
+    }
+
+    /// The vault key from the wrapped key in the file and the passphrase `passphrase` (which must be
+    /// right).
+    fn unwrap_with(&self, passphrase: &str) -> Result<Zeroizing<Vec<u8>>> {
+        let conn = Connection::open_with_flags(&self.path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
+            .map_err(|e| Error::msg(format!("Couldn't open Keylo's vault ({}): {e}", self.path.display())))?;
         let stored = meta_value(&conn, "key")?;
         if stored.is_empty() {
             bail!("Keylo's vault is damaged: its key is missing.");
         }
-        // Recover the real vault key, verifying the current passphrase when one is set.
-        let vault_key = if guarded {
-            let cur = current.ok_or_else(|| Error::msg("A master passphrase is set; give the current one to change or remove it."))?;
-            let wrapped = self.os_key.unprotect(&stored).map_err(|e| Error::msg(format!("Couldn't open Keylo's vault: {e}")))?;
-            let kdf = Kdf::parse(&meta_value(&conn, "kdf")?, &meta_value(&conn, "kdf_salt")?)?;
-            let kek = derive_kek(cur.as_bytes(), &kdf)?;
-            open(&kek, &wrapped, GUARD_AAD).ok_or_else(|| Error::msg("The current passphrase is wrong."))?
-        } else {
-            self.os_key.unprotect(&stored).map_err(|e| Error::msg(format!("Couldn't open Keylo's vault: {e}")))?
-        };
-        if vault_key.len() != 32 {
+        let wrapped = self.os_key.unprotect(&stored).map_err(|e| Error::msg(format!("Couldn't open Keylo's vault: {e}")))?;
+        let kdf = Kdf::parse(&meta_value(&conn, "kdf")?, &meta_value(&conn, "kdf_salt")?)?;
+        let kek = derive_kek(passphrase.as_bytes(), &kdf)?;
+        let key = open(&kek, &wrapped, GUARD_AAD).ok_or_else(|| Error::msg("The current passphrase is wrong."))?;
+        if key.len() != 32 {
             bail!("Keylo's vault is damaged: its key isn't valid.");
         }
-        // Re-wrap under the new scheme.
-        let kdf = new.map(|_| {
+        Ok(key)
+    }
+
+    /// Replaces the vault key with a new random one, and seals everything again under it.
+    ///
+    /// The vault must be unlocked (in this process, through the shared session, or by the OS key
+    /// alone when there's no passphrase). In one transaction, every row's value and details are
+    /// sealed again, its name hash and HMAC recomputed, the new key protected by the OS key and,
+    /// with `new_passphrase`, wrapped by it (`None` leaves the vault on the OS key alone), any
+    /// Windows Hello / Touch ID wrap removed (it wrapped the old key), and the integrity record signed
+    /// with the new keys. Then the file is vacuumed (secure_delete is on) so the old ciphertext
+    /// doesn't linger, and the shared session is removed, so other Keylo processes have to unlock
+    /// again. This process stays unlocked under the new key; lock it to lock it.
+    ///
+    /// An old copy of keylo.db still opens with the old passphrase, but holds nothing written after
+    /// this; and nothing from it (its wrapped key, its rows, its integrity record) is accepted by the
+    /// rotated vault.
+    // The platform wrappers reach this through `set_passphrase` today (see lib.rs `rotate_vault_key`).
+    #[allow(dead_code)]
+    pub fn rotate_key(&self, new_passphrase: Option<&str>) -> Result<RotateReport> {
+        if let Some(p) = new_passphrase {
+            if let Some(problem) = keylo_core::backup::check_password(p) {
+                bail!("{problem}");
+            }
+        }
+        if !self.path.is_file() {
+            bail!("There's no Keylo vault yet.");
+        }
+        let mut g = self.opened.lock().unwrap();
+        let (report, _) = self.rotate_locked(&mut g, None, new_passphrase)?;
+        Ok(report)
+    }
+
+    /// [`SqliteVault::rotate_key`] with the open-vault lock held. `old` is the current vault key when
+    /// the caller has verified it; otherwise the unlocked one is used. Returns the new vault key too.
+    fn rotate_locked(&self, g: &mut Option<Opened>, old: Option<Zeroizing<Vec<u8>>>, new_passphrase: Option<&str>) -> Result<(RotateReport, Zeroizing<Vec<u8>>)> {
+        self.drop_if_stale(g);
+        let old = match old {
+            Some(key) => derive_keys(&key)?,
+            None => match g.as_ref() {
+                Some(o) => o.keys.clone(),
+                None => self.open(None).map_err(|e| Error::msg(format!("Unlock the vault first: {e}")))?.keys,
+            },
+        };
+        let new_key = random_key();
+        let new_keys = derive_keys(&new_key)?;
+        let kdf = new_passphrase.map(|_| {
             let mut salt = [0u8; 16];
             rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut salt);
             Kdf::new(salt.to_vec())
         });
-        let new_stored = match &kdf {
-            None => self.os_key.protect(&vault_key)?,
-            Some(kdf) => {
-                let kek = derive_kek(new.unwrap().as_bytes(), kdf)?;
-                self.os_key.protect(&seal(&kek, &vault_key, GUARD_AAD)?)?
+        let new_stored = match (&kdf, new_passphrase) {
+            (Some(kdf), Some(p)) => {
+                let kek = derive_kek(p.as_bytes(), kdf)?;
+                self.os_key.protect(&seal(&kek, &new_key, GUARD_AAD)?)?
             }
+            _ => self.os_key.protect(&new_key)?,
         };
+
+        let mut conn = self.connect()?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_err)?;
-        tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('key', ?1)", [new_stored]).map_err(db_err)?;
+        // The vault must be as Keylo left it (this also proves `old` is its key): a tampered vault
+        // isn't blessed by sealing it again under a new key.
+        check_state(&tx, &old.mac)?;
+        let rows: Vec<Row> = {
+            let mut stmt = tx.prepare(&format!("SELECT {COLUMNS} FROM items")).map_err(db_err)?;
+            let rows = stmt.query_map([], row).map_err(db_err)?.collect::<rusqlite::Result<Vec<_>>>().map_err(db_err)?;
+            rows
+        };
+        for (n, r) in rows.iter().enumerate() {
+            #[cfg(test)]
+            tests::maybe_fail_rotation(n)?;
+            let _ = n;
+            let d = unseal(&old, r)?;
+            let aad = format!("{VALUE_AAD}{}", r.id);
+            let blob = open(&old.value, &r.value, aad.as_bytes())
+                .ok_or_else(|| Error::msg(format!("Keylo's vault: '{}' couldn't be decrypted.", d.target)))?;
+            // The row keeps its id; its value, details, name hash and HMAC are all new.
+            let value = seal(&new_keys.value, &blob, aad.as_bytes())?;
+            store_row(&tx, &new_keys, &r.id, &d, &value)?;
+        }
+        let hello_removed = !meta_value(&tx, "hello")?.is_empty();
+        tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('key', ?1)", [new_stored.clone()]).map_err(db_err)?;
         match &kdf {
             None => {
                 tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('guard', ?1)", [b"none".to_vec()]).map_err(db_err)?;
-                // The Hello wrap sits on top of the passphrase; removing the passphrase removes it too.
-                tx.execute("DELETE FROM meta WHERE key IN ('kdf', 'kdf_salt', 'hello')", []).map_err(db_err)?;
+                tx.execute("DELETE FROM meta WHERE key IN ('kdf', 'kdf_salt')", []).map_err(db_err)?;
             }
             Some(kdf) => {
                 tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('guard', ?1)", [b"passphrase".to_vec()]).map_err(db_err)?;
@@ -466,14 +610,24 @@ impl SqliteVault {
                 tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('kdf_salt', ?1)", [kdf.salt.clone()]).map_err(db_err)?;
             }
         }
+        // The Hello / Touch ID wrap sealed the old key: it can't open the new one, so it goes.
+        tx.execute("DELETE FROM meta WHERE key = 'hello'", []).map_err(db_err)?;
+        // Signed with the new MAC key; the counter carries on from where it was (never reset), so the
+        // rotated vault is never older than a copy taken before it.
+        sign_state(&tx, &new_keys.mac)?;
         tx.commit().map_err(db_err)?;
-        // Refresh the shared session (new passphrase) or drop it (removed), so other processes follow.
-        if new.is_some() {
-            self.write_session_key(&vault_key)?;
-        } else {
+
+        // Other processes' sessions hold the old key: remove it so they unlock again.
+        if !self.single_file {
             let _ = std::fs::remove_file(self.session_path());
         }
-        Ok(())
+        // Rewrite the file so no free page (or the WAL) still holds the old ciphertext. Already
+        // committed, so a failure here (another process busy) doesn't undo the rotation; secure_delete
+        // has zeroed the replaced rows anyway.
+        let _ = conn.execute_batch("VACUUM");
+        let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+        *g = Some(Opened { conn, keys: new_keys, stored: new_stored });
+        Ok((RotateReport { hello_removed }, new_key))
     }
 
     /// Whether an "unlock with Windows Hello" wrap is stored for this vault.
@@ -549,6 +703,7 @@ impl SqliteVault {
         drop(conn);
         self.write_session_key(&vault_key)?;
         let mut g = self.opened.lock().unwrap();
+        self.drop_if_stale(&mut g);
         if g.is_none() {
             *g = Some(self.open(None)?);
         }
@@ -625,6 +780,21 @@ impl SqliteVault {
         }
         bail!("Keylo's vault is locked. Unlock it in the Keylo app, or set KEYLO_PASSPHRASE.");
     }
+}
+
+/// The value, details, MAC and index keys, derived from the vault key with HKDF-SHA256.
+fn derive_keys(vault_key: &[u8]) -> Result<Keys> {
+    let derive = |info: &[u8]| -> Result<Zeroizing<Vec<u8>>> {
+        let mut k = Zeroizing::new(vec![0u8; 32]);
+        Hkdf::<Sha256>::new(None, vault_key).expand(info, &mut k).map_err(|_| Error::msg("HKDF failed."))?;
+        Ok(k)
+    };
+    Ok(Keys {
+        value: derive(b"keylo:vault:value-key:v1")?,
+        mac: derive(b"keylo:vault:mac-key:v1")?,
+        details: derive(b"keylo:vault:details-key:v1")?,
+        index: derive(b"keylo:vault:index-key:v1")?,
+    })
 }
 
 /// The shared session's format: this tag, the expiry and the time it was made (ms since 1970, LE), the key.
@@ -1107,6 +1277,19 @@ fn same(a: &RawCredential, b: &RawCredential) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
+
+    thread_local! {
+        /// Makes a rotation on this thread fail when it reaches this row (tests only).
+        static FAIL_ROTATION_AT: Cell<Option<usize>> = const { Cell::new(None) };
+    }
+
+    pub(super) fn maybe_fail_rotation(n: usize) -> Result<()> {
+        if FAIL_ROTATION_AT.with(|f| f.get()) == Some(n) {
+            bail!("simulated failure part-way through rotating the key");
+        }
+        Ok(())
+    }
 
     /// Stands in for DPAPI: XORs with a fixed pad (tests only).
     struct TestKey;
@@ -1435,6 +1618,213 @@ mod tests {
         assert_eq!(vault.read("keylo:B").unwrap().unwrap().user_name.as_deref(), Some("bob"));
         // ...and the old store has been emptied.
         assert!(legacy.items.lock().unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    const PASS2: &str = "a brand new passphrase for the panic button";
+
+    fn reads(v: &SqliteVault, target: &str) -> Vec<u8> {
+        v.read(target).unwrap().unwrap().blob.to_vec()
+    }
+
+    #[test]
+    fn changing_the_passphrase_replaces_the_key_and_removes_hello() {
+        let (dir, v) = temp("rotate-change");
+        let db = dir.join("keylo.db");
+        for (t, val) in [("Keylo:a", b"first-value".as_slice()), ("Keylo:b", b"two"), ("Keylo:c", b"third-value")] {
+            v.write(t, &inline(val), Some("me"), Some("a-rotation-note"), &attrs("x")).unwrap();
+        }
+        let before_add = derived_key_of(&db, b"keylo:vault:mac-key:v1");
+        // Adding a passphrase replaces the key too.
+        assert_eq!(v.change_passphrase(None, Some(PASS)).unwrap(), RotateReport { hello_removed: false });
+        let after_add = Connection::open(&db).unwrap();
+        assert!(check_state(&after_add, &before_add).is_err(), "the old MAC key no longer verifies the vault");
+        drop(after_add);
+        v.set_hello(true, None, Some(&[7u8; 32])).unwrap();
+        assert!(v.has_hello().unwrap());
+        // Changing it: the current passphrase is checked, then the key is replaced and Hello removed.
+        assert!(v.change_passphrase(Some("not the passphrase"), Some(PASS2)).is_err());
+        assert_eq!(v.change_passphrase(Some(PASS), Some(PASS2)).unwrap(), RotateReport { hello_removed: true });
+        assert!(!v.has_hello().unwrap());
+        assert_eq!(reads(&v, "Keylo:b"), inline(b"two"));
+        let d = v.read_details("keylo:C").unwrap().unwrap();
+        assert_eq!((d.user_name.as_deref(), d.comment.as_deref(), d.attribute("KeyloCategory")), (Some("me"), Some("a-rotation-note"), Some("x")));
+        // Locked: the old passphrase fails, the new one opens everything.
+        v.lock();
+        let fresh = SqliteVault::new(db.clone(), Box::new(TestKey));
+        assert!(!fresh.try_unlock_quietly().unwrap());
+        assert!(fresh.unlock(PASS).is_err());
+        assert!(fresh.unlock_hello(&[7u8; 32]).is_err());
+        fresh.unlock(PASS2).unwrap();
+        for (t, val) in [("Keylo:a", b"first-value".as_slice()), ("Keylo:b", b"two"), ("Keylo:c", b"third-value")] {
+            assert_eq!(reads(&fresh, t), inline(val));
+        }
+        fresh.write("Keylo:d", &inline(b"four"), None, None, &attrs("x")).unwrap();
+        // Back to the OS key alone, by rotating: the integrity record verifies under the new MAC key.
+        let before = fresh.rotate_key(None).unwrap();
+        assert!(!before.hello_removed);
+        assert!(!fresh.has_passphrase().unwrap());
+        let c = Connection::open(&db).unwrap();
+        check_state(&c, &mac_key_of(&db)).unwrap();
+        drop(c);
+        let again = SqliteVault::new(db, Box::new(TestKey));
+        assert_eq!(again.enumerate_details("Keylo:").unwrap().len(), 4);
+        // Nothing readable is left behind in the files.
+        drop((v, fresh, again));
+        let text = file_text(&dir);
+        for plain in ["first-value", "third-value", "Keylo:a", "a-rotation-note"] {
+            assert!(!text.contains(plain), "{plain} is readable in the vault file");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_copy_taken_before_rotation_opens_nothing_written_after() {
+        let (dir, v) = temp("rotate-copy");
+        let db = dir.join("keylo.db");
+        v.write("Keylo:a", &inline(b"old-secret"), None, None, &attrs("x")).unwrap();
+        v.set_passphrase(None, Some(PASS)).unwrap();
+        v.lock(); // closes the file (and its WAL), so the copy is whole
+        let copy_dir = dir.with_file_name(format!("{}-copy", dir.file_name().unwrap().to_string_lossy()));
+        let _ = std::fs::remove_dir_all(&copy_dir);
+        std::fs::create_dir_all(&copy_dir).unwrap();
+        let copy = copy_dir.join("keylo.db");
+        std::fs::copy(&db, &copy).unwrap();
+        let old_meta: Vec<(String, Vec<u8>)> = {
+            let c = Connection::open(&copy).unwrap();
+            let mut st = c.prepare("SELECT key, value FROM meta WHERE key IN ('key', 'kdf', 'kdf_salt', 'guard')").unwrap();
+            let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
+            rows
+        };
+        let old_row: (String, String, Vec<u8>, Vec<u8>, Vec<u8>) = {
+            let c = Connection::open(&copy).unwrap();
+            c.query_row("SELECT id, target, value, mac, details FROM items", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).unwrap()
+        };
+
+        // The panic button: unlocked, a new passphrase, then something new is written.
+        v.unlock(PASS).unwrap();
+        v.rotate_key(Some(PASS2)).unwrap();
+        v.write("Keylo:after", &inline(b"new-secret"), None, None, &attrs("x")).unwrap();
+        v.lock();
+
+        // The copy doesn't open with the new passphrase...
+        let old = SqliteVault::new(copy.clone(), Box::new(TestKey));
+        assert!(old.unlock(PASS2).is_err());
+        // ...and with the old one shows only what was there when it was taken.
+        old.unlock(PASS).unwrap();
+        assert_eq!(reads(&old, "Keylo:a"), inline(b"old-secret"));
+        assert!(old.read("Keylo:after").unwrap().is_none());
+        drop(old);
+
+        // Putting the old wrapped key back into the rotated vault opens nothing: the old key doesn't
+        // verify the new integrity record.
+        let rotated = std::fs::read(&db).unwrap();
+        let restore = || {
+            for f in ["keylo.db-wal", "keylo.db-shm"] {
+                let _ = std::fs::remove_file(db.with_file_name(f));
+            }
+            std::fs::write(&db, &rotated).unwrap();
+        };
+        {
+            let c = Connection::open(&db).unwrap();
+            for (k, val) in &old_meta {
+                c.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", params![k, val]).unwrap();
+            }
+        }
+        let spliced = SqliteVault::new(db.clone(), Box::new(TestKey));
+        let err = spliced.unlock(PASS).unwrap_err().to_string();
+        assert!(err.contains("changed outside Keylo"), "{err}");
+        drop(spliced);
+        restore();
+        // Nor does an old row spliced into the rotated vault.
+        {
+            let c = Connection::open(&db).unwrap();
+            c.execute(
+                &format!("INSERT INTO items ({COLUMNS}) VALUES (?1, ?2, NULL, NULL, '', '', x'', ?3, ?4, ?5)"),
+                params![old_row.0 + "0", old_row.1, old_row.2, old_row.3, old_row.4],
+            )
+            .unwrap();
+        }
+        let spliced = SqliteVault::new(db.clone(), Box::new(TestKey));
+        assert!(spliced.unlock(PASS2).is_err());
+        drop(spliced);
+        restore();
+        let good = SqliteVault::new(db, Box::new(TestKey));
+        good.unlock(PASS2).unwrap();
+        assert_eq!(reads(&good, "Keylo:a"), inline(b"old-secret"));
+        assert_eq!(reads(&good, "Keylo:after"), inline(b"new-secret"));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&copy_dir);
+    }
+
+    #[test]
+    fn rotation_needs_an_unlocked_vault_and_other_processes_unlock_again() {
+        let (dir, v) = temp("rotate-session");
+        let db = dir.join("keylo.db");
+        v.write("Keylo:a", &inline(b"one"), None, None, &attrs("x")).unwrap();
+        v.set_passphrase(None, Some(PASS)).unwrap();
+        // Another process, riding the shared session.
+        let other = SqliteVault::new(db.clone(), Box::new(TestKey));
+        assert!(other.try_unlock_quietly().unwrap());
+        assert_eq!(reads(&other, "Keylo:a"), inline(b"one"));
+        // Locked everywhere: rotating isn't possible without the key.
+        v.lock();
+        let locked = SqliteVault::new(db.clone(), Box::new(TestKey));
+        assert!(locked.rotate_key(Some(PASS2)).is_err());
+        assert!(locked.set_passphrase(None, Some(PASS2)).is_err());
+        // Unlocked here, rotated without the current passphrase.
+        v.unlock(PASS).unwrap();
+        v.rotate_key(Some(PASS2)).unwrap();
+        assert!(!v.session_path().exists(), "the shared session holding the old key is gone");
+        assert_eq!(reads(&v, "Keylo:a"), inline(b"one"));
+        // The other process notices the new key: it's locked, not "changed outside Keylo".
+        let err = other.read("Keylo:a").err().expect("locked").to_string();
+        assert!(!err.contains("changed outside"), "{err}");
+        assert!(!other.try_unlock_quietly().unwrap());
+        other.unlock(PASS2).unwrap();
+        assert_eq!(reads(&other, "Keylo:a"), inline(b"one"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_rotation_that_fails_part_way_changes_nothing() {
+        let (dir, v) = temp("rotate-atomic");
+        let db = dir.join("keylo.db");
+        for t in ["Keylo:a", "Keylo:b", "Keylo:c"] {
+            v.write(t, &inline(t.as_bytes()), None, None, &attrs("x")).unwrap();
+        }
+        let file_before = {
+            let c = Connection::open(&db).unwrap();
+            let mut st = c.prepare("SELECT id, target, value, mac, details FROM items ORDER BY id").unwrap();
+            let rows = st
+                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Vec<u8>>(2)?, r.get::<_, Vec<u8>>(3)?, r.get::<_, Vec<u8>>(4)?)))
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap();
+            (rows, meta_value(&c, "key").unwrap(), meta_value(&c, "state").unwrap())
+        };
+        FAIL_ROTATION_AT.with(|f| f.set(Some(2)));
+        let failed = v.rotate_key(Some(PASS));
+        FAIL_ROTATION_AT.with(|f| f.set(None));
+        assert!(failed.is_err());
+        // Nothing changed: same rows, same key, same record, no passphrase; it still opens and reads.
+        let c = Connection::open(&db).unwrap();
+        let mut st = c.prepare("SELECT id, target, value, mac, details FROM items ORDER BY id").unwrap();
+        let rows = st
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Vec<u8>>(2)?, r.get::<_, Vec<u8>>(3)?, r.get::<_, Vec<u8>>(4)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        assert_eq!(file_before, (rows, meta_value(&c, "key").unwrap(), meta_value(&c, "state").unwrap()));
+        drop(st);
+        drop(c);
+        assert!(!v.has_passphrase().unwrap());
+        assert_eq!(reads(&v, "Keylo:b"), inline(b"Keylo:b"));
+        let fresh = SqliteVault::new(db, Box::new(TestKey));
+        assert_eq!(fresh.enumerate_details("Keylo:").unwrap().len(), 3);
+        // And it rotates fine afterwards.
+        v.rotate_key(Some(PASS)).unwrap();
+        assert_eq!(reads(&v, "Keylo:c"), inline(b"Keylo:c"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

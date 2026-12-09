@@ -15,10 +15,24 @@ interface KeyloKeysNative {
   wrap(plainBase64: string): string;
   /** Decrypts with the hardware key. Needs a recent authentication. */
   unwrap(wrappedBase64: string): string;
-  /** iOS only: asks for Face ID / Touch ID / the passcode and keeps the session for the unwrap. */
-  authenticate?(reason: string): Promise<boolean>;
+  /**
+   * iOS only: asks for Face ID / Touch ID / the passcode and keeps the session for the unwrap.
+   * `biometricsOnly`: Face ID or Touch ID only (null: as the key is guarded).
+   */
+  authenticate?(reason: string, biometricsOnly: boolean | null): Promise<boolean>;
   /** iOS only: drops the authenticated session. */
   endSession?(): void;
+  /** Whether the key opens only with a biometric, not the passcode / screen lock. Optional: an older native build lacks it. */
+  biometricsOnly?(): boolean;
+  /**
+   * Starts changing that: makes a new key guarded the new way, which `wrap` uses (and `unwrap` falls
+   * back to) until `commitKey` or `abortKey`. Call right after a biometrics-only authenticate.
+   */
+  prepareKey?(biometricsOnly: boolean): boolean;
+  /** The vault's keys are wrapped under the new key: use it, delete the old one. */
+  commitKey?(): boolean;
+  /** The change failed: delete the new key, keep the old one. */
+  abortKey?(): boolean;
   /** Copies a secret: sensitive / local-only, cleared after `seconds` if unchanged. */
   copySecret(text: string, seconds: number): boolean;
   /** Clears the clipboard if it still holds Keylo's last copy. */

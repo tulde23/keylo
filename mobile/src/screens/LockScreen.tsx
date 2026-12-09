@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { KeyloMark, SPLASH_MARK_SIZE } from '../brand/KeyloMark';
 import { useIntro } from '../brand/Intro';
-import { getVault, hasScreenLock, openScreenLockSettings, SCREEN_LOCK_HELP, unlockVault } from '../keylo';
+import { biometricsOnly, getVault, hasScreenLock, openScreenLockSettings, SCREEN_LOCK_HELP, unlockVault } from '../keylo';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
 import { Button } from '../ui';
@@ -67,7 +67,9 @@ export default function LockScreen() {
   }, [setLandingMark]);
   useEffect(() => () => setLandingMark(undefined), [setLandingMark]);
 
-  const how = Platform.OS === 'ios' ? 'Face ID or your passcode' : 'your fingerprint or screen lock';
+  const how = biometricsOnly()
+    ? Platform.OS === 'ios' ? 'Face ID or Touch ID' : 'your fingerprint or face'
+    : Platform.OS === 'ios' ? 'Face ID or your passcode' : 'your fingerprint or screen lock';
   return (
     <SafeAreaView style={[styles.root, { backgroundColor: t.bg }]}>
       <View style={styles.center}>

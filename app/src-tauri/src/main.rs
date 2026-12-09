@@ -12,6 +12,7 @@ mod doctor;
 mod files;
 mod headless;
 mod mfa;
+mod panic;
 mod policy;
 mod processes;
 mod sandboxes;
@@ -154,6 +155,16 @@ fn main() {
             apps::save_app,
             apps::remove_app,
             apps::launch_app,
+            panic::panic_status,
+            panic::panic_cutoff,
+            panic::panic_remove_devices,
+            panic::panic_rekey,
+            panic::panic_finish,
+            panic::panic_plan,
+            panic::panic_mark,
+            panic::panic_set_kind,
+            panic::panic_kinds,
+            panic::panic_open_change,
             apps::app_icon,
             apps::program_icon,
             apps::agent_program,

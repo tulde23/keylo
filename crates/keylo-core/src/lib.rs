@@ -2,6 +2,7 @@
 //! identity gate and the audit log.
 
 pub mod access;
+pub mod account_kind;
 pub mod activity;
 pub mod app_icons;
 pub mod apps;
@@ -31,9 +32,11 @@ pub mod links;
 pub mod mfa;
 pub mod net;
 pub mod migrate;
+pub mod panic_plan;
 pub mod password;
 pub mod password_health;
 pub mod passkey;
+pub mod panic;
 pub mod paths;
 pub mod pem;
 pub mod platform;

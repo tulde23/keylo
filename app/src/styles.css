@@ -2493,3 +2493,17 @@ body, .detail-pane, .list-pane, .home, .page, .agents-view { background-image: v
   .import-row-text { flex-basis: 100%; }
   .import-summary { flex-basis: 100%; }
 }
+
+/* Security → Panic button */
+.panic-page .card { margin-top: 16px; }
+.panic-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin: 12px 0; }
+.panic-step h2 { display: flex; align-items: center; gap: 8px; font-size: 16px; }
+.panic-devices { list-style: none; padding: 0; margin: 10px 0 14px; display: flex; flex-direction: column; gap: 6px; }
+.panic-list { padding: 0; margin: 12px 0 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.panic-list > li { display: flex; align-items: flex-start; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); }
+.panic-list > li.done { opacity: .55; }
+.panic-list > li > input { margin-top: 4px; }
+.panic-item { flex: 1; min-width: 0; }
+.panic-item-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.panic-why { margin: 4px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--muted); }
+.panic-note { border-color: color-mix(in srgb, var(--danger) 35%, var(--border)); }

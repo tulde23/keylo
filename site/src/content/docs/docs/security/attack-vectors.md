@@ -19,7 +19,7 @@ about where the lines are. The [known limits](#known-limits) are collected at th
 | [Stolen laptop, powered off](#a-stolen-laptop-powered-off) | Stopped by encryption at rest |
 | [Stolen phone, locked](#a-stolen-phone-locked) | Stopped by the phone's secure hardware and screen lock |
 | [Someone at your unlocked computer](#someone-at-your-unlocked-computer) | Stopped by the identity check and short sessions |
-| [Someone with your unlocked phone](#someone-with-your-unlocked-phone) | Limited by auto-lock; your passcode opens Keylo |
+| [Someone with your unlocked phone](#someone-with-your-unlocked-phone) | Limited by auto-lock; your passcode opens Keylo unless you require biometrics |
 | [A misbehaving AI agent](#a-misbehaving-ai-agent) | Limited to the secrets, sites and tools you allowed |
 | [A program running as you](#a-program-running-as-you) | Bounded while locked; the same-user ceiling while unlocked |
 | [Malware with admin or root](#malware-with-admin-or-root) | Not stoppable by any app |
@@ -58,7 +58,8 @@ The thief has your disk, or a copy of it.
   fingerprint, face or passcode. It's left out of iCloud and Google backups.
 - **What's left:** someone who knows your passcode. The passcode opens Keylo just like your
   fingerprint, and they could add their own fingerprint later.
-- **Harden:** a long passcode, not a 4-digit one. See [the phone app](/docs/mobile-app/).
+- **Harden:** a long passcode, not a 4-digit one, or turn on
+  [Require biometrics](/docs/mobile-app/#require-biometrics) so the passcode can't open Keylo.
 
 ### Someone at your unlocked computer
 
@@ -75,8 +76,8 @@ The thief has your disk, or a copy of it.
 - **What stops them:** Keylo locks after its timeout in the background, even if it's never reopened.
   Its screen is hidden from screenshots, screen recordings and the app switcher.
 - **What's left:** on iPhone, iOS suspends apps after about 30 seconds in the background, so a
-  longer lock time is cut to that. Your passcode opens Keylo.
-- **Harden:** a short lock time.
+  longer lock time is cut to that. Your passcode opens Keylo, unless you turn on Require biometrics.
+- **Harden:** a short lock time, and Require biometrics.
 
 ## Agents and programs on your computer
 
@@ -266,11 +267,14 @@ Everything Keylo doesn't stop today, in one place:
 - **Admin or root malware** beats every app, Keylo included.
 - **`keylo shell` on Windows** has no file isolation, a cooperative network limit, and doesn't
   contain programs started through Task Scheduler, WMI or COM.
-- **Passcode fallback on phones.** Your phone passcode opens Keylo, and new fingerprints or faces
-  aren't treated as a reason to lock Keylo out.
+- **Passcode fallback on phones, by default.** Your phone passcode opens Keylo, and new fingerprints
+  or faces don't lock Keylo out. Turn on [Require biometrics](/docs/mobile-app/#require-biometrics) to
+  close this. Then a change to your fingerprints or face locks you out too, until you reinstall and
+  restore from a backup or sync.
 - **iPhone background lock** is effectively capped at about 30 seconds by iOS.
-- **The vault key doesn't change** when you change your master passphrase. A copy of the vault and
-  the old passphrase still opens that copy.
+- **An old copy of the vault keeps its old key.** Changing your master passphrase (or the
+  [panic button](/docs/panic-button/)) replaces the vault key, so a copy taken earlier can't read
+  anything saved after. That copy still opens with the old passphrase and shows what it held then.
 - **Removed devices keep what they had.** Removing one protects new data, not old.
 - **Trust on first use when updating sync.** When you update from a version before device approval,
   any device that had the old linking code can ask to be approved, and Keylo can't tell whose it is.

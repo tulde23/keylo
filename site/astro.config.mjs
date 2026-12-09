@@ -70,6 +70,7 @@ export default defineConfig({
             'docs/one-time-codes',
             'docs/import-export-backup',
             'docs/doctor',
+            'docs/panic-button',
             'docs/linked-vaults',
           ],
         },

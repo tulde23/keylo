@@ -66,6 +66,9 @@ The **Security** page has six sections, listed down the left side. Score, Setup,
   action and time range. Group it by day, secret, who or program. It updates by itself every few
   seconds while it's open. The refresh button next to the title updates it now.
 - **Tools**: make a random password or passphrase.
+- **Panic button**: for when you think an account, a device or your vault was exposed. It cuts off
+  access, removes your other devices, replaces the vault key and lists the passwords to change. See
+  [Panic button](/docs/panic-button/).
 
 ### The Score page
 

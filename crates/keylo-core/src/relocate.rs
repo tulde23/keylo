@@ -467,6 +467,15 @@ impl<'a> Relocator<'a> {
             }
         }
 
+        // Account kinds and reset links, and a panic plan's done flags (best effort). A merge (no
+        // journal) keeps the choice already on the secret combined into.
+        if let Err(e) = crate::account_kind::AccountSettings::load(&self.dir).rename_secrets(moved, !self.journal) {
+            warn("account kinds", e);
+        }
+        if let Err(e) = crate::panic_plan::rename_secrets(&self.dir, moved) {
+            warn("the panic plan", e);
+        }
+
         if self.journal {
             if let Err(e) = crate::sync::note_moves(&self.dir, moved) {
                 warn("the sync journal", e);
@@ -528,6 +537,12 @@ pub(crate) fn follow_synced_moves(dir: &Path, moves: &[(String, String)]) -> Vec
     }
     if let Err(e) = HeadlessPlan::in_dir(dir).rename_many(moves) {
         warnings.push(format!("the headless set: {e}"));
+    }
+    if let Err(e) = crate::account_kind::AccountSettings::load(dir).rename_secrets(moves, false) {
+        warnings.push(format!("account kinds: {e}"));
+    }
+    if let Err(e) = crate::panic_plan::rename_secrets(dir, moves) {
+        warnings.push(format!("the panic plan: {e}"));
     }
     if !policy::can_sign() {
         return warnings;

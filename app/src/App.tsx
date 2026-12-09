@@ -28,6 +28,7 @@ import MergeConflicts, { conflictPairs } from "./components/MergeConflicts";
 import { PolicyBanner } from "./components/PolicyReview";
 import { AlertTriangle, X } from "lucide-react";
 import UpdateNotice from "./components/UpdateNotice";
+import RekeyDialog from "./components/RekeyDialog";
 import { ToastProvider, useToast } from "./components/ui";
 
 export default function App() {
@@ -323,6 +324,14 @@ function Shell() {
       .catch(() => setCategories((prev) => prev.map((c) => (eq(c) ? { ...c, pinned: !pinned } : c))));
   };
 
+  // The panic button's last step: replacing the vault key when you lock (see RekeyDialog).
+  const [rekey, setRekey] = useState<null | "lock" | "required">(null);
+  const unlockedNow = !!status?.unlocked && !status?.vaultLocked;
+  useEffect(() => {
+    // Unlocked with the key still to replace: Keylo locked some other way first, so it's due now.
+    if (unlockedNow) api.panicStatus().then((p) => p.rekeyPending && setRekey("required")).catch(() => {});
+  }, [unlockedNow]);
+
   if (!info || !status) return <div className="splash" />;
   if (status.vaultLocked) {
     return <VaultUnlock info={info} onUnlocked={async () => setStatus(await api.status())} />;
@@ -345,6 +354,11 @@ function Shell() {
   }
 
   const lock = async () => {
+    const panic = await api.panicStatus().catch(() => null);
+    if (panic?.rekeyPending) {
+      setRekey("lock");
+      return;
+    }
     await api.lock();
     setSecrets([]);
     setSelected(null);
@@ -416,6 +430,16 @@ function Shell() {
         lockTitle={lockTitle}
       />
       <PolicyBanner run={run} onOpenSecret={paletteActions.openSecret} />
+      {rekey && (
+        <RekeyDialog required={rekey === "required"} onCancel={() => setRekey(null)}
+          onDone={async (helloRemoved) => {
+            setRekey(null);
+            setSecrets([]);
+            setSelected(null);
+            if (helloRemoved) toast(`New vault key in place. Set up ${info.verifierName} unlock again in Settings.`);
+            setStatus(await api.status());
+          }} />
+      )}
       {pendingDeletions !== null && view !== "settings" && (
         <button className="conflict-banner" onClick={() => openSettings("sync")}>
           <AlertTriangle size={16} />

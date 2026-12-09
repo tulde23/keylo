@@ -6,7 +6,7 @@ import { AppState, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, V
 import KeyloAutofill from '../../modules/keylo-autofill';
 import { refreshAutofillIndex } from '../autofill/autofillIndex';
 import { canExportToApp, exportSummary, exportToApp, leftOutText } from '../exchange';
-import { authenticate, errorText, getVault } from '../keylo';
+import { authenticate, biometricsOnly, biometricsProblem, errorText, getVault, setRequireBiometrics } from '../keylo';
 import type { Routes } from '../navigation';
 import { useSession } from '../session';
 import { MODES, THEMES, useTheme } from '../theme';
@@ -14,6 +14,7 @@ import SelectRow from '../SelectRow';
 import { Button, Row } from '../ui';
 import { showAlert } from '../Dialog';
 import { when } from './BackupScreen';
+import { heldCount } from './HeldChangesScreen';
 
 const LOCK_CHOICES = [
   { seconds: 0, label: 'Immediately' },
@@ -71,6 +72,9 @@ export default function SettingsScreen() {
   // looked at again on coming back from the system's settings.
   const [autofill, setAutofill] = useState(() => KeyloAutofill?.isEnabled() ?? false);
   const [showMatches, setShowMatches] = useState(() => KeyloAutofill?.showsMatches() ?? false);
+  // The key itself says whether only biometrics open it; the setting follows it.
+  const [strict, setStrict] = useState(biometricsOnly);
+  const [changingKey, setChangingKey] = useState(false);
   useEffect(() => {
     const sub = AppState.addEventListener('change', (st) => st === 'active' && setAutofill(KeyloAutofill?.isEnabled() ?? false));
     return () => sub.remove();
@@ -84,6 +88,50 @@ export default function SettingsScreen() {
   const syncLine = !sync ? 'Off' : !sync.last ? 'On' : sync.last.ok ? 'On' : 'Needs attention';
   const lastBackup = getVault().lastBackupMs();
   const conflicts = getVault().conflicts().length;
+  const held = sync ? heldCount() : 0;
+
+  const changeKey = async (on: boolean) => {
+    setChangingKey(true);
+    const r = await setRequireBiometrics(on);
+    setChangingKey(false);
+    if (!r.ok) {
+      if (!r.canceled) showAlert(on ? 'Couldn’t require biometrics' : 'Couldn’t turn it off', r.message);
+      setStrict(biometricsOnly());
+      return;
+    }
+    setStrict(on);
+    session.saveSettings({ ...s, requireBiometrics: on });
+  };
+
+  const toggleBiometrics = async () => {
+    const on = !strict;
+    if (!on) {
+      showAlert('Let your passcode open Keylo?', Platform.OS === 'ios'
+        ? 'Keylo will open with Face ID, Touch ID or your passcode. Confirm with Face ID or Touch ID to change it.'
+        : 'Keylo will open with your fingerprint, face or screen lock. Confirm with your fingerprint or face to change it.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Allow passcode', onPress: () => void changeKey(false) },
+      ]);
+      return;
+    }
+    const problem = await biometricsProblem();
+    if (problem) {
+      showAlert('Can’t require biometrics', problem);
+      return;
+    }
+    showAlert(
+      'Require biometrics?',
+      `Keylo will open only with your ${Platform.OS === 'ios' ? 'Face ID or Touch ID' : 'fingerprint or face'}, never your ${Platform.OS === 'ios' ? 'passcode' : 'screen lock'}.\n\n`
+        + 'If your fingerprints or face change (you add or remove one), or biometrics stop working, Keylo on this device can’t be opened again, even by you. '
+        + 'To get back in, you’d delete the app, install it again, and bring your secrets back from a backup file or by syncing with your computer.\n\n'
+        + (lastBackup === undefined && !sync ? 'You have no backup and don’t sync. Make a backup first.' : 'Make sure your backup is recent.'),
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Back up first', onPress: () => navigation.navigate('Backup') },
+        { text: 'Require biometrics', style: 'destructive', onPress: () => void changeKey(true) },
+      ],
+    );
+  };
 
   const Group = ({ title, footer, children }: { title: string; footer?: string; children: React.ReactNode }) => (
     <View style={{ gap: 6 }}>
@@ -156,13 +204,17 @@ export default function SettingsScreen() {
         )}
         </>
       )}
-      <Group title="LOCKING AND COPYING" footer={`Keylo locks when it's been off the screen this long, even if you don't come back to it${Platform.OS === 'ios' ? ', and as soon as iOS pauses it in the background' : ''}. You unlock again with your fingerprint, face or screen lock. A copied password or code is removed from the clipboard after its time, if it's still there, and never goes to your other devices.`}>
+      <Group title="LOCKING AND COPYING" footer={`Keylo locks when it's been off the screen this long, even if you don't come back to it${Platform.OS === 'ios' ? ', and as soon as iOS pauses it in the background' : ''}. You unlock again with your ${strict ? 'fingerprint or face' : 'fingerprint, face or screen lock'}. A copied password or code is removed from the clipboard after its time, if it's still there, and never goes to your other devices.`}>
         <SelectRow first testID="lock-after" label="Lock Keylo" value={s.lockAfterSeconds}
           options={LOCK_CHOICES.map((c) => ({ value: c.seconds, label: c.label }))}
           onChange={(v) => session.saveSettings({ ...s, lockAfterSeconds: v })} />
         <SelectRow testID="clear-after" label="Clear copied values" value={s.clipboardClearSeconds}
           options={CLIP_CHOICES.map((c) => ({ value: c.seconds, label: c.label }))}
           onChange={(v) => session.saveSettings({ ...s, clipboardClearSeconds: v })} />
+        <Row icon="fingerprint" label="Require biometrics" testID="require-biometrics"
+          sub={strict ? `Only your ${Platform.OS === 'ios' ? 'Face ID or Touch ID' : 'fingerprint or face'} opens Keylo` : `Your ${Platform.OS === 'ios' ? 'passcode' : 'screen lock'} opens Keylo too`}
+          value={changingKey ? '…' : strict ? 'On' : 'Off'}
+          onPress={changingKey ? undefined : () => void toggleBiometrics()} />
       </Group>
       <Group title="THEME" footer="The same themes as Keylo on your computer. Each device keeps its own choice.">
         <SelectRow first testID="theme" label="Theme" value={s.theme || 'quietviolet'} options={THEMES}
@@ -181,7 +233,17 @@ export default function SettingsScreen() {
           testID="settings-sync"
         >
           <Text style={{ flex: 1, color: t.text, fontSize: 16 }}>Sync with your computer</Text>
-          <Text style={{ color: t.muted, fontSize: 15, marginRight: 8 }}>{syncLine}</Text>
+          {held > 0 ? (
+            <View
+              accessibilityLabel={`${held} rule change${held === 1 ? '' : 's'} to review`}
+              style={[styles.badge, { backgroundColor: t.danger }]}
+              testID="settings-sync-held"
+            >
+              <Text style={{ color: '#fff', fontSize: 13, fontWeight: '700' }}>{held}</Text>
+            </View>
+          ) : (
+            <Text style={{ color: t.muted, fontSize: 15, marginRight: 8 }}>{syncLine}</Text>
+          )}
           <Text style={{ color: t.muted, fontSize: 18 }}>›</Text>
         </Pressable>
       </Group>
@@ -229,4 +291,5 @@ const styles = StyleSheet.create({
   footer: { fontSize: 13, marginHorizontal: 16, lineHeight: 18 },
   card: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, minHeight: 50 },
+  badge: { minWidth: 22, height: 22, borderRadius: 11, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center', marginRight: 8 },
 });

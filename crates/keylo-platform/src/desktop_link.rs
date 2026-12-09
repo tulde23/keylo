@@ -117,35 +117,38 @@ mod imp {
         read_line(&pipe)
     }
 
+    fn create(name: &HSTRING, first: bool) -> std::io::Result<HANDLE> {
+        // The first instance claims the name, so a second Keylo app (or a program that got there
+        // first) makes this fail instead of sharing the pipe.
+        let flags = if first { PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE } else { PIPE_ACCESS_DUPLEX };
+        let h = unsafe {
+            CreateNamedPipeW(
+                name,
+                FILE_FLAGS_AND_ATTRIBUTES(flags.0),
+                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                PIPE_UNLIMITED_INSTANCES,
+                4096,
+                4096,
+                0,
+                None,
+            )
+        };
+        if h == INVALID_HANDLE_VALUE { Err(std::io::Error::last_os_error()) } else { Ok(h) }
+    }
+
     pub fn serve(data_dir: &Path, handle: Handler) -> std::io::Result<()> {
         let name = HSTRING::from(pipe_name(data_dir));
-        let mut first = true;
+        let mut h = create(&name, true)?;
         loop {
-            // The first instance claims the name, so a second Keylo app (or a program that got there
-            // first) makes this fail instead of sharing the pipe.
-            let flags = if first { PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE } else { PIPE_ACCESS_DUPLEX };
-            let h = unsafe {
-                CreateNamedPipeW(
-                    &name,
-                    FILE_FLAGS_AND_ATTRIBUTES(flags.0),
-                    PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
-                    PIPE_UNLIMITED_INSTANCES,
-                    4096,
-                    4096,
-                    0,
-                    None,
-                )
-            };
-            if h == INVALID_HANDLE_VALUE {
-                return Err(std::io::Error::last_os_error());
-            }
-            first = false;
             if let Err(e) = unsafe { ConnectNamedPipe(h, None) } {
                 if e.code() != ERROR_PIPE_CONNECTED.to_hresult() {
-                    let _ = unsafe { CloseHandle(h) };
+                    let _ = unsafe { DisconnectNamedPipe(h) };
                     continue;
                 }
             }
+            // The next instance exists before this one closes, so the name is never free for
+            // another program to take between requests.
+            let next = create(&name, false)?;
             let mut client = 0u32;
             let _ = unsafe { GetNamedPipeClientProcessId(h, &mut client) };
             // Owned by the File from here: it closes the handle.
@@ -156,6 +159,8 @@ mod imp {
                 let _ = pipe.flush();
             }
             let _ = unsafe { DisconnectNamedPipe(HANDLE(pipe.as_raw_handle())) };
+            drop(pipe);
+            h = next;
         }
     }
 }

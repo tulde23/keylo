@@ -322,10 +322,33 @@ Once your phone syncs, its sync screen lists your devices. From there you can:
   once. Any device that's already approved can approve them, your phone included.
 - **Remove a device.** It stops getting anything new, and Keylo makes a new key for the devices left.
   Confirm with your fingerprint, face or screen lock.
+- **Review rule changes.** See [below](#review-rule-changes-from-your-other-devices).
+- **See the backup password.** Before sync deletes secrets on every device, Keylo saves a backup of
+  them. Tap **Backup password → Show…** and confirm with your fingerprint, face or screen lock. It's
+  the same password on all your devices. **Copy** clears it from the clipboard after your usual time.
 - **Stop syncing on this device.** Your secrets stay on the phone.
 
 A phone or tablet can't show a join code. Add new devices from a computer. See [Sync](/docs/sync/)
 for the details.
+
+### Review rule changes from your other devices
+
+When another device makes the rules for a secret or folder looser (it lets a secret go to more sites
+or tools, or turns off **only in the Keylo app**), your phone doesn't apply that on its own. It keeps
+the stricter rules and waits for you. A secret whose rules wait is blocked here until you choose.
+
+**Settings → Sync with your computer** shows a red count, and the sync screen shows **Rule changes to
+review**. Tap **Review** to see each change: which secret or folder, what changes, which device sent
+it, and when. Then:
+
+- **Apply** takes the looser rules. Confirm with your fingerprint, face or screen lock. Apply only a
+  change you made yourself.
+- **Reject** (folder rules only) puts back the folder rules you last approved here. Your other
+  devices get them on the next sync.
+- **A secret's change** has no Reject. Keep it held: it stays blocked here until you apply it, or
+  change its rules in Keylo on your computer.
+
+Tighter rules always apply at once. See [Sync](/docs/sync/) for why Keylo asks.
 
 ## When a secret changed in two places
 
@@ -349,13 +372,28 @@ default). **Lock now** in Settings locks it at once.
 
 ### Fingerprint, face and your screen lock
 
-Keylo's key opens with your fingerprint or face, or with your phone's PIN, pattern or passcode. That
-fallback is on purpose: if your fingerprint stops working, or you add a new face, you don't lose
-your vault.
+By default, Keylo's key opens with your fingerprint or face, or with your phone's PIN, pattern or
+passcode. That fallback is on purpose: if your fingerprint stops working, or you add a new face, you
+don't lose your vault.
 
 The trade-off: someone who knows your screen lock can open Keylo, the same way they could open your
 phone. Adding a new fingerprint or face also keeps Keylo working, so anyone who can add one (with
 your screen lock) can open it too. Keep your screen lock private, and use a long PIN or a password.
+
+### Require biometrics
+
+Turn on **Settings → Require biometrics** to close that gap. Keylo then opens only with your
+fingerprint or face (Face ID or Touch ID on iPhone and iPad), never your screen lock or passcode.
+Keylo makes a new key in the device's secure hardware that only biometrics can open, so the setting
+holds even if someone knows your passcode.
+
+- You confirm with your fingerprint or face to turn it on or off.
+- It needs a fingerprint or face already set up. On Android, it needs Android 11 or later and a
+  fingerprint or face your phone rates as strong.
+- **The catch:** if you add or remove a fingerprint or face, or biometrics stop working, Keylo on
+  this device can't be opened again, not even by you. To get back in, delete the app, install it
+  again, and bring your secrets back from a [backup file](#back-up-and-restore) or by
+  [syncing](#sync-with-your-computer) with your computer. Make a backup before you turn it on.
 
 ## How it protects your secrets
 
@@ -373,13 +411,14 @@ your screen lock) can open it too. Keep your screen lock private, and use a long
 
 ## Settings
 
-Settings, Sync, Backup, Check passwords, Import and Sync conflicts each have an **ⓘ** at the top
+Settings, Sync, Backup, Check passwords, Import, Sync conflicts and Rule changes each have an **ⓘ** at the top
 right. Tap it for a short note on what the screen is for, with a link to its part of this guide.
 
 | Setting | What it does |
 |---|---|
 | Lock Keylo | How long Keylo can be off screen before it locks |
 | Clear copied values | 15 seconds, 30 seconds (the default), 1 minute or 2 minutes |
+| Require biometrics | Open Keylo with your fingerprint or face only, never your screen lock. Off by default. See [Require biometrics](#require-biometrics) |
 | Fill passwords in other apps | Android: choose Keylo as the phone's autofill service. iPhone: turn on Keylo in AutoFill & Passwords |
 | Suggest before unlocking | Show your logins under a form (Android) or above the keyboard (iPhone), and offer your Web profiles in your browser and apps you've filled before (Android), before you unlock. On by default |
 | Check passwords | Weak, reused and old passwords, and logins without a one-time code |
@@ -389,7 +428,7 @@ right. Tap it for a short note on what the screen is for, with a link to its par
 | Sync conflicts | Shows when a secret changed in two places (only when there are some) |
 | Theme | The desktop app's color themes: Quiet violet (the default), Graphite, Ocean, Evergreen, Ember, Rose, Teal, Gold, Plum or Sand |
 | Light or dark | Match your device (the default), light or dark |
-| Sync with your computer | Turn on [sync](/docs/sync/), see your devices, approve or remove them |
+| Sync with your computer | Turn on [sync](/docs/sync/), see your devices, approve or remove them, review rule changes, see the backup password. A red count means rule changes wait for review |
 | Vault key | Shows where the key is kept on this device |
 
 ## What the mobile app doesn't do (yet)

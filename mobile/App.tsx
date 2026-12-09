@@ -12,6 +12,7 @@ import { linkTarget, type LinkTarget } from './src/links';
 import type { Routes } from './src/navigation';
 import BackupScreen from './src/screens/BackupScreen';
 import ConflictsScreen from './src/screens/ConflictsScreen';
+import HeldChangesScreen from './src/screens/HeldChangesScreen';
 import DetailScreen from './src/screens/DetailScreen';
 import EditScreen from './src/screens/EditScreen';
 import HealthScreen from './src/screens/HealthScreen';
@@ -131,6 +132,7 @@ function Main() {
             <Stack.Screen name="Import" component={ImportScreen} options={{ title: 'Import', headerRight: () => <HelpButton topic="Import" /> }} />
             <Stack.Screen name="Setup" component={SetupScreen} options={{ headerShown: false, gestureEnabled: false }} />
             <Stack.Screen name="Conflicts" component={ConflictsScreen} options={{ title: 'Sync conflicts', headerRight: () => <HelpButton topic="Conflicts" /> }} />
+            <Stack.Screen name="HeldChanges" component={HeldChangesScreen} options={{ title: 'Rule changes', headerRight: () => <HelpButton topic="HeldChanges" /> }} />
           </Stack.Navigator>
         </NavigationContainer>
       ) : (

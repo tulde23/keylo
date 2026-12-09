@@ -28,6 +28,7 @@ use rand::RngCore;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use zeroize::Zeroizing;
 
+use crate::account_kind::{AccountSetting, AccountSettings};
 use crate::categories::CategoryCatalog;
 use crate::icons;
 use crate::secrets::SecretDraft;
@@ -120,6 +121,9 @@ pub struct BackupContents {
     pub icons: BTreeMap<String, Vec<u8>>,
     #[serde(default, deserialize_with = "null_as_empty")]
     pub types: Vec<SecretTypeDefinition>,
+    /// Account kinds and reset links people chose, by secret name (crate::account_kind).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub accounts: BTreeMap<String, AccountSetting>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -239,7 +243,15 @@ pub fn collect(store: &SecretStore, catalog: &CategoryCatalog, types: &SecretTyp
         }
     }
 
-    Ok(BackupContents { created_at: Local::now().fixed_offset(), secrets, categories, icons: images, types: types.custom()? })
+    // Account kinds of the secrets backed up (not of ones since deleted).
+    let accounts = AccountSettings::load(data_dir)
+        .all()
+        .iter()
+        .filter(|(name, _)| secrets.iter().any(|s| crate::eq_ic(&s.name, name)))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+
+    Ok(BackupContents { created_at: Local::now().fixed_offset(), secrets, categories, icons: images, types: types.custom()?, accounts })
 }
 
 /// Writes `contents` to `path`, encrypted with `password`.
@@ -356,6 +368,11 @@ pub fn restore(
     }
 
     let mut result = RestoreResult { added: 0, replaced: 0, skipped: 0, categories_added, errors: vec![] };
+    if !contents.accounts.is_empty() {
+        if let Err(e) = AccountSettings::load(data_dir).merge(&contents.accounts, overwrite) {
+            result.errors.push(format!("account kinds: {e}"));
+        }
+    }
     for s in &contents.secrets {
         // None: skipped; Some(true): replaced; Some(false): added.
         let outcome = (|| -> Result<Option<bool>> {
@@ -493,6 +510,9 @@ mod tests {
         let types = SecretTypeCatalog::in_dir(&dir);
         let draft = SecretDraft { name: "api".into(), value: Zeroizing::new(b"s3cret".to_vec()), category: Some("dev".into()), ..Default::default() };
         store.save(&draft, None).unwrap();
+        let mut accounts = AccountSettings::load(&dir);
+        accounts.set_kind("dev/api", Some(crate::account_kind::AccountKind::Developer)).unwrap();
+        accounts.set_kind("gone", Some(crate::account_kind::AccountKind::Bank)).unwrap(); // no such secret: not backed up
         catalog.create("empty", Some("Shield24"), None).unwrap();
         catalog.set_egress("dev", &["api.github.com".into()]).unwrap(); // folder egress must survive a round trip
 
@@ -512,6 +532,9 @@ mod tests {
         assert_eq!((r.added, r.replaced, r.skipped, r.categories_added), (1, 0, 0, 2));
         assert_eq!(&store2.get("dev/api").unwrap().value[..], b"s3cret");
         assert_eq!(catalog2.effective_egress("dev"), vec!["api.github.com".to_string()]); // folder egress restored
+        let accounts2 = AccountSettings::load(&dir2);
+        assert_eq!(accounts2.get("dev/api").unwrap().kind, Some(crate::account_kind::AccountKind::Developer));
+        assert!(accounts2.get("gone").is_none());
         let r = restore(&store2, &mut catalog2, &SecretTypeCatalog::in_dir(&dir2), &dir2, &read_back, false).unwrap();
         assert_eq!((r.added, r.skipped), (0, 1));
         let r = restore(&store2, &mut catalog2, &SecretTypeCatalog::in_dir(&dir2), &dir2, &read_back, true).unwrap();
