@@ -40,6 +40,15 @@ function failed(message: string): Error {
   return new SyncFolderError.Failed({ message });
 }
 
+/** How many months of the other devices' activity the phone downloads. */
+const ACTIVITY_MONTHS = 3;
+
+/** The oldest month ("YYYY-MM") of other devices' activity to download. */
+export function activitySince(now: Date): string {
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (ACTIVITY_MONTHS - 1), 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
 export class SnapshotFolder implements SyncFolder {
   private files = new Map<string, { data: ArrayBuffer; version: string }>();
   private dirs = new Set<string>();
@@ -60,15 +69,21 @@ export class SnapshotFolder implements SyncFolder {
     const devices = await this.cloud.list(DEVICES);
     const wanted = new Map<string, CloudFile>();
     for (const f of root) if (f.name === VAULT_FILE) wanted.set(f.name, f);
-    // This phone's own activity files, so a sync adds to them rather than starting them again.
-    // (The phone has no Activity screen, so the other devices' activity isn't downloaded.)
+    // Activity files (`{device}.{YYYY-MM}.keylo-activity`): this phone's own, so a sync adds to them
+    // rather than starting them again, and the other devices' from the last few months, for the
+    // Activity screen's All devices (older months would cost a download after every restart).
+    // None of them count in the stamp: a device's activity alone doesn't start a sync.
     const ownActivity = ownFile ? `${ownFile.replace(/\.keylo-sync$/, '')}.` : undefined;
+    const since = activitySince(new Date());
     const activity = new Set<string>();
     if (devices) {
       this.dirs.add(DEVICES);
       for (const f of devices) {
         if (f.name.endsWith('.keylo-sync')) wanted.set(`${DEVICES}/${f.name}`, f);
-        else if (ownActivity && f.name.startsWith(ownActivity) && f.name.endsWith('.keylo-activity')) {
+        else if (f.name.endsWith('.keylo-activity')) {
+          const own = !!ownActivity && f.name.startsWith(ownActivity);
+          const month = f.name.slice(0, -'.keylo-activity'.length).split('.').pop() ?? '';
+          if (!own && month < since) continue;
           wanted.set(`${DEVICES}/${f.name}`, f);
           activity.add(`${DEVICES}/${f.name}`);
         }

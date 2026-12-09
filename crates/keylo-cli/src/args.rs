@@ -40,6 +40,10 @@ pub struct Args {
     options: BTreeMap<String, Vec<String>>,
     flags: HashSet<String>,
     consumed: RefCell<HashSet<String>>,
+    /// Options given with no value (nothing after them, or another option): read as switches. A
+    /// command that wants a value from one fails in [`Args::throw_on_unknown`].
+    bare: HashSet<String>,
+    missing_value: RefCell<Option<String>>,
     pub rest: Vec<String>,
 }
 
@@ -50,6 +54,8 @@ impl Args {
             options: BTreeMap::new(),
             flags: HashSet::new(),
             consumed: RefCell::new(HashSet::new()),
+            bare: HashSet::new(),
+            missing_value: RefCell::new(None),
             rest: vec![],
         };
         let mut i = 0;
@@ -72,13 +78,25 @@ impl Args {
                 }
                 let value = match inline {
                     Some(v) => v,
-                    None => {
-                        i += 1;
-                        match args.get(i) {
-                            Some(v) => v.clone(),
-                            None => usage!("--{name} needs a value."),
+                    None => match args.get(i + 1) {
+                        // Nothing after it, or another option: it's a switch (`audit --log --limit 5`).
+                        None => {
+                            a.bare.insert(lower.clone());
+                            a.flags.insert(lower);
+                            i += 1;
+                            continue;
                         }
-                    }
+                        Some(v) if v.starts_with("--") && v.len() > 2 => {
+                            a.bare.insert(lower.clone());
+                            a.flags.insert(lower);
+                            i += 1;
+                            continue;
+                        }
+                        Some(v) => {
+                            i += 1;
+                            v.clone()
+                        }
+                    },
                 };
                 a.options.entry(lower).or_default().push(value);
                 i += 1;
@@ -114,18 +132,29 @@ impl Args {
         self.flags.contains(name)
     }
 
+    fn wants_value(&self, name: &str) {
+        if self.bare.contains(name) {
+            self.missing_value.borrow_mut().get_or_insert_with(|| name.to_string());
+        }
+    }
+
     pub fn option(&self, name: &str) -> Option<String> {
+        self.wants_value(name);
         self.consumed.borrow_mut().insert(name.into());
         self.options.get(name).and_then(|v| v.last().cloned())
     }
 
     pub fn options(&self, name: &str) -> Vec<String> {
+        self.wants_value(name);
         self.consumed.borrow_mut().insert(name.into());
         self.options.get(name).cloned().unwrap_or_default()
     }
 
     /// Rejects options the command didn't read and, with `max_positionals`, extra positionals.
     pub fn throw_on_unknown(&self, max_positionals: Option<usize>) -> CliResult<()> {
+        if let Some(name) = self.missing_value.borrow().as_ref() {
+            usage!("--{name} needs a value.");
+        }
         let consumed = self.consumed.borrow();
         if let Some(k) = self.options.keys().chain(self.flags.iter()).find(|k| !consumed.contains(*k)) {
             usage!("Unknown option --{k}.");
@@ -136,5 +165,35 @@ impl Args {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(a: &[&str]) -> Args {
+        Args::parse(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>(), &["json"]).unwrap()
+    }
+
+    #[test]
+    fn an_option_with_no_value_is_a_switch_unless_a_value_is_wanted() {
+        let a = parse(&["--log", "--limit", "5"]);
+        assert!(a.flag("log"));
+        assert_eq!(a.option("limit").as_deref(), Some("5"));
+        assert!(a.throw_on_unknown(Some(0)).is_ok());
+
+        let a = parse(&["--changes"]);
+        assert!(a.flag("changes"));
+        assert!(a.throw_on_unknown(Some(0)).is_ok());
+
+        // A command that wants a value still says so.
+        let a = parse(&["--category", "--json"]);
+        assert_eq!(a.option("category"), None);
+        assert!(a.flag("json"));
+        assert!(a.throw_on_unknown(Some(0)).is_err());
+
+        let a = parse(&["--changes", "ask"]);
+        assert_eq!(a.option("changes").as_deref(), Some("ask"));
     }
 }

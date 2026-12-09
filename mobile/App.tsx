@@ -13,6 +13,7 @@ import type { Routes } from './src/navigation';
 import BackupScreen from './src/screens/BackupScreen';
 import ConflictsScreen from './src/screens/ConflictsScreen';
 import HeldChangesScreen from './src/screens/HeldChangesScreen';
+import ActivityScreen from './src/screens/ActivityScreen';
 import TypesScreen from './src/screens/TypesScreen';
 import TypeEditScreen from './src/screens/TypeEditScreen';
 import DetailScreen from './src/screens/DetailScreen';
@@ -134,6 +135,7 @@ function Main() {
             <Stack.Screen name="Import" component={ImportScreen} options={{ title: 'Import', headerRight: () => <HelpButton topic="Import" /> }} />
             <Stack.Screen name="Setup" component={SetupScreen} options={{ headerShown: false, gestureEnabled: false }} />
             <Stack.Screen name="Conflicts" component={ConflictsScreen} options={{ title: 'Sync conflicts', headerRight: () => <HelpButton topic="Conflicts" /> }} />
+            <Stack.Screen name="Activity" component={ActivityScreen} options={{ title: 'Activity', headerRight: () => <HelpButton topic="Activity" /> }} />
             <Stack.Screen name="HeldChanges" component={HeldChangesScreen} options={{ title: 'Rule changes', headerRight: () => <HelpButton topic="HeldChanges" /> }} />
             <Stack.Screen name="Types" component={TypesScreen} options={{ title: 'Secret types', headerRight: () => <HelpButton topic="Types" /> }} />
             <Stack.Screen name="TypeEdit" component={TypeEditScreen} options={{ presentation: 'modal' }} />

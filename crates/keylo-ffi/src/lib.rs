@@ -25,6 +25,7 @@ uniffi::setup_scaffolding!();
 mod sync;
 pub use sync::*;
 mod tools;
+mod activity;
 pub use tools::*;
 mod autofill;
 pub use autofill::*;

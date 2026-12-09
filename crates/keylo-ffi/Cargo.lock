@@ -1140,6 +1140,7 @@ name = "keylo-ffi"
 version = "2.5.0"
 dependencies = [
  "base64",
+ "chrono",
  "keylo-core",
  "keylo-platform",
  "psl",

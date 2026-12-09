@@ -461,6 +461,31 @@ void uniffi_keylo_ffi_fn_method_vault_unlock(uint64_t ptr, RustCallStatus *_Nonn
 RustBuffer uniffi_keylo_ffi_fn_method_vault_update(uint64_t ptr, RustBuffer original_name, RustBuffer input, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_ACTIVITY
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_ACTIVITY
+RustBuffer uniffi_keylo_ffi_fn_method_vault_activity(uint64_t ptr, uint32_t limit, int8_t all_devices, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_ACTIVITY_ALERTS
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_ACTIVITY_ALERTS
+RustBuffer uniffi_keylo_ffi_fn_method_vault_activity_alerts(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_ACTIVITY_LOCAL_ONLY
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_ACTIVITY_LOCAL_ONLY
+int8_t uniffi_keylo_ffi_fn_method_vault_activity_local_only(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_HAS_SHARED_ACTIVITY
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_HAS_SHARED_ACTIVITY
+int8_t uniffi_keylo_ffi_fn_method_vault_has_shared_activity(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SET_ACTIVITY_LOCAL_ONLY
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SET_ACTIVITY_LOCAL_ONLY
+void uniffi_keylo_ffi_fn_method_vault_set_activity_local_only(uint64_t ptr, int8_t on, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_CARD
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_CARD
 RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_card(uint64_t ptr, RustBuffer name, RustCallStatus *_Nonnull out_status
@@ -1247,6 +1272,36 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_unlock(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_UPDATE
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_UPDATE
 uint16_t uniffi_keylo_ffi_checksum_method_vault_update(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_ACTIVITY
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_ACTIVITY
+uint16_t uniffi_keylo_ffi_checksum_method_vault_activity(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_ACTIVITY_ALERTS
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_ACTIVITY_ALERTS
+uint16_t uniffi_keylo_ffi_checksum_method_vault_activity_alerts(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_ACTIVITY_LOCAL_ONLY
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_ACTIVITY_LOCAL_ONLY
+uint16_t uniffi_keylo_ffi_checksum_method_vault_activity_local_only(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_HAS_SHARED_ACTIVITY
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_HAS_SHARED_ACTIVITY
+uint16_t uniffi_keylo_ffi_checksum_method_vault_has_shared_activity(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SET_ACTIVITY_LOCAL_ONLY
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SET_ACTIVITY_LOCAL_ONLY
+uint16_t uniffi_keylo_ffi_checksum_method_vault_set_activity_local_only(void
     
 );
 #endif
