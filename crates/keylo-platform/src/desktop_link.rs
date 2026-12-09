@@ -89,6 +89,52 @@ pub fn serve(handle: impl Fn(&str, u32) -> String + Send + Sync + 'static) -> st
 
 type Handler = Arc<dyn Fn(&str, u32) -> String + Send + Sync>;
 
+/// Safari's Keylo extension (macOS). Safari doesn't start programs for extensions: it hands each
+/// message to the app extension inside Keylo.app (Contents/PlugIns/KeyloSafari.appex), which runs
+/// sandboxed. The sandbox lets it reach only its app group's container, so the Keylo app serves a
+/// second socket there. The app extension checks that the app answering is the one it's inside (its
+/// code signature); the app answers only the app extension inside its own bundle.
+#[cfg(target_os = "macos")]
+pub mod safari {
+    use super::*;
+
+    /// Keylo's app group: the team id, then the app's bundle id. Both Keylo.app and the app
+    /// extension are signed with it (packaging/macos/*.entitlements).
+    pub const APP_GROUP: &str = "8R4JRSZ8KB.io.github.tulde23.keylo";
+
+    /// The socket, in the app group's container (the app extension finds it the same way).
+    pub fn socket_path() -> Option<PathBuf> {
+        let home = std::env::var_os("HOME")?;
+        Some(PathBuf::from(home).join("Library/Group Containers").join(APP_GROUP).join("keylo.sock"))
+    }
+
+    /// The app extension inside this app's bundle (this program is Keylo.app/Contents/MacOS/keylow).
+    fn extension_program() -> Option<PathBuf> {
+        let me = std::env::current_exe().ok()?;
+        let contents = me.parent()?.parent()?;
+        Some(contents.join("PlugIns/KeyloSafari.appex/Contents/MacOS/KeyloSafari"))
+    }
+
+    /// Whether process `pid` is the app extension inside this app's bundle.
+    pub fn client_is_extension(pid: u32) -> bool {
+        let Some(expected) = extension_program() else { return false };
+        pid != 0 && imp::image_of(pid).is_some_and(|image| same_file(&image, &expected))
+    }
+
+    /// Serves Safari's requests until the process ends. Only for Keylo's usual data folder: the app
+    /// extension can't know about another (KEYLO_HOME), so a second Keylo app leaves it alone.
+    pub fn serve(handle: impl Fn(&str, u32) -> String + Send + Sync + 'static) -> std::io::Result<()> {
+        if std::env::var_os("KEYLO_HOME").is_some() {
+            return Ok(());
+        }
+        let path = socket_path().ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "no home folder"))?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        imp::serve_at(&path, Arc::new(handle))
+    }
+}
+
 #[cfg(windows)]
 mod imp {
     use super::*;
@@ -252,7 +298,11 @@ mod imp {
     }
 
     pub fn serve(data_dir: &Path, handle: Handler) -> std::io::Result<()> {
-        let path = socket_path(data_dir);
+        serve_at(&socket_path(data_dir), handle)
+    }
+
+    pub fn serve_at(path: &Path, handle: Handler) -> std::io::Result<()> {
+        let path = path.to_path_buf();
         // A socket left by a Keylo app that crashed. A live one answers, and then this one steps back.
         if UnixStream::connect(&path).is_ok() {
             return Err(std::io::Error::new(std::io::ErrorKind::AddrInUse, "another Keylo app is serving this data folder"));

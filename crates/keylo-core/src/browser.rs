@@ -3,7 +3,9 @@
 //! The path a fill takes: the page → the Keylo extension → `keylo` (the "native messaging host" the
 //! browser starts, only for the extension ids listed in the host's manifest) → the Keylo app, over
 //! its local channel (`keylo_platform::desktop_link`), which checks that the program on the other end
-//! is the `keylo` installed beside it. The extension never holds the vault: the Keylo app decides
+//! is the `keylo` installed beside it. Safari has no native messaging hosts: its extension talks to
+//! an app extension inside Keylo.app (KeyloSafari.appex), which relays to the Keylo app over a socket
+//! of its own (`keylo_platform::desktop_link::safari`, which checks it's the extension in its bundle). The extension never holds the vault: the Keylo app decides
 //! what goes out, shows its own prompts, and records each fill.
 //!
 //! This module has:
@@ -32,6 +34,11 @@ pub const HOST_NAME: &str = "dev.keylo.browser";
 pub const CHROME_EXTENSION_ID: &str = "dhkipcgiinpgfnokinhdppcnnpcajein";
 /// The extension's id in Firefox.
 pub const FIREFOX_EXTENSION_ID: &str = "browser@keylo.dev";
+/// The origin the Keylo app gives requests from Safari's Keylo extension. Safari's own origin for an
+/// extension is random per install; the app knows a request is from Keylo's because it came from the
+/// app extension inside its own bundle. `keylo` never takes this from its arguments (see
+/// [`origin_from_args`]).
+pub const SAFARI_ORIGIN: &str = "safari:io.github.tulde23.keylo.safari";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Browser {
@@ -344,7 +351,30 @@ pub fn origin_from_args(argv: &[String]) -> Option<String> {
 
 /// Whether `origin` is Keylo's own extension.
 pub fn is_keylo_extension(origin: &str) -> bool {
-    origin == format!("chrome-extension://{CHROME_EXTENSION_ID}/") || origin == FIREFOX_EXTENSION_ID
+    origin == format!("chrome-extension://{CHROME_EXTENSION_ID}/") || origin == FIREFOX_EXTENSION_ID || origin == SAFARI_ORIGIN
+}
+
+/// A page's password rules, from the field the password is for: its `passwordrules` attribute
+/// ("rules"), and its `minlength` and `maxlength` ("minLength", "maxLength"). The stricter wins.
+pub fn site_rules(fields: &serde_json::Map<String, serde_json::Value>) -> crate::password::Rules {
+    let mut rules = crate::password::parse_rules(fields.get("rules").and_then(serde_json::Value::as_str).unwrap_or(""));
+    let num = |k: &str| fields.get(k).and_then(serde_json::Value::as_u64).filter(|n| *n > 0).map(|n| n.min(1024) as usize);
+    if let Some(min) = num("minLength") {
+        rules.min_length = Some(rules.min_length.map_or(min, |m| m.max(min)));
+    }
+    if let Some(max) = num("maxLength") {
+        rules.max_length = Some(rules.max_length.map_or(max, |m| m.min(max)));
+    }
+    rules
+}
+
+/// A new password for the extension's "generate" request: {length, symbols, rules?, minLength?,
+/// maxLength?}. Nothing is read from the vault.
+pub fn generate_for(fields: &serde_json::Map<String, serde_json::Value>) -> serde_json::Value {
+    let length = fields.get("length").and_then(serde_json::Value::as_u64).unwrap_or(20).clamp(8, 128) as usize;
+    let symbols = fields.get("symbols").and_then(serde_json::Value::as_bool).unwrap_or(true);
+    let (password, bits) = crate::password::generate_with(length, symbols, &site_rules(fields));
+    serde_json::json!({ "password": password, "bits": bits })
 }
 
 // ---------------------------------------------------------------------------- links
@@ -971,6 +1001,14 @@ mod tests {
         assert!(HostRequest::parse(&line("chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/")).is_err());
         assert!(HostRequest::parse("{}").is_err());
         assert!(HostRequest::parse(r#"{"origin":"browser@keylo.dev","browser":"x","request":"status"}"#).is_err());
+    }
+
+    #[test]
+    fn safaris_origin_is_keylos_but_never_comes_from_arguments() {
+        assert!(is_keylo_extension(SAFARI_ORIGIN));
+        let argv = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(origin_from_args(&argv(&[SAFARI_ORIGIN])), None);
+        assert_eq!(origin_from_args(&argv(&["/tmp/x.json", SAFARI_ORIGIN])), None);
     }
 
     #[test]

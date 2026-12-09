@@ -106,7 +106,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 function fromMenu(sender) {
   try {
     const u = new URL(sender.url);
-    return sender.id === chrome.runtime.id && /^(chrome|moz)-extension:$/.test(u.protocol) && u.pathname === "/menu.html" && sender.frameId !== 0;
+    return sender.id === chrome.runtime.id && /^(chrome|moz|safari-web)-extension:$/.test(u.protocol) && u.pathname === "/menu.html" && sender.frameId !== 0;
   } catch {
     return false;
   }

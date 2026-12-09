@@ -246,7 +246,11 @@ The Keylo extension itself is changed, or another program pretends to be it.
 - **What stops it:** the browser starts the `keylo` helper only for Keylo's extension ids (fixed by
   the extension's signing key, and listed in the host's manifest). The helper forwards requests to
   the Keylo app over its local channel and checks the app's program first. The app answers only the
-  `keylo` program installed beside it, and only for Keylo's extension ids.
+  `keylo` program installed beside it, and only for Keylo's extension ids. Safari starts no helper:
+  it hands the extension's messages to the app extension inside Keylo.app (sandboxed), which reaches
+  the app over a socket in Keylo's app group container. Before it sends anything it checks that the
+  process answering meets Keylo.app's designated code requirement (its Developer ID and bundle id),
+  and the app answers that socket only for the app extension inside its own bundle.
 - **Linking:** a browser profile gets nothing until you link it: the extension and the app show the
   same code, and you approve it with your identity check. The app keeps only a hash of the link's
   token, in the [signed config](/docs/security/signed-policy/), so a program that writes Keylo's

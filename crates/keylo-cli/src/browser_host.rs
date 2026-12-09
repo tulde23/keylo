@@ -105,12 +105,7 @@ fn handle(origin: &str, browser_name: &str, mut request: Value) -> Value {
     fields.remove("id");
     match fields.get("type").and_then(Value::as_str).unwrap_or("") {
         "hello" => json!({ "version": keylo_core::version::VERSION }),
-        "generate" => {
-            let length = fields.get("length").and_then(Value::as_u64).unwrap_or(20).clamp(8, 128) as usize;
-            let symbols = fields.get("symbols").and_then(Value::as_bool).unwrap_or(true);
-            let (password, bits) = keylo_core::password::generate_with(length, symbols, &site_rules(fields));
-            json!({ "password": password, "bits": bits })
-        }
+        "generate" => browser::generate_for(fields),
         "open" => match open_app() {
             Ok(()) => json!({ "ok": true }),
             Err(e) => no(&e),
@@ -123,20 +118,6 @@ fn handle(origin: &str, browser_name: &str, mut request: Value) -> Value {
             }
         }
     }
-}
-
-/// A page's password rules, from the field the password is for: its `passwordrules` attribute
-/// ("rules"), and its `minlength` and `maxlength` ("minLength", "maxLength"). The stricter wins.
-fn site_rules(fields: &Map<String, Value>) -> keylo_core::password::Rules {
-    let mut rules = keylo_core::password::parse_rules(fields.get("rules").and_then(Value::as_str).unwrap_or(""));
-    let num = |k: &str| fields.get(k).and_then(Value::as_u64).filter(|n| *n > 0).map(|n| n.min(1024) as usize);
-    if let Some(min) = num("minLength") {
-        rules.min_length = Some(rules.min_length.map_or(min, |m| m.max(min)));
-    }
-    if let Some(max) = num("maxLength") {
-        rules.max_length = Some(rules.max_length.map_or(max, |m| m.min(max)));
-    }
-    rules
 }
 
 /// The browser that started this host, for the name shown when linking: the first known browser

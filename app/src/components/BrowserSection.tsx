@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { Frame, Globe, Link2, Unlink } from "lucide-react";
+import { Compass, Frame, Globe, Link2, Unlink } from "lucide-react";
 import { api, timeAgo, type BrowserFrameTrust, type BrowserLink, type BrowserStatus } from "../api";
 import type { Run } from "../App";
-import { useToast } from "./ui";
+import { IS_MAC, useToast } from "./ui";
 
 /**
  * Settings → Browser: the browsers linked to Keylo (with Unlink), sign-in frames from other sites you
@@ -82,7 +82,7 @@ export default function BrowserSection({ run, verifierName }: { run: Run; verifi
           <div>
             <h2>Linked browsers</h2>
             <p className="muted">
-              The Keylo extension fills your logins in Chrome, Edge and Brave. It offers a login only on the site it's saved
+              The Keylo extension fills your logins in Chrome, Edge and Brave{IS_MAC ? ", and in Safari" : ""}. It offers a login only on the site it's saved
               for, fills only when you click, and asks Keylo each time. Keylo asks for {verifierName} when it's locked. Each
               fill shows in Activity.
             </p>
@@ -131,10 +131,20 @@ export default function BrowserSection({ run, verifierName }: { run: Run; verifi
       <section className="card">
         <h2>Browsers on this computer</h2>
         <p className="muted">Keylo sets these up when it starts, so the extension can reach it. You can turn one off here.</p>
-        {browsers === null ? null : shown.length === 0 ? (
+        {browsers === null ? null : shown.length === 0 && !IS_MAC ? (
           <p className="muted">No supported browser was found.</p>
         ) : (
           <ul className="key-list">
+            {IS_MAC && (
+              // Safari's extension comes inside Keylo: nothing to set up here.
+              <li className="key-row">
+                <Compass size={18} />
+                <div className="key-text">
+                  <strong>Safari</strong>
+                  <span className="muted">Comes with Keylo. Turn it on in Safari: Settings, then Extensions, then Keylo.</span>
+                </div>
+              </li>
+            )}
             {shown.map((b) => (
               <li key={b.id} className="key-row">
                 <BrowserIcon id={b.id} />
@@ -155,7 +165,13 @@ export default function BrowserSection({ run, verifierName }: { run: Run; verifi
 
       <section className="card">
         <h2>Adding the extension</h2>
-        <p className="muted">It isn't in the browser stores yet. To try it:</p>
+        {IS_MAC && (
+          <p className="muted">
+            <strong>Safari:</strong> open Safari's <em>Settings</em>, choose <em>Extensions</em> and turn on Keylo. Then click the
+            Keylo button in Safari's toolbar and choose <em>Link this browser</em>.
+          </p>
+        )}
+        <p className="muted">{IS_MAC ? "Chrome, Edge and Brave: the" : "The"} extension isn't in the browser stores yet. To try it:</p>
         <ol className="steps">
           <li>Download <span className="mono">keylo-…-browser-chrome.zip</span> from the latest release and unzip it somewhere it can stay.</li>
           <li>Open the extensions page (<span className="mono">chrome://extensions</span>, <span className="mono">edge://extensions</span>

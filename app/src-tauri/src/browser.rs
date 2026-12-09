@@ -374,15 +374,47 @@ fn unlinked() -> Value {
     json!({ "ok": false, "unlinked": true, "error": "This browser isn't linked to Keylo. Link it again from the Keylo button." })
 }
 
+/// Answers one request from Safari's Keylo extension: a line of the extension's own JSON, from the
+/// app extension inside Keylo.app (which Safari hands it to). `client` is the process that sent it.
+/// Safari starts no `keylo`, so the few requests `keylo` answers itself are answered here.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn answer_safari(json: &str, client: u32) -> String {
+    #[cfg(target_os = "macos")]
+    let ours = keylo_platform::desktop_link::safari::client_is_extension(client);
+    #[cfg(not(target_os = "macos"))]
+    let ours = { let _ = client; false };
+    let reply = if !ours {
+        no("Keylo answers Safari only through its own app extension.")
+    } else {
+        match serde_json::from_str::<Value>(json) {
+            Ok(Value::Object(mut fields)) => {
+                fields.remove("id");
+                match fields.get("type").and_then(Value::as_str).unwrap_or("") {
+                    "hello" => json!({ "version": keylo_core::version::VERSION }),
+                    "generate" => browser::generate_for(&fields),
+                    // Keylo is open: it's answering.
+                    "open" => json!({ "ok": true }),
+                    _ => handle_request(HostRequest { origin: browser::SAFARI_ORIGIN.into(), browser: "Safari".into(), request: Value::Object(fields) }),
+                }
+            }
+            _ => no("Keylo didn't understand that request."),
+        }
+    };
+    serde_json::to_string(&reply).unwrap_or_else(|_| "{\"ok\":false}".into())
+}
+
 /// `from_keylo`: the request came from the `keylo` installed beside this app.
 fn handle(json: &str, from_keylo: bool) -> Value {
     if !from_keylo {
         return no("Keylo answers browser requests only from its own keylo command.");
     }
-    let r = match HostRequest::parse(json) {
-        Ok(r) => r,
-        Err(e) => return no(&e),
-    };
+    match HostRequest::parse(json) {
+        Ok(r) => handle_request(r),
+        Err(e) => no(&e),
+    }
+}
+
+fn handle_request(r: HostRequest) -> Value {
     match r.kind() {
         "status" | "link" | "link-poll" => {
             let Some(app) = APP.get() else { return no("Keylo is starting. Try again in a moment.") };

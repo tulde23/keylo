@@ -1,9 +1,9 @@
 ---
 title: Browser extension
-description: Fill your Keylo logins and get strong new passwords in Chrome, Edge and Brave, only on the site each login is saved for, through the Keylo app on your computer.
+description: Fill your Keylo logins and get strong new passwords in Chrome, Edge, Brave and Safari, only on the site each login is saved for, through the Keylo app on your computer.
 ---
 
-The Keylo extension fills your saved logins in Chrome, Edge and Brave. It offers a login only on the
+The Keylo extension fills your saved logins in Chrome, Edge and Brave, and in Safari on a Mac. It offers a login only on the
 site it's saved for, and fills only when you click. Your one-time code goes in too, if the login has
 one. On a sign-up form, it suggests a strong password and saves it in Keylo before you submit.
 
@@ -67,7 +67,25 @@ username and password back to fill the form.
 The values travel only for that one fill. They aren't kept in the browser, and the page never talks
 to Keylo itself.
 
+Safari doesn't start helpers. There, the extension comes inside Keylo.app, and a small part of Keylo
+that Safari runs (an app extension) passes each request to the Keylo app. It checks first that the
+app answering is the Keylo it came in, and the Keylo app answers only that app extension.
+
 ## Add the extension
+
+### Safari on a Mac
+
+The extension comes with Keylo, so there's nothing to download.
+
+1. Install Keylo and open it once.
+2. In Safari, choose **Safari → Settings**, then **Extensions**, and turn on **Keylo**.
+3. Let it work on websites: choose **Edit Websites…** and set **Other websites** to **Allow**.
+   Otherwise Safari asks on each site, and the Keylo mark doesn't show in fields until you allow it.
+
+Then [link Safari](#link-your-browser) from the Keylo button in the toolbar. Safari needs version
+18.4 or later.
+
+### Chrome, Edge and Brave
 
 The extension isn't in the browser stores yet. To try it now:
 
@@ -336,7 +354,7 @@ click, like a click in the Keylo app. Agents and the `keylo` command still can't
 
 | Permission | Why the extension needs it |
 |---|---|
-| Talk to programs on your computer (`nativeMessaging`) | To reach the Keylo app, through the `keylo` helper. |
+| Talk to programs on your computer (`nativeMessaging`) | To reach the Keylo app, through the `keylo` helper (in Safari, through the app extension inside Keylo.app). |
 | Read and change sites (all `https` and `http` pages) | To find sign-in and sign-up fields and show the Keylo mark in them, and to offer Keylo when a site asks for a passkey. It reads no page content beyond the form fields, their labels and the form's buttons and heading, and, when you send a form with a password, its username and password, so Keylo can offer to save them. On plain `http` pages it fills only your own computer, or your network's devices after you approve it in Keylo. |
 | The active tab, and running a script in it (`activeTab`, `scripting`) | To fill the form on the page you're on, when you ask. |
 | Context menus (`contextMenus`) | For **Keylo: Suggest a password** and **Keylo: Fill a login** when you right-click a field. |
@@ -364,7 +382,8 @@ access of its own.
 - **Frames fill only their own site's logins.** A sign-in frame from another site than the page is
   filled only after you confirm it, or for a pair of sites you said not to ask about again.
 - **Only Keylo's extension.** The Keylo app answers only Keylo's own extension, through the `keylo`
-  command installed beside it, and only with a valid link.
+  command installed beside it (in Safari, the app extension inside Keylo.app), and only with a valid
+  link.
 
 ## Turn it off
 
@@ -392,5 +411,4 @@ This is the first version. It doesn't yet:
 - save this site onto another login you pick;
 - fill logins that live in [another vault](/docs/linked-vaults/);
 - use passkeys inside frames from another origin than the page;
-- come from the browser stores, or for Firefox and Safari. A Firefox build is in the release for
-  testing.
+- come from the Chrome, Edge or Firefox stores. A Firefox build is in the release for testing.
