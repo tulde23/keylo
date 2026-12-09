@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Activity, Copy, Gauge, KeyRound, RefreshCw, ShieldCheck, Stethoscope, Wrench, ListChecks } from "lucide-react";
+import { Activity, AlertOctagon, Copy, Gauge, KeyRound, RefreshCw, ShieldCheck, Stethoscope, Wrench, ListChecks } from "lucide-react";
 import InfoTip from "./InfoTip";
 import { api, bandClass, type DoctorReport, type HealthFinding, type HealthReport, type PostureReport, type Secret, type Status } from "../api";
 import type { Run } from "../App";
@@ -7,9 +7,10 @@ import SecuritySection from "./SecuritySection";
 import ActivityView from "./ActivityView";
 import ScoreTab from "./ScoreTab";
 import DoctorTab from "./DoctorTab";
+import PanicTab from "./PanicTab";
 import { useToast } from "./ui";
 
-export type SecurityTab = "score" | "setup" | "passwords" | "doctor" | "activity" | "tools";
+export type SecurityTab = "score" | "setup" | "passwords" | "doctor" | "activity" | "tools" | "panic";
 
 const TABS: { id: SecurityTab; label: string; hint: string; icon: typeof Gauge }[] = [
   { id: "score", label: "Score", hint: "What to fix first", icon: Gauge },
@@ -18,6 +19,7 @@ const TABS: { id: SecurityTab; label: string; hint: string; icon: typeof Gauge }
   { id: "doctor", label: "Doctor", hint: "Duplicates and stale copies", icon: Stethoscope },
   { id: "activity", label: "Activity", hint: "Every use and change", icon: Activity },
   { id: "tools", label: "Tools", hint: "Password generator", icon: Wrench },
+  { id: "panic", label: "Panic button", hint: "Something was exposed", icon: AlertOctagon },
 ];
 
 /**
@@ -112,6 +114,7 @@ export default function SecurityView({ run, version, tab, activitySearch, onTab,
       )}
       {tab === "activity" && <ActivityView run={run} version={version} search={activitySearch} />}
       {tab === "tools" && <ToolsTab />}
+      {tab === "panic" && <PanicTab run={run} secrets={secrets} onLock={onLock} onOpenSecret={onOpenSecret} />}
     </div>
   );
 }

@@ -736,7 +736,7 @@ export interface SyncStatus {
   deviceId: string;
   deviceName: string;
   /** `pendingDeletions`: the last sync was held back because this many secrets deleted here would be deleted everywhere. */
-  last: { at: string; ok: boolean; summary: string; pendingDeletions?: number | null } | null;
+  last: { at: string; ok: boolean; summary: string; pendingDeletions?: number | null; waiting?: boolean; requests?: number } | null;
   devices: SyncDevice[];
   /** Why the folder couldn't be read, if it couldn't. */
   problem: string | null;
@@ -749,6 +749,8 @@ export interface SyncStatus {
 /** This device syncs (null from syncLast when it doesn't); `last` is its most recent sync. */
 export interface SyncLast {
   last: SyncStatus["last"];
+  /** Rule changes from other devices waiting for your review here. */
+  held: number;
 }
 
 export interface SyncReport {
@@ -1022,6 +1024,16 @@ export const api = {
   setVaultHello: (enable: boolean, passphrase: string | null) => invoke<void>("set_vault_hello", { enable, passphrase }),
   vaultUnlockHello: () => invoke<void>("vault_unlock_hello"),
   lock: () => invoke<void>("lock"),
+  panicStatus: () => invoke<PanicState>("panic_status"),
+  panicCutoff: (exposure: Exposure) => invoke<CutoffReport>("panic_cutoff", { exposure }),
+  panicRemoveDevices: (ids: string[]) => invoke<string[]>("panic_remove_devices", { ids }),
+  panicRekey: (passphrase: string) => invoke<{ helloRemoved: boolean }>("panic_rekey", { passphrase }),
+  panicFinish: () => invoke<void>("panic_finish"),
+  panicPlan: (exposure?: Exposure) => invoke<PanicPlan | null>("panic_plan", { exposure: exposure ?? null }),
+  panicMark: (name: string, done: boolean) => invoke<void>("panic_mark", { name, done }),
+  panicSetKind: (name: string, kind: string | null, changeUrl: string | null) => invoke<void>("panic_set_kind", { name, kind, changeUrl }),
+  panicKinds: () => invoke<{ id: string; label: string }[]>("panic_kinds"),
+  panicOpenChange: (name: string) => invoke<void>("panic_open_change", { name }),
   touch: () => invoke<void>("touch"),
   secrets: () => invoke<Secret[]>("secrets"),
   types: () => invoke<SecretType[]>("secret_types"),
@@ -1256,4 +1268,59 @@ export interface HealthReport {
 
 export function bandClass(score: number): "strong" | "reasonable" | "consider" {
   return score >= 80 ? "strong" : score >= 55 ? "reasonable" : "consider";
+}
+
+// ---------------------------------------------------------------------------- panic button
+
+/** What you think was exposed. */
+export type Exposure = { kind: "email"; value: string } | { kind: "password"; value: string } | { kind: "device" } | { kind: "vault" };
+
+export interface PanicState {
+  started: string | null;
+  exposure: Exposure | null;
+  cutoffAt: string | null;
+  keysRevoked: number;
+  /** The vault key is replaced when you lock (or right after the next unlock). */
+  rekeyPending: boolean;
+  rekeyedAt: string | null;
+  devicesRemoved: string[];
+}
+
+export interface CutoffReport {
+  state: PanicState;
+  /** Agents' MCP servers and sandboxes stopped. */
+  stopped: number;
+  problems: string[];
+}
+
+export interface PanicPlanItem {
+  name: string;
+  kind: string;
+  kindLabel: string;
+  /** "chosen" when you picked the kind. */
+  kindSource: string;
+  why: string[];
+  score: number;
+  changeUrl: string | null;
+  done: boolean;
+}
+
+export interface PanicKeyItem {
+  name: string;
+  kind: string;
+  kindLabel: string;
+  type: string | null;
+  folder: string | null;
+  why: string[];
+  done: boolean;
+}
+
+export interface PanicPlan {
+  exposure: Exposure;
+  email: string | null;
+  accounts: PanicPlanItem[];
+  keys: PanicKeyItem[];
+  started: string | null;
+  done: number;
+  total: number;
 }

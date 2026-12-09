@@ -21,6 +21,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import KeyloAutofill from '../../modules/keylo-autofill';
 import { refreshAutofillIndex } from '../autofill/autofillIndex';
+import { biometricsOnly } from '../keylo';
 import type { Routes } from '../navigation';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
@@ -127,7 +128,7 @@ export default function SetupScreen() {
             <Hero icon="fingerprint" title={`Unlock with ${touch}`} />
             {bio.enrolled ? (
               <>
-                <Para>Keylo already unlocks with {touch}. Your {IOS ? 'passcode' : 'screen lock'} works too, as a backup.</Para>
+                <Para>Keylo already unlocks with {touch}.{biometricsOnly() ? '' : ` Your ${IOS ? 'passcode' : 'screen lock'} works too, as a backup.`}</Para>
                 <Done text={`${touch[0].toUpperCase()}${touch.slice(1)} is ready`} />
               </>
             ) : (

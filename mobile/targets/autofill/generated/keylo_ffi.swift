@@ -1325,6 +1325,15 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func lock() 
     
     /**
+     * Wraps the vault's keys again under a new hardware key, after the app made one with a different
+     * guard (biometrics only, or not): [`PlatformKeys::wrap`] must use the new key and
+     * [`PlatformKeys::unwrap`] still open what the old one wrapped. Checks the new wraps open before
+     * writing them; on an error nothing changed and the app drops the new key. Needs Keylo unlocked
+     * and the person just authenticated (biometrics, so both keys accept it).
+     */
+    func reprotectKey() throws 
+    
+    /**
      * Secrets matching every word of `query` (name, folder, username, type, non-secret fields; never
      * values; "type:login" and "cat:work" narrow), in `folder` or any folder under it.
      */
@@ -1418,6 +1427,26 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func autofillValues(name: String) throws  -> AutofillValues
     
     /**
+     * Applies a held change as it arrived: the looser rules take effect here. The app confirms it's
+     * you first.
+     */
+    func applyHeldChange(id: String) throws 
+    
+    /**
+     * The rule changes waiting for review here: looser rules another device sent, and any rules
+     * changed outside Keylo on this phone. No values. Cheap enough to call for a badge.
+     */
+    func heldChanges() throws  -> [HeldChange]
+    
+    /**
+     * Turns a held folder-rule change down: the folder rules last approved here are put back (and go
+     * to your other devices on the next sync). Not for a secret: one whose change is held is already
+     * blocked here until it's applied or its rules are changed in Keylo on a computer, and re-saving
+     * it stricter would cut every device off from it. The app confirms with the person first.
+     */
+    func rejectHeldChange(id: String) throws 
+    
+    /**
      * iOS's sign-in with the passkey `name`, for `rp_id`; `allow` is the site's list of passkeys it
      * will take (empty: any of its own).
      */
@@ -1481,6 +1510,12 @@ public protocol VaultProtocol: AnyObject, Sendable {
      * first (the identity check), as for deleting secrets on every device.
      */
     func syncApprove(deviceId: String) throws  -> SyncReport
+    
+    /**
+     * The password of the backups sync makes before it deletes secrets on every device (the same on
+     * all your devices). The app confirms it's you first, and shows it only then.
+     */
+    func syncBackupPassword() throws  -> String
     
     /**
      * Whether a store is set.
@@ -1800,6 +1835,20 @@ open func lock()  {try! rustCall() {
 }
     
     /**
+     * Wraps the vault's keys again under a new hardware key, after the app made one with a different
+     * guard (biometrics only, or not): [`PlatformKeys::wrap`] must use the new key and
+     * [`PlatformKeys::unwrap`] still open what the old one wrapped. Checks the new wraps open before
+     * writing them; on an error nothing changed and the app drops the new key. Needs Keylo unlocked
+     * and the person just authenticated (biometrics, so both keys accept it).
+     */
+open func reprotectKey()throws   {try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_reprotect_key(
+            self.uniffiCloneHandle(),$0
+    )
+}
+}
+    
+    /**
      * Secrets matching every word of `query` (name, folder, username, type, non-secret fields; never
      * values; "type:login" and "cat:work" narrow), in `folder` or any folder under it.
      */
@@ -2018,6 +2067,44 @@ open func autofillValues(name: String)throws  -> AutofillValues  {
 }
     
     /**
+     * Applies a held change as it arrived: the looser rules take effect here. The app confirms it's
+     * you first.
+     */
+open func applyHeldChange(id: String)throws   {try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_apply_held_change(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),$0
+    )
+}
+}
+    
+    /**
+     * The rule changes waiting for review here: looser rules another device sent, and any rules
+     * changed outside Keylo on this phone. No values. Cheap enough to call for a badge.
+     */
+open func heldChanges()throws  -> [HeldChange]  {
+    return try  FfiConverterSequenceTypeHeldChange.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_held_changes(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * Turns a held folder-rule change down: the folder rules last approved here are put back (and go
+     * to your other devices on the next sync). Not for a secret: one whose change is held is already
+     * blocked here until it's applied or its rules are changed in Keylo on a computer, and re-saving
+     * it stricter would cut every device off from it. The app confirms with the person first.
+     */
+open func rejectHeldChange(id: String)throws   {try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_reject_held_change(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),$0
+    )
+}
+}
+    
+    /**
      * iOS's sign-in with the passkey `name`, for `rp_id`; `allow` is the site's list of passkeys it
      * will take (empty: any of its own).
      */
@@ -2168,6 +2255,18 @@ open func syncApprove(deviceId: String)throws  -> SyncReport  {
     uniffi_keylo_ffi_fn_method_vault_sync_approve(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(deviceId),$0
+    )
+})
+}
+    
+    /**
+     * The password of the backups sync makes before it deletes secrets on every device (the same on
+     * all your devices). The app confirms it's you first, and shows it only then.
+     */
+open func syncBackupPassword()throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_sync_backup_password(
+            self.uniffiCloneHandle(),$0
     )
 })
 }
@@ -3780,6 +3879,206 @@ public func FfiConverterTypeHealthReport_lower(_ value: HealthReport) -> RustBuf
 }
 
 
+/**
+ * A change to Keylo's rules waiting for review on this phone.
+ */
+public struct HeldChange: Equatable, Hashable {
+    /**
+     * What to pass to [`Vault::apply_held_change`] and [`Vault::reject_held_change`].
+     */
+    public var id: String
+    /**
+     * "secret" (one secret's rules) or "folders" (folder rules; other settings files too).
+     */
+    public var kind: String
+    /**
+     * The secret's path, or the settings file ("categories.json").
+     */
+    public var name: String
+    /**
+     * The device it came from; none when it was changed outside Keylo on this phone.
+     */
+    public var fromDevice: String?
+    /**
+     * When it changed (milliseconds since 1970), if known: when the secret was last changed, or when
+     * the file arrived here.
+     */
+    public var changedMs: Int64?
+    /**
+     * What it changes. Empty when Keylo can't say in rules (a settings file other than folder rules).
+     */
+    public var rules: [HeldRule]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * What to pass to [`Vault::apply_held_change`] and [`Vault::reject_held_change`].
+         */id: String, 
+        /**
+         * "secret" (one secret's rules) or "folders" (folder rules; other settings files too).
+         */kind: String, 
+        /**
+         * The secret's path, or the settings file ("categories.json").
+         */name: String, 
+        /**
+         * The device it came from; none when it was changed outside Keylo on this phone.
+         */fromDevice: String?, 
+        /**
+         * When it changed (milliseconds since 1970), if known: when the secret was last changed, or when
+         * the file arrived here.
+         */changedMs: Int64?, 
+        /**
+         * What it changes. Empty when Keylo can't say in rules (a settings file other than folder rules).
+         */rules: [HeldRule]) {
+        self.id = id
+        self.kind = kind
+        self.name = name
+        self.fromDevice = fromDevice
+        self.changedMs = changedMs
+        self.rules = rules
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension HeldChange: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHeldChange: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HeldChange {
+        return
+            try HeldChange(
+                id: FfiConverterString.read(from: &buf), 
+                kind: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                fromDevice: FfiConverterOptionString.read(from: &buf), 
+                changedMs: FfiConverterOptionInt64.read(from: &buf), 
+                rules: FfiConverterSequenceTypeHeldRule.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: HeldChange, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterOptionString.write(value.fromDevice, into: &buf)
+        FfiConverterOptionInt64.write(value.changedMs, into: &buf)
+        FfiConverterSequenceTypeHeldRule.write(value.rules, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHeldChange_lift(_ buf: RustBuffer) throws -> HeldChange {
+    return try FfiConverterTypeHeldChange.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHeldChange_lower(_ value: HeldChange) -> RustBuffer {
+    return FfiConverterTypeHeldChange.lower(value)
+}
+
+
+/**
+ * One rule a held change would change.
+ */
+public struct HeldRule: Equatable, Hashable {
+    /**
+     * The secret or folder it's for ("work/aws/console", "work").
+     */
+    public var subject: String
+    /**
+     * Which rule: "Sites", "Tools" or "Only in the Keylo app".
+     */
+    public var rule: String
+    /**
+     * What applies here now, in words.
+     */
+    public var now: String
+    /**
+     * What the other device sent, in words.
+     */
+    public var proposed: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The secret or folder it's for ("work/aws/console", "work").
+         */subject: String, 
+        /**
+         * Which rule: "Sites", "Tools" or "Only in the Keylo app".
+         */rule: String, 
+        /**
+         * What applies here now, in words.
+         */now: String, 
+        /**
+         * What the other device sent, in words.
+         */proposed: String) {
+        self.subject = subject
+        self.rule = rule
+        self.now = now
+        self.proposed = proposed
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension HeldRule: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHeldRule: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HeldRule {
+        return
+            try HeldRule(
+                subject: FfiConverterString.read(from: &buf), 
+                rule: FfiConverterString.read(from: &buf), 
+                now: FfiConverterString.read(from: &buf), 
+                proposed: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: HeldRule, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.subject, into: &buf)
+        FfiConverterString.write(value.rule, into: &buf)
+        FfiConverterString.write(value.now, into: &buf)
+        FfiConverterString.write(value.proposed, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHeldRule_lift(_ buf: RustBuffer) throws -> HeldRule {
+    return try FfiConverterTypeHeldRule.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHeldRule_lower(_ value: HeldRule) -> RustBuffer {
+    return FfiConverterTypeHeldRule.lower(value)
+}
+
+
 public struct ImportItem: Equatable, Hashable {
     public var name: String
     public var username: String?
@@ -4001,6 +4300,11 @@ public struct MobileSettings: Equatable, Hashable {
      * "system", "light" or "dark".
      */
     public var mode: String
+    /**
+     * Unlock with biometrics only (no passcode or screen lock fallback). The app's hardware key is
+     * what enforces it: the app re-protects the key ([`Vault::reprotect_key`]) before saving this.
+     */
+    public var requireBiometrics: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -4016,11 +4320,16 @@ public struct MobileSettings: Equatable, Hashable {
          */theme: String, 
         /**
          * "system", "light" or "dark".
-         */mode: String) {
+         */mode: String, 
+        /**
+         * Unlock with biometrics only (no passcode or screen lock fallback). The app's hardware key is
+         * what enforces it: the app re-protects the key ([`Vault::reprotect_key`]) before saving this.
+         */requireBiometrics: Bool) {
         self.lockAfterSeconds = lockAfterSeconds
         self.clipboardClearSeconds = clipboardClearSeconds
         self.theme = theme
         self.mode = mode
+        self.requireBiometrics = requireBiometrics
     }
 
     
@@ -4042,7 +4351,8 @@ public struct FfiConverterTypeMobileSettings: FfiConverterRustBuffer {
                 lockAfterSeconds: FfiConverterUInt32.read(from: &buf), 
                 clipboardClearSeconds: FfiConverterUInt32.read(from: &buf), 
                 theme: FfiConverterString.read(from: &buf), 
-                mode: FfiConverterString.read(from: &buf)
+                mode: FfiConverterString.read(from: &buf), 
+                requireBiometrics: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -4051,6 +4361,7 @@ public struct FfiConverterTypeMobileSettings: FfiConverterRustBuffer {
         FfiConverterUInt32.write(value.clipboardClearSeconds, into: &buf)
         FfiConverterString.write(value.theme, into: &buf)
         FfiConverterString.write(value.mode, into: &buf)
+        FfiConverterBool.write(value.requireBiometrics, into: &buf)
     }
 }
 
@@ -6668,6 +6979,56 @@ fileprivate struct FfiConverterSequenceTypeHealthFinding: FfiConverterRustBuffer
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeHeldChange: FfiConverterRustBuffer {
+    typealias SwiftType = [HeldChange]
+
+    public static func write(_ value: [HeldChange], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeHeldChange.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [HeldChange] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [HeldChange]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeHeldChange.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeHeldRule: FfiConverterRustBuffer {
+    typealias SwiftType = [HeldRule]
+
+    public static func write(_ value: [HeldRule], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeHeldRule.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [HeldRule] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [HeldRule]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeHeldRule.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeImportItem: FfiConverterRustBuffer {
     typealias SwiftType = [ImportItem]
 
@@ -7040,6 +7401,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_lock() != 8833) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_keylo_ffi_checksum_method_vault_reprotect_key() != 46529) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_keylo_ffi_checksum_method_vault_search() != 738) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7091,6 +7455,15 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_autofill_values() != 18716) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_keylo_ffi_checksum_method_vault_apply_held_change() != 45826) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_held_changes() != 63886) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_reject_held_change() != 49765) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_keylo_ffi_checksum_method_vault_passkey_assert() != 30052) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7122,6 +7495,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_sync_approve() != 21406) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_sync_backup_password() != 5880) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_sync_connected() != 2182) {

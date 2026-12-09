@@ -148,7 +148,9 @@ files in the folder you picked. See [Privacy](/privacy/).
 ## The sync status
 
 The desktop app's footer shows the sync status, such as **Synced 2 min ago**, **Syncing…**,
-**Sync held** or **Sync failed**. Click it to open **Settings → Sync**.
+**Sync held** or **Sync failed**. It also says when something needs you: **2 rule changes to
+review**, **Waiting for approval** (this device isn't approved yet) or **1 device asking to join**.
+Click it to open **Settings → Sync**.
 `keylo sync status` shows the folder, the devices and the last result.
 
 **Settings → Sync** lists your devices. Some may be marked:
@@ -187,7 +189,8 @@ device works like this:
 - **A change that makes rules looser waits for your review on this device.** For example, a wider or
   removed allowlist, a folder's rules removed, or turning app only off. The app shows the
   **Review** banner for settings changed outside Keylo, and the sync result says how many changes
-  wait. Until you accept, the rules you last approved here still apply, and agents can't use a
+  wait. On a phone or tablet, **Settings → Sync** shows a count, and **Rule changes to review** lists
+  each one (see [the mobile app](/docs/mobile-app/#review-rule-changes-from-your-other-devices)). Until you accept, the rules you last approved here still apply, and agents can't use a
   secret whose change waits.
 
 Why ask again? A device you trust could be one that malware took over. It can't loosen your rules
@@ -231,7 +234,7 @@ one is held on the device that made it.
 The backups are in the `sync-backups` folder of [Keylo's data folder](/docs/reference/configuration/).
 Each is a regular Keylo backup: restore it in **Settings → Backup**. Its password is your sync
 **backup password**. Keylo shows it after checking it's you: `keylo sync backup-password`, or in
-**Settings → Sync**. If you set up sync before this version, it's the same as your old linking code.
+**Settings → Sync** in the desktop app or on your phone. If you set up sync before this version, it's the same as your old linking code.
 
 ## Removing a device
 

@@ -30,6 +30,8 @@ mod autofill;
 pub use autofill::*;
 mod passkey;
 pub use passkey::*;
+mod held;
+pub use held::*;
 
 // ---------------------------------------------------------------------------------------------
 // Errors
@@ -276,11 +278,14 @@ pub struct MobileSettings {
     pub theme: String,
     /// "system", "light" or "dark".
     pub mode: String,
+    /// Unlock with biometrics only (no passcode or screen lock fallback). The app's hardware key is
+    /// what enforces it: the app re-protects the key ([`Vault::reprotect_key`]) before saving this.
+    pub require_biometrics: bool,
 }
 
 impl Default for MobileSettings {
     fn default() -> Self {
-        MobileSettings { lock_after_seconds: 60, clipboard_clear_seconds: 30, theme: "quietviolet".into(), mode: "system".into() }
+        MobileSettings { lock_after_seconds: 60, clipboard_clear_seconds: 30, theme: "quietviolet".into(), mode: "system".into(), require_biometrics: false }
     }
 }
 
@@ -367,6 +372,21 @@ impl Vault {
         let _g = GATE.lock().unwrap();
         installed().vault.lock();
         UNLOCKED.store(false, Ordering::SeqCst);
+    }
+
+    /// Wraps the vault's keys again under a new hardware key, after the app made one with a different
+    /// guard (biometrics only, or not): [`PlatformKeys::wrap`] must use the new key and
+    /// [`PlatformKeys::unwrap`] still open what the old one wrapped. Checks the new wraps open before
+    /// writing them; on an error nothing changed and the app drops the new key. Needs Keylo unlocked
+    /// and the person just authenticated (biometrics, so both keys accept it).
+    pub fn reprotect_key(&self) -> Result<()> {
+        let _g = GATE.lock().unwrap();
+        ensure_unlocked()?;
+        *KEY_REFUSAL.lock().unwrap() = None;
+        installed().vault.reprotect().map_err(|e| match KEY_REFUSAL.lock().unwrap().take() {
+            Some(message) => KeyloError::KeyUnavailable { message },
+            None => e.into(),
+        })
     }
 
     /// Every secret, sorted by path. No values.

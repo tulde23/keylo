@@ -377,6 +377,11 @@ const DEFINITIONS = {
       ret: FfiType.RustBuffer,
       hasRustCallStatus: true,
     },
+    "uniffi_keylo_ffi_fn_method_vault_apply_held_change": {
+      args: [FfiType.Handle, FfiType.RustBuffer],
+      ret: FfiType.Void,
+      hasRustCallStatus: true,
+    },
     "uniffi_keylo_ffi_fn_method_vault_autofill_card": {
       args: [FfiType.Handle, FfiType.RustBuffer],
       ret: FfiType.RustBuffer,
@@ -463,6 +468,11 @@ const DEFINITIONS = {
       hasRustCallStatus: true,
     },
     "uniffi_keylo_ffi_fn_method_vault_folders": {
+      args: [FfiType.Handle],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_held_changes": {
       args: [FfiType.Handle],
       ret: FfiType.RustBuffer,
       hasRustCallStatus: true,
@@ -562,6 +572,16 @@ const DEFINITIONS = {
       ret: FfiType.RustBuffer,
       hasRustCallStatus: true,
     },
+    "uniffi_keylo_ffi_fn_method_vault_reject_held_change": {
+      args: [FfiType.Handle, FfiType.RustBuffer],
+      ret: FfiType.Void,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_reprotect_key": {
+      args: [FfiType.Handle],
+      ret: FfiType.Void,
+      hasRustCallStatus: true,
+    },
     "uniffi_keylo_ffi_fn_method_vault_resolve_conflict": {
       args: [FfiType.Handle, FfiType.RustBuffer, FfiType.Int8],
       ret: FfiType.Void,
@@ -604,6 +624,11 @@ const DEFINITIONS = {
     },
     "uniffi_keylo_ffi_fn_method_vault_sync_approve": {
       args: [FfiType.Handle, FfiType.RustBuffer],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_sync_backup_password": {
+      args: [FfiType.Handle],
       ret: FfiType.RustBuffer,
       hasRustCallStatus: true,
     },
@@ -777,6 +802,11 @@ const DEFINITIONS = {
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
     },
+    "uniffi_keylo_ffi_checksum_method_vault_apply_held_change": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
     "uniffi_keylo_ffi_checksum_method_vault_autofill_card": {
       args: [],
       ret: FfiType.UInt16,
@@ -863,6 +893,11 @@ const DEFINITIONS = {
       hasRustCallStatus: false,
     },
     "uniffi_keylo_ffi_checksum_method_vault_folders": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_held_changes": {
       args: [],
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
@@ -962,6 +997,16 @@ const DEFINITIONS = {
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
     },
+    "uniffi_keylo_ffi_checksum_method_vault_reject_held_change": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_reprotect_key": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
     "uniffi_keylo_ffi_checksum_method_vault_resolve_conflict": {
       args: [],
       ret: FfiType.UInt16,
@@ -1003,6 +1048,11 @@ const DEFINITIONS = {
       hasRustCallStatus: false,
     },
     "uniffi_keylo_ffi_checksum_method_vault_sync_approve": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_sync_backup_password": {
       args: [],
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
@@ -1285,6 +1335,7 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_fn_method_syncfolder_create_dir(uniffiSelf: bigint, dir: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_keylo_ffi_fn_constructor_vault_new(dataDir: Uint8Array, keys: bigint, uniffi_out_err: UniffiRustCallStatus): bigint;
     uniffi_keylo_ffi_fn_method_vault_add(uniffiSelf: bigint, input: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_apply_held_change(uniffiSelf: bigint, id: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_keylo_ffi_fn_method_vault_autofill_card(uniffiSelf: bigint, name: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_autofill_cards(uniffiSelf: bigint, query: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_autofill_index(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
@@ -1303,6 +1354,7 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_fn_method_vault_exchange_import_plan(uniffiSelf: bigint, json: Uint8Array, folder: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_field_value(uniffiSelf: bigint, name: Uint8Array, fieldId: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_folders(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_held_changes(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_icon_image(uniffiSelf: bigint, name: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_import_plan(uniffiSelf: bigint, path: Uint8Array, folder: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_import_run(uniffiSelf: bigint, path: Uint8Array, folder: Uint8Array, replace: number, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
@@ -1322,6 +1374,8 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_fn_method_vault_password_check(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_pinned(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_recent(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_reject_held_change(uniffiSelf: bigint, id: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
+    uniffi_keylo_ffi_fn_method_vault_reprotect_key(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_keylo_ffi_fn_method_vault_resolve_conflict(uniffiSelf: bigint, copy: Uint8Array, keepCopy: number, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_keylo_ffi_fn_method_vault_search(uniffiSelf: bigint, query: Uint8Array, folder: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_secret(uniffiSelf: bigint, name: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
@@ -1331,6 +1385,7 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_fn_method_vault_settings(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_status(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_sync_approve(uniffiSelf: bigint, deviceId: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_sync_backup_password(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_sync_connected(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): number;
     uniffi_keylo_ffi_fn_method_vault_sync_delete_missing(uniffiSelf: bigint, count: number, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_sync_disconnect(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): void;
@@ -1365,6 +1420,7 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_checksum_method_syncfolder_create_dir(): number;
     uniffi_keylo_ffi_checksum_constructor_vault_new(): number;
     uniffi_keylo_ffi_checksum_method_vault_add(): number;
+    uniffi_keylo_ffi_checksum_method_vault_apply_held_change(): number;
     uniffi_keylo_ffi_checksum_method_vault_autofill_card(): number;
     uniffi_keylo_ffi_checksum_method_vault_autofill_cards(): number;
     uniffi_keylo_ffi_checksum_method_vault_autofill_index(): number;
@@ -1383,6 +1439,7 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_checksum_method_vault_exchange_import_plan(): number;
     uniffi_keylo_ffi_checksum_method_vault_field_value(): number;
     uniffi_keylo_ffi_checksum_method_vault_folders(): number;
+    uniffi_keylo_ffi_checksum_method_vault_held_changes(): number;
     uniffi_keylo_ffi_checksum_method_vault_icon_image(): number;
     uniffi_keylo_ffi_checksum_method_vault_import_plan(): number;
     uniffi_keylo_ffi_checksum_method_vault_import_run(): number;
@@ -1402,6 +1459,8 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_checksum_method_vault_password_check(): number;
     uniffi_keylo_ffi_checksum_method_vault_pinned(): number;
     uniffi_keylo_ffi_checksum_method_vault_recent(): number;
+    uniffi_keylo_ffi_checksum_method_vault_reject_held_change(): number;
+    uniffi_keylo_ffi_checksum_method_vault_reprotect_key(): number;
     uniffi_keylo_ffi_checksum_method_vault_resolve_conflict(): number;
     uniffi_keylo_ffi_checksum_method_vault_search(): number;
     uniffi_keylo_ffi_checksum_method_vault_secret(): number;
@@ -1411,6 +1470,7 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_checksum_method_vault_settings(): number;
     uniffi_keylo_ffi_checksum_method_vault_status(): number;
     uniffi_keylo_ffi_checksum_method_vault_sync_approve(): number;
+    uniffi_keylo_ffi_checksum_method_vault_sync_backup_password(): number;
     uniffi_keylo_ffi_checksum_method_vault_sync_connected(): number;
     uniffi_keylo_ffi_checksum_method_vault_sync_delete_missing(): number;
     uniffi_keylo_ffi_checksum_method_vault_sync_disconnect(): number;

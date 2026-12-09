@@ -677,6 +677,10 @@ impl SecretStore {
         if policy::enabled_in(&self.data_dir) {
             let _ = policy::set_secret_policy_in(&self.data_dir, name.trim(), None);
         }
+        // Best effort too: its account kind and reset link (crate::account_kind).
+        if let Err(e) = crate::account_kind::AccountSettings::load(&self.data_dir).remove_secret(&path) {
+            crate::diag::warn("store", format!("couldn't drop the account kind of '{path}': {e}"));
+        }
         Ok(true)
     }
 

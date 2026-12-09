@@ -73,8 +73,9 @@ public class KeyloKeysModule: Module {
       KeyloHardwareKey.isDeviceSecure
     }
 
-    AsyncFunction("authenticate") { (reason: String, promise: Promise) in
-      self.key.authenticate(reason: reason) { result in
+    /// `biometricsOnly`: Face ID or Touch ID only, no passcode (nil: as the key is guarded).
+    AsyncFunction("authenticate") { (reason: String, biometricsOnly: Bool?, promise: Promise) in
+      self.key.authenticate(reason: reason, biometricsOnly: biometricsOnly) { result in
         switch result {
         case .success: promise.resolve(true)
         case .failure(let e): promise.reject(KeyloKeysModule.exception(e))
@@ -84,6 +85,29 @@ public class KeyloKeysModule: Module {
 
     Function("endSession") {
       self.key.endSession()
+    }
+
+    /// Whether the key opens only with Face ID or Touch ID (Settings → Require biometrics).
+    Function("biometricsOnly") { () -> Bool in
+      self.key.biometricsOnly
+    }
+
+    /// Changing that: a new key guarded the new way, which `wrap` uses until committed or aborted.
+    Function("prepareKey") { (biometricsOnly: Bool) throws -> Bool in
+      do { try self.key.prepareKey(biometricsOnly: biometricsOnly) } catch let e as KeyloKeyError { throw KeyloKeysModule.exception(e) }
+      return true
+    }
+
+    /// The vault's keys are wrapped under the new key: keep it, delete the old one.
+    Function("commitKey") { () -> Bool in
+      self.key.commitKey()
+      return true
+    }
+
+    /// The change failed: delete the new key.
+    Function("abortKey") { () -> Bool in
+      self.key.abortKey()
+      return true
     }
 
     Function("wrap") { (plain: String) throws -> String in

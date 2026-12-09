@@ -211,9 +211,14 @@ deleted when Keylo locks, when your screen locks, and by any Keylo program (or t
 within 30 seconds) once it has run out. While it exists, a program running as you can unseal it the
 way Keylo does. That's the cost of not typing the passphrase for every command.
 
-Changing the passphrase re-wraps the same vault key; it doesn't re-encrypt the vault. So a copy of
-`keylo.db` taken earlier still opens with the old passphrase (and your OS account). If an old
-passphrase leaked and someone may have a copy of the vault file, change the secrets in it.
+Setting or changing the passphrase replaces the vault key: Keylo makes a new random key, encrypts
+every value and every row's details again with keys derived from it, signs the integrity record
+again, and wipes the old ciphertext from the file (`VACUUM` with `secure_delete`), all in one
+transaction. The Windows Hello or Touch ID wrap is removed, since it wrapped the old key, and you
+set it up again. A copy of `keylo.db` taken earlier still opens with the old passphrase (and your OS
+account), but holds nothing saved after. If an old passphrase leaked and someone may have a copy, use
+the [panic button](/docs/panic-button/) and change the secrets in it. Removing the passphrase keeps
+the key and only drops the passphrase wrap.
 
 With a passphrase set, you can turn on **Unlock with Windows Hello** or **Unlock with Touch ID**. The
 vault key is wrapped a second way, under a key the gesture releases from the TPM (Windows Hello's

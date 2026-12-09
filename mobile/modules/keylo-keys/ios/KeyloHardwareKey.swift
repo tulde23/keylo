@@ -22,23 +22,85 @@ enum KeyloKeyError: Error {
 /// only the public key). Where there's none (the Simulator), a random AES-256 key in the Keychain
 /// behind the same check. Both this-device-only.
 ///
+/// Biometrics only (Settings → Require biometrics): the key's access control is `.biometryCurrentSet`
+/// instead of `.userPresence`, so the passcode can't open it, and enrolling or removing a face or
+/// finger makes it unusable for good. Changing the choice makes a new key (`prepareKey`), the vault's
+/// keys are wrapped again under it, then the old key is deleted (`commitKey`). The two keys live in
+/// two slots: slot 0 (the original tag, passcode allowed) and slot 1 (biometrics only). Which one is
+/// in use is kept in the App Group's defaults, shared with the extension; with nothing kept (a fresh
+/// install) it's slot 0. While both exist, unwrapping tries the other when the one in use can't open
+/// something, so an interrupted change still opens.
+///
 /// Sharing with the extension: both targets list `$(AppIdentifierPrefix)dev.keylo.app` first in
 /// keychain-access-groups. That is the app's own default group (its application identifier), so keys
 /// made before the extension existed are already in it. The vault lives in the App Group container;
 /// the app moves it there from Application Support on its first run after the update.
 final class KeyloHardwareKey {
-  private let tag = "dev.keylo.app.vault-wrap".data(using: .utf8)!
-  private let service = "dev.keylo.app.vault-wrap"
+  private static let baseName = "dev.keylo.app.vault-wrap"
+  private static let biometricsKey = "keylo.biometricsOnly"
   private let algorithm = SecKeyAlgorithm.eciesEncryptionCofactorVariableIVX963SHA256AESGCM
   /// The Keychain group shared with the extension (Info.plist `KeyloKeychainGroup`), if set.
   private let accessGroup: String?
   /// The App Group shared with the extension (Info.plist `KeyloAppGroup`), if set.
   private let appGroup: String?
   private var context: LAContext?
+  /// While the guard is being changed: the slot of the new key, which `wrap` uses.
+  private var pendingSlot: Int?
 
   init(bundle: Bundle = .main) {
     accessGroup = KeyloHardwareKey.setting(bundle, "KeyloKeychainGroup")
     appGroup = KeyloHardwareKey.setting(bundle, "KeyloAppGroup")
+  }
+
+  // MARK: - Slots
+
+  /// Shared with the extension through the App Group, where there is one.
+  private var defaults: UserDefaults { appGroup.flatMap { UserDefaults(suiteName: $0) } ?? .standard }
+
+  /// Whether the key in use opens only with biometrics (no passcode).
+  var biometricsOnly: Bool { defaults.bool(forKey: KeyloHardwareKey.biometricsKey) }
+
+  /// Slot 1 holds the biometrics-only key, slot 0 the one the passcode opens too.
+  private var currentSlot: Int { biometricsOnly ? 1 : 0 }
+
+  private func tag(_ slot: Int) -> Data { name(slot).data(using: .utf8)! }
+  private func service(_ slot: Int) -> String { name(slot) }
+  private func name(_ slot: Int) -> String { slot == 0 ? KeyloHardwareKey.baseName : "\(KeyloHardwareKey.baseName).\(slot)" }
+
+  /// Makes a new key guarded by biometrics only (or not), for `wrap` to use until `commitKey` or
+  /// `abortKey`. Call right after `authenticate(…, biometricsOnly: true)`.
+  func prepareKey(biometricsOnly: Bool) throws {
+    let slot = biometricsOnly ? 1 : 0
+    if slot == currentSlot { throw KeyloKeyError.failed("Keylo's key already works that way.") }
+    let enclave = useSecureEnclave()
+    deleteKey(slot)
+    if enclave {
+      _ = try enclaveKey(slot: slot, create: true)
+    } else {
+      _ = try keychainKey(slot: slot, create: true)
+    }
+    pendingSlot = slot
+  }
+
+  /// The vault's keys are wrapped under the new key: use it from now on and delete the old one.
+  func commitKey() {
+    guard let slot = pendingSlot else { return }
+    let old = currentSlot
+    defaults.set(slot == 1, forKey: KeyloHardwareKey.biometricsKey)
+    pendingSlot = nil
+    deleteKey(old)
+  }
+
+  /// The change didn't happen: delete the new key, keep the old one.
+  func abortKey() {
+    guard let slot = pendingSlot else { return }
+    pendingSlot = nil
+    deleteKey(slot)
+  }
+
+  private func deleteKey(_ slot: Int) {
+    SecItemDelete(scoped([kSecClass as String: kSecClassKey, kSecAttrApplicationTag as String: tag(slot)]) as CFDictionary)
+    SecItemDelete(scoped([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service(slot)]) as CFDictionary)
   }
 
   /// An Info.plist value, ignoring one Xcode left unexpanded.
@@ -118,16 +180,19 @@ final class KeyloHardwareKey {
   // MARK: - Authentication
 
   /// Asks once (Face ID, Touch ID or the passcode) and keeps the evaluated context, so the unwrap that
-  /// follows doesn't ask again.
-  func authenticate(reason: String, completion: @escaping (Result<Void, KeyloKeyError>) -> Void) {
+  /// follows doesn't ask again. Biometrics only (the key's setting, unless `biometricsOnly` says):
+  /// Face ID or Touch ID, with no passcode button.
+  func authenticate(reason: String, biometricsOnly: Bool? = nil, completion: @escaping (Result<Void, KeyloKeyError>) -> Void) {
     let ctx = LAContext()
-    ctx.localizedFallbackTitle = "Use Passcode"
-    ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { ok, error in
+    let strict = biometricsOnly ?? self.biometricsOnly
+    ctx.localizedFallbackTitle = strict ? "" : "Use Passcode"
+    let policy: LAPolicy = strict ? .deviceOwnerAuthenticationWithBiometrics : .deviceOwnerAuthentication
+    ctx.evaluatePolicy(policy, localizedReason: reason) { ok, error in
       if ok {
         self.context?.invalidate()
         self.context = ctx
         completion(.success(()))
-      } else if let e = error as? LAError, [.userCancel, .systemCancel, .appCancel].contains(e.code) {
+      } else if let e = error as? LAError, [.userCancel, .systemCancel, .appCancel, .userFallback].contains(e.code) {
         completion(.failure(.canceled))
       } else {
         completion(.failure(.unavailable(error?.localizedDescription ?? "Couldn't confirm it's you.")))
@@ -164,14 +229,15 @@ final class KeyloHardwareKey {
     #if targetEnvironment(simulator)
       return false
     #else
-      if keychainKeyExists() { return false }
+      if keychainKeyExists(currentSlot) || keychainKeyExists(1 - currentSlot) { return false }
       return SecureEnclave.isAvailable
     #endif
   }
 
   func wrap(_ plain: Data) throws -> Data {
+    let slot = pendingSlot ?? currentSlot
     if useSecureEnclave() {
-      let priv = try enclaveKey(create: true)
+      let priv = try enclaveKey(slot: slot, create: true)
       guard let pub = SecKeyCopyPublicKey(priv) else { throw KeyloKeyError.failed("No public key.") }
       var err: Unmanaged<CFError>?
       guard let out = SecKeyCreateEncryptedData(pub, algorithm, plain as CFData, &err) else {
@@ -179,13 +245,33 @@ final class KeyloHardwareKey {
       }
       return out as Data
     }
-    let key = try keychainKey(create: true)
+    let key = try keychainKey(slot: slot, create: true)
     return try AES.GCM.seal(plain, using: key).combined!
   }
 
+  /// Opens with the key in use; when that can't, with the other slot's key if there is one (a guard
+  /// change in progress, or one interrupted after the vault's keys were wrapped again).
   func unwrap(_ wrapped: Data) throws -> Data {
+    do {
+      return try unwrap(wrapped, slot: currentSlot)
+    } catch KeyloKeyError.canceled {
+      throw KeyloKeyError.canceled
+    } catch {
+      let other = 1 - currentSlot
+      guard keyExists(other), let out = try? unwrap(wrapped, slot: other) else { throw error }
+      return out
+    }
+  }
+
+  private func keyExists(_ slot: Int) -> Bool {
+    let query = scoped([kSecClass as String: kSecClassKey, kSecAttrApplicationTag as String: tag(slot)])
+    let status = SecItemCopyMatching(query as CFDictionary, nil)
+    return status == errSecSuccess || status == errSecInteractionNotAllowed || keychainKeyExists(slot)
+  }
+
+  private func unwrap(_ wrapped: Data, slot: Int) throws -> Data {
     if useSecureEnclave() {
-      let priv = try enclaveKey(create: false)
+      let priv = try enclaveKey(slot: slot, create: false)
       var err: Unmanaged<CFError>?
       guard let out = SecKeyCreateDecryptedData(priv, algorithm, wrapped as CFData, &err) else {
         let e = err!.takeRetainedValue()
@@ -193,7 +279,7 @@ final class KeyloHardwareKey {
       }
       return out as Data
     }
-    let key = try keychainKey(create: false)
+    let key = try keychainKey(slot: slot, create: false)
     do {
       return try AES.GCM.open(AES.GCM.SealedBox(combined: wrapped), using: key)
     } catch {
@@ -203,11 +289,15 @@ final class KeyloHardwareKey {
 
   // MARK: - Secure Enclave
 
-  private func enclaveKey(create: Bool) throws -> SecKey {
+  /// The access control for a slot's key: biometrics only (and invalidated when they change), or
+  /// Face ID, Touch ID or the passcode.
+  private func presence(_ slot: Int) -> SecAccessControlCreateFlags { slot == 1 ? .biometryCurrentSet : .userPresence }
+
+  private func enclaveKey(slot: Int, create: Bool) throws -> SecKey {
     let ctx = try authenticatedContext()
     let query = scoped([
       kSecClass as String: kSecClassKey,
-      kSecAttrApplicationTag as String: tag,
+      kSecAttrApplicationTag as String: tag(slot),
       kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
       kSecReturnRef as String: true,
       kSecUseAuthenticationContext as String: ctx,
@@ -220,7 +310,7 @@ final class KeyloHardwareKey {
     }
     var acErr: Unmanaged<CFError>?
     guard let access = SecAccessControlCreateWithFlags(
-      nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly, [.privateKeyUsage, .userPresence], &acErr)
+      nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly, [.privateKeyUsage, presence(slot)], &acErr)
     else { throw KeyloKeyError.failed("Couldn't describe the key's protection.") }
     let attributes = scoped([
       kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
@@ -229,7 +319,7 @@ final class KeyloHardwareKey {
       kSecUseAuthenticationContext as String: ctx,
       kSecPrivateKeyAttrs as String: scoped([
         kSecAttrIsPermanent as String: true,
-        kSecAttrApplicationTag as String: tag,
+        kSecAttrApplicationTag as String: tag(slot),
         kSecAttrAccessControl as String: access,
       ]),
     ])
@@ -242,12 +332,12 @@ final class KeyloHardwareKey {
 
   // MARK: - Keychain fallback (no Secure Enclave)
 
-  private func keychainKeyExists() -> Bool {
+  private func keychainKeyExists(_ slot: Int) -> Bool {
     let ctx = LAContext()
     ctx.interactionNotAllowed = true
     let query = scoped([
       kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: service,
+      kSecAttrService as String: service(slot),
       kSecUseAuthenticationContext as String: ctx,
     ])
     let status = SecItemCopyMatching(query as CFDictionary, nil)
@@ -255,11 +345,11 @@ final class KeyloHardwareKey {
     return status == errSecSuccess || status == errSecInteractionNotAllowed
   }
 
-  private func keychainKey(create: Bool) throws -> SymmetricKey {
+  private func keychainKey(slot: Int, create: Bool) throws -> SymmetricKey {
     let ctx = try authenticatedContext()
     let query = scoped([
       kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: service,
+      kSecAttrService as String: service(slot),
       kSecReturnData as String: true,
       kSecUseAuthenticationContext as String: ctx,
     ])
@@ -271,13 +361,13 @@ final class KeyloHardwareKey {
     }
     var acErr: Unmanaged<CFError>?
     guard let access = SecAccessControlCreateWithFlags(
-      nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.userPresence], &acErr)
+      nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [presence(slot)], &acErr)
     else { throw KeyloKeyError.failed("Couldn't describe the key's protection.") }
     let key = SymmetricKey(size: .bits256)
     let raw = key.withUnsafeBytes { Data($0) }
     let add = scoped([
       kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: service,
+      kSecAttrService as String: service(slot),
       kSecAttrAccount as String: "vault-wrap",
       kSecValueData as String: raw,
       kSecAttrAccessControl as String: access,

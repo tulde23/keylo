@@ -47,12 +47,21 @@ class KeyFailedException(message: String, cause: Throwable?) : CodedException("E
  * Also the clipboard: copies marked sensitive (kept out of the clipboard preview) and cleared after a
  * while, even when Keylo is in the background or was closed (an alarm, [KeyloAlarmReceiver]).
  *
+ * Biometrics only (Settings → Require biometrics): a key usable only after a strong biometric (no
+ * screen lock), invalidated when a fingerprint or face is added. Changing the choice makes a new key
+ * under a second alias ([prepareKey]), the vault's keys are wrapped again under it, then the old key
+ * is deleted ([commitKey]). Alias "…vault-wrap" is the one the screen lock opens too, "…vault-wrap.1"
+ * the biometrics-only one; which is in use is kept in the module's preferences. While both exist,
+ * unwrapping tries the other when the one in use can't open something.
+ *
  * And the screen: Keylo's window is kept out of screenshots, screen recordings and the recent-apps
  * preview (FLAG_SECURE; not in a debug build), and `scheduleLock` tells the app when it's been away
  * long enough to lock, even if it's never brought back.
  */
 class KeyloKeysModule : Module() {
-  private val alias = "dev.keylo.app.vault-wrap"
+  private val baseAlias = "dev.keylo.app.vault-wrap"
+  /** While the guard is being changed: the slot of the new key, which `wrap` uses. */
+  private var pendingSlot: Int? = null
   private val validitySeconds = 15
   private val main = Handler(Looper.getMainLooper())
   private val lockTimer = Runnable { lockDue() }
@@ -109,22 +118,58 @@ class KeyloKeysModule : Module() {
 
     Function("wrap") { plain: String ->
       val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-      guarded { cipher.init(Cipher.ENCRYPT_MODE, key(create = true)) }
+      guarded { cipher.init(Cipher.ENCRYPT_MODE, key(pendingSlot ?: currentSlot(), create = true)) }
       val body = cipher.doFinal(Base64.decode(plain, Base64.NO_WRAP))
       Base64.encodeToString(cipher.iv + body, Base64.NO_WRAP)
     }
 
+    /** Opens with the key in use; when that can't, with the other slot's key if there is one. */
     Function("unwrap") { wrapped: String ->
       val data = Base64.decode(wrapped, Base64.NO_WRAP)
       if (data.size < 12 + 16) throw KeyFailedException("Keylo's wrapped key is damaged.", null)
-      val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-      guarded { cipher.init(Cipher.DECRYPT_MODE, key(create = false), GCMParameterSpec(128, data, 0, 12)) }
       val plain = try {
-        cipher.doFinal(data, 12, data.size - 12)
-      } catch (e: Exception) {
-        throw KeyFailedException("Keylo's vault key didn't unwrap: ${e.message}", e)
+        open(data, currentSlot())
+      } catch (e: CodedException) {
+        val other = 1 - currentSlot()
+        if (!keyExists(other)) throw e
+        try { open(data, other) } catch (_: Exception) { throw e }
       }
       Base64.encodeToString(plain, Base64.NO_WRAP)
+    }
+
+    /** Whether the key opens only with a strong biometric (Settings → Require biometrics). */
+    Function("biometricsOnly") { currentSlot() == 1 }
+
+    /** Changing that: a new key guarded the new way, which `wrap` uses until committed or aborted. */
+    Function("prepareKey") { biometricsOnly: Boolean ->
+      val slot = if (biometricsOnly) 1 else 0
+      if (slot == currentSlot()) throw KeyFailedException("Keylo's key already works that way.", null)
+      if (biometricsOnly && Build.VERSION.SDK_INT < 30) throw KeyUnavailableException("Requiring biometrics needs Android 11 or later.")
+      val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+      if (ks.containsAlias(alias(slot))) ks.deleteEntry(alias(slot))
+      guarded { key(slot, create = true) }
+      pendingSlot = slot
+      true
+    }
+
+    /** The vault's keys are wrapped under the new key: keep it, delete the old one. */
+    Function("commitKey") {
+      pendingSlot?.let { slot ->
+        val old = currentSlot()
+        prefs(context).edit().putBoolean(BIOMETRICS_ONLY, slot == 1).commit()
+        pendingSlot = null
+        deleteKey(old)
+      }
+      true
+    }
+
+    /** The change failed: delete the new key. */
+    Function("abortKey") {
+      pendingSlot?.let { slot ->
+        pendingSlot = null
+        deleteKey(slot)
+      }
+      true
     }
 
     /** Copies `text` marked sensitive; clears it after `seconds` if it's still Keylo's. */
@@ -174,6 +219,7 @@ class KeyloKeysModule : Module() {
     private const val CLIP_LABEL = "Keylo"
     private const val PREFS = "keylo-keys"
     private const val COPIED_AT = "copiedAt"
+    private const val BIOMETRICS_ONLY = "biometricsOnly"
 
     /** The module while the app runs, for the alarm. */
     @Volatile internal var live: WeakReference<KeyloKeysModule>? = null
@@ -214,13 +260,35 @@ class KeyloKeysModule : Module() {
     }
   }
 
+  private fun alias(slot: Int) = if (slot == 0) baseAlias else "$baseAlias.$slot"
+
+  /** Slot 1 holds the biometrics-only key, slot 0 the one the screen lock opens too. */
+  private fun currentSlot() = if (prefs(context).getBoolean(BIOMETRICS_ONLY, false)) 1 else 0
+
+  private fun keyExists(slot: Int): Boolean =
+    try { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.containsAlias(alias(slot)) } catch (_: Exception) { false }
+
+  private fun deleteKey(slot: Int) {
+    try { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(alias(slot)) } catch (_: Exception) {}
+  }
+
+  private fun open(data: ByteArray, slot: Int): ByteArray {
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    guarded { cipher.init(Cipher.DECRYPT_MODE, key(slot, create = false), GCMParameterSpec(128, data, 0, 12)) }
+    return try {
+      cipher.doFinal(data, 12, data.size - 12)
+    } catch (e: Exception) {
+      throw KeyFailedException("Keylo's vault key didn't unwrap: ${e.message}", e)
+    }
+  }
+
   private fun guarded(init: () -> Unit) {
     try {
       init()
     } catch (e: UserNotAuthenticatedException) {
       throw KeyUnavailableException("Unlock with your fingerprint, face or screen lock first.")
     } catch (e: KeyPermanentlyInvalidatedException) {
-      throw KeyUnavailableException("This phone's key for Keylo was invalidated (the screen lock was removed).")
+      throw KeyUnavailableException("This phone's key for Keylo was invalidated (the screen lock was removed, or with Require biometrics on, a fingerprint or face was added).")
     } catch (e: CodedException) {
       throw e
     } catch (e: Exception) {
@@ -228,31 +296,34 @@ class KeyloKeysModule : Module() {
     }
   }
 
-  private fun key(create: Boolean): SecretKey {
+  private fun key(slot: Int, create: Boolean): SecretKey {
     val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-    (ks.getKey(alias, null) as? SecretKey)?.let { return it }
+    (ks.getKey(alias(slot), null) as? SecretKey)?.let { return it }
     if (!create) throw KeyUnavailableException("This phone's key for Keylo is missing; the vault can't be opened here.")
     val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
     if (!keyguard.isDeviceSecure) throw KeyUnavailableException("Set a screen lock (PIN, pattern or password) first: Keylo's key needs it.")
     return try {
-      generate(strongBox = Build.VERSION.SDK_INT >= 28)
+      generate(slot, strongBox = Build.VERSION.SDK_INT >= 28)
     } catch (e: StrongBoxUnavailableException) {
-      generate(strongBox = false)
+      generate(slot, strongBox = false)
     }
   }
 
-  private fun generate(strongBox: Boolean): SecretKey {
-    val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+  /** Slot 1: a strong biometric only (Android 11 and later), invalidated when one is added. */
+  private fun generate(slot: Int, strongBox: Boolean): SecretKey {
+    val biometricsOnly = slot == 1
+    val spec = KeyGenParameterSpec.Builder(alias(slot), KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
       .setKeySize(256)
       .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
       .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
       .setUserAuthenticationRequired(true)
-      // Kept across a newly enrolled fingerprint: with no sync or recovery passphrase yet, an
-      // invalidated key would lose the vault. (Removing the screen lock still invalidates it.)
-      .setInvalidatedByBiometricEnrollment(false)
+      // By default kept across a newly enrolled fingerprint: an invalidated key would lose the vault.
+      // (Removing the screen lock still invalidates it.) Biometrics only asks for exactly that.
+      .setInvalidatedByBiometricEnrollment(biometricsOnly)
       .apply {
         if (Build.VERSION.SDK_INT >= 30) {
-          setUserAuthenticationParameters(validitySeconds, KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL)
+          val allowed = if (biometricsOnly) KeyProperties.AUTH_BIOMETRIC_STRONG else KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL
+          setUserAuthenticationParameters(validitySeconds, allowed)
         } else {
           @Suppress("DEPRECATION")
           setUserAuthenticationValidityDurationSeconds(validitySeconds)

@@ -416,6 +416,13 @@ impl Vault {
         Ok(core::remove_device_in(&self.device(), store.as_ref(), &device_id)?.into())
     }
 
+    /// The password of the backups sync makes before it deletes secrets on every device (the same on
+    /// all your devices). The app confirms it's you first, and shows it only then.
+    pub fn sync_backup_password(&self) -> Result<String> {
+        ensure_unlocked()?;
+        Ok(core::backup_password(&self.device())?)
+    }
+
     pub fn sync_rename_device(&self, name: String) -> Result<()> {
         Ok(core::rename_device(&self.device(), &name)?)
     }

@@ -9,6 +9,11 @@
 //! Keylo's own sealed files (values too large for a vault row) use a second random key, wrapped the
 //! same way and held in memory only while the vault is unlocked.
 //!
+//! **Re-protecting.** The app can change how its hardware key is guarded (biometrics only, or
+//! biometrics with the passcode as a fallback): it makes a new hardware key with the new guard, then
+//! [`MobileVault::reprotect`] wraps both keys again under it, checks they open, and only then writes
+//! them. Until the app drops the old hardware key, it still opens whatever wasn't rewritten.
+//!
 //! There is one process and no presence prompt from Rust: the app asks the person, then unlocks.
 //! So the verifier here reports that it can't prompt (the gate's approvals, desktop-only flows, fail
 //! closed), there's no clipboard from Rust (the app copies, with expiry), and no process ancestry.
@@ -216,6 +221,69 @@ impl MobileVault {
         self.0.vault.lock();
         *self.0.files.key.lock().unwrap() = None;
     }
+
+    /// Wraps the vault key and the files key again, for a new hardware key (one with a different
+    /// guard: biometrics only, or not). The app has made the new key so that [`HardwareKeys::wrap`]
+    /// uses it while [`HardwareKeys::unwrap`] still opens what the old one wrapped; it drops the old
+    /// key once this returns. Needs the vault unlocked and the person just authenticated (the old key
+    /// opens the vault key once more). Both new wraps are checked to open before either is written;
+    /// on an error nothing on disk has changed.
+    pub fn reprotect(&self) -> Result<()> {
+        reprotect_in(&self.0.dir, &self.0.os_key, &self.0.files.key()?)
+    }
+}
+
+fn vault_db_err(e: rusqlite::Error) -> Error {
+    Error::msg(format!("Keylo's vault: {e}"))
+}
+
+fn reprotect_in(dir: &Path, os_key: &HardwareOsKey, files_key: &[u8]) -> Result<()> {
+    use rusqlite::{Connection, OpenFlags, TransactionBehavior};
+
+    let path = dir.join("keylo.db");
+    if !crate::sqlite_vault::is_set_up(&path) {
+        bail!("There's no Keylo vault on this device yet.");
+    }
+    let mut conn = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)
+        .map_err(|e| Error::msg(format!("Couldn't open Keylo's vault: {e}")))?;
+    conn.busy_timeout(std::time::Duration::from_secs(30)).map_err(vault_db_err)?;
+    let stored = crate::sqlite_vault::meta_value(&conn, "key")?;
+    if stored.is_empty() {
+        bail!("Keylo's vault is damaged: its key is missing.");
+    }
+    // What the hardware key guards, as it is (the vault key, or with a passphrase its sealed form):
+    // only the hardware wrap around it changes.
+    let inner = os_key.unwrap(&stored, VAULT_KEY_AAD)?;
+    let new_vault = os_key.wrap(&inner, VAULT_KEY_AAD)?;
+    let new_files = os_key.wrap(files_key, FILES_KEY_AAD)?;
+    // Both open again (under the new key) before anything is written.
+    if os_key.unwrap(&new_vault, VAULT_KEY_AAD)?[..] != inner[..] || os_key.unwrap(&new_files, FILES_KEY_AAD)?[..] != files_key[..] {
+        bail!("The new key didn't give Keylo's keys back; nothing was changed.");
+    }
+    let file = dir.join(FILES_KEY_FILE);
+    let tmp = dir.join(format!("{FILES_KEY_FILE}.new"));
+    std::fs::write(&tmp, &new_files)?;
+    let tx = match conn.transaction_with_behavior(TransactionBehavior::Immediate) {
+        Ok(tx) => tx,
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(vault_db_err(e));
+        }
+    };
+    let written = tx
+        .execute("UPDATE meta SET value = ?1 WHERE key = 'key'", [&new_vault])
+        .and_then(|_| tx.commit());
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(vault_db_err(e));
+    }
+    if let Err(e) = std::fs::rename(&tmp, &file) {
+        // Put the vault key's old wrap back, so the two still match the same hardware key.
+        let _ = conn.execute("UPDATE meta SET value = ?1 WHERE key = 'key'", [&stored]);
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e.into());
+    }
+    Ok(())
 }
 
 fn load_files_key(dir: &Path, os_key: &HardwareOsKey) -> Result<Zeroizing<Vec<u8>>> {
@@ -310,6 +378,85 @@ mod tests {
         assert!(load_files_key(&dir, &os_key).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
+    /// Two hardware keys, as the app holds them while re-protecting: `wrap` uses the next one once it
+    /// exists, `unwrap` tries the current one, then the next.
+    struct SwitchingKeys {
+        current: Mutex<Zeroizing<Vec<u8>>>,
+        next: Mutex<Option<Zeroizing<Vec<u8>>>>,
+    }
+
+    impl SwitchingKeys {
+        fn open_with(key: &[u8], wrapped: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+            open(key, wrapped, b"fake")
+        }
+        /// Drops the old key: the next one becomes the only one.
+        fn commit(&self) {
+            if let Some(n) = self.next.lock().unwrap().take() {
+                *self.current.lock().unwrap() = n;
+            }
+        }
+    }
+
+    impl HardwareKeys for SwitchingKeys {
+        fn kind(&self) -> String {
+            "test-hardware".into()
+        }
+        fn wrap(&self, plain: &[u8]) -> Result<Vec<u8>> {
+            let key = self.next.lock().unwrap().clone().unwrap_or_else(|| self.current.lock().unwrap().clone());
+            seal(&key, plain, b"fake")
+        }
+        fn unwrap(&self, wrapped: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+            if let Some(p) = Self::open_with(&self.current.lock().unwrap(), wrapped) {
+                return Ok(p);
+            }
+            self.next.lock().unwrap().as_ref().and_then(|k| Self::open_with(k, wrapped)).ok_or_else(|| Error::msg("bad"))
+        }
+    }
+
+    #[test]
+    fn reprotecting_moves_both_keys_to_the_new_hardware_key() {
+        let dir = std::env::temp_dir().join(format!("keylo-mobile-reprotect-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let keys = Arc::new(SwitchingKeys { current: Mutex::new(random_key()), next: Mutex::new(None) });
+        let os_key = HardwareOsKey { keys: keys.clone(), kind: "test-hardware" };
+        let vault = crate::sqlite_vault::SqliteVault::new(dir.join("keylo.db"), Box::new(HardwareOsKey { keys: keys.clone(), kind: "test-hardware" }));
+        vault.try_unlock_quietly().unwrap();
+        let files = load_files_key(&dir, &os_key).unwrap();
+        vault.lock();
+
+        // The app makes the new hardware key, then Keylo rewraps under it.
+        *keys.next.lock().unwrap() = Some(random_key());
+        reprotect_in(&dir, &os_key, &files).unwrap();
+        assert!(!dir.join(format!("{FILES_KEY_FILE}.new")).exists());
+        // The old hardware key is dropped: everything opens with the new one alone.
+        keys.commit();
+        assert_eq!(load_files_key(&dir, &os_key).unwrap(), files);
+        let reopened = crate::sqlite_vault::SqliteVault::new(dir.join("keylo.db"), Box::new(HardwareOsKey { keys: keys.clone(), kind: "test-hardware" }));
+        reopened.try_unlock_quietly().unwrap();
+        reopened.lock();
+
+        // A new key that can't give the keys back changes nothing.
+        struct Broken(Arc<SwitchingKeys>);
+        impl HardwareKeys for Broken {
+            fn kind(&self) -> String {
+                "test-hardware".into()
+            }
+            fn wrap(&self, plain: &[u8]) -> Result<Vec<u8>> {
+                seal(&random_key(), plain, b"fake")
+            }
+            fn unwrap(&self, wrapped: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+                self.0.unwrap(wrapped)
+            }
+        }
+        let before = std::fs::read(dir.join(FILES_KEY_FILE)).unwrap();
+        let broken = HardwareOsKey { keys: Arc::new(Broken(keys.clone())), kind: "test-hardware" };
+        assert!(reprotect_in(&dir, &broken, &files).is_err());
+        assert_eq!(std::fs::read(dir.join(FILES_KEY_FILE)).unwrap(), before);
+        assert_eq!(load_files_key(&dir, &os_key).unwrap(), files);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_vault_file_left_by_an_unfinished_first_unlock_is_not_a_vault() {
         let dir = std::env::temp_dir().join(format!("keylo-mobile-setup-{}", std::process::id()));

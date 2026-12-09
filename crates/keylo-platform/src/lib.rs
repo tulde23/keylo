@@ -171,7 +171,9 @@ pub fn unlock_vault(passphrase: Option<&str>) -> keylo_core::Result<bool> {
 }
 
 /// Sets, changes or removes the vault's master passphrase (Windows/macOS). `current` must match when
-/// one is set; `new` of None removes it.
+/// given; it's required to remove one, and may be None to set or change one while the vault is
+/// unlocked. `new` of None removes it. Setting or changing it replaces the vault key, which removes
+/// any Windows Hello / Touch ID unlock (check [`vault_has_hello`] first to tell the user).
 pub fn set_vault_passphrase(current: Option<&str>, new: Option<&str>) -> keylo_core::Result<()> {
     #[cfg(windows)]
     return windows_platform::set_passphrase(current, new);
@@ -181,6 +183,36 @@ pub fn set_vault_passphrase(current: Option<&str>, new: Option<&str>) -> keylo_c
     {
         let _ = (current, new);
         keylo_core::bail!("A master passphrase isn't available on this platform yet.")
+    }
+}
+
+/// What replacing the vault key changed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RotateReport {
+    /// A Windows Hello / Touch ID unlock was on and has been removed: it wrapped the old key, so it
+    /// has to be set up again.
+    pub hello_removed: bool,
+}
+
+/// Replaces the vault key (Windows/macOS) with a new random one, sealing every secret again under
+/// it, and protects it with `new_passphrase`. For the panic button: an old copy of the vault, or of
+/// its wrapped key, with the old passphrase opens nothing written after this. The vault must be
+/// unlocked; the current passphrase isn't needed. It stays unlocked in this process under the new
+/// key, and other Keylo processes have to unlock again; call [`lock_store`] to lock it here too.
+/// Any Windows Hello / Touch ID unlock is removed (see [`RotateReport::hello_removed`]).
+pub fn rotate_vault_key(new_passphrase: &str) -> keylo_core::Result<RotateReport> {
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        // Passphrase set and change replace the key; with no current passphrase given, the unlocked
+        // key is used.
+        let had_hello = vault_has_hello()?;
+        set_vault_passphrase(None, Some(new_passphrase))?;
+        Ok(RotateReport { hello_removed: had_hello })
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = new_passphrase;
+        keylo_core::bail!("Replacing the vault key isn't available on this platform: Keylo's vault isn't where secrets are kept here.")
     }
 }
 

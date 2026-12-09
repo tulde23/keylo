@@ -1273,6 +1273,153 @@ const FfiConverterTypeHealthReport = (() => {
     return new FFIConverter();
 })();
 
+/**
+ * One rule a held change would change.
+ */
+export type HeldRule = {
+    /**
+     * The secret or folder it's for ("work/aws/console", "work").
+     */
+    subject: string,
+    /**
+     * Which rule: "Sites", "Tools" or "Only in the Keylo app".
+     */
+    rule: string,
+    /**
+     * What applies here now, in words.
+     */
+    now: string,
+    /**
+     * What the other device sent, in words.
+     */
+    proposed: string
+}
+
+/**
+ * Generated factory for {@link HeldRule} record objects.
+ */
+export const HeldRule = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<HeldRule, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<HeldRule>,
+    });
+})();
+
+const FfiConverterTypeHeldRule = (() => {
+    type TypeName = HeldRule;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                subject: FfiConverterString.readFromCursor(c), 
+                rule: FfiConverterString.readFromCursor(c), 
+                now: FfiConverterString.readFromCursor(c), 
+                proposed: FfiConverterString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.subject, c);
+            FfiConverterString.writeIntoCursor(value.rule, c);
+            FfiConverterString.writeIntoCursor(value.now, c);
+            FfiConverterString.writeIntoCursor(value.proposed, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.subject) +
+             FfiConverterString.allocationSize(value.rule) +
+             FfiConverterString.allocationSize(value.now) +
+             FfiConverterString.allocationSize(value.proposed);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * A change to Keylo's rules waiting for review on this phone.
+ */
+export type HeldChange = {
+    /**
+     * What to pass to [`Vault::apply_held_change`] and [`Vault::reject_held_change`].
+     */
+    id: string,
+    /**
+     * "secret" (one secret's rules) or "folders" (folder rules; other settings files too).
+     */
+    kind: string,
+    /**
+     * The secret's path, or the settings file ("categories.json").
+     */
+    name: string,
+    /**
+     * The device it came from; none when it was changed outside Keylo on this phone.
+     */
+    fromDevice?: string,
+    /**
+     * When it changed (milliseconds since 1970), if known: when the secret was last changed, or when
+     * the file arrived here.
+     */
+    changedMs?: bigint,
+    /**
+     * What it changes. Empty when Keylo can't say in rules (a settings file other than folder rules).
+     */
+    rules: Array<HeldRule>
+}
+
+/**
+ * Generated factory for {@link HeldChange} record objects.
+ */
+export const HeldChange = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<HeldChange, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<HeldChange>,
+    });
+})();
+
+const FfiConverterTypeHeldChange = (() => {
+    type TypeName = HeldChange;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                id: FfiConverterString.readFromCursor(c), 
+                kind: FfiConverterString.readFromCursor(c), 
+                name: FfiConverterString.readFromCursor(c), 
+                fromDevice: FfiConverterOptionalString.readFromCursor(c), 
+                changedMs: FfiConverterOptionalInt64.readFromCursor(c), 
+                rules: FfiConverterSequenceTypeHeldRule.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.id, c);
+            FfiConverterString.writeIntoCursor(value.kind, c);
+            FfiConverterString.writeIntoCursor(value.name, c);
+            FfiConverterOptionalString.writeIntoCursor(value.fromDevice, c);
+            FfiConverterOptionalInt64.writeIntoCursor(value.changedMs, c);
+            FfiConverterSequenceTypeHeldRule.writeIntoCursor(value.rules, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.id) +
+             FfiConverterString.allocationSize(value.kind) +
+             FfiConverterString.allocationSize(value.name) +
+             FfiConverterOptionalString.allocationSize(value.fromDevice) +
+             FfiConverterOptionalInt64.allocationSize(value.changedMs) +
+             FfiConverterSequenceTypeHeldRule.allocationSize(value.rules);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
 export type ImportItem = {
     name: string,
     username?: string,
@@ -1454,7 +1601,12 @@ export type MobileSettings = {
     /**
      * "system", "light" or "dark".
      */
-    mode: string
+    mode: string,
+    /**
+     * Unlock with biometrics only (no passcode or screen lock fallback). The app's hardware key is
+     * what enforces it: the app re-protects the key ([`Vault::reprotect_key`]) before saving this.
+     */
+    requireBiometrics: boolean
 }
 
 /**
@@ -1481,7 +1633,8 @@ const FfiConverterTypeMobileSettings = (() => {
                 lockAfterSeconds: FfiConverterUInt32.readFromCursor(c), 
                 clipboardClearSeconds: FfiConverterUInt32.readFromCursor(c), 
                 theme: FfiConverterString.readFromCursor(c), 
-                mode: FfiConverterString.readFromCursor(c)
+                mode: FfiConverterString.readFromCursor(c), 
+                requireBiometrics: FfiConverterBool.readFromCursor(c)
             };
         }
         writeIntoCursor(value: TypeName, c: UniffiCursor): void {
@@ -1489,12 +1642,14 @@ const FfiConverterTypeMobileSettings = (() => {
             FfiConverterUInt32.writeIntoCursor(value.clipboardClearSeconds, c);
             FfiConverterString.writeIntoCursor(value.theme, c);
             FfiConverterString.writeIntoCursor(value.mode, c);
+            FfiConverterBool.writeIntoCursor(value.requireBiometrics, c);
         }
         allocationSize(value: TypeName): number {
             return FfiConverterUInt32.allocationSize(value.lockAfterSeconds) +
              FfiConverterUInt32.allocationSize(value.clipboardClearSeconds) +
              FfiConverterString.allocationSize(value.theme) +
-             FfiConverterString.allocationSize(value.mode);
+             FfiConverterString.allocationSize(value.mode) +
+             FfiConverterBool.allocationSize(value.requireBiometrics);
             
         }
     };
@@ -4079,6 +4234,11 @@ export interface VaultLike {
  */
     add(input: SecretInput) /*throws*/: SecretSummary;
 /**
+ * Applies a held change as it arrived: the looser rules take effect here. The app confirms it's
+ * you first.
+ */
+    applyHeldChange(id: string) /*throws*/: void;
+/**
  * The details to fill from a Credit card. Any other type is refused. The app asks the person to
  * confirm it's them first.
  */
@@ -4169,6 +4329,11 @@ export interface VaultLike {
  */
     folders() /*throws*/: Array<string>;
 /**
+ * The rule changes waiting for review here: looser rules another device sent, and any rules
+ * changed outside Keylo on this phone. No values. Cheap enough to call for a badge.
+ */
+    heldChanges() /*throws*/: Array<HeldChange>;
+/**
  * An uploaded icon picture (a 128×128 PNG, synced from the desktop) as a data: URL, for an icon
  * name "img…". None for any other name, or when the picture hasn't arrived.
  */
@@ -4258,6 +4423,21 @@ export interface VaultLike {
  */
     recent() /*throws*/: Array<string>;
 /**
+ * Turns a held folder-rule change down: the folder rules last approved here are put back (and go
+ * to your other devices on the next sync). Not for a secret: one whose change is held is already
+ * blocked here until it's applied or its rules are changed in Keylo on a computer, and re-saving
+ * it stricter would cut every device off from it. The app confirms with the person first.
+ */
+    rejectHeldChange(id: string) /*throws*/: void;
+/**
+ * Wraps the vault's keys again under a new hardware key, after the app made one with a different
+ * guard (biometrics only, or not): [`PlatformKeys::wrap`] must use the new key and
+ * [`PlatformKeys::unwrap`] still open what the old one wrapped. Checks the new wraps open before
+ * writing them; on an error nothing changed and the app drops the new key. Needs Keylo unlocked
+ * and the person just authenticated (biometrics, so both keys accept it).
+ */
+    reprotectKey() /*throws*/: void;
+/**
  * Settles a conflict. `keep_copy` false keeps the current version and deletes the copy; true
  * gives the secret the copy's value and details (keeping its folder, icon and rules), then deletes
  * the copy.
@@ -4286,6 +4466,11 @@ export interface VaultLike {
  * first (the identity check), as for deleting secrets on every device.
  */
     syncApprove(deviceId: string) /*throws*/: SyncReport;
+/**
+ * The password of the backups sync makes before it deletes secrets on every device (the same on
+ * all your devices). The app confirms it's you first, and shows it only then.
+ */
+    syncBackupPassword() /*throws*/: string;
 /**
  * Whether a store is set.
  */
@@ -4426,6 +4611,21 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     } finally {
         nativeModule().rustbuffer_free(__rb);
     }
+    }
+    
+/**
+ * Applies a held change as it arrived: the looser rules take effect here. The app confirms it's
+ * you first.
+ */
+    applyHeldChange(id: string): void /*throws*/ {uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => { nativeModule().uniffi_keylo_ffi_fn_method_vault_apply_held_change(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(id, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
     }
     
 /**
@@ -4822,6 +5022,27 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     );
     try {
         return FfiConverterSequenceString.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * The rule changes waiting for review here: looser rules another device sent, and any rules
+ * changed outside Keylo on this phone. No values. Cheap enough to call for a badge.
+ */
+    heldChanges(): Array<HeldChange> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_held_changes(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterSequenceTypeHeldChange.lift(__rb);
     } finally {
         nativeModule().rustbuffer_free(__rb);
     }
@@ -5228,6 +5449,40 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
+ * Turns a held folder-rule change down: the folder rules last approved here are put back (and go
+ * to your other devices on the next sync). Not for a secret: one whose change is held is already
+ * blocked here until it's applied or its rules are changed in Keylo on a computer, and re-saving
+ * it stricter would cut every device off from it. The app confirms with the person first.
+ */
+    rejectHeldChange(id: string): void /*throws*/ {uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => { nativeModule().uniffi_keylo_ffi_fn_method_vault_reject_held_change(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(id, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    }
+    
+/**
+ * Wraps the vault's keys again under a new hardware key, after the app made one with a different
+ * guard (biometrics only, or not): [`PlatformKeys::wrap`] must use the new key and
+ * [`PlatformKeys::unwrap`] still open what the old one wrapped. Checks the new wraps open before
+ * writing them; on an error nothing changed and the app drops the new key. Needs Keylo unlocked
+ * and the person just authenticated (biometrics, so both keys accept it).
+ */
+    reprotectKey(): void /*throws*/ {uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => { nativeModule().uniffi_keylo_ffi_fn_method_vault_reprotect_key(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    }
+    
+/**
  * Settles a conflict. `keep_copy` false keeps the current version and deletes the copy; true
  * gives the secret the copy's value and details (keeping its folder, icon and rules), then deletes
  * the copy.
@@ -5382,6 +5637,27 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     );
     try {
         return FfiConverterTypeSyncReport.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * The password of the backups sync makes before it deletes secrets on every device (the same on
+ * all your devices). The app confirms it's you first, and shows it only then.
+ */
+    syncBackupPassword(): string /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_sync_backup_password(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterString.lift(__rb);
     } finally {
         nativeModule().rustbuffer_free(__rb);
     }
@@ -5816,6 +6092,12 @@ const FfiConverterSequenceTypeHealthFinding = new FfiConverterArray(FfiConverter
 // FfiConverter for Array<Array<HealthFinding>>
 const FfiConverterSequenceSequenceTypeHealthFinding = new FfiConverterArray(FfiConverterSequenceTypeHealthFinding);
 
+// FfiConverter for bigint | undefined
+const FfiConverterOptionalInt64 = new FfiConverterOptional(FfiConverterInt64);
+
+// FfiConverter for Array<HeldRule>
+const FfiConverterSequenceTypeHeldRule = new FfiConverterArray(FfiConverterTypeHeldRule);
+
 // FfiConverter for Array<ImportItem>
 const FfiConverterSequenceTypeImportItem = new FfiConverterArray(FfiConverterTypeImportItem);
 
@@ -5864,8 +6146,8 @@ const FfiConverterSequenceTypeSecretSummary = new FfiConverterArray(FfiConverter
 // FfiConverter for Array<ConflictCopy>
 const FfiConverterSequenceTypeConflictCopy = new FfiConverterArray(FfiConverterTypeConflictCopy);
 
-// FfiConverter for bigint | undefined
-const FfiConverterOptionalInt64 = new FfiConverterOptional(FfiConverterInt64);
+// FfiConverter for Array<HeldChange>
+const FfiConverterSequenceTypeHeldChange = new FfiConverterArray(FfiConverterTypeHeldChange);
 
 // FfiConverter for Array<ArrayBuffer>
 const FfiConverterSequenceBytes = new FfiConverterArray(FfiConverterArrayBuffer);
@@ -5943,6 +6225,9 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_add() !== 48316) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_add");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_apply_held_change() !== 45826) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_apply_held_change");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_card() !== 11651) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_autofill_card");
     }
@@ -5996,6 +6281,9 @@ function uniffiEnsureInitialized() {
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_folders() !== 59469) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_folders");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_held_changes() !== 63886) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_held_changes");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_icon_image() !== 3171) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_icon_image");
@@ -6054,6 +6342,12 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_recent() !== 37404) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_recent");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_reject_held_change() !== 49765) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_reject_held_change");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_reprotect_key() !== 46529) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_reprotect_key");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_resolve_conflict() !== 53191) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_resolve_conflict");
     }
@@ -6080,6 +6374,9 @@ function uniffiEnsureInitialized() {
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_approve() !== 21406) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_approve");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_backup_password() !== 5880) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_backup_password");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_connected() !== 2182) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_connected");
@@ -6161,6 +6458,8 @@ export default Object.freeze({
     FfiConverterTypeFieldKind,
     FfiConverterTypeHealthFinding,
     FfiConverterTypeHealthReport,
+    FfiConverterTypeHeldChange,
+    FfiConverterTypeHeldRule,
     FfiConverterTypeImportItem,
     FfiConverterTypeImportPlan,
     FfiConverterTypeImportSkipped,

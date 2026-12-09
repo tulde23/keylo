@@ -93,18 +93,25 @@ export async function openScreenLockSettings(): Promise<boolean> {
   return false;
 }
 
+/** Whether Keylo's key opens only with a fingerprint or face (Settings → Require biometrics). */
+export function biometricsOnly(): boolean {
+  return KeyloKeys.biometricsOnly?.() ?? false;
+}
+
 /**
  * Asks the person (fingerprint / face / screen lock), which is what lets the hardware key work for
  * the next few seconds. Android: BiometricPrompt, strong biometrics or the device credential. iOS:
- * LocalAuthentication in the native module, whose session the unwrap then uses.
+ * LocalAuthentication in the native module, whose session the unwrap then uses. With Require
+ * biometrics on (or `strict`), a fingerprint or face only: no passcode or screen lock.
  */
-export async function authenticate(reason: string): Promise<AuthResult> {
+export async function authenticate(reason: string, strict?: boolean): Promise<AuthResult> {
   if (!hasScreenLock()) {
     return { ok: false, canceled: false, message: SCREEN_LOCK_HELP, needsScreenLock: true };
   }
+  const onlyBiometrics = strict ?? biometricsOnly();
   if (Platform.OS === 'ios') {
     try {
-      await KeyloKeys.authenticate!(reason);
+      await KeyloKeys.authenticate!(reason, strict ?? null);
       return { ok: true };
     } catch (e) {
       const canceled = (e as { code?: string }).code === 'E_KEY_CANCELED';
@@ -117,22 +124,71 @@ export async function authenticate(reason: string): Promise<AuthResult> {
     promptSubtitle: /keylo/i.test(reason) ? undefined : 'Keylo',
     cancelLabel: 'Cancel',
     biometricsSecurityLevel: 'strong',
-    disableDeviceFallback: false,
+    disableDeviceFallback: onlyBiometrics,
   });
   if (r.success) return { ok: true };
   const canceled = r.error === 'user_cancel' || r.error === 'system_cancel' || r.error === 'app_cancel';
-  return { ok: false, canceled, message: r.warning ?? describeAuthError(r.error) };
+  return { ok: false, canceled, message: r.warning ?? describeAuthError(r.error, onlyBiometrics) };
 }
 
-function describeAuthError(code: string): string {
+function describeAuthError(code: string, onlyBiometrics: boolean): string {
   switch (code) {
     case 'not_enrolled':
+      return onlyBiometrics ? NO_BIOMETRICS : SCREEN_LOCK_HELP;
     case 'passcode_not_set':
       return SCREEN_LOCK_HELP;
     case 'lockout':
       return 'Too many attempts. Try again later.';
     default:
       return "Couldn't confirm it's you.";
+  }
+}
+
+const NO_BIOMETRICS =
+  Platform.OS === 'ios'
+    ? 'Set up Face ID or Touch ID in the Settings app first.'
+    : 'Add a fingerprint or face in Android’s Settings first. Keylo needs one your phone rates as strong (Class 3).';
+
+/**
+ * Whether Require biometrics can be turned on: a fingerprint or face is set up, of the strong kind
+ * Android's key needs (Android 11 or later). Undefined when it can; else why not, in words.
+ */
+export async function biometricsProblem(): Promise<string | undefined> {
+  if (Platform.OS === 'android' && Number(Platform.Version) < 30) return 'Requiring biometrics needs Android 11 or later.';
+  if (!KeyloKeys.prepareKey) return 'Update Keylo to use this.';
+  const [hardware, level] = await Promise.all([LocalAuthentication.hasHardwareAsync(), LocalAuthentication.getEnrolledLevelAsync()]);
+  if (!hardware) return Platform.OS === 'ios' ? 'This device has no Face ID or Touch ID.' : 'This phone has no fingerprint or face unlock.';
+  // iOS reports Face ID / Touch ID as "biometric" (BIOMETRIC_WEAK's value); both are strong there.
+  const enough = Platform.OS === 'ios' ? LocalAuthentication.SecurityLevel.BIOMETRIC_WEAK : LocalAuthentication.SecurityLevel.BIOMETRIC_STRONG;
+  if (level < enough) return NO_BIOMETRICS;
+  return undefined;
+}
+
+/**
+ * Turns Require biometrics on or off. Asks for a fingerprint or face (whichever way it's going, both
+ * the old and the new key accept that), makes a new hardware key guarded the new way, wraps Keylo's
+ * keys again under it, and only then deletes the old key. On any failure the old key stays as it was.
+ */
+export async function setRequireBiometrics(on: boolean): Promise<AuthResult> {
+  if (on) {
+    const problem = await biometricsProblem();
+    if (problem) return { ok: false, canceled: false, message: problem };
+  }
+  const auth = await authenticate(on ? 'Require your fingerprint or face for Keylo' : 'Let your passcode open Keylo too', true);
+  if (!auth.ok) return auth;
+  let prepared = false;
+  try {
+    KeyloKeys.prepareKey!(on);
+    prepared = true;
+    getVault().reprotectKey();
+    KeyloKeys.commitKey!();
+    return { ok: true };
+  } catch (e) {
+    if (prepared) KeyloKeys.abortKey?.();
+    const message = KeyloError.instanceOf(e) ? errorText(e) : nativeReason(e);
+    return { ok: false, canceled: false, message };
+  } finally {
+    KeyloKeys.endSession?.();
   }
 }
 

@@ -56,6 +56,11 @@ export const HELP = {
     text: "Passwords that are weak, used in more than one place, or not changed in a long time. Open one to fix it.",
     doc: "security",
   },
+  "security.panic": {
+    title: "Panic button",
+    text: "For when you think an account, a device or your vault was exposed. Cut off every agent and app now, remove your other devices, replace the vault key when you lock, and change the passwords that matter most, in order.",
+    doc: "panic-button",
+  },
   "security.doctor": {
     title: "Doctor",
     text: "Finds secrets saved more than once, and look-alikes that are different accounts. Keylo matches by site, username and value, never just the name. Combining keeps old passwords in history and moves rules to the one you keep.",

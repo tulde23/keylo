@@ -16,6 +16,8 @@ export type Routes = {
   Import: { fromApp?: number } | undefined;
   /** Secrets changed on two devices before they synced: choose a version. */
   Conflicts: undefined;
+  /** Looser rules another device sent, held until you apply or reject them. */
+  HeldChanges: undefined;
   /** The short first-run setup (unlock, AutoFill, where your passwords are). `again`: from Settings. */
   Setup: { again?: boolean } | undefined;
 };

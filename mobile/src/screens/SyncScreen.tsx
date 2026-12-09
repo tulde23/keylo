@@ -4,8 +4,9 @@
  *
  * Not set up: three short steps, then join (scan the computer's QR code or paste its code, choose
  * the same folder). Joined: waiting until a device that already syncs approves this one. Set up:
- * how the last sync went, Sync now, the mass-deletion guard's review, the devices (approve or turn
- * down one asking to join, remove one), and stopping.
+ * how the last sync went, Sync now, the mass-deletion guard's review, looser rules held for review,
+ * the devices (approve or turn down one asking to join, remove one), the backup password, and
+ * stopping.
  */
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
@@ -15,7 +16,7 @@ import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { syncCodeFromText, type SyncDevice, type SyncPendingDeletions, type SyncReport } from 'keylo-rn';
 
-import { authenticate, errorText, getVault } from '../keylo';
+import { authenticate, copySecret, errorText, getVault } from '../keylo';
 import type { Routes } from '../navigation';
 import { useSession } from '../session';
 import { DRIVE_NOT_CONFIGURED, driveConfigured } from '../sync/config';
@@ -25,6 +26,7 @@ import { pickFilesFolder } from '../sync/files';
 import { useTheme, type Theme } from '../theme';
 import { Button, Icon } from '../ui';
 import { showAlert } from '../Dialog';
+import { heldCount } from './HeldChangesScreen';
 
 // --------------------------------------------------------------------------- small pieces
 
@@ -319,10 +321,31 @@ function Synced({ state, reload, changed }: { state: engine.PhoneSyncState; relo
   const [review, setReview] = useState<SyncPendingDeletions>();
   const [name, setName] = useState(status.deviceName);
   const [browsing, setBrowsing] = useState(false);
+  const [backupPassword, setBackupPassword] = useState<string>();
   const nav = useNavigation<NativeStackNavigationProp<Routes>>();
+  const session = useSession();
+  const held = heldCount();
 
   useEffect(() => engine.onSynced((r) => r && setReport(r)), []);
   useEffect(() => setName(status.deviceName), [status.deviceName]);
+  // Hidden again when you leave or Keylo locks.
+  useEffect(() => {
+    if (!session.unlocked) setBackupPassword(undefined);
+  }, [session.unlocked]);
+
+  /** The sync backup password, after checking it's you (as on the desktop). */
+  const showBackupPassword = async () => {
+    const auth = await authenticate('Show the sync backup password');
+    if (!auth.ok) {
+      if (!auth.canceled) setError(auth.message);
+      return;
+    }
+    try {
+      setBackupPassword(getVault().syncBackupPassword());
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
 
   const act = async (what: string, f: () => Promise<unknown>) => {
     setBusy(what);
@@ -455,10 +478,18 @@ function Synced({ state, reload, changed }: { state: engine.PhoneSyncState; relo
           text={`Ignored an older copy of ${report.rolledBack.join(', ')}'s file in the sync folder, so nothing from it was used. This clears up when that device syncs again.`}
         />
       )}
-      {report && report.held.length > 0 && (
+      {report && report.held.length > 0 && held === 0 && (
         <Notice
           text={`Another device loosened the rules for ${report.held.join(', ')}. This device keeps the stricter rules for now.`}
         />
+      )}
+      {held > 0 && (
+        <Card
+          title="RULE CHANGES TO REVIEW"
+          footer="Another device made some rules looser. This device keeps the stricter rules until you review each change."
+        >
+          <Row first label="Review" value={held === 1 ? '1 change' : `${held} changes`} onPress={() => nav.navigate('HeldChanges')} />
+        </Card>
       )}
       {trusted && report && report.requests > 0 && asking.some((d) => d.canApprove) && (
         <Notice text={report.requests === 1 ? 'A device asks to join. You can approve it below.' : `${report.requests} devices ask to join. You can approve them below.`} />
@@ -559,6 +590,33 @@ function Synced({ state, reload, changed }: { state: engine.PhoneSyncState; relo
               )}
             </View>
           ))}
+        </Card>
+      )}
+
+      {trusted && (
+        <Card
+          title="BACKUP PASSWORD"
+          footer="Before sync deletes secrets on every device, Keylo saves a backup of them. This password opens those backups. It's the same on all your devices."
+        >
+          {backupPassword ? (
+            <View style={{ padding: 14, gap: 10 }}>
+              <Text selectable={false} style={[styles.code, { color: t.text }]} accessibilityLabel={`Backup password ${backupPassword}`}>
+                {backupPassword}
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <Button
+                  title="Copy"
+                  icon="copy"
+                  kind="secondary"
+                  style={{ flex: 1 }}
+                  onPress={() => copySecret(backupPassword, session.settings.clipboardClearSeconds)}
+                />
+                <Button title="Hide" icon="eyeOff" kind="secondary" style={{ flex: 1 }} onPress={() => setBackupPassword(undefined)} />
+              </View>
+            </View>
+          ) : (
+            <Row first label="Backup password" value="Show…" onPress={() => void showBackupPassword()} />
+          )}
         </Card>
       )}
 
@@ -760,6 +818,7 @@ const styles = StyleSheet.create({
   footer: { fontSize: 13, marginHorizontal: 16, lineHeight: 18 },
   card: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, minHeight: 50 },
+  code: { fontSize: 17, lineHeight: 26, letterSpacing: 0.5, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' },
   stepDot: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   input: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, paddingHorizontal: 12, minHeight: 46, fontSize: 15, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' },
 });
