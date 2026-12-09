@@ -28,7 +28,9 @@ APIs, without ever reading the values.
 
 Download the app for Windows, macOS (Apple silicon) or Linux from
 **[keylo.dev](https://keylo.dev/#download)** or the
-[latest release](https://github.com/tulde23/keylo/releases/latest). On Windows you can also use
+[latest release](https://github.com/tulde23/keylo/releases/latest). Direct links that always get the newest
+version: [Windows](https://keylo.dev/download/windows), [macOS](https://keylo.dev/download/macos),
+[Linux](https://keylo.dev/download/linux). On Windows you can also use
 `winget install tulde23.Keylo` or `choco install keylo`. Details:
 [keylo.dev/docs/install](https://keylo.dev/docs/install/).
 
