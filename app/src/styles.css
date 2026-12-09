@@ -2291,10 +2291,7 @@ body, .detail-pane, .list-pane, .home, .page, .agents-view { background-image: v
   border: 2px solid var(--bg); white-space: nowrap; }
 .apps-badge.updated { background: color-mix(in srgb, #f59e0b 22%, var(--surface)); color: color-mix(in srgb, #b45309 80%, var(--text)); }
 .apps-badge.missing { background: color-mix(in srgb, var(--danger) 18%, var(--surface)); color: var(--danger); }
-.apps-icon-add { color: var(--muted); cursor: pointer; }
-.apps-icon-add:hover { color: var(--accent); }
 .apps-add-tile { display: grid; place-items: center; border-radius: 22%; border: 2px dashed color-mix(in srgb, var(--muted) 45%, transparent); color: inherit; box-sizing: border-box; }
-.apps-icon-add:hover .apps-add-tile { border-color: var(--accent); }
 
 /* the tile itself: a program's image, or letters in its own colour */
 .app-tile { display: grid; place-items: center; flex: none; border-radius: 22%; overflow: hidden; }
@@ -2509,3 +2506,23 @@ body, .detail-pane, .list-pane, .home, .page, .agents-view { background-image: v
 .panic-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .panic-preview { border-style: dashed; }
 .panic-note { border-color: color-mix(in srgb, var(--danger) 35%, var(--border)); }
+
+/* Secret page → Kind of account */
+.account-kind-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+.account-kind-row .inline-form { display: flex; gap: 6px; flex: 1; min-width: 260px; }
+.account-kind-row .inline-form input { flex: 1; }
+.account-kind-box .warn-text { color: var(--danger); }
+.account-kind-box { margin-top: 12px; }
+
+/* A long password shown once: one block that wraps like text, with Copy beside it. */
+.password-block { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
+.password-block { align-items: center; }
+.password-block code { flex: 1; font-size: 15px; letter-spacing: .03em; word-spacing: .15em; user-select: all; white-space: nowrap; }
+/* Wide enough for the whole password on one line; on a narrow window it wraps instead. */
+.modal:has(.password-block) { width: max-content; max-width: min(900px, 100%); }
+@media (max-width: 880px) { .password-block code { white-space: normal; overflow-wrap: anywhere; } }
+
+/* Settings → Sync: the card's quiet footer (deleted-secret copies, stop syncing). */
+.sync-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.sync-card-foot svg { vertical-align: -2px; }
+.danger-link { color: var(--danger); }

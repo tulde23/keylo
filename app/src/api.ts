@@ -1024,6 +1024,7 @@ export const api = {
   setVaultHello: (enable: boolean, passphrase: string | null) => invoke<void>("set_vault_hello", { enable, passphrase }),
   vaultUnlockHello: () => invoke<void>("vault_unlock_hello"),
   lock: () => invoke<void>("lock"),
+  copySensitive: (text: string) => invoke<number>("copy_sensitive", { text }),
   panicStatus: () => invoke<PanicState>("panic_status"),
   panicCutoff: (exposure: Exposure) => invoke<CutoffReport>("panic_cutoff", { exposure }),
   panicRemoveDevices: (ids: string[]) => invoke<string[]>("panic_remove_devices", { ids }),
@@ -1032,7 +1033,9 @@ export const api = {
   panicPlan: (exposure?: Exposure) => invoke<PanicPlan | null>("panic_plan", { exposure: exposure ?? null }),
   panicPreview: (exposure: Exposure) => invoke<PanicPlan>("panic_preview", { exposure }),
   panicMark: (name: string, done: boolean) => invoke<void>("panic_mark", { name, done }),
-  panicSetKind: (name: string, kind: string | null, changeUrl: string | null) => invoke<void>("panic_set_kind", { name, kind, changeUrl }),
+  panicSetKind: (name: string, kind: string | null) => invoke<void>("panic_set_kind", { name, kind }),
+  accountKind: (name: string) => invoke<AccountKindInfo>("account_kind", { name }),
+  accountSetChangeUrl: (name: string, changeUrl: string | null) => invoke<void>("account_set_change_url", { name, changeUrl }),
   panicKinds: () => invoke<{ id: string; label: string }[]>("panic_kinds"),
   panicOpenChange: (name: string) => invoke<void>("panic_open_change", { name }),
   touch: () => invoke<void>("touch"),
@@ -1324,4 +1327,20 @@ export interface PanicPlan {
   started: string | null;
   done: number;
   total: number;
+}
+
+/** A secret's account kind, as its page shows it. */
+export interface AccountKindInfo {
+  kind: string;
+  kindLabel: string;
+  /** "chosen" (you picked it), "type", "site", "name" or "default". */
+  source: string;
+  /** What Keylo would pick on its own. */
+  autoKind: string;
+  autoLabel: string;
+  autoSource: string;
+  /** Your own change-password link. */
+  changeUrl: string | null;
+  /** The one Keylo uses without yours (the site's, or a known page). */
+  usualChangeUrl: string | null;
 }

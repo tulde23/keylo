@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { Bot, Check, Copy, Download, Expand, Eye, EyeOff, FileUp, FolderInput, Globe, Link2, Lock, Monitor, Pencil, Pin, PinOff, Plus, Send, ShieldAlert, Terminal, Trash2, X } from "lucide-react";
-import { api, formatBytes, POLICY_DENY_ALL, timeAgo, type AppInfo, type CategorySummary, type EarlierValue, type PushPreview, type Secret, type SecretType, type VaultProvider } from "../api";
+import { api, formatBytes, POLICY_DENY_ALL, timeAgo, type AppInfo, type CategorySummary, type AccountKindInfo, type EarlierValue, type PushPreview, type Secret, type SecretType, type VaultProvider } from "../api";
 import type { Run } from "../App";
 import { Modal, SecretIcon, useToast, shortcut } from "./ui";
 import { leaf } from "../categoryTree";
 import EgressSuggest from "./EgressSuggest";
+import InfoTip from "./InfoTip";
 import { openPolicyReview } from "./PolicyReview";
 import { PhotoView, photoRows } from "./PhotoCard";
 
@@ -407,6 +408,7 @@ export default function SecretDetail(props: {
 
       {!link && secret.type && <EarlierPasswords key={secret.name} name={secret.name} run={run} />}
 
+      <AccountKindBox key={secret.name} name={secret.name} updatedAt={secret.updatedAt} run={run} />
       {!secret.policyTampered && <VisibilityBox secret={secret} run={run} onChanged={props.onChanged} />}
       {!link && !(secret.appOnly && secret.appOnly.kind !== "untrusted") && <AccessControl secret={secret} inherited={props.category?.inheritedEgress ?? []} inheritedCommands={props.category?.inheritedCommands ?? []} run={run} onChanged={props.onChanged} />}
 
@@ -470,6 +472,82 @@ export default function SecretDetail(props: {
         </Modal>
       )}
     </section>
+  );
+}
+
+const FROM: Record<string, string> = {
+  type: "from its type",
+  site: "from its website",
+  name: "from its name or folder",
+  default: "Keylo couldn't tell, so it's ranked last in a panic plan",
+};
+
+/**
+ * The account kind the panic plan ranks this secret by, and its change-password page. Keylo works
+ * the kind out; picking one here overrides it. Neither is a rule, so changing them asks nothing.
+ */
+function AccountKindBox({ name, updatedAt, run }: { name: string; updatedAt: string; run: Run }) {
+  const toast = useToast();
+  const [info, setInfo] = useState<AccountKindInfo | null>(null);
+  const [kinds, setKinds] = useState<{ id: string; label: string }[]>([]);
+  const [editing, setEditing] = useState(false);
+  const [url, setUrl] = useState("");
+
+  const load = () => api.accountKind(name).then(setInfo).catch(() => setInfo(null));
+  useEffect(() => { load(); }, [name, updatedAt]);
+  useEffect(() => { api.panicKinds().then(setKinds).catch(() => {}); }, []);
+  if (!info) return null;
+
+  const chosen = info.source === "chosen";
+  const pick = (kind: string) => run(async () => {
+    await api.panicSetKind(name, kind || null);
+    await load();
+  });
+  const saveUrl = (value: string | null) => run(async () => {
+    await api.accountSetChangeUrl(name, value);
+    setEditing(false);
+    await load();
+    toast(value ? "Change-password page saved." : "Using the usual change-password page.");
+  });
+  const page = info.changeUrl ?? info.usualChangeUrl;
+
+  return (
+    <div className="visibility-box account-kind-box">
+      <div className="visibility-top">
+        <h3>Kind of account <InfoTip topic="secret.accountKind" /></h3>
+      </div>
+      <div className="account-kind-row">
+        <select aria-label="Kind of account" value={chosen ? info.kind : ""} onChange={(e) => pick(e.target.value)}>
+          <option value="">{chosen ? `Let Keylo decide (${info.autoLabel})` : info.autoLabel}</option>
+          {kinds.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
+        </select>
+        <span className={`muted small-text${info.source === "default" ? " warn-text" : ""}`}>
+          {chosen ? "You picked this." : `Keylo worked this out ${FROM[info.source] ?? ""}.`}
+        </span>
+      </div>
+      <p className="muted small-text">The panic button ranks the passwords to change by kind: email, banking and cards come first.</p>
+
+      <div className="account-kind-row">
+        <span className="small-text">Change-password page:</span>
+        {editing ? (
+          <form className="inline-form" onSubmit={(e) => { e.preventDefault(); saveUrl(url.trim() || null); }}>
+            <input autoFocus value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/account/password" />
+            <button className="button small" type="submit">Save</button>
+            <button className="button small" type="button" onClick={() => setEditing(false)}>Cancel</button>
+          </form>
+        ) : (
+          <>
+            {page
+              ? <button className="link-button small-text" onClick={() => run(() => api.panicOpenChange(name))}>{page}</button>
+              : <span className="muted small-text">None. Add the website to this secret, or enter the page.</span>}
+            <button className="link-button small-text" onClick={() => { setUrl(info.changeUrl ?? ""); setEditing(true); }}>
+              {info.changeUrl ? "Change" : "Set your own"}
+            </button>
+            {info.changeUrl && <button className="link-button small-text" onClick={() => saveUrl(null)}>Use the usual one</button>}
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 

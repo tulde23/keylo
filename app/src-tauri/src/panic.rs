@@ -226,14 +226,43 @@ pub async fn panic_mark(state: State<'_, AppState>, name: String, done: bool) ->
     panic_plan::set_done(&keylo_core::paths::data_dir(), &name, done).map(|_| ()).map_err(err)
 }
 
-/// A secret's account kind (None: Keylo works it out) and its change-password link (None: the
-/// usual one). Neither is a rule, so no identity check.
+/// A secret's account kind; None: Keylo works it out. Not a rule, so no identity check.
 #[tauri::command]
-pub async fn panic_set_kind(state: State<'_, AppState>, name: String, kind: Option<AccountKind>, change_url: Option<String>) -> Res<()> {
+pub async fn panic_set_kind(state: State<'_, AppState>, name: String, kind: Option<AccountKind>) -> Res<()> {
     require_unlocked(&state)?;
-    let dir = keylo_core::paths::data_dir();
-    let mut settings = AccountSettings::load(&dir);
-    settings.set_kind(&name, kind).map_err(err)?;
-    settings.set_change_url(&name, change_url.as_deref()).map_err(err)?;
-    Ok(())
+    AccountSettings::load(&keylo_core::paths::data_dir()).set_kind(&name, kind).map_err(err)
+}
+
+/// A secret's own change-password link (https only); None or blank: the usual one.
+#[tauri::command]
+pub async fn account_set_change_url(state: State<'_, AppState>, name: String, change_url: Option<String>) -> Res<()> {
+    require_unlocked(&state)?;
+    AccountSettings::load(&keylo_core::paths::data_dir()).set_change_url(&name, change_url.as_deref()).map_err(err)
+}
+
+/// What the secret's page shows: its account kind and where it came from, what Keylo would pick
+/// on its own, and the change-password link (yours, and the one Keylo would use without it).
+#[tauri::command]
+pub async fn account_kind(state: State<'_, AppState>, name: String) -> Res<Value> {
+    require_unlocked(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let info = SecretStore::default().resolve(&name).map_err(err)?.ok_or("That secret isn't there any more.")?;
+        let settings = AccountSettings::load(&keylo_core::paths::data_dir());
+        let now = keylo_core::account_kind::kind_of(&info, &settings);
+        let auto = keylo_core::account_kind::detect(&info);
+        let own = settings.get(&info.name).and_then(|s| s.change_url.clone());
+        let usual = keylo_core::account_kind::change_password_url(&info, &AccountSettings::empty());
+        Ok(serde_json::json!({
+            "kind": now.kind.id(),
+            "kindLabel": now.kind.label(),
+            "source": now.source,
+            "autoKind": auto.kind.id(),
+            "autoLabel": auto.kind.label(),
+            "autoSource": auto.source,
+            "changeUrl": own,
+            "usualChangeUrl": usual,
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }

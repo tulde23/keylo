@@ -630,6 +630,20 @@ pub async fn copy_field(
     Ok(seconds)
 }
 
+/// Copies text the window already shows (a code, a password) to the secure clipboard, which clears
+/// itself like a copied secret. Returns the seconds until it clears.
+#[tauri::command]
+pub async fn copy_sensitive(text: String) -> Res<u32> {
+    let text = Zeroizing::new(text);
+    let token = platform::current().clipboard().set_text(&text).map_err(err)?;
+    let seconds = KeyloConfig::load().map(|c| c.clipboard_seconds).unwrap_or(30);
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(seconds as u64));
+        platform::current().clipboard().clear_if_unchanged(token);
+    });
+    Ok(seconds as u32)
+}
+
 /// What the editor should do with a field's text: "unchanged", "repaired" (use `value`: a PEM
 /// block that had lost its line breaks, re-wrapped) or "unrepairable" (PEM on one line that can't be
 /// re-wrapped safely: warn). Value-only and offline: no unlock needed.
