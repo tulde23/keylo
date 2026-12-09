@@ -378,6 +378,52 @@
   }, true);
   document.addEventListener("contextmenu", (e) => { contextField = target(e); }, true);
 
+  // ------------------------------------------------------------------ after you sign in
+
+  // When a form with a password is sent (submit, its button, or Enter in the password field), the
+  // username and password go to Keylo, which offers to save or update them once the page moves on.
+  // They stay in the browser's memory for at most two minutes, never on disk.
+  let sentAt = 0;
+  function sendLogin(scope) {
+    if (!scope || Date.now() - sentAt < 1500) return;
+    const inScope = (e) => scopeOf(e) === scope || (scope instanceof HTMLFormElement && e.form === scope);
+    const inputs = allInputs().filter((e) => inScope(e) && !e.disabled);
+    const pws = inputs.filter((e) => isPassword(e) && e.value);
+    const textish = (e) => /^(email|text|tel|)$/.test(e.type || "") && !isPassword(e) && e.value.trim();
+    if (!pws.length) {
+      // A username-first step: remember the username for the password step.
+      const user = inputs.find((e) => textish(e) && /\b(username|email)\b/.test(e.getAttribute("autocomplete") || ""))
+        || inputs.find((e) => textish(e) && /user|email|login|identifier/i.test(`${e.name} ${e.id}`));
+      if (user) chrome.runtime.sendMessage({ type: "login-username", username: user.value.trim().slice(0, 200) }, () => void chrome.runtime.lastError);
+      return;
+    }
+    // Sign-up or change password: the new one (the last filled password field). Sign-in: its one.
+    const pw = pws[pws.length - 1];
+    if (pw.value.length > 512) return;
+    const before = inputs.filter((e) => textish(e) && e.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const user = before.find((e) => /\b(username|email)\b/.test(e.getAttribute("autocomplete") || "")) || before.pop();
+    sentAt = Date.now();
+    chrome.runtime.sendMessage({ type: "login-sent", username: user ? user.value.trim().slice(0, 200) : "", password: pw.value }, () => void chrome.runtime.lastError);
+    // A page that signs you in without loading a new one: offer once the password field is gone.
+    setTimeout(() => {
+      if (!pw.isConnected || !usable(pw)) chrome.runtime.sendMessage({ type: "login-settled" }, () => void chrome.runtime.lastError);
+    }, 2500);
+  }
+  document.addEventListener("submit", (e) => { if (e.isTrusted) sendLogin(e.target); }, true);
+  document.addEventListener("click", (e) => {
+    if (!e.isTrusted) return;
+    const el = e.composedPath ? e.composedPath()[0] : e.target;
+    const button = el && el.closest ? el.closest('button, input[type="submit"], input[type="image"], [role="button"]') : null;
+    if (!button || (button.type && !/^(submit|image|button)$/.test(button.type)) || button.closest("keylo-inline")) return;
+    if (button.tagName === "BUTTON" && button.type === "button" && !/sign|log|continue|next|submit|save|create|register|join|update|change/i.test(button.textContent || "")) return;
+    sendLogin(button.form || scopeOf(button));
+  }, true);
+  document.addEventListener("keydown", (e) => {
+    if (!e.isTrusted || e.key !== "Enter") return;
+    const el = target(e);
+    if (el && (isPassword(el) || modes.has(el))) sendLogin(scopeOf(el));
+  }, true);
+
   // Clicking anywhere else closes the popover; Esc closes it; ↓ in the field opens it or moves into it.
   document.addEventListener("mousedown", (e) => { if (openFor && e.target !== host) closeMenu(); }, true);
   document.addEventListener("keydown", (e) => {

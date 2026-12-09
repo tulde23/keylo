@@ -163,6 +163,7 @@ const keyloView = (() => {
     if (e.key === "Escape") {
       e.preventDefault();
       if (mode === "passkey") send("passkey-close").catch(() => {});
+      else if (mode === "save") send("save-dismiss").catch(() => {});
       else if (ctx === "menu") send("close").catch(() => {});
       else window.close();
       return;
@@ -608,11 +609,62 @@ const keyloView = (() => {
     }
   }
 
+  // ------------------------------------------------------------------ saving after you sign in
+
+  async function loadSave() {
+    let o;
+    try {
+      o = await send("save-info");
+    } catch (e) {
+      header("Keylo");
+      footer();
+      return main(el("p", { className: "empty", textContent: e.message }));
+    }
+    page = { site: o.site };
+    const titles = { save: "Save this login?", update: "Update your password?", confirm: "Keep your new password?", unknown: "Save this login?" };
+    header(titles[o.offer] || "Save this login?");
+    banner();
+    footer();
+    const who = o.username || "No username";
+    const lines = {
+      save: `Keylo saves it as “${o.name}”, for ${o.site}.`,
+      update: `“${o.name}” has another password. Keylo keeps the old one in its history.`,
+      confirm: `The password Keylo suggested worked. Keylo keeps it as “${o.to}” and removes the draft.`,
+      unknown: `Keylo is locked. Unlock it to save this login for ${o.site}.`,
+    };
+    const verbs = { save: "Save", update: "Update", confirm: "Keep it", unknown: "Unlock and save" };
+    const go = el("button", { className: "btn wide", type: "button", textContent: verbs[o.offer] || "Save" });
+    go.onclick = async (e) => {
+      if (busy || !allowed(e)) return;
+      busy = true;
+      go.disabled = true;
+      say(o.locked ? "The prompt appears in Keylo, not on this page." : "");
+      try {
+        const r = await send("save-confirm");
+        say(r.saved === false ? "Keylo already has this login." : `Saved in Keylo as “${r.name}”.`);
+      } catch (err) {
+        go.disabled = false;
+        say(err.message, true);
+      } finally {
+        busy = false;
+      }
+    };
+    const later = el("button", { className: "btn2 wide", type: "button", textContent: "Not now", onclick: () => send("save-dismiss").catch(() => {}) });
+    const never = el("button", { className: "btn2 wide", type: "button", textContent: `Never for ${o.site}`, onclick: () => send("save-never").catch(() => {}) });
+    const r = row({ title: o.site, name: o.name || o.site }, { sub: who });
+    r.removeAttribute("tabindex");
+    r.querySelector(".kbd")?.remove();
+    main(el("div", { className: "list" }, r), el("p", { className: "us", textContent: lines[o.offer] || lines.save }),
+      el("div", { className: "actions" }, go), el("div", { className: "actions" }, later, never));
+    go.focus();
+  }
+
   // ------------------------------------------------------------------ loading
 
   async function load() {
     say("");
     if (mode === "passkey") return loadPasskey();
+    if (mode === "save") return loadSave();
     try {
       page = await send("logins");
       if (page.locked) {

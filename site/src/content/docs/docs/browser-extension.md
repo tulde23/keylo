@@ -188,11 +188,30 @@ Keylo. The popover says **Saved to Keylo as a draft**.
   that's saved too.
 - Its notes say which browser suggested it, and when. Another suggestion on the same site updates
   the same draft.
-- Once you've signed up, rename it or move it out of Drafts. Saving the draft shows in
-  **Activity**.
+- When you send the form and the password works, Keylo offers to keep it (see
+  [Save a login after you sign in](#save-a-login-after-you-sign-in)). It moves out of Drafts, with
+  the username. Saving the draft shows in **Activity**.
 
 Keylo saves the draft through the app, like any secret you add. If Keylo is locked, it asks you to
 unlock first.
+
+## Save a login after you sign in
+
+When you sign in, sign up or change a password with a password you typed, Keylo offers to save it
+once the page moves on. Its window opens at the top right of the page:
+
+- **Save** when Keylo has no login for this site and username. It's named after the site, like
+  `github.com`, or `github.com (work@example.com)` when that's taken.
+- **Update** when Keylo's login for this username has another password. The old one stays in the
+  login's history.
+- **Keep it** when you used a password Keylo suggested. The draft becomes a login.
+- **Not now** closes it. **Never for this site** stops the offer there. Keylo doesn't offer when it
+  already has the password.
+
+Keylo compares the password with your saved ones inside the app. Saving asks for your identity check
+unless you've used it recently. On a two-step sign-in, Keylo remembers the username from the first
+step. The password stays in the browser's memory for two minutes at most, never on disk, and Keylo
+never offers on a flagged page.
 
 ## Passkeys
 
@@ -282,8 +301,8 @@ You can only approve this in the Keylo app, never in the page or the popover alo
 ## What you'll see in Activity
 
 Each fill shows in **Activity** as **You · Google Chrome** (or your browser's name), with the login
-it used. So do passwords copied from the popover, drafts Keylo saves, passkeys made and used, and
-your answers on flagged pages. Linking and unlinking a browser show there as settings changes.
+it used. So do passwords copied from the popover, drafts Keylo saves, passkeys made and used, logins
+saved or updated after you sign in, and your answers on flagged pages. Linking and unlinking a browser show there as settings changes.
 
 ## App-only secrets
 
@@ -295,7 +314,7 @@ click, like a click in the Keylo app. Agents and the `keylo` command still can't
 | Permission | Why the extension needs it |
 |---|---|
 | Talk to programs on your computer (`nativeMessaging`) | To reach the Keylo app, through the `keylo` helper. |
-| Read and change sites (all `https` and `http` pages) | To find sign-in and sign-up fields and show the Keylo mark in them, and to offer Keylo when a site asks for a passkey. It reads no page content beyond the form fields, their labels and the form's buttons and heading. On plain `http` pages it fills only your own computer, or your network's devices after you approve it in Keylo. |
+| Read and change sites (all `https` and `http` pages) | To find sign-in and sign-up fields and show the Keylo mark in them, and to offer Keylo when a site asks for a passkey. It reads no page content beyond the form fields, their labels and the form's buttons and heading, and, when you send a form with a password, its username and password, so Keylo can offer to save them. On plain `http` pages it fills only your own computer, or your network's devices after you approve it in Keylo. |
 | The active tab, and running a script in it (`activeTab`, `scripting`) | To fill the form on the page you're on, when you ask. |
 | Context menus (`contextMenus`) | For **Keylo: Suggest a password** and **Keylo: Fill a login** when you right-click a field. |
 | Storage (`storage`) | To keep this browser's link token. Nothing else is stored. |
@@ -344,8 +363,6 @@ See `keylo browser` in the [CLI reference](/docs/reference/cli/).
 
 This is the first version. It doesn't yet:
 
-- offer to save or update a password after you sign in, or turn a draft into a confirmed login when
-  you submit;
 - save this site onto another login you pick;
 - fill logins that live in [another vault](/docs/linked-vaults/), or fill inside embedded frames;
 - use passkeys inside embedded frames;

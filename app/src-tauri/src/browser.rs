@@ -385,6 +385,8 @@ fn handle(json: &str, from_keylo: bool) -> Value {
                 "copy" => copy(app, &r, &link),
                 "draft" => draft(app, &r, &link),
                 "consent" => consent(app, &r, &link),
+                "save-check" => save_check(app, &r),
+                "save-login" => save_login(app, &r, &link),
                 "passkeys" => passkeys(app, &r),
                 "passkey-create" => passkey_create(app, &r, &link),
                 "passkey-get" => passkey_get(app, &r, &link),
@@ -1089,6 +1091,103 @@ fn passkey_get(app: &AppHandle, r: &HostRequest, link: &browser::BrowserLink) ->
             let _ = keylo_core::access::audit("passkey used", &[name.to_string()], None, &via);
             let _ = Activity::default().record_use(name, &format!("signed in with it in {}", link.browser));
             json!({ "ok": true, "credential": reply })
+        }
+        Err(e) => no(&e.to_string()),
+    }
+}
+
+// ---------------------------------------------------------------------------- saving after sign-in
+
+/// The username and password a page just sent (from the extension, after you signed in).
+fn sent_login(r: &HostRequest) -> Result<(&str, &str, &str), Value> {
+    match (r.str("url"), r.str("password")) {
+        (Some(url), Some(password)) if !password.is_empty() && password.chars().count() <= 512 => Ok((url, r.str("username").unwrap_or(""), password)),
+        _ => Err(no("Which page, and which password?")),
+    }
+}
+
+/// What to offer for a login sent from `url`, and the page's site. Nothing on a flagged page or an
+/// insecure one. Reads the site's saved passwords here, to compare; none leaves the app.
+fn offer_for(url: &str, username: &str, password: &str) -> Result<(browser::SaveOffer, String), Value> {
+    let site = sites::parse(url).map(|a| sites::site_of(&a.host)).unwrap_or_default();
+    let found = candidates().map_err(|e| no(&e.to_string()))?;
+    let local_http = sites::insecure_local_page(url);
+    if site.is_empty() || warning_for(url, &[], &found).is_some() || !(sites::fillable_page(url) || local_http) {
+        return Ok((browser::SaveOffer::Nothing, site));
+    }
+    let known: Vec<browser::KnownLogin> = found
+        .iter()
+        .filter(|e| fitting(&e.urls, url, local_http).is_some())
+        .filter_map(|e| {
+            let fields = crate::commands::read_fields(&e.info.name, false, None).ok()?;
+            Some(browser::KnownLogin {
+                name: e.info.name.clone(),
+                username: login_value(e, &fields, FieldKind::Username),
+                password: login_value(e, &fields, FieldKind::Password),
+            })
+        })
+        .collect();
+    let store = SecretStore::default();
+    let taken = |n: &str| store.find(n).ok().flatten().is_some();
+    Ok((browser::save_offer(&known, &site, username, password, &taken), site))
+}
+
+/// Should the extension offer to save what you just signed in with? Locked: it offers, and Keylo
+/// decides once you unlock.
+fn save_check(app: &AppHandle, r: &HostRequest) -> Value {
+    let (url, username, password) = match sent_login(r) {
+        Ok(x) => x,
+        Err(e) => return e,
+    };
+    if !is_unlocked(app) {
+        let site = sites::parse(url).map(|a| sites::site_of(&a.host)).unwrap_or_default();
+        return json!({ "ok": true, "offer": "unknown", "locked": true, "site": site });
+    }
+    match offer_for(url, username, password) {
+        Ok((offer, site)) => {
+            let mut v = serde_json::to_value(&offer).unwrap_or_else(|_| json!({ "offer": "nothing" }));
+            v["ok"] = json!(true);
+            v["site"] = json!(site);
+            v
+        }
+        Err(e) => e,
+    }
+}
+
+/// Saves what you signed in with, as [`save_check`] offered (worked out again here, not taken from
+/// the extension).
+fn save_login(app: &AppHandle, r: &HostRequest, link: &browser::BrowserLink) -> Value {
+    let (url, username, password) = match sent_login(r) {
+        Ok(x) => x,
+        Err(e) => return e,
+    };
+    if !is_unlocked(app) {
+        if let Err(e) = ensure(app, &format!("Unlock Keylo for {}", link.browser), false) {
+            return e;
+        }
+    }
+    let (offer, site) = match offer_for(url, username, password) {
+        Ok(x) => x,
+        Err(e) => return e,
+    };
+    if offer == browser::SaveOffer::Nothing {
+        return json!({ "ok": true, "saved": false });
+    }
+    if let Err(e) = ensure(app, &format!("Keylo: save your login for {site}"), false) {
+        return e;
+    }
+    let when = chrono::Local::now().format("%B %-d, %Y").to_string();
+    match browser::save_login(&SecretStore::default(), &offer, url, username, password, &link.browser, &when) {
+        Ok(info) => {
+            let via = format!("you (browser: {})", link.browser);
+            let what = match offer {
+                browser::SaveOffer::Update { .. } => "password updated",
+                browser::SaveOffer::Confirm { .. } => "draft kept",
+                _ => "login saved",
+            };
+            let _ = keylo_core::access::audit(what, std::slice::from_ref(&info.name), None, &via);
+            let _ = Activity::default().record_use(&info.name, &format!("{what} from {}", link.browser));
+            json!({ "ok": true, "saved": true, "name": info.name })
         }
         Err(e) => no(&e.to_string()),
     }

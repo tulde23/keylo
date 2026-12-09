@@ -317,8 +317,93 @@ async function passkeyAct(msg, tab, close) {
 
 chrome.tabs.onRemoved.addListener((tabId) => { pkClear(tabId, "modal"); pkClear(tabId, "field"); });
 
+// ------------------------------------------------------------------ saving after you sign in
+
+// What a page just sent (username and password), per tab, in session storage (memory only, never
+// on disk), for at most two minutes. Keylo offers to save or update it once the page moves on.
+const SAVE_FOR_MS = 2 * 60 * 1000;
+const sentKey = (tabId) => `sent:${tabId}`;
+const userKey = (tabId) => `sentUser:${tabId}`;
+async function sessionGet(k) {
+  return (await chrome.storage.session.get(k))[k] || null;
+}
+const NEVER = "keyloNeverSave"; // sites you said never to offer for (chrome.storage.local)
+
+async function loginSent(msg, sender) {
+  const url = sender.url || sender.tab.url;
+  if (!passkeyPage(url)) return { ok: true }; // Keylo's window shows on https (and localhost) only
+  let username = String(msg.username || "").slice(0, 200);
+  if (!username) {
+    const earlier = await sessionGet(userKey(sender.tab.id));
+    if (earlier && Date.now() - earlier.at < 5 * 60 * 1000 && siteOf(earlier.url) === siteOf(url)) username = earlier.username;
+  }
+  await chrome.storage.session.set({ [sentKey(sender.tab.id)]: { url, username, password: String(msg.password || ""), at: Date.now(), shown: false } });
+  return { ok: true };
+}
+
+/** Offers to save what the tab's page sent, if Keylo would save or update anything. */
+async function offerSave(tabId) {
+  const sent = await sessionGet(sentKey(tabId));
+  if (!sent || sent.shown) return;
+  if (Date.now() - sent.at > SAVE_FOR_MS) return chrome.storage.session.remove(sentKey(tabId));
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab || !tab.url || !passkeyPage(tab.url)) return;
+  const never = (await chrome.storage.local.get(NEVER))[NEVER] || [];
+  const site = siteOf(sent.url);
+  if (never.includes(site)) return chrome.storage.session.remove(sentKey(tabId));
+  let r;
+  try {
+    r = await keylo.ask("save-check", { url: sent.url, username: sent.username, password: sent.password });
+  } catch {
+    return; // Keylo isn't running or this browser isn't linked: nothing to offer
+  }
+  if (!r.offer || r.offer === "nothing") return chrome.storage.session.remove(sentKey(tabId));
+  await chrome.storage.session.set({ [sentKey(tabId)]: { ...sent, shown: true, check: { offer: r.offer, name: r.name || null, to: r.to || null, site: r.site || site, locked: !!r.locked } } });
+  chrome.tabs.sendMessage(tabId, { type: "keylo-sheet", id: `save-${sent.at}`, mode: "save" }, { frameId: 0 }).catch(() => {});
+}
+
+chrome.tabs.onUpdated.addListener((tabId, info) => {
+  if (info.status === "complete") offerSave(tabId).catch(() => {});
+});
+chrome.tabs.onRemoved.addListener((tabId) => chrome.storage.session.remove([sentKey(tabId), userKey(tabId)]));
+
+/** Keylo's save window on the page. */
+async function saveAct(msg, tab) {
+  const closeSheet = () => chrome.tabs.sendMessage(tab.id, { type: "keylo-sheet-close" }, { frameId: 0 }).catch(() => {});
+  const sent = await sessionGet(sentKey(tab.id));
+  const done = async () => { await chrome.storage.session.remove(sentKey(tab.id)); closeSheet(); };
+  switch (msg.action) {
+    case "save-info":
+      if (!sent || !sent.check) throw new Error("There's nothing to save any more.");
+      return { ok: true, ...sent.check, username: sent.username };
+    case "save-confirm": {
+      if (!sent) throw new Error("There's nothing to save any more.");
+      const r = await keylo.ask("save-login", { url: sent.url, username: sent.username, password: sent.password });
+      await chrome.storage.session.remove(sentKey(tab.id));
+      setTimeout(closeSheet, 1500);
+      return r;
+    }
+    case "save-never": {
+      const never = (await chrome.storage.local.get(NEVER))[NEVER] || [];
+      const site = sent ? siteOf(sent.url) : siteOf(tab.url);
+      if (site && !never.includes(site)) await chrome.storage.local.set({ [NEVER]: [...never, site].slice(-500) });
+      await done();
+      return { ok: true };
+    }
+    case "save-dismiss":
+      await done();
+      return { ok: true };
+    default:
+      return null;
+  }
+}
+
+
 /** What the popover and the popup can ask for, for `tab` (`which`: their field, see useNewPassword). */
 function act(msg, tab, which, close) {
+  if (typeof msg.action === "string" && msg.action.startsWith("save-")) {
+    return saveAct(msg, tab).then((r) => r || Promise.reject(new Error("Keylo doesn't know that request.")));
+  }
   if (typeof msg.action === "string" && msg.action.startsWith("passkey-")) {
     return passkeyAct(msg, tab, close).then((r) => r || Promise.reject(new Error("Keylo doesn't know that request.")));
   }
@@ -402,6 +487,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         throw e;
       }
     })());
+  }
+
+  // A form with a password was sent (from the page script in the top frame).
+  if ((msg.type === "login-sent" || msg.type === "login-username" || msg.type === "login-settled") && sender.tab && sender.frameId === 0 && sender.id === chrome.runtime.id) {
+    const tabId = sender.tab.id;
+    if (msg.type === "login-sent") return reply(loginSent(msg, sender));
+    if (msg.type === "login-username") {
+      return reply(chrome.storage.session.set({ [userKey(tabId)]: { username: String(msg.username || "").slice(0, 200), url: sender.url, at: Date.now() } }).then(() => ({ ok: true })));
+    }
+    return reply(offerSave(tabId).then(() => ({ ok: true })));
   }
 
   // A site's passkey request, from Keylo's bridge in the page's top frame.
