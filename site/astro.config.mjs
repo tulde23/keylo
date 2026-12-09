@@ -10,7 +10,7 @@ export default defineConfig({
     starlight({
       title: 'Keylo',
       description:
-        'Keylo is a locked-down vault for your secrets. AI agents can use them under rules only you can change, without ever seeing them.',
+        'Keylo: secrets for you, access for your agents. A password manager and locked-down vault whose AI agents use your secrets under rules only you can change, without ever seeing them.',
       logo: { src: './src/assets/keylo.svg', alt: 'Keylo' },
       favicon: '/favicon.svg',
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/tulde23/keylo' }],

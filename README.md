@@ -1,6 +1,6 @@
 <h1><img src="app/public/keylo.svg" alt="" width="44" align="center">&nbsp;Keylo</h1>
 
-*Your secrets, in hand. Your agents, hands off.*
+*Secrets for you. Access for your agents.*
 
 [![Latest release](https://img.shields.io/github/v/release/tulde23/keylo?label=release)](https://github.com/tulde23/keylo/releases/latest)
 [![License: BUSL-1.1](https://img.shields.io/badge/license-BUSL--1.1-blue.svg)](LICENSE)

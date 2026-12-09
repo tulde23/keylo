@@ -30,9 +30,9 @@ const platforms = [
   { os: 'ios', label: 'iOS', href: IOS_BETA, beta: true },
   { os: 'android', label: 'Android', href: ANDROID_BETA, beta: true },
 ] as const;
-const title = 'Keylo: your agents use your secrets. They never see them.';
+const title = 'Keylo: secrets for you, access for your agents';
 const description =
-  'Keylo is a locked-down vault for your secrets: API keys, passwords, tokens and private files. You decide which secrets each AI agent may use, where it may send them and which commands may touch them. Values stay out of the agent\'s context, and every use is on the record.';
+  'Keylo is a password manager and a locked-down vault: your logins, passkeys, API keys, tokens and private files. Your AI agents get controlled access: you decide which secrets each may use, where it may send them and which commands may touch them. They never see the values, and every use is on the record.';
 
 const checks = [
   { h: 'Its own key', p: 'Each agent gets its own key, and it only opens the folders and secrets you pick.', no: "No if it's not on the agent's key" },
@@ -91,8 +91,8 @@ const log = [
   <div class="aurora" aria-hidden="true"></div>
   <div class="wrap hero">
     <div class="hero-copy">
-      <h1>Your agents use your secrets. They never see them.</h1>
-      <p class="lead">Keylo is a locked-down vault for your secrets: API keys, passwords, tokens and private files. You decide which secrets each AI agent may use, which sites it may send them to and which commands may touch them. Values stay out of the agent's context, and every use is on the record.</p>
+      <h1>Secrets for you. Access for your agents.</h1>
+      <p class="lead">Keylo is a password manager and a locked-down vault: your logins, passkeys, API keys, tokens and private files, on your computer and phone. Your AI agents get controlled access. You decide which secrets each one may use, which sites it may send them to and which commands may touch them. Agents use your secrets but never see them, and every use is on the record.</p>
       <div class="ctas">
         <a href="/download/windows" data-detect class="btn primary lg"><OsGlyph os="windows" /><span>Download for Windows</span></a>
         <a href="#shell" class="btn ghost lg">See the sandbox</a>
