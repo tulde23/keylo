@@ -56,6 +56,11 @@ export const HELP = {
     text: "Passwords that are weak, used in more than one place, or not changed in a long time. Open one to fix it.",
     doc: "security",
   },
+  "secret.accountKind": {
+    title: "Kind of account",
+    text: "What kind of account this is: email, banking, shopping and so on. Keylo works it out from the type, the website or the name, and you can pick another. The panic button uses it to put the passwords that matter most first. The change-password page is where its Change password button goes.",
+    doc: "panic-button",
+  },
   "security.panic": {
     title: "Panic button",
     text: "For when you think an account, a device or your vault was exposed. Cut off every agent and app now, remove your other devices, replace the vault key when you lock, and change the passwords that matter most, in order. Preview the plan first to see the list without changing anything.",

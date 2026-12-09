@@ -164,6 +164,8 @@ fn main() {
             panic::panic_preview,
             panic::panic_mark,
             panic::panic_set_kind,
+            panic::account_set_change_url,
+            panic::account_kind,
             panic::panic_kinds,
             panic::panic_open_change,
             apps::app_icon,

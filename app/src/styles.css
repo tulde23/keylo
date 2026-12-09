@@ -2509,3 +2509,10 @@ body, .detail-pane, .list-pane, .home, .page, .agents-view { background-image: v
 .panic-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .panic-preview { border-style: dashed; }
 .panic-note { border-color: color-mix(in srgb, var(--danger) 35%, var(--border)); }
+
+/* Secret page → Kind of account */
+.account-kind-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+.account-kind-row .inline-form { display: flex; gap: 6px; flex: 1; min-width: 260px; }
+.account-kind-row .inline-form input { flex: 1; }
+.account-kind-box .warn-text { color: var(--danger); }
+.account-kind-box { margin-top: 12px; }

@@ -94,7 +94,7 @@ export default function PanicTab({ run, secrets, onLock, onOpenSecret }: {
   };
 
   const setKind = (name: string, kind: string) => run(async () => {
-    await api.panicSetKind(name, kind || null, null);
+    await api.panicSetKind(name, kind || null);
     if (preview) setPreview(await api.panicPreview(preview.exposure));
     else setPlan(await api.panicPlan());
   });
