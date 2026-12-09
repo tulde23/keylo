@@ -53,6 +53,15 @@ pub fn start(app: AppHandle) {
 
 // ---------------------------------------------------------------------------- Settings → Browser
 
+/// A browser's own icon, read from its program (None: not found, and the page shows a globe).
+#[tauri::command]
+pub async fn browser_icon(id: String) -> Res<Option<crate::apps::IconDto>> {
+    let Some(b) = Browser::parse(&id) else { return Ok(None) };
+    tauri::async_runtime::spawn_blocking(move || b.program().and_then(|p| crate::apps::icon_of(&p.to_string_lossy(), Some(b.name()))))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn browser_status() -> Res<Vec<BrowserStatus>> {
     tauri::async_runtime::spawn_blocking(|| browser::status(&keylo())).await.map_err(|e| e.to_string())
@@ -146,28 +155,45 @@ fn sweep(pending: &mut Vec<Pending>) {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LinkRequestDto {
     id: String,
     browser: String,
     code: String,
+    /// This browser's links already in Keylo (an extension removed and added again leaves one).
+    earlier: Vec<EarlierLinkDto>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EarlierLinkDto {
+    created: String,
+    last_used: Option<String>,
 }
 
 /// Browsers waiting to be linked (the window shows each with its code).
 #[tauri::command]
 pub async fn browser_link_requests() -> Vec<LinkRequestDto> {
+    let existing = KeyloConfig::load().map(|c| browser::links(&c)).unwrap_or_default();
+    let used = browser::last_used_in(&paths::data_dir());
     let mut pending = PENDING.lock().unwrap();
     sweep(&mut pending);
     pending
         .iter()
         .filter(|p| matches!(p.state, PendingState::Waiting))
-        .map(|p| LinkRequestDto { id: p.id.clone(), browser: p.browser.clone(), code: p.code.clone() })
+        .map(|p| LinkRequestDto {
+            id: p.id.clone(),
+            browser: p.browser.clone(),
+            code: p.code.clone(),
+            earlier: existing.iter().filter(|l| l.browser == p.browser).map(|l| EarlierLinkDto { created: l.created.clone(), last_used: used.get(&l.id).cloned() }).collect(),
+        })
         .collect()
 }
 
 /// Your answer to a link request. Linking takes the identity check; the token is handed to the
 /// extension when it asks next, and only its hash is kept.
 #[tauri::command]
-pub async fn browser_link_answer(window: WebviewWindow, id: String, approve: bool) -> Res<()> {
+pub async fn browser_link_answer(window: WebviewWindow, id: String, approve: bool, replace: Option<bool>) -> Res<()> {
     let browser_name = {
         let mut pending = PENDING.lock().unwrap();
         sweep(&mut pending);
@@ -182,7 +208,10 @@ pub async fn browser_link_answer(window: WebviewWindow, id: String, approve: boo
     };
     confirm(&window, &format!("Keylo: link {browser_name}")).await?;
     let mut c = KeyloConfig::load().map_err(err)?;
-    let (token, _) = browser::add_link(&mut c, &browser_name);
+    let (token, link) = browser::add_link(&mut c, &browser_name);
+    if replace.unwrap_or(false) {
+        browser::remove_earlier_links(&mut c, &browser_name, &link.id);
+    }
     c.save().map_err(err)?;
     if let Some(p) = PENDING.lock().unwrap().iter_mut().find(|p| p.id == id) {
         p.state = PendingState::Approved(token);

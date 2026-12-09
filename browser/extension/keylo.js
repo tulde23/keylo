@@ -81,7 +81,11 @@ const keylo = (() => {
       const s = getComputedStyle(el);
       return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none" && s.opacity !== "0";
     };
-    const all = (sel, root = document) => [...root.querySelectorAll(sel)].filter(usable);
+    // The field Keylo's popover opened from (set by inline.js), which may sit in an open shadow root.
+    // When there is one, only its own form (or shadow root) is filled: never another form on the page.
+    const anchor = usable(window.__keyloAnchor) ? window.__keyloAnchor : null;
+    const home = anchor ? (anchor.form || anchor.closest("form") || anchor.getRootNode()) : document;
+    const all = (sel, root = home) => [...root.querySelectorAll(sel)].filter(usable);
     const set = (el, value) => {
       el.focus();
       // The native setter, so frameworks (React, Vue) see the change.
@@ -89,8 +93,6 @@ const keylo = (() => {
       el.dispatchEvent(new Event("input", { bubbles: true }));
       el.dispatchEvent(new Event("change", { bubbles: true }));
     };
-    // The field Keylo's popover opened from (set by inline.js), which may sit in an open shadow root.
-    const anchor = usable(window.__keyloAnchor) ? window.__keyloAnchor : null;
     const anchorIsPassword = !!anchor && (anchor.type === "password" || (window.__keyloPasswords && window.__keyloPasswords.has(anchor)));
 
     const textish = 'input[type="email"], input[type="text"], input[type="tel"], input[type="number"], input:not([type])';
@@ -101,7 +103,7 @@ const keylo = (() => {
     let user = (anchor && !anchorIsPassword && anchor !== otp ? anchor : null)
       || all('input[autocomplete~="username"], input[autocomplete~="email"]').filter((e) => e !== otp)[0] || null;
     if (!user) {
-      const scope = (pw && pw.form) || document;
+      const scope = (pw && pw.form) || home;
       const candidates = all(textish, scope).filter((e) => e !== otp);
       user = pw
         // The last text field before the password field.
@@ -109,7 +111,10 @@ const keylo = (() => {
         // A username-first page (the password comes on the next step).
         : candidates.find((e) => /user|email|login|account|identifier/i.test(`${e.name} ${e.id} ${e.autocomplete}`)) || null;
     }
-    const codeField = otp && code ? otp : null;
+    // A code goes in the sign-in form's own code field, or alone on a page that only asks for a code:
+    // never into another form on the same page.
+    const sameForm = (a, b) => !!a && !!b && (a.form && b.form ? a.form === b.form : a.getRootNode() === b.getRootNode());
+    const codeField = otp && code && (!(pw || user) || sameForm(otp, pw || user)) ? otp : null;
     if (!pw && !user && !(otp && (code || inspect))) return { ok: false, error: "No sign-in form was found on this page." };
     // Where the form sends what's typed: its action, and any submit button's own formaction.
     const form = (pw || user || otp).form;
@@ -123,7 +128,7 @@ const keylo = (() => {
     if (user && username) set(user, username);
     if (pw && password) set(pw, password);
     if (codeField) set(codeField, code);
-    (codeField || pw || user).focus();
+    (pw || user || codeField).focus();
     return { ok: true, password: !!pw, code: !!codeField };
   }
 

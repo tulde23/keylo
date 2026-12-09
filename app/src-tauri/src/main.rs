@@ -222,6 +222,7 @@ fn main() {
             browser::browser_unlink,
             browser::browser_link_requests,
             browser::browser_link_answer,
+            browser::browser_icon,
             browser::browser_consent_requests,
             browser::browser_consent_answer,
             sync::sync_status,

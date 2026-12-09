@@ -97,10 +97,16 @@ If the codes don't match, choose **Don't link**. Something other than your brows
 Keylo keeps a list of linked browsers in **Settings → Browser**, with when each was last used. Choose
 **Unlink** to cut one off. It has to be linked again before it can fill anything.
 
+Removing the extension doesn't tell Keylo, so its link stays in the list. It can't be used, because
+its token went with the extension. When you add the extension again and link it, Keylo offers to
+replace the earlier link for that browser. A link not used for 30 days is marked **Not used
+lately**: unlink it if that browser no longer has the extension.
+
 ## The Keylo popover
 
-On a sign-in page, the Keylo mark sits inside the username or password field. Click it, or press
-`↓` in the field, and Keylo's popover opens right under it.
+On a sign-in page, the Keylo mark (the Keylo logo) sits inside the username or password field. Click it, or press
+`↓` in the field, and Keylo's popover opens right under it. The mark shows even when the Keylo app isn't running, or
+this browser isn't linked yet: clicking it starts Keylo, or offers **Link this browser**.
 
 - **The site, checked.** The green pill at the top names the site Keylo checked. Only logins saved
   for that site are listed, so a lookalike page shows none.
@@ -117,7 +123,7 @@ On a sign-in page, the Keylo mark sits inside the username or password field. Cl
 
 The popover also tells you when Keylo is locked (**Unlock with Windows Hello**), when this browser
 isn't linked yet (it shows the link code), when there's no login for the site, and when the Keylo
-app isn't running (**Open Keylo**).
+app isn't running (it starts Keylo for you; **Open Keylo** tries again if it doesn't start).
 
 The toolbar button opens the same popover for the tab you're on.
 
@@ -237,7 +243,7 @@ page with the sites of your own logins. Their names never leave Keylo.
 - **A bare internet address** (like `203.0.113.9`) instead of a site name.
 - **Plain `http` on your own network** (see above).
 
-On such a page, the Keylo mark in the field turns red, and the popover shows a red warning, like
+On such a page, the Keylo logo in the field gets a red frame, and the popover shows a red warning, like
 **Careful: this isn't google.com. You're on hacker.com.**
 
 Keylo then refuses every password action there: filling a login, copying from search, and filling

@@ -87,7 +87,7 @@ pub struct IconDto {
     saved: bool,
 }
 
-fn icon_of(program: &str, app_name: Option<&str>) -> Option<IconDto> {
+pub(crate) fn icon_of(program: &str, app_name: Option<&str>) -> Option<IconDto> {
     use base64::Engine;
     let c = keylo_core::app_icons::icon(program, || keylo_platform::app_icons::read(program, app_name))?;
     Some(IconDto {

@@ -191,7 +191,7 @@ Another app tries to get Keylo to fill your passwords into it, or to sign in wit
   (`https://accounts.google.com@hacker.com`), one of your sites inside someone else's address
   (`google.com.login-secure.xyz`), a name one or two letters off or spelled with lookalike characters
   (`g00gle.com`, Cyrillic letters), or a bare public IP address. It compares against the sites of
-  your own logins, inside the app. On a flagged page the extension's mark turns red and every
+  your own logins, inside the app. On a flagged page the extension's mark in the field gets a red frame and every
   password action is refused: fill, copy from search, a suggested password and its draft. You can
   go ahead only by approving it in the Keylo app's own window, with your identity check each time,
   for that one action on that one address, for a minute. There is no "fill anyway" in the page.

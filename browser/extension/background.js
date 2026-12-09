@@ -256,6 +256,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return { count: r.logins.length, locked: false, warning: r.warning || null, fillable: r.fillable !== false };
       } catch (e) {
         if (e.locked) return { count: 0, locked: true, fillable: true };
+        // Keylo isn't running, this browser isn't linked, or the connection isn't set up: show the
+        // mark anyway, so you can see Keylo is there; its popover says what to do (Open Keylo, Link).
+        if (e.notRunning || e.unlinked || e.unreachable) {
+          const u = new URL(tab.url);
+          const fillable = u.protocol === "https:" || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname);
+          return { count: 0, locked: false, offline: true, fillable };
+        }
         throw e;
       }
     })());

@@ -118,7 +118,20 @@ impl Browser {
 
     /// Whether the browser seems to be installed (its program or profile folder exists).
     fn detected(self) -> bool {
-        let candidates: Vec<PathBuf> = if cfg!(windows) {
+        self.candidates().iter().any(|p| p.exists())
+    }
+
+    /// The browser's program (Windows) or app bundle (macOS), for its icon. None on Linux, where
+    /// the profile folder is all Keylo looks for.
+    pub fn program(self) -> Option<PathBuf> {
+        if !cfg!(any(windows, target_os = "macos")) {
+            return None;
+        }
+        self.candidates().into_iter().find(|p| p.exists())
+    }
+
+    fn candidates(self) -> Vec<PathBuf> {
+        if cfg!(windows) {
             let env = |v: &str| std::env::var(v).ok().map(PathBuf::from);
             let roots: Vec<PathBuf> = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"].iter().filter_map(|v| env(v)).collect();
             let rel = match self {
@@ -145,8 +158,7 @@ impl Browser {
         } else {
             // The profile folder's parent exists once the browser has run.
             self.manifest_path().and_then(|p| p.parent().and_then(|d| d.parent()).map(Path::to_path_buf)).into_iter().collect()
-        };
-        candidates.iter().any(|p| p.exists())
+        }
     }
 }
 
@@ -390,6 +402,16 @@ pub fn add_link(config: &mut KeyloConfig, browser: &str) -> (String, BrowserLink
 }
 
 /// Removes a link; the browser has to be linked again. The caller saves the config.
+/// Removes every link for `browser` except `keep` (a browser linked again after its extension was
+/// removed and reinstalled: the old token went with the old extension). Returns how many went.
+pub fn remove_earlier_links(config: &mut KeyloConfig, browser: &str, keep: &str) -> usize {
+    let mut all = links(config);
+    let before = all.len();
+    all.retain(|l| l.id == keep || l.browser != browser);
+    set_links(config, &all);
+    before - all.len()
+}
+
 pub fn remove_link(config: &mut KeyloConfig, id: &str) -> bool {
     let mut all = links(config);
     let before = all.len();
@@ -694,6 +716,20 @@ mod tests {
         assert_eq!(find_link(&config, &token), None);
         assert!(find_link(&config, &other).is_some());
         assert!(!remove_link(&mut config, &link.id));
+    }
+
+    #[test]
+    fn linking_again_can_replace_the_same_browsers_earlier_links() {
+        let mut config = KeyloConfig::default();
+        let (old1, _) = add_link(&mut config, "Microsoft Edge");
+        let (old2, _) = add_link(&mut config, "Microsoft Edge");
+        let (chrome, _) = add_link(&mut config, "Google Chrome");
+        let (new, link) = add_link(&mut config, "Microsoft Edge");
+        assert_eq!(remove_earlier_links(&mut config, "Microsoft Edge", &link.id), 2);
+        assert!(find_link(&config, &new).is_some(), "the new link stays");
+        assert!(find_link(&config, &old1).is_none() && find_link(&config, &old2).is_none());
+        assert!(find_link(&config, &chrome).is_some(), "other browsers are untouched");
+        assert_eq!(remove_earlier_links(&mut config, "Microsoft Edge", &link.id), 0);
     }
 
     #[test]

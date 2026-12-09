@@ -6,7 +6,7 @@
 
 const keyloView = (() => {
   const ICONS = {
-    mark: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>',
+    mark: '<img src="icons/32.png" width="20" height="20" alt="">',
     shield: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg>',
     alert: '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0"/><path d="M12 9v4M12 17h.01"/></svg>',
     search: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>',
@@ -210,7 +210,14 @@ const keyloView = (() => {
     footer();
     const button = el("button", { className: "btn wide", type: "button", textContent: "Open Keylo", onclick: openKeylo });
     main(centered(el("strong", { textContent: "Keylo isn't running" }), el("span", { className: "us", textContent: "Your logins stay on this computer, in the Keylo app." }), button));
+    // You clicked Keylo to get here: start it once without a second click. The button stays for
+    // when it doesn't start.
+    if (!startedOnce) {
+      startedOnce = true;
+      openKeylo();
+    }
   }
+  let startedOnce = false;
 
   function showUnreachable(e) {
     page = null;
@@ -245,7 +252,7 @@ const keyloView = (() => {
 
   async function openKeylo(e) {
     if (e && !allowed(e)) return;
-    say("Opening Keylo…");
+    say("Starting Keylo…");
     try {
       await send("open");
       say("");
