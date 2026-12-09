@@ -198,8 +198,11 @@ Check the clock on your other devices.
 their icons, colors, descriptions and rules, and uploaded icons. Whether a secret or folder is
 [app only](/docs/app-only/) syncs too.
 
-**Doesn't sync:** access keys and what they cover, the activity log, settings, pins and recent
-secrets. These belong to each device, so an agent's key on one computer does nothing on another.
+**Shared, not synced:** each device's activity. Your other devices can show it, but each keeps its
+own log. See [Shared activity](#shared-activity).
+
+**Doesn't sync:** access keys and what they cover, settings, pins and recent secrets. These belong
+to each device, so an agent's key on one computer does nothing on another.
 [Linked secrets](/docs/linked-vaults/) don't sync either. Each one stays on the device where you
 made it, because another device may not have that vault's tool or be signed in to it.
 
@@ -286,6 +289,40 @@ When you lose a device or stop trusting it, remove it from another device. Then 
 that matter most, since it still has the secrets it had before.
 
 To sync a removed device again, stop syncing on it, then join with a new code.
+
+Not sure which device to remove? The [panic button](/docs/panic-button/) shows how many secrets each
+device read in the last 30 days, from the activity it shared. See [Shared activity](#shared-activity).
+
+## Shared activity
+
+Each device shares its activity (uses of your secrets and changes to your vault) through the sync
+folder, so **Security → Activity** can show **All devices** as well as **This device**.
+
+- **How it's shared.** Each device writes only its own files, one per month, in the folder's
+  `devices` folder. They're encrypted with your sync key, so only your devices can read them. Each
+  device signs its entries with its own key, and adds to its file without changing what's there.
+- **How it's read.** When a device syncs, it reads the other devices' files, checks the signatures,
+  and keeps a copy of their entries in its own data folder. An entry that's changed, or signed by a
+  device that didn't write it, is left out, and the app's diagnostics say so. An entry already read
+  stays, even if that device later changes its file.
+- **Removed devices.** A device you remove isn't read any more, and its files are deleted from the
+  folder. What was already read from it stays, marked as from a removed device. It can't read
+  activity written after it was removed.
+- **How long.** As long as **Keep the activity log** in Settings → General, up to a year. Each
+  device deletes its own older months.
+- **Keep activity on this device.** Turn this on in **Settings → General** to stop sharing this
+  device's activity. It deletes what this device already shared from the folder. It still shows the
+  other devices' activity. Activity from while it was on is never shared, even if you turn it off
+  later.
+
+What it can't do:
+
+- **A device can leave things out.** Signatures stop a device from making up or changing another
+  device's entries, but a device that's been taken over can leave its own uses out of what it
+  shares. Absence from the log doesn't prove a device didn't read a secret.
+- **It shows how you use your secrets.** Anyone with your sync key (every device you sync) can see
+  which secrets each device used and when. If that's too much, keep activity on that device.
+- **The phone shares its activity** (the changes made on it) but doesn't show the others' yet.
 
 ## Updating from an earlier version
 

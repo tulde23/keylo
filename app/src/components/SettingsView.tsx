@@ -187,6 +187,18 @@ export default function SettingsView(props: {
               <input type="checkbox" role="switch" className="switch" checked={!!draft.shortcutsStartWithoutAsking}
                 onChange={(e) => setDraft({ ...draft, shortcutsStartWithoutAsking: e.target.checked })} />
             </label>
+            <label className="switch-row">
+              <span className="switch-text">
+                <strong>Keep activity on this device</strong>
+                <small className="muted">
+                  {draft.activityLocalOnly
+                    ? "Your other devices don't see what happens here, and what this device already shared is taken out of the sync folder. It still shows theirs."
+                    : "When you sync, your other devices see this device's activity under All devices, encrypted so only your devices can read it."}
+                </small>
+              </span>
+              <input type="checkbox" role="switch" className="switch" checked={!!draft.activityLocalOnly}
+                onChange={(e) => setDraft({ ...draft, activityLocalOnly: e.target.checked })} />
+            </label>
             <div className="form-actions">
               <button className="button" disabled={!dirty} onClick={() => setDraft(saved)}>Undo</button>
               <button className="button primary" disabled={!dirty} onClick={saveSettings}>Save</button>

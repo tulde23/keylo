@@ -72,6 +72,11 @@ If you [sync](/docs/sync/), the panic button lists your other devices, all check
 anything saved after. The password for copies of deleted secrets changes too, and the copies on your
 devices move to the new one. You can add a device back later with a join code.
 
+To help you decide, each device shows how many secrets it read in the last 30 days, and when it last
+read one. If you said one password was exposed, it shows how often each device read that secret.
+This comes from the activity each device [shared](/docs/sync/#shared-activity), so a device that
+keeps its activity to itself, or that someone took over, can leave reads out.
+
 ## 3. Change these passwords
 
 Keylo lists the passwords to change, most important first. What comes first depends on what was

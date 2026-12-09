@@ -5,6 +5,7 @@
 //! Folder layout:
 //!   keylo-sync.json                  the vault's id and a check value for its key (no secrets)
 //!   devices/{device id}.keylo-sync   one file per device, written only by that device
+//!   devices/{device id}.{YYYY-MM}.keylo-activity   that device's activity, per month ([`activity`])
 //!
 //! Each device file holds the device's view of the whole vault: every secret (value and details),
 //! custom types, category styles and uploaded icons, as records with a version, plus tombstones
@@ -42,8 +43,10 @@
 //! keys, the vault keys and the roster, protected by the platform's data protector; it replaces
 //! sync.key), sync-state.bin (the last sync's record versions and keyed digests, protected too).
 //!
-//! What doesn't sync: access keys and agents' grants, the audit log, settings, pins and recent
-//! uses, the session. They belong to each device.
+//! What doesn't sync: access keys and agents' grants, settings, pins and recent uses, the session.
+//! They belong to each device. The audit log isn't merged into other devices' logs either: each
+//! device shares its own as signed, append-only monthly files that the others read into an index of
+//! their own ([`activity`]).
 //!
 //! **Moves.** Records are keyed by path, so a moved secret is a deletion of the old path and a new
 //! record at the new one: another device deletes the old copy and adds the new (no data is lost,
@@ -93,6 +96,7 @@ use crate::secrets::SecretDraft;
 use crate::store::{compose_path, normalize_name, SecretStore, MAX_NAME_LENGTH};
 use crate::{bail, paths, platform, policy, Error, Result};
 
+pub mod activity;
 mod store;
 pub(crate) mod trust;
 pub use store::{FsStore, MemoryStore, StoreChange, StoreFile, SyncStore};
@@ -223,6 +227,12 @@ pub struct Report {
     /// Devices whose file in the folder was older than one this device already read (the folder was
     /// rolled back, or the file withheld): nothing from them was applied.
     pub rolled_back: Vec<String>,
+    /// Activity entries this device shared (see [`activity`]).
+    pub activity_sent: usize,
+    /// Activity entries read from other devices.
+    pub activity_received: usize,
+    /// Other devices' activity left out because it didn't verify, by device.
+    pub activity_problems: Vec<String>,
 }
 
 /// Options for [`sync_with`].
@@ -778,6 +788,7 @@ pub fn remove_device_in(dev: &Device, store: &dyn SyncStore, device_id: &str) ->
         let key = t.key(r.key_epoch).expect("the new key");
         write_vault_file(store, &config.vault, &key, r.key_epoch)?;
         let _ = store.delete(&device_rel(device_id));
+        activity::delete_files_of(store, device_id);
         save_trust(dev, &t)?;
     }
     let r = sync_with_in(dev, store, &SyncOptions::default())?;
@@ -814,10 +825,12 @@ pub fn leave_in(dev: &Device, store: Option<&dyn SyncStore>) -> Result<()> {
         if !left {
             let _ = store.delete(&device_rel(&config.device_id));
         }
+        activity::delete_files_of(store, &config.device_id);
     }
     for p in [dev.config_path(), dev.key_path(), dev.trust_path(), dev.state_path()] {
         let _ = fs::remove_file(p);
     }
+    activity::forget_local(&dev.data_dir);
     Ok(())
 }
 
@@ -1980,6 +1993,25 @@ fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &
     }
     write_own(store, config, &mut t, &keys, &scanned, Some(&plain))?;
     save_trust(dev, &t)?;
+
+    // Shared activity: this device's new entries out, the other devices' in. It never fails a sync.
+    let now = Utc::now();
+    let current = t.roster().unwrap_or_else(|| roster.clone());
+    match activity::publish(dev, store, config, &t, &keys, &current, now) {
+        Ok(n) => report.activity_sent = n,
+        Err(e) => crate::diag::warn("sync", format!("couldn't share this device's activity: {e}")),
+    }
+    match activity::merge(dev, store, config, &t, &current, now) {
+        Ok(m) => {
+            for p in &m.problems {
+                crate::diag::warn("sync", format!("activity left out: {p}"));
+            }
+            report.activity_received = m.received;
+            report.activity_problems = m.problems;
+        }
+        Err(e) => crate::diag::warn("sync", format!("couldn't read the other devices' activity: {e}")),
+    }
+
     // Copies made under an older key (before a device was removed) move to the new password.
     report.errors.extend(refresh_copies(dev, &t, roster.key_epoch));
 
@@ -4154,7 +4186,16 @@ mod tests {
         assert_eq!(r.conflicts.len(), 1, "the phone's own 'shared' is kept as a copy");
         assert_eq!(value(&phone, "shared").as_deref(), Some("desktop's"));
         assert_eq!(value(&phone, "prod-db").as_deref(), Some("pg1"));
-        assert_eq!(write_back(&snap, &f), 1, "only the phone's own file is written");
+        // The phone's own files: its device file, and its activity (the merge it just made).
+        let written: Vec<String> = snap.take_changes().into_iter().map(|(p, _)| p).collect();
+        let phone_id = id_of(&phone);
+        assert_eq!(written.len(), 2, "{written:?}");
+        assert!(written.iter().all(|p| p.starts_with(&format!("{DEVICES_DIR}/{phone_id}."))), "only the phone's own files are written: {written:?}");
+        assert!(written.iter().any(|p| p.ends_with(activity::EXT)));
+        let disk = FsStore::new(&f);
+        for p in &written {
+            disk.write(p, &snap.read(p).unwrap().unwrap()).unwrap();
+        }
 
         sync(&desktop).unwrap();
         assert_eq!(value(&desktop, "phone-only").as_deref(), Some("p1"));

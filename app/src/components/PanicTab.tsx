@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertOctagon, Check, ExternalLink, Eye, KeyRound, Lock, Smartphone } from "lucide-react";
-import { api, message, type Exposure, type PanicPlan, type PanicState, type Secret, type SyncStatus } from "../api";
+import { api, message, type DeviceReads, type Exposure, type PanicPlan, type PanicState, type Secret, type SyncStatus } from "../api";
 import type { Run } from "../App";
 import InfoTip from "./InfoTip";
 import { useToast } from "./ui";
@@ -34,6 +34,9 @@ export default function PanicTab({ run, secrets, onLock, onOpenSecret }: {
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<PanicPlan | null>(null);
   const [removing, setRemoving] = useState<Set<string>>(new Set());
+  // Which devices read secrets (the exposed one, for a password) in the last 30 days, from the
+  // activity they shared.
+  const [reads, setReads] = useState<DeviceReads[]>([]);
 
   const load = async () => {
     const s = await api.panicStatus();
@@ -42,6 +45,8 @@ export default function PanicTab({ run, secrets, onLock, onOpenSecret }: {
     const st = await api.syncStatus().catch(() => null);
     setSync(st);
     setRemoving(new Set((st?.devices ?? []).filter((d) => !d.thisDevice && d.standing !== "removed").map((d) => d.id)));
+    const secret = s.exposure?.kind === "password" ? s.exposure.value : null;
+    if (st) setReads(await api.secretReaders(secret, 30).catch(() => []));
   };
   useEffect(() => {
     load().catch(() => {});
@@ -228,9 +233,14 @@ export default function PanicTab({ run, secrets, onLock, onOpenSecret }: {
                           }} />
                           {" "}{d.name} <small className="muted">{d.platform}, last synced {new Date(d.syncedAt).toLocaleDateString()}</small>
                         </label>
+                        <DeviceReadsNote r={reads.find((x) => x.deviceId === d.id)} secret={state.exposure?.kind === "password" ? state.exposure.value : null} />
                       </li>
                     ))}
                   </ul>
+                  <p className="muted small-text">
+                    Reads come from the activity each device shared. A device that keeps its activity to itself, or was
+                    taken over, can leave reads out.
+                  </p>
                   <button className="button danger" disabled={removing.size === 0} onClick={removeDevices}>
                     Remove {removing.size === others.length ? "all" : removing.size} from sync
                   </button>
@@ -321,5 +331,17 @@ function PlanList({ plan, kinds, onMark, onSetKind, onOpenSecret, run }: {
         </>
       )}
     </>
+  );
+}
+
+/** What a device read in the last 30 days, from the activity it shared. */
+function DeviceReadsNote({ r, secret }: { r: DeviceReads | undefined; secret: string | null }) {
+  if (!r) return <div className="muted small-text">{secret ? `No reads of ${secret} shared in the last 30 days.` : "No reads shared in the last 30 days."}</div>;
+  const times = `${r.reads} time${r.reads === 1 ? "" : "s"}`;
+  const last = r.last ? `, last ${new Date(r.last).toLocaleString()}` : "";
+  return (
+    <div className="small-text">
+      {secret ? `Read ${secret} ${times} in the last 30 days${last}.` : `Read ${r.secrets} secret${r.secrets === 1 ? "" : "s"} (${times}) in the last 30 days${last}.`}
+    </div>
   );
 }
