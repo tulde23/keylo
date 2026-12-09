@@ -479,6 +479,163 @@ pub fn fillable_type(type_id: Option<&str>) -> bool {
     type_id.is_some_and(|t| FILLABLE_TYPES.iter().any(|f| f.eq_ignore_ascii_case(t)))
 }
 
+// ---------------------------------------------------------------------------- logins
+
+/// A login the extension may offer: a Login or Password (not a link to another vault), its web
+/// addresses, and whether it has a one-time code.
+pub struct LoginEntry {
+    pub info: crate::secrets::SecretInfo,
+    pub urls: Vec<String>,
+    pub has_code: bool,
+}
+
+/// Every login the extension may offer, with `types` the type catalog.
+pub fn fillable_logins(store: &crate::store::SecretStore, types: &[crate::types::SecretTypeDefinition]) -> Result<Vec<LoginEntry>> {
+    use crate::types::FieldKind;
+    Ok(store
+        .list()?
+        .into_iter()
+        .filter(|s| fillable_type(s.type_id.as_deref()) && !crate::links::is_linked(s))
+        .filter_map(|s| {
+            let t = types.iter().find(|t| s.type_id.as_deref().is_some_and(|id| t.id.eq_ignore_ascii_case(id)))?;
+            let urls: Vec<String> = t.fields.iter().filter(|f| f.kind == FieldKind::Url).filter_map(|f| s.fields.get(&f.id).cloned()).collect();
+            let has_code = t.fields.iter().any(|f| f.kind == FieldKind::Totp && s.fields.get(&f.id).is_some_and(|v| v == crate::types::TOTP_MARKER));
+            Some(LoginEntry { info: s, urls, has_code })
+        })
+        .collect())
+}
+
+impl LoginEntry {
+    /// The sites of its addresses ("google.com").
+    pub fn sites(&self) -> Vec<String> {
+        self.urls.iter().flat_map(|u| crate::types::addresses(u)).filter_map(crate::sites::parse).map(|a| crate::sites::site_of(&a.host)).collect()
+    }
+
+    /// What the extension may see of it: its name, title, username, a site and whether it has a
+    /// one-time code. Never a value.
+    pub fn row(&self, site: Option<&str>) -> serde_json::Value {
+        let site = site.map(str::to_string).or_else(|| self.sites().into_iter().next());
+        serde_json::json!({
+            "name": self.info.name,
+            "title": self.info.name.rsplit('/').next().unwrap_or(&self.info.name),
+            "username": self.info.username,
+            "site": site,
+            "hasCode": self.has_code,
+        })
+    }
+}
+
+/// The site names of all your logins, for [`crate::sites::page_warning`].
+pub fn saved_sites(entries: &[LoginEntry]) -> Vec<String> {
+    let mut sites: Vec<String> = entries.iter().flat_map(|e| e.sites()).collect();
+    sites.sort();
+    sites.dedup();
+    sites
+}
+
+/// Logins matching the words of `query` ([`crate::search::matches`]: names, usernames, notes and
+/// non-secret fields), as [`LoginEntry::row`]s: at most `limit`.
+pub fn search_logins(entries: &[LoginEntry], query: &str, limit: usize) -> Vec<serde_json::Value> {
+    if query.trim().is_empty() {
+        return Vec::new();
+    }
+    let mut hits: Vec<&LoginEntry> = entries.iter().filter(|e| crate::search::matches(&e.info, Some(query))).collect();
+    hits.sort_by_key(|e| e.info.name.to_lowercase());
+    hits.into_iter().take(limit).map(|e| e.row(None)).collect()
+}
+
+// ---------------------------------------------------------------------------- drafts
+
+/// The folder suggested passwords are saved in until you confirm them.
+pub const DRAFTS_FOLDER: &str = "Drafts";
+
+/// Saves a password Keylo suggested and the extension filled on `page_url`, before the page's form
+/// is sent: a Login named "Drafts/<site>", its website the page's origin. A second suggestion on
+/// the same site updates the same draft (keeping a username it already had). Returns the secret
+/// and whether it was new. `when` and `browser` go into its notes.
+pub fn save_draft(
+    store: &crate::store::SecretStore,
+    page_url: &str,
+    password: &str,
+    username: Option<&str>,
+    browser: &str,
+    when: &str,
+) -> Result<(crate::secrets::SecretInfo, bool)> {
+    if !crate::sites::fillable_page(page_url) && !crate::sites::insecure_local_page(page_url) {
+        bail!("Keylo saves drafts only for https pages (and http on this computer).");
+    }
+    if password.is_empty() || password.chars().count() > 512 {
+        bail!("That isn't a password Keylo can save.");
+    }
+    let page = crate::sites::parse(page_url).ok_or_else(|| Error::msg("Which page?"))?;
+    let site = crate::sites::site_of(&page.host);
+    let origin = match page.port {
+        Some(port) => format!("{}://{}:{port}", page.scheme, page.host),
+        None => format!("{}://{}", page.scheme, page.host),
+    };
+    let name = format!("{DRAFTS_FOLDER}/{site}");
+    let login = crate::types::built_in().into_iter().find(|t| t.id == "login").ok_or_else(|| Error::msg("No Login type."))?;
+    let existing = store.find(&name)?;
+    let mut kept_username = None;
+    if let Some(info) = &existing {
+        if !info.type_id.as_deref().is_some_and(|t| t.eq_ignore_ascii_case("login")) {
+            bail!("'{name}' already exists and isn't a login, so Keylo won't replace it.");
+        }
+        let secret = store.get(&name)?;
+        kept_username = crate::types::read_fields(&login, info, &secret.value, false).remove("username");
+    }
+    let mut fields = std::collections::BTreeMap::new();
+    let username = username.map(str::trim).filter(|u| !u.is_empty()).map(str::to_string).or(kept_username);
+    if let Some(u) = username {
+        fields.insert("username".to_string(), u);
+    }
+    fields.insert("password".to_string(), password.to_string());
+    fields.insert("url".to_string(), origin);
+    let notes = format!("Suggested by Keylo in {browser} on {when}; not confirmed yet.");
+    let draft = crate::types::typed_draft(&login, &site, &fields, Some(DRAFTS_FOLDER.to_string()), Some(notes), None, None)?;
+    let saved = store.save(&draft, existing.as_ref().map(|i| i.name.as_str()))?;
+    Ok((saved, existing.is_none()))
+}
+
+// ---------------------------------------------------------------------------- consents
+
+/// How long a consent given in Keylo's window lasts.
+pub const CONSENT_FOR: std::time::Duration = std::time::Duration::from_secs(60);
+
+struct Consent {
+    id: String,
+    link: String,
+    name: String,
+    url: String,
+    action: String,
+    made: std::time::Instant,
+}
+
+/// Your one-use consents to act on a flagged page (see [`crate::sites::page_warning`]): each is
+/// for one browser link, one login, one page address and one action, and lasts [`CONSENT_FOR`].
+#[derive(Default)]
+pub struct Consents(Vec<Consent>);
+
+impl Consents {
+    /// Records a consent; returns its id, which the extension sends with the action.
+    pub fn grant(&mut self, link: &str, name: &str, url: &str, action: &str, now: std::time::Instant) -> String {
+        let mut bytes = [0u8; 24];
+        rand::thread_rng().fill_bytes(&mut bytes);
+        let id = format!("kyc_{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes));
+        self.0.retain(|c| now.duration_since(c.made) < CONSENT_FOR);
+        self.0.push(Consent { id: id.clone(), link: link.into(), name: name.into(), url: url.into(), action: action.into(), made: now });
+        id
+    }
+
+    /// Uses up a consent: true once, for exactly what it was given for, before it expires.
+    pub fn take(&mut self, id: &str, link: &str, name: &str, url: &str, action: &str, now: std::time::Instant) -> bool {
+        self.0.retain(|c| now.duration_since(c.made) < CONSENT_FOR);
+        let Some(pos) = self.0.iter().position(|c| c.id == id) else { return false };
+        let c = self.0.remove(pos);
+        c.link == link && c.name == name && c.url == url && c.action == action
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -543,5 +700,84 @@ mod tests {
     fn link_codes() {
         assert!(valid_link_code("ABC-123"));
         assert!(!valid_link_code("abc-123") && !valid_link_code("ABC123") && !valid_link_code("ABC-1234") && !valid_link_code("<b>-123"));
+    }
+
+    #[test]
+    fn a_consent_works_once_for_exactly_what_it_was_given_for() {
+        let now = std::time::Instant::now();
+        let mut c = Consents::default();
+        let page = "https://x.google@hacker.com/";
+        let id = c.grant("link1", "Mail/google", page, "fill", now);
+        assert!(!c.take("kyc_madeup", "link1", "Mail/google", page, "fill", now));
+        assert!(c.take(&id, "link1", "Mail/google", page, "fill", now));
+        assert!(!c.take(&id, "link1", "Mail/google", page, "fill", now), "used up");
+        // Another login, page, action or browser: refused (and used up).
+        for (link, name, url, action) in [
+            ("link1", "Other", page, "fill"),
+            ("link1", "Mail/google", "https://hacker.com/", "fill"),
+            ("link1", "Mail/google", page, "copy"),
+            ("link2", "Mail/google", page, "fill"),
+        ] {
+            let id = c.grant("link1", "Mail/google", page, "fill", now);
+            assert!(!c.take(&id, link, name, url, action, now));
+            assert!(!c.take(&id, "link1", "Mail/google", page, "fill", now));
+        }
+        // Expired.
+        let id = c.grant("link1", "Mail/google", page, "fill", now);
+        assert!(!c.take(&id, "link1", "Mail/google", page, "fill", now + CONSENT_FOR + std::time::Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn a_draft_is_saved_once_per_site_and_updated_after() {
+        let dir = crate::testing::setup();
+        let store = crate::store::SecretStore::new(Some(&dir), Some(&crate::testing::prefix()));
+        let login = crate::types::built_in().into_iter().find(|t| t.id == "login").unwrap();
+        let fields = |name: &str| {
+            let info = store.find(name).unwrap().unwrap();
+            let secret = store.get(name).unwrap();
+            crate::types::read_fields(&login, &info, &secret.value, false)
+        };
+        let (first, new) = save_draft(&store, "https://signup.example.com/join?x=1", "pw-one", Some("me@example.com"), "Google Chrome", "2026-12-09").unwrap();
+        assert!(new);
+        assert_eq!(first.name, "Drafts/example.com");
+        assert_eq!(first.type_id.as_deref(), Some("login"));
+        assert!(first.notes.as_deref().unwrap().contains("Suggested by Keylo in Google Chrome on 2026-12-09"));
+        let f = fields(&first.name);
+        assert_eq!((f["password"].as_str(), f["url"].as_str(), f["username"].as_str()), ("pw-one", "https://signup.example.com", "me@example.com"));
+        // Again on the same site: the same draft, updated; the username it had is kept.
+        let (second, new) = save_draft(&store, "https://www.example.com/", "pw-two", None, "Google Chrome", "2026-12-10").unwrap();
+        assert!(!new);
+        assert_eq!(second.name, first.name);
+        let f = fields(&first.name);
+        assert_eq!((f["password"].as_str(), f["username"].as_str()), ("pw-two", "me@example.com"));
+        assert_eq!(store.list().unwrap().len(), 1);
+        // Not on a plain-http page, and not over something that isn't a login.
+        assert!(save_draft(&store, "http://example.org/", "pw", None, "x", "y").is_err());
+        store.save(&crate::secrets::SecretDraft { name: "Drafts/other.org".into(), value: zeroize::Zeroizing::new(b"k".to_vec()), ..Default::default() }, None).unwrap();
+        assert!(save_draft(&store, "https://other.org/", "pw", None, "x", "y").is_err());
+    }
+
+    #[test]
+    fn search_finds_logins_by_their_details_and_never_shows_a_value() {
+        let dir = crate::testing::setup();
+        let store = crate::store::SecretStore::new(Some(&dir), Some(&crate::testing::prefix()));
+        let login = crate::types::built_in().into_iter().find(|t| t.id == "login").unwrap();
+        let mut fields = std::collections::BTreeMap::new();
+        fields.insert("username".to_string(), "jordan@example.com".to_string());
+        fields.insert("password".to_string(), "hunter2-very-secret".to_string());
+        fields.insert("url".to_string(), "https://northwind.example/sign-in".to_string());
+        store.save(&crate::types::typed_draft(&login, "Northwind", &fields, Some("Shopping".into()), None, None, None).unwrap(), None).unwrap();
+        store.save(&crate::secrets::SecretDraft { name: "northwind-api".into(), value: zeroize::Zeroizing::new(b"not-a-login".to_vec()), ..Default::default() }, None).unwrap();
+        let entries = fillable_logins(&store, &crate::types::built_in()).unwrap();
+        assert_eq!(entries.len(), 1, "only logins");
+        assert_eq!(saved_sites(&entries), vec!["northwind.example".to_string()]);
+        let rows = search_logins(&entries, "northwind", 20);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["name"], "Shopping/Northwind");
+        assert_eq!(rows[0]["site"], "northwind.example");
+        let text = serde_json::to_string(&rows).unwrap();
+        assert!(!text.contains("hunter2"), "{text}");
+        assert!(search_logins(&entries, "hunter2", 20).is_empty(), "values aren't searched");
+        assert!(search_logins(&entries, "  ", 20).is_empty());
     }
 }

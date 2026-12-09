@@ -26,6 +26,9 @@ const keylo = (() => {
           e.locked = !!(reply && reply.locked);
           e.unlinked = !!(reply && reply.unlinked);
           e.notRunning = !!(reply && reply.notRunning);
+          e.flagged = !!(reply && reply.flagged);
+          e.needsConsent = !!(reply && reply.needsConsent);
+          e.refused = !!(reply && reply.refused);
           return reject(e);
         }
         resolve(reply);
@@ -60,10 +63,12 @@ const keylo = (() => {
   /**
    * Runs in the page (the extension's isolated world, top frame only): fills the sign-in form's
    * username and password, or a one-time code field. Returns {ok, error?}. Refuses when the page
-   * moved to another site since Keylo checked it, and in browsers driven by automation (agents,
-   * Playwright, Selenium), which set navigator.webdriver.
+   * moved to another site since Keylo checked it, when the form's destination changed since Keylo
+   * checked it, and in browsers driven by automation (agents, Playwright, Selenium), which set
+   * navigator.webdriver. With `inspect`, fills nothing and returns where the form sends to
+   * ({formActions}), for Keylo to check first.
    */
-  function fillForm(expectedOrigin, username, password, code) {
+  function fillForm(expectedOrigin, username, password, code, inspect, expectedActions) {
     if (location.origin !== expectedOrigin) {
       return { ok: false, error: "The page changed before Keylo could fill it. Try again." };
     }
@@ -71,7 +76,7 @@ const keylo = (() => {
       return { ok: false, error: "This browser is controlled by automation (an agent or a test tool), so Keylo won't fill it." };
     }
     const usable = (el) => {
-      if (!el || el.disabled || el.readOnly) return false;
+      if (!el || el.disabled || el.readOnly || !el.isConnected) return false;
       const r = el.getBoundingClientRect();
       const s = getComputedStyle(el);
       return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none" && s.opacity !== "0";
@@ -84,13 +89,17 @@ const keylo = (() => {
       el.dispatchEvent(new Event("input", { bubbles: true }));
       el.dispatchEvent(new Event("change", { bubbles: true }));
     };
+    // The field Keylo's popover opened from (set by inline.js), which may sit in an open shadow root.
+    const anchor = usable(window.__keyloAnchor) ? window.__keyloAnchor : null;
+    const anchorIsPassword = !!anchor && (anchor.type === "password" || (window.__keyloPasswords && window.__keyloPasswords.has(anchor)));
 
     const textish = 'input[type="email"], input[type="text"], input[type="tel"], input[type="number"], input:not([type])';
     const otp = all('input[autocomplete="one-time-code"]')[0]
       || all(textish).find((e) => /otp|one.?time|2fa|totp|mfa|verification.?code|auth.?code|security.?code/i.test(`${e.name} ${e.id}`))
       || null;
-    const pw = all('input[autocomplete~="current-password"]')[0] || all('input[type="password"]')[0] || null;
-    let user = all('input[autocomplete~="username"], input[autocomplete~="email"]').filter((e) => e !== otp)[0] || null;
+    const pw = (anchorIsPassword ? anchor : null) || all('input[autocomplete~="current-password"]')[0] || all('input[type="password"]')[0] || null;
+    let user = (anchor && !anchorIsPassword && anchor !== otp ? anchor : null)
+      || all('input[autocomplete~="username"], input[autocomplete~="email"]').filter((e) => e !== otp)[0] || null;
     if (!user) {
       const scope = (pw && pw.form) || document;
       const candidates = all(textish, scope).filter((e) => e !== otp);
@@ -101,7 +110,16 @@ const keylo = (() => {
         : candidates.find((e) => /user|email|login|account|identifier/i.test(`${e.name} ${e.id} ${e.autocomplete}`)) || null;
     }
     const codeField = otp && code ? otp : null;
-    if (!pw && !user && !codeField) return { ok: false, error: "No sign-in form was found on this page." };
+    if (!pw && !user && !(otp && (code || inspect))) return { ok: false, error: "No sign-in form was found on this page." };
+    // Where the form sends what's typed: its action, and any submit button's own formaction.
+    const form = (pw || user || otp).form;
+    const formActions = form
+      ? [form.action, ...[...form.querySelectorAll("button[formaction], input[formaction]")].map((b) => b.formAction)].filter((u) => /^https?:/i.test(u || ""))
+      : [];
+    if (inspect) return { ok: true, formActions };
+    if (JSON.stringify(formActions) !== JSON.stringify(expectedActions || [])) {
+      return { ok: false, error: "The form changed where it sends to before Keylo could fill it. Try again." };
+    }
     if (user && username) set(user, username);
     if (pw && password) set(pw, password);
     if (codeField) set(codeField, code);
@@ -109,22 +127,33 @@ const keylo = (() => {
     return { ok: true, password: !!pw, code: !!codeField };
   }
 
-  /** Fills `name` into the active tab, after the Keylo app checks it belongs to the tab's site. */
-  async function fill(tab, name) {
+  async function run(tab, args) {
+    const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, func: fillForm, args });
+    return (result && result.result) || { ok: false, error: "The page didn't respond." };
+  }
+
+  /** Where the tab's sign-in form sends to, for Keylo to check before it fills. */
+  async function formActions(tab) {
+    const r = await run(tab, [new URL(tab.url).origin, "", "", "", true, null]);
+    return (r && r.formActions) || [];
+  }
+
+  /**
+   * Fills `name` into the tab, after the Keylo app checks it belongs to the tab's site and the
+   * form doesn't send it somewhere unsafe. On a flagged page, `consent` from Keylo's window.
+   */
+  async function fill(tab, name, consent) {
     const origin = new URL(tab.url).origin;
-    const values = await ask("fill", { name, url: tab.url });
+    const look = await run(tab, [origin, "", "", "", true, null]);
+    if (!look.ok) return look;
+    const values = await ask("fill", { name, url: tab.url, formActions: look.formActions, consent });
     try {
-      const [result] = await chrome.scripting.executeScript({
-        target: { tabId: tab.id, frameIds: [0] },
-        func: fillForm,
-        args: [origin, values.username || "", values.password || "", values.code || ""],
-      });
-      return (result && result.result) || { ok: false, error: "The page didn't respond." };
+      return await run(tab, [origin, values.username || "", values.password || "", values.code || "", false, look.formActions]);
     } finally {
       values.password = "";
       values.code = "";
     }
   }
 
-  return { raw, ask, fill, newCode, TOKEN };
+  return { raw, ask, fill, formActions, newCode, TOKEN };
 })();

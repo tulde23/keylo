@@ -736,6 +736,20 @@ export interface BrowserLinkRequest {
   code: string;
 }
 
+/** A browser asking to act on a page Keylo flagged (a lookalike, a hidden address, http on your network). */
+export interface BrowserConsentRequest {
+  id: string;
+  browser: string;
+  /** The login, or "" for a new password Keylo suggested. */
+  name: string;
+  url: string;
+  action: "fill" | "copy" | "new-password";
+  kind: string;
+  pageSite: string;
+  looksLike: string | null;
+  message: string;
+}
+
 /** One device in the sync folder. */
 export interface SyncDevice {
   id: string;
@@ -1025,6 +1039,8 @@ export const api = {
   browserUnlink: (id: string) => invoke<BrowserLink[]>("browser_unlink", { id }),
   browserLinkRequests: () => invoke<BrowserLinkRequest[]>("browser_link_requests"),
   browserLinkAnswer: (id: string, approve: boolean) => invoke<void>("browser_link_answer", { id, approve }),
+  browserConsentRequests: () => invoke<BrowserConsentRequest[]>("browser_consent_requests"),
+  browserConsentAnswer: (id: string, approve: boolean) => invoke<void>("browser_consent_answer", { id, approve }),
   syncStatus: () => invoke<SyncStatus | null>("sync_status"),
   /** The last sync's result alone, cheap enough to ask after every sync (the footer does). */
   syncLast: () => invoke<SyncLast | null>("sync_last"),

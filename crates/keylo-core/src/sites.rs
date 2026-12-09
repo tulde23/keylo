@@ -83,9 +83,27 @@ pub fn fillable_page(page_url: &str) -> bool {
 /// - an IP address or a bare name (localhost) matches only itself;
 /// - a port written in the login must be the page's port.
 pub fn login_fits_page(login_url: &str, page_url: &str) -> bool {
-    if !fillable_page(page_url) {
-        return false;
-    }
+    fillable_page(page_url) && same_site(login_url, page_url)
+}
+
+/// Whether a page is plain http on a device of your home or office network: a private IP address
+/// (10/8, 172.16/12, 192.168/16, fc00::/7, fe80::/10) or a ".local" name. Never filled without
+/// your consent in Keylo's window (see [`page_warning`]'s "insecure-local").
+pub fn insecure_local_page(page_url: &str) -> bool {
+    parse(page_url).is_some_and(|a| a.scheme == "http" && !is_local(&a.host) && private_host(&a.host))
+}
+
+fn private_host(host: &str) -> bool {
+    host.ends_with(".local") || (is_ip(host) && !public_ip(host) && !is_local(host))
+}
+
+/// [`login_fits_page`] for a page you consented to: https or local, or http on your own network
+/// ([`insecure_local_page`]); the same site, host and port rules.
+pub fn login_fits_consented_page(login_url: &str, page_url: &str) -> bool {
+    (fillable_page(page_url) || insecure_local_page(page_url)) && same_site(login_url, page_url)
+}
+
+fn same_site(login_url: &str, page_url: &str) -> bool {
     let (Some(login), Some(page)) = (parse(login_url), parse(page_url)) else { return false };
     if !matches!(login.scheme.as_str(), "https" | "http") {
         return false;
@@ -105,6 +123,264 @@ pub fn login_fits_page(login_url: &str, page_url: &str) -> bool {
 /// Whether any of the addresses in a field (one per line) fits the page.
 pub fn any_fits_page(field_value: &str, page_url: &str) -> bool {
     crate::types::addresses(field_value).into_iter().any(|a| login_fits_page(a, page_url))
+}
+
+// ---------------------------------------------------------------------------- warnings
+
+/// Why a page may not be the site it seems to be (see [`page_warning`]).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SiteWarning {
+    /// "hidden-address", "brand-elsewhere", "lookalike", "ip-address", "insecure-local" (http on
+    /// your own network) or "insecure-form" (the form sends to plain http). All but the last can be
+    /// overridden by your consent in Keylo's window ([`SiteWarning::consentable`]).
+    pub kind: &'static str,
+    /// The site the page really is on.
+    pub page_site: String,
+    /// One of your sites the page seems to pass itself off as.
+    pub looks_like: Option<String>,
+}
+
+impl SiteWarning {
+    /// Whether you may still go ahead, by consenting in Keylo's window. A form that sends your
+    /// password over plain http to the internet: never.
+    pub fn consentable(&self) -> bool {
+        self.kind != "insecure-form"
+    }
+
+    /// The warning in a sentence.
+    pub fn message(&self) -> String {
+        let page = &self.page_site;
+        match (self.kind, &self.looks_like) {
+            ("hidden-address", Some(l)) => format!("This address hides its real site. It isn't {l}: you're on {page}."),
+            ("hidden-address", None) => format!("This address hides its real site: you're on {page}."),
+            ("ip-address", _) => format!("This page is on a bare internet address ({page}), not a named site."),
+            ("insecure-local", _) => "This page isn't secure (http). Anyone on your network could see what's sent.".to_string(),
+            ("insecure-form", _) => "This form sends your password to an insecure address.".to_string(),
+            (_, Some(l)) => format!("Careful: this isn't {l}. You're on {page}."),
+            (_, None) => format!("Careful: you're on {page}."),
+        }
+    }
+}
+
+/// Whether a page looks like it's passing itself off as another site, judged against the sites
+/// you have logins for (`saved_sites`, as [`site_of`] gives them; they never leave Keylo):
+/// - "hidden-address": the address has a user part before '@' ("https://x.google@hacker.com"),
+///   which hides the real site. Always flagged, even on one of your own sites.
+/// - "ip-address": a bare public IP address (this computer and private networks are fine).
+/// - "brand-elsewhere": one of your sites' names sits in another site's address
+///   ("google.com.login-secure.xyz", "accounts-google.xyz"). Names under 4 letters don't count.
+/// - "lookalike": the site's name is one or two letters off one of yours ("gooogle.com"), or the
+///   same once look-alike characters are mapped ("g00gle.com", "rnicrosoft.com", a Cyrillic "о").
+///
+/// - "insecure-local": plain http on a device of your own network ([`insecure_local_page`]).
+///
+/// Nothing (other than a hidden address) is flagged on a page of one of your own sites. Plain http
+/// on the internet isn't flagged here: it isn't [`fillable_page`] at all.
+pub fn page_warning(page_url: &str, saved_sites: &[String]) -> Option<SiteWarning> {
+    let page = parse(page_url)?;
+    let page_site = site_of(&page.host);
+    let saved: Vec<&str> = saved_sites.iter().map(|s| s.as_str()).filter(|s| !s.is_empty()).collect();
+    let warn = |kind, looks_like: Option<&str>| Some(SiteWarning { kind, page_site: page_site.clone(), looks_like: looks_like.map(str::to_string) });
+
+    if insecure_local_page(page_url) {
+        return warn("insecure-local", None);
+    }
+    let rest = page_url.trim().split_once("://").map_or(page_url.trim(), |(_, r)| r);
+    let authority = rest.split(['/', '?', '#', '\\']).next().unwrap_or("");
+    if let Some((user, _)) = authority.rsplit_once('@') {
+        let user = user.to_lowercase();
+        let named = saved.iter().find(|s| user.contains(**s) || label_of(s).is_some_and(|l| l.chars().count() >= 4 && tokens(&user).any(|t| t == l)));
+        return warn("hidden-address", named.copied());
+    }
+    if is_ip(&page.host) {
+        return if public_ip(&page.host) { warn("ip-address", None) } else { None };
+    }
+    if !page.host.contains('.') || saved.contains(&page_site.as_str()) {
+        return None;
+    }
+    let page_label = label_of(&page_site)?;
+    for s in &saved {
+        let Some(label) = label_of(s).filter(|l| *l != page_label) else { continue };
+        if label.chars().count() >= 4 && (page.host.contains(&format!("{s}.")) || tokens(&page.host).any(|t| t == label)) {
+            return warn("brand-elsewhere", Some(s));
+        }
+    }
+    let page_skeleton = skeleton(&page_label);
+    for s in &saved {
+        let Some(label) = label_of(s) else { continue };
+        if label == page_label {
+            continue; // the same name under another ending (google.de): not a lookalike
+        }
+        let n = label.chars().count();
+        let d = distance(&page_label, &label);
+        if (n >= 4 && (skeleton(&label) == page_skeleton || d == 1)) || (d == 2 && n >= 5) {
+            return warn("lookalike", Some(s));
+        }
+    }
+    None
+}
+
+/// Whether the address a sign-in form sends to (its `action`, or the submit button's `formaction`)
+/// makes filling it unsafe:
+/// - plain http (other than this computer): "insecure-form", never overridden; except from a page
+///   on your own network to a device on it, which is "insecure-local" like the page;
+/// - another site that [`page_warning`] would flag (a lookalike, a brand in someone else's address,
+///   a hidden address, a bare public IP). Another, ordinary https site is fine: many sign-ins post
+///   to an account domain of their own.
+pub fn form_warning(page_url: &str, action_url: &str, saved_sites: &[String]) -> Option<SiteWarning> {
+    let action_url = action_url.trim();
+    let lower = action_url.to_ascii_lowercase();
+    if !(lower.starts_with("http://") || lower.starts_with("https://")) {
+        return None; // javascript:, empty, or relative (the extension sends it resolved)
+    }
+    let page = parse(page_url)?;
+    let action = parse(action_url)?;
+    let page_site = site_of(&page.host);
+    if action.scheme == "http" && !is_local(&action.host) {
+        let kind = if insecure_local_page(page_url) && private_host(&action.host) { "insecure-local" } else { "insecure-form" };
+        return Some(SiteWarning { kind, page_site, looks_like: None });
+    }
+    if site_of(&action.host) == page_site {
+        return None;
+    }
+    page_warning(action_url, saved_sites).filter(|w| w.kind != "insecure-local")
+}
+
+/// A site's own name, without its public suffix: "google.com" → "google", "example.co.uk" →
+/// "example"; an internationalized name (xn--…) decoded.
+fn label_of(site: &str) -> Option<String> {
+    if is_ip(site) || !site.contains('.') {
+        return None;
+    }
+    let suffix = psl::suffix_str(site)?;
+    let label = site.strip_suffix(suffix)?.trim_end_matches('.').rsplit('.').next()?;
+    if label.is_empty() {
+        return None;
+    }
+    Some(match label.strip_prefix("xn--") {
+        Some(code) => punycode_decode(code).unwrap_or_else(|| label.to_string()),
+        None => label.to_string(),
+    })
+}
+
+/// The words of a host or user part: split at dots, hyphens and other punctuation.
+fn tokens(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !c.is_alphanumeric()).filter(|t| !t.is_empty())
+}
+
+fn public_ip(host: &str) -> bool {
+    match host.trim_start_matches('[').trim_end_matches(']').parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(v4)) => !(v4.is_loopback() || v4.is_private() || v4.is_link_local() || v4.is_unspecified()),
+        Ok(std::net::IpAddr::V6(v6)) => {
+            let first = v6.segments()[0];
+            !(v6.is_loopback() || v6.is_unspecified() || (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80)
+        }
+        Err(_) => false,
+    }
+}
+
+/// A name with look-alike characters mapped to the letter they imitate: digits that pass for
+/// letters, "rn" for "m", "vv" for "w", and Cyrillic and Greek letters that look Latin. Hyphens go.
+fn skeleton(label: &str) -> String {
+    let mapped: String = label
+        .to_lowercase()
+        .chars()
+        .filter(|c| *c != '-')
+        .map(|c| match c {
+            '0' | 'о' | 'ο' | 'σ' => 'o',
+            '1' | 'і' | 'ӏ' | 'ι' => 'l',
+            '3' => 'e',
+            '5' => 's',
+            'а' | 'α' => 'a',
+            'е' | 'ε' => 'e',
+            'с' | 'ϲ' => 'c',
+            'р' | 'ρ' => 'p',
+            'х' | 'χ' => 'x',
+            'у' | 'γ' => 'y',
+            'к' | 'κ' => 'k',
+            'м' => 'm',
+            'т' | 'τ' => 't',
+            'н' | 'η' => 'n',
+            'в' | 'β' => 'b',
+            'ѕ' => 's',
+            'ј' => 'j',
+            'ԁ' => 'd',
+            'ɡ' => 'g',
+            'ν' => 'v',
+            'ω' | 'ш' => 'w',
+            other => other,
+        })
+        .collect();
+    // 'i' and 'l' pass for each other too.
+    mapped.replace("rn", "m").replace("vv", "w").replace('i', "l")
+}
+
+/// The edit distance between two names (insertions, deletions, substitutions).
+fn distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut prev = row[0];
+        row[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let cur = row[j + 1];
+            row[j + 1] = (prev + usize::from(ca != *cb)).min(row[j] + 1).min(cur + 1);
+            prev = cur;
+        }
+    }
+    row[b.len()]
+}
+
+/// Decodes the part after "xn--" of an internationalized name (Punycode, RFC 3492).
+fn punycode_decode(input: &str) -> Option<String> {
+    const BASE: u32 = 36;
+    let (basic, digits) = match input.rfind('-') {
+        Some(i) => (&input[..i], &input[i + 1..]),
+        None => ("", input),
+    };
+    if !basic.is_ascii() {
+        return None;
+    }
+    let mut out: Vec<char> = basic.chars().collect();
+    let (mut n, mut i, mut bias) = (128u32, 0u32, 72u32);
+    let mut it = digits.bytes().peekable();
+    while it.peek().is_some() {
+        let old = i;
+        let mut w = 1u32;
+        let mut k = BASE;
+        loop {
+            let c = it.next()?;
+            let digit = match c {
+                b'a'..=b'z' => c - b'a',
+                b'A'..=b'Z' => c - b'A',
+                b'0'..=b'9' => c - b'0' + 26,
+                _ => return None,
+            } as u32;
+            i = i.checked_add(digit.checked_mul(w)?)?;
+            let t = if k <= bias { 1 } else if k >= bias + 26 { 26 } else { k - bias };
+            if digit < t {
+                break;
+            }
+            w = w.checked_mul(BASE - t)?;
+            k += BASE;
+        }
+        let len = out.len() as u32 + 1;
+        // Adapt the bias.
+        let mut delta = if old == 0 { (i - old) / 700 } else { (i - old) / 2 };
+        delta += delta / len;
+        let mut k = 0;
+        while delta > ((BASE - 1) * 26) / 2 {
+            delta /= BASE - 1;
+            k += BASE;
+        }
+        bias = k + (BASE * delta) / (delta + 38);
+        n = n.checked_add(i / len)?;
+        i %= len;
+        out.insert(i as usize, char::from_u32(n)?);
+        i += 1;
+    }
+    Some(out.into_iter().collect())
 }
 
 #[cfg(test)]
@@ -167,5 +443,99 @@ mod tests {
         assert!(!login_fits_page("http://localhost", "http://evil.localhost/"), "a bare name matches only itself");
         assert!(login_fits_page("https://[::1]:8443", "https://[::1]:8443/x"));
         assert!(any_fits_page("https://old.example.org\nhttps://github.com", "https://github.com/login"));
+    }
+
+    fn saved(sites: &[&str]) -> Vec<String> {
+        sites.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn hidden_addresses_are_flagged() {
+        let w = page_warning("https://x35343$.google@hacker.com", &saved(&["google.com", "github.com"])).unwrap();
+        assert_eq!((w.kind, w.page_site.as_str(), w.looks_like.as_deref()), ("hidden-address", "hacker.com", Some("google.com")));
+        assert!(w.message().contains("hacker.com"));
+        // Even on one of your own sites, and without a saved site to name.
+        assert_eq!(page_warning("https://google.com@accounts.google.com/", &saved(&["google.com"])).unwrap().kind, "hidden-address");
+        assert_eq!(page_warning("https://me@hacker.com/", &[]).unwrap().looks_like, None);
+    }
+
+    #[test]
+    fn a_brand_in_someone_elses_address_is_flagged() {
+        let mine = saved(&["google.com", "paypal.com"]);
+        let w = page_warning("https://google.com.login-secure.xyz/", &mine).unwrap();
+        assert_eq!((w.kind, w.page_site.as_str(), w.looks_like.as_deref()), ("brand-elsewhere", "login-secure.xyz", Some("google.com")));
+        assert_eq!(page_warning("https://accounts-google.xyz/", &mine).unwrap().kind, "brand-elsewhere");
+        assert_eq!(page_warning("https://paypal.secure-check.io/", &mine).unwrap().looks_like.as_deref(), Some("paypal.com"));
+    }
+
+    #[test]
+    fn lookalikes_are_flagged() {
+        let mine = saved(&["google.com", "microsoft.com", "github.com"]);
+        let kind = |url: &str| page_warning(url, &mine).map(|w| (w.kind, w.looks_like.unwrap_or_default()));
+        assert_eq!(kind("https://g00gle.com/"), Some(("lookalike", "google.com".into())));
+        assert_eq!(kind("https://gooogle.com/"), Some(("lookalike", "google.com".into())));
+        assert_eq!(kind("https://rnicrosoft.com/"), Some(("lookalike", "microsoft.com".into())));
+        assert_eq!(punycode_decode("ggle-55da").as_deref(), Some("gооgle"));
+        assert_eq!(kind("https://xn--ggle-55da.com/"), Some(("lookalike", "google.com".into())), "Cyrillic o's");
+        assert_eq!(kind("https://xn--gthub-n4a.com/"), Some(("lookalike", "github.com".into())));
+    }
+
+    #[test]
+    fn real_and_unrelated_sites_are_not_flagged() {
+        let mine = saved(&["google.com", "x.com", "github.com", "bank.co.uk"]);
+        for url in [
+            "https://accounts.google.com/signin",
+            "https://google.com/",
+            "https://gist.github.com/",
+            "https://example.org/",
+            "https://xy.com/",
+            "https://y.com/",
+            "https://google.de/",
+            "https://online.bank.co.uk/",
+            "http://localhost:3000/",
+            "https://192.168.1.10/",
+            "https://10.0.0.5/",
+            "https://[::1]/",
+            "https://wikipedia.org/",
+        ] {
+            assert_eq!(page_warning(url, &mine), None, "{url}");
+        }
+        assert_eq!(page_warning("https://203.0.113.9/login", &mine).unwrap().kind, "ip-address");
+    }
+
+    #[test]
+    fn plain_http_on_your_own_network_needs_consent() {
+        for url in ["http://192.168.1.1/", "http://10.0.0.8:8080/admin", "http://172.20.1.1/", "http://printer.local/", "http://[fd00::1]/"] {
+            assert!(!fillable_page(url), "{url}");
+            assert!(insecure_local_page(url), "{url}");
+            assert_eq!(page_warning(url, &[]).unwrap().kind, "insecure-local", "{url}");
+        }
+        assert!(!login_fits_page("http://192.168.1.1", "http://192.168.1.1/"));
+        assert!(login_fits_consented_page("http://192.168.1.1", "http://192.168.1.1/login"));
+        assert!(!login_fits_consented_page("http://192.168.1.1", "http://192.168.1.2/"), "an IP matches only itself");
+        assert!(!login_fits_consented_page("http://192.168.1.1:8080", "http://192.168.1.1/"), "and its port");
+        // The internet over plain http: never, consent or not.
+        assert!(!insecure_local_page("http://example.com/") && page_warning("http://example.com/", &[]).is_none());
+        assert!(!login_fits_consented_page("http://example.com", "http://example.com/"));
+        assert!(!insecure_local_page("http://172.32.0.1/") && !insecure_local_page("http://8.8.8.8/"));
+        // This computer, as before.
+        assert!(login_fits_page("http://localhost:3000", "http://localhost:3000/") && page_warning("http://localhost:3000/", &[]).is_none());
+    }
+
+    #[test]
+    fn forms_that_send_somewhere_unsafe_are_flagged() {
+        let mine = saved(&["google.com"]);
+        let kind = |page: &str, action: &str| form_warning(page, action, &mine).map(|w| w.kind);
+        assert_eq!(kind("https://shop.example/", "http://shop.example/login"), Some("insecure-form"));
+        assert!(!form_warning("https://shop.example/", "http://shop.example/login", &mine).unwrap().consentable());
+        assert_eq!(kind("https://shop.example/", "https://google.com.login-secure.xyz/post"), Some("brand-elsewhere"));
+        assert_eq!(kind("http://192.168.1.1/", "http://192.168.1.1/cgi-bin/login"), Some("insecure-local"));
+        assert_eq!(kind("http://192.168.1.1/", "http://203.0.113.5/steal"), Some("insecure-form"));
+        // Fine: the same site, another ordinary https site, this computer, javascript: or nothing.
+        assert_eq!(kind("https://www.example.com/", "https://login.example.com/session"), None);
+        assert_eq!(kind("https://app.example.com/", "https://auth.example-id.net/authorize"), None);
+        assert_eq!(kind("http://localhost:3000/", "http://localhost:3000/login"), None);
+        assert_eq!(kind("https://example.com/", "javascript:void(0)"), None);
+        assert_eq!(kind("https://example.com/", ""), None);
     }
 }

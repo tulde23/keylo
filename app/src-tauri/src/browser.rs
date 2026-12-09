@@ -19,12 +19,12 @@ use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use keylo_core::activity::Activity;
-use keylo_core::browser::{self, Browser, BrowserStatus, HostRequest};
+use keylo_core::browser::{self, Browser, BrowserStatus, HostRequest, LoginEntry};
 use keylo_core::config::KeyloConfig;
-use keylo_core::secrets::SecretInfo;
 use keylo_core::store::SecretStore;
-use keylo_core::types::{FieldKind, SecretTypeCatalog, SecretTypeDefinition};
-use keylo_core::{links, paths, platform, sites};
+use keylo_core::sites::SiteWarning;
+use keylo_core::types::{FieldKind, SecretTypeCatalog};
+use keylo_core::{paths, platform, sites};
 use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
@@ -190,6 +190,126 @@ pub async fn browser_link_answer(window: WebviewWindow, id: String, approve: boo
     Ok(())
 }
 
+// ---------------------------------------------------------------------------- consent on flagged pages
+
+enum ConsentState {
+    Waiting,
+    Approved(String),
+    Denied,
+}
+
+/// A request to act on a flagged page, waiting for your answer in Keylo's window.
+struct PendingConsent {
+    id: String,
+    link: String,
+    browser: String,
+    name: String,
+    url: String,
+    action: String,
+    warning: SiteWarning,
+    made: Instant,
+    state: ConsentState,
+}
+
+static CONSENT_ASKS: LazyLock<Mutex<Vec<PendingConsent>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+/// Your one-use consents (keylo_core::browser::Consents): one login, page address and action each.
+static CONSENTS: LazyLock<Mutex<browser::Consents>> = LazyLock::new(|| Mutex::new(browser::Consents::default()));
+/// How long a request waits for your answer.
+const CONSENT_WAIT: Duration = Duration::from_secs(120);
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConsentRequestDto {
+    id: String,
+    browser: String,
+    name: String,
+    url: String,
+    action: String,
+    kind: String,
+    page_site: String,
+    looks_like: Option<String>,
+    message: String,
+}
+
+/// Requests to act on a flagged page (the window shows the first, over everything).
+#[tauri::command]
+pub async fn browser_consent_requests() -> Vec<ConsentRequestDto> {
+    let mut asks = CONSENT_ASKS.lock().unwrap();
+    asks.retain(|a| a.made.elapsed() < CONSENT_WAIT);
+    asks.iter()
+        .filter(|a| matches!(a.state, ConsentState::Waiting))
+        .map(|a| ConsentRequestDto {
+            id: a.id.clone(),
+            browser: a.browser.clone(),
+            name: a.name.clone(),
+            url: a.url.clone(),
+            action: a.action.clone(),
+            kind: a.warning.kind.to_string(),
+            page_site: a.warning.page_site.clone(),
+            looks_like: a.warning.looks_like.clone(),
+            message: a.warning.message(),
+        })
+        .collect()
+}
+
+/// Your answer. Going ahead takes the identity check every time (no session), and gives the
+/// extension a consent for that one action, valid for a minute.
+#[tauri::command]
+pub async fn browser_consent_answer(window: WebviewWindow, id: String, approve: bool) -> Res<()> {
+    let (name, site, browser_name) = {
+        let mut asks = CONSENT_ASKS.lock().unwrap();
+        let Some(a) = asks.iter_mut().find(|a| a.id == id && matches!(a.state, ConsentState::Waiting)) else {
+            return Err("That request ended. Try again from your browser.".into());
+        };
+        if !approve {
+            a.state = ConsentState::Denied;
+            record_flagged(&a.name, &a.warning, &a.browser, "refused");
+            return Ok(());
+        }
+        (a.name.clone(), a.warning.page_site.clone(), a.browser.clone())
+    };
+    let what = if name.is_empty() { "a new password".to_string() } else { format!("'{name}'") };
+    let result = crate::commands::confirm_always(&window, &format!("Keylo: use {what} on {site} in {browser_name}")).await;
+    let mut asks = CONSENT_ASKS.lock().unwrap();
+    let Some(a) = asks.iter_mut().find(|a| a.id == id) else { return Err("That request ended. Try again from your browser.".into()) };
+    match result {
+        Ok(()) => {
+            let consent = CONSENTS.lock().unwrap().grant(&a.link, &a.name, &a.url, &a.action, Instant::now());
+            a.state = ConsentState::Approved(consent);
+            Ok(())
+        }
+        Err(e) => {
+            a.state = ConsentState::Denied;
+            record_flagged(&a.name, &a.warning, &a.browser, "refused");
+            Err(e)
+        }
+    }
+}
+
+/// "filled on a flagged site (hacker.com, looks like google.com) in Google Chrome", in Activity
+/// (and the audit log).
+fn record_flagged(name: &str, w: &SiteWarning, browser_name: &str, what: &str) {
+    let like = w.looks_like.as_deref().map(|l| format!(", looks like {l}")).unwrap_or_default();
+    let action = format!("{what} on a flagged site ({}{like}) in {browser_name}", w.page_site);
+    let names: Vec<String> = if name.is_empty() { Vec::new() } else { vec![name.to_string()] };
+    let _ = keylo_core::access::audit(&action, &names, None, &format!("you (browser: {browser_name})"));
+    if !name.is_empty() {
+        let _ = Activity::default().record_use(name, &action);
+    }
+}
+
+/// Whether the request carries your consent for this action on its flagged page (used up if so).
+fn consented(r: &HostRequest, link: &browser::BrowserLink, name: &str, url: &str, action: &str) -> bool {
+    r.str("consent").is_some_and(|id| CONSENTS.lock().unwrap().take(id, &link.id, name, url, action, Instant::now()))
+}
+
+fn needs_consent(w: &SiteWarning) -> Value {
+    if !w.consentable() {
+        return json!({ "ok": false, "flagged": true, "error": w.message() });
+    }
+    json!({ "ok": false, "flagged": true, "needsConsent": true, "error": format!("{} Keylo won't go ahead unless you approve it in Keylo.", w.message()) })
+}
+
 // ---------------------------------------------------------------------------- requests from `keylo`
 
 /// Answers one `browser:` line from the local channel. `client` is the process that sent it.
@@ -202,6 +322,10 @@ fn no(message: &str) -> Value {
     json!({ "ok": false, "error": message })
 }
 
+fn unlinked() -> Value {
+    json!({ "ok": false, "unlinked": true, "error": "This browser isn't linked to Keylo. Link it again from the Keylo button." })
+}
+
 /// `from_keylo`: the request came from the `keylo` installed beside this app.
 fn handle(json: &str, from_keylo: bool) -> Value {
     if !from_keylo {
@@ -211,19 +335,27 @@ fn handle(json: &str, from_keylo: bool) -> Value {
         Ok(r) => r,
         Err(e) => return no(&e),
     };
-    let Some(app) = APP.get() else { return no("Keylo is starting. Try again in a moment.") };
     match r.kind() {
-        "status" => status(app, &r),
-        "link" => link(app, &r),
-        "link-poll" => link_poll(&r),
+        "status" | "link" | "link-poll" => {
+            let Some(app) = APP.get() else { return no("Keylo is starting. Try again in a moment.") };
+            match r.kind() {
+                "status" => status(app, &r),
+                "link" => link(app, &r),
+                _ => link_poll(&r),
+            }
+        }
+        // Everything else needs a linked browser's token, checked before anything else is looked at.
         _ => {
-            let Some(link) = linked(&r) else {
-                return json!({ "ok": false, "unlinked": true, "error": "This browser isn't linked to Keylo. Link it again from the Keylo button." });
-            };
+            let Some(link) = linked(&r) else { return unlinked() };
+            let Some(app) = APP.get() else { return no("Keylo is starting. Try again in a moment.") };
             match r.kind() {
                 "unlock" => unlock(app, &link),
                 "logins" => logins(app, &r),
                 "fill" => fill(app, &r, &link),
+                "search" => search(app, &r),
+                "copy" => copy(app, &r, &link),
+                "draft" => draft(app, &r, &link),
+                "consent" => consent(app, &r, &link),
                 other => no(&format!("Keylo doesn't know the request '{other}'.")),
             }
         }
@@ -237,7 +369,7 @@ fn is_unlocked(app: &AppHandle) -> bool {
 /// The link the request's token belongs to (and notes it was used, at most once a minute).
 fn linked(r: &HostRequest) -> Option<browser::BrowserLink> {
     static TOUCHED: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
-    let token = r.str("token")?;
+    let token = r.str("token").filter(|t| !t.is_empty())?;
     let link = browser::find_link(&KeyloConfig::load().ok()?, token)?;
     let mut touched = TOUCHED.lock().unwrap();
     if touched.get(&link.id).is_none_or(|t| t.elapsed() > Duration::from_secs(60)) {
@@ -340,90 +472,331 @@ fn unlock(app: &AppHandle, link: &browser::BrowserLink) -> Value {
 
 /// The fillable logins (Logins and Passwords; not links to other vaults, whose addresses live
 /// there) with their web addresses.
-fn candidates() -> keylo_core::Result<Vec<(SecretInfo, Vec<String>, bool)>> {
-    let types = SecretTypeCatalog::default().all()?;
-    let find = |id: Option<&str>| -> Option<&SecretTypeDefinition> { types.iter().find(|t| id.is_some_and(|id| t.id.eq_ignore_ascii_case(id))) };
-    Ok(SecretStore::default()
-        .list()?
-        .into_iter()
-        .filter(|s| browser::fillable_type(s.type_id.as_deref()) && !links::is_linked(s))
-        .filter_map(|s| {
-            let t = find(s.type_id.as_deref())?;
-            let urls: Vec<String> = t.fields.iter().filter(|f| f.kind == FieldKind::Url).filter_map(|f| s.fields.get(&f.id).cloned()).collect();
-            let code = t.fields.iter().any(|f| f.kind == FieldKind::Totp && s.fields.get(&f.id).is_some_and(|v| v == keylo_core::types::TOTP_MARKER));
-            Some((s, urls, code))
-        })
-        .collect())
+fn candidates() -> keylo_core::Result<Vec<LoginEntry>> {
+    browser::fillable_logins(&SecretStore::default(), &SecretTypeCatalog::default().all()?)
 }
 
-/// The first of a login's addresses that fits the page.
-fn fitting(urls: &[String], page: &str) -> Option<String> {
-    urls.iter().flat_map(|u| keylo_core::types::addresses(u)).find(|a| sites::login_fits_page(a, page)).map(str::to_string)
+/// The first of a login's addresses that fits the page. `consented`: the page may be one you
+/// approve in Keylo's window (http on your own network).
+fn fitting(urls: &[String], page: &str, consented: bool) -> Option<String> {
+    urls.iter()
+        .flat_map(|u| keylo_core::types::addresses(u))
+        .find(|a| if consented { sites::login_fits_consented_page(a, page) } else { sites::login_fits_page(a, page) })
+        .map(str::to_string)
+}
+
+/// The form addresses the extension found for the fill (the form's action, the button's
+/// formaction), resolved against the page.
+fn form_actions(r: &HostRequest) -> Vec<String> {
+    r.request
+        .get("formActions")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).take(4).map(str::to_string).collect())
+        .unwrap_or_default()
+}
+
+/// Why the page (or the form it sends to) may not be what it seems, judged against your own sites.
+fn warning_for(url: &str, actions: &[String], found: &[LoginEntry]) -> Option<SiteWarning> {
+    let saved = browser::saved_sites(found);
+    sites::page_warning(url, &saved).or_else(|| actions.iter().find_map(|a| sites::form_warning(url, a, &saved)))
+}
+
+fn warning_json(w: &SiteWarning) -> Value {
+    json!({ "kind": w.kind, "pageSite": w.page_site, "looksLike": w.looks_like, "message": w.message(), "consentable": w.consentable() })
+}
+
+/// Whether a login may be used on a flagged page once you consent: it fits the page, or it is a
+/// login for the site the page looks like. Returns the site to show.
+fn fits_flagged(e: &LoginEntry, url: &str, w: &SiteWarning) -> Option<String> {
+    fitting(&e.urls, url, true).map(|a| sites::parse(&a).map(|a| a.host).unwrap_or(a)).or_else(|| {
+        let like = w.looks_like.as_deref()?;
+        e.sites().into_iter().find(|s| s == like)
+    })
 }
 
 fn logins(app: &AppHandle, r: &HostRequest) -> Value {
     let Some(url) = r.str("url") else { return no("Which page?") };
     if !is_unlocked(app) {
-        return json!({ "ok": false, "locked": true, "error": "Keylo is locked." });
-    }
-    if !sites::fillable_page(url) {
-        return json!({ "ok": true, "fillable": false, "logins": [] });
+        return json!({ "ok": false, "locked": true, "error": "Keylo is locked.", "verifier": platform::current().verifier_name() });
     }
     let found = match candidates() {
         Ok(c) => c,
         Err(e) => return no(&e.to_string()),
     };
-    let mut rows: Vec<Value> = found
-        .into_iter()
-        .filter_map(|(s, urls, code)| {
-            let site = fitting(&urls, url)?;
-            Some(json!({
-                "name": s.name,
-                "title": s.name.rsplit('/').next().unwrap_or(&s.name),
-                "username": s.username,
-                "site": sites::parse(&site).map(|a| a.host).unwrap_or(site),
-                "hasCode": code,
-            }))
+    let warning = warning_for(url, &[], &found);
+    if !sites::fillable_page(url) && warning.is_none() {
+        return json!({ "ok": true, "fillable": false, "insecure": url.starts_with("http:"), "logins": [] });
+    }
+    let mut rows: Vec<(Value, String)> = found
+        .iter()
+        .filter_map(|e| {
+            let site = match &warning {
+                Some(w) => fits_flagged(e, url, w)?,
+                None => {
+                    let a = fitting(&e.urls, url, false)?;
+                    sites::parse(&a).map(|a| a.host).unwrap_or(a)
+                }
+            };
+            let mut row = e.row(Some(&site));
+            if warning.is_some() {
+                row["blocked"] = json!(true);
+            }
+            Some((row, e.info.name.clone()))
         })
         .collect();
-    rows.sort_by_key(|v| v["title"].as_str().unwrap_or("").to_lowercase());
-    json!({ "ok": true, "fillable": true, "logins": rows })
+    rows.sort_by_key(|(v, _)| v["title"].as_str().unwrap_or("").to_lowercase());
+    // The one you used last comes first.
+    let usage = Activity::default().usage();
+    let last = rows
+        .iter()
+        .enumerate()
+        .filter_map(|(i, (_, n))| usage.get(&n.to_lowercase()).map(|(_, t)| (i, *t)))
+        .max_by_key(|(_, t)| *t)
+        .map(|(i, _)| i);
+    if let Some(i) = last {
+        let mut row = rows.remove(i);
+        row.0["last"] = json!(true);
+        rows.insert(0, row);
+    }
+    json!({
+        "ok": true,
+        "fillable": true,
+        "logins": rows.into_iter().map(|(v, _)| v).collect::<Vec<_>>(),
+        "warning": warning.as_ref().map(warning_json),
+        "verifier": platform::current().verifier_name(),
+    })
+}
+
+/// A login's username or password, from its stored fields.
+fn login_value(e: &LoginEntry, fields: &std::collections::BTreeMap<String, String>, kind: FieldKind) -> Option<String> {
+    if kind == FieldKind::Username {
+        if let Some(u) = e.info.username.clone().filter(|u| !u.is_empty()) {
+            return Some(u);
+        }
+    }
+    let t = SecretTypeCatalog::default().find(e.info.type_id.as_deref()).ok().flatten()?;
+    t.fields.iter().filter(|f| f.kind == kind).find_map(|f| fields.get(&f.id).filter(|v| !v.is_empty()).cloned())
 }
 
 fn fill(app: &AppHandle, r: &HostRequest, link: &browser::BrowserLink) -> Value {
     let (Some(name), Some(url)) = (r.str("name"), r.str("url")) else { return no("Which login, for which page?") };
-    if !sites::fillable_page(url) {
-        return no("Keylo fills only https pages (and http on this computer).");
+    let found = match candidates() {
+        Ok(c) => c,
+        Err(e) => return no(&e.to_string()),
+    };
+    let warning = warning_for(url, &form_actions(r), &found);
+    if warning.is_none() && !sites::fillable_page(url) {
+        return no("Keylo never fills passwords on insecure (http) pages.");
+    }
+    let Some(entry) = found.iter().find(|e| e.info.name == name) else {
+        return no(&format!("No login named '{name}' can be filled here."));
+    };
+    let fits = match &warning {
+        Some(w) => fits_flagged(entry, url, w).is_some(),
+        None => fitting(&entry.urls, url, false).is_some(),
+    };
+    if !fits {
+        return no(&format!("'{name}' is for another site, so Keylo won't fill it on this page."));
+    }
+    if let Some(w) = &warning {
+        if !w.consentable() || !consented(r, link, name, url, "fill") {
+            return needs_consent(w);
+        }
+    }
+    if let Err(e) = ensure(app, &format!("Keylo: fill '{name}' in {}", link.browser), true) {
+        return e;
+    }
+    let fields = match crate::commands::read_fields(&entry.info.name, true, None) {
+        Ok(f) => f,
+        Err(e) => return no(&e),
+    };
+    let username = login_value(entry, &fields, FieldKind::Username);
+    let password = login_value(entry, &fields, FieldKind::Password);
+    let code = login_value(entry, &fields, FieldKind::Totp);
+    let via = format!("you (browser: {})", link.browser);
+    let _ = keylo_core::access::audit("fill", std::slice::from_ref(&entry.info.name), None, &via);
+    match &warning {
+        Some(w) => record_flagged(&entry.info.name, w, &link.browser, "filled"),
+        None => {
+            let _ = Activity::default().record_use(&entry.info.name, &format!("filled in {}", link.browser));
+        }
+    }
+    json!({ "ok": true, "username": username, "password": password, "code": code })
+}
+
+/// Any login matching the words: names, usernames and sites only. A result is never filled on a
+/// page it isn't saved for; the extension can only copy it (`copy`).
+fn search(app: &AppHandle, r: &HostRequest) -> Value {
+    let query: String = r.str("query").unwrap_or("").chars().take(200).collect();
+    if !is_unlocked(app) {
+        return json!({ "ok": false, "locked": true, "error": "Keylo is locked." });
+    }
+    match candidates() {
+        Ok(found) => json!({ "ok": true, "logins": browser::search_logins(&found, &query, 20) }),
+        Err(e) => no(&e.to_string()),
+    }
+}
+
+/// Puts text on the clipboard from here, so it clears itself after the usual time (Settings).
+fn to_clipboard(text: &str) -> Result<i64, Value> {
+    let text = zeroize::Zeroizing::new(text.to_string());
+    let token = platform::current().clipboard().set_text(&text).map_err(|e| no(&e.to_string()))?;
+    let seconds = KeyloConfig::load().map(|c| c.clipboard_seconds).unwrap_or(30);
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(seconds.max(1) as u64));
+        platform::current().clipboard().clear_if_unchanged(token);
+    });
+    Ok(seconds)
+}
+
+/// Copies a login's username or password (from search), or a password Keylo just suggested that
+/// isn't saved anywhere yet (`text`).
+fn copy(app: &AppHandle, r: &HostRequest, link: &browser::BrowserLink) -> Value {
+    if let Some(text) = r.str("text") {
+        if text.is_empty() || text.chars().count() > 256 {
+            return no("Keylo copies only a suggested password this way.");
+        }
+        return match to_clipboard(text) {
+            Ok(seconds) => json!({ "ok": true, "seconds": seconds }),
+            Err(e) => e,
+        };
+    }
+    let (Some(name), Some(field)) = (r.str("name"), r.str("field")) else { return no("Which login, and which part of it?") };
+    if field != "username" && field != "password" {
+        return no("Keylo copies only a login's username or password here.");
+    }
+    let url = r.str("url").unwrap_or("");
+    let found = match candidates() {
+        Ok(c) => c,
+        Err(e) => return no(&e.to_string()),
+    };
+    let Some(entry) = found.iter().find(|e| e.info.name == name) else { return no(&format!("No login named '{name}'.")) };
+    if let Some(w) = warning_for(url, &[], &found) {
+        if !w.consentable() || !consented(r, link, name, url, "copy") {
+            return needs_consent(&w);
+        }
+        record_flagged(name, &w, &link.browser, &format!("copied its {field}"));
+    }
+    if field == "password" {
+        if let Err(e) = ensure(app, &format!("Keylo: copy '{name}' for {}", link.browser), true) {
+            return e;
+        }
+    } else if !is_unlocked(app) {
+        return json!({ "ok": false, "locked": true, "error": "Keylo is locked." });
+    }
+    let fields = match crate::commands::read_fields(&entry.info.name, true, None) {
+        Ok(f) => f,
+        Err(e) => return no(&e),
+    };
+    let kind = if field == "password" { FieldKind::Password } else { FieldKind::Username };
+    let Some(value) = login_value(entry, &fields, kind).map(zeroize::Zeroizing::new) else { return no(&format!("'{name}' has no {field}.")) };
+    let seconds = match to_clipboard(&value) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
+    if field == "password" {
+        let _ = keylo_core::access::audit("get", std::slice::from_ref(&entry.info.name), None, &format!("you (browser: {})", link.browser));
+        let _ = Activity::default().record_use(&entry.info.name, &format!("copied in {}", link.browser));
+    }
+    json!({ "ok": true, "seconds": seconds })
+}
+
+/// Saves a password Keylo suggested, the moment the extension fills it, as a draft login for the
+/// site: before the page's form is sent, so a failed sign-up doesn't lose it.
+fn draft(app: &AppHandle, r: &HostRequest, link: &browser::BrowserLink) -> Value {
+    let (Some(url), Some(password)) = (r.str("url"), r.str("password")) else { return no("Which page, and which password?") };
+    let found = match candidates() {
+        Ok(c) => c,
+        Err(e) => return no(&e.to_string()),
+    };
+    if let Some(w) = warning_for(url, &form_actions(r), &found) {
+        if !w.consentable() || !consented(r, link, "", url, "new-password") {
+            return needs_consent(&w);
+        }
+    } else if !sites::fillable_page(url) {
+        return no("Keylo never fills passwords on insecure (http) pages.");
+    }
+    let site = sites::parse(url).map(|a| sites::site_of(&a.host)).unwrap_or_default();
+    if let Err(e) = ensure(app, &format!("Keylo: save a new password for {site}"), false) {
+        return e;
+    }
+    let when = chrono::Local::now().format("%B %-d, %Y").to_string();
+    match browser::save_draft(&SecretStore::default(), url, password, r.str("username"), &link.browser, &when) {
+        Ok((info, created)) => {
+            let via = format!("you (browser: {})", link.browser);
+            let _ = keylo_core::access::audit(if created { "draft saved" } else { "draft updated" }, std::slice::from_ref(&info.name), None, &via);
+            let _ = Activity::default().record_use(&info.name, &format!("saved as a draft in {}", link.browser));
+            json!({ "ok": true, "name": info.name, "created": created })
+        }
+        Err(e) => no(&e.to_string()),
+    }
+}
+
+/// On a flagged page: asks you in Keylo's own window (never in the page), and with your identity
+/// check returns a one-use consent for exactly this login, page and action. Waits for your answer.
+fn consent(app: &AppHandle, r: &HostRequest, link: &browser::BrowserLink) -> Value {
+    let (Some(url), Some(action)) = (r.str("url"), r.str("action")) else { return no("Which page, and what for?") };
+    let name = r.str("name").unwrap_or("");
+    if !matches!(action, "fill" | "copy" | "new-password") {
+        return no("Keylo can't ask about that.");
     }
     let found = match candidates() {
         Ok(c) => c,
         Err(e) => return no(&e.to_string()),
     };
-    let Some((info, urls, _)) = found.into_iter().find(|(s, _, _)| s.name == name) else {
-        return no(&format!("No login named '{name}' can be filled here."));
-    };
-    if fitting(&urls, url).is_none() {
-        return no(&format!("'{name}' is for another site, so Keylo won't fill it on this page."));
+    let Some(w) = warning_for(url, &form_actions(r), &found) else { return json!({ "ok": true, "needed": false }) };
+    if !w.consentable() {
+        return no(&w.message());
     }
-    if let Err(e) = ensure(app, &format!("Keylo: fill '{name}' in {}", link.browser), true) {
-        return e;
+    if action != "new-password" {
+        let Some(entry) = found.iter().find(|e| e.info.name == name) else { return no(&format!("No login named '{name}'.")) };
+        if action == "fill" && fits_flagged(entry, url, &w).is_none() {
+            return no(&format!("'{name}' is for another site, so Keylo won't fill it on this page."));
+        }
     }
-    let fields = match crate::commands::read_fields(&info.name, true, None) {
-        Ok(f) => f,
-        Err(e) => return no(&e),
-    };
-    let types = SecretTypeCatalog::default().find(info.type_id.as_deref()).ok().flatten();
-    let of_kind = |kind: FieldKind| -> Option<String> {
-        let t = types.as_ref()?;
-        t.fields.iter().filter(|f| f.kind == kind).find_map(|f| fields.get(&f.id).filter(|v| !v.is_empty()).cloned())
-    };
-    let username = info.username.clone().or_else(|| of_kind(FieldKind::Username));
-    let password = of_kind(FieldKind::Password);
-    let code = of_kind(FieldKind::Totp);
-    let via = format!("you (browser: {})", link.browser);
-    let _ = keylo_core::access::audit("fill", std::slice::from_ref(&info.name), None, &via);
-    let _ = Activity::default().record_use(&info.name, &format!("filled in {}", link.browser));
-    json!({ "ok": true, "username": username, "password": password, "code": code })
+    let (id, _) = keylo_core::desktop_run::new_token();
+    {
+        let mut asks = CONSENT_ASKS.lock().unwrap();
+        asks.retain(|a| a.made.elapsed() < CONSENT_WAIT);
+        if asks.iter().filter(|a| matches!(a.state, ConsentState::Waiting)).count() >= MAX_WAITING {
+            return no("Keylo is already asking you about another page. Answer it in Keylo first.");
+        }
+        asks.push(PendingConsent {
+            id: id.clone(),
+            link: link.id.clone(),
+            browser: link.browser.clone(),
+            name: if action == "new-password" { String::new() } else { name.to_string() },
+            url: url.to_string(),
+            action: action.to_string(),
+            warning: w,
+            made: Instant::now(),
+            state: ConsentState::Waiting,
+        });
+    }
+    show_window(app);
+    let _ = app.emit("keylo://browser-consent", ());
+    let started = Instant::now();
+    loop {
+        std::thread::sleep(Duration::from_millis(250));
+        let mut asks = CONSENT_ASKS.lock().unwrap();
+        let Some(pos) = asks.iter().position(|a| a.id == id) else { return no("Keylo didn't get an answer. Try again.") };
+        match &asks[pos].state {
+            ConsentState::Waiting if started.elapsed() < CONSENT_WAIT => continue,
+            ConsentState::Waiting => {
+                asks.remove(pos);
+                return no("Keylo didn't get an answer. Try again.");
+            }
+            ConsentState::Denied => {
+                asks.remove(pos);
+                return json!({ "ok": false, "refused": true, "error": "You chose not to go ahead in Keylo." });
+            }
+            ConsentState::Approved(consent) => {
+                let consent = consent.clone();
+                asks.remove(pos);
+                return json!({ "ok": true, "needed": true, "consent": consent });
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -451,7 +824,73 @@ mod tests {
     #[test]
     fn a_login_fits_only_its_own_site() {
         let urls = vec!["https://github.com/login\nhttps://old.example.org".to_string()];
-        assert_eq!(fitting(&urls, "https://gist.github.com/").as_deref(), Some("https://github.com/login"));
-        assert_eq!(fitting(&urls, "https://github.com.evil.io/"), None);
+        assert_eq!(fitting(&urls, "https://gist.github.com/", false).as_deref(), Some("https://github.com/login"));
+        assert_eq!(fitting(&urls, "https://github.com.evil.io/", false), None);
+        let router = vec!["http://192.168.1.1".to_string()];
+        assert_eq!(fitting(&router, "http://192.168.1.1/login", false), None, "http on your network: only with consent");
+        assert!(fitting(&router, "http://192.168.1.1/login", true).is_some());
+        assert_eq!(fitting(&["http://example.com".to_string()], "http://example.com/", true), None, "never on the internet over http");
+        assert!(fitting(&["http://localhost:3000".to_string()], "http://localhost:3000/login", false).is_some(), "this computer, as before");
+    }
+
+    fn request(kind: &str, fields: Value) -> String {
+        let mut request = json!({ "type": kind });
+        request.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+        let line = HostRequest { origin: format!("chrome-extension://{}/", browser::CHROME_EXTENSION_ID), browser: "Google Chrome".into(), request }.line();
+        line.strip_prefix(browser::HOST_PREFIX).unwrap().to_string()
+    }
+
+    #[test]
+    fn the_new_requests_need_a_linked_browser() {
+        for kind in ["search", "copy", "draft", "consent", "logins", "fill", "unlock"] {
+            for token in [json!({}), json!({ "token": "kyb_madeup" }), json!({ "token": "" })] {
+                let mut fields = json!({ "url": "https://example.com/", "query": "x", "name": "x", "password": "p", "text": "p", "action": "fill" });
+                fields.as_object_mut().unwrap().extend(token.as_object().unwrap().clone());
+                let reply = handle(&request(kind, fields), true);
+                assert_eq!(reply["ok"], false, "{kind}");
+                assert_eq!(reply["unlinked"], true, "{kind}: {reply}");
+            }
+        }
+        // Only from Keylo's own extension, through Keylo's own keylo.
+        let theirs = HostRequest {
+            origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop/".into(),
+            browser: "x".into(),
+            request: json!({ "type": "search", "query": "a" }),
+        }
+        .line();
+        assert!(handle(theirs.strip_prefix(browser::HOST_PREFIX).unwrap(), true)["error"].as_str().unwrap().contains("isn't Keylo's"));
+        assert_eq!(handle(&request("draft", json!({})), false)["ok"], false);
+    }
+
+    #[test]
+    fn flagged_pages_need_a_consent_that_works_once() {
+        let link = browser::BrowserLink { id: "l1".into(), browser: "Google Chrome".into(), created: String::new(), hash: String::new() };
+        let other = browser::BrowserLink { id: "l2".into(), ..link.clone() };
+        let page = "https://x35343$.google@hacker.com/";
+        let req = |consent: Option<&str>| HostRequest {
+            origin: String::new(),
+            browser: String::new(),
+            request: json!({ "type": "fill", "name": "Mail/google", "url": page, "consent": consent }),
+        };
+        assert!(!consented(&req(None), &link, "Mail/google", page, "fill"), "no consent: refused");
+        let grant = || CONSENTS.lock().unwrap().grant("l1", "Mail/google", page, "fill", Instant::now());
+        let id = grant();
+        assert!(!consented(&req(Some(&id)), &link, "Mail/google", "https://hacker.com/", "fill"), "another page");
+        let id = grant();
+        assert!(!consented(&req(Some(&id)), &link, "Mail/other", page, "fill"), "another login");
+        let id = grant();
+        assert!(!consented(&req(Some(&id)), &other, "Mail/google", page, "fill"), "another browser");
+        let id = grant();
+        assert!(consented(&req(Some(&id)), &link, "Mail/google", page, "fill"));
+        assert!(!consented(&req(Some(&id)), &link, "Mail/google", page, "fill"), "used up");
+        // A matching login on a hidden address is flagged too, so it needs consent as well.
+        let w = sites::page_warning("https://google.com@accounts.google.com/", &["google.com".to_string()]).unwrap();
+        assert_eq!(needs_consent(&w)["needsConsent"], true);
+        // http on your own network: consent; plain http to the internet: none offered.
+        assert_eq!(needs_consent(&sites::page_warning("http://192.168.1.1/", &[]).unwrap())["needsConsent"], true);
+        assert!(sites::page_warning("http://example.com/", &[]).is_none() && !sites::fillable_page("http://example.com/"));
+        let w = sites::form_warning("https://shop.example/", "http://shop.example/login", &[]).unwrap();
+        assert_eq!(needs_consent(&w)["needsConsent"], Value::Null);
+        assert_eq!(needs_consent(&w)["flagged"], true);
     }
 }

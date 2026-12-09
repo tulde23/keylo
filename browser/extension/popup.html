@@ -5,25 +5,16 @@
   <title>Keylo</title>
   <link rel="stylesheet" href="popup.css">
 </head>
-<body>
-  <header>
-    <img src="icons/32.png" alt="" width="20" height="20">
-    <strong>Keylo</strong>
-    <span id="site" class="muted"></span>
-  </header>
-
-  <main id="main">
-    <p class="muted center">Connecting to Keylo…</p>
-  </main>
-
-  <footer>
-    <button id="generate" class="link">Generate a password</button>
-    <span id="generated" class="mono" hidden></span>
-  </footer>
-
-  <p id="message" role="status" hidden></p>
-
-  <script src="keylo.js"></script>
+<body class="in-popup">
+  <div class="pop">
+    <header id="head"></header>
+    <div id="banner" class="banner" role="alert" hidden></div>
+    <main id="main"><p class="empty">Loading…</p></main>
+    <p id="message" role="status" hidden></p>
+    <footer id="foot" hidden></footer>
+  </div>
+  <script src="fields.js"></script>
+  <script src="view.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

@@ -14,7 +14,8 @@
 //! Answered here:
 //! - hello                  → this keylo's version
 //! - open                   → starts the Keylo app
-//! - generate {length, symbols} → a new password (nothing is read from the vault)
+//! - generate {length, symbols, rules?, minLength?, maxLength?} → a new password and its strength
+//!   in bits, keeping the page's `passwordrules` and length limits (nothing is read from the vault)
 //!
 //! Forwarded to the Keylo app:
 //! - status                 → version, unlocked, linked, verifier
@@ -22,8 +23,15 @@
 //! - link-poll {pending}    → "waiting", or "linked" with the token (once)
 //! - unlock {token}         → the app's unlock prompt; waits for it
 //! - logins {token, url}    → logins for the page (names, usernames, sites; never values)
-//! - fill {token, name, url} → username, password and the current one-time code, only for a login
-//!   that belongs to the page, after the identity check or within the session
+//! - fill {token, name, url, consent?} → username, password and the current one-time code, only for a
+//!   login that belongs to the page, after the identity check or within the session
+//! - search {token, query}  → any logins matching the words (names, usernames, sites; never values)
+//! - copy {token, url, name, field, consent?} or {token, text} → onto the clipboard, from the Keylo
+//!   app, which clears it after the usual time
+//! - draft {token, url, password, username?, consent?} → saves a password Keylo suggested and the
+//!   extension filled, as a draft login for the site
+//! - consent {token, url, name, action} → on a flagged page (see keylo_core::sites::page_warning),
+//!   Keylo's own window asks you; with your identity check, a one-use consent for that action
 
 use std::io::{Read, Write};
 
@@ -95,7 +103,8 @@ fn handle(origin: &str, browser_name: &str, mut request: Value) -> Value {
         "generate" => {
             let length = fields.get("length").and_then(Value::as_u64).unwrap_or(20).clamp(8, 128) as usize;
             let symbols = fields.get("symbols").and_then(Value::as_bool).unwrap_or(true);
-            json!({ "password": keylo_core::password::generate(length, symbols) })
+            let (password, bits) = keylo_core::password::generate_with(length, symbols, &site_rules(fields));
+            json!({ "password": password, "bits": bits })
         }
         "open" => match open_app() {
             Ok(()) => json!({ "ok": true }),
@@ -109,6 +118,20 @@ fn handle(origin: &str, browser_name: &str, mut request: Value) -> Value {
             }
         }
     }
+}
+
+/// A page's password rules, from the field the password is for: its `passwordrules` attribute
+/// ("rules"), and its `minlength` and `maxlength` ("minLength", "maxLength"). The stricter wins.
+fn site_rules(fields: &Map<String, Value>) -> keylo_core::password::Rules {
+    let mut rules = keylo_core::password::parse_rules(fields.get("rules").and_then(Value::as_str).unwrap_or(""));
+    let num = |k: &str| fields.get(k).and_then(Value::as_u64).filter(|n| *n > 0).map(|n| n.min(1024) as usize);
+    if let Some(min) = num("minLength") {
+        rules.min_length = Some(rules.min_length.map_or(min, |m| m.max(min)));
+    }
+    if let Some(max) = num("maxLength") {
+        rules.max_length = Some(rules.max_length.map_or(max, |m| m.min(max)));
+    }
+    rules
 }
 
 /// The browser that started this host, for the name shown when linking: the first known browser
@@ -177,5 +200,9 @@ mod tests {
         let ours = format!("chrome-extension://{}/", browser::CHROME_EXTENSION_ID);
         assert!(handle(&ours, "Google Chrome", json!({ "type": "generate", "length": 24 }))["password"].as_str().is_some_and(|p| p.len() == 24));
         assert_eq!(handle(&ours, "Google Chrome", json!("status"))["ok"], false);
+        let r = handle(&ours, "Google Chrome", json!({ "type": "generate", "length": 30, "maxLength": 14, "rules": "required: digit; maxlength: 20" }));
+        let p = r["password"].as_str().unwrap();
+        assert!(p.len() == 14 && p.chars().all(|c| c.is_ascii_digit()), "{p}");
+        assert!(r["bits"].as_u64().unwrap() > 30);
     }
 }

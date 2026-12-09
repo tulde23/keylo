@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Keylo",
   "version": "2.5.0",
-  "description": "Fill your Keylo logins in this browser: only on the site each one is saved for, only when you click, through the Keylo app on your computer.",
+  "description": "Fill your Keylo logins and suggest new passwords in this browser: only on the site each login is saved for, only when you click, through the Keylo app on your computer.",
   "icons": {
     "32": "icons/32.png",
     "128": "icons/128.png"
@@ -18,7 +18,8 @@
     "nativeMessaging",
     "activeTab",
     "scripting",
-    "storage"
+    "storage",
+    "contextMenus"
   ],
   "commands": {
     "fill-login": {
@@ -27,6 +28,13 @@
         "mac": "Command+Shift+L"
       },
       "description": "Fill this site's login"
+    },
+    "suggest-password": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+G",
+        "mac": "Command+Shift+G"
+      },
+      "description": "Suggest a password for the field you're in"
     }
   },
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5WoMoK2D8AkPlZ3fcavuBj0nHMz9CTy7ebo7qKEwNhbsDOhjUFVDo55i1KAzZDMvDg18ieanRYe5YhI/r3XGruZ4+059Pz5bNCPAn/r+k/F/hLzx5dHeYUZTAOLSAo4yrFn0hzgpFAkGS8E3ym4ijg4juZSdjMcBbT8RQh1RLwnJDtmH3U4ldWcsE5+JCnkxIyWXDx4w5fuDXQMJ+XWe/cYQeeM38w8HByn9eLkM7yO5wVbIaSxnyV7oK4tBdiFJAOjvnax7aSb7TQek4UxaH2noTJ5fLqn4/Oukat4oZhKlXgSdrqF/lxnKh5yR+CY8FpKR6eNGnScLG7s3qXokWwIDAQAB",
@@ -38,10 +46,10 @@
     {
       "matches": [
         "https://*/*",
-        "http://localhost/*",
-        "http://127.0.0.1/*"
+        "http://*/*"
       ],
       "js": [
+        "fields.js",
         "inline.js"
       ],
       "run_at": "document_idle",
@@ -55,8 +63,7 @@
       ],
       "matches": [
         "https://*/*",
-        "http://localhost/*",
-        "http://127.0.0.1/*"
+        "http://*/*"
       ],
       "use_dynamic_url": true
     }
