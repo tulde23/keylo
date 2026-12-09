@@ -1,5 +1,15 @@
 /* Security → Doctor: duplicates and stale copies. Theme colors only, so light and dark both work. */
-.doctor-page { position: relative; }
+.doctor-page { position: relative; overflow: hidden; }
+/* The summary stays put; the list and the details panel sit side by side and scroll on their own. */
+.doctor-split { flex: 1; min-height: 0; display: flex; gap: 16px; position: relative; }
+.doctor-scroll { flex: 1; min-width: 0; overflow-y: auto; padding-right: 6px; padding-bottom: 12px; }
+.doctor-scroll > .doctor-section:first-child, .doctor-scroll > .doctor-empty:first-child { margin-top: 0; }
+@media (min-width: 1100px) {
+  .doctor-split .slide-panel { position: static; flex: none; width: 560px; max-width: none; box-shadow: none; animation: none; }
+}
+@media (max-width: 1099px) {
+  .doctor-split .slide-panel { top: 0; right: 0; bottom: 0; width: 100%; max-width: 100%; }
+}
 .doctor-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; }
 .doctor-summary-text { flex: 1 1 260px; min-width: 0; }
 .doctor-summary-text h2 { margin: 4px 0; font-size: 20px; }
@@ -24,7 +34,16 @@
 .doctor-row.open { border-color: var(--accent); background: var(--accent-soft); }
 .doctor-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .doctor-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.doctor-row-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doctor-count { flex: none; width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; background: var(--bg); border: 1px solid var(--border);
+  font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.doctor-names { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.doctor-name { display: inline-flex; align-items: baseline; min-width: 0; max-width: 100%; padding: 3px 9px; border-radius: 7px; background: var(--bg); border: 1px solid var(--border); font-size: 13px; }
+.doctor-name-folder { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
+.doctor-name-leaf { font-weight: 600; white-space: nowrap; flex: none; }
+.doctor-sep { font-weight: 700; font-size: 14px; color: var(--muted); }
+.doctor-sep.safe { color: #1a9e5f; }
+.doctor-sep.check { color: #c58a1a; }
+.doctor-more { padding: 3px 9px; border-radius: 7px; border: 1px dashed var(--border); color: var(--muted); font-size: 12.5px; white-space: nowrap; }
 
 .doctor-chip { flex: none; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
 .doctor-chip.safe { background: color-mix(in srgb, #1a9e5f 15%, transparent); color: #1a9e5f; }
@@ -55,6 +74,7 @@
 .doctor-plan.apart { background: var(--row-hover); }
 .doctor-plan ul { margin: 0 0 10px; padding-left: 18px; font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
 .doctor-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.doctor-actions .button { white-space: nowrap; }
 
 .doctor-users { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .doctor-users li { display: flex; align-items: center; gap: 8px; font-size: 13px; }

@@ -78,9 +78,16 @@ because it reads every value.
 
 The **Doctor** badge on the left shows how many groups are waiting.
 
+Each row shows the secrets in a group as separate tags, with the folder dimmed and the secret's own
+name in bold, and how many secrets the group holds. The mark between the names says how they relate:
+**=** for the same value, **≈** for a copy or an older version, and **≠** for different accounts.
+
 ## Combine, rename or leave them
 
-Click a group to open it on the right. You'll see why Keylo matched them, the secrets side by side
+Click a group to open it beside the list. The list and the group's details scroll on their own; on a
+narrow window, the details cover the list until you close them.
+
+You'll see why Keylo matched them, the secrets side by side
 (differences are highlighted), and what uses each one: agents, apps, the headless vault and
 sandboxes. Pick the one to keep, then:
 
