@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertOctagon, Check, ExternalLink, KeyRound, Lock, Smartphone } from "lucide-react";
+import { AlertOctagon, Check, ExternalLink, Eye, KeyRound, Lock, Smartphone } from "lucide-react";
 import { api, message, type Exposure, type PanicPlan, type PanicState, type Secret, type SyncStatus } from "../api";
 import type { Run } from "../App";
 import InfoTip from "./InfoTip";
@@ -32,6 +32,7 @@ export default function PanicTab({ run, secrets, onLock, onOpenSecret }: {
   const [choice, setChoice] = useState<Choice>("email");
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<PanicPlan | null>(null);
   const [removing, setRemoving] = useState<Set<string>>(new Set());
 
   const load = async () => {
@@ -94,8 +95,22 @@ export default function PanicTab({ run, secrets, onLock, onOpenSecret }: {
 
   const setKind = (name: string, kind: string) => run(async () => {
     await api.panicSetKind(name, kind || null, null);
-    setPlan(await api.panicPlan());
+    if (preview) setPreview(await api.panicPreview(preview.exposure));
+    else setPlan(await api.panicPlan());
   });
+
+  const showPreview = () => {
+    const e = exposure();
+    if (!e) return;
+    run(async () => {
+      setBusy(true);
+      try {
+        setPreview(await api.panicPreview(e));
+      } finally {
+        setBusy(false);
+      }
+    });
+  };
 
   const finish = () => run(async () => {
     await api.panicFinish();
@@ -118,12 +133,13 @@ export default function PanicTab({ run, secrets, onLock, onOpenSecret }: {
       </div>
 
       {!state?.started ? (
+        <>
         <section className="card panic-start">
           <h2>What do you think was exposed?</h2>
           <div className="panic-choices" role="radiogroup">
             {CHOICES.map((c) => (
               <label key={c.id} className={`choice-tile${choice === c.id ? " selected" : ""}`}>
-                <input type="radio" name="exposure" checked={choice === c.id} onChange={() => { setChoice(c.id); setValue(""); }} />
+                <input type="radio" name="exposure" checked={choice === c.id} onChange={() => { setChoice(c.id); setValue(""); setPreview(null); }} />
                 <strong>{c.label}</strong>
                 <small className="muted">{c.hint}</small>
               </label>
@@ -132,14 +148,14 @@ export default function PanicTab({ run, secrets, onLock, onOpenSecret }: {
           {choice === "email" && (
             <label className="field">
               <span>Which email address?</span>
-              <input list="panic-emails" value={value} onChange={(e) => setValue(e.target.value)} placeholder="you@gmail.com" />
+              <input list="panic-emails" value={value} onChange={(e) => { setValue(e.target.value); setPreview(null); }} placeholder="you@gmail.com" />
               <datalist id="panic-emails">{emails.map((e) => <option key={e} value={e} />)}</datalist>
             </label>
           )}
           {choice === "password" && (
             <label className="field">
               <span>Which secret's password?</span>
-              <input list="panic-secrets" value={value} onChange={(e) => setValue(e.target.value)} placeholder="Start typing a name" />
+              <input list="panic-secrets" value={value} onChange={(e) => { setValue(e.target.value); setPreview(null); }} placeholder="Start typing a name" />
               <datalist id="panic-secrets">{secrets.map((s) => <option key={s.name} value={s.name} />)}</datalist>
             </label>
           )}
@@ -148,10 +164,27 @@ export default function PanicTab({ run, secrets, onLock, onOpenSecret }: {
             started. This computer stays unlocked. When you lock, Keylo replaces its vault key and you choose a new
             passphrase.
           </p>
-          <button className="button danger-fill" disabled={busy || !exposure()} onClick={cutOff}>
-            <AlertOctagon size={16} /> {busy ? "Cutting off…" : "Cut off access now"}
-          </button>
+          <div className="panic-actions">
+            <button className="button danger-fill" disabled={busy || !exposure()} onClick={cutOff}>
+              <AlertOctagon size={16} /> Cut off access now
+            </button>
+            <button className="button" disabled={busy || !exposure()} onClick={showPreview}>
+              <Eye size={16} /> Preview the plan
+            </button>
+          </div>
+          <p className="muted small-text">Preview the plan to see what you'd change, in order. It changes nothing.</p>
         </section>
+        {preview && (
+          <section className="card panic-step panic-preview">
+            <h2><Eye size={18} /> Preview: the passwords you'd change</h2>
+            <p className="muted">
+              Nothing has been cut off or changed. Use this to check the order, fix any account that's the wrong kind,
+              and try the Change password links. Kinds you pick here are kept.
+            </p>
+            <PlanList plan={preview} kinds={kinds} onSetKind={setKind} onOpenSecret={onOpenSecret} run={run} />
+          </section>
+        )}
+        </>
       ) : (
         <>
           <section className="card panic-step">
@@ -213,47 +246,7 @@ export default function PanicTab({ run, secrets, onLock, onOpenSecret }: {
                 Most important first. Change each one on the site itself, then save the new password in Keylo and check it
                 off.
               </p>
-              {plan.accounts.length === 0 && <p className="muted">Nothing in your vault is tied to what was exposed.</p>}
-              <ol className="panic-list">
-                {plan.accounts.map((a) => (
-                  <li key={a.name} className={a.done ? "done" : undefined}>
-                    <input type="checkbox" aria-label={`Done: ${a.name}`} checked={a.done} onChange={(e) => mark(a.name, e.target.checked)} />
-                    <div className="panic-item">
-                      <div className="panic-item-head">
-                        <button className="link-button" onClick={() => onOpenSecret(a.name)}>{a.name}</button>
-                        <select value={a.kindSource === "chosen" ? a.kind : ""} aria-label="Kind of account"
-                          onChange={(e) => setKind(a.name, e.target.value)}>
-                          <option value="">{a.kindSource === "chosen" ? "Work it out" : a.kindLabel}</option>
-                          {kinds.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
-                        </select>
-                      </div>
-                      <ul className="panic-why">{a.why.map((w) => <li key={w}>{w}</li>)}</ul>
-                    </div>
-                    {a.changeUrl && (
-                      <button className="button" onClick={() => run(() => api.panicOpenChange(a.name))}>
-                        Change password <ExternalLink size={14} />
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ol>
-              {plan.keys.length > 0 && (
-                <>
-                  <h3>Replace these keys too</h3>
-                  <p className="muted">API keys, SSH keys and similar. Make a new one where it was issued, save it, then delete the old one there.</p>
-                  <ul className="panic-list">
-                    {plan.keys.map((k) => (
-                      <li key={k.name} className={k.done ? "done" : undefined}>
-                        <input type="checkbox" aria-label={`Done: ${k.name}`} checked={k.done} onChange={(e) => mark(k.name, e.target.checked)} />
-                        <div className="panic-item">
-                          <button className="link-button" onClick={() => onOpenSecret(k.name)}>{k.name}</button>
-                          {k.why.length > 0 && <ul className="panic-why">{k.why.map((w) => <li key={w}>{w}</li>)}</ul>}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              )}
+              <PlanList plan={plan} kinds={kinds} onMark={mark} onSetKind={setKind} onOpenSecret={onOpenSecret} run={run} />
             </section>
           )}
 
@@ -272,5 +265,61 @@ export default function PanicTab({ run, secrets, onLock, onOpenSecret }: {
         </>
       )}
     </main>
+  );
+}
+
+/** The ranked rows. Without `onMark` (a preview) there are no done boxes. */
+function PlanList({ plan, kinds, onMark, onSetKind, onOpenSecret, run }: {
+  plan: PanicPlan;
+  kinds: { id: string; label: string }[];
+  onMark?: (name: string, done: boolean) => void;
+  onSetKind: (name: string, kind: string) => void;
+  onOpenSecret: (name: string) => void;
+  run: Run;
+}) {
+  return (
+    <>
+      {plan.accounts.length === 0 && <p className="muted">Nothing in your vault is tied to what was exposed.</p>}
+      <ol className="panic-list">
+        {plan.accounts.map((a) => (
+          <li key={a.name} className={a.done ? "done" : undefined}>
+            {onMark && <input type="checkbox" aria-label={`Done: ${a.name}`} checked={a.done} onChange={(e) => onMark(a.name, e.target.checked)} />}
+            <div className="panic-item">
+              <div className="panic-item-head">
+                <button className="link-button" onClick={() => onOpenSecret(a.name)}>{a.name}</button>
+                <select value={a.kindSource === "chosen" ? a.kind : ""} aria-label="Kind of account"
+                  onChange={(e) => onSetKind(a.name, e.target.value)}>
+                  <option value="">{a.kindSource === "chosen" ? "Work it out" : a.kindLabel}</option>
+                  {kinds.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
+                </select>
+              </div>
+              <ul className="panic-why">{a.why.map((w) => <li key={w}>{w}</li>)}</ul>
+            </div>
+            {a.changeUrl && (
+              <button className="button" onClick={() => run(() => api.panicOpenChange(a.name))}>
+                Change password <ExternalLink size={14} />
+              </button>
+            )}
+          </li>
+        ))}
+      </ol>
+      {plan.keys.length > 0 && (
+        <>
+          <h3>Replace these keys too</h3>
+          <p className="muted">API keys, SSH keys and similar. Make a new one where it was issued, save it, then delete the old one there.</p>
+          <ul className="panic-list">
+            {plan.keys.map((k) => (
+              <li key={k.name} className={k.done ? "done" : undefined}>
+                {onMark && <input type="checkbox" aria-label={`Done: ${k.name}`} checked={k.done} onChange={(e) => onMark(k.name, e.target.checked)} />}
+                <div className="panic-item">
+                  <button className="link-button" onClick={() => onOpenSecret(k.name)}>{k.name}</button>
+                  {k.why.length > 0 && <ul className="panic-why">{k.why.map((w) => <li key={w}>{w}</li>)}</ul>}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </>
   );
 }

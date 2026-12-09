@@ -1030,6 +1030,7 @@ export const api = {
   panicRekey: (passphrase: string) => invoke<{ helloRemoved: boolean }>("panic_rekey", { passphrase }),
   panicFinish: () => invoke<void>("panic_finish"),
   panicPlan: (exposure?: Exposure) => invoke<PanicPlan | null>("panic_plan", { exposure: exposure ?? null }),
+  panicPreview: (exposure: Exposure) => invoke<PanicPlan>("panic_preview", { exposure }),
   panicMark: (name: string, done: boolean) => invoke<void>("panic_mark", { name, done }),
   panicSetKind: (name: string, kind: string | null, changeUrl: string | null) => invoke<void>("panic_set_kind", { name, kind, changeUrl }),
   panicKinds: () => invoke<{ id: string; label: string }[]>("panic_kinds"),
