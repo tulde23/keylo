@@ -6,6 +6,7 @@
 
 mod apps;
 mod browser;
+mod cli_install;
 mod commands;
 mod desktop_runs;
 mod diag;
@@ -210,6 +211,9 @@ fn main() {
             transfer::password_import,
             transfer::pick_password_export_save,
             transfer::export_passwords,
+            cli_install::cli_status,
+            cli_install::cli_install,
+            cli_install::cli_remove,
             updates::check_update,
             updates::install_update,
             updates::open_releases,

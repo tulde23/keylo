@@ -130,6 +130,11 @@ export const HELP = {
     text: "Details that help when something isn't working.",
     doc: "reference/troubleshooting",
   },
+  "settings.command": {
+    title: "Command line",
+    text: "Put the keylo command on your PATH, so you can use Keylo from Terminal.",
+    doc: "install",
+  },
   "settings.help": {
     title: "Help",
     text: "Short guides to how Keylo works, and links to the full docs.",

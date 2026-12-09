@@ -31,7 +31,8 @@ Download the app for Windows, macOS (Apple silicon) or Linux from
 [latest release](https://github.com/tulde23/keylo/releases/latest). Direct links that always get the newest
 version: [Windows](https://keylo.dev/download/windows), [macOS](https://keylo.dev/download/macos),
 [Linux](https://keylo.dev/download/linux). On Windows you can also use
-`winget install tulde23.Keylo` or `choco install keylo`. Details:
+`winget install tulde23.Keylo` or `choco install keylo`; on a Mac,
+`brew install --cask tulde23/keylo/keylo`. Linux has a `.deb`, an `.rpm` and a tarball. Details:
 [keylo.dev/docs/install](https://keylo.dev/docs/install/).
 
 ## Quick start

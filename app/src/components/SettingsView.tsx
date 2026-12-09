@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Clock, Fingerprint, Folder, FolderSync, Globe, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Settings2, Shapes, ShieldCheck, ShieldOff, Stethoscope, TerminalSquare, type LucideIcon } from "lucide-react";
+import { Check, Clock, Fingerprint, Folder, FolderSync, Globe, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Settings2, Shapes, ShieldCheck, ShieldOff, Stethoscope, Terminal, TerminalSquare, type LucideIcon } from "lucide-react";
 import InfoTip from "./InfoTip";
 import { api, type CategorySummary, type ClaudeStatus, type AccessKey, type AppInfo, type ChangePolicy, type KeyInput, type KeyScope, type Secret, type SecretType, type Settings } from "../api";
 import { buildCategoryTree, isUnder, visibleNodes } from "../categoryTree";
@@ -15,10 +15,11 @@ import AppearanceSection from "./AppearanceSection";
 import DiagnosticsSection from "./DiagnosticsSection";
 import AccessKeysSection from "./AccessKeysSection";
 import AboutSection from "./AboutSection";
+import CommandLineSection from "./CommandLineSection";
 import type { Run } from "../App";
 import { Drawer, IconTile, Modal, NumberTile, SecretIcon, useToast } from "./ui";
 
-type Tab = "general" | "appearance" | "agents" | "types" | "vaults" | "browser" | "sync" | "headless" | "backup" | "diagnostics" | "help" | "about";
+type Tab = "general" | "appearance" | "agents" | "types" | "vaults" | "browser" | "sync" | "headless" | "command" | "backup" | "diagnostics" | "help" | "about";
 
 const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id: "general", label: "General", icon: Settings2 },
@@ -29,6 +30,7 @@ const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id: "browser", label: "Browser", icon: Globe },
   { id: "sync", label: "Sync", icon: FolderSync },
   { id: "headless", label: "Headless access", icon: TerminalSquare },
+  { id: "command", label: "Command line", icon: Terminal },
   { id: "backup", label: "Backup & import", icon: ShieldCheck },
   { id: "diagnostics", label: "Diagnostics", icon: Stethoscope },
   { id: "help", label: "Help", icon: HelpCircle },
@@ -57,6 +59,8 @@ export default function SettingsView(props: {
   initialTab?: Tab;
 }) {
   const { info, run } = props;
+  // Command line is macOS's: elsewhere the installer puts keylo on your PATH.
+  const tabs = TABS.filter((t) => t.id !== "command" || info.platform === "macOS");
   const [tab, setTab] = useState<Tab>(props.initialTab ?? "general");
   const toast = useToast();
   const [saved, setSaved] = useState<Settings | null>(null);
@@ -113,7 +117,7 @@ export default function SettingsView(props: {
     <div className="settings-view" role="region" aria-label="Settings">
       <nav className="settings-tabs" role="tablist" aria-orientation="vertical" aria-label="Settings sections">
         <h2><Settings2 size={18} /> Settings</h2>
-        {TABS.map((t) => (
+        {tabs.map((t) => (
           <button key={t.id} role="tab" aria-selected={tab === t.id} className={`settings-tab${tab === t.id ? " active" : ""}`}
             onClick={() => setTab(t.id)}>
             <t.icon size={16} /> {t.label}
@@ -208,6 +212,8 @@ export default function SettingsView(props: {
       {tab === "sync" && <SyncSection run={run} verifierName={info.verifierName} />}
 
       {tab === "headless" && <HeadlessSection run={run} secrets={props.secrets} verifierName={info.verifierName} />}
+
+      {tab === "command" && <CommandLineSection run={run} />}
 
       {tab === "backup" && <BackupSection run={run} verifierName={info.verifierName} categories={props.categories} onRestored={props.onDataChanged} />}
 

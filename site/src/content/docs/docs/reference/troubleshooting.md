@@ -26,6 +26,7 @@ Start with these two commands:
 | AWS: credentials expired | `aws sso login --profile NAME`. |
 | "Keylo's vault is locked" | Open the app and unlock it, or run `keylo unlock`. For unattended use, set `KEYLO_PASSPHRASE_FILE`. |
 | Linux: the keyring isn't available | Use Keylo from your desktop session, unlock the keyring, or switch to the vault file with `KEYLO_STORE=file`. |
+| macOS: `keylo: command not found` | In Keylo, choose **Settings → Command line → Install the keylo command**, then open a new Terminal window. If you installed with Homebrew, run `brew link` or reinstall the cask. |
 | macOS: "keylo-mac isn't installed" | Run `keylo` from inside Keylo.app (or the link to it), not a copy elsewhere. |
 | macOS keeps asking for keychain access | Choose **Always Allow**. |
 | Copying fails on Linux | Install `wl-clipboard` (Wayland) or `xclip` (X11). Without a desktop there's no clipboard: use `keylo get`. |

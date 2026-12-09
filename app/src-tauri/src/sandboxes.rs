@@ -187,7 +187,7 @@ pub async fn sandbox_defaults() -> SandboxDefaults {
 
 /// On macOS and Linux an app started from the desktop doesn't get your shell's PATH, so `claude` (or
 /// whatever you run) wouldn't be found. Ask your login shell for it once.
-fn login_path() -> Option<String> {
+pub(crate) fn login_path() -> Option<String> {
     static PATH: LazyLock<Option<String>> = LazyLock::new(|| {
         if cfg!(windows) {
             return None;
