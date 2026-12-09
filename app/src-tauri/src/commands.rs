@@ -1160,6 +1160,9 @@ pub struct SettingsDto {
     /// Types whose secrets are app-only unless a secret says otherwise.
     #[serde(default)]
     app_only_types: Option<Vec<String>>,
+    /// Shortcuts start apps without asking while Keylo is unlocked. Off by default. None keeps it.
+    #[serde(default)]
+    shortcuts_start_without_asking: Option<bool>,
 }
 
 #[tauri::command]
@@ -1172,6 +1175,7 @@ pub async fn settings() -> Res<SettingsDto> {
         clipboard_seconds: c.clipboard_seconds,
         audit_retention_days: c.audit_retention_days,
         app_only_types: Some(visibility::app_only_types(&c)),
+        shortcuts_start_without_asking: Some(keylo_core::desktop_run::shortcuts_start_without_asking(&c)),
     })
 }
 
@@ -1199,6 +1203,9 @@ pub async fn save_settings(window: WebviewWindow, state: State<'_, AppState>, se
         default.sort();
         // The built-in default stays unset, so a future default reaches vaults that never changed it.
         c.app_only_types = (types != default).then_some(types);
+    }
+    if let Some(on) = settings.shortcuts_start_without_asking {
+        keylo_core::desktop_run::set_shortcuts_start_without_asking(&mut c, on);
     }
     c.save().map_err(err)?;
     let mut gate = AccessGate::new(&c);

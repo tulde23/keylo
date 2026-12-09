@@ -53,7 +53,7 @@ fn dto(config: &KeyloConfig, a: &ConnectedApp) -> AppDto {
         changes: a.changes,
         created: a.created.to_rfc3339(),
         shortcuts: a.shortcuts.iter().map(|s| s.path.clone()).collect(),
-        running: apps::running(config, &a.id),
+        running: apps::running(config, &a.id) + crate::desktop_runs::running(&a.id),
         missing,
         changed: !missing && apps::fingerprint(path).is_ok_and(|f| f != a.fingerprint),
     }
@@ -378,14 +378,23 @@ pub async fn remove_app(window: WebviewWindow, state: State<'_, AppState>, id: S
     .map_err(|e| e.to_string())?
 }
 
-/// Starts an app through Keylo (`keylo launch`), which asks for your approval and then runs it.
+/// Starts an app through Keylo (`keylo launch`). Your click is the approval, so it doesn't ask: this
+/// window makes the run and hands `keylo launch` its token (see crate::desktop_runs). A program that
+/// changed since you approved it still asks, there.
 #[tauri::command]
 pub async fn launch_app(state: State<'_, AppState>, id: String) -> Res<()> {
     require_unlocked(&state)?;
     let config = KeyloConfig::load().map_err(err)?;
     let Some(app) = config.apps.iter().find(|a| a.id == id) else { return Err("That app was removed.".into()) };
+    let unchanged = apps::fingerprint(Path::new(&app.program)).is_ok_and(|f| f == app.fingerprint);
     let mut cmd = std::process::Command::new(keylo_path());
     cmd.args(["launch", &app.name]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    // What this window runs under must not reach the app (it gets its own key).
+    cmd.env_remove(keylo_core::access::ENVIRONMENT_VARIABLE).env_remove(keylo_core::gate::SEALED_ENV).env_remove("KEYLO_SHELL_KEY");
+    let token = unchanged.then(|| crate::desktop_runs::make(&app.id, &app.name));
+    if let Some(t) = &token {
+        cmd.env(keylo_core::desktop_run::RUN_ENV, t);
+    }
     if let Some(dir) = Path::new(&app.program).parent() {
         cmd.current_dir(dir);
     }
@@ -394,6 +403,18 @@ pub async fn launch_app(state: State<'_, AppState>, id: String) -> Res<()> {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // no console window
     }
-    cmd.spawn().map_err(|e| format!("Couldn't start keylo: {e}"))?;
-    Ok(())
+    match cmd.spawn() {
+        Ok(child) => {
+            if let Some(t) = &token {
+                crate::desktop_runs::set_launcher(t, child.id());
+            }
+            Ok(())
+        }
+        Err(e) => {
+            if let Some(t) = &token {
+                crate::desktop_runs::drop_run(t);
+            }
+            Err(format!("Couldn't start keylo: {e}"))
+        }
+    }
 }

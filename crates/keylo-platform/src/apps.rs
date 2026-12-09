@@ -391,7 +391,7 @@ mod imp {
 
     pub fn find_shortcuts(program: &str, app_name: &str) -> Vec<FoundShortcut> {
         let _com = Com::init();
-        let ours = core_apps::launch_arguments(app_name, "");
+        let ours = core_apps::launch_prefix(app_name);
         let mut out = Vec::new();
         for (dir, place, depth) in places() {
             let mut links = Vec::new();
@@ -768,7 +768,7 @@ mod imp {
     }
 
     pub fn find_shortcuts(program: &str, app_name: &str) -> Vec<FoundShortcut> {
-        let ours = core_apps::launch_arguments(app_name, "").to_lowercase();
+        let ours = core_apps::launch_prefix(app_name).to_lowercase();
         let mut out: Vec<FoundShortcut> = Vec::new();
         for (dir, place) in places() {
             let mut files = Vec::new();
@@ -792,7 +792,7 @@ mod imp {
     }
 
     pub fn shortcut_icon(program: &str, app_name: Option<&str>) -> Option<(String, i32)> {
-        let ours = app_name.map(|n| core_apps::launch_arguments(n, "").to_lowercase());
+        let ours = app_name.map(|n| core_apps::launch_prefix(n).to_lowercase());
         let mut dirs: Vec<PathBuf> = places().into_iter().filter(|(_, p)| *p != "Desktop").map(|(d, _)| d).collect();
         // Flatpak and Snap export their apps' entries here.
         dirs.push(home().join(".local/share/flatpak/exports/share/applications"));
@@ -1018,7 +1018,7 @@ mod tests {
         let rec = rewrite_shortcut(&lnk_s, &keylo, "Doughjo", &prog_s).unwrap();
         let (target, args, wd, icon) = imp::shortcut_fields(&lnk_s);
         assert!(core_apps::same_program(&target, &keylo.to_string_lossy()));
-        assert_eq!(args, "launch \"Doughjo\" -- --fast");
+        assert_eq!(args, "launch \"Doughjo\" --shortcut -- --fast");
         assert_eq!(wd, dir_s);
         assert!(core_apps::same_program(&icon, &prog_s));
 

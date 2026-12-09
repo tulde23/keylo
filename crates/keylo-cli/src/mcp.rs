@@ -1123,7 +1123,11 @@ impl Server {
         }
         let always_ask = uses.iter().any(SecretUse::always_ask);
         if !always_ask && key.allows(op, &secrets) {
-            access::audit(op.as_str(), &logged, Some(key), "access key")?;
+            if key.app.is_some() {
+                let config = KeyloConfig::load().map_err(|e| ToolError(e.to_string()))?;
+                crate::apps_cmd::ride_unlock(&config, key, &format!("use {}", names.join(", "))).map_err(|e| ToolError(e.to_string()))?;
+            }
+            access::audit(op.as_str(), &logged, Some(key), if key.app.is_some() { "app" } else { "access key" })?;
             return Ok(());
         }
         let now = Local::now();

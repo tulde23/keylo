@@ -79,9 +79,47 @@ keylo apps add Doughjo --program Doughjo --secret brokers/etrade --allow-command
 - **From Keylo:** double-click the app on the **Apps** page, or click it and choose **Start**.
 - **From a terminal:** `keylo launch Doughjo`. Arguments after `--` go to the app.
 
-Each start asks you to approve it. The app then runs with a key that works only for that run. The
-key ends when the app closes. The app never stores a password, and nothing it saved on disk can sign
-in later.
+Starting an app in Keylo doesn't ask: your click is the approval. A shortcut or `keylo launch` in a
+terminal asks you to approve each start with Windows Hello, Touch ID or your system password, because
+any program could start it that way. (To let shortcuts skip it, see [Shortcuts](#shortcuts).)
+
+<figure class="diagram" data-diagram="launch-paths">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 300" role="img" aria-label="Double-clicking an app in Keylo starts it without asking, because the click is your approval and Keylo keeps the run&#x27;s token in its own memory. A shortcut asks first unless you turned on Shortcuts start apps without asking. keylo launch in a terminal, or from an agent, always asks. While the app runs, its secrets go through without asking while Keylo is unlocked; once Keylo locks, the next request asks you to unlock.">
+<defs><marker id="launch-paths-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C4B5FD"/></marker><marker id="launch-paths-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#F87171"/></marker><marker id="launch-paths-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8C869B"/></marker></defs>
+<rect x="20" y="20" width="230" height="64" rx="10" fill="#241B3A" stroke="#6D28D9" stroke-width="1.5"/>
+<text x="135" y="48" font-size="13" fill="#F4F2FA" text-anchor="middle" font-weight="600">Double-click in Keylo</text>
+<text x="135" y="65" font-size="11.5" fill="#B8B2C8" text-anchor="middle">the click is your approval</text>
+<rect x="300" y="20" width="220" height="64" rx="10" fill="#1A1527" stroke="#3B2A63" stroke-width="1"/>
+<text x="410" y="48" font-size="12.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">Run token, kept in</text>
+<text x="410" y="65" font-size="12" fill="#B8B2C8" text-anchor="middle">Keylo&#x27;s memory only</text>
+<path d="M252,52 L296,52" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#launch-paths-a)"/>
+<path d="M522,52 L566,52" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#launch-paths-a)"/>
+<rect x="570" y="20" width="230" height="64" rx="10" fill="#14121B" stroke="#2F5E43" stroke-width="1"/>
+<text x="685" y="56" font-size="13" fill="#86EFAC" text-anchor="middle" font-weight="600">Starts, no prompt</text>
+<rect x="20" y="110" width="230" height="64" rx="10" fill="#1D1A27" stroke="#3A3548" stroke-width="1"/>
+<text x="135" y="138" font-size="13" fill="#F4F2FA" text-anchor="middle" font-weight="600">A shortcut</text>
+<text x="135" y="155" font-size="11.5" fill="#B8B2C8" text-anchor="middle">any program can run one</text>
+<rect x="300" y="110" width="220" height="64" rx="10" fill="#1A1527" stroke="#3B2A63" stroke-width="1"/>
+<text x="410" y="138" font-size="12.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">Setting on, and Keylo</text>
+<text x="410" y="155" font-size="12" fill="#B8B2C8" text-anchor="middle">unlocked and open?</text>
+<path d="M252,142 L296,142" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#launch-paths-a)"/>
+<path d="M522,142 L566,142" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#launch-paths-a)"/>
+<rect x="570" y="110" width="230" height="64" rx="10" fill="#14121B" stroke="#6B5A22" stroke-width="1"/>
+<text x="685" y="138" font-size="13" fill="#FCD34D" text-anchor="middle" font-weight="600">Asks you first</text>
+<text x="685" y="155" font-size="11.5" fill="#FCD34D" text-anchor="middle">unless the setting is on</text>
+<rect x="20" y="200" width="230" height="64" rx="10" fill="#1D1A27" stroke="#3A3548" stroke-width="1"/>
+<text x="135" y="228" font-size="13" fill="#F4F2FA" text-anchor="middle" font-weight="600">Terminal, MCP, an agent</text>
+<text x="135" y="245" font-size="11.5" fill="#B8B2C8" text-anchor="middle">keylo launch</text>
+<path d="M252,232 L566,232" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#launch-paths-a)"/>
+<rect x="570" y="200" width="230" height="64" rx="10" fill="#14121B" stroke="#6B5A22" stroke-width="1"/>
+<text x="685" y="236" font-size="13" fill="#FCD34D" text-anchor="middle" font-weight="600">Always asks</text>
+<text x="20" y="290" font-size="12" fill="#B8B2C8" text-anchor="start">While it runs: its secrets go through while Keylo is unlocked. Once Keylo locks, the next request asks you to unlock.</text>
+</svg>
+<figcaption>Only a start you make in Keylo skips the prompt. Anything another program can do asks first.</figcaption>
+</figure>
+
+The app then runs with a key that works only for that run. The key ends when the app closes. The app
+never stores a password, and nothing it saved on disk can sign in later.
 
 ## How the app asks for secrets
 
@@ -98,12 +136,18 @@ The app runs with its key in `KEYLO_ACCESS_KEY`, its name in `KEYLO_APP`, and th
 Prefer `keylo call` when the service has an API. The app gets the response, and the secret never
 enters the app at all.
 
+While Keylo is unlocked, the app gets the secrets you gave it without asking you. If Keylo is
+locked (you locked it, your screen locked, the session ran out, or you quit Keylo), the next request
+asks you to unlock, and the ones after it go through again. Keylo doesn't keep a copy for the app: a
+value the app already read stays in the app's memory, so locking only affects what it asks for next.
+
 An app can use only the secrets you gave it. If it asks for any other secret, Keylo refuses: there's
 no prompt. When the app was started from a shortcut, Keylo also shows the reason in a window, for
 example "Keylo blocked Doughjo: it doesn't have access to brokers/etrade." To allow it, edit the app
 on the **Apps** page and add the secret or its folder.
 
-A secret the app was given in an "always ask" environment (such as `prod`) still asks you each time.
+A secret the app was given in an "always ask" environment (such as `prod`) still asks you each time,
+and so does an API call that changes something when the app is set to ask.
 
 ### Example: Python
 
@@ -162,6 +206,12 @@ Adding an app doesn't override anything:
 - **Keylo app only** secrets stay out of reach.
 - **"Always ask" environments** still ask every time.
 
+## When you quit Keylo
+
+Quitting the Keylo app locks Keylo. An app you started from Keylo keeps running, but it loses its
+key: the next time it needs a secret, Keylo asks you each time. Start it from Keylo again to get back
+to no prompts.
+
 ## When the app updates
 
 Keylo pins the app's program by its location and a fingerprint of the file. If the file changes, the
@@ -179,6 +229,16 @@ the app with `keylo launch`.
 - `keylo apps shortcuts Doughjo` lists them.
 - `--rewrite` changes them, and `--restore` puts them back.
 - Removing the app puts them back too.
+
+A shortcut asks you to approve each start, as `keylo launch` does. Any program on your computer can
+run what a shortcut runs, so a shortcut can't count as your approval the way a click in Keylo does.
+
+To let shortcuts start apps without asking, turn on **Settings → General → Shortcuts start apps
+without asking**, or run `keylo config shortcut-start no-ask`. It's off by default. When it's on and
+Keylo is unlocked and open, a shortcut starts the app without asking. That also means any program
+running as you could start your apps that way. Each app still gets only its own secrets, and a
+changed program still asks. Shortcuts Keylo changed before this setting existed keep asking: run
+`keylo apps shortcuts Doughjo --restore` and then `--rewrite` to update them.
 
 Shortcuts shared by every user on the computer can only be changed by an administrator. Keylo tells
 you which ones it couldn't change.

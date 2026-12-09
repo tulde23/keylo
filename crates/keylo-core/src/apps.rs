@@ -223,13 +223,22 @@ pub fn running(config: &KeyloConfig, app_id: &str) -> usize {
 
 /// The arguments a shortcut passes to `keylo` to start this app through it, followed by the
 /// arguments the shortcut gave the app before (kept as written).
+///
+/// `--shortcut` marks the start as a shortcut's: it skips the approval only when "Shortcuts start
+/// apps without asking" is on (see [`crate::desktop_run`]). A start typed in a terminal never does.
 pub fn launch_arguments(app_name: &str, original_args: &str) -> String {
     let original = original_args.trim();
     if original.is_empty() {
-        format!("launch \"{app_name}\"")
+        format!("launch \"{app_name}\" --shortcut")
     } else {
-        format!("launch \"{app_name}\" -- {original}")
+        format!("launch \"{app_name}\" --shortcut -- {original}")
     }
+}
+
+/// How a shortcut that starts `app_name` through Keylo begins (with or without `--shortcut`, which
+/// older versions didn't write).
+pub fn launch_prefix(app_name: &str) -> String {
+    format!("launch \"{app_name}\"")
 }
 
 /// Whether a shortcut's arguments are ones Keylo wrote (so it's already rewritten).
@@ -338,8 +347,9 @@ mod tests {
 
     #[test]
     fn shortcut_arguments_keep_the_originals() {
-        assert_eq!(launch_arguments("Doughjo", ""), "launch \"Doughjo\"");
-        assert_eq!(launch_arguments("Doughjo", " --profile \"My one\" "), "launch \"Doughjo\" -- --profile \"My one\"");
+        assert_eq!(launch_arguments("Doughjo", ""), "launch \"Doughjo\" --shortcut");
+        assert_eq!(launch_arguments("Doughjo", " --profile \"My one\" "), "launch \"Doughjo\" --shortcut -- --profile \"My one\"");
+        assert!(launch_arguments("Doughjo", "").starts_with(&launch_prefix("Doughjo")));
         assert!(is_launch_arguments("launch \"Doughjo\""));
         assert!(!is_launch_arguments("--launch"));
     }

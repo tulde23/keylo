@@ -303,7 +303,7 @@ for x, a, b, col in marks:
     d.text(x, 160, b, fs=12, col=col, anchor='middle')
 d.text(700, 142, 'screen lock', fs=12, col=C['body'], anchor='middle')
 d.text(700, 160, 'ends it early', fs=12, col=C['muted'], anchor='middle')
-add('security/unlocking.md', 'screen locks**. Shortening the session takes effect at once.', d,
+add('security/unlocking.md', 'Quitting the Keylo app locks Keylo too. Shortening the session takes effect at once.', d,
     'A session saves prompts for using secrets, never for reading them or loosening the rules.')
 
 # 10. sync.md: each device writes its own file
@@ -422,6 +422,26 @@ d.arrow([(652, 70), (672, 80)], col='faint')
 d.arrow([(652, 154), (672, 154)], col='faint')
 add('doctor.md', '"Same", "Different" or when each one last changed. The check asks for your identity check first,', d,
     'Doctor matches on what a secret is, never its name alone. Values are compared without being shown.')
+
+# launch-apps.md: who may start an app without asking
+d = D('launch-paths', 300, "Double-clicking an app in Keylo starts it without asking, because the click is your approval and Keylo keeps the run's token in its own memory. A shortcut asks first unless you turned on Shortcuts start apps without asking. keylo launch in a terminal, or from an agent, always asks. While the app runs, its secrets go through without asking while Keylo is unlocked; once Keylo locks, the next request asks you to unlock.")
+rows = [
+    (20, 'Double-click in Keylo', ('the click is your approval',), 'keylo', 'Run token, kept in', ("Keylo's memory only",), 'ok', 'Starts, no prompt', ()),
+    (110, 'A shortcut', ('any program can run one',), 'node', 'Setting on, and Keylo', ('unlocked and open?',), 'warn', 'Asks you first', ('unless the setting is on',)),
+    (200, 'Terminal, MCP, an agent', ('keylo launch',), 'node', None, (), 'warn', 'Always asks', ()),
+]
+for y, t, sub, k, mt, msub, rk, rt, rsub in rows:
+    d.box(20, y, 230, 64, t, sub=sub, kind=k, fs=13, subfs=11.5)
+    if mt:
+        d.box(300, y, 220, 64, mt, sub=msub, kind='check', fs=12.5, subfs=12)
+        d.arrow([(252, y + 32), (296, y + 32)])
+        d.arrow([(522, y + 32), (566, y + 32)])
+    else:
+        d.arrow([(252, y + 32), (566, y + 32)])
+    d.box(570, y, 230, 64, rt, sub=rsub, kind=rk, fs=13, subfs=11.5)
+d.text(20, 290, 'While it runs: its secrets go through while Keylo is unlocked. Once Keylo locks, the next request asks you to unlock.', fs=12, col=C['muted'])
+add('launch-apps.md', 'any program could start it that way. (To let shortcuts skip it, see [Shortcuts](#shortcuts).)', d,
+    'Only a start you make in Keylo skips the prompt. Anything another program can do asks first.')
 
 # ---- insert ----
 import os

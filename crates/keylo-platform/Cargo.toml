@@ -84,4 +84,7 @@ features = [
   "Win32_System_Variant",
   # Programs' icons as images (app_icons.rs).
   "Win32_Graphics_Gdi",
+  # The channel to the Keylo app (desktop_link.rs).
+  "Win32_System_Pipes",
+  "Win32_System_IO",
 ]
