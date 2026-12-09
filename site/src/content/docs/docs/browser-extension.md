@@ -194,6 +194,29 @@ Keylo. The popover says **Saved to Keylo as a draft**.
 Keylo saves the draft through the app, like any secret you add. If Keylo is locked, it asks you to
 unlock first.
 
+## Passkeys
+
+When a site offers to make a passkey, Keylo's window opens at the top right of the page instead of
+the browser's. Choose **Save in Keylo** and confirm with Windows Hello (or your Mac or Linux identity
+check). Keylo saves it in your **Passkeys** folder and syncs it to your other devices, so it works
+on your phone too.
+
+When a site asks you to sign in with a passkey and Keylo has one for it, the same window lists them.
+Pick one and confirm it's you. A passkey made on your phone works here too.
+
+- **Use another option** opens the browser's own window, for a passkey on this device, a phone or a
+  security key. Keylo stays out of the way when it has no passkey for the site, isn't running, or
+  this browser isn't linked, and when the site asks specifically for a security key or a phone.
+- **Suggestions in a field.** Some sites offer passkeys right in the username field. Your Keylo
+  passkeys show in the Keylo mark's popover there, beside the browser's own suggestions.
+- **Every use asks for your identity check,** whatever your settings say. A passkey tells the site
+  you were checked.
+- **A page gets passkeys only for its own site.** Keylo takes the site from the browser's address
+  for the tab, never from the page. A lookalike page can't use your real site's passkey.
+- **Passkeys are always app-only.** Agents, the `keylo` command and `keylo run` never see them.
+
+Passkeys work on `https` pages, and on `http://localhost` for testing.
+
 ## How site matching protects you
 
 A phishing page can look exactly like your bank. It can't have your bank's address. Keylo offers a
@@ -259,8 +282,8 @@ You can only approve this in the Keylo app, never in the page or the popover alo
 ## What you'll see in Activity
 
 Each fill shows in **Activity** as **You · Google Chrome** (or your browser's name), with the login
-it used. So do passwords copied from the popover, drafts Keylo saves, and your answers on flagged
-pages. Linking and unlinking a browser show there as settings changes.
+it used. So do passwords copied from the popover, drafts Keylo saves, passkeys made and used, and
+your answers on flagged pages. Linking and unlinking a browser show there as settings changes.
 
 ## App-only secrets
 
@@ -272,7 +295,7 @@ click, like a click in the Keylo app. Agents and the `keylo` command still can't
 | Permission | Why the extension needs it |
 |---|---|
 | Talk to programs on your computer (`nativeMessaging`) | To reach the Keylo app, through the `keylo` helper. |
-| Read and change sites (all `https` and `http` pages) | To find sign-in and sign-up fields and show the Keylo mark in them. It reads no page content beyond the form fields, their labels and the form's buttons and heading. On plain `http` pages it fills only your own computer, or your network's devices after you approve it in Keylo. |
+| Read and change sites (all `https` and `http` pages) | To find sign-in and sign-up fields and show the Keylo mark in them, and to offer Keylo when a site asks for a passkey. It reads no page content beyond the form fields, their labels and the form's buttons and heading. On plain `http` pages it fills only your own computer, or your network's devices after you approve it in Keylo. |
 | The active tab, and running a script in it (`activeTab`, `scripting`) | To fill the form on the page you're on, when you ask. |
 | Context menus (`contextMenus`) | For **Keylo: Suggest a password** and **Keylo: Fill a login** when you right-click a field. |
 | Storage (`storage`) | To keep this browser's link token. Nothing else is stored. |
@@ -325,6 +348,6 @@ This is the first version. It doesn't yet:
   you submit;
 - save this site onto another login you pick;
 - fill logins that live in [another vault](/docs/linked-vaults/), or fill inside embedded frames;
-- sign in with passkeys in the browser;
+- use passkeys inside embedded frames;
 - come from the browser stores, or for Firefox and Safari. A Firefox build is in the release for
   testing.

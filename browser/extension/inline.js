@@ -135,7 +135,7 @@
           || fields.filter((e) => textish(e) && e.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING).pop();
       } else if (!scopePws.length) {
         // A username-first form (the password comes on the next step), or a code-only step.
-        user = fields.find((e) => textish(e) && /\busername\b/.test(e.getAttribute("autocomplete") || ""))
+        user = fields.find((e) => textish(e) && /\b(username|webauthn)\b/.test(e.getAttribute("autocomplete") || ""))
           || fields.find((e) => textish(e) && e.form && /user|email|login|identifier/i.test(`${e.name} ${e.id} ${e.autocomplete}`) && !/\bemail\b/.test(e.getAttribute("autocomplete") || "") );
         if (!user) {
           const otp = fields.find((e) => e.getAttribute("autocomplete") === "one-time-code");
@@ -152,7 +152,7 @@
   function shows(mode) {
     if (!state) return false;
     if (state.fillable === false && !state.warning) return false; // plain http on the internet
-    if (mode === "login") return state.count > 0 || state.locked || state.offline || !!state.warning;
+    if (mode === "login") return state.count > 0 || state.passkeys > 0 || state.locked || state.offline || !!state.warning;
     return true; // a suggestion needs no saved login
   }
 
@@ -261,7 +261,7 @@
     askedAt = Date.now();
     chrome.runtime.sendMessage({ type: "page-state" }, (reply) => {
       if (chrome.runtime.lastError || !reply || reply.error) return;
-      state = reply;
+      state = { ...reply, passkeys: Math.max(reply.passkeys || 0, state ? state.passkeys || 0 : 0) };
       schedulePlace();
     });
   }
@@ -323,6 +323,11 @@
         return false;
       case "keylo-state":
         state = msg.state;
+        schedulePlace();
+        return false;
+      case "keylo-passkeys":
+        // The page offers passkey suggestions, and Keylo has passkeys for it: they're in the popover.
+        state = { count: 0, fillable: true, ...(state || {}), passkeys: Number(msg.count) || 0 };
         schedulePlace();
         return false;
       case "keylo-menu-size":

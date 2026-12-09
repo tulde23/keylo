@@ -658,6 +658,97 @@ impl Consents {
     }
 }
 
+// ---------------------------------------------------------------------------- passkeys in the browser
+
+/// The folder browser passkeys are saved in, as on the phone.
+pub const PASSKEYS_FOLDER: &str = "Passkeys";
+
+/// A page's origin as a browser writes it in a passkey's client data: "https://example.com",
+/// "http://localhost:8765".
+pub fn page_origin(page_url: &str) -> Option<String> {
+    let a = crate::sites::parse(page_url)?;
+    Some(match a.port {
+        Some(port) => format!("{}://{}:{port}", a.scheme, a.host),
+        None => format!("{}://{}", a.scheme, a.host),
+    })
+}
+
+/// The page's origin, when the page may use passkeys for `rp_id` (WebAuthn's rule): an https page
+/// on that domain or under it, where `rp_id` is a real site and not a public suffix ("com",
+/// "github.io") or an IP address; or a page on this computer (http://localhost) for "localhost".
+/// The page itself never says what it is: `page_url` is the browser's own address for the tab.
+pub fn passkey_origin(rp_id: &str, page_url: &str) -> Option<String> {
+    let a = crate::sites::parse(page_url)?;
+    let origin = page_origin(page_url)?;
+    let rp = rp_id.trim().to_ascii_lowercase();
+    if rp.is_empty() || rp.trim_start_matches('[').trim_end_matches(']').parse::<std::net::IpAddr>().is_ok() {
+        return None;
+    }
+    if a.scheme == "http" {
+        let local = a.host == "localhost" || a.host.ends_with(".localhost");
+        return (local && rp == "localhost").then_some(origin);
+    }
+    if a.scheme != "https" || !crate::passkey::origin_fits(&rp, &origin) {
+        return None;
+    }
+    let site = crate::sites::site_of(&a.host);
+    (rp == site || rp.ends_with(&format!(".{site}"))).then_some(origin)
+}
+
+/// A passkey as the browser's chooser shows it: no key, just whose it is.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PasskeyRow {
+    /// The secret's name ("Passkeys/github.com").
+    pub name: String,
+    pub user_name: String,
+    pub display_name: String,
+    /// base64url, as the site knows it.
+    pub credential_id: String,
+}
+
+/// The passkeys in `list` for `rp_id`, only those in `allow` when the site named any.
+pub fn passkeys_for(list: &[crate::secrets::SecretInfo], rp_id: &str, allow: &[Vec<u8>]) -> Vec<PasskeyRow> {
+    use base64::Engine as _;
+    let allow: Vec<String> = allow.iter().map(|id| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(id)).collect();
+    let mut rows: Vec<PasskeyRow> = list
+        .iter()
+        .filter(|s| s.type_id.as_deref().is_some_and(|t| t.eq_ignore_ascii_case(crate::passkey::TYPE_ID)))
+        .filter_map(|s| {
+            let field = |k: &str| s.fields.get(k).map(|v| v.trim().to_string()).unwrap_or_default();
+            let id = field("credential_id").trim_end_matches('=').to_string();
+            if !field("rp_id").eq_ignore_ascii_case(rp_id) || id.is_empty() || !(allow.is_empty() || allow.contains(&id)) {
+                return None;
+            }
+            Some(PasskeyRow {
+                name: s.name.clone(),
+                user_name: s.username.clone().filter(|u| !u.is_empty()).unwrap_or_else(|| field("username")),
+                display_name: field("display_name"),
+                credential_id: id,
+            })
+        })
+        .collect();
+    rows.sort_by_key(|r| (r.user_name.to_lowercase(), r.name.to_lowercase()));
+    rows
+}
+
+/// Saves a new passkey in [`PASSKEYS_FOLDER`], named after its site ("github.com", then
+/// "github.com 2"…). `browser` and `when` go in its notes.
+pub fn save_passkey(store: &crate::store::SecretStore, p: &crate::passkey::Passkey, browser: &str, when: &str) -> Result<crate::secrets::SecretInfo> {
+    let t = crate::types::built_in().into_iter().find(|t| t.id == crate::passkey::TYPE_ID).ok_or_else(|| Error::msg("No Passkey type."))?;
+    let taken: std::collections::HashSet<String> = store.list()?.into_iter().map(|s| s.name.to_lowercase()).collect();
+    let base = p.rp_id.replace('/', "-");
+    let mut leaf = base.clone();
+    let mut i = 2;
+    while taken.contains(&format!("{PASSKEYS_FOLDER}/{leaf}").to_lowercase()) {
+        leaf = format!("{base} {i}");
+        i += 1;
+    }
+    let notes = format!("Made by Keylo in {browser} on {when}.");
+    let draft = crate::types::typed_draft(&t, &leaf, &p.to_fields(), Some(PASSKEYS_FOLDER.to_string()), Some(notes), None, None)?;
+    store.save(&draft, None)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -816,4 +907,50 @@ mod tests {
         assert!(search_logins(&entries, "hunter2", 20).is_empty(), "values aren't searched");
         assert!(search_logins(&entries, "  ", 20).is_empty());
     }
+    #[test]
+    fn a_page_may_use_passkeys_only_for_its_own_site() {
+        let ok = |rp: &str, page: &str| passkey_origin(rp, page);
+        assert_eq!(ok("github.com", "https://github.com/login").as_deref(), Some("https://github.com"));
+        assert_eq!(ok("github.com", "https://www.github.com:8443/x").as_deref(), Some("https://www.github.com:8443"));
+        assert_eq!(ok("login.github.com", "https://login.github.com/").as_deref(), Some("https://login.github.com"));
+        // Another site, a parent the page isn't under, a public suffix, an IP, plain http.
+        for (rp, page) in [
+            ("github.com", "https://github.com.evil.io/"),
+            ("login.github.com", "https://github.com/"),
+            ("com", "https://github.com/"),
+            ("github.io", "https://me.github.io/"),
+            ("10.0.0.5", "https://10.0.0.5/"),
+            ("github.com", "http://github.com/"),
+            ("github.com", "https://github.com:443@evil.io/"),
+        ] {
+            assert_eq!(ok(rp, page), None, "{rp} on {page}");
+        }
+        // This computer, for testing: only "localhost", only on localhost.
+        assert_eq!(ok("localhost", "http://localhost:8765/passkey.html").as_deref(), Some("http://localhost:8765"));
+        assert_eq!(ok("localhost", "http://192.168.1.5/"), None);
+        assert_eq!(ok("example.com", "http://localhost:8765/"), None);
+    }
+
+    #[test]
+    fn passkeys_are_listed_per_site_and_saved_in_their_folder() {
+        let dir = crate::testing::setup();
+        let store = crate::store::SecretStore::new(Some(&dir), Some(&crate::testing::prefix()));
+        let a = crate::passkey::Passkey::generate("github.com", b"u1", "me@x.com", "Me").unwrap();
+        let b = crate::passkey::Passkey::generate("github.com", b"u2", "work@x.com", "Work").unwrap();
+        let other = crate::passkey::Passkey::generate("gitlab.com", b"u3", "me@x.com", "Me").unwrap();
+        let first = save_passkey(&store, &a, "Microsoft Edge", "today").unwrap();
+        let second = save_passkey(&store, &b, "Microsoft Edge", "today").unwrap();
+        save_passkey(&store, &other, "Microsoft Edge", "today").unwrap();
+        assert_eq!(first.name, "Passkeys/github.com");
+        assert_eq!(second.name, "Passkeys/github.com 2");
+        let list = store.list().unwrap();
+        let rows = passkeys_for(&list, "github.com", &[]);
+        assert_eq!(rows.iter().map(|r| r.user_name.as_str()).collect::<Vec<_>>(), ["me@x.com", "work@x.com"]);
+        // The site named one: only that one.
+        let only = passkeys_for(&list, "GitHub.com", std::slice::from_ref(&b.credential_id));
+        assert_eq!(only.len(), 1);
+        assert_eq!(only[0].name, "Passkeys/github.com 2");
+        assert!(passkeys_for(&list, "example.com", &[]).is_empty());
+    }
+
 }

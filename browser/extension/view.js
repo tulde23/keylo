@@ -16,6 +16,7 @@ const keyloView = (() => {
     again: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>',
     back: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
     user: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
+    passkey: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="7" r="4"/><path d="M3 21v-1a6 6 0 0 1 9-5.2"/><circle cx="17.5" cy="15.5" r="2.5"/><path d="M19.3 17.3 22 20l-1.5 1.5M20.5 18.5l-1 1"/></svg>',
     key: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>',
   };
 
@@ -161,7 +162,8 @@ const keyloView = (() => {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       e.preventDefault();
-      if (ctx === "menu") send("close").catch(() => {});
+      if (mode === "passkey") send("passkey-close").catch(() => {});
+      else if (ctx === "menu") send("close").catch(() => {});
       else window.close();
       return;
     }
@@ -199,7 +201,8 @@ const keyloView = (() => {
       }
     };
     main(centered(el("span", { className: "badge", html: ICONS.lock, ariaHidden: "true" }), el("strong", { textContent: "Keylo is locked" }),
-      el("span", { className: "us", textContent: "Unlock to see your logins for this site." }), button));
+      el("span", { className: "us", textContent: mode === "passkey" ? "Unlock to use your Keylo passkeys." : "Unlock to see your logins for this site." }), button));
+    if (mode === "passkey") $("main").append(el("div", { className: "actions", style: "margin-top:8px" }, otherButton()));
     if (ctx === "menu") button.focus();
   }
 
@@ -272,7 +275,7 @@ const keyloView = (() => {
     const parts = [];
     if (!page.fillable) {
       parts.push(el("p", { className: "empty", textContent: page.insecure ? "This page isn't secure (http). Keylo never fills passwords on insecure pages." : "Keylo doesn't fill this kind of page." }));
-    } else if (!logins.length) {
+    } else if (!logins.length && !(page.passkeys || []).length) {
       parts.push(el("p", { className: "empty", textContent: `No logins for ${page.site || "this site"}. Keylo offers a login only on the site it's saved for.` }));
     } else {
       parts.push(el("div", { className: "lbl", textContent: page.warning ? "Logins Keylo won't fill here" : "For this site" }));
@@ -286,6 +289,11 @@ const keyloView = (() => {
         };
         parts.push(el("div", { className: "anyway-row" }, anyway));
       }
+    }
+    const passkeys = page.passkeys || [];
+    if (passkeys.length && ctx === "menu") {
+      parts.push(el("div", { className: "lbl", textContent: "Passkeys for this site" }));
+      for (const p of passkeys) parts.push(passkeyRow(p, (e) => usePasskey(p, e, "passkey-use")));
     }
     if (mode === "both") {
       parts.push(el("div", { className: "lbl", textContent: "Or" }));
@@ -504,10 +512,107 @@ const keyloView = (() => {
     }
   }
 
+  // ------------------------------------------------------------------ passkeys
+
+  let pk = null; // the site's passkey request, as Keylo read it
+
+  function passkeyRow(p, onpick) {
+    const title = p.userName || p.displayName || p.name;
+    const r = row({ title, name: p.name }, { sub: [p.displayName !== title ? p.displayName : "", p.name].filter(Boolean).join(" · "), onpick });
+    r.querySelector(".av").replaceWith(el("span", { className: "av soft", html: ICONS.passkey, ariaHidden: "true" }));
+    r.insertBefore(el("span", { className: "tag", textContent: "Passkey" }), r.querySelector(".kbd"));
+    return r;
+  }
+
+  /** Signs in with a passkey: from Keylo's window ("passkey-get") or a field's popover ("passkey-use"). */
+  async function usePasskey(p, e, action) {
+    if (busy || !allowed(e)) return;
+    busy = true;
+    say("");
+    const done = waiting({ name: p.name });
+    try {
+      await send(action, { name: p.name });
+      say("Signed in.");
+    } catch (err) {
+      done();
+      say(err.message, true);
+    } finally {
+      busy = false;
+    }
+  }
+
+  const otherButton = () => el("button", { className: "btn2 wide", type: "button", textContent: "Use another option",
+    title: "The browser's own passkey window: this device, a phone, or a security key",
+    onclick: (e) => { if (allowed(e)) send("passkey-other").catch((err) => say(err.message, true)); } });
+
+  function showPasskeyCreate() {
+    page = { site: pk.site, verifier: pk.verifier };
+    header("Save a passkey");
+    banner();
+    footer();
+    const who = pk.userName || pk.displayName || "your account";
+    const save = el("button", { className: "btn wide", type: "button", textContent: "Save in Keylo" });
+    save.onclick = async (e) => {
+      if (busy || !allowed(e)) return;
+      busy = true;
+      save.disabled = true;
+      say(`Confirm with ${pk.verifier || "your identity check"} in Keylo…`);
+      try {
+        await send("passkey-create");
+        say("Saved in Keylo.");
+      } catch (err) {
+        save.disabled = false;
+        say(err.message, true);
+      } finally {
+        busy = false;
+      }
+    };
+    const parts = [
+      el("div", { className: "list" }, passkeyRow({ userName: who, displayName: pk.displayName, name: `Passkeys/${pk.rpId}` })),
+      el("p", { className: "us", textContent: `A passkey signs you in to ${pk.rpId} without a password. Keylo keeps it and syncs it to your other devices.` }),
+    ];
+    if (pk.existing) parts.push(el("p", { className: "us", textContent: `Keylo already has a passkey for this account (${pk.existing}).` }));
+    parts.push(el("div", { className: "actions" }, save), el("div", { className: "actions" }, otherButton()));
+    main(...parts);
+    document.querySelector(".list .row")?.removeAttribute("tabindex");
+    save.focus();
+  }
+
+  function showPasskeyGet() {
+    page = { site: pk.site, verifier: pk.verifier };
+    header("Sign in with a passkey");
+    banner();
+    footer();
+    const passkeys = pk.passkeys || [];
+    const parts = [];
+    if (!passkeys.length) parts.push(el("p", { className: "empty", textContent: `No Keylo passkey for ${pk.rpId}.` }));
+    else {
+      parts.push(el("div", { className: "lbl", textContent: `Your passkeys for ${pk.rpId}` }));
+      passkeys.forEach((p, i) => parts.push(passkeyRow(p, (e) => usePasskey(p, e, "passkey-get"))));
+    }
+    parts.push(el("div", { className: "actions" }, otherButton()));
+    main(el("div", { className: "list", role: "listbox" }, ...parts));
+    document.querySelector(".row")?.focus();
+  }
+
+  async function loadPasskey() {
+    try {
+      pk = await send("passkey-info");
+      if (pk.kind === "create") showPasskeyCreate();
+      else showPasskeyGet();
+    } catch (e) {
+      if (e.locked) return showLocked();
+      header("Passkey");
+      footer();
+      main(el("p", { className: "empty", textContent: e.message }), el("div", { className: "actions" }, otherButton()));
+    }
+  }
+
   // ------------------------------------------------------------------ loading
 
   async function load() {
     say("");
+    if (mode === "passkey") return loadPasskey();
     try {
       page = await send("logins");
       if (page.locked) {

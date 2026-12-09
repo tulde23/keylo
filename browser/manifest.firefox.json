@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Keylo",
   "version": "2.5.0",
-  "description": "Fill your Keylo logins and suggest new passwords in this browser: only on the site each login is saved for, only when you click, through the Keylo app on your computer.",
+  "description": "Fill your Keylo logins, save and use passkeys, and suggest new passwords: only on the site each is saved for, through the Keylo app on your computer.",
   "icons": {
     "32": "icons/32.png",
     "128": "icons/128.png"
@@ -51,6 +51,31 @@
     }
   },
   "content_scripts": [
+    {
+      "matches": [
+        "https://*/*",
+        "http://localhost/*",
+        "http://*.localhost/*"
+      ],
+      "js": [
+        "passkey-page.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://*/*",
+        "http://localhost/*",
+        "http://*.localhost/*"
+      ],
+      "js": [
+        "passkey-bridge.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    },
     {
       "matches": [
         "https://*/*",

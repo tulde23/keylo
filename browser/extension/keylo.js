@@ -29,6 +29,7 @@ const keylo = (() => {
           e.flagged = !!(reply && reply.flagged);
           e.needsConsent = !!(reply && reply.needsConsent);
           e.refused = !!(reply && reply.refused);
+          e.exists = !!(reply && reply.exists);
           return reject(e);
         }
         resolve(reply);

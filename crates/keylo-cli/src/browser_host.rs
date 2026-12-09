@@ -32,6 +32,11 @@
 //!   extension filled, as a draft login for the site
 //! - consent {token, url, name, action} → on a flagged page (see keylo_core::sites::page_warning),
 //!   Keylo's own window asks you; with your identity check, a one-use consent for that action
+//! - passkeys {token, url, kind, options} → a site's passkey request read for Keylo's window: the
+//!   site, the account, and your passkeys it would take (names only)
+//! - passkey-create {token, url, options} → makes and saves a passkey, after the identity check;
+//!   returns the site's reply (WebAuthn JSON)
+//! - passkey-get {token, url, options, name} → signs in with that passkey, after the identity check
 
 use std::io::{Read, Write};
 

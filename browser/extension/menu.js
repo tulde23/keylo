@@ -4,7 +4,7 @@
 
 (() => {
   const q = new URLSearchParams(location.search);
-  const mode = ["login", "suggest", "both"].includes(q.get("mode")) ? q.get("mode") : "login";
+  const mode = ["login", "suggest", "both", "passkey"].includes(q.get("mode")) ? q.get("mode") : "login";
   const num = (k) => Math.max(0, parseInt(q.get(k) || "0", 10) || 0);
   keyloView.start({ ctx: "menu", mode, field: { minLength: num("min"), maxLength: num("max"), rules: q.get("rules") || "", pattern: q.get("pattern") || "" } });
 })();
