@@ -149,7 +149,7 @@ export default function AppsView(props: {
         ) : (
           <AppDesktop apps={apps} usesOf={usesOf} activityOf={activityOf} onOpenActivity={props.onOpenActivity} secrets={props.secrets} verifier={props.info.verifierName} iconSize={size}
             selected={selected} setSelected={setSelected} covered={!!editor}
-            onLaunch={launch} onChange={(a) => setEditor({ existing: a })} onRemove={remove} onAdd={add} />
+            onLaunch={launch} onChange={(a) => setEditor({ existing: a })} onRemove={remove} />
         )
       ) : (
         <div className="sandboxes agents-shell">

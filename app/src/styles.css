@@ -2291,10 +2291,7 @@ body, .detail-pane, .list-pane, .home, .page, .agents-view { background-image: v
   border: 2px solid var(--bg); white-space: nowrap; }
 .apps-badge.updated { background: color-mix(in srgb, #f59e0b 22%, var(--surface)); color: color-mix(in srgb, #b45309 80%, var(--text)); }
 .apps-badge.missing { background: color-mix(in srgb, var(--danger) 18%, var(--surface)); color: var(--danger); }
-.apps-icon-add { color: var(--muted); cursor: pointer; }
-.apps-icon-add:hover { color: var(--accent); }
 .apps-add-tile { display: grid; place-items: center; border-radius: 22%; border: 2px dashed color-mix(in srgb, var(--muted) 45%, transparent); color: inherit; box-sizing: border-box; }
-.apps-icon-add:hover .apps-add-tile { border-color: var(--accent); }
 
 /* the tile itself: a program's image, or letters in its own colour */
 .app-tile { display: grid; place-items: center; flex: none; border-radius: 22%; overflow: hidden; }

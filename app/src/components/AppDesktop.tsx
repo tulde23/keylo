@@ -32,7 +32,6 @@ export function AppDesktop(props: {
   onLaunch: (a: ConnectedApp) => void;
   onChange: (a: ConnectedApp) => void;
   onRemove: (a: ConnectedApp) => void;
-  onAdd: () => void;
 }) {
   const { apps, selected, setSelected } = props;
   const toast = useToast();
@@ -100,11 +99,6 @@ export function AppDesktop(props: {
               </button>
             );
           })}
-          <button type="button" className="apps-icon apps-icon-add" onClick={props.onAdd}>
-            <span className="apps-add-tile" style={{ width: tile, height: tile }}><Plus size={Math.round(tile * 0.42)} aria-hidden /></span>
-            <span className="apps-icon-name">Add an app</span>
-            <span className="apps-icon-run" />
-          </button>
         </div>
       </div>
 
