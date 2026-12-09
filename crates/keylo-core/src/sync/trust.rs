@@ -47,7 +47,7 @@ pub(crate) const CHAIN: usize = 16;
 /// How long a join code (an invite) can be used.
 pub(crate) const INVITE_HOURS: i64 = 24;
 
-fn mac(key: &[u8], parts: &[&[u8]]) -> Vec<u8> {
+pub(crate) fn mac(key: &[u8], parts: &[&[u8]]) -> Vec<u8> {
     let mut m = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(key).expect("any key length");
     for p in parts {
         m.update(&(p.len() as u64).to_be_bytes());
@@ -165,7 +165,7 @@ impl DeviceKeys {
     }
 }
 
-fn verify_sig(public_b64: &str, msg: &[u8], sig: &[u8]) -> bool {
+pub(crate) fn verify_sig(public_b64: &str, msg: &[u8], sig: &[u8]) -> bool {
     let Ok(public) = B64.decode(public_b64) else { return false };
     UnparsedPublicKey::new(&ED25519, public).verify(msg, sig).is_ok()
 }

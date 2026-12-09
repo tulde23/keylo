@@ -60,9 +60,19 @@ export class SnapshotFolder implements SyncFolder {
     const devices = await this.cloud.list(DEVICES);
     const wanted = new Map<string, CloudFile>();
     for (const f of root) if (f.name === VAULT_FILE) wanted.set(f.name, f);
+    // This phone's own activity files, so a sync adds to them rather than starting them again.
+    // (The phone has no Activity screen, so the other devices' activity isn't downloaded.)
+    const ownActivity = ownFile ? `${ownFile.replace(/\.keylo-sync$/, '')}.` : undefined;
+    const activity = new Set<string>();
     if (devices) {
       this.dirs.add(DEVICES);
-      for (const f of devices) if (f.name.endsWith('.keylo-sync')) wanted.set(`${DEVICES}/${f.name}`, f);
+      for (const f of devices) {
+        if (f.name.endsWith('.keylo-sync')) wanted.set(`${DEVICES}/${f.name}`, f);
+        else if (ownActivity && f.name.startsWith(ownActivity) && f.name.endsWith('.keylo-activity')) {
+          wanted.set(`${DEVICES}/${f.name}`, f);
+          activity.add(`${DEVICES}/${f.name}`);
+        }
+      }
     } else {
       this.dirs.delete(DEVICES);
     }
@@ -76,7 +86,7 @@ export class SnapshotFolder implements SyncFolder {
     this.pending.clear();
     this.newDirs.clear();
     this.stamp = [...wanted.entries()]
-      .filter(([p]) => p !== VAULT_FILE && p !== `${DEVICES}/${ownFile}`)
+      .filter(([p]) => p !== VAULT_FILE && p !== `${DEVICES}/${ownFile}` && !activity.has(p))
       .map(([p, f]) => `${p}@${f.version}`)
       .sort()
       .join('|');

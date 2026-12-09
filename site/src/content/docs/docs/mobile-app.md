@@ -460,7 +460,9 @@ holds even if someone knows your passcode.
   Your original photo stays in your library.
 - The vault isn't included in device backups. To move to a new device, use [sync](/docs/sync/) or a
   [Keylo backup](#back-up-and-restore).
-- Keylo keeps an activity log of changes made on mobile, as on your computer.
+- Keylo keeps an activity log of changes made on mobile, as on your computer. When you sync, that
+  log is shared with your other devices, encrypted and signed, so **Activity → All devices** on your
+  computer shows it, marked with this device's name. See [Shared activity](/docs/sync/#shared-activity).
 
 ## Settings
 
@@ -495,3 +497,5 @@ right. Tap it for a short note on what the screen is for, with a link to its par
   [backup](#back-up-and-restore).
 - You make a whole folder app only, choose which types are app only by default, and upload pictures
   as icons in the desktop app.
+- It has no Activity screen, so it doesn't show your other devices' activity, and it has no setting
+  to keep its own activity on the phone. Its shared activity is the changes made on it.

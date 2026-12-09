@@ -1177,6 +1177,9 @@ pub struct SettingsDto {
     /// Shortcuts start apps without asking while Keylo is unlocked. Off by default. None keeps it.
     #[serde(default)]
     shortcuts_start_without_asking: Option<bool>,
+    /// Keep this device's activity off the sync folder. None keeps it.
+    #[serde(default)]
+    activity_local_only: Option<bool>,
 }
 
 #[tauri::command]
@@ -1190,6 +1193,7 @@ pub async fn settings() -> Res<SettingsDto> {
         audit_retention_days: c.audit_retention_days,
         app_only_types: Some(visibility::app_only_types(&c)),
         shortcuts_start_without_asking: Some(keylo_core::desktop_run::shortcuts_start_without_asking(&c)),
+        activity_local_only: Some(keylo_core::sync::activity::local_only(&c)),
     })
 }
 
@@ -1220,6 +1224,9 @@ pub async fn save_settings(window: WebviewWindow, state: State<'_, AppState>, se
     }
     if let Some(on) = settings.shortcuts_start_without_asking {
         keylo_core::desktop_run::set_shortcuts_start_without_asking(&mut c, on);
+    }
+    if let Some(on) = settings.activity_local_only {
+        keylo_core::sync::activity::set_local_only(&mut c, on);
     }
     c.save().map_err(err)?;
     let mut gate = AccessGate::new(&c);
@@ -1409,42 +1416,85 @@ pub struct AuditRow {
     counts: std::collections::BTreeMap<String, u64>,
     top_folders: Vec<String>,
     truncated: Option<u64>,
+    /// The synced device an entry came from (absent: this device). See `shared_activity`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    device: Option<DeviceTag>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceTag {
+    id: String,
+    name: String,
+    /// Removed from sync since: its entries stay, nothing new is read.
+    removed: bool,
+}
+
+fn audit_row(v: &serde_json::Value, device: Option<DeviceTag>) -> AuditRow {
+    let strs = |v: &serde_json::Value| -> Vec<String> {
+        v.as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_string)).collect()).unwrap_or_default()
+    };
+    AuditRow {
+        time: v["time"].as_str().unwrap_or("").into(),
+        operation: v["operation"].as_str().unwrap_or("").into(),
+        secrets: strs(&v["secrets"]),
+        key: v["key"].as_str().map(str::to_string),
+        key_id: v["keyId"].as_str().map(str::to_string),
+        via: v["via"].as_str().unwrap_or("").into(),
+        chain: strs(&v["chain"]),
+        kind: if keylo_core::changes::is_change(v) { "change" } else { "use" }.into(),
+        fields: strs(&v["fields"]),
+        folders: strs(&v["folders"]),
+        target: v["target"].as_str().map(str::to_string),
+        moves: v["moves"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|m| Some([m.get(0)?.as_str()?.to_string(), m.get(1)?.as_str()?.to_string()])).collect())
+            .unwrap_or_default(),
+        count: v["count"].as_u64(),
+        counts: v["counts"].as_object().map(|o| o.iter().filter_map(|(k, n)| Some((k.clone(), n.as_u64()?))).collect()).unwrap_or_default(),
+        top_folders: strs(&v["topFolders"]),
+        truncated: v["truncated"].as_u64(),
+        device,
+    }
 }
 
 #[tauri::command]
 pub async fn audit_log(state: State<'_, AppState>, limit: usize) -> Res<Vec<AuditRow>> {
     require_unlocked(&state)?;
     let text = std::fs::read_to_string(access::audit_path_in(&paths::data_dir())).unwrap_or_default();
-    let strs = |v: &serde_json::Value| -> Vec<String> {
-        v.as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_string)).collect()).unwrap_or_default()
-    };
     Ok(text
         .lines()
         .rev()
         .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
         .take(limit.clamp(1, 2000))
-        .map(|v| AuditRow {
-            time: v["time"].as_str().unwrap_or("").into(),
-            operation: v["operation"].as_str().unwrap_or("").into(),
-            secrets: strs(&v["secrets"]),
-            key: v["key"].as_str().map(str::to_string),
-            key_id: v["keyId"].as_str().map(str::to_string),
-            via: v["via"].as_str().unwrap_or("").into(),
-            chain: strs(&v["chain"]),
-            kind: if keylo_core::changes::is_change(&v) { "change" } else { "use" }.into(),
-            fields: strs(&v["fields"]),
-            folders: strs(&v["folders"]),
-            target: v["target"].as_str().map(str::to_string),
-            moves: v["moves"]
-                .as_array()
-                .map(|a| a.iter().filter_map(|m| Some([m.get(0)?.as_str()?.to_string(), m.get(1)?.as_str()?.to_string()])).collect())
-                .unwrap_or_default(),
-            count: v["count"].as_u64(),
-            counts: v["counts"].as_object().map(|o| o.iter().filter_map(|(k, n)| Some((k.clone(), n.as_u64()?))).collect()).unwrap_or_default(),
-            top_folders: strs(&v["topFolders"]),
-            truncated: v["truncated"].as_u64(),
-        })
+        .map(|v| audit_row(&v, None))
         .collect())
+}
+
+/// The other synced devices' activity, as the last sync read it (newest first). Empty when this
+/// device doesn't sync.
+#[tauri::command]
+pub async fn shared_activity(state: State<'_, AppState>, limit: usize) -> Res<Vec<AuditRow>> {
+    require_unlocked(&state)?;
+    Ok(keylo_core::sync::activity::shared_entries(&paths::data_dir(), limit.clamp(1, 5000))
+        .into_iter()
+        .map(|e| audit_row(&e.entry, Some(DeviceTag { id: e.device_id, name: e.device_name, removed: e.removed })))
+        .collect())
+}
+
+/// Bursts of reads and reads at unusual hours on the other synced devices, this past week.
+#[tauri::command]
+pub async fn activity_alerts(state: State<'_, AppState>) -> Res<Vec<keylo_core::sync::activity::Alert>> {
+    require_unlocked(&state)?;
+    Ok(keylo_core::sync::activity::alerts(&paths::data_dir(), chrono::Utc::now()))
+}
+
+/// Which devices read `secret` (any secret, without one) in the last `days` days.
+#[tauri::command]
+pub async fn secret_readers(state: State<'_, AppState>, secret: Option<String>, days: i64) -> Res<Vec<keylo_core::sync::activity::DeviceReads>> {
+    require_unlocked(&state)?;
+    let dev = keylo_core::sync::Device::local();
+    Ok(keylo_core::sync::activity::readers(&dev, secret.as_deref(), days.clamp(1, 366), chrono::Utc::now()))
 }
 
 // ---------------------------------------------------------------------------- approvals

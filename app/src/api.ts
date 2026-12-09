@@ -332,6 +332,8 @@ export interface Settings {
   appOnlyTypes?: string[] | null;
   /** Shortcuts start apps without asking while Keylo is unlocked. Off by default. */
   shortcutsStartWithoutAsking?: boolean | null;
+  /** Keep this device's activity off the sync folder (the other devices don't see it). */
+  activityLocalOnly?: boolean | null;
 }
 
 export type KeyScope = "selected" | "all";
@@ -439,6 +441,30 @@ export interface AuditRow {
   counts: Record<string, number>;
   topFolders: string[];
   truncated: number | null;
+  /** The synced device it came from (absent: this device). */
+  device?: { id: string; name: string; removed: boolean };
+}
+
+/** Something unusual in another synced device's activity this week. */
+export interface ActivityAlert {
+  deviceId: string;
+  deviceName: string;
+  /** "burst": many reads within minutes; "hours": reads at hours it doesn't usually read at. */
+  kind: "burst" | "hours";
+  at: string;
+  count: number;
+  message: string;
+}
+
+/** One device's reads of a secret (or of any secret) over a period. */
+export interface DeviceReads {
+  deviceId: string;
+  deviceName: string;
+  thisDevice: boolean;
+  removed: boolean;
+  reads: number;
+  secrets: number;
+  last: string | null;
 }
 
 export interface Approval {
@@ -1179,6 +1205,9 @@ export const api = {
   /** A connected AI app's program (a client id, or "claude-code"; none: a plain key, found by name). */
   agentProgram: (id: string | null, name: string) => invoke<string | null>("agent_program", { id, name }),
   audit: (limit: number) => invoke<AuditRow[]>("audit_log", { limit }),
+  sharedActivity: (limit: number) => invoke<AuditRow[]>("shared_activity", { limit }),
+  activityAlerts: () => invoke<ActivityAlert[]>("activity_alerts"),
+  secretReaders: (secret: string | null, days: number) => invoke<DeviceReads[]>("secret_readers", { secret, days }),
   generatePassword: (length: number, symbols: boolean) => invoke<string>("generate_password", { length, symbols }),
   generatePassphrase: (words: number) => invoke<string>("generate_passphrase", { words }),
   takeStartupImport: () => invoke<string[]>("take_startup_import"),
