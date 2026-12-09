@@ -10,7 +10,7 @@ already use, and that service only ever sees encrypted files.
 - **Computers only:** any synced folder works: Google Drive, iCloud Drive, OneDrive, Dropbox, a
   network share, or Syncthing.
 - **With a phone or tablet:** use a folder in **Google Drive** (Android, iPhone or iPad) or **iCloud Drive**
-  (iPhone), so the device can reach it too.
+  (iPhone), so the device can reach it too. This works with phones only, too: no computer needed.
 
 <figure class="diagram" data-diagram="sync">
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 300" role="img" aria-label="Each device writes its own encrypted, signed file into a folder in your cloud storage and reads the others. The storage service only sees encrypted files. A device counts only once you approve it, and only files signed by an approved device are read.">
@@ -76,14 +76,14 @@ From a terminal: `keylo sync create "G:\My Drive\Keylo"`.
 Approving adds the computer to your list of devices, and the new device gets the vault key and your secrets on its next sync.
 
 <figure class="diagram" data-diagram="sync-join">
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 400" role="img" aria-label="Your computer shows a one-time code. The new device joins with it and sends a request with its own public keys, then waits. Nothing it sends applies yet. On the computer that showed the code, you approve the request with an identity check. That computer adds the new device to the signed list of devices and sends it the vault key, encrypted to the new device&#x27;s own keys. On its next sync, the new device gets the key and your secrets.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 400" role="img" aria-label="A device that already syncs, a computer or a phone, shows a one-time code. The new device joins with it and sends a request with its own public keys, then waits. Nothing it sends applies yet. On the device that showed the code, you approve the request with an identity check. That device adds the new device to the signed list of devices and sends it the vault key, encrypted to the new device&#x27;s own keys. On its next sync, the new device gets the key and your secrets.">
 <defs><marker id="sync-join-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C4B5FD"/></marker><marker id="sync-join-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#F87171"/></marker><marker id="sync-join-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8C869B"/></marker></defs>
 <rect x="30" y="10" width="200" height="40" rx="10" fill="#1D1A27" stroke="#3A3548" stroke-width="1"/>
 <text x="130" y="35" font-size="13.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">New device</text>
 <rect x="310" y="10" width="200" height="40" rx="10" fill="#14121B" stroke="#2A2635" stroke-width="1"/>
 <text x="410" y="35" font-size="13.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">Sync folder</text>
 <rect x="590" y="10" width="200" height="40" rx="10" fill="#1D1A27" stroke="#3A3548" stroke-width="1"/>
-<text x="690" y="35" font-size="13.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">Your computer</text>
+<text x="690" y="35" font-size="13.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">A device that syncs</text>
 <line x1="130" y1="52" x2="130" y2="372" stroke="#2E2A3B" stroke-width="1.5" stroke-dasharray="4 4"/>
 <line x1="410" y1="52" x2="410" y2="372" stroke="#2E2A3B" stroke-width="1.5" stroke-dasharray="4 4"/>
 <line x1="690" y1="52" x2="690" y2="372" stroke="#2E2A3B" stroke-width="1.5" stroke-dasharray="4 4"/>
@@ -118,24 +118,51 @@ instead, which turns the request down.
 The joining computer keeps the secrets it already has. If both have a secret with the same name but
 different contents, the joining computer's copy is kept as a [conflict](#when-two-devices-change-the-same-secret).
 
+## Start on a phone or tablet
+
+You don't need a computer to sync. A phone or tablet can start syncing, then add your other devices.
+
+1. Open Keylo, then **Settings → Sync your devices**, and choose **Start syncing here**.
+2. Choose an empty folder:
+   - **Android:** tap **Choose in Google Drive…** and sign in with Google. Open the place you want,
+     then tap **Make a folder here**, or pick an empty folder.
+   - **iPhone and iPad:** tap **Choose in Files…**, then pick or make a folder in iCloud Drive, or in
+     Google Drive (install the Google Drive app first so it shows up in Files).
+3. Give the device a name and choose **Start syncing**.
+
+To add another device, see [Add a device from a phone or tablet](#add-a-device-from-a-phone-or-tablet).
+
 ## Add a phone or tablet
 
-1. On your computer, choose **Add a device**, then **Show the code**.
-2. On your phone or tablet, open Keylo, then **Settings → Sync with your computer**.
-3. Choose **Scan the QR code** and point the camera at your screen. You can also paste the code
-   instead.
+1. On a device that already syncs, choose **Add a device** and show the code. A computer shows a QR
+   code and the code to type. A phone or tablet shows the code only.
+2. On your phone or tablet, open Keylo, then **Settings → Sync your devices**, and choose **Join my
+   other devices**.
+3. Choose **Scan the QR code** and point the camera at your computer's screen. Or type or paste the
+   code.
 4. Choose the folder:
    - **Android:** tap **Choose in Google Drive…**, sign in with Google, allow Keylo to use your Drive,
      and pick the sync folder. Keylo marks the folder that holds its sync files.
    - **iPhone:** tap **Choose in Files…**, then pick the folder in iCloud Drive, or in Google Drive (install
      the Google Drive app first so it shows up in Files).
 5. Give the device a name and choose **Join**. It waits for approval.
-6. On your computer, approve it in **Settings → Sync**, as for a computer.
-
-Phones and tablets can't show a join code. Add new devices from a computer.
+6. On the device that showed the code, approve it in **Settings → Sync**, as for a computer.
 
 On Android, Keylo talks to Google Drive directly, and only uses its access to read and write Keylo's
 files in the folder you picked. See [Privacy](/privacy/).
+
+## Add a device from a phone or tablet
+
+A phone or tablet that syncs can add your other devices, as a computer does.
+
+1. On the phone, open **Settings → Sync your devices**, then **Add a device → Join code**. Confirm
+   it's you with your fingerprint, face or screen lock.
+2. The phone shows the code as text. It doesn't show a QR code. Type the code on the new device, or
+   tap **Copy**. Keylo clears the clipboard after your usual time.
+3. On the new device, join with the code and choose the same folder. A computer can join too:
+   **Settings → Sync → Join another device**.
+4. The new device shows up on the phone, asking to join. Tap **Approve** and confirm it's you. Only
+   the phone that showed the code can approve it.
 
 ## When it syncs
 

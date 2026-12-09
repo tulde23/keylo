@@ -159,6 +159,7 @@ export default function SettingsScreen() {
         <Row first icon="shieldCheck" label="Check passwords" sub="Weak, reused and old passwords" onPress={() => navigation.navigate('Health')} testID="settings-health" />
         <Row icon="backup" label="Backup" value={lastBackup === undefined ? 'Never' : when(lastBackup)} onPress={() => navigation.navigate('Backup')} testID="settings-backup" />
         <Row icon="import" label="Import from another app" onPress={() => navigation.navigate('Import')} testID="settings-import" />
+        <Row icon="palette" label="Secret types" sub="Make your own, or change icons and colors" onPress={() => navigation.navigate('Types')} testID="settings-types" />
         {canExportToApp && (
           <Row icon="export" label="Send to another app" sub="Logins, passkeys and notes, to another password manager" onPress={() => void moveToAnotherApp()} testID="settings-export" />
         )}
@@ -232,7 +233,7 @@ export default function SettingsScreen() {
           style={({ pressed }) => [styles.row, pressed && { backgroundColor: t.accentSoft }]}
           testID="settings-sync"
         >
-          <Text style={{ flex: 1, color: t.text, fontSize: 16 }}>Sync with your computer</Text>
+          <Text style={{ flex: 1, color: t.text, fontSize: 16 }}>Sync your devices</Text>
           {held > 0 ? (
             <View
               accessibilityLabel={`${held} rule change${held === 1 ? '' : 's'} to review`}

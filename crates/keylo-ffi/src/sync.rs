@@ -1,5 +1,6 @@
-//! Syncing the phone with the user's other devices (see keylo_core::sync): the phone joins the
-//! folder a desktop syncs through, as a new device in it.
+//! Syncing the phone with the user's other devices (see keylo_core::sync): the phone starts a new
+//! sync vault in a folder, or joins the folder another device syncs through, as a new device in
+//! it; once approved, it can make join codes and approve the devices that join with them.
 //!
 //! The folder is reached through a store the app sets: a folder path on the phone
 //! ([`Vault::sync_use_path`]), or a [`SyncFolder`] the app implements ([`Vault::sync_use_folder`]),
@@ -358,6 +359,27 @@ impl Vault {
         let code = core::code_from_text(&code)?;
         let store = store()?;
         Ok(core::join_in(&self.device(), store.as_ref(), &device_name, &code)?.into())
+    }
+
+    /// Starts a new sync vault in the connected folder (an empty one, or one without a vault), with
+    /// this phone as its first device, named `device_name`, and syncs into it. Other devices then
+    /// join with a code from [`Vault::sync_join_code`]. Refuses a folder that already holds a vault
+    /// (join that one instead) and a phone that already syncs.
+    pub fn sync_create(&self, device_name: String) -> Result<SyncReport> {
+        ensure_unlocked()?;
+        let store = store()?;
+        Ok(core::create_in(&self.device(), store.as_ref(), &device_name)?.into())
+    }
+
+    /// A one-time join code for one more device, good for a day. The device that joins with it
+    /// waits until it's approved, here (`can_approve`) or on any device that can check it. Lists the
+    /// invite in this phone's file in the folder, so the app writes the folder back afterwards.
+    /// Only a device that's already approved can make one. The app confirms it's you first, and
+    /// shows the code only then.
+    pub fn sync_join_code(&self) -> Result<String> {
+        ensure_unlocked()?;
+        let store = store()?;
+        Ok(core::join_code_in(&self.device(), store.as_ref())?)
     }
 
     /// Syncs once.

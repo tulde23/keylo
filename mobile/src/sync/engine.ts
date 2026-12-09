@@ -185,6 +185,28 @@ export async function join(loc: SyncLocation, code: string, deviceName: string):
   return report!;
 }
 
+/**
+ * Starts a new sync vault in `loc` (a folder without one), with this device as its first device;
+ * remembers `loc` when it works. Other devices then join with a code from `joinCode`.
+ */
+export async function create(loc: SyncLocation, deviceName: string): Promise<SyncReport> {
+  connectedTo = '';
+  const report = await withFolder(loc, () => getVault().syncCreate(deviceName));
+  saveLocation(loc);
+  markSynced();
+  announce(report);
+  return report!;
+}
+
+/**
+ * A one-time code for one more device, good for a day (the screen has confirmed it's you). Writes
+ * the folder: the invite goes in this device's file there, so the joining device can find it.
+ */
+export async function joinCode(): Promise<string> {
+  const code = await withFolder(requireLocation(), () => getVault().syncJoinCode());
+  return code!;
+}
+
 function markSynced(): void {
   lastSyncAt = Date.now();
 }

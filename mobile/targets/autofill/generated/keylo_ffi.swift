@@ -1427,6 +1427,57 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func autofillValues(name: String) throws  -> AutofillValues
     
     /**
+     * Deletes one of your own types. Refused for a built-in type, and while secrets use it.
+     */
+    func deleteType(id: String) throws  -> [SecretType]
+    
+    /**
+     * A folder's own icon and colour, and what it shows without them (the nearest folder above it
+     * that has one).
+     */
+    func folderStyle(folder: String) throws  -> ItemStyle
+    
+    /**
+     * Adds a custom type (`id` none) or changes one. For a built-in type only its icon and colour
+     * change. Returns every type, as [`Vault::types`] does.
+     */
+    func saveType(id: String?, draft: TypeDraft) throws  -> [SecretType]
+    
+    /**
+     * A secret's own icon and colour, and what it shows without them.
+     */
+    func secretStyle(name: String) throws  -> ItemStyle
+    
+    /**
+     * Who can use a secret, and whether that can be changed here.
+     */
+    func secretVisibility(name: String) throws  -> SecretVisibility
+    
+    /**
+     * Makes a secret Keylo app only, or lets agents and the command line use it again (within its
+     * other rules). Part of its signed rules: the app confirms it's you first. Synced like the
+     * desktop's change; letting agents in is a looser rule, so your computers hold it for review.
+     */
+    func setAppOnly(name: String, appOnly: Bool) throws  -> SecretSummary
+    
+    /**
+     * Sets a folder's icon and colour (none: the default, or a folder above it's). Its secrets and
+     * subfolders without their own show it.
+     */
+    func setFolderStyle(folder: String, icon: String?, color: String?) throws 
+    
+    /**
+     * Sets a secret's own icon and colour (none: it shows its folder's, else its type's). Keeps
+     * everything else, rules included. Returns it as the list shows it.
+     */
+    func setSecretStyle(name: String, icon: String?, color: String?) throws  -> SecretSummary
+    
+    /**
+     * How many secrets use a type.
+     */
+    func typeUseCount(id: String) throws  -> UInt32
+    
+    /**
      * Applies a held change as it arrived: the looser rules take effect here. The app confirms it's
      * you first.
      */
@@ -1523,6 +1574,14 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func syncConnected()  -> Bool
     
     /**
+     * Starts a new sync vault in the connected folder (an empty one, or one without a vault), with
+     * this phone as its first device, named `device_name`, and syncs into it. Other devices then
+     * join with a code from [`Vault::sync_join_code`]. Refuses a folder that already holds a vault
+     * (join that one instead) and a phone that already syncs.
+     */
+    func syncCreate(deviceName: String) throws  -> SyncReport
+    
+    /**
      * Publishes the deletions reviewed: exactly `count` of them (a different count now refuses and
      * syncs nothing). The app confirms with the person first.
      */
@@ -1541,6 +1600,15 @@ public protocol VaultProtocol: AnyObject, Sendable {
      * theirs wins and the phone's is kept as a copy).
      */
     func syncJoin(code: String, deviceName: String) throws  -> SyncReport
+    
+    /**
+     * A one-time join code for one more device, good for a day. The device that joins with it
+     * waits until it's approved, here (`can_approve`) or on any device that can check it. Lists the
+     * invite in this phone's file in the folder, so the app writes the folder back afterwards.
+     * Only a device that's already approved can make one. The app confirms it's you first, and
+     * shows the code only then.
+     */
+    func syncJoinCode() throws  -> String
     
     /**
      * Stops syncing on this phone: forgets the folder and the key, and removes this phone's file
@@ -2067,6 +2135,125 @@ open func autofillValues(name: String)throws  -> AutofillValues  {
 }
     
     /**
+     * Deletes one of your own types. Refused for a built-in type, and while secrets use it.
+     */
+open func deleteType(id: String)throws  -> [SecretType]  {
+    return try  FfiConverterSequenceTypeSecretType.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_delete_type(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),$0
+    )
+})
+}
+    
+    /**
+     * A folder's own icon and colour, and what it shows without them (the nearest folder above it
+     * that has one).
+     */
+open func folderStyle(folder: String)throws  -> ItemStyle  {
+    return try  FfiConverterTypeItemStyle_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_folder_style(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(folder),$0
+    )
+})
+}
+    
+    /**
+     * Adds a custom type (`id` none) or changes one. For a built-in type only its icon and colour
+     * change. Returns every type, as [`Vault::types`] does.
+     */
+open func saveType(id: String?, draft: TypeDraft)throws  -> [SecretType]  {
+    return try  FfiConverterSequenceTypeSecretType.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_save_type(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionString.lower(id),
+        FfiConverterTypeTypeDraft_lower(draft),$0
+    )
+})
+}
+    
+    /**
+     * A secret's own icon and colour, and what it shows without them.
+     */
+open func secretStyle(name: String)throws  -> ItemStyle  {
+    return try  FfiConverterTypeItemStyle_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_secret_style(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(name),$0
+    )
+})
+}
+    
+    /**
+     * Who can use a secret, and whether that can be changed here.
+     */
+open func secretVisibility(name: String)throws  -> SecretVisibility  {
+    return try  FfiConverterTypeSecretVisibility_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_secret_visibility(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(name),$0
+    )
+})
+}
+    
+    /**
+     * Makes a secret Keylo app only, or lets agents and the command line use it again (within its
+     * other rules). Part of its signed rules: the app confirms it's you first. Synced like the
+     * desktop's change; letting agents in is a looser rule, so your computers hold it for review.
+     */
+open func setAppOnly(name: String, appOnly: Bool)throws  -> SecretSummary  {
+    return try  FfiConverterTypeSecretSummary_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_set_app_only(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(name),
+        FfiConverterBool.lower(appOnly),$0
+    )
+})
+}
+    
+    /**
+     * Sets a folder's icon and colour (none: the default, or a folder above it's). Its secrets and
+     * subfolders without their own show it.
+     */
+open func setFolderStyle(folder: String, icon: String?, color: String?)throws   {try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_set_folder_style(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(folder),
+        FfiConverterOptionString.lower(icon),
+        FfiConverterOptionString.lower(color),$0
+    )
+}
+}
+    
+    /**
+     * Sets a secret's own icon and colour (none: it shows its folder's, else its type's). Keeps
+     * everything else, rules included. Returns it as the list shows it.
+     */
+open func setSecretStyle(name: String, icon: String?, color: String?)throws  -> SecretSummary  {
+    return try  FfiConverterTypeSecretSummary_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_set_secret_style(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(name),
+        FfiConverterOptionString.lower(icon),
+        FfiConverterOptionString.lower(color),$0
+    )
+})
+}
+    
+    /**
+     * How many secrets use a type.
+     */
+open func typeUseCount(id: String)throws  -> UInt32  {
+    return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_type_use_count(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),$0
+    )
+})
+}
+    
+    /**
      * Applies a held change as it arrived: the looser rules take effect here. The app confirms it's
      * you first.
      */
@@ -2283,6 +2470,21 @@ open func syncConnected() -> Bool  {
 }
     
     /**
+     * Starts a new sync vault in the connected folder (an empty one, or one without a vault), with
+     * this phone as its first device, named `device_name`, and syncs into it. Other devices then
+     * join with a code from [`Vault::sync_join_code`]. Refuses a folder that already holds a vault
+     * (join that one instead) and a phone that already syncs.
+     */
+open func syncCreate(deviceName: String)throws  -> SyncReport  {
+    return try  FfiConverterTypeSyncReport_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_sync_create(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(deviceName),$0
+    )
+})
+}
+    
+    /**
      * Publishes the deletions reviewed: exactly `count` of them (a different count now refuses and
      * syncs nothing). The app confirms with the person first.
      */
@@ -2318,6 +2520,21 @@ open func syncJoin(code: String, deviceName: String)throws  -> SyncReport  {
             self.uniffiCloneHandle(),
         FfiConverterString.lower(code),
         FfiConverterString.lower(deviceName),$0
+    )
+})
+}
+    
+    /**
+     * A one-time join code for one more device, good for a day. The device that joins with it
+     * waits until it's approved, here (`can_approve`) or on any device that can check it. Lists the
+     * invite in this phone's file in the folder, so the app writes the folder back afterwards.
+     * Only a device that's already approved can make one. The app confirms it's you first, and
+     * shows the code only then.
+     */
+open func syncJoinCode()throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_sync_join_code(
+            self.uniffiCloneHandle(),$0
     )
 })
 }
@@ -4281,6 +4498,97 @@ public func FfiConverterTypeImportSkipped_lower(_ value: ImportSkipped) -> RustB
 
 
 /**
+ * A secret's or folder's own icon and colour, and what shows without them.
+ */
+public struct ItemStyle: Equatable, Hashable {
+    /**
+     * Its own icon: a Fluent name ("Key24", "Building24") or an uploaded picture ("img…"); none
+     * when it has none of its own.
+     */
+    public var icon: String?
+    /**
+     * Its own colour, "#RRGGBB"; none when it has none of its own.
+     */
+    public var color: String?
+    /**
+     * What shows when it has no icon of its own: a secret's folder's or type's, a folder's parent's.
+     */
+    public var defaultIcon: String?
+    /**
+     * Likewise for the colour (none: the theme's accent).
+     */
+    public var defaultColor: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Its own icon: a Fluent name ("Key24", "Building24") or an uploaded picture ("img…"); none
+         * when it has none of its own.
+         */icon: String?, 
+        /**
+         * Its own colour, "#RRGGBB"; none when it has none of its own.
+         */color: String?, 
+        /**
+         * What shows when it has no icon of its own: a secret's folder's or type's, a folder's parent's.
+         */defaultIcon: String?, 
+        /**
+         * Likewise for the colour (none: the theme's accent).
+         */defaultColor: String?) {
+        self.icon = icon
+        self.color = color
+        self.defaultIcon = defaultIcon
+        self.defaultColor = defaultColor
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ItemStyle: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeItemStyle: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ItemStyle {
+        return
+            try ItemStyle(
+                icon: FfiConverterOptionString.read(from: &buf), 
+                color: FfiConverterOptionString.read(from: &buf), 
+                defaultIcon: FfiConverterOptionString.read(from: &buf), 
+                defaultColor: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ItemStyle, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.icon, into: &buf)
+        FfiConverterOptionString.write(value.color, into: &buf)
+        FfiConverterOptionString.write(value.defaultIcon, into: &buf)
+        FfiConverterOptionString.write(value.defaultColor, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeItemStyle_lift(_ buf: RustBuffer) throws -> ItemStyle {
+    return try FfiConverterTypeItemStyle.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeItemStyle_lower(_ value: ItemStyle) -> RustBuffer {
+    return FfiConverterTypeItemStyle.lower(value)
+}
+
+
+/**
  * The phone app's own settings (not secret; readable while locked).
  */
 public struct MobileSettings: Equatable, Hashable {
@@ -5177,17 +5485,29 @@ public struct SecretType: Equatable, Hashable {
      * One the user made (on any of their devices), not one of Keylo's built-ins.
      */
     public var custom: Bool
+    /**
+     * Its icon (a Fluent name like "Key24", or an uploaded picture "img…") and colour ("#RRGGBB"),
+     * as the user styled it.
+     */
+    public var icon: String?
+    public var color: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
     public init(id: String, name: String, fields: [FieldDef], 
         /**
          * One the user made (on any of their devices), not one of Keylo's built-ins.
-         */custom: Bool) {
+         */custom: Bool, 
+        /**
+         * Its icon (a Fluent name like "Key24", or an uploaded picture "img…") and colour ("#RRGGBB"),
+         * as the user styled it.
+         */icon: String?, color: String?) {
         self.id = id
         self.name = name
         self.fields = fields
         self.custom = custom
+        self.icon = icon
+        self.color = color
     }
 
     
@@ -5209,7 +5529,9 @@ public struct FfiConverterTypeSecretType: FfiConverterRustBuffer {
                 id: FfiConverterString.read(from: &buf), 
                 name: FfiConverterString.read(from: &buf), 
                 fields: FfiConverterSequenceTypeFieldDef.read(from: &buf), 
-                custom: FfiConverterBool.read(from: &buf)
+                custom: FfiConverterBool.read(from: &buf), 
+                icon: FfiConverterOptionString.read(from: &buf), 
+                color: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -5218,6 +5540,8 @@ public struct FfiConverterTypeSecretType: FfiConverterRustBuffer {
         FfiConverterString.write(value.name, into: &buf)
         FfiConverterSequenceTypeFieldDef.write(value.fields, into: &buf)
         FfiConverterBool.write(value.custom, into: &buf)
+        FfiConverterOptionString.write(value.icon, into: &buf)
+        FfiConverterOptionString.write(value.color, into: &buf)
     }
 }
 
@@ -5234,6 +5558,107 @@ public func FfiConverterTypeSecretType_lift(_ buf: RustBuffer) throws -> SecretT
 #endif
 public func FfiConverterTypeSecretType_lower(_ value: SecretType) -> RustBuffer {
     return FfiConverterTypeSecretType.lower(value)
+}
+
+
+/**
+ * Who can use a secret: only the Keylo app, or agents and the command line too.
+ */
+public struct SecretVisibility: Equatable, Hashable {
+    /**
+     * Only the Keylo app shows it now (for any reason).
+     */
+    public var appOnly: Bool
+    /**
+     * Why, in words, when it's app only.
+     */
+    public var reason: String?
+    /**
+     * The secret's own choice: "app", "agents", or "" (it follows its type).
+     */
+    public var choice: String
+    /**
+     * Its type is app only by default.
+     */
+    public var typeAppOnly: Bool
+    /**
+     * When it can't be changed here, why, in words: a folder decides, its type always is, or its
+     * rules wait for review. None when it can be changed.
+     */
+    public var locked: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Only the Keylo app shows it now (for any reason).
+         */appOnly: Bool, 
+        /**
+         * Why, in words, when it's app only.
+         */reason: String?, 
+        /**
+         * The secret's own choice: "app", "agents", or "" (it follows its type).
+         */choice: String, 
+        /**
+         * Its type is app only by default.
+         */typeAppOnly: Bool, 
+        /**
+         * When it can't be changed here, why, in words: a folder decides, its type always is, or its
+         * rules wait for review. None when it can be changed.
+         */locked: String?) {
+        self.appOnly = appOnly
+        self.reason = reason
+        self.choice = choice
+        self.typeAppOnly = typeAppOnly
+        self.locked = locked
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SecretVisibility: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSecretVisibility: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SecretVisibility {
+        return
+            try SecretVisibility(
+                appOnly: FfiConverterBool.read(from: &buf), 
+                reason: FfiConverterOptionString.read(from: &buf), 
+                choice: FfiConverterString.read(from: &buf), 
+                typeAppOnly: FfiConverterBool.read(from: &buf), 
+                locked: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SecretVisibility, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.appOnly, into: &buf)
+        FfiConverterOptionString.write(value.reason, into: &buf)
+        FfiConverterString.write(value.choice, into: &buf)
+        FfiConverterBool.write(value.typeAppOnly, into: &buf)
+        FfiConverterOptionString.write(value.locked, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSecretVisibility_lift(_ buf: RustBuffer) throws -> SecretVisibility {
+    return try FfiConverterTypeSecretVisibility.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSecretVisibility_lower(_ value: SecretVisibility) -> RustBuffer {
+    return FfiConverterTypeSecretVisibility.lower(value)
 }
 
 
@@ -6035,6 +6460,150 @@ public func FfiConverterTypeTotpCode_lift(_ buf: RustBuffer) throws -> TotpCode 
 #endif
 public func FfiConverterTypeTotpCode_lower(_ value: TotpCode) -> RustBuffer {
     return FfiConverterTypeTotpCode.lower(value)
+}
+
+
+/**
+ * A custom type to add or change. For a built-in type only `icon` and `color` count.
+ */
+public struct TypeDraft: Equatable, Hashable {
+    public var name: String
+    public var icon: String?
+    public var color: String?
+    public var fields: [TypeFieldDraft]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(name: String, icon: String?, color: String?, fields: [TypeFieldDraft]) {
+        self.name = name
+        self.icon = icon
+        self.color = color
+        self.fields = fields
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TypeDraft: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTypeDraft: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TypeDraft {
+        return
+            try TypeDraft(
+                name: FfiConverterString.read(from: &buf), 
+                icon: FfiConverterOptionString.read(from: &buf), 
+                color: FfiConverterOptionString.read(from: &buf), 
+                fields: FfiConverterSequenceTypeTypeFieldDraft.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TypeDraft, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterOptionString.write(value.icon, into: &buf)
+        FfiConverterOptionString.write(value.color, into: &buf)
+        FfiConverterSequenceTypeTypeFieldDraft.write(value.fields, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTypeDraft_lift(_ buf: RustBuffer) throws -> TypeDraft {
+    return try FfiConverterTypeTypeDraft.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTypeDraft_lower(_ value: TypeDraft) -> RustBuffer {
+    return FfiConverterTypeTypeDraft.lower(value)
+}
+
+
+/**
+ * One field of a type being made or changed.
+ */
+public struct TypeFieldDraft: Equatable, Hashable {
+    /**
+     * Empty for a new field (made from its label). Keep a saved field's id: secrets store its data
+     * under it, so relabeling keeps the data.
+     */
+    public var id: String
+    public var label: String
+    public var kind: FieldKind
+    /**
+     * Suggestions for a text field; empty for none.
+     */
+    public var options: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Empty for a new field (made from its label). Keep a saved field's id: secrets store its data
+         * under it, so relabeling keeps the data.
+         */id: String, label: String, kind: FieldKind, 
+        /**
+         * Suggestions for a text field; empty for none.
+         */options: [String]) {
+        self.id = id
+        self.label = label
+        self.kind = kind
+        self.options = options
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TypeFieldDraft: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTypeFieldDraft: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TypeFieldDraft {
+        return
+            try TypeFieldDraft(
+                id: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                kind: FfiConverterTypeFieldKind.read(from: &buf), 
+                options: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TypeFieldDraft, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterTypeFieldKind.write(value.kind, into: &buf)
+        FfiConverterSequenceString.write(value.options, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTypeFieldDraft_lift(_ buf: RustBuffer) throws -> TypeFieldDraft {
+    return try FfiConverterTypeTypeFieldDraft.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTypeFieldDraft_lower(_ value: TypeFieldDraft) -> RustBuffer {
+    return FfiConverterTypeTypeFieldDraft.lower(value)
 }
 
 
@@ -7254,6 +7823,31 @@ fileprivate struct FfiConverterSequenceTypeSyncMove: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeTypeFieldDraft: FfiConverterRustBuffer {
+    typealias SwiftType = [TypeFieldDraft]
+
+    public static func write(_ value: [TypeFieldDraft], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeTypeFieldDraft.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [TypeFieldDraft] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [TypeFieldDraft]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeTypeFieldDraft.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceSequenceTypeHealthFinding: FfiConverterRustBuffer {
     typealias SwiftType = [[HealthFinding]]
 
@@ -7455,6 +8049,33 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_autofill_values() != 18716) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_keylo_ffi_checksum_method_vault_delete_type() != 14276) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_folder_style() != 19804) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_save_type() != 51303) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_secret_style() != 64118) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_secret_visibility() != 10145) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_set_app_only() != 7396) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_set_folder_style() != 59812) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_set_secret_style() != 20138) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_type_use_count() != 50361) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_keylo_ffi_checksum_method_vault_apply_held_change() != 45826) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7503,6 +8124,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_sync_connected() != 2182) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_keylo_ffi_checksum_method_vault_sync_create() != 30342) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_keylo_ffi_checksum_method_vault_sync_delete_missing() != 63339) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7510,6 +8134,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_sync_join() != 12516) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_sync_join_code() != 27309) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_sync_leave() != 60224) {

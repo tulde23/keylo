@@ -74,7 +74,7 @@ encrypted files, their sizes and when they change.
 
 ### Linking a phone or tablet
 
-To link your phone or tablet, you scan a QR code that Keylo on your computer shows, or paste a join code.
+To link your phone or tablet, you scan a QR code that Keylo on your computer shows, or type or paste a join code that another of your devices shows.
 The device uses the camera only to read that code. No picture is saved or sent anywhere.
 
 The Android app scans the code with Google's ML Kit barcode scanner, which runs on the device. Google's

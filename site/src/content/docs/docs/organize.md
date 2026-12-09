@@ -12,6 +12,9 @@ In the app, your folders are listed beside the search on **Home**. Choose one to
 secrets, or pin it to keep it at the top. **Manage folders** creates, nests, renames, restyles and
 deletes folders. Drag a folder onto another to nest it.
 
+On your phone, open a folder from **Folders** and tap the palette at the top to change its icon and
+color. See [Icons and colors](/docs/mobile-app/#icons-and-colors).
+
 ## Moving and renaming
 
 A secret's full name includes its folder, so moving a secret and renaming it are the same thing.

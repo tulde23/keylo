@@ -1583,6 +1583,73 @@ const FfiConverterTypeImportPlan = (() => {
 })();
 
 /**
+ * A secret's or folder's own icon and colour, and what shows without them.
+ */
+export type ItemStyle = {
+    /**
+     * Its own icon: a Fluent name ("Key24", "Building24") or an uploaded picture ("img…"); none
+     * when it has none of its own.
+     */
+    icon?: string,
+    /**
+     * Its own colour, "#RRGGBB"; none when it has none of its own.
+     */
+    color?: string,
+    /**
+     * What shows when it has no icon of its own: a secret's folder's or type's, a folder's parent's.
+     */
+    defaultIcon?: string,
+    /**
+     * Likewise for the colour (none: the theme's accent).
+     */
+    defaultColor?: string
+}
+
+/**
+ * Generated factory for {@link ItemStyle} record objects.
+ */
+export const ItemStyle = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<ItemStyle, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<ItemStyle>,
+    });
+})();
+
+const FfiConverterTypeItemStyle = (() => {
+    type TypeName = ItemStyle;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                icon: FfiConverterOptionalString.readFromCursor(c), 
+                color: FfiConverterOptionalString.readFromCursor(c), 
+                defaultIcon: FfiConverterOptionalString.readFromCursor(c), 
+                defaultColor: FfiConverterOptionalString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterOptionalString.writeIntoCursor(value.icon, c);
+            FfiConverterOptionalString.writeIntoCursor(value.color, c);
+            FfiConverterOptionalString.writeIntoCursor(value.defaultIcon, c);
+            FfiConverterOptionalString.writeIntoCursor(value.defaultColor, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterOptionalString.allocationSize(value.icon) +
+             FfiConverterOptionalString.allocationSize(value.color) +
+             FfiConverterOptionalString.allocationSize(value.defaultIcon) +
+             FfiConverterOptionalString.allocationSize(value.defaultColor);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
  * The phone app's own settings (not secret; readable while locked).
  */
 export type MobileSettings = {
@@ -2174,7 +2241,13 @@ export type SecretType = {
     /**
      * One the user made (on any of their devices), not one of Keylo's built-ins.
      */
-    custom: boolean
+    custom: boolean,
+    /**
+     * Its icon (a Fluent name like "Key24", or an uploaded picture "img…") and colour ("#RRGGBB"),
+     * as the user styled it.
+     */
+    icon?: string,
+    color?: string
 }
 
 /**
@@ -2201,7 +2274,9 @@ const FfiConverterTypeSecretType = (() => {
                 id: FfiConverterString.readFromCursor(c), 
                 name: FfiConverterString.readFromCursor(c), 
                 fields: FfiConverterSequenceTypeFieldDef.readFromCursor(c), 
-                custom: FfiConverterBool.readFromCursor(c)
+                custom: FfiConverterBool.readFromCursor(c), 
+                icon: FfiConverterOptionalString.readFromCursor(c), 
+                color: FfiConverterOptionalString.readFromCursor(c)
             };
         }
         writeIntoCursor(value: TypeName, c: UniffiCursor): void {
@@ -2209,12 +2284,90 @@ const FfiConverterTypeSecretType = (() => {
             FfiConverterString.writeIntoCursor(value.name, c);
             FfiConverterSequenceTypeFieldDef.writeIntoCursor(value.fields, c);
             FfiConverterBool.writeIntoCursor(value.custom, c);
+            FfiConverterOptionalString.writeIntoCursor(value.icon, c);
+            FfiConverterOptionalString.writeIntoCursor(value.color, c);
         }
         allocationSize(value: TypeName): number {
             return FfiConverterString.allocationSize(value.id) +
              FfiConverterString.allocationSize(value.name) +
              FfiConverterSequenceTypeFieldDef.allocationSize(value.fields) +
-             FfiConverterBool.allocationSize(value.custom);
+             FfiConverterBool.allocationSize(value.custom) +
+             FfiConverterOptionalString.allocationSize(value.icon) +
+             FfiConverterOptionalString.allocationSize(value.color);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * Who can use a secret: only the Keylo app, or agents and the command line too.
+ */
+export type SecretVisibility = {
+    /**
+     * Only the Keylo app shows it now (for any reason).
+     */
+    appOnly: boolean,
+    /**
+     * Why, in words, when it's app only.
+     */
+    reason?: string,
+    /**
+     * The secret's own choice: "app", "agents", or "" (it follows its type).
+     */
+    choice: string,
+    /**
+     * Its type is app only by default.
+     */
+    typeAppOnly: boolean,
+    /**
+     * When it can't be changed here, why, in words: a folder decides, its type always is, or its
+     * rules wait for review. None when it can be changed.
+     */
+    locked?: string
+}
+
+/**
+ * Generated factory for {@link SecretVisibility} record objects.
+ */
+export const SecretVisibility = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<SecretVisibility, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<SecretVisibility>,
+    });
+})();
+
+const FfiConverterTypeSecretVisibility = (() => {
+    type TypeName = SecretVisibility;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                appOnly: FfiConverterBool.readFromCursor(c), 
+                reason: FfiConverterOptionalString.readFromCursor(c), 
+                choice: FfiConverterString.readFromCursor(c), 
+                typeAppOnly: FfiConverterBool.readFromCursor(c), 
+                locked: FfiConverterOptionalString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterBool.writeIntoCursor(value.appOnly, c);
+            FfiConverterOptionalString.writeIntoCursor(value.reason, c);
+            FfiConverterString.writeIntoCursor(value.choice, c);
+            FfiConverterBool.writeIntoCursor(value.typeAppOnly, c);
+            FfiConverterOptionalString.writeIntoCursor(value.locked, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterBool.allocationSize(value.appOnly) +
+             FfiConverterOptionalString.allocationSize(value.reason) +
+             FfiConverterString.allocationSize(value.choice) +
+             FfiConverterBool.allocationSize(value.typeAppOnly) +
+             FfiConverterOptionalString.allocationSize(value.locked);
             
         }
     };
@@ -2828,6 +2981,121 @@ const FfiConverterTypeTotpCode = (() => {
             return FfiConverterString.allocationSize(value.code) +
              FfiConverterUInt32.allocationSize(value.secondsLeft) +
              FfiConverterUInt32.allocationSize(value.period);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * One field of a type being made or changed.
+ */
+export type TypeFieldDraft = {
+    /**
+     * Empty for a new field (made from its label). Keep a saved field's id: secrets store its data
+     * under it, so relabeling keeps the data.
+     */
+    id: string,
+    label: string,
+    kind: FieldKind,
+    /**
+     * Suggestions for a text field; empty for none.
+     */
+    options: Array<string>
+}
+
+/**
+ * Generated factory for {@link TypeFieldDraft} record objects.
+ */
+export const TypeFieldDraft = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<TypeFieldDraft, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<TypeFieldDraft>,
+    });
+})();
+
+const FfiConverterTypeTypeFieldDraft = (() => {
+    type TypeName = TypeFieldDraft;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                id: FfiConverterString.readFromCursor(c), 
+                label: FfiConverterString.readFromCursor(c), 
+                kind: FfiConverterTypeFieldKind.readFromCursor(c), 
+                options: FfiConverterSequenceString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.id, c);
+            FfiConverterString.writeIntoCursor(value.label, c);
+            FfiConverterTypeFieldKind.writeIntoCursor(value.kind, c);
+            FfiConverterSequenceString.writeIntoCursor(value.options, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.id) +
+             FfiConverterString.allocationSize(value.label) +
+             FfiConverterTypeFieldKind.allocationSize(value.kind) +
+             FfiConverterSequenceString.allocationSize(value.options);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * A custom type to add or change. For a built-in type only `icon` and `color` count.
+ */
+export type TypeDraft = {
+    name: string,
+    icon?: string,
+    color?: string,
+    fields: Array<TypeFieldDraft>
+}
+
+/**
+ * Generated factory for {@link TypeDraft} record objects.
+ */
+export const TypeDraft = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<TypeDraft, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<TypeDraft>,
+    });
+})();
+
+const FfiConverterTypeTypeDraft = (() => {
+    type TypeName = TypeDraft;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                name: FfiConverterString.readFromCursor(c), 
+                icon: FfiConverterOptionalString.readFromCursor(c), 
+                color: FfiConverterOptionalString.readFromCursor(c), 
+                fields: FfiConverterSequenceTypeTypeFieldDraft.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.name, c);
+            FfiConverterOptionalString.writeIntoCursor(value.icon, c);
+            FfiConverterOptionalString.writeIntoCursor(value.color, c);
+            FfiConverterSequenceTypeTypeFieldDraft.writeIntoCursor(value.fields, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.name) +
+             FfiConverterOptionalString.allocationSize(value.icon) +
+             FfiConverterOptionalString.allocationSize(value.color) +
+             FfiConverterSequenceTypeTypeFieldDraft.allocationSize(value.fields);
             
         }
     };
@@ -4306,6 +4574,10 @@ export interface VaultLike {
  */
     delete_(name: string) /*throws*/: boolean;
 /**
+ * Deletes one of your own types. Refused for a built-in type, and while secrets use it.
+ */
+    deleteType(id: string) /*throws*/: Array<SecretType>;
+/**
  * Every login, passkey and secure note, as CXF JSON for the phone to hand another app. Never
  * written to a file: the phone's credential transfer carries it.
  */
@@ -4324,6 +4596,11 @@ export interface VaultLike {
  * use [`Vault::totp`] for the code.
  */
     fieldValue(name: string, fieldId: string) /*throws*/: string;
+/**
+ * A folder's own icon and colour, and what it shows without them (the nearest folder above it
+ * that has one).
+ */
+    folderStyle(folder: string) /*throws*/: ItemStyle;
 /**
  * Every folder path in use, with the folders above them ("work", "work/aws"), sorted.
  */
@@ -4444,6 +4721,11 @@ export interface VaultLike {
  */
     resolveConflict(copy: string, keepCopy: boolean) /*throws*/: void;
 /**
+ * Adds a custom type (`id` none) or changes one. For a built-in type only its icon and colour
+ * change. Returns every type, as [`Vault::types`] does.
+ */
+    saveType(id: string | undefined, draft: TypeDraft) /*throws*/: Array<SecretType>;
+/**
  * Secrets matching every word of `query` (name, folder, username, type, non-secret fields; never
  * values; "type:login" and "cat:work" narrow), in `folder` or any folder under it.
  */
@@ -4453,9 +4735,33 @@ export interface VaultLike {
  */
     secret(name: string) /*throws*/: SecretDetail;
 /**
+ * A secret's own icon and colour, and what it shows without them.
+ */
+    secretStyle(name: string) /*throws*/: ItemStyle;
+/**
+ * Who can use a secret, and whether that can be changed here.
+ */
+    secretVisibility(name: string) /*throws*/: SecretVisibility;
+/**
+ * Makes a secret Keylo app only, or lets agents and the command line use it again (within its
+ * other rules). Part of its signed rules: the app confirms it's you first. Synced like the
+ * desktop's change; letting agents in is a looser rule, so your computers hold it for review.
+ */
+    setAppOnly(name: string, appOnly: boolean) /*throws*/: SecretSummary;
+/**
+ * Sets a folder's icon and colour (none: the default, or a folder above it's). Its secrets and
+ * subfolders without their own show it.
+ */
+    setFolderStyle(folder: string, icon: string | undefined, color: string | undefined) /*throws*/: void;
+/**
  * Pins or unpins a secret; returns the pinned list.
  */
     setPinned(name: string, pinned: boolean) /*throws*/: Array<string>;
+/**
+ * Sets a secret's own icon and colour (none: it shows its folder's, else its type's). Keeps
+ * everything else, rules included. Returns it as the list shows it.
+ */
+    setSecretStyle(name: string, icon: string | undefined, color: string | undefined) /*throws*/: SecretSummary;
     setSettings(settings: MobileSettings) /*throws*/: void;
     setSyncLocation(location: string | undefined) /*throws*/: void;
     settings(): MobileSettings;
@@ -4476,6 +4782,13 @@ export interface VaultLike {
  */
     syncConnected(): boolean;
 /**
+ * Starts a new sync vault in the connected folder (an empty one, or one without a vault), with
+ * this phone as its first device, named `device_name`, and syncs into it. Other devices then
+ * join with a code from [`Vault::sync_join_code`]. Refuses a folder that already holds a vault
+ * (join that one instead) and a phone that already syncs.
+ */
+    syncCreate(deviceName: string) /*throws*/: SyncReport;
+/**
  * Publishes the deletions reviewed: exactly `count` of them (a different count now refuses and
  * syncs nothing). The app confirms with the person first.
  */
@@ -4492,6 +4805,14 @@ export interface VaultLike {
  * theirs wins and the phone's is kept as a copy).
  */
     syncJoin(code: string, deviceName: string) /*throws*/: SyncReport;
+/**
+ * A one-time join code for one more device, good for a day. The device that joins with it
+ * waits until it's approved, here (`can_approve`) or on any device that can check it. Lists the
+ * invite in this phone's file in the folder, so the app writes the folder back afterwards.
+ * Only a device that's already approved can make one. The app confirms it's you first, and
+ * shows the code only then.
+ */
+    syncJoinCode() /*throws*/: string;
 /**
  * Stops syncing on this phone: forgets the folder and the key, and removes this phone's file
  * from the folder when it's connected. The secrets stay, here and on the other devices.
@@ -4539,6 +4860,10 @@ export interface VaultLike {
  * The current one-time code from a TOTP field, and how long it lasts.
  */
     totp(name: string, fieldId: string) /*throws*/: TotpCode;
+/**
+ * How many secrets use a type.
+ */
+    typeUseCount(id: string) /*throws*/: number;
 /**
  * The secret types to choose from when adding one (built in, then the user's own).
  */
@@ -4918,6 +5243,27 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
+ * Deletes one of your own types. Refused for a built-in type, and while secrets use it.
+ */
+    deleteType(id: string): Array<SecretType> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_delete_type(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(id, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterSequenceTypeSecretType.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
  * Every login, passkey and secure note, as CXF JSON for the phone to hand another app. Never
  * written to a file: the phone's credential transfer carries it.
  */
@@ -5002,6 +5348,28 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     );
     try {
         return FfiConverterString.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * A folder's own icon and colour, and what it shows without them (the nearest folder above it
+ * that has one).
+ */
+    folderStyle(folder: string): ItemStyle /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_folder_style(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(folder, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeItemStyle.lift(__rb);
     } finally {
         nativeModule().rustbuffer_free(__rb);
     }
@@ -5500,6 +5868,29 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
+ * Adds a custom type (`id` none) or changes one. For a built-in type only its icon and colour
+ * change. Returns every type, as [`Vault::types`] does.
+ */
+    saveType(id: string | undefined, draft: TypeDraft): Array<SecretType> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_save_type(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterOptionalString.lower(id, nativeModule().rustbuffer_alloc),
+        FfiConverterTypeTypeDraft.lower(draft, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterSequenceTypeSecretType.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
  * Secrets matching every word of `query` (name, folder, username, type, non-secret fields; never
  * values; "type:login" and "cat:work" narrow), in `folder` or any folder under it.
  */
@@ -5544,6 +5935,89 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
+ * A secret's own icon and colour, and what it shows without them.
+ */
+    secretStyle(name: string): ItemStyle /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_secret_style(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(name, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeItemStyle.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Who can use a secret, and whether that can be changed here.
+ */
+    secretVisibility(name: string): SecretVisibility /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_secret_visibility(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(name, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeSecretVisibility.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Makes a secret Keylo app only, or lets agents and the command line use it again (within its
+ * other rules). Part of its signed rules: the app confirms it's you first. Synced like the
+ * desktop's change; letting agents in is a looser rule, so your computers hold it for review.
+ */
+    setAppOnly(name: string, appOnly: boolean): SecretSummary /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_set_app_only(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(name, nativeModule().rustbuffer_alloc),
+        FfiConverterBool.lower(appOnly, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeSecretSummary.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Sets a folder's icon and colour (none: the default, or a folder above it's). Its secrets and
+ * subfolders without their own show it.
+ */
+    setFolderStyle(folder: string, icon: string | undefined, color: string | undefined): void /*throws*/ {uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => { nativeModule().uniffi_keylo_ffi_fn_method_vault_set_folder_style(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(folder, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(icon, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(color, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    }
+    
+/**
  * Pins or unpins a secret; returns the pinned list.
  */
     setPinned(name: string, pinned: boolean): Array<string> /*throws*/ {
@@ -5560,6 +6034,30 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     );
     try {
         return FfiConverterSequenceString.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Sets a secret's own icon and colour (none: it shows its folder's, else its type's). Keeps
+ * everything else, rules included. Returns it as the list shows it.
+ */
+    setSecretStyle(name: string, icon: string | undefined, color: string | undefined): SecretSummary /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_set_secret_style(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(name, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(icon, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(color, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeSecretSummary.lift(__rb);
     } finally {
         nativeModule().rustbuffer_free(__rb);
     }
@@ -5678,6 +6176,30 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
+ * Starts a new sync vault in the connected folder (an empty one, or one without a vault), with
+ * this phone as its first device, named `device_name`, and syncs into it. Other devices then
+ * join with a code from [`Vault::sync_join_code`]. Refuses a folder that already holds a vault
+ * (join that one instead) and a phone that already syncs.
+ */
+    syncCreate(deviceName: string): SyncReport /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_sync_create(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(deviceName, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeSyncReport.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
  * Publishes the deletions reviewed: exactly `count` of them (a different count now refuses and
  * syncs nothing). The app confirms with the person first.
  */
@@ -5732,6 +6254,30 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     );
     try {
         return FfiConverterTypeSyncReport.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * A one-time join code for one more device, good for a day. The device that joins with it
+ * waits until it's approved, here (`can_approve`) or on any device that can check it. Lists the
+ * invite in this phone's file in the folder, so the app writes the folder back afterwards.
+ * Only a device that's already approved can make one. The app confirms it's you first, and
+ * shows the code only then.
+ */
+    syncJoinCode(): string /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_sync_join_code(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterString.lift(__rb);
     } finally {
         nativeModule().rustbuffer_free(__rb);
     }
@@ -5932,6 +6478,22 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
+ * How many secrets use a type.
+ */
+    typeUseCount(id: string): number /*throws*/ {
+    return FfiConverterUInt32.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_type_use_count(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(id, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+/**
  * The secret types to choose from when adding one (built in, then the user's own).
  */
     types(): Array<SecretType> /*throws*/ {
@@ -6128,6 +6690,9 @@ const FfiConverterOptionalTypeSyncLast = new FfiConverterOptional(FfiConverterTy
 // FfiConverter for Array<SyncDevice>
 const FfiConverterSequenceTypeSyncDevice = new FfiConverterArray(FfiConverterTypeSyncDevice);
 
+// FfiConverter for Array<TypeFieldDraft>
+const FfiConverterSequenceTypeTypeFieldDraft = new FfiConverterArray(FfiConverterTypeTypeFieldDraft);
+
 // FfiConverter for Array<SyncFileInfo>
 const FfiConverterSequenceTypeSyncFileInfo = new FfiConverterArray(FfiConverterTypeSyncFileInfo);
 
@@ -6146,6 +6711,9 @@ const FfiConverterSequenceTypeSecretSummary = new FfiConverterArray(FfiConverter
 // FfiConverter for Array<ConflictCopy>
 const FfiConverterSequenceTypeConflictCopy = new FfiConverterArray(FfiConverterTypeConflictCopy);
 
+// FfiConverter for Array<SecretType>
+const FfiConverterSequenceTypeSecretType = new FfiConverterArray(FfiConverterTypeSecretType);
+
 // FfiConverter for Array<HeldChange>
 const FfiConverterSequenceTypeHeldChange = new FfiConverterArray(FfiConverterTypeHeldChange);
 
@@ -6157,9 +6725,6 @@ const FfiConverterSequenceTypePasskeyEntry = new FfiConverterArray(FfiConverterT
 
 // FfiConverter for SyncStatus | undefined
 const FfiConverterOptionalTypeSyncStatus = new FfiConverterOptional(FfiConverterTypeSyncStatus);
-
-// FfiConverter for Array<SecretType>
-const FfiConverterSequenceTypeSecretType = new FfiConverterArray(FfiConverterTypeSecretType);
 
 
 /**
@@ -6267,6 +6832,9 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_delete() !== 15721) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_delete");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_delete_type() !== 14276) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_delete_type");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_exchange_export() !== 64354) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_exchange_export");
     }
@@ -6278,6 +6846,9 @@ function uniffiEnsureInitialized() {
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_field_value() !== 37350) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_field_value");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_folder_style() !== 19804) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_folder_style");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_folders() !== 59469) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_folders");
@@ -6351,14 +6922,32 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_resolve_conflict() !== 53191) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_resolve_conflict");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_save_type() !== 51303) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_save_type");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_search() !== 738) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_search");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_secret() !== 57096) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_secret");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_secret_style() !== 64118) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_secret_style");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_secret_visibility() !== 10145) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_secret_visibility");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_set_app_only() !== 7396) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_set_app_only");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_set_folder_style() !== 59812) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_set_folder_style");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_set_pinned() !== 23601) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_set_pinned");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_set_secret_style() !== 20138) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_set_secret_style");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_set_settings() !== 36646) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_set_settings");
@@ -6381,6 +6970,9 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_connected() !== 2182) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_connected");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_create() !== 30342) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_create");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_delete_missing() !== 63339) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_delete_missing");
     }
@@ -6389,6 +6981,9 @@ function uniffiEnsureInitialized() {
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_join() !== 12516) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_join");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_join_code() !== 27309) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_join_code");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_leave() !== 60224) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_leave");
@@ -6422,6 +7017,9 @@ function uniffiEnsureInitialized() {
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_totp() !== 63687) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_totp");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_type_use_count() !== 50361) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_type_use_count");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_types() !== 47527) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_types");
@@ -6463,6 +7061,7 @@ export default Object.freeze({
     FfiConverterTypeImportItem,
     FfiConverterTypeImportPlan,
     FfiConverterTypeImportSkipped,
+    FfiConverterTypeItemStyle,
     FfiConverterTypeKeyError,
     FfiConverterTypeKeyloError,
     FfiConverterTypeMobileSettings,
@@ -6478,6 +7077,7 @@ export default Object.freeze({
     FfiConverterTypeSecretInput,
     FfiConverterTypeSecretSummary,
     FfiConverterTypeSecretType,
+    FfiConverterTypeSecretVisibility,
     FfiConverterTypeSyncDevice,
     FfiConverterTypeSyncFileInfo,
     FfiConverterTypeSyncFolder,
@@ -6489,6 +7089,8 @@ export default Object.freeze({
     FfiConverterTypeSyncReport,
     FfiConverterTypeSyncStatus,
     FfiConverterTypeTotpCode,
+    FfiConverterTypeTypeDraft,
+    FfiConverterTypeTypeFieldDraft,
     FfiConverterTypeVault,
     FfiConverterTypeVaultStatus,
   }

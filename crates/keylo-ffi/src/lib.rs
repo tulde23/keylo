@@ -32,6 +32,8 @@ mod passkey;
 pub use passkey::*;
 mod held;
 pub use held::*;
+mod edit_meta;
+pub use edit_meta::*;
 
 // ---------------------------------------------------------------------------------------------
 // Errors
@@ -192,6 +194,10 @@ pub struct SecretType {
     pub fields: Vec<FieldDef>,
     /// One the user made (on any of their devices), not one of Keylo's built-ins.
     pub custom: bool,
+    /// Its icon (a Fluent name like "Key24", or an uploaded picture "img…") and colour ("#RRGGBB"),
+    /// as the user styled it.
+    pub icon: Option<String>,
+    pub color: Option<String>,
 }
 
 /// A secret in a list: never its value.
@@ -579,7 +585,14 @@ fn field_def(f: &types::FieldDefinition) -> FieldDef {
 }
 
 fn secret_type(t: &SecretTypeDefinition) -> SecretType {
-    SecretType { id: t.id.clone(), name: t.name.clone(), fields: t.fields.iter().map(field_def).collect(), custom: !t.is_built_in }
+    SecretType {
+        id: t.id.clone(),
+        name: t.name.clone(),
+        fields: t.fields.iter().map(field_def).collect(),
+        custom: !t.is_built_in,
+        icon: t.icon.clone(),
+        color: t.color.clone(),
+    }
 }
 
 /// A plain secret's one field: several lines when its value has them.

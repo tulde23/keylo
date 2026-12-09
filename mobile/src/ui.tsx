@@ -2,8 +2,8 @@
 import React from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import {
-  Archive, BookOpen, Building2, Camera, Check, ChevronDown, ChevronRight, Clock, Cloud, Copy, CreditCard, Database, Dices, Eye, EyeOff, FileDown, FileText, FileUp,
-  Fingerprint, Folder, GitMerge, Globe, IdCard, Info, Image as ImageGlyph, KeyRound, LayoutGrid, Link2, Lock, Mail, Pin, PinOff, Plus, QrCode,
+  ArrowDown, ArrowUp, Archive, BookOpen, Building2, Camera, Check, ChevronDown, ChevronRight, Clock, Cloud, Copy, CreditCard, Database, Dices, Eye, EyeOff, FileDown, FileText, FileUp,
+  Fingerprint, Folder, GitMerge, Globe, IdCard, Info, Image as ImageGlyph, KeyRound, LayoutGrid, Link2, Lock, Mail, Palette, Pin, PinOff, Plus, QrCode,
   RefreshCw, Server, Settings, Shield, ShieldCheck, Smartphone, StickyNote, Search, Terminal, Timer, Trash2, TriangleAlert, User, Wallet,
   Wifi, X, type LucideIcon,
 } from 'lucide-react-native';
@@ -47,6 +47,9 @@ const ICONS = {
   key: KeyRound,
   info: Info,
   book: BookOpen,
+  palette: Palette,
+  arrowUp: ArrowUp,
+  arrowDown: ArrowDown,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;
@@ -66,12 +69,21 @@ const SECRET_ICONS: Record<string, LucideIcon> = {
   ContactCard: IdCard, Fingerprint,
 };
 
+/** Icons to choose for a secret, folder or type, by their stored Fluent names (ICON_CHOICES on the desktop). */
+export const ICON_CHOICES = [
+  'Key24', 'Person24', 'Database24', 'Server24', 'Cloud24', 'Globe24', 'Mail24', 'LockClosed24', 'Shield24',
+  'Payment24', 'Wallet24', 'ContactCard24', 'Document24', 'Code24', 'Building24', 'Phone24', 'Wifi24', 'Note24', 'Apps24',
+];
+
+/** Colours to choose, stored as #RRGGBB (COLOR_CHOICES on the desktop). */
+export const COLOR_CHOICES = ['#6366F1', '#0EA5E9', '#10B981', '#84CC16', '#F59E0B', '#F97316', '#EF4444', '#EC4899', '#8B5CF6', '#64748B'];
+
 function secretIcon(name: string | undefined): LucideIcon {
   if (!name) return KeyRound;
   return SECRET_ICONS[name.replace(/\d+$/, '').replace(/(Regular|Filled)$/, '')] ?? KeyRound;
 }
 
-const isImageIcon = (icon: string | undefined): icon is string => !!icon && /^img[0-9a-f]{32}$/i.test(icon);
+export const isImageIcon = (icon: string | undefined): icon is string => !!icon && /^img[0-9a-f]{32}$/i.test(icon);
 const images = new Map<string, string | null>();
 
 /** An uploaded icon picture (synced from the desktop) as a data: URL; null if it hasn't arrived. */

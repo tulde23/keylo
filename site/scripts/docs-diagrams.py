@@ -326,9 +326,9 @@ add('sync.md', '(iPhone), so the device can reach it too.', d,
     'No Keylo server is involved. Solid arrows write a device\'s own file; dashed arrows read the others.')
 
 # 10b. sync.md: joining waits for your approval
-d = D('sync-join', 400, 'Your computer shows a one-time code. The new device joins with it and sends a request with its own public keys, then waits. Nothing it sends applies yet. On the computer that showed the code, you approve the request with an identity check. That computer adds the new device to the signed list of devices and sends it the vault key, encrypted to the new device\'s own keys. On its next sync, the new device gets the key and your secrets.')
+d = D('sync-join', 400, 'A device that already syncs, a computer or a phone, shows a one-time code. The new device joins with it and sends a request with its own public keys, then waits. Nothing it sends applies yet. On the device that showed the code, you approve the request with an identity check. That device adds the new device to the signed list of devices and sends it the vault key, encrypted to the new device\'s own keys. On its next sync, the new device gets the key and your secrets.')
 L = {'n': 130, 'f': 410, 't': 690}
-for k, t in (('n', 'New device'), ('f', 'Sync folder'), ('t', 'Your computer')):
+for k, t in (('n', 'New device'), ('f', 'Sync folder'), ('t', 'A device that syncs')):
     d.box(L[k] - 100, 10, 200, 40, t, kind='plain' if k == 'f' else 'node')
 for x in L.values():
     d.el.append(f'<line x1="{x}" y1="52" x2="{x}" y2="372" stroke="#2E2A3B" stroke-width="1.5" stroke-dasharray="4 4"/>')

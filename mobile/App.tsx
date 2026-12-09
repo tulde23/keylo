@@ -13,6 +13,8 @@ import type { Routes } from './src/navigation';
 import BackupScreen from './src/screens/BackupScreen';
 import ConflictsScreen from './src/screens/ConflictsScreen';
 import HeldChangesScreen from './src/screens/HeldChangesScreen';
+import TypesScreen from './src/screens/TypesScreen';
+import TypeEditScreen from './src/screens/TypeEditScreen';
 import DetailScreen from './src/screens/DetailScreen';
 import EditScreen from './src/screens/EditScreen';
 import HealthScreen from './src/screens/HealthScreen';
@@ -133,6 +135,8 @@ function Main() {
             <Stack.Screen name="Setup" component={SetupScreen} options={{ headerShown: false, gestureEnabled: false }} />
             <Stack.Screen name="Conflicts" component={ConflictsScreen} options={{ title: 'Sync conflicts', headerRight: () => <HelpButton topic="Conflicts" /> }} />
             <Stack.Screen name="HeldChanges" component={HeldChangesScreen} options={{ title: 'Rule changes', headerRight: () => <HelpButton topic="HeldChanges" /> }} />
+            <Stack.Screen name="Types" component={TypesScreen} options={{ title: 'Secret types', headerRight: () => <HelpButton topic="Types" /> }} />
+            <Stack.Screen name="TypeEdit" component={TypeEditScreen} options={{ presentation: 'modal' }} />
           </Stack.Navigator>
         </NavigationContainer>
       ) : (

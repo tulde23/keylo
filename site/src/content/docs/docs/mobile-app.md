@@ -4,7 +4,8 @@ description: Keylo Vault for Android, iPhone and iPad. Your secrets on your phon
 ---
 
 **Keylo Vault** is Keylo for your phone and tablet. It keeps your logins, keys, cards, notes and one-time codes
-in an encrypted vault on the device, and can [sync with Keylo on your computer](/docs/sync/).
+in an encrypted vault on the device, and can [sync with your other devices](/docs/sync/): your
+computers, and your other phones and tablets.
 
 :::note[Beta]
 Keylo Vault is in beta for iPhone, iPad and Android. See [Join the beta](#join-the-beta).
@@ -71,13 +72,39 @@ Then a short setup asks three things. Skip any of them; they're all in **Setting
   Security card) as cards. Tap **Show** to see them. To add one, edit the secret and tap a photo card:
   take a photo with the camera or choose one from your photos. Tap **Change** to replace or remove it.
   Photos are shrunk to a size that's easy to read and quick to sync.
-- **App only**: a secret that's [app only](/docs/app-only/) shows an **App only** badge. You open and
-  copy it here as usual. You change the setting in Keylo on your computer.
+- **App only**: open a secret and turn **Keylo app only** on or off under **Who can use it**. Keylo
+  asks for your fingerprint, face or screen lock first. You still open and copy an app-only secret
+  here as usual. See [App only](/docs/app-only/).
 - **Edit** or **Delete** a secret.
 
+### Icons and colors
+
 Secrets show the same icons and colors as on your computer: a secret's own, or else its folder's
-(see [Organize your vault](/docs/organize/)), or else its type's. Pictures you upload as icons on
-your computer arrive with [sync](/docs/sync/). You set icons and colors in the desktop app.
+(see [Organize your vault](/docs/organize/)), or else its type's.
+
+- **A secret**: open it and tap its icon, or **Icon and color**.
+- **A folder**: open the folder from **Folders**, then tap the palette at the top.
+- **A type**: see [Secret types](#secret-types).
+
+Pick an icon and a color, or **Default** to show the folder's or type's again. Your changes reach your
+other devices when they [sync](/docs/sync/). Pictures you upload as icons on your computer arrive with
+sync too, but you upload them on your computer.
+
+### Secret types
+
+A type gives a secret its fields, like a card number and expiry date for a credit card. Go to
+**Settings → Secret types**.
+
+- **Make your own**: tap **New type**. Give it a name, an icon and a color, and its fields. Each field
+  has a label and a kind: text, username, web address, number, password, secret text, one-time code
+  or photo. A type needs at least one secret field.
+- **Change one of yours**: tap it. Renaming a field keeps what your secrets hold in it. Removing a field
+  hides it.
+- **Delete one of yours**: tap it, then **Delete this type**. You can't delete a type while secrets use
+  it: change their type first.
+- **Built-in types** keep their fields. Tap one to change its icon and color.
+
+Your types sync to your other devices, the same as types you make on your computer.
 
 ## Fill passwords in other apps
 
@@ -308,18 +335,43 @@ Keylo keeps its own copy when it sends. Only logins, passkeys and notes go: card
 types stay in Keylo, and it tells you how many. Use an [encrypted backup](#back-up-and-restore) to
 move everything to another Keylo.
 
-## Sync with your computer
+## Sync your devices
 
-1. On your computer, open **Settings → Sync**, choose **Add a device**, then **Show the code**.
-2. On your phone or tablet, open **Settings → Sync with your computer**, scan the QR code, choose the
-   folder and tap **Join**.
-3. Your phone shows **Waiting for approval**. On the computer that showed the code, approve it.
+Your phone can join devices that already sync, or start syncing on its own. You don't need a
+computer.
+
+**Join devices that already sync**
+
+1. On a device that syncs, open **Settings → Sync**, choose **Add a device**, then show the code.
+2. On your phone or tablet, open **Settings → Sync your devices** and choose **Join my other
+   devices**. Scan the QR code (a computer shows one), or type the code (a phone shows the code
+   only). Choose the same folder and tap **Join**.
+3. Your phone shows **Waiting for approval**. On the device that showed the code, approve it.
    Your secrets arrive on the phone's next sync.
+
+**Start syncing on your phone**
+
+1. Open **Settings → Sync your devices** and choose **Start syncing here**.
+2. Choose an empty folder: in Google Drive on Android, or in the Files app (iCloud Drive or Google
+   Drive) on iPhone and iPad. On Android you can make a new folder from the picker.
+3. Give the phone a name and tap **Start syncing**.
+
+**Add a device from your phone**
+
+1. On your phone, open **Settings → Sync your devices**, then **Add a device → Join code**. Confirm
+   with your fingerprint, face or screen lock. The phone shows the code as text, with **Copy**. It
+   doesn't show a QR code.
+2. On the new device, join with that code and choose the same folder.
+3. The new device shows up in your phone's list, asking to join. Tap **Approve** and confirm it's
+   you. It gets your secrets on its next sync.
+
+The code works once, for one device, for a day. Only the device that showed it can approve the
+device that uses it.
 
 Once your phone syncs, its sync screen lists your devices. From there you can:
 
-- **Approve a device that updated Keylo.** After an update, your other devices ask to be approved
-  once. Any device that's already approved can approve them, your phone included.
+- **Approve a device.** A device that joined with your phone's code, or one that updated Keylo,
+  asks to be approved. Confirm with your fingerprint, face or screen lock.
 - **Remove a device.** It stops getting anything new, and Keylo makes a new key for the devices left.
   Confirm with your fingerprint, face or screen lock.
 - **Review rule changes.** See [below](#review-rule-changes-from-your-other-devices).
@@ -329,8 +381,7 @@ Once your phone syncs, its sync screen lists your devices. From there you can:
   device is removed. **Copy** clears it from the clipboard after your usual time.
 - **Stop syncing on this device.** Your secrets stay on the phone.
 
-A phone or tablet can't show a join code. Add new devices from a computer. See [Sync](/docs/sync/)
-for the details.
+See [Sync](/docs/sync/) for the details.
 
 ### Review rule changes from your other devices
 
@@ -394,7 +445,7 @@ holds even if someone knows your passcode.
 - **The catch:** if you add or remove a fingerprint or face, or biometrics stop working, Keylo on
   this device can't be opened again, not even by you. To get back in, delete the app, install it
   again, and bring your secrets back from a [backup file](#back-up-and-restore) or by
-  [syncing](#sync-with-your-computer) with your computer. Make a backup before you turn it on.
+  [syncing](#sync-your-devices) with your other devices. Make a backup before you turn it on.
 
 ## How it protects your secrets
 
@@ -412,7 +463,7 @@ holds even if someone knows your passcode.
 
 ## Settings
 
-Settings, Sync, Backup, Check passwords, Import, Sync conflicts and Rule changes each have an **ⓘ** at the top
+Settings, Sync, Backup, Check passwords, Import, Secret types, Sync conflicts and Rule changes each have an **ⓘ** at the top
 right. Tap it for a short note on what the screen is for, with a link to its part of this guide.
 
 | Setting | What it does |
@@ -425,11 +476,12 @@ right. Tap it for a short note on what the screen is for, with a link to its par
 | Check passwords | Weak, reused and old passwords, and logins without a one-time code |
 | Backup | Make an encrypted backup, or restore one. Shows when you last made one |
 | Import from another app | Bring in passwords from another app on your phone, or a CSV export |
+| Secret types | Make your own types, change their fields, and change any type's icon and color. See [Secret types](#secret-types) |
 | Send to another app | iOS 26 and later: send your logins, passkeys and notes to another password manager |
 | Sync conflicts | Shows when a secret changed in two places (only when there are some) |
 | Theme | The desktop app's color themes: Quiet violet (the default), Graphite, Ocean, Evergreen, Ember, Rose, Teal, Gold, Plum or Sand |
 | Light or dark | Match your device (the default), light or dark |
-| Sync with your computer | Turn on [sync](/docs/sync/), see your devices, approve or remove them, review rule changes, see the password for copies of deleted secrets. A red count means rule changes wait for review |
+| Sync your devices | Start [sync](/docs/sync/) or join it, show a code to add a device, see your devices, approve or remove them, review rule changes, see the password for copies of deleted secrets. A red count means rule changes wait for review |
 | Vault key | Shows where the key is kept on this device |
 
 ## What the mobile app doesn't do (yet)
@@ -440,5 +492,5 @@ right. Tap it for a short note on what the screen is for, with a link to its par
 - It doesn't export to plain-text CSV. To move to another password manager on the same phone, see
   [Move between apps](#move-between-apps-on-your-phone). To keep a copy, use a
   [backup](#back-up-and-restore).
-- You set icons, colors, custom types and app-only settings in the desktop app.
-- It can't show a sync join code. Add new devices from your computer.
+- You make a whole folder app only, choose which types are app only by default, and upload pictures
+  as icons in the desktop app.
