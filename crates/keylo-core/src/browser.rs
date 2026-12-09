@@ -1,0 +1,547 @@
+//! The browser extension's link to Keylo.
+//!
+//! The path a fill takes: the page → the Keylo extension → `keylo` (the "native messaging host" the
+//! browser starts, only for the extension ids listed in the host's manifest) → the Keylo app, over
+//! its local channel (`keylo_platform::desktop_link`), which checks that the program on the other end
+//! is the `keylo` installed beside it. The extension never holds the vault: the Keylo app decides
+//! what goes out, shows its own prompts, and records each fill.
+//!
+//! This module has:
+//! - registration: the host's manifest for each browser. Windows: a registry key per browser
+//!   (HKCU\Software\…\NativeMessagingHosts\{name}) pointing at the manifest file, which Keylo
+//!   keeps in its data folder. macOS and Linux: the manifest file itself, in a folder per browser.
+//! - links: a browser profile is linked once (the extension shows a code, you approve it in Keylo),
+//!   and then sends a token with every request. Only the token's hash is kept, in the signed
+//!   config (`config.json`), so a program that writes Keylo's files can't link itself.
+//! - the requests the host forwards to the Keylo app ([`HostRequest`]).
+//!
+//! Which logins fit a page is [`crate::sites::login_fits_page`].
+
+use std::path::{Path, PathBuf};
+
+use base64::Engine;
+use rand::RngCore;
+use serde::{Deserialize, Serialize};
+
+use crate::config::KeyloConfig;
+use crate::{access, bail, paths, Error, Result};
+
+/// The native messaging host's name, as the extension calls it.
+pub const HOST_NAME: &str = "dev.keylo.browser";
+/// The extension's id in Chrome, Edge and Brave (fixed by the public key in its manifest).
+pub const CHROME_EXTENSION_ID: &str = "dhkipcgiinpgfnokinhdppcnnpcajein";
+/// The extension's id in Firefox.
+pub const FIREFOX_EXTENSION_ID: &str = "browser@keylo.dev";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Browser {
+    Chrome,
+    Edge,
+    Brave,
+    Chromium,
+    Firefox,
+}
+
+impl Browser {
+    pub const ALL: [Browser; 5] = [Browser::Chrome, Browser::Edge, Browser::Brave, Browser::Chromium, Browser::Firefox];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Browser::Chrome => "chrome",
+            Browser::Edge => "edge",
+            Browser::Brave => "brave",
+            Browser::Chromium => "chromium",
+            Browser::Firefox => "firefox",
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Browser::Chrome => "Google Chrome",
+            Browser::Edge => "Microsoft Edge",
+            Browser::Brave => "Brave",
+            Browser::Chromium => "Chromium",
+            Browser::Firefox => "Firefox",
+        }
+    }
+
+    pub fn parse(id: &str) -> Option<Browser> {
+        Browser::ALL.into_iter().find(|b| b.id().eq_ignore_ascii_case(id.trim()))
+    }
+
+    fn is_firefox(self) -> bool {
+        self == Browser::Firefox
+    }
+
+    /// HKCU\{this}\{HOST_NAME} on Windows.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn registry_key(self) -> &'static str {
+        match self {
+            Browser::Chrome => r"Software\Google\Chrome\NativeMessagingHosts",
+            Browser::Edge => r"Software\Microsoft\Edge\NativeMessagingHosts",
+            Browser::Brave => r"Software\BraveSoftware\Brave-Browser\NativeMessagingHosts",
+            Browser::Chromium => r"Software\Chromium\NativeMessagingHosts",
+            Browser::Firefox => r"Software\Mozilla\NativeMessagingHosts",
+        }
+    }
+
+    /// Where the manifest file goes: on macOS and Linux the folder the browser reads; on Windows,
+    /// Keylo's data folder (the registry points there).
+    fn manifest_path(self) -> Option<PathBuf> {
+        let file = format!("{HOST_NAME}.json");
+        if cfg!(windows) {
+            let kind = if self.is_firefox() { "firefox" } else { "chromium" };
+            return Some(paths::data_dir().join("browser").join(kind).join(file));
+        }
+        let home = dirs::home_dir()?;
+        let dir = if cfg!(target_os = "macos") {
+            let support = home.join("Library/Application Support");
+            match self {
+                Browser::Chrome => support.join("Google/Chrome/NativeMessagingHosts"),
+                Browser::Edge => support.join("Microsoft Edge/NativeMessagingHosts"),
+                Browser::Brave => support.join("BraveSoftware/Brave-Browser/NativeMessagingHosts"),
+                Browser::Chromium => support.join("Chromium/NativeMessagingHosts"),
+                Browser::Firefox => support.join("Mozilla/NativeMessagingHosts"),
+            }
+        } else {
+            let config = home.join(".config");
+            match self {
+                Browser::Chrome => config.join("google-chrome/NativeMessagingHosts"),
+                Browser::Edge => config.join("microsoft-edge/NativeMessagingHosts"),
+                Browser::Brave => config.join("BraveSoftware/Brave-Browser/NativeMessagingHosts"),
+                Browser::Chromium => config.join("chromium/NativeMessagingHosts"),
+                Browser::Firefox => home.join(".mozilla/native-messaging-hosts"),
+            }
+        };
+        Some(dir.join(file))
+    }
+
+    /// Whether the browser seems to be installed (its program or profile folder exists).
+    fn detected(self) -> bool {
+        let candidates: Vec<PathBuf> = if cfg!(windows) {
+            let env = |v: &str| std::env::var(v).ok().map(PathBuf::from);
+            let roots: Vec<PathBuf> = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"].iter().filter_map(|v| env(v)).collect();
+            let rel = match self {
+                Browser::Chrome => r"Google\Chrome\Application\chrome.exe",
+                Browser::Edge => r"Microsoft\Edge\Application\msedge.exe",
+                Browser::Brave => r"BraveSoftware\Brave-Browser\Application\brave.exe",
+                Browser::Chromium => r"Chromium\Application\chrome.exe",
+                Browser::Firefox => r"Mozilla Firefox\firefox.exe",
+            };
+            roots.into_iter().map(|r| r.join(rel)).collect()
+        } else if cfg!(target_os = "macos") {
+            let app = match self {
+                Browser::Chrome => "Google Chrome.app",
+                Browser::Edge => "Microsoft Edge.app",
+                Browser::Brave => "Brave Browser.app",
+                Browser::Chromium => "Chromium.app",
+                Browser::Firefox => "Firefox.app",
+            };
+            let mut c = vec![PathBuf::from("/Applications").join(app)];
+            if let Some(h) = dirs::home_dir() {
+                c.push(h.join("Applications").join(app));
+            }
+            c
+        } else {
+            // The profile folder's parent exists once the browser has run.
+            self.manifest_path().and_then(|p| p.parent().and_then(|d| d.parent()).map(Path::to_path_buf)).into_iter().collect()
+        };
+        candidates.iter().any(|p| p.exists())
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserStatus {
+    pub id: String,
+    pub name: String,
+    /// The browser seems to be installed.
+    pub detected: bool,
+    /// Keylo is registered as its native messaging host, pointing at this `keylo`.
+    pub connected: bool,
+    /// Registered, but for a `keylo` somewhere else (an older install).
+    pub elsewhere: Option<String>,
+}
+
+/// Every browser Keylo knows, and whether it can talk to the extension.
+pub fn status(keylo: &Path) -> Vec<BrowserStatus> {
+    Browser::ALL
+        .into_iter()
+        .map(|b| {
+            let registered = registered_path(b);
+            let connected = registered.as_deref().is_some_and(|p| same_path(p, keylo));
+            BrowserStatus {
+                id: b.id().into(),
+                name: b.name().into(),
+                detected: b.detected(),
+                connected,
+                elsewhere: registered.filter(|_| !connected).map(|p| p.display().to_string()),
+            }
+        })
+        .collect()
+}
+
+/// Lets `browser` start `keylo` (this program's path) for the Keylo extension.
+pub fn connect(browser: Browser, keylo: &Path) -> Result<()> {
+    if !keylo.is_file() {
+        bail!("{} wasn't found; the browser needs the keylo command installed next to Keylo.", keylo.display());
+    }
+    let manifest = browser.manifest_path().ok_or_else(|| Error::msg("Your home folder wasn't found."))?;
+    let allowed = if browser.is_firefox() {
+        serde_json::json!({ "allowed_extensions": [FIREFOX_EXTENSION_ID] })
+    } else {
+        serde_json::json!({ "allowed_origins": [format!("chrome-extension://{CHROME_EXTENSION_ID}/")] })
+    };
+    let mut doc = serde_json::json!({
+        "name": HOST_NAME,
+        "description": "Keylo: fills your saved logins through the Keylo app",
+        "path": keylo.display().to_string(),
+        "type": "stdio",
+    });
+    doc.as_object_mut().unwrap().extend(allowed.as_object().unwrap().clone());
+    if let Some(dir) = manifest.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(&manifest, serde_json::to_string_pretty(&doc).unwrap())?;
+    #[cfg(windows)]
+    reg(&["add", &format!(r"HKCU\{}\{HOST_NAME}", browser.registry_key()), "/ve", "/t", "REG_SZ", "/d", &manifest.display().to_string(), "/f"])?;
+    set_turned_off(browser, false);
+    Ok(())
+}
+
+/// Browsers you turned off (Settings → Browser, `keylo browser disconnect`): the app doesn't set
+/// them up again when it starts. In `state.json`: it grants nothing.
+const OFF_STATE: &str = "browserHostOff";
+
+fn turned_off() -> Vec<String> {
+    crate::policy::state_in(&paths::data_dir()).get(OFF_STATE).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default()
+}
+
+fn set_turned_off(browser: Browser, off: bool) {
+    let mut list = turned_off();
+    list.retain(|id| id != browser.id());
+    if off {
+        list.push(browser.id().to_string());
+    }
+    let _ = crate::policy::set_state_in(&paths::data_dir(), OFF_STATE, serde_json::to_value(list).unwrap());
+}
+
+/// Stops `browser` from starting Keylo (and the app from setting it up again).
+pub fn disconnect(browser: Browser) -> Result<()> {
+    set_turned_off(browser, true);
+    #[cfg(windows)]
+    {
+        let key = format!(r"HKCU\{}\{HOST_NAME}", browser.registry_key());
+        if reg(&["query", &key, "/ve"]).is_ok() {
+            reg(&["delete", &key, "/f"])?;
+        }
+        // The manifest file is shared by the Chromium browsers: keep it while another uses it.
+        let still_used = Browser::ALL.into_iter().any(|b| b != browser && b.is_firefox() == browser.is_firefox() && registered_path(b).is_some());
+        if !still_used {
+            if let Some(m) = browser.manifest_path() {
+                let _ = std::fs::remove_file(m);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    if let Some(m) = browser.manifest_path() {
+        let _ = std::fs::remove_file(m);
+    }
+    Ok(())
+}
+
+/// The `keylo` a browser would start, if Keylo is registered with it.
+fn registered_path(browser: Browser) -> Option<PathBuf> {
+    #[cfg(windows)]
+    let manifest = {
+        let out = reg(&["query", &format!(r"HKCU\{}\{HOST_NAME}", browser.registry_key()), "/ve"]).ok()?;
+        // "    (Default)    REG_SZ    C:\...\io.github.tulde23.keylo.json"
+        let line = out.lines().find(|l| l.contains("REG_SZ"))?;
+        PathBuf::from(line.split("REG_SZ").nth(1)?.trim())
+    };
+    #[cfg(not(windows))]
+    let manifest = browser.manifest_path()?;
+    let doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(manifest).ok()?).ok()?;
+    doc.get("path").and_then(|p| p.as_str()).map(PathBuf::from)
+}
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let (a, b) = (canon(a), canon(b));
+    if cfg!(windows) {
+        a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy())
+    } else {
+        a == b
+    }
+}
+
+#[cfg(windows)]
+fn reg(args: &[&str]) -> Result<String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let out = std::process::Command::new("reg").args(args).creation_flags(CREATE_NO_WINDOW).output()?;
+    if !out.status.success() {
+        bail!("reg {} failed: {}", args[0], String::from_utf8_lossy(&out.stderr).trim());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Points the installed browsers at this `keylo`, except any you turned off (the Keylo app does this
+/// when it starts, so the extension works as soon as it's added). Returns the ones it set up.
+pub fn register_installed(keylo: &Path) -> Vec<Browser> {
+    if !keylo.is_file() {
+        return vec![];
+    }
+    let off = turned_off();
+    status(keylo)
+        .into_iter()
+        .filter(|s| s.detected && !s.connected && !off.contains(&s.id))
+        .filter_map(|s| Browser::parse(&s.id))
+        .filter(|b| connect(*b, keylo).is_ok())
+        .collect()
+}
+
+/// The browser a program is ("chrome.exe", "msedge", "Brave Browser"), from the processes that
+/// started the host. Only for names shown to you: anything can be called chrome.exe.
+pub fn from_program(name: &str) -> Option<Browser> {
+    let n = name.to_ascii_lowercase();
+    let n = n.rsplit(['/', '\\']).next().unwrap_or(&n).trim_end_matches(".exe");
+    match n {
+        "chrome" | "google chrome" | "google-chrome" | "google-chrome-stable" => Some(Browser::Chrome),
+        "msedge" | "microsoft edge" | "microsoft-edge" | "microsoft-edge-stable" => Some(Browser::Edge),
+        "brave" | "brave browser" | "brave-browser" => Some(Browser::Brave),
+        "chromium" | "chromium-browser" => Some(Browser::Chromium),
+        "firefox" | "firefox-bin" | "firefox-esr" => Some(Browser::Firefox),
+        _ => None,
+    }
+}
+
+// ---------------------------------------------------------------------------- who is asking
+
+/// Who started the host: the extension's origin, as the browser passed it. Chrome, Edge and Brave
+/// pass "chrome-extension://ID/" (and on Windows a --parent-window=N); Firefox passes the
+/// manifest's path and the extension's id.
+pub fn origin_from_args(argv: &[String]) -> Option<String> {
+    if let Some(o) = argv.iter().find(|a| a.starts_with("chrome-extension://")) {
+        return Some(o.clone());
+    }
+    let manifest = argv.first()?;
+    let id = argv.get(1)?;
+    (manifest.to_ascii_lowercase().ends_with(".json") && id.contains('@') && !id.starts_with('-')).then(|| id.clone())
+}
+
+/// Whether `origin` is Keylo's own extension.
+pub fn is_keylo_extension(origin: &str) -> bool {
+    origin == format!("chrome-extension://{CHROME_EXTENSION_ID}/") || origin == FIREFOX_EXTENSION_ID
+}
+
+// ---------------------------------------------------------------------------- links
+
+/// The config setting (in `other`) with the linked browsers.
+const LINKS_SETTING: &str = "browserLinks";
+/// When each link was last used, in `state.json` (bookkeeping: it grants nothing).
+const USED_STATE: &str = "browserLinksUsed";
+/// A link token starts with this.
+pub const TOKEN_PREFIX: &str = "kyb_";
+
+/// A browser profile linked to Keylo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserLink {
+    pub id: String,
+    /// The browser's name as shown ("Google Chrome").
+    pub browser: String,
+    /// RFC 3339.
+    pub created: String,
+    /// SHA-256 of the token (hex). The token itself is only in the browser.
+    pub hash: String,
+}
+
+pub fn links(config: &KeyloConfig) -> Vec<BrowserLink> {
+    config.other.get(LINKS_SETTING).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default()
+}
+
+fn set_links(config: &mut KeyloConfig, links: &[BrowserLink]) {
+    if links.is_empty() {
+        config.other.remove(LINKS_SETTING);
+    } else {
+        config.other.insert(LINKS_SETTING.into(), serde_json::to_value(links).unwrap());
+    }
+}
+
+/// Adds a link for `browser`: returns the token to hand to the extension, once. The caller saves
+/// the config (signed, so it needs the approval it just got).
+pub fn add_link(config: &mut KeyloConfig, browser: &str) -> (String, BrowserLink) {
+    let mut bytes = [0u8; 32];
+    rand::thread_rng().fill_bytes(&mut bytes);
+    let token = format!("{TOKEN_PREFIX}{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes));
+    let mut id = [0u8; 4];
+    rand::thread_rng().fill_bytes(&mut id);
+    let link = BrowserLink {
+        id: hex::encode(id),
+        browser: browser.chars().filter(|c| !c.is_control()).take(60).collect(),
+        created: chrono::Local::now().fixed_offset().to_rfc3339(),
+        hash: access::hash_of(&token),
+    };
+    let mut all = links(config);
+    all.push(link.clone());
+    set_links(config, &all);
+    (token, link)
+}
+
+/// Removes a link; the browser has to be linked again. The caller saves the config.
+pub fn remove_link(config: &mut KeyloConfig, id: &str) -> bool {
+    let mut all = links(config);
+    let before = all.len();
+    all.retain(|l| l.id != id);
+    set_links(config, &all);
+    all.len() != before
+}
+
+/// The link a token belongs to. None for a wrong, malformed or removed token.
+pub fn find_link(config: &KeyloConfig, token: &str) -> Option<BrowserLink> {
+    if !token.starts_with(TOKEN_PREFIX) || token.len() > 200 {
+        return None;
+    }
+    let hash = access::hash_of(token);
+    links(config).into_iter().find(|l| access::constant_time_eq(l.hash.as_bytes(), hash.as_bytes()))
+}
+
+/// Notes that a link was used now.
+pub fn touch_link_in(dir: &Path, id: &str) {
+    let mut used = last_used_in(dir);
+    used.insert(id.to_string(), chrono::Local::now().fixed_offset().to_rfc3339());
+    let _ = crate::policy::set_state_in(dir, USED_STATE, serde_json::to_value(used).unwrap());
+}
+
+/// When each link was last used (RFC 3339), by id.
+pub fn last_used_in(dir: &Path) -> std::collections::BTreeMap<String, String> {
+    crate::policy::state_in(dir).get(USED_STATE).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default()
+}
+
+/// A code the extension shows while linking, and the Keylo app shows beside it: "ABC-123".
+pub fn valid_link_code(code: &str) -> bool {
+    let b = code.as_bytes();
+    b.len() == 7 && b[3] == b'-' && b.iter().enumerate().all(|(i, c)| i == 3 || c.is_ascii_uppercase() || c.is_ascii_digit())
+}
+
+// ---------------------------------------------------------------------------- host ⇄ Keylo app
+
+/// A browser request, as `keylo` (the host) forwards it to the Keylo app: this prefix, then the
+/// [`HostRequest`] as JSON, on one line.
+pub const HOST_PREFIX: &str = "browser:";
+
+/// One request from the extension, with what the host knows about who sent it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HostRequest {
+    /// The extension's origin, as the browser passed it to the host.
+    pub origin: String,
+    /// The browser's name, from the processes that started the host ("Google Chrome"); shown to you
+    /// when linking. Only a label.
+    pub browser: String,
+    /// The extension's request: {"type": ..., "token": ..., ...}.
+    pub request: serde_json::Value,
+}
+
+impl HostRequest {
+    /// The line the host sends.
+    pub fn line(&self) -> String {
+        format!("{HOST_PREFIX}{}", serde_json::to_string(self).unwrap())
+    }
+
+    /// Reads a forwarded request. Refuses one from any extension but Keylo's.
+    pub fn parse(json: &str) -> std::result::Result<HostRequest, String> {
+        let r: HostRequest = serde_json::from_str(json).map_err(|_| "Keylo didn't understand that request.".to_string())?;
+        if !is_keylo_extension(&r.origin) {
+            return Err("That extension isn't Keylo's.".into());
+        }
+        if !r.request.is_object() {
+            return Err("Keylo didn't understand that request.".into());
+        }
+        Ok(r)
+    }
+
+    pub fn kind(&self) -> &str {
+        self.request.get("type").and_then(|v| v.as_str()).unwrap_or("")
+    }
+
+    pub fn str(&self, name: &str) -> Option<&str> {
+        self.request.get(name).and_then(|v| v.as_str())
+    }
+}
+
+/// The types the extension fills: a Login, and a Password (a website's password without a
+/// username), like the phone's autofill. API keys, databases, cards and the rest never go into a
+/// sign-in form.
+pub const FILLABLE_TYPES: &[&str] = &["login", "password"];
+
+pub fn fillable_type(type_id: Option<&str>) -> bool {
+    type_id.is_some_and(|t| FILLABLE_TYPES.iter().any(|f| f.eq_ignore_ascii_case(t)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn browsers_parse_and_have_manifest_places() {
+        for b in Browser::ALL {
+            assert_eq!(Browser::parse(b.id()), Some(b));
+            assert!(b.manifest_path().unwrap().ends_with(format!("{HOST_NAME}.json")));
+        }
+        assert_eq!(Browser::parse("nope"), None);
+    }
+
+    #[test]
+    fn only_keylos_extension_is_let_in() {
+        assert!(is_keylo_extension(&format!("chrome-extension://{CHROME_EXTENSION_ID}/")));
+        assert!(is_keylo_extension(FIREFOX_EXTENSION_ID));
+        assert!(!is_keylo_extension("chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"));
+        assert!(!is_keylo_extension(&format!("chrome-extension://{CHROME_EXTENSION_ID}")));
+        assert!(!is_keylo_extension("evil@example.com"));
+        let line = |origin: &str| format!(r#"{{"origin":"{origin}","browser":"Google Chrome","request":{{"type":"status"}}}}"#);
+        assert!(HostRequest::parse(&line(&format!("chrome-extension://{CHROME_EXTENSION_ID}/"))).is_ok());
+        assert!(HostRequest::parse(&line("chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/")).is_err());
+        assert!(HostRequest::parse("{}").is_err());
+        assert!(HostRequest::parse(r#"{"origin":"browser@keylo.dev","browser":"x","request":"status"}"#).is_err());
+    }
+
+    #[test]
+    fn the_host_finds_its_caller_in_its_arguments() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let chrome = format!("chrome-extension://{CHROME_EXTENSION_ID}/");
+        assert_eq!(origin_from_args(&args(&[&chrome, "--parent-window=1234"])), Some(chrome.clone()));
+        assert_eq!(origin_from_args(&args(&["C:/x/dev.keylo.browser.json", "browser@keylo.dev"])).as_deref(), Some("browser@keylo.dev"));
+        assert_eq!(origin_from_args(&args(&["get", "github"])), None);
+        assert_eq!(origin_from_args(&args(&[])), None);
+        assert_eq!(from_program("C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"), Some(Browser::Chrome));
+        assert_eq!(from_program("msedge.exe"), Some(Browser::Edge));
+        assert_eq!(from_program("cmd.exe"), None);
+    }
+
+    #[test]
+    fn a_link_token_works_until_the_link_is_removed() {
+        let mut config = KeyloConfig::default();
+        let (token, link) = add_link(&mut config, "Google Chrome");
+        let (other, _) = add_link(&mut config, "Microsoft Edge");
+        assert!(token.starts_with(TOKEN_PREFIX));
+        assert_eq!(find_link(&config, &token).map(|l| l.id), Some(link.id.clone()));
+        assert!(!config.other[LINKS_SETTING].to_string().contains(&token), "only the hash is kept");
+        // Wrong tokens: made up, almost right, the hash itself, empty.
+        assert_eq!(find_link(&config, "kyb_madeup"), None);
+        assert_eq!(find_link(&config, &format!("{token}x")), None);
+        assert_eq!(find_link(&config, &link.hash), None);
+        assert_eq!(find_link(&config, ""), None);
+        // Removed: refused; the other browser still works.
+        assert!(remove_link(&mut config, &link.id));
+        assert_eq!(find_link(&config, &token), None);
+        assert!(find_link(&config, &other).is_some());
+        assert!(!remove_link(&mut config, &link.id));
+    }
+
+    #[test]
+    fn link_codes() {
+        assert!(valid_link_code("ABC-123"));
+        assert!(!valid_link_code("abc-123") && !valid_link_code("ABC123") && !valid_link_code("ABC-1234") && !valid_link_code("<b>-123"));
+    }
+}

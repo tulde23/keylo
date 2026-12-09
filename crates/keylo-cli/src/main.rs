@@ -2,6 +2,7 @@
 
 mod apps_cmd;
 mod args;
+mod browser_host;
 mod color;
 mod headless_cmd;
 mod help;
@@ -152,6 +153,13 @@ fn adopt_console() {}
 
 fn main_inner() -> u8 {
     let argv: Vec<String> = std::env::args().skip(1).collect();
+    // Started by a browser for the Keylo extension (native messaging): no terminal, JSON on stdio,
+    // and every request goes on to the Keylo app.
+    if browser_host::caller(&argv).is_some() {
+        keylo_platform::set_terminal_prompts(false);
+        keylo_core::diag::init("browser");
+        return browser_host::serve(&argv) as u8;
+    }
     // A store that needs a passphrase (Linux's vault file) may ask on the terminal, except from the
     // MCP server (its stdin and stdout are the agent's) and the clipboard clearer.
     let command = argv.first().map(|a| a.to_lowercase()).unwrap_or_default();
@@ -200,6 +208,10 @@ fn run(argv: &[String]) -> CliResult<i32> {
     // The diagnostic log needs no vault, so it works even when the rest of Keylo can't start.
     if matches!(command.as_str(), "log" | "logs") {
         return log_cmd::log_cmd(&args);
+    }
+    // Registering the browser extension's host reads no secrets either.
+    if matches!(command.as_str(), "browser" | "browsers") {
+        return browser_cmd(&args);
     }
 
     let mut c = Context::new()?;
@@ -2871,6 +2883,76 @@ fn config_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     c.gate.lock();
     info(&format!("Saved. {key} = {value}"));
     Ok(0)
+}
+
+/// keylo browser [status | connect | disconnect] [BROWSER…]: registers keylo as the browser
+/// extension's native messaging host, and lists the linked browsers.
+fn browser_cmd(args: &Args) -> CliResult<i32> {
+    use keylo_core::browser::{self, Browser};
+    let action = args.optional_positional(0).map(|a| a.to_lowercase()).unwrap_or_else(|| "status".into());
+    let names = args.positionals_from(1);
+    args.throw_on_unknown(None)?;
+    let keylo = std::env::current_exe()?;
+    let chosen = |installed_only: bool| -> CliResult<Vec<Browser>> {
+        if names.is_empty() {
+            let status = browser::status(&keylo);
+            return Ok(Browser::ALL.into_iter().filter(|b| !installed_only || status.iter().any(|s| s.id == b.id() && (s.detected || s.connected))).collect());
+        }
+        names.iter().map(|n| Browser::parse(n).ok_or_else(|| CliError::Usage(format!("No browser '{n}': chrome, edge, brave, chromium or firefox.")))).collect()
+    };
+    match action.as_str() {
+        "status" => {
+            let rows: Vec<Vec<String>> = browser::status(&keylo)
+                .into_iter()
+                .map(|s| {
+                    let state = if s.connected {
+                        "registered".to_string()
+                    } else if let Some(p) = &s.elsewhere {
+                        format!("registered for another keylo ({p})")
+                    } else {
+                        "not registered".to_string()
+                    };
+                    vec![s.name, if s.detected { "installed".into() } else { "not found".into() }, state]
+                })
+                .collect();
+            terminal::print_table(&["BROWSER", "", "EXTENSION HOST"], &rows);
+            let links = browser::links(&KeyloConfig::load()?);
+            if links.is_empty() {
+                info("No browser is linked yet: click the Keylo button in your browser to link it.");
+            } else {
+                let used = browser::last_used_in(&paths::data_dir());
+                let rows: Vec<Vec<String>> = links
+                    .iter()
+                    .map(|l| vec![l.browser.clone(), l.created.chars().take(10).collect(), used.get(&l.id).map(|u| u.chars().take(10).collect()).unwrap_or_else(|| "never".into())])
+                    .collect();
+                println!();
+                terminal::print_table(&["LINKED", "SINCE", "LAST USED"], &rows);
+                info("Unlink a browser in the Keylo app: Settings > Browser.");
+            }
+            info(&format!("Extension id: {} (Chrome, Edge, Brave), {} (Firefox).", browser::CHROME_EXTENSION_ID, browser::FIREFOX_EXTENSION_ID));
+            Ok(0)
+        }
+        "connect" => {
+            let list = chosen(true)?;
+            if list.is_empty() {
+                fail!("No supported browser was found. Name one: keylo browser connect chrome");
+            }
+            for b in list {
+                browser::connect(b, &keylo)?;
+                info(&format!("Registered with {}.", b.name()));
+            }
+            info("Restart the browser if the Keylo extension says it can't reach Keylo.");
+            Ok(0)
+        }
+        "disconnect" => {
+            for b in chosen(false)? {
+                browser::disconnect(b)?;
+                info(&format!("Removed from {}.", b.name()));
+            }
+            Ok(0)
+        }
+        _ => usage!("keylo browser [status | connect [BROWSER…] | disconnect [BROWSER…]]"),
+    }
 }
 
 fn copy_with_timeout(c: &Context, text: &str, what: &str) -> CliResult<i32> {

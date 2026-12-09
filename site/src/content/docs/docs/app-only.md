@@ -5,7 +5,9 @@ description: Keep cards, bank details and ID documents in the Keylo app, out of 
 
 Some secrets should never leave the Keylo app: your passport, a credit card, your bank login. Set them
 to **Keylo app only**, and agents, the `keylo` command and headless machines can't see or use them.
-You still open, copy and edit them in the app on your computer and your phone.
+You still open, copy and edit them in the app on your computer and your phone. An app-only login
+also fills in a browser you [linked to Keylo](/docs/browser-extension/), because each fill is your own
+click, like a click in the app.
 
 An app-only secret:
 

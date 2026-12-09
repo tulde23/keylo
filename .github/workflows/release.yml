@@ -16,6 +16,8 @@
 #   keylo-<v>-macos-arm64.zip        Keylo.app with keylo and keylo-mac inside, signed with the
 #                                    Developer ID and notarized (the ticket is stapled)
 #   keylo-<v>-macos-arm64.app.tar.gz the same Keylo.app, for the in-app updater
+#   keylo-<v>-browser-chrome.zip     the browser extension (Chrome, Edge, Brave: load unpacked)
+#   keylo-<v>-browser-firefox.zip    the same with Firefox's manifest (for testing)
 #   *.sig, latest.json               update signatures and the update manifest
 #
 # macOS signing secrets (the release fails without them: an ad-hoc signed build would make the
@@ -49,6 +51,7 @@ on:
       - 'app/src/**'
       - 'app/src-tauri/**'
       - 'packaging/**'
+      - 'browser/**'
       # Package-manager manifests aren't part of a release (packages.yml publishes them).
       - '!packaging/chocolatey/**'
       - '!packaging/winget/**'
@@ -345,6 +348,9 @@ jobs:
           # The stamped version, for the packages job.
           grep '^VERSION=' "$GITHUB_ENV" | tail -1 | sed 's/^VERSION=/version=/' >> "$GITHUB_OUTPUT"
 
+      - name: Browser extension
+        run: bash browser/package.sh "$VERSION" out
+
       - name: Update manifest
         run: |
           base="https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION"
@@ -378,6 +384,7 @@ jobs:
           - Windows: the setup .exe (adds keylo to your PATH), or keylo-$version-windows-x64.zip (run install.ps1). Also on winget (tulde23.Keylo) and Chocolatey (keylo). Either updates itself from the app.
           - Linux: the .deb, or the tarball (run install.sh; the app needs libwebkit2gtk-4.1-0).
           - macOS (Apple silicon): signed with a Developer ID and notarized; unzip and move Keylo.app to Applications. It updates itself from the app.
+          - Browser extension (preview): keylo-$version-browser-chrome.zip for Chrome, Edge and Brave (load unpacked). See https://keylo.dev/docs/browser-extension/.
 
           Check downloads against SHA256SUMS.txt."
 

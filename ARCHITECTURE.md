@@ -15,6 +15,7 @@ For contributors. How Keylo is put together and why. User docs are at
 | `crates/keylo-ffi` | The phone app's Rust API over UniFFI |
 | `app/` | The desktop app, `keylow`: Tauri 2, Rust commands in `app/src-tauri`, React + TypeScript in `app/src` |
 | `mobile/` | The phone app (Expo / React Native). `keylo-rn/` is the generated UniFFI binding; `modules/keylo-keys` (hardware keys, clipboard) and `modules/keylo-sync` (Google Drive, Files) are native modules |
+| `browser/` | The browser extension (Manifest V3, plain JavaScript) and `package.sh`, which zips it per browser. It talks to `keylo` (native messaging, `crates/keylo-cli/src/browser_host.rs`), which forwards to the app (`app/src-tauri/src/browser.rs`) over the desktop link; registration, links and matching are in `keylo_core::browser` and `keylo_core::sites` |
 | `packaging/` | Install scripts, `keylo-mac` (the Swift helper for Touch ID, the pasteboard, alerts and Secure Enclave signing), the polkit policy, package-manager manifests |
 | `site/` | keylo.dev: Astro + Starlight. Marketing pages in `src/pages`, docs in `src/content/docs` |
 | `tests/` | Integration scripts, with fake `op`, `aws` and `claude` |

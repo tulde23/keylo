@@ -37,7 +37,7 @@ interface Entry {
 }
 
 const VERBS: Record<string, string> = {
-  get: "Used", run: "Ran a command with", call: "Called an API with",
+  get: "Used", fill: "Filled in your browser", run: "Ran a command with", call: "Called an API with",
   add: "Added", update: "Edited", delete: "Deleted", move: "Moved", import: "Imported", restore: "Restored",
   "sync-apply": "Synced", "policy-update": "Changed the rules of", "policy-accept": "Accepted the rules of",
   "policy-discard": "Discarded an outside change to", "policy-sandbox": "Changed sandbox profiles",
@@ -64,7 +64,9 @@ function toEntry(row: AuditRow, i: number): Entry {
   const via = row.via.toLowerCase();
   const change = row.kind === "change";
   const kind: Entry["kind"] = via.startsWith("you") ? "you" : via.startsWith("approved") ? "approved" : change && !row.key ? "other" : "agent";
-  const actor = kind === "you" ? (via.includes("app") ? "You · Keylo app" : via.includes("cli") ? "You · command line" : "You")
+  // "you (browser: Google Chrome)": a fill from the browser extension.
+  const browser = /^you \(browser: (.+)\)$/i.exec(row.via)?.[1];
+  const actor = kind === "you" ? (browser ? `You · ${browser}` : via.includes("app") ? "You · Keylo app" : via.includes("cli") ? "You · command line" : "You")
     : kind === "other" ? (via === "phone" ? "Phone" : row.via || "Keylo")
     : row.key ?? "A tool";
   const program = (row.chain[0] ?? "").replace(/\(\d+\)$/, "").trim();

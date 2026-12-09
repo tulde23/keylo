@@ -5,10 +5,10 @@ tableOfContents: true
 editUrl: false
 ---
 
-_Last updated: December 7, 2026_
+_Last updated: December 9, 2026_
 
 This policy covers the Keylo desktop app, the `keylo` command line, the Keylo mobile app ("Keylo
-Vault") and this website. "We" means Admonis LLC, the company that makes Keylo. Using Keylo is also
+Vault"), the Keylo browser extension and this website. "We" means Admonis LLC, the company that makes Keylo. Using Keylo is also
 covered by the [Terms of use](/terms/).
 
 ## The short version
@@ -39,6 +39,11 @@ activity log and your pins, still name the secrets they're about, but never hold
 
 Keylo also keeps an activity log on each device. It records which secret was used or changed, when,
 and by what. It never records values. It stays on the device and isn't synced.
+
+The browser extension keeps only a link token in your browser's extension storage, so the Keylo
+app knows the browser is one you linked. It reads the sign-in fields of the pages you visit to show
+the Keylo icon, and it sends the page's address to the Keylo app on your computer to find that site's
+logins. It sends nothing anywhere else. See [Browser extension](/docs/browser-extension/).
 
 ## When Keylo goes online
 

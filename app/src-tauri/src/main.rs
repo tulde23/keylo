@@ -5,6 +5,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod apps;
+mod browser;
 mod commands;
 mod desktop_runs;
 mod diag;
@@ -214,6 +215,13 @@ fn main() {
             updates::open_releases,
             updates::open_docs,
             updates::open_legal,
+            browser::browser_status,
+            browser::browser_connect,
+            browser::browser_disconnect,
+            browser::browser_links,
+            browser::browser_unlink,
+            browser::browser_link_requests,
+            browser::browser_link_answer,
             sync::sync_status,
             sync::sync_last,
             sync::sync_device_name,
@@ -333,7 +341,9 @@ fn main() {
                     keylo_core::policy::set_prompt_owner(h.0 as isize);
                 }
                 watch_screen_lock(app.handle().clone());
-                // Apps started from here: `keylo` asks this window about their runs.
+                // Apps started from here: `keylo` asks this window about their runs. The browser
+                // extension's requests come the same way.
+                browser::start(app.handle().clone());
                 desktop_runs::start();
                 watch_data_files(app.handle().clone());
                 updates::remove_old_programs();

@@ -1,0 +1,130 @@
+// Shared by the popup and the background worker: talking to Keylo (native messaging, through the
+// `keylo` program, on to the Keylo app) and filling a page's sign-in form.
+//
+// The extension holds no secrets. It keeps one thing: the link token the Keylo app handed it when you
+// linked this browser (chrome.storage.local), which it sends with every request. Values come from the
+// Keylo app one fill at a time, go straight into the page, and aren't kept.
+"use strict";
+
+const keylo = (() => {
+  const HOST = "dev.keylo.browser";
+  const TOKEN = "keyloToken";
+  let next = 1;
+
+  /** One request to Keylo, without the token. Rejects with an Error that says why (see `failure`). */
+  function raw(type, fields = {}) {
+    return new Promise((resolve, reject) => {
+      chrome.runtime.sendNativeMessage(HOST, { id: next++, type, ...fields }, (reply) => {
+        const failure = chrome.runtime.lastError;
+        if (failure) {
+          const e = new Error(failure.message || String(failure));
+          e.unreachable = true; // the browser couldn't start keylo: not registered, or not installed
+          return reject(e);
+        }
+        if (!reply || !reply.ok) {
+          const e = new Error((reply && reply.error) || "Keylo didn't answer.");
+          e.locked = !!(reply && reply.locked);
+          e.unlinked = !!(reply && reply.unlinked);
+          e.notRunning = !!(reply && reply.notRunning);
+          return reject(e);
+        }
+        resolve(reply);
+      });
+    });
+  }
+
+  async function token() {
+    const stored = await chrome.storage.local.get(TOKEN);
+    return stored[TOKEN] || null;
+  }
+
+  /** One request to Keylo with this browser's link token. A refused token is forgotten. */
+  async function ask(type, fields = {}) {
+    try {
+      return await raw(type, { ...fields, token: await token() });
+    } catch (e) {
+      if (e.unlinked) await chrome.storage.local.remove(TOKEN);
+      throw e;
+    }
+  }
+
+  /** A code to show while linking: "ABC-123", without look-alike letters. */
+  function newCode() {
+    const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+    const digits = "23456789";
+    const r = crypto.getRandomValues(new Uint8Array(6));
+    const pick = (set, i) => set[r[i] % set.length];
+    return `${pick(letters, 0)}${pick(letters, 1)}${pick(letters, 2)}-${pick(digits, 3)}${pick(digits, 4)}${pick(digits, 5)}`;
+  }
+
+  /**
+   * Runs in the page (the extension's isolated world, top frame only): fills the sign-in form's
+   * username and password, or a one-time code field. Returns {ok, error?}. Refuses when the page
+   * moved to another site since Keylo checked it, and in browsers driven by automation (agents,
+   * Playwright, Selenium), which set navigator.webdriver.
+   */
+  function fillForm(expectedOrigin, username, password, code) {
+    if (location.origin !== expectedOrigin) {
+      return { ok: false, error: "The page changed before Keylo could fill it. Try again." };
+    }
+    if (navigator.webdriver) {
+      return { ok: false, error: "This browser is controlled by automation (an agent or a test tool), so Keylo won't fill it." };
+    }
+    const usable = (el) => {
+      if (!el || el.disabled || el.readOnly) return false;
+      const r = el.getBoundingClientRect();
+      const s = getComputedStyle(el);
+      return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none" && s.opacity !== "0";
+    };
+    const all = (sel, root = document) => [...root.querySelectorAll(sel)].filter(usable);
+    const set = (el, value) => {
+      el.focus();
+      // The native setter, so frameworks (React, Vue) see the change.
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, value);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+
+    const textish = 'input[type="email"], input[type="text"], input[type="tel"], input[type="number"], input:not([type])';
+    const otp = all('input[autocomplete="one-time-code"]')[0]
+      || all(textish).find((e) => /otp|one.?time|2fa|totp|mfa|verification.?code|auth.?code|security.?code/i.test(`${e.name} ${e.id}`))
+      || null;
+    const pw = all('input[autocomplete~="current-password"]')[0] || all('input[type="password"]')[0] || null;
+    let user = all('input[autocomplete~="username"], input[autocomplete~="email"]').filter((e) => e !== otp)[0] || null;
+    if (!user) {
+      const scope = (pw && pw.form) || document;
+      const candidates = all(textish, scope).filter((e) => e !== otp);
+      user = pw
+        // The last text field before the password field.
+        ? candidates.filter((e) => e.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING).pop() || null
+        // A username-first page (the password comes on the next step).
+        : candidates.find((e) => /user|email|login|account|identifier/i.test(`${e.name} ${e.id} ${e.autocomplete}`)) || null;
+    }
+    const codeField = otp && code ? otp : null;
+    if (!pw && !user && !codeField) return { ok: false, error: "No sign-in form was found on this page." };
+    if (user && username) set(user, username);
+    if (pw && password) set(pw, password);
+    if (codeField) set(codeField, code);
+    (codeField || pw || user).focus();
+    return { ok: true, password: !!pw, code: !!codeField };
+  }
+
+  /** Fills `name` into the active tab, after the Keylo app checks it belongs to the tab's site. */
+  async function fill(tab, name) {
+    const origin = new URL(tab.url).origin;
+    const values = await ask("fill", { name, url: tab.url });
+    try {
+      const [result] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id, frameIds: [0] },
+        func: fillForm,
+        args: [origin, values.username || "", values.password || "", values.code || ""],
+      });
+      return (result && result.result) || { ok: false, error: "The page didn't respond." };
+    } finally {
+      values.password = "";
+      values.code = "";
+    }
+  }
+
+  return { raw, ask, fill, newCode, TOKEN };
+})();

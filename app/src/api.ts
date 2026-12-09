@@ -712,6 +712,30 @@ export interface PasswordExport {
 /** Where a device stands with the vault: approved, asking to join, or removed. */
 export type SyncStanding = "trusted" | "waiting" | "removed";
 
+/** A browser, and whether its Keylo extension can start `keylo` (native messaging). */
+export interface BrowserStatus {
+  id: string;
+  name: string;
+  detected: boolean;
+  connected: boolean;
+  elsewhere: string | null;
+}
+
+/** A browser profile linked to Keylo. */
+export interface BrowserLink {
+  id: string;
+  browser: string;
+  created: string;
+  lastUsed: string | null;
+}
+
+/** A browser asking to be linked: the code its extension shows. */
+export interface BrowserLinkRequest {
+  id: string;
+  browser: string;
+  code: string;
+}
+
 /** One device in the sync folder. */
 export interface SyncDevice {
   id: string;
@@ -994,6 +1018,13 @@ export const api = {
   pickPasswordExportSave: (format: ExportFormat) => invoke<string | null>("pick_password_export_save", { format }),
   exportPasswords: (path: string, format: ExportFormat, category: string | null) =>
     invoke<PasswordExport>("export_passwords", { path, format, category }),
+  browserStatus: () => invoke<BrowserStatus[]>("browser_status"),
+  browserConnect: (id: string) => invoke<BrowserStatus[]>("browser_connect", { id }),
+  browserDisconnect: (id: string) => invoke<BrowserStatus[]>("browser_disconnect", { id }),
+  browserLinks: () => invoke<BrowserLink[]>("browser_links"),
+  browserUnlink: (id: string) => invoke<BrowserLink[]>("browser_unlink", { id }),
+  browserLinkRequests: () => invoke<BrowserLinkRequest[]>("browser_link_requests"),
+  browserLinkAnswer: (id: string, approve: boolean) => invoke<void>("browser_link_answer", { id, approve }),
   syncStatus: () => invoke<SyncStatus | null>("sync_status"),
   /** The last sync's result alone, cheap enough to ask after every sync (the footer does). */
   syncLast: () => invoke<SyncLast | null>("sync_last"),

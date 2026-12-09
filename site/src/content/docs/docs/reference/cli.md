@@ -423,6 +423,32 @@ keylo sync --restore-missing
 
 Bring back secrets deleted here that aren't synced, from the sync folder
 
+## Browser
+
+### `keylo browser`
+
+```
+keylo browser [status]
+```
+
+Which browsers can start keylo for the Keylo extension, and which are linked
+
+### `keylo browser connect`
+
+```
+keylo browser connect [BROWSER...]
+```
+
+Register keylo with browsers (chrome, edge, brave, chromium, firefox; default: every one installed). The Keylo app does this when it starts
+
+### `keylo browser disconnect`
+
+```
+keylo browser disconnect [BROWSER...]
+```
+
+Remove it from browsers (default: all). Unlink a browser in the app: Settings > Browser
+
 ## Headless and SSH
 
 ### `keylo headless`

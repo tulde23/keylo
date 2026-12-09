@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Clock, Fingerprint, Folder, FolderSync, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Settings2, Shapes, ShieldCheck, ShieldOff, Stethoscope, TerminalSquare, type LucideIcon } from "lucide-react";
+import { Check, Clock, Fingerprint, Folder, FolderSync, Globe, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Settings2, Shapes, ShieldCheck, ShieldOff, Stethoscope, TerminalSquare, type LucideIcon } from "lucide-react";
 import InfoTip from "./InfoTip";
 import { api, type CategorySummary, type ClaudeStatus, type AccessKey, type AppInfo, type ChangePolicy, type KeyInput, type KeyScope, type Secret, type SecretType, type Settings } from "../api";
 import { buildCategoryTree, isUnder, visibleNodes } from "../categoryTree";
@@ -7,6 +7,7 @@ import TypesSection from "./TypesSection";
 import BackupSection from "./BackupSection";
 import SyncSection from "./SyncSection";
 import HeadlessSection from "./HeadlessSection";
+import BrowserSection from "./BrowserSection";
 import VaultsSection from "./VaultsSection";
 import VaultSecuritySection from "./VaultSecuritySection";
 import HelpSection from "./HelpSection";
@@ -17,7 +18,7 @@ import AboutSection from "./AboutSection";
 import type { Run } from "../App";
 import { Drawer, IconTile, Modal, NumberTile, SecretIcon, useToast } from "./ui";
 
-type Tab = "general" | "appearance" | "agents" | "types" | "vaults" | "sync" | "headless" | "backup" | "diagnostics" | "help" | "about";
+type Tab = "general" | "appearance" | "agents" | "types" | "vaults" | "browser" | "sync" | "headless" | "backup" | "diagnostics" | "help" | "about";
 
 const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id: "general", label: "General", icon: Settings2 },
@@ -25,6 +26,7 @@ const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id: "agents", label: "Access keys", icon: KeyRound },
   { id: "types", label: "Secret types", icon: Shapes },
   { id: "vaults", label: "Vault providers", icon: Link2 },
+  { id: "browser", label: "Browser", icon: Globe },
   { id: "sync", label: "Sync", icon: FolderSync },
   { id: "headless", label: "Headless access", icon: TerminalSquare },
   { id: "backup", label: "Backup & import", icon: ShieldCheck },
@@ -200,6 +202,8 @@ export default function SettingsView(props: {
       {tab === "types" && <TypesSection types={props.types} secrets={props.secrets} run={run} onTypes={props.onTypes} />}
 
       {tab === "vaults" && <VaultsSection run={run} verifierName={info.verifierName} />}
+
+      {tab === "browser" && <BrowserSection run={run} verifierName={info.verifierName} />}
 
       {tab === "sync" && <SyncSection run={run} verifierName={info.verifierName} />}
 
