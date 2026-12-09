@@ -572,10 +572,16 @@ pub(super) fn merge(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, t:
             }
             _ => 0,
         };
+        // How far this file is read. A block this device can't open yet (written under a vault key
+        // that hasn't reached it: the folder can deliver a device's activity before the device file
+        // with the new key) stops the reading there, so a later sync starts from it again.
+        let mut done = start;
+        let mut stalled = false;
         for b in blocks.iter().skip(start) {
             let Some(vk) = t.key(b.header.key_epoch) else {
-                out.problems.push(format!("{} ({month}): block {} is under a vault key this device doesn't have", d.name, b.header.seq + 1));
-                continue;
+                out.problems.push(format!("{} ({month}): block {} is under a vault key this device doesn't have yet", d.name, b.header.seq + 1));
+                stalled = true;
+                break;
             };
             match open_block(b, &activity_key(&vk)) {
                 Ok(entries) => {
@@ -590,12 +596,22 @@ pub(super) fn merge(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, t:
                         }
                     }
                 }
-                Err(e) => out.problems.push(format!("{} ({month}): block {}: {e}", d.name, b.header.seq + 1)),
+                Err(e) => {
+                    out.problems.push(format!("{} ({month}): block {}: {e}", d.name, b.header.seq + 1));
+                    stalled = true;
+                    break;
+                }
             }
+            done += 1;
         }
+        // Stalled: no version, so the next sync reads the file again even if it hasn't changed.
         st.read.insert(
             f.name.clone(),
-            ReadTip { version: f.version.clone(), blocks: blocks.len() as u64, hash: blocks.last().map(|b| b.hash.clone()).unwrap_or_default() },
+            ReadTip {
+                version: if stalled { String::new() } else { f.version.clone() },
+                blocks: done as u64,
+                hash: done.checked_sub(1).and_then(|i| blocks.get(i)).map(|b| b.hash.clone()).unwrap_or_default(),
+            },
         );
     }
     st.read.retain(|name, _| present.contains(name));
@@ -911,6 +927,57 @@ mod tests {
         assert_eq!((desktop.device_name.as_str(), desktop.reads, desktop.secrets), ("Desktop", 2, 1));
         assert!(who.iter().any(|w| w.this_device && w.reads == 1 && w.device_name == "Laptop"));
         assert!(readers(&b, Some("dev/other"), 30, Utc::now()).is_empty());
+    }
+
+    #[test]
+    fn a_block_this_device_cant_open_yet_is_read_again_later() {
+        let (a, b, f) = pair();
+        read(&a, "dev/one");
+        sync(&a).unwrap();
+        let path = file_of(&f, &a);
+        let good = fs::read(&path).unwrap();
+
+        // The desktop's next block, under a vault key the laptop doesn't have yet, then one under the
+        // current key.
+        let t = load_trust(&a).unwrap();
+        let config = super::super::load_config(&a).unwrap().unwrap();
+        let r = t.roster().unwrap();
+        let keys = t.device.as_ref().unwrap().open().unwrap();
+        let month = month_of(Utc::now());
+        let (blocks, _) = verify_blocks(&good, &keys.public.sign, &config.vault, &config.device_id, &month);
+        let key = activity_key(&t.key(r.key_epoch).unwrap());
+        let entry = |name: &str| serde_json::json!({ "time": chrono::Local::now().to_rfc3339(), "operation": "get", "secrets": [name], "via": "you (app)" });
+        let mut data = good.clone();
+        let mut prev = blocks.last().unwrap().hash.clone();
+        for (i, (epoch, name)) in [(r.key_epoch + 1, "dev/two"), (r.key_epoch, "dev/three")].into_iter().enumerate() {
+            let header = BlockHeader {
+                vault: config.vault.clone(),
+                device: config.device_id.clone(),
+                month: month.clone(),
+                seq: (blocks.len() + i) as u64,
+                prev: prev.clone(),
+                key_epoch: epoch,
+                count: 1,
+                written: Utc::now(),
+            };
+            let block = seal_block(&keys, &header, &key, &[entry(name)]).unwrap();
+            prev = hex::encode(Sha256::digest(&block));
+            data.extend_from_slice(&block);
+        }
+        fs::write(&path, &data).unwrap();
+
+        // The laptop reads up to that block and stops there: nothing after it is skipped for good.
+        let r = sync(&b).unwrap();
+        assert!(r.activity_problems.iter().any(|p| p.contains("doesn't have yet")), "{:?}", r.activity_problems);
+        assert_eq!(reads_of(&b, "dev/one").len(), 1);
+        assert!(reads_of(&b, "dev/three").is_empty());
+        let st = LocalState::load(&b.data_dir);
+        let tip = st.read.values().next().unwrap();
+        assert_eq!((tip.blocks, tip.version.as_str()), (blocks.len() as u64, ""));
+
+        // The next sync tries that block again, though the file hasn't changed.
+        let r = sync(&b).unwrap();
+        assert!(r.activity_problems.iter().any(|p| p.contains("doesn't have yet")), "{:?}", r.activity_problems);
     }
 
     #[test]

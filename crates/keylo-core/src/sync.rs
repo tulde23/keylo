@@ -1593,9 +1593,13 @@ pub fn sync_with_in(dev: &Device, store: &dyn SyncStore, opts: &SyncOptions) -> 
     }
     match &result {
         Ok(r) => {
-            for e in &r.errors {
+            // Each once: a record that can't be applied fails again on every sync until it changes.
+            static LOGGED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+            let mut logged = LOGGED.lock().unwrap_or_else(|p| p.into_inner());
+            for e in r.errors.iter().filter(|e| !logged.contains(e)) {
                 crate::diag::warn("sync", format!("couldn't apply {e}"));
             }
+            *logged = r.errors.clone();
         }
         // Held back by the mass-deletion guard: logged when that starts or its count changes, not on
         // every retry.

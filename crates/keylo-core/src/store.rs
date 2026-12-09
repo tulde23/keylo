@@ -656,8 +656,18 @@ impl SecretStore {
             let Ok(new_name) = crate::category::normalize(&format!("{cat}{}{name}", crate::category::SEPARATOR)) else {
                 continue;
             };
-            if eq_ic(&new_name, &name) || self.exists(&new_name)? {
+            if eq_ic(&new_name, &name) {
                 continue;
+            }
+            // Its path is taken (the same login imported twice, say): keep both, this one as
+            // "name (2)". Left as it was, it would never move, and sync would send a record whose
+            // name and folder disagree on every sync.
+            let mut new_name = new_name;
+            if self.exists(&new_name)? {
+                let Some(free) = (2..100).map(|n| format!("{new_name} ({n})")).find(|c| utf16_len(c) <= MAX_NAME_LENGTH && !self.exists(c).unwrap_or(true)) else {
+                    continue;
+                };
+                new_name = free;
             }
             self.rekey(&name, &new_name, false)?;
             renames.push((name, new_name));
