@@ -734,6 +734,8 @@ export interface BrowserLinkRequest {
   id: string;
   browser: string;
   code: string;
+  /** This browser's links already in Keylo (left by an extension that was removed). */
+  earlier: { created: string; lastUsed: string | null }[];
 }
 
 /** A browser asking to act on a page Keylo flagged (a lookalike, a hidden address, http on your network). */
@@ -1038,7 +1040,7 @@ export const api = {
   browserLinks: () => invoke<BrowserLink[]>("browser_links"),
   browserUnlink: (id: string) => invoke<BrowserLink[]>("browser_unlink", { id }),
   browserLinkRequests: () => invoke<BrowserLinkRequest[]>("browser_link_requests"),
-  browserLinkAnswer: (id: string, approve: boolean) => invoke<void>("browser_link_answer", { id, approve }),
+  browserLinkAnswer: (id: string, approve: boolean, replace = false) => invoke<void>("browser_link_answer", { id, approve, replace }),
   browserConsentRequests: () => invoke<BrowserConsentRequest[]>("browser_consent_requests"),
   browserConsentAnswer: (id: string, approve: boolean) => invoke<void>("browser_consent_answer", { id, approve }),
   syncStatus: () => invoke<SyncStatus | null>("sync_status"),
@@ -1151,6 +1153,7 @@ export const api = {
   launchApp: (id: string) => invoke<void>("launch_app", { id }),
   appIcon: (id: string) => invoke<ProgramIcon | null>("app_icon", { id }),
   programIcon: (path: string) => invoke<ProgramIcon | null>("program_icon", { path }),
+  browserIcon: (id: string) => invoke<ProgramIcon | null>("browser_icon", { id }),
   /** A connected AI app's program (a client id, or "claude-code"; none: a plain key, found by name). */
   agentProgram: (id: string | null, name: string) => invoke<string | null>("agent_program", { id, name }),
   audit: (limit: number) => invoke<AuditRow[]>("audit_log", { limit }),

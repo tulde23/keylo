@@ -246,7 +246,8 @@ and later and iOS 17 and later.
   site**. Tap **It's the real app** only if you got the app from that site and trust it. Keylo
   remembers your answer for that app and site.
 - Passkeys sync to your other devices like any secret, so a passkey you made on Android signs in on
-  your iPhone too. Keylo on your computer keeps them, but can't sign in with them yet.
+  your iPhone too, and in your browser on a computer through the
+  [Keylo extension](/docs/browser-extension/#passkeys).
 - Moving from another password manager? On Android and on iOS 26 and later, passkeys come straight
   across from another app (see [Move between apps](#move-between-apps-on-your-phone)). Bitwarden's
   JSON export brings them in too. See

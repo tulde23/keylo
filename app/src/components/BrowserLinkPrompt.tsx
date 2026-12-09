@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, message, type BrowserLinkRequest } from "../api";
+import { api, message, timeAgo, type BrowserLinkRequest } from "../api";
 import { Modal, useToast } from "./ui";
 
 /**
@@ -12,6 +12,7 @@ export default function BrowserLinkPrompt() {
   const [requests, setRequests] = useState<BrowserLinkRequest[]>([]);
   const [busy, setBusy] = useState(false);
   const [verifier, setVerifier] = useState("your identity check");
+  const [replace, setReplace] = useState(true);
 
   const load = useCallback(() => api.browserLinkRequests().then(setRequests).catch(() => {}), []);
   useEffect(() => {
@@ -29,7 +30,7 @@ export default function BrowserLinkPrompt() {
   const answer = async (approve: boolean) => {
     setBusy(true);
     try {
-      await api.browserLinkAnswer(request.id, approve);
+      await api.browserLinkAnswer(request.id, approve, approve && replace && request.earlier.length > 0);
       if (approve) toast(`Linked ${request.browser}.`);
     } catch (e) {
       toast(message(e), true);
@@ -52,6 +53,18 @@ export default function BrowserLinkPrompt() {
     >
       <p>The Keylo extension in {request.browser} wants to fill your logins.</p>
       <p className="link-code mono">{request.code}</p>
+      {request.earlier.length > 0 && (
+        <label className="check-row">
+          <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
+          <span>
+            Replace the earlier {request.browser} link
+            {request.earlier.length === 1
+              ? ` (linked ${timeAgo(request.earlier[0].created)}, ${request.earlier[0].lastUsed ? `last used ${timeAgo(request.earlier[0].lastUsed)}` : "never used"})`
+              : ` (${request.earlier.length} of them)`}
+            . Removing the extension leaves its old link behind; its token went with it.
+          </span>
+        </label>
+      )}
       <p className="muted">
         Link only if your browser shows this same code. Once linked, the extension can ask for a login only on the site
         it's saved for, and only when you click Fill. You can unlink it in Settings → Browser.

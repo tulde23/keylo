@@ -60,10 +60,11 @@ browser extension isn't available yet.
 
 ## Does Keylo support passkeys?
 
-Yes, on Android 14 and later and iOS 17 and later: Keylo makes and keeps passkeys when a website or
-app offers one, and signs you in with them. Passkeys move straight from another password manager on
-your phone (Android, and iOS 26 and later), and Bitwarden's JSON export brings them in too. Signing
-in with them on a computer is coming. See
+Yes. On Android 14 and later and iOS 17 and later, Keylo makes and keeps passkeys when a website or
+app offers one, and signs you in with them. On a computer, the [browser
+extension](/docs/browser-extension/#passkeys) does the same in Chrome, Edge and Brave. Passkeys sync
+between your devices like any secret. They move straight from another password manager on your
+phone (Android, and iOS 26 and later), and Bitwarden's JSON export brings them in too. See
 [Passkeys](/docs/mobile-app/#passkeys).
 
 ## What happens if I lose my computer?

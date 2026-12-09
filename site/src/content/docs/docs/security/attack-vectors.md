@@ -185,13 +185,15 @@ Another app tries to get Keylo to fill your passwords into it, or to sign in wit
   [Public Suffix List](https://publicsuffix.org/). That means `evil.github.io` doesn't match a login
   for `victim.github.io`, and `bank.com.evil.net` doesn't match `bank.com`. On iPhone, the system
   tells Keylo the site; on Android, only recognized browsers can. Passkeys are tied to the site by
-  design.
+  design. In the browser extension, Keylo writes a passkey's client data with the origin from the
+  browser's own address for the tab (never from the page), and accepts a relying party id only at or
+  under that page's registrable domain, never a public suffix or an IP address.
 - **Warnings:** in the browser, Keylo also flags a page that looks like it's passing itself off as one
   of your sites: an address that hides its real site before an `@`
   (`https://accounts.google.com@hacker.com`), one of your sites inside someone else's address
   (`google.com.login-secure.xyz`), a name one or two letters off or spelled with lookalike characters
   (`g00gle.com`, Cyrillic letters), or a bare public IP address. It compares against the sites of
-  your own logins, inside the app. On a flagged page the extension's mark turns red and every
+  your own logins, inside the app. On a flagged page the extension's mark in the field gets a red frame and every
   password action is refused: fill, copy from search, a suggested password and its draft. You can
   go ahead only by approving it in the Keylo app's own window, with your identity check each time,
   for that one action on that one address, for a minute. There is no "fill anyway" in the page.

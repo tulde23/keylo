@@ -9,6 +9,27 @@ import { useToast } from "./ui";
  * Settings → Browser: the browsers linked to Keylo (with Unlink), whether each installed browser can
  * start Keylo for the extension, and how to add the extension.
  */
+/** Each browser's icon, read once from its program. */
+const iconCache = new Map<string, Promise<string | null>>();
+function BrowserIcon({ id }: { id?: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    if (!id) return;
+    if (!iconCache.has(id)) iconCache.set(id, api.browserIcon(id).then((i) => i?.dataUrl ?? null).catch(() => null));
+    let live = true;
+    iconCache.get(id)!.then((u) => live && setSrc(u));
+    return () => { live = false; };
+  }, [id]);
+  return src ? <img src={src} width={20} height={20} alt="" className="browser-icon" /> : <Globe size={18} />;
+}
+
+/** A link unused for 30 days (or never used, 30 days after linking): its extension may be gone. */
+const STALE_MS = 30 * 24 * 60 * 60 * 1000;
+function stale(l: BrowserLink): boolean {
+  const last = Date.parse(l.lastUsed ?? l.created);
+  return Number.isFinite(last) && Date.now() - last > STALE_MS;
+}
+
 export default function BrowserSection({ run, verifierName }: { run: Run; verifierName: string }) {
   const toast = useToast();
   const [browsers, setBrowsers] = useState<BrowserStatus[] | null>(null);
@@ -60,9 +81,9 @@ export default function BrowserSection({ run, verifierName }: { run: Run; verifi
           <ul className="key-list">
             {links.map((l) => (
               <li key={l.id} className="key-row">
-                <Globe size={18} />
+                <BrowserIcon id={browsers?.find((b) => b.name === l.browser)?.id} />
                 <div className="key-text">
-                  <strong>{l.browser}</strong>
+                  <strong>{l.browser}{stale(l) && <span className="stale-tag" title="Not used for 30 days. If you removed the extension, unlink this: the link can't be used without it.">Not used lately</span>}</strong>
                   <span className="muted">Linked {timeAgo(l.created)} · {l.lastUsed ? `last used ${timeAgo(l.lastUsed)}` : "not used yet"}</span>
                 </div>
                 <button className="button small" onClick={() => unlink(l)}><Unlink size={14} /> Unlink</button>
@@ -81,7 +102,7 @@ export default function BrowserSection({ run, verifierName }: { run: Run; verifi
           <ul className="key-list">
             {shown.map((b) => (
               <li key={b.id} className="key-row">
-                <Globe size={18} />
+                <BrowserIcon id={b.id} />
                 <div className="key-text">
                   <strong>{b.name}</strong>
                   <span className="muted">

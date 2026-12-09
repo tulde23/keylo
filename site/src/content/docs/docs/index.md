@@ -3,8 +3,9 @@ title: Keylo docs
 description: Start here. What Keylo is, how it controls what agents can do, and where to find each part of the docs.
 ---
 
-Keylo is a locked-down vault for your secrets: API keys, passwords, tokens, one-time codes and
-private files. It runs on your own devices, with no Keylo account and no Keylo server.
+Keylo is a password manager and a locked-down vault: your logins, passkeys, API keys, tokens,
+one-time codes and private files. It runs on your own devices, with no Keylo account and no Keylo
+server. Secrets for you, access for your agents.
 
 It's built for a world where AI agents, such as Claude Code, do real work with your credentials.
 An agent can **use** a secret but never **see** it: it names the secret, and Keylo runs the command

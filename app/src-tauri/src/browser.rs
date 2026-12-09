@@ -53,6 +53,15 @@ pub fn start(app: AppHandle) {
 
 // ---------------------------------------------------------------------------- Settings → Browser
 
+/// A browser's own icon, read from its program (None: not found, and the page shows a globe).
+#[tauri::command]
+pub async fn browser_icon(id: String) -> Res<Option<crate::apps::IconDto>> {
+    let Some(b) = Browser::parse(&id) else { return Ok(None) };
+    tauri::async_runtime::spawn_blocking(move || b.program().and_then(|p| crate::apps::icon_of(&p.to_string_lossy(), Some(b.name()))))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn browser_status() -> Res<Vec<BrowserStatus>> {
     tauri::async_runtime::spawn_blocking(|| browser::status(&keylo())).await.map_err(|e| e.to_string())
@@ -146,28 +155,45 @@ fn sweep(pending: &mut Vec<Pending>) {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LinkRequestDto {
     id: String,
     browser: String,
     code: String,
+    /// This browser's links already in Keylo (an extension removed and added again leaves one).
+    earlier: Vec<EarlierLinkDto>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EarlierLinkDto {
+    created: String,
+    last_used: Option<String>,
 }
 
 /// Browsers waiting to be linked (the window shows each with its code).
 #[tauri::command]
 pub async fn browser_link_requests() -> Vec<LinkRequestDto> {
+    let existing = KeyloConfig::load().map(|c| browser::links(&c)).unwrap_or_default();
+    let used = browser::last_used_in(&paths::data_dir());
     let mut pending = PENDING.lock().unwrap();
     sweep(&mut pending);
     pending
         .iter()
         .filter(|p| matches!(p.state, PendingState::Waiting))
-        .map(|p| LinkRequestDto { id: p.id.clone(), browser: p.browser.clone(), code: p.code.clone() })
+        .map(|p| LinkRequestDto {
+            id: p.id.clone(),
+            browser: p.browser.clone(),
+            code: p.code.clone(),
+            earlier: existing.iter().filter(|l| l.browser == p.browser).map(|l| EarlierLinkDto { created: l.created.clone(), last_used: used.get(&l.id).cloned() }).collect(),
+        })
         .collect()
 }
 
 /// Your answer to a link request. Linking takes the identity check; the token is handed to the
 /// extension when it asks next, and only its hash is kept.
 #[tauri::command]
-pub async fn browser_link_answer(window: WebviewWindow, id: String, approve: bool) -> Res<()> {
+pub async fn browser_link_answer(window: WebviewWindow, id: String, approve: bool, replace: Option<bool>) -> Res<()> {
     let browser_name = {
         let mut pending = PENDING.lock().unwrap();
         sweep(&mut pending);
@@ -182,7 +208,10 @@ pub async fn browser_link_answer(window: WebviewWindow, id: String, approve: boo
     };
     confirm(&window, &format!("Keylo: link {browser_name}")).await?;
     let mut c = KeyloConfig::load().map_err(err)?;
-    let (token, _) = browser::add_link(&mut c, &browser_name);
+    let (token, link) = browser::add_link(&mut c, &browser_name);
+    if replace.unwrap_or(false) {
+        browser::remove_earlier_links(&mut c, &browser_name, &link.id);
+    }
     c.save().map_err(err)?;
     if let Some(p) = PENDING.lock().unwrap().iter_mut().find(|p| p.id == id) {
         p.state = PendingState::Approved(token);
@@ -356,6 +385,9 @@ fn handle(json: &str, from_keylo: bool) -> Value {
                 "copy" => copy(app, &r, &link),
                 "draft" => draft(app, &r, &link),
                 "consent" => consent(app, &r, &link),
+                "passkeys" => passkeys(app, &r),
+                "passkey-create" => passkey_create(app, &r, &link),
+                "passkey-get" => passkey_get(app, &r, &link),
                 other => no(&format!("Keylo doesn't know the request '{other}'.")),
             }
         }
@@ -892,5 +924,172 @@ mod tests {
         let w = sites::form_warning("https://shop.example/", "http://shop.example/login", &[]).unwrap();
         assert_eq!(needs_consent(&w)["needsConsent"], Value::Null);
         assert_eq!(needs_consent(&w)["flagged"], true);
+    }
+}
+
+// ---------------------------------------------------------------------------- passkeys
+
+/// The page (the browser's own address for the tab, never the page's word) and the site's request.
+fn passkey_request(r: &HostRequest) -> Result<(&str, &str), Value> {
+    match (r.str("url"), r.str("options")) {
+        (Some(url), Some(options)) if options.len() <= 64 * 1024 => Ok((url, options)),
+        _ => Err(no("Which page, and what did the site ask for?")),
+    }
+}
+
+fn locked_reply() -> Value {
+    json!({ "ok": false, "locked": true, "error": "Keylo is locked.", "verifier": platform::current().verifier_name() })
+}
+
+/// The page's origin, if it may use passkeys for `rp_id`.
+fn passkey_origin(rp_id: &str, url: &str) -> Result<String, Value> {
+    browser::passkey_origin(rp_id, url).ok_or_else(|| {
+        let site = sites::parse(url).map(|a| a.host).unwrap_or_default();
+        no(&format!("This page ({site}) can't use a passkey for {rp_id}, so Keylo won't make or use one here."))
+    })
+}
+
+/// Your identity check for a passkey, every time: a passkey tells the site you were verified.
+fn verify_passkey(app: &AppHandle, message: &str) -> Result<(), Value> {
+    if !is_unlocked(app) {
+        return Err(locked_reply());
+    }
+    let Some(window) = show_window(app) else { return Err(no("Keylo's window isn't open.")) };
+    tauri::async_runtime::block_on(crate::commands::confirm_always(&window, message)).map_err(|e| no(&e))
+}
+
+/// What the site asks, for the extension's window: the site, the account, and your passkeys for it
+/// (to sign in), or whether Keylo already has one the site listed (to make one).
+fn passkeys(app: &AppHandle, r: &HostRequest) -> Value {
+    let (url, options) = match passkey_request(r) {
+        Ok(x) => x,
+        Err(e) => return e,
+    };
+    let create = r.str("kind") == Some("create");
+    let (rp_id, allow, user, display) = if create {
+        match keylo_core::passkey::CreateOptions::parse(options) {
+            Ok(o) => (o.rp_id, o.exclude, Some(o.user_name), Some(o.display_name)),
+            Err(e) => return no(&e.to_string()),
+        }
+    } else {
+        match keylo_core::passkey::GetOptions::parse(options) {
+            Ok(o) => (o.rp_id, o.allow, None, None),
+            Err(e) => return no(&e.to_string()),
+        }
+    };
+    if let Err(e) = passkey_origin(&rp_id, url) {
+        return e;
+    }
+    if !is_unlocked(app) {
+        return locked_reply();
+    }
+    let list = match SecretStore::default().list() {
+        Ok(l) => l,
+        Err(e) => return no(&e.to_string()),
+    };
+    // Making one: the site's "don't make another" list. Signing in: the passkeys it will take.
+    let rows = if create && allow.is_empty() { Vec::new() } else { browser::passkeys_for(&list, &rp_id, &allow) };
+    json!({
+        "ok": true,
+        "rpId": rp_id,
+        "userName": user,
+        "displayName": display,
+        "passkeys": if create { Vec::new() } else { rows.clone() },
+        "existing": if create { rows.first().map(|r| r.name.clone()) } else { None },
+        "verifier": platform::current().verifier_name(),
+    })
+}
+
+/// Makes a passkey for the site and saves it in Passkeys/, after your identity check. Returns the
+/// site's reply (WebAuthn JSON), with client data for the page's real origin.
+fn passkey_create(app: &AppHandle, r: &HostRequest, link: &browser::BrowserLink) -> Value {
+    use keylo_core::passkey::{self as pk, ClientData, CreateOptions, Passkey};
+    let (url, options) = match passkey_request(r) {
+        Ok(x) => x,
+        Err(e) => return e,
+    };
+    let o = match CreateOptions::parse(options) {
+        Ok(o) => o,
+        Err(e) => return no(&e.to_string()),
+    };
+    let origin = match passkey_origin(&o.rp_id, url) {
+        Ok(x) => x,
+        Err(e) => return e,
+    };
+    if !is_unlocked(app) {
+        return locked_reply();
+    }
+    if !o.exclude.is_empty() {
+        match SecretStore::default().list() {
+            Ok(list) => {
+                if let Some(e) = browser::passkeys_for(&list, &o.rp_id, &o.exclude).first() {
+                    return json!({ "ok": false, "exists": true, "error": format!("Keylo already has a passkey for this account on {} ({}).", o.rp_id, e.name) });
+                }
+            }
+            Err(e) => return no(&e.to_string()),
+        }
+    }
+    let who = if o.user_name.is_empty() { String::new() } else { format!(" ({})", o.user_name) };
+    if let Err(e) = verify_passkey(app, &format!("Keylo: save a passkey for {}{who} in {}", o.rp_id, link.browser)) {
+        return e;
+    }
+    let made = Passkey::generate(&o.rp_id, &o.user_handle, &o.user_name, &o.display_name)
+        .and_then(|p| pk::registration_response(&p, &o, &ClientData::Origin(origin)).map(|reply| (p, reply)));
+    let (p, reply) = match made {
+        Ok(x) => x,
+        Err(e) => return no(&e.to_string()),
+    };
+    let when = chrono::Local::now().format("%B %-d, %Y").to_string();
+    match browser::save_passkey(&SecretStore::default(), &p, &link.browser, &when) {
+        Ok(info) => {
+            let via = format!("you (browser: {})", link.browser);
+            let _ = keylo_core::access::audit("passkey made", std::slice::from_ref(&info.name), None, &via);
+            let _ = Activity::default().record_use(&info.name, &format!("made in {}", link.browser));
+            json!({ "ok": true, "name": info.name, "credential": reply })
+        }
+        Err(e) => no(&e.to_string()),
+    }
+}
+
+/// Signs in with the passkey `name`, after your identity check.
+fn passkey_get(app: &AppHandle, r: &HostRequest, link: &browser::BrowserLink) -> Value {
+    use keylo_core::passkey::{self as pk, ClientData, GetOptions, Passkey};
+    let (url, options) = match passkey_request(r) {
+        Ok(x) => x,
+        Err(e) => return e,
+    };
+    let Some(name) = r.str("name") else { return no("Which passkey?") };
+    let o = match GetOptions::parse(options) {
+        Ok(o) => o,
+        Err(e) => return no(&e.to_string()),
+    };
+    let origin = match passkey_origin(&o.rp_id, url) {
+        Ok(x) => x,
+        Err(e) => return e,
+    };
+    if !is_unlocked(app) {
+        return locked_reply();
+    }
+    // Only a passkey this site would take: its own, and one it named if it named any.
+    let fits = SecretStore::default().list().map(|l| browser::passkeys_for(&l, &o.rp_id, &o.allow).iter().any(|p| p.name == name)).unwrap_or(false);
+    if !fits {
+        return no(&format!("'{name}' isn't a passkey this site will take."));
+    }
+    if let Err(e) = verify_passkey(app, &format!("Keylo: sign in to {} with a passkey in {}", o.rp_id, link.browser)) {
+        return e;
+    }
+    let fields = match crate::commands::read_fields(name, false, None) {
+        Ok(f) => f,
+        Err(e) => return no(&e),
+    };
+    let reply = Passkey::from_fields(&fields).and_then(|p| pk::assertion_response(&p, &o, &ClientData::Origin(origin)));
+    match reply {
+        Ok(reply) => {
+            let via = format!("you (browser: {})", link.browser);
+            let _ = keylo_core::access::audit("passkey used", &[name.to_string()], None, &via);
+            let _ = Activity::default().record_use(name, &format!("signed in with it in {}", link.browser));
+            json!({ "ok": true, "credential": reply })
+        }
+        Err(e) => no(&e.to_string()),
     }
 }

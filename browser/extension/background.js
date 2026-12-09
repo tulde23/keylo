@@ -6,6 +6,8 @@
 //   one, otherwise opens the popup to choose; Ctrl+Shift+G (Cmd+Shift+G) opens a suggested password
 //   under the field you're in. Pressing one is the action that allows it.
 // - the right-click menu on fields: "Keylo: Suggest a password" and "Keylo: Fill a login".
+// - passkeys: a site's request to make or use one (from passkey-bridge.js) opens Keylo's passkey
+//   window on the page; requests for suggestions in a field add your passkeys to the field's popover.
 // - requests from Keylo's own pages: the popover in a field (menu.html, in a frame on the page) and
 //   the toolbar popup (popup.html). The page itself can't send any.
 "use strict";
@@ -118,7 +120,7 @@ function siteOf(url) {
 async function pageLogins(tab) {
   try {
     const r = await keylo.ask("logins", { url: tab.url });
-    return { ...r, site: siteOf(tab.url) };
+    return { ...r, site: siteOf(tab.url), passkeys: await fieldPasskeys(tab) };
   } catch (e) {
     if (!e.locked) throw e;
     const status = await keylo.raw("status").catch(() => ({}));
@@ -185,8 +187,141 @@ async function openKeylo() {
   throw new Error("Keylo didn't start. Open it from your apps.");
 }
 
+// ------------------------------------------------------------------ passkeys
+
+// The site's waiting requests, per tab: one in Keylo's window ("modal") and one for suggestions in a
+// field ("field"). Kept in session storage, so they outlive this worker going to sleep.
+const pkKey = (tabId, which) => `passkey:${tabId}:${which}`;
+async function pkGet(tabId, which) {
+  const k = pkKey(tabId, which);
+  return (await chrome.storage.session.get(k))[k] || null;
+}
+const pkSet = (tabId, which, req) => chrome.storage.session.set({ [pkKey(tabId, which)]: req });
+const pkClear = (tabId, which) => chrome.storage.session.remove(pkKey(tabId, which));
+
+/** Pages that may use passkeys: https, or http on this computer (localhost) for testing. */
+const passkeyPage = (url) => /^https:\/\//.test(url) || /^http:\/\/(localhost|[^/?#]*\.localhost)(:\d+)?([/?#]|$)/.test(url);
+
+/** Ends a request on the page: Keylo's answer, the browser's own window, or an error. */
+async function pkFinish(tabId, which, payload) {
+  const req = await pkGet(tabId, which);
+  if (!req) return;
+  await pkClear(tabId, which);
+  chrome.tabs.sendMessage(tabId, { type: "keylo-passkey-reply", id: req.id, ...payload }, { frameId: 0 }).catch(() => {});
+}
+const NOT_ALLOWED = { name: "NotAllowedError", message: "The operation either timed out or was not allowed." };
+
+/** The tab's waiting request, if the tab is still on the page that made it. */
+async function pkFor(tab, which) {
+  const req = await pkGet(tab.id, which);
+  if (!req) throw new Error("The site's request ended. Try again on the page.");
+  if (new URL(tab.url).origin !== new URL(req.url).origin) {
+    await pkClear(tab.id, which);
+    throw new Error("The page changed. Try again on the page.");
+  }
+  return req;
+}
+
+async function passkeyRequest(msg, sender) {
+  const tab = sender.tab;
+  const url = sender.url || tab.url;
+  const kind = msg.kind === "create" ? "create" : "get";
+  const req = { id: String(msg.id), kind, options: String(msg.options), url };
+  if (!passkeyPage(url)) return { fallback: true };
+  // A site that asks for a security key or a phone ("cross-platform", or the hint "security-key")
+  // means one: that's the browser's window.
+  try {
+    const o = JSON.parse(req.options);
+    const hints = Array.isArray(o.hints) ? o.hints : [];
+    if ((o.authenticatorSelection || {}).authenticatorAttachment === "cross-platform" || (hints.length && !hints.includes("client-device"))) return { fallback: true };
+  } catch {
+    return { fallback: true };
+  }
+  if (msg.conditional) {
+    // Suggestions in a field: your passkeys join the Keylo mark's popover; nothing opens.
+    await pkSet(tab.id, "field", req);
+    keylo.ask("passkeys", { url, kind: "get", options: req.options })
+      .then((r) => toTop(tab, { type: "keylo-passkeys", count: r.passkeys.length }))
+      .catch(() => {});
+    return { waiting: true };
+  }
+  try {
+    const r = await keylo.ask("passkeys", { url, kind, options: req.options });
+    if (kind === "get" && !r.passkeys.length) return { fallback: true }; // no Keylo passkey for the site
+  } catch (e) {
+    // Locked: Keylo's window offers to unlock. Anything else (Keylo not running or not linked, a
+    // request Keylo can't take): the browser's own window, as if Keylo weren't there.
+    if (!e.locked) return { fallback: true };
+  }
+  const earlier = await pkGet(tab.id, "modal");
+  if (earlier) await pkFinish(tab.id, "modal", { error: NOT_ALLOWED });
+  await pkSet(tab.id, "modal", req);
+  await toTop(tab, { type: "keylo-passkey-sheet", id: req.id, kind });
+  return { sheet: true };
+}
+
+/** The passkeys a waiting field request would take, for the field's popover. */
+async function fieldPasskeys(tab) {
+  const req = await pkGet(tab.id, "field").catch(() => null);
+  if (!req || new URL(tab.url).origin !== new URL(req.url).origin) return [];
+  try {
+    return (await keylo.ask("passkeys", { url: req.url, kind: "get", options: req.options })).passkeys;
+  } catch {
+    return [];
+  }
+}
+
+/** Keylo's passkey window and the field's popover: what they can ask about passkeys. */
+async function passkeyAct(msg, tab, close) {
+  switch (msg.action) {
+    case "passkey-info": {
+      const req = await pkFor(tab, "modal");
+      const r = await keylo.ask("passkeys", { url: req.url, kind: req.kind, options: req.options });
+      return { ...r, kind: req.kind, site: siteOf(req.url) };
+    }
+    case "passkey-create": {
+      const req = await pkFor(tab, "modal");
+      try {
+        const r = await keylo.ask("passkey-create", { url: req.url, options: req.options });
+        await pkFinish(tab.id, "modal", { credential: r.credential });
+        return { ok: true, name: r.name };
+      } catch (e) {
+        if (e.exists) await pkFinish(tab.id, "modal", { error: { name: "InvalidStateError", message: e.message } });
+        throw e;
+      }
+    }
+    case "passkey-get": {
+      const req = await pkFor(tab, "modal");
+      const r = await keylo.ask("passkey-get", { url: req.url, options: req.options, name: String(msg.name || "") });
+      await pkFinish(tab.id, "modal", { credential: r.credential });
+      return { ok: true };
+    }
+    case "passkey-other":
+      await pkFinish(tab.id, "modal", { fallback: true });
+      return { ok: true };
+    case "passkey-close":
+      await pkFinish(tab.id, "modal", { error: NOT_ALLOWED });
+      return { ok: true };
+    case "passkey-use": {
+      // From the field's popover: sign in with a passkey for the field's waiting request.
+      const req = await pkFor(tab, "field");
+      const r = await keylo.ask("passkey-get", { url: req.url, options: req.options, name: String(msg.name || "") });
+      await pkFinish(tab.id, "field", { credential: r.credential });
+      close();
+      return { ok: true };
+    }
+    default:
+      return null;
+  }
+}
+
+chrome.tabs.onRemoved.addListener((tabId) => { pkClear(tabId, "modal"); pkClear(tabId, "field"); });
+
 /** What the popover and the popup can ask for, for `tab` (`which`: their field, see useNewPassword). */
 function act(msg, tab, which, close) {
+  if (typeof msg.action === "string" && msg.action.startsWith("passkey-")) {
+    return passkeyAct(msg, tab, close).then((r) => r || Promise.reject(new Error("Keylo doesn't know that request.")));
+  }
   switch (msg.action) {
     case "logins":
       return pageLogins(tab);
@@ -253,11 +388,34 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return reply((async () => {
       try {
         const r = await keylo.ask("logins", { url: tab.url });
-        return { count: r.logins.length, locked: false, warning: r.warning || null, fillable: r.fillable !== false };
+        const passkeys = (await fieldPasskeys(tab)).length;
+        return { count: r.logins.length, passkeys, locked: false, warning: r.warning || null, fillable: r.fillable !== false };
       } catch (e) {
         if (e.locked) return { count: 0, locked: true, fillable: true };
+        // Keylo isn't running, this browser isn't linked, or the connection isn't set up: show the
+        // mark anyway, so you can see Keylo is there; its popover says what to do (Open Keylo, Link).
+        if (e.notRunning || e.unlinked || e.unreachable) {
+          const u = new URL(tab.url);
+          const fillable = u.protocol === "https:" || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname);
+          return { count: 0, locked: false, offline: true, fillable };
+        }
         throw e;
       }
+    })());
+  }
+
+  // A site's passkey request, from Keylo's bridge in the page's top frame.
+  if (msg.type === "passkey-request" && sender.tab && sender.frameId === 0 && sender.id === chrome.runtime.id) {
+    return reply(passkeyRequest(msg, sender));
+  }
+  if (msg.type === "passkey-cancel" && sender.tab && sender.frameId === 0 && sender.id === chrome.runtime.id) {
+    const tabId = sender.tab.id;
+    return reply((async () => {
+      for (const which of ["modal", "field"]) {
+        const req = await pkGet(tabId, which);
+        if (req && req.id === String(msg.id)) await pkClear(tabId, which);
+      }
+      return { ok: true };
     })());
   }
 
