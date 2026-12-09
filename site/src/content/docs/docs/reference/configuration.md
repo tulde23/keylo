@@ -14,6 +14,7 @@ Change these in **Settings → General** or with `keylo config`. `keylo config` 
 | [Changes without asking](/docs/security/unlocking/#changes-in-a-row) (minutes) | `keylo config change-window-minutes 5` | 1 | 0–60 (0 always asks) |
 | Clear the clipboard after (seconds) | `keylo config clipboard-seconds 45` | 30 | 5–600 |
 | Keep the activity log (days) | `keylo config audit-days 365` | 90 | 7–3650, or `forever` |
+| [Shortcuts start apps without asking](/docs/launch-apps/#shortcuts) | `keylo config shortcut-start no-ask` | `ask` | `ask`, `no-ask` |
 
 Changing a setting asks for your identity check. Changing when to check it's you always asks, even
 when it's set to `never`.

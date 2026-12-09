@@ -15,6 +15,7 @@ pub mod claude_code;
 pub mod mcp_clients;
 pub mod command;
 pub mod config;
+pub mod desktop_run;
 pub mod diag;
 pub mod doctor;
 pub mod egress;

@@ -214,6 +214,10 @@ pub fn find<'a>(config: &'a KeyloConfig, token: Option<&str>) -> Option<&'a Acce
     } else {
         token
     };
+    // A run of an app the Keylo app started: its token lives in that app's memory, which vouches for it.
+    if token.starts_with(crate::desktop_run::TOKEN_PREFIX) {
+        return crate::desktop_run::resolve(config, token);
+    }
     if !token.starts_with(TOKEN_PREFIX) {
         return None;
     }
@@ -340,7 +344,7 @@ pub fn hash_of(token: &str) -> String {
     hex::encode(Sha256::digest(token.as_bytes()))
 }
 
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 

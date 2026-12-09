@@ -54,9 +54,22 @@ An [app Keylo starts](/docs/launch-apps/) signs in to services itself, so it has
 can read (`keylo get`, `keylo otp`) what it covers. It is never one of your standing keys, and no
 agent can make one:
 
-- **You approve each start.** Making the key is a policy change, so it takes a fresh check with your
-  verifier. `keylo launch` refuses to run with an access key in its environment, so an agent can't
-  start an app to borrow its reach.
+- **You approve each start.** From a terminal or a shortcut, making the key is a policy change, so
+  it takes a fresh check with your verifier. `keylo launch` refuses to run with an access key in its
+  environment, so an agent can't start an app to borrow its reach.
+- **Except a click in the Keylo app.** Starting the app there is the approval, so it doesn't ask
+  again. The Keylo app can't write the run's key to the signed settings without a fresh check, so it
+  keeps the run's token in memory instead and gives it only to the `keylo launch` it starts. Every
+  `keylo` call with that token asks the Keylo app about it over a local pipe (a Unix socket on macOS
+  and Linux). Before sending the token, `keylo` checks that the process answering is the `keylow`
+  program installed beside it. Keylo doesn't trust the parent process, which any program can fake on
+  Windows. Nothing on disk grants a run, so a program that writes files can't forge one. Quitting
+  the Keylo app ends these runs and locks Keylo.
+- **Shortcuts ask by default.** Any program can run what a shortcut runs. **Shortcuts start apps
+  without asking** (off by default) lets a shortcut get a run from the Keylo app while it's unlocked.
+  That trades a prompt for the risk that a program running as you starts an approved app.
+- **Rides your unlock.** While Keylo is unlocked, the run's reads go through without a prompt. Once
+  Keylo locks, the next read asks you to unlock.
 - **Pinned program.** The app is recorded by full path and the SHA-256 of the file. A changed file
   needs your approval before it starts; another file with the same name never matches.
 - **Command rules bind reads.** A read is checked against the secret's command allowlist with the
@@ -64,7 +77,8 @@ agent can make one:
   names it too.
 - **Short-lived.** The key is revoked when the app exits. If `keylo launch` is killed first, the
   next launch (or opening the **Apps** page) revokes keys whose launcher is gone, and every launch
-  key expires within 30 days.
+  key expires within 30 days. A run started from the Keylo app ends within seconds of its
+  `keylo launch` ending, and when the Keylo app quits.
 - **The limit.** The token lives in the app's environment, so programs the app starts inherit it, and
   other programs running as you can read it from the app's memory. That's the same-user ceiling every
   local secrets manager has.

@@ -169,6 +169,18 @@ export default function SettingsView(props: {
                 zeroLabel="Forever" unit={(n) => (n === 1 ? "day" : "days")} note="0 keeps it forever; up to 10 years"
                 onChange={(n) => setDraft({ ...draft, auditRetentionDays: n })} />
             </div>
+            <label className="switch-row">
+              <span className="switch-text">
+                <strong>Shortcuts start apps without asking</strong>
+                <small className="muted">
+                  {draft.shortcutsStartWithoutAsking
+                    ? "While Keylo is unlocked, any program on this computer can start your apps this way. Each app still gets only its own secrets."
+                    : `Apps you start in Keylo never ask. A shortcut asks for ${info.verifierName} first.`}
+                </small>
+              </span>
+              <input type="checkbox" role="switch" className="switch" checked={!!draft.shortcutsStartWithoutAsking}
+                onChange={(e) => setDraft({ ...draft, shortcutsStartWithoutAsking: e.target.checked })} />
+            </label>
             <div className="form-actions">
               <button className="button" disabled={!dirty} onClick={() => setDraft(saved)}>Undo</button>
               <button className="button primary" disabled={!dirty} onClick={saveSettings}>Save</button>

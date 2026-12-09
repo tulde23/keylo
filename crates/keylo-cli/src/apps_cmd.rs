@@ -7,6 +7,7 @@ use keylo_core::access::{self, AccessKey, ChangePolicy, KeyScope};
 use keylo_core::apps::{self, ConnectedApp};
 use keylo_core::categories::CategoryCatalog;
 use keylo_core::config::KeyloConfig;
+use keylo_core::desktop_run;
 use keylo_core::secrets::{SecretDraft, SecretInfo};
 use keylo_core::eq_ic;
 use keylo_platform::apps as os_apps;
@@ -28,6 +29,17 @@ pub fn apps_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
         "approve" => approve(c, args),
         other => usage!("Unknown 'keylo apps' action '{other}'. Use list, installed, add, set, remove, shortcuts or approve (see keylo help)."),
     }
+}
+
+/// An app Keylo started rides your unlock: while Keylo is unlocked its uses go through without a
+/// prompt; once Keylo locks (by hand, the screen locking, the session running out, or quitting the
+/// Keylo app), the next use asks you to unlock, and the ones after it go through again.
+pub fn ride_unlock(config: &KeyloConfig, key: &AccessKey, what: &str) -> keylo_core::Result<()> {
+    if key.app.is_none() {
+        return Ok(());
+    }
+    let mut gate = keylo_core::gate::AccessGate::new(config);
+    gate.ensure(0, &format!("Unlock Keylo: {} wants to {what}", key.name), false)
 }
 
 /// When an app Keylo launched reads a value, the secret's command rules still apply: the app's
@@ -476,6 +488,8 @@ fn approve(c: &mut Context, args: &Args) -> CliResult<i32> {
 // ------------------------------------------------------------------------------ launch
 
 pub fn launch_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
+    // Shortcuts Keylo rewrote pass --shortcut (see keylo_core::apps::launch_arguments).
+    let from_shortcut = args.flag("shortcut");
     let name = args.positional(0, "app name")?;
     args.throw_on_unknown(Some(1))?;
     if access::is_present_in_environment() || keylo_core::gate::is_sealed_context() {
@@ -492,18 +506,33 @@ pub fn launch_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     }
     let now = apps::fingerprint(Path::new(&app.program))?;
     let changed = now != app.fingerprint;
-    if changed {
-        info(&color::yellow(&format!("{} changed since you approved it (an update?). Approve this version to start it.", app.program)));
-        c.mutate_guard(&format!("start '{}': its program changed since you approved it. Allow this version?", app.name))?;
-        c.config.apps[i].fingerprint = now;
-    } else {
-        c.mutate_guard(&format!("start '{}', which may use {}", app.name, scope_text(&app)))?;
-    }
-    let (key, token) = app.launch_key(std::process::id());
-    let key_id = key.id.clone();
-    c.config.access_keys.push(key);
-    c.config.save()?;
-    let _ = access::audit("launch", &[], c.config.access_keys.iter().find(|k| k.id == key_id), "you (cli)");
+
+    // A start the Keylo app vouches for skips the approval: you started it there (the click is the
+    // consent), or a shortcut did while Keylo is unlocked and you allowed that. A changed program
+    // never does. The run's key then lives in the Keylo app's memory, not in the config.
+    let run = if changed { None } else { vouched_run(&app, from_shortcut) };
+
+    let (token, key, via) = match run {
+        Some((token, run)) => {
+            let Some(key) = desktop_run::key_for(&c.config, &token, &run) else { fail!("{} was removed from Keylo.", app.name) };
+            (token, key, if from_shortcut { "shortcut" } else { "you (app)" })
+        }
+        None => {
+            if changed {
+                info(&color::yellow(&format!("{} changed since you approved it (an update?). Approve this version to start it.", app.program)));
+                c.mutate_guard(&format!("start '{}': its program changed since you approved it. Allow this version?", app.name))?;
+                c.config.apps[i].fingerprint = now;
+            } else {
+                c.mutate_guard(&format!("start '{}', which may use {}", app.name, scope_text(&app)))?;
+            }
+            let (key, token) = app.launch_key(std::process::id());
+            c.config.access_keys.push(key.clone());
+            c.config.save()?;
+            (token, key, "you (cli)")
+        }
+    };
+    let stored = c.config.access_keys.iter().any(|k| k.id == key.id);
+    let _ = access::audit("launch", &[], Some(&key), via);
 
     detach_console();
     // Windows: started with the taskbar ID its shortcuts carry, so it groups under a pinned one.
@@ -513,11 +542,14 @@ pub fn launch_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
         &app.program,
         &args.rest,
         &[(access::ENVIRONMENT_VARIABLE, token.as_str()), ("KEYLO_APP", app.name.as_str()), ("KEYLO_EXE", me.as_str())],
-        &["KEYLO_SHELL_KEY", keylo_core::gate::SEALED_ENV],
+        &["KEYLO_SHELL_KEY", keylo_core::gate::SEALED_ENV, desktop_run::RUN_ENV],
         app_id.as_deref(),
     );
-    // The run is over: its key goes, whatever happened.
-    let _ = c.config.revoke_key(&key_id);
+    // The run is over: its key goes, whatever happened. (A run the Keylo app holds ends there when
+    // this process does.)
+    if stored {
+        let _ = c.config.revoke_key(&key.id);
+    }
     match result {
         Ok(code) => Ok(code),
         Err(e) => {
@@ -529,6 +561,28 @@ pub fn launch_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             fail!("{message}")
         }
     }
+}
+
+/// The run the Keylo app vouches for, if any: the one it made when you started the app there
+/// (`KEYLO_DESKTOP_RUN`), or, from a shortcut, a new one when "Shortcuts start apps without asking"
+/// is on and Keylo is unlocked. A start from a terminal or an agent gets none, and asks.
+fn vouched_run(app: &ConnectedApp, from_shortcut: bool) -> Option<(String, desktop_run::RunInfo)> {
+    use desktop_run::{ask, Request};
+    if let Some(token) = std::env::var(desktop_run::RUN_ENV).ok().filter(|t| !t.trim().is_empty()) {
+        let answer = ask(&Request::Claim { token: token.clone(), app_id: app.id.clone() });
+        return match answer {
+            Some(a) if a.ok => a.run.map(|r| (token, r)),
+            _ => {
+                info("keylo: Keylo couldn't confirm this start; asking instead.");
+                None
+            }
+        };
+    }
+    if !from_shortcut || !desktop_run::shortcuts_start_without_asking(&KeyloConfig::load().ok()?) {
+        return None;
+    }
+    let a = ask(&Request::Start { app_id: app.id.clone() }).filter(|a| a.ok)?;
+    Some((a.token?, a.run?))
 }
 
 /// Started from a shortcut, keylo has a console window of its own: let it go, so only the app shows.

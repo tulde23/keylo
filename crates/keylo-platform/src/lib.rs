@@ -8,6 +8,8 @@ mod crypto_compat;
 /// Keylo's own processes on this computer (the app's Agents page lists and stops them).
 pub mod apps;
 pub mod processes;
+/// The channel between `keylo` and the Keylo app, for runs of apps the app started.
+pub mod desktop_link;
 /// Programs' own icons, for the Apps page.
 pub mod app_icons;
 // The SQLite vault: Windows, macOS and phones always, Linux for the desktop-keyring store (the
@@ -89,6 +91,7 @@ pub mod mobile;
 
 /// Installs this OS's platform as Keylo's.
 pub fn install() {
+    keylo_core::desktop_run::set_transport(desktop_link::request);
     #[cfg(windows)]
     keylo_core::platform::install(Box::new(WindowsPlatform::new()));
     #[cfg(target_os = "linux")]

@@ -330,6 +330,8 @@ export interface Settings {
   auditRetentionDays: number;
   /** Types whose secrets are Keylo app only unless a secret says otherwise. */
   appOnlyTypes?: string[] | null;
+  /** Shortcuts start apps without asking while Keylo is unlocked. Off by default. */
+  shortcutsStartWithoutAsking?: boolean | null;
 }
 
 export type KeyScope = "selected" | "all";

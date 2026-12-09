@@ -409,6 +409,7 @@ impl Context {
                 if op == SecretOperation::Get {
                     apps_cmd::check_app_read(&self.config, &key, secrets)?;
                 }
+                apps_cmd::ride_unlock(&self.config, &key, what)?;
                 access::audit(op.as_str(), logged, Some(&key), if key.app.is_some() { "app" } else { "access key" })?;
                 return Ok(());
             }
@@ -2798,6 +2799,7 @@ fn config_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
         println!("clipboard-seconds     {}", cfg.clipboard_seconds);
         let days = if cfg.audit_retention_days == 0 { "forever".to_string() } else { cfg.audit_retention_days.to_string() };
         println!("audit-days            {days}");
+        println!("shortcut-start        {}", if keylo_core::desktop_run::shortcuts_start_without_asking(cfg) { "no-ask" } else { "ask" });
         return Ok(0);
     };
     let Some(value) = value else { usage!("Missing value for {key}.") };
@@ -2838,7 +2840,20 @@ fn config_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
                 }
             }
         }
-        _ => usage!("Settings: hello, session-minutes, change-window-minutes, clipboard-seconds, audit-days."),
+        "shortcut-start" => {
+            let on = match value.to_lowercase().as_str() {
+                "no-ask" => true,
+                "ask" => false,
+                _ => usage!("shortcut-start must be ask (the default) or no-ask."),
+            };
+            if on {
+                info(&color::yellow(
+                    "While Keylo is unlocked, any program on this computer can now start an app you added without asking. It gets only that app's secrets, and only if the app's program hasn't changed.",
+                ));
+            }
+            keylo_core::desktop_run::set_shortcuts_start_without_asking(&mut c.config, on);
+        }
+        _ => usage!("Settings: hello, session-minutes, change-window-minutes, clipboard-seconds, audit-days, shortcut-start."),
     }
     c.config.save()?;
     c.gate.lock();

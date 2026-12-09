@@ -117,7 +117,7 @@ Egress allowlist: limit where call_with_secrets may send the secret. RULE is hos
 keylo set|edit NAME --allow-command RULE... | --command-service ID... | --allow-command-clear
 ```
 
-Command allowlist: limit which commands run_with_secrets may hand the secret to. RULE is a program name with optional leading args, e.g. 'aws', 'git push'. A limited secret only runs as a single command (no pipes or chaining), started directly rather than through a shell, by a program name on PATH. --command-service fills in a known service's CLI (see 'keylo services')
+Command allowlist: limit which commands run_with_secrets may hand the secret to. RULE is a program name with optional leading args, e.g. 'aws', 'git push'. A limited secret only runs as a single command (no pipes or chaining), started directly rather than through a shell, by a program name on PATH. The program is pinned to where it resolved when you set the rule (a move asks you again), a copy planted ahead of it on PATH is refused, and options that make it run another program (git -c, ssh -o ProxyCommand, npm --script-shell…) are refused. --command-service fills in a known service's CLI (see 'keylo services')
 
 ### `keylo mv`
 
@@ -151,7 +151,7 @@ Delete a secret
 keylo run --env VAR=NAME [--file VAR=NAME]... [--reveal] -- CMD [ARGS] | --check
 ```
 
-Run CMD with secrets as environment variables; --file writes one to a temp file and sets VAR to its path. Secret values are redacted from the output; --reveal shows them (warned and audited; never for an access key). --check confirms each value arrives without running anything
+Run CMD with secrets as environment variables; --file writes one to a temp file and sets VAR to its path. Secret values are redacted from the output; --reveal shows them (warned and audited; never for an access key). --check confirms each value arrives without running anything. Started by an AI agent (or with no terminal), it asks for a fresh check instead of riding your unlock
 
 NAME:FIELD maps one field (prod-db:password); NAME@ENV picks a per-environment link
 
@@ -319,7 +319,7 @@ Remove an app: its shortcuts are put back, and a run in progress loses access
 keylo launch NAME [-- ARGS]
 ```
 
-Start an app with a key for this run only (asks your identity check first; a changed program asks you to approve the new version). The app reads values with keylo get / keylo otp, hands them to programs with keylo run and calls APIs with keylo call. The key ends when the app closes
+Start an app with a key for this run only (asks your identity check first; a changed program asks you to approve the new version). Starting it from the Keylo app doesn't ask: the click is your approval. The app reads values with keylo get / keylo otp, hands them to programs with keylo run and calls APIs with keylo call, without asking while Keylo is unlocked; once Keylo locks, the next one asks you to unlock. The key ends when the app closes
 
 ### `keylo call`
 
@@ -373,15 +373,39 @@ Start syncing: a new vault in a folder your devices share
 keylo sync join FOLDER [--name N]
 ```
 
-Join from another device (asks for the code)
+Join from another device (asks for the code), then wait for approval
+
+### `keylo sync code`
+
+Make a one-time join code for a new device (works for 24 hours)
+
+### `keylo sync approve`
+
+```
+keylo sync approve [DEVICE]
+```
+
+Approve a device that asked to join (your identity check)
+
+### `keylo sync remove`
+
+```
+keylo sync remove DEVICE
+```
+
+Remove a device, or turn one down; the others switch to a new key (your identity check)
 
 ### `keylo sync`
 
 ```
-keylo sync rename NAME | forget DEVICE | leave
+keylo sync rename NAME | leave
 ```
 
-Manage the sync set
+Rename this device, or stop syncing on it
+
+### `keylo sync backup-password`
+
+Show the password of the backups sync makes before deleting secrets (your identity check)
 
 ### `keylo sync`
 
@@ -483,6 +507,14 @@ keylo policy protect [--force]
 
 Sign Keylo's settings with your approval (your identity check)
 
+### `keylo policy off`
+
+```
+keylo policy off [--yes]
+```
+
+Turn settings protection off (your identity check); deleting its files or key doesn't
+
 ## Vault and session
 
 ### `keylo unlock | lock | status | version`
@@ -524,10 +556,10 @@ Master passphrase for the vault, on top of your OS account (needed on a copied d
 ### `keylo config`
 
 ```
-keylo config hello session|always|never | session-minutes N | clipboard-seconds N | audit-days N|forever
+keylo config hello session|always|never | session-minutes N | change-window-minutes N | clipboard-seconds N | audit-days N|forever | shortcut-start ask|no-ask
 ```
 
-Change settings
+Change settings. change-window-minutes: after you approve a change to a secret with your identity check, more changes to secrets go through without asking for N minutes (default 1, 0 asks every time). shortcut-start: whether an app's shortcuts start it without asking while Keylo is unlocked and the Keylo app is open (default ask; with no-ask, any program on this computer could start your apps that way). Changes to allowlists, access keys and settings always ask
 
 ### `keylo update`
 
