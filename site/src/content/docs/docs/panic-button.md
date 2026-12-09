@@ -35,6 +35,20 @@ It works in three steps.
 <figcaption>Cut off, remove devices, then change passwords in order. Only the last step undoes a leak.</figcaption>
 </figure>
 
+## Preview the plan first
+
+You can see what you'd change without cutting anything off. Pick what might be exposed (say, your
+Gmail address) and choose **Preview the plan**. Keylo asks you to confirm it's you, because it
+compares your passwords, then shows the ranked list from step 3. Nothing is revoked, locked or
+removed.
+
+Use it ahead of time to:
+
+- Check the order, and fix any account that's the wrong kind. Kinds you pick are kept.
+- Spot accounts that fell to **Other** because Keylo couldn't tell what they are. Adding the website
+  to the login fixes that too.
+- Try the **Change password** links.
+
 ## 1. Cut off access
 
 Pick what you think was exposed, then choose **Cut off access now** and confirm it's you. Keylo:

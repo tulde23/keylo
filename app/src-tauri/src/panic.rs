@@ -17,7 +17,7 @@ use serde_json::Value;
 use tauri::{AppHandle, Emitter, State, WebviewWindow};
 use zeroize::Zeroizing;
 
-use crate::commands::{confirm_always, err, require_unlocked, Res};
+use crate::commands::{confirm_always, ensure, err, require_unlocked, Res};
 use crate::AppState;
 
 #[derive(Serialize)]
@@ -149,18 +149,32 @@ pub async fn panic_plan(state: State<'_, AppState>, exposure: Option<Exposure>) 
             None => panic_plan::load(&dir),
         };
         let Some(progress) = progress else { return Ok(None) };
-        let store = SecretStore::default();
-        let secrets = store.list().map_err(err)?;
-        let types = SecretTypeCatalog::default().all().map_err(err)?;
-        let settings = AccountSettings::load(&dir);
-        let changed = BTreeMap::new();
-        let inputs = Inputs { secrets: &secrets, settings: &settings, types: &types, password_changed: &changed, progress: Some(&progress), now: Utc::now() };
-        let mut read = panic_plan::store_passwords(&store, &types);
-        let plan = panic_plan::build(&progress.exposure, &inputs, &mut read).map_err(err)?;
-        Ok(Some(with_words(&plan)))
+        rank(&progress.exposure, Some(&progress)).map(Some)
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// What the plan would be for `exposure`, without cutting anything off or saving anything. It
+/// compares every password (in memory), so it asks for the identity check, like Doctor.
+#[tauri::command]
+pub async fn panic_preview(window: WebviewWindow, state: State<'_, AppState>, exposure: Exposure) -> Res<Value> {
+    ensure(&window, &state, "Keylo: preview the panic plan", true).await?;
+    tauri::async_runtime::spawn_blocking(move || rank(&exposure, None)).await.map_err(|e| e.to_string())?
+}
+
+/// Builds the ranked plan from the vault as it is now; `progress` supplies the done marks.
+fn rank(exposure: &Exposure, progress: Option<&panic_plan::Progress>) -> Res<Value> {
+    let dir = keylo_core::paths::data_dir();
+    let store = SecretStore::default();
+    let secrets = store.list().map_err(err)?;
+    let types = SecretTypeCatalog::default().all().map_err(err)?;
+    let settings = AccountSettings::load(&dir);
+    let changed = BTreeMap::new();
+    let inputs = Inputs { secrets: &secrets, settings: &settings, types: &types, password_changed: &changed, progress, now: Utc::now() };
+    let mut read = panic_plan::store_passwords(&store, &types);
+    let plan = panic_plan::build(exposure, &inputs, &mut read).map_err(err)?;
+    Ok(with_words(&plan))
 }
 
 /// The plan for the window, each row's reasons also as sentences (`why`), and each kind's label.

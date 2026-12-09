@@ -161,6 +161,7 @@ fn main() {
             panic::panic_rekey,
             panic::panic_finish,
             panic::panic_plan,
+            panic::panic_preview,
             panic::panic_mark,
             panic::panic_set_kind,
             panic::panic_kinds,

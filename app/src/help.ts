@@ -58,7 +58,7 @@ export const HELP = {
   },
   "security.panic": {
     title: "Panic button",
-    text: "For when you think an account, a device or your vault was exposed. Cut off every agent and app now, remove your other devices, replace the vault key when you lock, and change the passwords that matter most, in order.",
+    text: "For when you think an account, a device or your vault was exposed. Cut off every agent and app now, remove your other devices, replace the vault key when you lock, and change the passwords that matter most, in order. Preview the plan first to see the list without changing anything.",
     doc: "panic-button",
   },
   "security.doctor": {
