@@ -211,6 +211,17 @@ export default function SyncSection({ run, verifierName }: { run: Run; verifierN
         {!phoneReachable(status.folder) && (
           <p className="muted small-text sync-phone-hint"><Smartphone size={13} aria-hidden /> Keylo on your phone can't reach this folder. Phones sync through Google Drive or iCloud Drive.</p>
         )}
+        <div className="sync-card-foot">
+          {trusted && (
+            <span className="small-text">
+              <KeyRound size={13} aria-hidden /> Password for copies of deleted secrets{" "}
+              <button className="link-button" onClick={() => setDialog("backup")}>Show…</button>
+            </span>
+          )}
+          <button className="link-button danger-link small-text" onClick={() => setDialog("leave")}>
+            <LogOut size={13} aria-hidden /> Stop syncing on this device…
+          </button>
+        </div>
       </section>
 
       <section className="card">
@@ -282,23 +293,6 @@ export default function SyncSection({ run, verifierName }: { run: Run; verifierN
 
       <HowSyncWorks />
 
-      {trusted && (
-        <section className="card sync-leave">
-          <div>
-            <strong>Backup password</strong>
-            <p className="muted small-text">Before sync deletes secrets on every device, Keylo backs them up here. Restore a backup from Settings → Backup with this password.</p>
-          </div>
-          <button className="button" onClick={() => setDialog("backup")}><KeyRound size={15} /> Show…</button>
-        </section>
-      )}
-
-      <section className="card sync-leave">
-        <div>
-          <strong>Stop syncing on this device</strong>
-          <p className="muted small-text">Secrets stay here and on your other devices. Changes just stop flowing.</p>
-        </div>
-        <button className="button danger" onClick={() => setDialog("leave")}><LogOut size={15} /> Stop syncing…</button>
-      </section>
 
       {target?.action === "approve" && (
         <Modal title={`Approve ${target.device.name}?`} onClose={() => setTarget(null)}
@@ -587,11 +581,12 @@ function BackupPasswordDialog({ run, verifierName, onClose }: { run: Run; verifi
     if (p) setPassword(p);
   };
   return (
-    <Modal title="Backup password" onClose={onClose}
+    <Modal title="Password for copies of deleted secrets" onClose={onClose}
       footer={<button className="button primary" onClick={onClose}>Done</button>}>
       <p className="muted">
-        Before sync deletes secrets on every device, Keylo saves a backup of them in the sync-backups folder in its data folder.
-        To restore one, go to Settings → Backup and enter this password.
+        Before sync deletes secrets on every device, each device saves a copy of them in the sync-backups folder in its own
+        data folder. To get them back, go to Settings → Backup, choose the copy, and enter this password. It's not the password
+        of backups you make yourself.
       </p>
       {password ? (
         <div className="password-block">

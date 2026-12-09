@@ -232,9 +232,11 @@ those secrets before it deletes them. Only a deletion you confirmed gets this fa
 one is held on the device that made it.
 
 The backups are in the `sync-backups` folder of [Keylo's data folder](/docs/reference/configuration/).
-Each is a regular Keylo backup: restore it in **Settings → Backup**. Its password is your sync
-**backup password**. Keylo shows it after checking it's you: `keylo sync backup-password`, or in
-**Settings → Sync** in the desktop app or on your phone. If you set up sync before this version, it's the same as your old linking code.
+Each is a regular Keylo backup: restore it in **Settings → Backup**. Its password is the
+**password for copies of deleted secrets**, which every device in your sync group shares. It's not
+the password of backups you make yourself. Keylo shows it after checking it's you:
+`keylo sync backup-password`, or **Show…** at the bottom of the Sync card in **Settings → Sync** in
+the desktop app, or in Settings → Sync on your phone. If you set up sync before this version, it's the same as your old linking code.
 
 ## Removing a device
 
@@ -245,7 +247,7 @@ There are two ways a device stops syncing:
   a new vault key that only your other devices get. The removed device keeps the secrets it already
   had, but it can't read anything new. Its next sync says it was removed. Join codes that haven't
   been used stop working too. Removing a device that's waiting to join turns it down.
-- **Stop syncing on this device.** Choose **Stop syncing…** at the bottom of **Settings → Sync**, or
+- **Stop syncing on this device.** Choose **Stop syncing on this device…** at the bottom of the Sync card in **Settings → Sync**, or
   `keylo sync leave`. This device leaves the list, and its secrets stay. The key doesn't change.
 
 When you lose a device or stop trusting it, remove it from another device. Then change the passwords

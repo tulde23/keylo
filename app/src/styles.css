@@ -2521,3 +2521,8 @@ body, .detail-pane, .list-pane, .home, .page, .agents-view { background-image: v
 /* Wide enough for the whole password on one line; on a narrow window it wraps instead. */
 .modal:has(.password-block) { width: max-content; max-width: min(900px, 100%); }
 @media (max-width: 880px) { .password-block code { white-space: normal; overflow-wrap: anywhere; } }
+
+/* Settings → Sync: the card's quiet footer (deleted-secret copies, stop syncing). */
+.sync-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.sync-card-foot svg { vertical-align: -2px; }
+.danger-link { color: var(--danger); }
