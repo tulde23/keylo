@@ -1,12 +1,13 @@
 /**
- * Settings → Sync: syncing this device with your computer, through the folder Keylo on the computer
- * already syncs with (in Google Drive or iCloud Drive). Optional: Keylo works without it.
+ * Settings → Sync: syncing this device with your other devices, through a folder in Google Drive or
+ * iCloud Drive. Optional: Keylo works without it.
  *
- * Not set up: three short steps, then join (scan the computer's QR code or paste its code, choose
- * the same folder). Joined: waiting until a device that already syncs approves this one. Set up:
- * how the last sync went, Sync now, the mass-deletion guard's review, looser rules held for review,
- * the devices (approve or turn down one asking to join, remove one), the backup password, and
- * stopping.
+ * Not set up: join devices that already sync (scan a computer's QR code or enter the code another
+ * device shows, choose the same folder), or start syncing here (choose an empty folder), so someone
+ * with only phones can sync. Joined: waiting until a device that already syncs approves this one.
+ * Set up: how the last sync went, Sync now, the mass-deletion guard's review, looser rules held for
+ * review, the devices (approve or turn down one asking to join, remove one), a join code to add a
+ * device (text only: the phone has no QR code renderer), the backup password, and stopping.
  */
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
@@ -139,8 +140,35 @@ export default function SyncScreen() {
 
 // --------------------------------------------------------------------------- not set up
 
+/** How this device starts syncing: join devices that already sync, or be the first one. */
+type Mode = 'join' | 'start';
+
+function Choice({ title, detail, selected, first, onPress, testID }: { title: string; detail: string; selected: boolean; first?: boolean; onPress: () => void; testID?: string }) {
+  const t = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityState={{ selected }}
+      testID={testID}
+      style={({ pressed }) => [
+        { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
+        !first && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border },
+        pressed && { backgroundColor: t.accentSoft },
+      ]}
+    >
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={{ color: t.text, fontSize: 16, fontWeight: '600' }}>{title}</Text>
+        <Para t={t} small>{detail}</Para>
+      </View>
+      <View style={[styles.radio, { borderColor: selected ? t.accent : t.border }]}>{selected && <View style={[styles.radioDot, { backgroundColor: t.accent }]} />}</View>
+    </Pressable>
+  );
+}
+
 function SetUp({ initialCode, onJoined }: { initialCode?: string; onJoined: () => void }) {
   const t = useTheme();
+  const [mode, setMode] = useState<Mode | undefined>(initialCode ? 'join' : undefined);
   const [code, setCode] = useState(initialCode ?? '');
   const [codeError, setCodeError] = useState<string>();
   const [loc, setLoc] = useState<engine.SyncLocation>();
@@ -152,7 +180,10 @@ function SetUp({ initialCode, onJoined }: { initialCode?: string; onJoined: () =
   const [folderNote, setFolderNote] = useState<string>();
 
   useEffect(() => {
-    if (initialCode) setCode(initialCode);
+    if (initialCode) {
+      setCode(initialCode);
+      setMode('join');
+    }
   }, [initialCode]);
 
   const validCode = (() => {
@@ -173,6 +204,11 @@ function SetUp({ initialCode, onJoined }: { initialCode?: string; onJoined: () =
     }
   };
 
+  const choose = (m: Mode) => {
+    setMode(m);
+    setError(undefined);
+  };
+
   const chooseFolder = async () => {
     setError(undefined);
     setFolderNote(undefined);
@@ -191,12 +227,16 @@ function SetUp({ initialCode, onJoined }: { initialCode?: string; onJoined: () =
     setBrowsing(true);
   };
 
+  const ready = mode === 'start' ? !!loc : !!validCode && !!loc;
+
   const go = async () => {
-    if (!validCode || !loc) return;
+    if (!ready || !loc) return;
     setBusy(true);
     setError(undefined);
     try {
-      await engine.join(loc, validCode, name.trim() || DEFAULT_NAME);
+      const deviceName = name.trim() || DEFAULT_NAME;
+      if (mode === 'start') await engine.create(loc, deviceName);
+      else await engine.join(loc, validCode!, deviceName);
       onJoined();
     } catch (e) {
       setError(errorText(e));
@@ -209,84 +249,125 @@ function SetUp({ initialCode, onJoined }: { initialCode?: string; onJoined: () =
   return (
     <>
       <View style={{ gap: 6 }}>
-        <Text style={{ color: t.text, fontSize: 22, fontWeight: '700' }}>Sync with your computer</Text>
+        <Text style={{ color: t.text, fontSize: 22, fontWeight: '700' }}>Sync your devices</Text>
         <Para t={t}>
-          Optional: Keylo works on its own. If you use Keylo on a computer, this device can share its secrets, through the same folder in Google Drive or iCloud
-          Drive. Everything in it is encrypted; only your devices can read it.
+          Optional: Keylo works on its own. Sync shares your secrets between your phones, tablets and computers, through a folder in Google Drive or iCloud Drive.
+          Everything in it is encrypted; only your devices can read it.
         </Para>
       </View>
 
-      <Card>
-        <Step n={1} title="On your computer: turn sync on">
-          <Para t={t} small>
-            In Keylo, Settings → Sync → Start syncing, with a folder inside Google Drive (Google Drive for desktop, e.g. "G:\My Drive\Keylo") or iCloud Drive (iCloud for
-            Windows, or a Mac's iCloud Drive).
-          </Para>
-          <Para t={t} small>
-            Already syncing through a folder somewhere else? This device can only reach a folder in Google Drive or iCloud Drive.
-          </Para>
-        </Step>
-        <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: t.border }} />
-        <Step n={2} title="On your computer: show the QR code">
-          <Para t={t} small>Settings → Sync → Add a device → the QR code tab.</Para>
-        </Step>
-        <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: t.border }} />
-        <Step n={3} title="On this device: scan it, then choose the folder">
-          <Para t={t} small>
-            {Platform.OS === 'ios'
-              ? 'Scan the code (or paste the linking code), then pick the same folder in the Files picker. If it\'s in Google Drive, install the Google Drive app first so the folder shows up in Files.'
-              : 'Scan the code (or paste the linking code), then sign in with Google and pick the same folder.'}
-          </Para>
-        </Step>
-      </Card>
-
-      <Card title="LINKING CODE">
-        <View style={{ padding: 14, gap: 10 }}>
-          <Button title={validCode ? 'Scan again' : 'Scan the QR code'} icon="qr" onPress={() => setScanning(true)} kind={validCode ? 'secondary' : 'primary'} />
-          <TextInput
-            value={code}
-            onChangeText={(v) => {
-              setCode(v);
-              setCodeError(undefined);
-            }}
-            onBlur={checkCode}
-            placeholder="Or paste the code: ABCD-EFGH-…"
-            placeholderTextColor={t.muted}
-            autoCapitalize="characters"
-            autoCorrect={false}
-            style={[styles.input, { color: t.text, borderColor: t.border, backgroundColor: t.bg }]}
-            accessibilityLabel="Linking code"
-            testID="sync-code"
-          />
-          {validCode && <Text style={{ color: t.accent, fontSize: 14 }}>✓ Code accepted</Text>}
-          {codeError && <Notice text={codeError} kind="danger" />}
-        </View>
-      </Card>
-
-      <Card title="THE FOLDER" footer={`The folder Keylo on your computer syncs through, ${where}.`}>
-        <Row first label="Folder" value={loc ? engine.locationLabel(loc) : Platform.OS === 'ios' ? 'Choose in Files…' : 'Choose in Google Drive…'} onPress={chooseFolder} />
-        {__DEV__ && Platform.OS === 'android' && (
-          <Row label="Debug: folder on this device" value="sync-test" onPress={() => setLoc(engine.phoneTestFolder())} />
-        )}
-      </Card>
-      {folderNote && <Notice text={folderNote} />}
-
-      <Card title="THIS DEVICE'S NAME" footer="How your other devices list this device.">
-        <TextInput
-          value={name}
-          onChangeText={setName}
-          maxLength={40}
-          style={[styles.row, { color: t.text, fontSize: 16 }]}
-          accessibilityLabel="This device's name"
+      <Card title="HOW TO START">
+        <Choice
+          first
+          title="Join my other devices"
+          detail="Keylo on another device already syncs."
+          selected={mode === 'join'}
+          onPress={() => choose('join')}
+          testID="sync-mode-join"
+        />
+        <Choice
+          title="Start syncing here"
+          detail={`This ${THIS_KIND} is the first. You add your other devices later.`}
+          selected={mode === 'start'}
+          onPress={() => choose('start')}
+          testID="sync-mode-start"
         />
       </Card>
 
-      <Para t={t} small>
-        After you join, approve this {THIS_KIND} on your computer (Settings → Sync). Then secrets already on this device are kept and sent to your other devices. If
-        your computer has a different secret with the same name, the computer's is used and this device's is kept as "… (conflict …)".
-      </Para>
-      {error && <Notice text={error} kind="danger" />}
-      <Button title="Join" icon="sync" onPress={go} busy={busy} testID="sync-join" style={!validCode || !loc ? { opacity: 0.5 } : undefined} />
+      {mode === 'join' && (
+        <>
+          <Card>
+            <Step n={1} title="On a device that syncs: show a code">
+              <Para t={t} small>
+                In Keylo, open Settings → Sync → Add a device. A computer shows a QR code and a code. A phone shows the code only.
+              </Para>
+              <Para t={t} small>
+                This device can only reach a folder in Google Drive or iCloud Drive. If your devices sync through a folder somewhere else, this one can't join it.
+              </Para>
+            </Step>
+            <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: t.border }} />
+            <Step n={2} title="On this device: enter the code, then choose the folder">
+              <Para t={t} small>
+                {Platform.OS === 'ios'
+                  ? 'Scan the QR code, or type or paste the code. Then pick the same folder in the Files picker. If it\'s in Google Drive, install the Google Drive app first so the folder shows up in Files.'
+                  : 'Scan the QR code, or type or paste the code. Then sign in with Google and pick the same folder.'}
+              </Para>
+            </Step>
+          </Card>
+
+          <Card title="JOIN CODE">
+            <View style={{ padding: 14, gap: 10 }}>
+              <Button title={validCode ? 'Scan again' : 'Scan the QR code'} icon="qr" onPress={() => setScanning(true)} kind={validCode ? 'secondary' : 'primary'} />
+              <TextInput
+                value={code}
+                onChangeText={(v) => {
+                  setCode(v);
+                  setCodeError(undefined);
+                }}
+                onBlur={checkCode}
+                placeholder="Or type the code: ABCD-EFGH-…"
+                placeholderTextColor={t.muted}
+                autoCapitalize="characters"
+                autoCorrect={false}
+                style={[styles.input, { color: t.text, borderColor: t.border, backgroundColor: t.bg }]}
+                accessibilityLabel="Join code"
+                testID="sync-code"
+              />
+              {validCode && <Text style={{ color: t.accent, fontSize: 14 }}>✓ Code accepted</Text>}
+              {codeError && <Notice text={codeError} kind="danger" />}
+            </View>
+          </Card>
+        </>
+      )}
+
+      {mode && (
+        <>
+          <Card
+            title="THE FOLDER"
+            footer={
+              mode === 'join'
+                ? `The folder your other devices sync through, ${where}.`
+                : `An empty folder ${where}, for Keylo's sync files. Your other devices join through it later.`
+            }
+          >
+            <Row first label="Folder" value={loc ? engine.locationLabel(loc) : Platform.OS === 'ios' ? 'Choose in Files…' : 'Choose in Google Drive…'} onPress={chooseFolder} />
+            {__DEV__ && Platform.OS === 'android' && (
+              <Row label="Debug: folder on this device" value="sync-test" onPress={() => setLoc(engine.phoneTestFolder())} />
+            )}
+          </Card>
+          {folderNote && <Notice text={folderNote} />}
+
+          <Card title="THIS DEVICE'S NAME" footer="How your other devices list this device.">
+            <TextInput
+              value={name}
+              onChangeText={setName}
+              maxLength={40}
+              style={[styles.row, { color: t.text, fontSize: 16 }]}
+              accessibilityLabel="This device's name"
+            />
+          </Card>
+
+          {mode === 'join' ? (
+            <Para t={t} small>
+              After you join, approve this {THIS_KIND} on the device that showed the code (Settings → Sync). Then secrets already on this device are kept and sent to
+              your other devices. If another device has a different secret with the same name, that one is used and this device's is kept as "… (conflict …)".
+            </Para>
+          ) : (
+            <Para t={t} small>
+              Keylo starts syncing in this folder, with this {THIS_KIND} as the first device. To add another device, come back here and tap Add a device.
+            </Para>
+          )}
+          {error && <Notice text={error} kind="danger" />}
+          <Button
+            title={mode === 'join' ? 'Join' : 'Start syncing'}
+            icon="sync"
+            onPress={go}
+            busy={busy}
+            testID={mode === 'join' ? 'sync-join' : 'sync-start'}
+            style={!ready ? { opacity: 0.5 } : undefined}
+          />
+        </>
+      )}
 
       <Scanner
         visible={scanning}
@@ -299,6 +380,7 @@ function SetUp({ initialCode, onJoined }: { initialCode?: string; onJoined: () =
       />
       {browsing && (
         <DriveBrowser
+          purpose={mode ?? 'join'}
           onClose={() => setBrowsing(false)}
           onPick={(l) => {
             setLoc(l);
@@ -322,6 +404,7 @@ function Synced({ state, reload, changed }: { state: engine.PhoneSyncState; relo
   const [name, setName] = useState(status.deviceName);
   const [browsing, setBrowsing] = useState(false);
   const [backupPassword, setBackupPassword] = useState<string>();
+  const [joinCode, setJoinCode] = useState<string>();
   const nav = useNavigation<NativeStackNavigationProp<Routes>>();
   const session = useSession();
   const held = heldCount();
@@ -330,12 +413,15 @@ function Synced({ state, reload, changed }: { state: engine.PhoneSyncState; relo
   useEffect(() => setName(status.deviceName), [status.deviceName]);
   // Hidden again when you leave or Keylo locks.
   useEffect(() => {
-    if (!session.unlocked) setBackupPassword(undefined);
+    if (!session.unlocked) {
+      setBackupPassword(undefined);
+      setJoinCode(undefined);
+    }
   }, [session.unlocked]);
 
   /** The sync backup password, after checking it's you (as on the desktop). */
   const showBackupPassword = async () => {
-    const auth = await authenticate('Show the sync backup password');
+    const auth = await authenticate('Show the password for copies of deleted secrets');
     if (!auth.ok) {
       if (!auth.canceled) setError(auth.message);
       return;
@@ -345,6 +431,16 @@ function Synced({ state, reload, changed }: { state: engine.PhoneSyncState; relo
     } catch (e) {
       setError(errorText(e));
     }
+  };
+
+  /** A join code for one more device, after checking it's you (as on the desktop). */
+  const showJoinCode = async () => {
+    const auth = await authenticate('Show a code to add a device to sync');
+    if (!auth.ok) {
+      if (!auth.canceled) setError(auth.message);
+      return;
+    }
+    await act('code', async () => setJoinCode(await engine.joinCode()));
   };
 
   const act = async (what: string, f: () => Promise<unknown>) => {
@@ -595,12 +691,37 @@ function Synced({ state, reload, changed }: { state: engine.PhoneSyncState; relo
 
       {trusted && (
         <Card
-          title="BACKUP PASSWORD"
-          footer="Before sync deletes secrets on every device, Keylo saves a backup of them. This password opens those backups. It's the same on all your devices."
+          title="ADD A DEVICE"
+          footer={`The code works for one device, for a day. The device that uses it waits until you approve it here. Anyone with the code still needs your approval.`}
+        >
+          {joinCode ? (
+            <View style={{ padding: 14, gap: 10 }}>
+              <Para t={t} small>
+                On the other device, open Keylo's sync settings and choose to join. Type this code there (or copy it here), and choose the same folder:{' '}
+                {state.location ? engine.locationLabel(state.location) : status.location}. Then approve the device in the list above.
+              </Para>
+              <Text selectable={false} style={[styles.code, { color: t.text }]} accessibilityLabel={`Join code ${joinCode}`} testID="sync-join-code">
+                {joinCode}
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <Button title="Copy" icon="copy" kind="secondary" style={{ flex: 1 }} onPress={() => copySecret(joinCode, session.settings.clipboardClearSeconds)} />
+                <Button title="Hide" icon="eyeOff" kind="secondary" style={{ flex: 1 }} onPress={() => setJoinCode(undefined)} />
+              </View>
+            </View>
+          ) : (
+            <Row first label="Join code" value={busy === 'code' ? 'Making…' : 'Show…'} onPress={() => void showJoinCode()} />
+          )}
+        </Card>
+      )}
+
+      {trusted && (
+        <Card
+          title="COPIES OF DELETED SECRETS"
+          footer="Before sync deletes secrets on every device, Keylo saves a copy of them. This password opens those copies. It's the same on all your devices, and it changes when a device is removed."
         >
           {backupPassword ? (
             <View style={{ padding: 14, gap: 10 }}>
-              <Text selectable={false} style={[styles.code, { color: t.text }]} accessibilityLabel={`Backup password ${backupPassword}`}>
+              <Text selectable={false} style={[styles.code, { color: t.text }]} accessibilityLabel={`Password for copies of deleted secrets ${backupPassword}`}>
                 {backupPassword}
               </Text>
               <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -615,7 +736,7 @@ function Synced({ state, reload, changed }: { state: engine.PhoneSyncState; relo
               </View>
             </View>
           ) : (
-            <Row first label="Backup password" value="Show…" onPress={() => void showBackupPassword()} />
+            <Row first label="Password" value="Show…" onPress={() => void showBackupPassword()} />
           )}
         </Card>
       )}
@@ -717,7 +838,17 @@ interface Level {
   driveId?: string;
 }
 
-function DriveBrowser({ onClose, onPick }: { onClose: () => void; onPick: (loc: DriveLocation) => void }) {
+/** The new folder "Make a folder here" makes: "Keylo", or "Keylo 2"… when that's taken. */
+function newFolderName(taken: Level[]): string {
+  const names = new Set(taken.map((f) => f.name.toLowerCase()));
+  for (let n = 1; ; n++) {
+    const name = n === 1 ? 'Keylo' : `Keylo ${n}`;
+    if (!names.has(name.toLowerCase())) return name;
+  }
+}
+
+/** `purpose`: "join" looks for a folder your devices sync through; "start" for one to start in. */
+function DriveBrowser({ purpose = 'join', onClose, onPick }: { purpose?: Mode; onClose: () => void; onPick: (loc: DriveLocation) => void }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const [api] = useState(() => new DriveApi(true));
@@ -725,8 +856,22 @@ function DriveBrowser({ onClose, onPick }: { onClose: () => void; onPick: (loc: 
   const [items, setItems] = useState<Level[]>();
   const [isSyncFolder, setIsSyncFolder] = useState(false);
   const [error, setError] = useState<string>();
+  const [making, setMaking] = useState(false);
 
   const here = path[path.length - 1];
+
+  const makeFolder = async () => {
+    if (!here || !items) return;
+    setMaking(true);
+    setError(undefined);
+    try {
+      const made = await api.makeFolder(here.id, newFolderName(items));
+      setPath([...path, { id: made.id, name: made.name, driveId: here.driveId }]);
+    } catch (e) {
+      setError(errorText(e));
+    }
+    setMaking(false);
+  };
 
   useEffect(() => {
     let live = true;
@@ -771,13 +916,13 @@ function DriveBrowser({ onClose, onPick }: { onClose: () => void; onPick: (loc: 
         <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: insets.bottom + 24 }}>
           {error && <Notice text={error} kind="danger" />}
           {!items && !error && <ActivityIndicator color={t.accent} style={{ marginTop: 24 }} />}
-          {here && items && (
+          {here && items && purpose === 'join' && (
             <View style={{ gap: 8 }}>
               <Notice
                 text={
                   isSyncFolder
                     ? '✓ This folder holds Keylo\'s sync files.'
-                    : "This folder has no Keylo sync files. Pick the folder you chose on your computer (it holds a file named keylo-sync.json)."
+                    : 'This folder has no Keylo sync files. Pick the folder your other devices sync through (it holds a file named keylo-sync.json).'
                 }
               />
               <Button
@@ -786,6 +931,23 @@ function DriveBrowser({ onClose, onPick }: { onClose: () => void; onPick: (loc: 
                 onPress={() => onPick({ kind: 'google-drive', folderId: here.id, name: here.name, driveId: here.driveId })}
                 testID="drive-use-folder"
               />
+            </View>
+          )}
+          {here && items && purpose === 'start' && (
+            <View style={{ gap: 8 }}>
+              {isSyncFolder ? (
+                <Notice text="This folder already holds Keylo's sync files. To use it, go back and choose Join my other devices. Or pick another folder." />
+              ) : (
+                <>
+                  <Notice text={items.length ? 'Keylo keeps its sync files in this folder. An empty folder is best.' : 'Keylo keeps its sync files in this folder.'} />
+                  <Button
+                    title="Use this folder"
+                    onPress={() => onPick({ kind: 'google-drive', folderId: here.id, name: here.name, driveId: here.driveId })}
+                    testID="drive-use-folder"
+                  />
+                </>
+              )}
+              <Button title={`Make a folder here: ${newFolderName(items)}`} icon="add" kind="secondary" onPress={() => void makeFolder()} busy={making} />
             </View>
           )}
           {items && items.length > 0 && (
@@ -819,6 +981,8 @@ const styles = StyleSheet.create({
   card: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, minHeight: 50 },
   code: { fontSize: 17, lineHeight: 26, letterSpacing: 0.5, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' },
+  radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  radioDot: { width: 12, height: 12, borderRadius: 6 },
   stepDot: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   input: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, paddingHorizontal: 12, minHeight: 46, fontSize: 15, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' },
 });

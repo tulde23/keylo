@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { AppWindow, Bot, Box, Check, Combine, RefreshCw, Server, Stethoscope } from "lucide-react";
 import { api, type DoctorGroup, type DoctorReport, type DoctorUser } from "../api";
 import type { Run } from "../App";
@@ -29,6 +29,38 @@ function namesOf(g: DoctorGroup): string {
   const n = g.members.map((m) => m.name);
   if (n.length <= 2) return n.join(" and ");
   return `${n[0]} and ${n[1]} + ${n.length - 2} more`;
+}
+
+/** How the names in a row relate: the same value, one older than the other, or different accounts. */
+function sepOf(g: DoctorGroup): { mark: string; label: string } {
+  if (g.section === "apart") return { mark: "≠", label: "is a different account from" };
+  if (g.kind === "same") return { mark: "=", label: "has the same value as" };
+  return { mark: "≈", label: "is a copy of" };
+}
+
+/** A row's names as chips, the folder dimmed and the secret's own name bold, so look-alikes stand apart. */
+function RowNames({ g }: { g: DoctorGroup }) {
+  const shown = g.members.slice(0, 3);
+  const extra = g.members.length - shown.length;
+  const sep = sepOf(g);
+  return (
+    <span className="doctor-names">
+      <span className="sr-only">{namesOf(g)}</span>
+      {shown.map((m, i) => {
+        const cut = m.name.lastIndexOf("/");
+        return (
+          <Fragment key={m.name}>
+            {i > 0 && <span className={`doctor-sep ${g.section}`} title={sep.label} aria-hidden>{sep.mark}</span>}
+            <span className="doctor-name" title={m.name} aria-hidden>
+              {cut >= 0 && <span className="doctor-name-folder">{m.name.slice(0, cut + 1)}</span>}
+              <span className="doctor-name-leaf">{m.name.slice(cut + 1)}</span>
+            </span>
+          </Fragment>
+        );
+      })}
+      {extra > 0 && <span className="doctor-more" aria-hidden>+{extra} more</span>}
+    </span>
+  );
 }
 
 function ago(iso: string, now: number): string {
@@ -170,6 +202,8 @@ export default function DoctorTab({ run, report, scanning, onScan, onReport, onO
             )}
           </section>
 
+          <div className="doctor-split">
+          <div className="doctor-scroll">
           {groups.length === 0 && (
             <section className="card doctor-empty"><Check size={18} aria-hidden /> Nothing to tidy up. Each secret is saved once.</section>
           )}
@@ -188,8 +222,9 @@ export default function DoctorTab({ run, report, scanning, onScan, onReport, onO
                   {list.map((g) => (
                     <li key={g.id}>
                       <button className={`doctor-row${open === g.id ? " open" : ""}`} onClick={() => setOpen(g.id)} aria-expanded={open === g.id}>
+                        <span className="doctor-count" aria-hidden>{g.members.length}×</span>
                         <span className="doctor-row-text">
-                          <strong>{namesOf(g)}</strong>
+                          <RowNames g={g} />
                           <small className="muted">{g.why}</small>
                         </span>
                         <span className={`doctor-chip ${g.section}`}>{tagOf(g)}</span>
@@ -205,12 +240,13 @@ export default function DoctorTab({ run, report, scanning, onScan, onReport, onO
             Also checked when you import: a row that matches a secret you have is never written over without your choice.
             {report.dismissed > 0 && ` ${report.dismissed} group${report.dismissed === 1 ? "" : "s"} you marked as not duplicates ${report.dismissed === 1 ? "is" : "are"} hidden.`}
           </p>
+          </div>
+          {selected && (
+            <GroupPanel key={selected.id} g={selected} busy={busy} onClose={() => setOpen(null)} onOpenSecret={onOpenSecret}
+              onCombine={(k) => combine(selected, k)} onDismiss={() => dismiss(selected)} onRename={() => rename(selected)} />
+          )}
+          </div>
         </>
-      )}
-
-      {selected && (
-        <GroupPanel key={selected.id} g={selected} busy={busy} onClose={() => setOpen(null)} onOpenSecret={onOpenSecret}
-          onCombine={(k) => combine(selected, k)} onDismiss={() => dismiss(selected)} onRename={() => rename(selected)} />
       )}
     </main>
   );

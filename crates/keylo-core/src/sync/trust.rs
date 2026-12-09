@@ -41,6 +41,7 @@ const MAGIC: &[u8; 4] = b"KLSY";
 const FILE_TAG: &[u8] = b"keylo-sync:file:v2\0";
 const ROSTER_TAG: &[u8] = b"keylo-sync:roster:v1\0";
 const ENVELOPE_TAG: &[u8] = b"keylo-sync:envelope:v1\0";
+const COPIES_TAG: &[u8] = b"keylo-sync:deleted-copies-password:v1\0";
 /// How many roster versions a device file carries, for devices that missed some.
 pub(crate) const CHAIN: usize = 16;
 /// How long a join code (an invite) can be used.
@@ -53,6 +54,13 @@ fn mac(key: &[u8], parts: &[&[u8]]) -> Vec<u8> {
         m.update(p);
     }
     m.finalize().into_bytes().to_vec()
+}
+
+/// The secret the password for copies of deleted secrets is made from: one-way from the vault key
+/// of `epoch`, so the password changes with the key (a removed device never learns the new one),
+/// and showing it reveals no key.
+pub(crate) fn copies_secret(key: &[u8], epoch: u64) -> Zeroizing<Vec<u8>> {
+    Zeroizing::new(mac(key, &[COPIES_TAG, &epoch.to_be_bytes()]))
 }
 
 fn mac_hex(key: &[u8], parts: &[&[u8]]) -> String {

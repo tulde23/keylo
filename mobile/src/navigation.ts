@@ -18,6 +18,10 @@ export type Routes = {
   Conflicts: undefined;
   /** Looser rules another device sent, held until you apply or reject them. */
   HeldChanges: undefined;
+  /** Your own secret types and the built-in ones: make, change, delete, restyle. */
+  Types: undefined;
+  /** One type: `id` to change it; none to make a new one. */
+  TypeEdit: { id?: string } | undefined;
   /** The short first-run setup (unlock, AutoFill, where your passwords are). `again`: from Settings. */
   Setup: { again?: boolean } | undefined;
 };

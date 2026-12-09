@@ -405,7 +405,7 @@ Rename this device, or stop syncing on it
 
 ### `keylo sync backup-password`
 
-Show the password of the backups sync makes before deleting secrets (your identity check)
+Show the password for the copies sync saves before deleting secrets; it changes when a device is removed (your identity check)
 
 ### `keylo sync`
 

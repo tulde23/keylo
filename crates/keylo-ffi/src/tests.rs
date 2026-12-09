@@ -182,6 +182,7 @@ fn a_phone_vault_end_to_end() {
     autofill(&vault);
     passkeys(&vault);
     exchange(&vault);
+    edit_meta::exercise(&vault, &dir);
 
     // Settings are readable while locked.
     vault.lock();
@@ -194,6 +195,7 @@ fn a_phone_vault_end_to_end() {
     assert!(Vault::new(dir.join("other").to_string_lossy().into(), keys()).is_err());
 
     phone_sync(&vault, &dir);
+    phone_starts_sync(&vault, &dir);
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -376,6 +378,24 @@ fn phone_sync(vault: &Vault, dir: &std::path::Path) {
     assert_eq!(vault.sync_now().unwrap().received, 1);
     assert_eq!(vault.field_value("work/db".into(), PLAIN_FIELD.into()).unwrap(), "pg3");
 
+    // Icons, colours, types and app only, changed on the phone, reach the desktop. App only is a
+    // tighter rule, so it applies there at once.
+    vault.set_secret_style("work/db".into(), Some("Database24".into()), Some("#0EA5E9".into())).unwrap();
+    vault.set_folder_style("work".into(), Some("Building24".into()), None).unwrap();
+    let field = |label: &str, kind: FieldKind| TypeFieldDraft { id: String::new(), label: label.into(), kind, options: vec![] };
+    let spot = TypeDraft { name: "Hotspot".into(), icon: Some("Wifi24".into()), color: None, fields: vec![field("Network", FieldKind::Text), field("Password", FieldKind::Password)] };
+    vault.save_type(None, spot).unwrap();
+    vault.set_app_only("work/db".into(), true).unwrap();
+    vault.sync_now().unwrap();
+    core::sync(&desktop).unwrap();
+    let db = desktop.store.find("work/db").unwrap().unwrap();
+    assert_eq!((db.icon.as_deref(), db.color.as_deref()), (Some("Database24"), Some("#0EA5E9")));
+    assert!(!db.policy_tampered && db.visibility.as_deref() == Some("app"), "{db:?}");
+    assert_eq!(&desktop.store.get("work/db").unwrap().value[..], b"pg3");
+    let work = CategoryCatalog::in_dir(&desktop.data_dir).style_of("work").cloned().unwrap();
+    assert_eq!(work.icon.as_deref(), Some("Building24"));
+    assert!(SecretTypeCatalog::in_dir(&desktop.data_dir).custom().unwrap().iter().any(|t| t.name == "Hotspot"));
+
     // Locked: the status is readable (no devices), syncing isn't.
     vault.lock();
     assert!(matches!(vault.sync_now(), Err(KeyloError::Locked)));
@@ -395,6 +415,78 @@ fn phone_sync(vault: &Vault, dir: &std::path::Path) {
     core::sync(&desktop).unwrap();
     assert!(!folder.join("devices").join(format!("{id}.keylo-sync")).exists());
     assert_eq!(core::status(&desktop).unwrap().unwrap().devices.len(), 1);
+}
+
+/// Sync with phones only: the phone starts a new vault in an empty folder, shows a join code,
+/// approves the device that joins with it, both sync a secret, and removing that device gives the
+/// vault a new key it doesn't get.
+fn phone_starts_sync(vault: &Vault, dir: &std::path::Path) {
+    use keylo_core::sync::{self as core, Device};
+    let folder = dir.join("phone-folder");
+    std::fs::create_dir_all(&folder).unwrap();
+    vault.unlock().unwrap();
+    assert!(vault.sync_status().unwrap().is_none());
+
+    // Not without a folder, nor while locked.
+    assert!(vault.sync_create("Pixel".into()).is_err());
+    vault.sync_use_folder(Arc::new(TestFolder(keylo_core::sync::FsStore::new(&folder))));
+    vault.lock();
+    assert!(matches!(vault.sync_create("Pixel".into()), Err(KeyloError::Locked)));
+    assert!(matches!(vault.sync_join_code(), Err(KeyloError::Locked)));
+    vault.unlock().unwrap();
+
+    // The phone starts the vault: it's the first trusted device, and its secrets go into the folder.
+    let r = vault.sync_create("Pixel".into()).unwrap();
+    assert!(!r.waiting && r.sent > 0, "{r:?}");
+    assert!(folder.join("keylo-sync.json").exists());
+    let st = vault.sync_status().unwrap().unwrap();
+    assert_eq!((st.standing.as_str(), st.device_name.as_str(), st.devices.len()), ("trusted", "Pixel", 1));
+    // Once is enough: this phone syncs now.
+    assert!(vault.sync_create("Pixel".into()).is_err());
+
+    // A folder that already holds a vault is refused (another device would join it instead).
+    let tab_dir = dir.join("tablet");
+    let tablet = Device { store: SecretStore::new(Some(&tab_dir), Some("keylo-ffi-tablet")), data_dir: tab_dir };
+    assert!(core::create(&tablet, &folder, "Tablet").is_err());
+
+    // The phone shows a join code; another device joins with it and waits.
+    let code = vault.sync_join_code().unwrap();
+    assert_eq!(sync_code_from_text(code.clone()).unwrap(), code);
+    let draft = keylo_core::secrets::SecretDraft { name: "wifi".into(), value: Zeroizing::new(b"hunter2".to_vec()), category: Some("home".into()), ..Default::default() };
+    tablet.store.save(&draft, None).unwrap();
+    assert!(core::join(&tablet, &folder, "Tablet", &code).unwrap().waiting);
+    let tab_id = core::config(&tablet).unwrap().unwrap().device_id;
+
+    // The phone sees the request, can check it (the code was its own), and approves it.
+    assert_eq!(vault.sync_now().unwrap().requests, 1);
+    let asking = vault.sync_status().unwrap().unwrap().devices.into_iter().find(|d| d.id == tab_id).unwrap();
+    assert!(asking.standing == "waiting" && asking.can_approve && asking.joined_with.as_deref() == Some("code"));
+    vault.sync_approve(tab_id.clone()).unwrap();
+    // The code was for one device: used up once approved.
+    let again = Device { store: SecretStore::new(Some(&dir.join("again")), Some("keylo-ffi-again")), data_dir: dir.join("again") };
+    assert!(core::join(&again, &folder, "Again", &code).is_err());
+
+    // Both sync: the tablet gets the phone's secrets, the phone gets the tablet's.
+    let r = core::sync(&tablet).unwrap();
+    assert!(!r.waiting && r.received > 0, "{r:?}");
+    assert_eq!(&tablet.store.get("work/db").unwrap().value[..], b"pg3");
+    assert!(vault.sync_now().unwrap().received >= 1);
+    assert_eq!(vault.field_value("home/wifi".into(), PLAIN_FIELD.into()).unwrap(), "hunter2");
+    let st = vault.sync_status().unwrap().unwrap();
+    assert!(st.devices.len() == 2 && st.devices.iter().all(|d| d.standing == "trusted"));
+    assert_eq!(vault.sync_backup_password().unwrap(), core::backup_password(&tablet).unwrap());
+
+    // The phone removes the tablet: a new vault key that only the phone has. The tablet reads
+    // nothing new.
+    vault.sync_remove(tab_id.clone()).unwrap();
+    vault.update("work/db".into(), input("db", Some("work"), None, &[(PLAIN_FIELD, "pg4")])).unwrap();
+    vault.sync_now().unwrap();
+    let _ = core::sync(&tablet);
+    assert_eq!(&tablet.store.get("work/db").unwrap().value[..], b"pg3");
+    assert_ne!(vault.sync_backup_password().unwrap(), core::backup_password(&tablet).unwrap_or_default());
+
+    vault.sync_leave().unwrap();
+    assert!(vault.sync_status().unwrap().is_none());
 }
 
 /// The phone's tools: generator, pinned and recent, app-only badge, password check, backup, import and

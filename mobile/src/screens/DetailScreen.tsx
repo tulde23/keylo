@@ -1,15 +1,16 @@
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { FieldKind, type FieldInfo, type SecretDetail, type TotpCode } from 'keylo-rn';
+import { FieldKind, type FieldInfo, type ItemStyle, type SecretDetail, type SecretVisibility, type TotpCode } from 'keylo-rn';
 import React, { useCallback, useEffect, useLayoutEffect, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
-import { copySecret, errorText, getVault, isLockedError } from '../keylo';
+import { authenticate, copySecret, errorText, getVault, isLockedError } from '../keylo';
 import type { Routes } from '../navigation';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
-import { Button, Icon, IconButton, SecretIcon, TotpRing } from '../ui';
+import { Button, Group, IconButton, Row, SecretIcon, TotpRing } from '../ui';
 import { showAlert } from '../Dialog';
+import StylePicker from '../StylePicker';
 
 const MASK = '••••••••••';
 
@@ -22,6 +23,10 @@ export default function DetailScreen() {
   const [revealed, setRevealed] = useState<Record<string, string>>({});
   const [toast, setToast] = useState<string>();
   const [pinned, setPinned] = useState(false);
+  const [access, setAccess] = useState<SecretVisibility>();
+  const [style, setStyle] = useState<ItemStyle>();
+  const [styling, setStyling] = useState(false);
+  const [changingAccess, setChangingAccess] = useState(false);
 
   const fail = useCallback(
     (e: unknown) => {
@@ -35,6 +40,8 @@ export default function DetailScreen() {
     try {
       const v = getVault();
       setDetail(v.secret(name));
+      setAccess(v.secretVisibility(name));
+      setStyle(v.secretStyle(name));
       setPinned(v.pinned().some((n) => n.toLowerCase() === name.toLowerCase()));
     } catch (e) {
       fail(e);
@@ -123,6 +130,42 @@ export default function DetailScreen() {
       },
     ]);
 
+  const saveStyle = (icon: string | undefined, color: string | undefined) => {
+    setStyling(false);
+    try {
+      const v = getVault();
+      v.setSecretStyle(name, icon, color);
+      setDetail(v.secret(name));
+      setStyle(v.secretStyle(name));
+      session.changed();
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  // A change to who can use it is a change to its rules: confirm it's you first.
+  const changeAccess = async (on: boolean) => {
+    const title = detail?.summary.title ?? name;
+    setChangingAccess(true);
+    try {
+      const auth = await authenticate(on ? `Make ${title} Keylo app only` : `Let agents and the command line use ${title}`);
+      if (!auth.ok) {
+        if (!auth.canceled) showAlert("Couldn't confirm it's you", auth.message);
+        return;
+      }
+      const v = getVault();
+      v.setAppOnly(name, on);
+      setDetail(v.secret(name));
+      setAccess(v.secretVisibility(name));
+      session.changed();
+      setToast(on ? 'Now Keylo app only' : 'Agents can use it too');
+    } catch (e) {
+      fail(e);
+    } finally {
+      setChangingAccess(false);
+    }
+  };
+
   if (!detail) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
   const s = detail.summary;
   const shown = detail.fields.filter((f) => f.isSet && f.def.kind !== FieldKind.Image);
@@ -132,23 +175,14 @@ export default function DetailScreen() {
     <View style={{ flex: 1, backgroundColor: t.bg }}>
       <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
         <View style={styles.head}>
-          <SecretIcon icon={s.icon} color={s.color} size={56} />
+          <Pressable accessibilityRole="button" accessibilityLabel="Change its icon and color" onPress={() => setStyling(true)} hitSlop={6}>
+            <SecretIcon icon={s.icon} color={s.color} size={56} />
+          </Pressable>
           <View style={{ flex: 1 }}>
             <Text style={[styles.title, { color: t.text }]}>{s.title}</Text>
             <Text style={{ color: t.muted, fontSize: 14 }}>{[s.typeName, s.folder].filter(Boolean).join('  ·  ')}</Text>
           </View>
         </View>
-
-        {s.appOnly && (
-          <Pressable accessibilityRole="button" accessibilityLabel={`App only. ${s.appOnly}`}
-            onPress={() => showAlert('App only', `${s.appOnly}
-
-Only the Keylo app shows it: on your computer and here. AI agents, the command line and servers can't use it. Change this in Keylo on your computer.`)}
-            style={[styles.badge, { backgroundColor: t.accentSoft }]}>
-            <Icon name="shield" size={15} color={t.accent} />
-            <Text style={{ color: t.accent, fontSize: 13, fontWeight: '600' }}>App only</Text>
-          </Pressable>
-        )}
 
         <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border }]}>
           {shown.length === 0 && <Text style={{ color: t.muted, padding: 16 }}>No fields are filled in.</Text>}
@@ -208,9 +242,35 @@ Only the Keylo app shows it: on your computer and here. AI agents, the command l
           </View>
         )}
 
+        <Group title="LOOK">
+          <Row first icon="palette" label="Icon and color" value={style?.icon || style?.color ? 'Its own' : 'Default'} onPress={() => setStyling(true)} testID="detail-style" />
+        </Group>
+
+        {access && (
+          <Group title="WHO CAN USE IT"
+            footer={access.locked ?? (access.appOnly
+              ? `${access.reason ?? ''} Only the Keylo app shows it: on your computer and here. AI agents, the command line and servers can't use it.`.trim()
+              : 'AI agents and the command line can use it too, within their access and the rules you set on your computer.')}>
+            <Row first icon="shield" label="Keylo app only" testID="detail-app-only"
+              right={<Switch value={access.appOnly} disabled={!!access.locked || changingAccess} onValueChange={(on) => void changeAccess(on)}
+                trackColor={{ true: t.accent }} accessibilityLabel="Keylo app only" />} />
+          </Group>
+        )}
+
         <Text style={{ color: t.muted, fontSize: 13, textAlign: 'center' }}>Updated {new Date(Number(s.updatedMs)).toLocaleString()}</Text>
         <Button title="Delete" kind="danger" onPress={remove} />
       </ScrollView>
+      <StylePicker
+        visible={styling}
+        title={`Icon and color for ${s.title}`}
+        icon={style?.icon}
+        color={style?.color}
+        fallbackIcon={style?.defaultIcon}
+        fallbackColor={style?.defaultColor}
+        note="Default shows its folder's icon and color, or its type's."
+        onSave={saveStyle}
+        onClose={() => setStyling(false)}
+      />
       {toast && (
         <View style={[styles.toast, { backgroundColor: t.text }]} accessibilityLiveRegion="polite">
           <Text style={{ color: t.bg, fontSize: 14 }}>{toast}</Text>
@@ -267,7 +327,6 @@ function TotpField({ name, field, onCopy, onError }: { name: string; field: Fiel
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 16, paddingBottom: 48 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 4 },
-  badge: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingHorizontal: 10, height: 28, borderRadius: 14, marginTop: -6 },
   title: { fontSize: 22, fontWeight: '700' },
   card: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   field: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 12, minHeight: 64 },

@@ -59,7 +59,8 @@ agents whose key covers the secret can see them. Don't put a secret in a non-sec
 - A database secret without its own connection string gets one built from its fields (for
   postgres, mysql, sqlserver, mongodb and redis).
 - A secret with no type has one value and an optional username.
-- You can make your own types in **Settings → Secret types**.
+- You can make your own types in **Settings → Secret types**, on your computer or your phone. They
+  sync to your other devices.
 
 ## The identity check
 

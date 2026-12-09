@@ -16,12 +16,12 @@ export type HelpTopic = {
 export const HELP = {
   Settings: {
     title: 'Settings',
-    text: 'How Keylo locks, how long copied values stay on the clipboard, its look, AutoFill, and syncing with your computer.',
+    text: 'How Keylo locks, how long copied values stay on the clipboard, its look, AutoFill, and syncing with your other devices.',
     doc: 'mobile-app#settings',
   },
   Sync: {
     title: 'Sync',
-    text: 'Keep the same secrets here and in Keylo on your computer, through a cloud drive you choose. They stay encrypted on the way and in the drive.',
+    text: 'Keep the same secrets on your phones, tablets and computers, through a cloud drive you choose. Start syncing here, or join devices that already sync. Your secrets stay encrypted on the way and in the drive.',
     doc: 'sync',
   },
   Backup: {
@@ -48,6 +48,11 @@ export const HELP = {
     title: 'Rule changes',
     text: 'Another device made the rules for a secret or folder looser. Keylo keeps the stricter rules here until you review the change.',
     doc: 'mobile-app#review-rule-changes-from-your-other-devices',
+  },
+  Types: {
+    title: 'Secret types',
+    text: 'A type gives a secret its fields. Make your own types, change their fields, or change the icon and color of any type. Changes reach your other devices when they sync.',
+    doc: 'mobile-app#secret-types',
   },
 } satisfies Partial<Record<keyof Routes, HelpTopic>>;
 

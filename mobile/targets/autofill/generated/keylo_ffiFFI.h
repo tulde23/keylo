@@ -501,6 +501,51 @@ RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_search(uint64_t ptr, RustBu
 RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_values(uint64_t ptr, RustBuffer name, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_DELETE_TYPE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_DELETE_TYPE
+RustBuffer uniffi_keylo_ffi_fn_method_vault_delete_type(uint64_t ptr, RustBuffer id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_FOLDER_STYLE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_FOLDER_STYLE
+RustBuffer uniffi_keylo_ffi_fn_method_vault_folder_style(uint64_t ptr, RustBuffer folder, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SAVE_TYPE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SAVE_TYPE
+RustBuffer uniffi_keylo_ffi_fn_method_vault_save_type(uint64_t ptr, RustBuffer id, RustBuffer draft, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SECRET_STYLE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SECRET_STYLE
+RustBuffer uniffi_keylo_ffi_fn_method_vault_secret_style(uint64_t ptr, RustBuffer name, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SECRET_VISIBILITY
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SECRET_VISIBILITY
+RustBuffer uniffi_keylo_ffi_fn_method_vault_secret_visibility(uint64_t ptr, RustBuffer name, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SET_APP_ONLY
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SET_APP_ONLY
+RustBuffer uniffi_keylo_ffi_fn_method_vault_set_app_only(uint64_t ptr, RustBuffer name, int8_t app_only, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SET_FOLDER_STYLE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SET_FOLDER_STYLE
+void uniffi_keylo_ffi_fn_method_vault_set_folder_style(uint64_t ptr, RustBuffer folder, RustBuffer icon, RustBuffer color, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SET_SECRET_STYLE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SET_SECRET_STYLE
+RustBuffer uniffi_keylo_ffi_fn_method_vault_set_secret_style(uint64_t ptr, RustBuffer name, RustBuffer icon, RustBuffer color, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_TYPE_USE_COUNT
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_TYPE_USE_COUNT
+uint32_t uniffi_keylo_ffi_fn_method_vault_type_use_count(uint64_t ptr, RustBuffer id, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_APPLY_HELD_CHANGE
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_APPLY_HELD_CHANGE
 void uniffi_keylo_ffi_fn_method_vault_apply_held_change(uint64_t ptr, RustBuffer id, RustCallStatus *_Nonnull out_status
@@ -581,6 +626,11 @@ RustBuffer uniffi_keylo_ffi_fn_method_vault_sync_backup_password(uint64_t ptr, R
 int8_t uniffi_keylo_ffi_fn_method_vault_sync_connected(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SYNC_CREATE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SYNC_CREATE
+RustBuffer uniffi_keylo_ffi_fn_method_vault_sync_create(uint64_t ptr, RustBuffer device_name, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SYNC_DELETE_MISSING
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SYNC_DELETE_MISSING
 RustBuffer uniffi_keylo_ffi_fn_method_vault_sync_delete_missing(uint64_t ptr, uint32_t count, RustCallStatus *_Nonnull out_status
@@ -594,6 +644,11 @@ void uniffi_keylo_ffi_fn_method_vault_sync_disconnect(uint64_t ptr, RustCallStat
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SYNC_JOIN
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SYNC_JOIN
 RustBuffer uniffi_keylo_ffi_fn_method_vault_sync_join(uint64_t ptr, RustBuffer code, RustBuffer device_name, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SYNC_JOIN_CODE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SYNC_JOIN_CODE
+RustBuffer uniffi_keylo_ffi_fn_method_vault_sync_join_code(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SYNC_LEAVE
@@ -1243,6 +1298,60 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_autofill_values(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_DELETE_TYPE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_DELETE_TYPE
+uint16_t uniffi_keylo_ffi_checksum_method_vault_delete_type(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_FOLDER_STYLE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_FOLDER_STYLE
+uint16_t uniffi_keylo_ffi_checksum_method_vault_folder_style(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SAVE_TYPE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SAVE_TYPE
+uint16_t uniffi_keylo_ffi_checksum_method_vault_save_type(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SECRET_STYLE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SECRET_STYLE
+uint16_t uniffi_keylo_ffi_checksum_method_vault_secret_style(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SECRET_VISIBILITY
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SECRET_VISIBILITY
+uint16_t uniffi_keylo_ffi_checksum_method_vault_secret_visibility(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SET_APP_ONLY
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SET_APP_ONLY
+uint16_t uniffi_keylo_ffi_checksum_method_vault_set_app_only(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SET_FOLDER_STYLE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SET_FOLDER_STYLE
+uint16_t uniffi_keylo_ffi_checksum_method_vault_set_folder_style(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SET_SECRET_STYLE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SET_SECRET_STYLE
+uint16_t uniffi_keylo_ffi_checksum_method_vault_set_secret_style(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_TYPE_USE_COUNT
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_TYPE_USE_COUNT
+uint16_t uniffi_keylo_ffi_checksum_method_vault_type_use_count(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_APPLY_HELD_CHANGE
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_APPLY_HELD_CHANGE
 uint16_t uniffi_keylo_ffi_checksum_method_vault_apply_held_change(void
@@ -1339,6 +1448,12 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_sync_connected(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SYNC_CREATE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SYNC_CREATE
+uint16_t uniffi_keylo_ffi_checksum_method_vault_sync_create(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SYNC_DELETE_MISSING
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SYNC_DELETE_MISSING
 uint16_t uniffi_keylo_ffi_checksum_method_vault_sync_delete_missing(void
@@ -1354,6 +1469,12 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_sync_disconnect(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SYNC_JOIN
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SYNC_JOIN
 uint16_t uniffi_keylo_ffi_checksum_method_vault_sync_join(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SYNC_JOIN_CODE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SYNC_JOIN_CODE
+uint16_t uniffi_keylo_ffi_checksum_method_vault_sync_join_code(void
     
 );
 #endif

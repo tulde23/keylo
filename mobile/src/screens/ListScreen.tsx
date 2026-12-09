@@ -1,15 +1,17 @@
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import type { ConflictCopy, SecretSummary } from 'keylo-rn';
+import type { ConflictCopy, ItemStyle, SecretSummary } from 'keylo-rn';
 import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import FolderSheet, { type FolderRow } from '../FolderSheet';
+import StylePicker from '../StylePicker';
 import { errorText, getVault, isLockedError } from '../keylo';
 import type { Routes } from '../navigation';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
+import { showAlert } from '../Dialog';
 import { Icon, IconButton, SecretIcon, type IconName } from '../ui';
 
 /** Ask phone-only people to make a backup once they have this many secrets and none in this long. */
@@ -46,6 +48,8 @@ export default function ListScreen() {
   const [items, setItems] = useState<SecretSummary[]>([]);
   const [folderPaths, setFolderPaths] = useState<string[]>([]);
   const [browsing, setBrowsing] = useState(false);
+  /** The open folder's own icon and colour, while choosing new ones. */
+  const [folderStyle, setFolderStyle] = useState<ItemStyle>();
   const [error, setError] = useState<string>();
   const [pinned, setPinned] = useState<string[]>([]);
   const [recent, setRecent] = useState<string[]>([]);
@@ -56,6 +60,7 @@ export default function ListScreen() {
     nav.setOptions({
       headerRight: () => (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          {folder && <IconButton name="palette" label={`Icon and color for ${folder}`} onPress={() => styleFolder(folder)} />}
           <IconButton name="settings" label="Settings" onPress={() => nav.navigate('Settings')} />
           {Platform.OS === 'ios' && <IconButton name="add" label="Add a secret" onPress={() => nav.navigate('Edit', { folder })} />}
         </View>
@@ -117,6 +122,27 @@ export default function ListScreen() {
       .sort((a, b) => b.count - a.count || a.path.localeCompare(b.path))
       .slice(0, 4);
   }, [searching, query, folders, folder]);
+
+  const styleFolder = (path: string) => {
+    try {
+      setFolderStyle(getVault().folderStyle(path));
+    } catch (e) {
+      if (isLockedError(e)) session.lock();
+      else showAlert('Keylo', errorText(e));
+    }
+  };
+
+  const saveFolderStyle = (icon: string | undefined, color: string | undefined) => {
+    setFolderStyle(undefined);
+    if (!folder) return;
+    try {
+      getVault().setFolderStyle(folder, icon, color);
+      session.changed();
+    } catch (e) {
+      if (isLockedError(e)) session.lock();
+      else showAlert("Couldn't save", errorText(e));
+    }
+  };
 
   const openFolder = (path: string | undefined) => {
     setFolder(path);
@@ -296,6 +322,17 @@ export default function ListScreen() {
           <Icon name="add" size={28} color={t.onAccent} />
         </Pressable>
       )}
+      <StylePicker
+        visible={!!folderStyle}
+        title={`Icon and color for ${folder?.split('/').pop() ?? ''}`}
+        icon={folderStyle?.icon}
+        color={folderStyle?.color}
+        fallbackIcon={folderStyle?.defaultIcon}
+        fallbackColor={folderStyle?.defaultColor}
+        note="Secrets in this folder show it, unless they have their own."
+        onSave={saveFolderStyle}
+        onClose={() => setFolderStyle(undefined)}
+      />
       <FolderSheet visible={browsing} folders={folders} total={all.length} current={folder} onPick={openFolder} onClose={() => setBrowsing(false)} />
     </View>
   );
