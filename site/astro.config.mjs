@@ -65,6 +65,7 @@ export default defineConfig({
           items: [
             'docs/desktop-app',
             'docs/mobile-app',
+            'docs/browser-extension',
             'docs/sync',
             'docs/organize',
             'docs/one-time-codes',

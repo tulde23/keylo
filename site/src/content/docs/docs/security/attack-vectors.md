@@ -25,6 +25,8 @@ about where the lines are. The [known limits](#known-limits) are collected at th
 | [Malware with admin or root](#malware-with-admin-or-root) | Not stoppable by any app |
 | [A malicious app on your phone](#a-malicious-app-on-your-phone) | Stopped: Keylo only answers the system's own requests |
 | [A phishing site or look-alike app](#a-phishing-site-or-look-alike-app) | Stopped by exact site and app matching |
+| [A web page in your browser](#a-web-page-in-your-browser) | Gets a login only on its own site, only on your click |
+| [A compromised browser extension](#a-compromised-browser-extension) | Limited to logins for the sites you open, while unlocked |
 | [A hostile network](#a-hostile-network) | Stopped by HTTPS-only and end-to-end encryption |
 | [Your cloud storage account](#your-cloud-storage-account) | Can't read or change anything; can delay sync |
 | [A leaked join code](#a-leaked-join-code) | Gets nothing without your approval |
@@ -184,9 +186,81 @@ Another app tries to get Keylo to fill your passwords into it, or to sign in wit
   for `victim.github.io`, and `bank.com.evil.net` doesn't match `bank.com`. On iPhone, the system
   tells Keylo the site; on Android, only recognized browsers can. Passkeys are tied to the site by
   design.
-- **What's left:** a login saved for the wrong site, or you picking a login by hand on a phishing page.
+- **Warnings:** in the browser, Keylo also flags a page that looks like it's passing itself off as one
+  of your sites: an address that hides its real site before an `@`
+  (`https://accounts.google.com@hacker.com`), one of your sites inside someone else's address
+  (`google.com.login-secure.xyz`), a name one or two letters off or spelled with lookalike characters
+  (`g00gle.com`, Cyrillic letters), or a bare public IP address. It compares against the sites of
+  your own logins, inside the app. On a flagged page the extension's mark turns red and every
+  password action is refused: fill, copy from search, a suggested password and its draft. You can
+  go ahead only by approving it in the Keylo app's own window, with your identity check each time,
+  for that one action on that one address, for a minute. There is no "fill anyway" in the page.
+- **What's left:** a login saved for the wrong site, you picking a login by hand on a phishing page,
+  or you approving a flagged page in Keylo.
 - **Harden:** use passkeys where a site offers them. If Keylo doesn't suggest a login on a page
-  you expected it to, stop and check the address.
+  you expected it to, or warns you about a page, stop and check the address.
+
+## Browsers
+
+These apply when you use the [browser extension](/docs/browser-extension/). It fills logins in Chrome,
+Edge and Brave through the Keylo app, which keeps the vault and makes every decision.
+
+### A web page in your browser
+
+A page tries to get Keylo to fill a login into it: a phishing copy of a real site, or a real site
+with a script injected into it.
+
+- **What stops it:** the Keylo app, not the extension, decides which logins belong to a page. It
+  matches the page's address to the login's saved website by registrable domain (the
+  [Public Suffix List](https://publicsuffix.org/)), the same rules as on your phone. Only `https`
+  pages count, plus plain `http` on `localhost`. Plain `http` on a private network address
+  (`192.168.x.x`, `10.x.x.x`, `.local`) fills only with your consent in the app, each time; plain
+  `http` anywhere else never. An IP address or a bare name matches only itself, and a port saved with
+  the login must match. Before releasing a login, the app also checks where the page's form sends it
+  (its `action` and the button's `formaction`): plain `http` is refused, and so is a lookalike of one
+  of your sites. The fill refuses if the form's destination changes after that check.
+- **Search and copy:** the popover's search returns names, usernames and sites only, never values, and
+  a search result is never filled. Copying a password goes through the app, with the identity check
+  (or your session) and Keylo's clipboard clearing, and is recorded in Activity.
+- **Suggested passwords:** the app generates them (the extension has no generator of its own). Filling
+  one saves it at once as a draft login in the **Drafts** folder, through the app's normal write path,
+  so a failed sign-up doesn't lose it.
+- **Clicks:** values go out only after a trusted click or key press in the extension's own popup or
+  menu. The menu is an extension page in a frame inside a closed shadow root, at a random address,
+  so the page can't read it, script it or click it. It refuses to fill when the page covers or hides
+  it (IntersectionObserver v2, in Chromium browsers). The fill runs in the top frame only, and only if
+  the tab is still on the origin Keylo checked. It refuses in a browser that reports automation
+  (`navigator.webdriver`).
+- **What's left:** a page on the login's real site can read what's filled into its own form, like
+  any password manager's fill. A site that serves other people's content from its own domain counts
+  as that site.
+- **Harden:** save each login with the exact sign-in address. If Keylo doesn't offer a login where
+  you expected it, check the address bar before typing anything.
+
+### A compromised browser extension
+
+The Keylo extension itself is changed, or another program pretends to be it.
+
+- **What stops it:** the browser starts the `keylo` helper only for Keylo's extension ids (fixed by
+  the extension's signing key, and listed in the host's manifest). The helper forwards requests to
+  the Keylo app over its local channel and checks the app's program first. The app answers only the
+  `keylo` program installed beside it, and only for Keylo's extension ids.
+- **Linking:** a browser profile gets nothing until you link it: the extension and the app show the
+  same code, and you approve it with your identity check. The app keeps only a hash of the link's
+  token, in the [signed config](/docs/security/signed-policy/), so a program that writes Keylo's
+  files can't link itself. Unlinking stops the token at once.
+- **What's left:** a changed extension that's linked can ask for the logins of any site you open in
+  that browser, while Keylo is unlocked, and each answer is recorded in Activity as that browser. It
+  can search the names, usernames and sites of your logins (never their values), copy a username to
+  the clipboard, copy a password only after the identity check (or within your session), and save or
+  update draft logins in the **Drafts** folder. It can't read any other secret, and it can't approve a
+  flagged page: that takes your answer in the app's own window and your identity check. A program running as you can start the
+  helper too, but without a link token it gets only a password generator, whether Keylo is open
+  and unlocked, and a link request that waits for your approval. See [A program running as you](#a-program-running-as-you): one that can read the browser's
+  storage can read the token.
+- **Harden:** install the extension only from Keylo's release or a browser store; set Keylo to ask
+  every time (`hello = always`) so each fill needs your identity check; unlink browsers you don't use
+  in **Settings → Browser**.
 
 ## Network and cloud
 
@@ -280,6 +354,8 @@ Everything Keylo doesn't stop today, in one place:
   any device that had the old linking code can ask to be approved, and Keylo can't tell whose it is.
 - **A trusted device with malware** can approve or remove devices.
 - **Secrets moved out of a ruled folder** don't get a sync review.
+- **A linked browser profile** can ask for the logins of any site it opens while Keylo is unlocked.
+  Unlink browsers you don't use.
 - **Screen lock without the app.** A lock and unlock with no `keylo` command in between isn't seen
   when the app isn't running.
 

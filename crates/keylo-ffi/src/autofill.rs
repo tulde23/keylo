@@ -139,19 +139,10 @@ enum Fit {
     Guess,
 }
 
-/// The site a host belongs to, by the Public Suffix List (its ICANN and private sections):
-/// "www.github.com" → "github.com", "app.example.co.uk" → "example.co.uk", and "you.github.io" stays
-/// "you.github.io" (github.io is a public suffix: every name under it is someone else's site). A
-/// host that is itself a public suffix, an IP address or a bare name ("localhost") is its own site.
+/// The site a host belongs to (see [`keylo_core::sites::site_of`]): "www.github.com" → "github.com",
+/// "you.github.io" stays "you.github.io". Shared with the browser extension and Doctor.
 pub(crate) fn site_of(host: &str) -> String {
-    let host = host.trim().trim_end_matches('.').to_lowercase();
-    if host.parse::<std::net::IpAddr>().is_ok() || !host.contains('.') {
-        return host;
-    }
-    match psl::domain_str(&host) {
-        Some(site) => site.to_string(),
-        None => host,
-    }
+    keylo_core::sites::site_of(host)
 }
 
 pub(crate) fn host_of(url: &str) -> Option<String> {

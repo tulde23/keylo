@@ -29,6 +29,8 @@ import { PolicyBanner } from "./components/PolicyReview";
 import { AlertTriangle, X } from "lucide-react";
 import UpdateNotice from "./components/UpdateNotice";
 import RekeyDialog from "./components/RekeyDialog";
+import BrowserLinkPrompt from "./components/BrowserLinkPrompt";
+import BrowserConsentPrompt from "./components/BrowserConsentPrompt";
 import { ToastProvider, useToast } from "./components/ui";
 
 export default function App() {
@@ -36,6 +38,8 @@ export default function App() {
     <ToastProvider>
       <Shell />
       <UpdateNotice />
+      <BrowserLinkPrompt />
+      <BrowserConsentPrompt />
     </ToastProvider>
   );
 }

@@ -8,10 +8,16 @@
 //! vouch for made-up ones. Same-user programs that can open Keylo's own process are out of scope, as
 //! everywhere else (see the threat model).
 //!
-//! One request per connection: a line of JSON in, a line of JSON out.
+//! The app checks the other way too where it matters: a browser request (see
+//! keylo_core::browser) is answered only for the `keylo` installed beside the app
+//! ([`client_is_keylo`]).
+//!
+//! One request per connection: a line of JSON in, a line of JSON out. Each connection is answered on
+//! a thread of its own, so a request that waits for you (an identity prompt) doesn't hold up others.
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
 
@@ -23,6 +29,13 @@ fn expected_server() -> Option<PathBuf> {
     let me = std::env::current_exe().ok()?;
     let dir = me.parent()?;
     Some(dir.join(if cfg!(windows) { "keylow.exe" } else { "keylow" }))
+}
+
+/// Whether process `pid` is the `keylo` command installed beside this program (the Keylo app).
+pub fn client_is_keylo(pid: u32) -> bool {
+    let Some(dir) = std::env::current_exe().ok().and_then(|me| me.parent().map(Path::to_path_buf)) else { return false };
+    let keylo = dir.join(if cfg!(windows) { "keylo.exe" } else { "keylo" });
+    pid != 0 && imp::image_of(pid).is_some_and(|image| same_file(&image, &keylo))
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {
@@ -70,11 +83,11 @@ pub fn request(line: &str) -> Option<String> {
 /// Serves requests until the process ends (the Keylo app calls this on a thread of its own).
 /// `handle` gets each request line and the id of the process that sent it, and returns the answer.
 /// Fails if another Keylo app already serves this data folder.
-pub fn serve(handle: impl Fn(&str, u32) -> String + Send + 'static) -> std::io::Result<()> {
-    imp::serve(&keylo_core::paths::data_dir(), Box::new(handle))
+pub fn serve(handle: impl Fn(&str, u32) -> String + Send + Sync + 'static) -> std::io::Result<()> {
+    imp::serve(&keylo_core::paths::data_dir(), Arc::new(handle))
 }
 
-type Handler = Box<dyn Fn(&str, u32) -> String + Send>;
+type Handler = Arc<dyn Fn(&str, u32) -> String + Send + Sync>;
 
 #[cfg(windows)]
 mod imp {
@@ -94,7 +107,7 @@ mod imp {
         format!(r"\\.\pipe\keylo-desktop-{}", channel_id(data_dir))
     }
 
-    fn image_of(pid: u32) -> Option<PathBuf> {
+    pub fn image_of(pid: u32) -> Option<PathBuf> {
         unsafe {
             let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
             let mut buf = vec![0u16; 32_768];
@@ -153,13 +166,16 @@ mod imp {
             let _ = unsafe { GetNamedPipeClientProcessId(h, &mut client) };
             // Owned by the File from here: it closes the handle.
             let mut pipe = unsafe { File::from_raw_handle(h.0) };
-            if let Some(request) = read_line(&pipe) {
-                let answer = handle(&request, client);
-                let _ = pipe.write_all(format!("{answer}\n").as_bytes());
-                let _ = pipe.flush();
-            }
-            let _ = unsafe { DisconnectNamedPipe(HANDLE(pipe.as_raw_handle())) };
-            drop(pipe);
+            let handle = handle.clone();
+            std::thread::spawn(move || {
+                if let Some(request) = read_line(&pipe) {
+                    let answer = handle(&request, client);
+                    let _ = pipe.write_all(format!("{answer}\n").as_bytes());
+                    let _ = pipe.flush();
+                }
+                let _ = unsafe { DisconnectNamedPipe(HANDLE(pipe.as_raw_handle())) };
+                drop(pipe);
+            });
             h = next;
         }
     }
@@ -203,19 +219,19 @@ mod imp {
     }
 
     #[cfg(target_os = "linux")]
-    fn image_of(pid: u32) -> Option<PathBuf> {
+    pub fn image_of(pid: u32) -> Option<PathBuf> {
         std::fs::read_link(format!("/proc/{pid}/exe")).ok()
     }
 
     #[cfg(target_os = "macos")]
-    fn image_of(pid: u32) -> Option<PathBuf> {
+    pub fn image_of(pid: u32) -> Option<PathBuf> {
         let mut buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
         let n = unsafe { libc::proc_pidpath(pid as libc::c_int, buf.as_mut_ptr() as *mut libc::c_void, buf.len() as u32) };
         (n > 0).then(|| PathBuf::from(String::from_utf8_lossy(&buf[..n as usize]).into_owned()))
     }
 
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    fn image_of(_pid: u32) -> Option<PathBuf> {
+    pub fn image_of(_pid: u32) -> Option<PathBuf> {
         None
     }
 
@@ -249,11 +265,14 @@ mod imp {
             if uid != my_uid() {
                 continue;
             }
-            if let Some(request) = read_line(&s) {
-                let answer = handle(&request, pid);
-                let _ = s.write_all(format!("{answer}\n").as_bytes());
-                let _ = s.flush();
-            }
+            let handle = handle.clone();
+            std::thread::spawn(move || {
+                if let Some(request) = read_line(&s) {
+                    let answer = handle(&request, pid);
+                    let _ = s.write_all(format!("{answer}\n").as_bytes());
+                    let _ = s.flush();
+                }
+            });
         }
         Ok(())
     }
@@ -263,6 +282,9 @@ mod imp {
 mod imp {
     use super::*;
     pub fn request(_: &Path, _: &Path, _: &str) -> Option<String> {
+        None
+    }
+    pub fn image_of(_: u32) -> Option<PathBuf> {
         None
     }
     pub fn serve(_: &Path, _: Handler) -> std::io::Result<()> {
@@ -290,7 +312,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("keylo-link-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let served = dir.clone();
-        std::thread::spawn(move || imp::serve(&served, Box::new(|line, client| format!("{line} from {client}"))));
+        std::thread::spawn(move || imp::serve(&served, Arc::new(|line, client| format!("{line} from {client}"))));
         let me = std::env::current_exe().unwrap();
         // The server here is this test program: a client expecting it gets an answer...
         let mut answer = None;
@@ -307,7 +329,10 @@ mod tests {
         std::fs::write(&other, b"x").unwrap();
         assert_eq!(imp::request(&dir, &other, "hello"), None);
         // A second server for the same folder is refused.
-        assert!(imp::serve(&dir, Box::new(|_, _| String::new())).is_err());
+        assert!(imp::serve(&dir, Arc::new(|_, _| String::new())).is_err());
+        // This test program isn't `keylo`, and no process 0 is.
+        assert!(!client_is_keylo(std::process::id()));
+        assert!(!client_is_keylo(0));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -521,7 +521,7 @@ pub async fn reveal(
     Ok(fields)
 }
 
-fn read_fields(name: &str, derive: bool, environment: Option<&str>) -> Res<BTreeMap<String, String>> {
+pub(crate) fn read_fields(name: &str, derive: bool, environment: Option<&str>) -> Res<BTreeMap<String, String>> {
     let store = SecretStore::default();
     let info = store.find(name).map_err(err)?.ok_or_else(|| err(Error::NotFound(name.to_string())))?;
     if links::is_linked(&info) {

@@ -1,5 +1,6 @@
 //! Runs of apps started from this window (see keylo_core::desktop_run): their tokens live here, in
-//! memory only, and the `keylo` command asks about them over keylo_platform::desktop_link.
+//! memory only, and the `keylo` command asks about them over keylo_platform::desktop_link. (The same
+//! channel carries the browser extension's requests: see browser.rs.)
 //!
 //! A run ends when its `keylo launch` process does (a watcher notices), and all of them end when
 //! Keylo quits: an app started here then asks you, like any other, until you start it again.
@@ -42,6 +43,10 @@ pub fn start() {
 }
 
 fn answer(line: &str, client: u32) -> String {
+    // The browser extension, through `keylo` (see browser.rs).
+    if let Some(request) = line.strip_prefix(keylo_core::browser::HOST_PREFIX) {
+        return crate::browser::answer(request, client);
+    }
     let answer = match serde_json::from_str::<Request>(line) {
         Ok(Request::Verify { token }) => verify(&token),
         Ok(Request::Claim { token, app_id }) => claim(&token, &app_id, client),

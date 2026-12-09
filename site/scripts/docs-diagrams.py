@@ -458,6 +458,27 @@ d.box(20, 178, 780, 52, sub=('It stops access from now on. A copy already taken 
 add('panic-button.md', 'It works in three steps.', d,
     'Cut off, remove devices, then change passwords in order. Only the last step undoes a leak.')
 
+# browser-extension.md: the path of a fill
+d = D('browser-path', 300, "The page asks the Keylo extension. The extension asks keylo, the helper the browser starts for Keylo's extension only. keylo passes the request to the Keylo app over a local channel, after checking it's the Keylo app installed beside it. The app checks the link token and that the login belongs to the page, and asks you to unlock if needed. The username and password go back the same way, into the page only.")
+d.zone(10, 10, 300, 170, 'Your browser')
+d.box(30, 44, 120, 64, 'Sign-in page', sub=('github.com',), kind='node', fs=13, subfs=11.5)
+d.box(170, 44, 124, 64, 'Keylo', sub=('extension',), kind='node', fs=13, subfs=11.5)
+d.box(350, 44, 150, 64, 'keylo', sub=('the helper the', 'browser starts'), kind='node', fs=13, subfs=11.5)
+d.box(560, 30, 240, 92, 'Keylo app', sub=('your vault, your prompts,', 'Activity'), kind='keylo', fs=14, subfs=12)
+d.arrow([(152, 66), (166, 66)])
+d.arrow([(296, 66), (346, 66)], at=(331, 40), label='Fill')
+d.arrow([(502, 66), (556, 66)], at=(529, 38), label='local')
+d.arrow([(556, 92), (502, 92)], col='faint')
+d.arrow([(346, 92), (296, 92)], col='faint')
+d.arrow([(166, 92), (152, 92)], col='faint')
+d.text(30, 136, 'Values come back for one fill,', fs=12, col=C['muted'])
+d.text(30, 154, 'go into the page, and aren\u2019t kept.', fs=12, col=C['muted'])
+d.box(350, 196, 450, 92, 'The app checks, every time', sub=('the request is from keylo beside it, for Keylo\u2019s extension', 'this browser is linked (its token)', 'the login belongs to this page\u2019s site; unlock if needed'), kind='check', fs=13, subfs=12)
+d.arrow([(680, 124), (680, 192)], col='faint')
+d.box(10, 196, 300, 92, 'Linking, once per browser', sub=('the extension and Keylo show', 'the same code; you approve it', 'in Keylo with your identity check'), kind='plain', fs=13, subfs=12, tcol=C['body'])
+add('browser-extension.md', 'username and password back to fill the form.', d,
+    'The page never talks to Keylo. The Keylo app decides what goes out, one fill at a time.')
+
 # ---- insert ----
 import os
 done = []

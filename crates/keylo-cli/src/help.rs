@@ -119,6 +119,14 @@ const SECTIONS: &[Section] = &[
         ],
     },
     Section {
+        title: "BROWSER",
+        entries: &[
+            e("browser", "[status]", "Which browsers can start keylo for the Keylo extension, and which are linked"),
+            e("browser connect", "[BROWSER...]", "Register keylo with browsers (chrome, edge, brave, chromium, firefox; default: every one installed). The Keylo app does this when it starts"),
+            e("browser disconnect", "[BROWSER...]", "Remove it from browsers (default: all). Unlink a browser in the app: Settings > Browser"),
+        ],
+    },
+    Section {
         title: "HEADLESS / SSH",
         entries: &[
             e("headless", "[status]", "Secrets chosen for headless/SSH use, and whether each is current"),

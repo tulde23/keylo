@@ -170,11 +170,7 @@ pub struct Report {
 /// The base (registrable) domain of a web address: `https://www.github.com/login` → `github.com`,
 /// `acme.slack.com` → `slack.com`. An IP address or a name with no public suffix stays as it is.
 pub fn site_key(url: &str) -> Option<String> {
-    let host = host_of(url)?;
-    if host.parse::<std::net::IpAddr>().is_ok() || !host.contains('.') {
-        return Some(host);
-    }
-    Some(psl::domain_str(&host).map(str::to_string).unwrap_or(host))
+    Some(crate::sites::site_of(&host_of(url)?))
 }
 
 /// The host of a web address, lowercase, without "www.", a port or credentials.

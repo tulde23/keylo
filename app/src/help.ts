@@ -105,6 +105,11 @@ export const HELP = {
     text: "Link secrets that live in another vault, such as 1Password or AWS Secrets Manager. Keylo reads them when they're used.",
     doc: "linked-vaults",
   },
+  "settings.browser": {
+    title: "Browser",
+    text: "The Keylo extension fills your logins in Chrome, Edge and Brave, only on the site each one is saved for. Link a browser once, and unlink it here.",
+    doc: "browser-extension",
+  },
   "settings.sync": {
     title: "Sync",
     text: "Keep your vault the same on your computers and phone, through a folder or cloud drive you choose. It stays encrypted.",
