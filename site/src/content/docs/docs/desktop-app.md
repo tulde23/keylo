@@ -3,7 +3,7 @@ title: The desktop app
 description: A tour of the Keylo app on Windows, macOS and Linux.
 ---
 
-![The Keylo app's Home page: a search box, pinned folders and secrets, and recent secrets](../../../assets/screens/desktop-home.png)
+![The Keylo app's Home page: the folder list on the left, and a search box in the middle](../../../assets/screens/desktop-home.png)
 
 Open **Keylo** from the Start menu, Applications or your desktop's app menu. Only one copy runs at a
 time.

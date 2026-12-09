@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AppWindow, Bot, ChevronDown, Command, FileDown, FolderDown, Home, Link2, Lock, Plus, Settings, ShieldCheck } from "lucide-react";
 import { IS_MAC, shortcut } from "./ui";
 
-export const TAGLINE = "Agents use them. Never see them.";
+export const TAGLINE = "Secrets for you. Access for your agents.";
 
 /**
  * The bar across the top: the brand (Home) on the left, the page tabs (Agents / Security / Settings)
