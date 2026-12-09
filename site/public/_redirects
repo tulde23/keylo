@@ -1,0 +1,12 @@
+# keylo.dev/download/<platform> → the newest release's file on GitHub. Each release also publishes
+# its files under these fixed names (see "Fixed-name copies" in .github/workflows/release.yml), and
+# GitHub's releases/latest/download/<name> always serves the newest one, so these never change.
+/download/windows          https://github.com/tulde23/keylo/releases/latest/download/Keylo-windows-x64-setup.exe  302
+/download/windows-zip      https://github.com/tulde23/keylo/releases/latest/download/Keylo-windows-x64.zip        302
+/download/macos            https://github.com/tulde23/keylo/releases/latest/download/Keylo-macos-arm64.zip        302
+/download/linux            https://github.com/tulde23/keylo/releases/latest/download/Keylo-linux-amd64.deb        302
+/download/linux-arm64      https://github.com/tulde23/keylo/releases/latest/download/Keylo-linux-arm64.deb        302
+/download/linux-tar        https://github.com/tulde23/keylo/releases/latest/download/Keylo-linux-x64.tar.gz       302
+/download/linux-arm64-tar  https://github.com/tulde23/keylo/releases/latest/download/Keylo-linux-arm64.tar.gz     302
+/download/checksums        https://github.com/tulde23/keylo/releases/latest/download/SHA256SUMS.txt               302
+/download                  https://github.com/tulde23/keylo/releases/latest                                       302

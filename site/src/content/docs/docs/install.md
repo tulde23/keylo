@@ -3,14 +3,24 @@ title: Install
 description: Install the Keylo desktop app and command line on Windows, macOS or Linux, or the mobile app.
 ---
 
-Download Keylo from the [latest release on GitHub](https://github.com/tulde23/keylo/releases/latest).
-Release numbers look like `2.4.130`. Below, `VERSION` stands for the one you downloaded.
+These links always get the newest version:
+
+| Platform | Download |
+|---|---|
+| Windows 10 or 11 (x64) | [Installer](/download/windows) (recommended) · [Zip](/download/windows-zip) |
+| macOS (Apple silicon) | [Keylo for Mac](/download/macos) |
+| Linux x64 | [Debian/Ubuntu package](/download/linux) · [Tarball](/download/linux-tar) |
+| Linux ARM64 | [Debian/Ubuntu package](/download/linux-arm64) · [Tarball](/download/linux-arm64-tar) |
+
+The files come from Keylo's [latest release on GitHub](/download). There, each file is also listed with
+its version in the name, like `Keylo_2.4.130_x64-setup.exe` for `Keylo-windows-x64-setup.exe`. Either
+copy is the same file.
 
 ## Windows
 
 You need Windows 10 or 11 on an x64 PC.
 
-**The installer (recommended).** Run `Keylo_VERSION_x64-setup.exe`. It installs the app and the
+**The installer (recommended).** Run `Keylo-windows-x64-setup.exe`. It installs the app and the
 `keylo` command for your account, adds `keylo` to your PATH and adds Keylo to the Start menu. You
 don't need admin rights. Open a new terminal to use `keylo`.
 
@@ -23,7 +33,7 @@ choco install keylo
 
 Both install the same setup program. New versions can take a few days to appear there.
 
-**The zip.** Unzip `keylo-VERSION-windows-x64.zip` and run its install script:
+**The zip.** Unzip `Keylo-windows-x64.zip` and run its install script:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install.ps1
@@ -40,7 +50,7 @@ in `%LOCALAPPDATA%\Keylo` until you delete that folder.
 
 You need a Mac with Apple silicon (M1 or later).
 
-1. Unzip `keylo-VERSION-macos-arm64.zip` and move **Keylo.app** to Applications.
+1. Unzip `Keylo-macos-arm64.zip` and move **Keylo.app** to Applications.
 2. Open it. The app is signed and notarized by Apple, so it opens like any other app.
 3. Put the `keylo` command on your PATH:
 
@@ -57,13 +67,13 @@ Keylo runs on x64 and ARM64, with a desktop or without one (servers, containers,
 **Debian and Ubuntu:**
 
 ```bash
-sudo apt install ./Keylo_VERSION_amd64.deb      # or _arm64.deb
+sudo apt install ./Keylo-linux-amd64.deb      # or Keylo-linux-arm64.deb
 ```
 
 **Other distributions:** unpack the tarball and run its install script:
 
 ```bash
-tar -xzf keylo-VERSION-linux-x64.tar.gz && ./keylo-VERSION-linux-x64/install.sh
+tar -xzf Keylo-linux-x64.tar.gz && ./keylo-*-linux-x64/install.sh
 ```
 
 The script lists anything your system is missing:
@@ -84,16 +94,17 @@ Keylo Vault for iPhone, iPad and Android is in beta. See [Join the beta](/docs/m
 
 ## Check your download
 
-Each release includes `SHA256SUMS.txt`. To check a file against it:
+Each release includes [`SHA256SUMS.txt`](/download/checksums), which lists every file under both names. To
+check a file against it:
 
 ```powershell
 # Windows (PowerShell)
-(Get-FileHash .\keylo-VERSION-windows-x64.zip -Algorithm SHA256).Hash
+(Get-FileHash .\Keylo-windows-x64-setup.exe -Algorithm SHA256).Hash
 ```
 
 ```bash
 # macOS and Linux
-shasum -a 256 keylo-VERSION-linux-x64.tar.gz
+shasum -a 256 Keylo-linux-amd64.deb
 ```
 
 ## Updates

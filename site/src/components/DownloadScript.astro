@@ -1,17 +1,9 @@
 ---
-// Download buttons link to the latest GitHub release. Asset names carry the version
-// (keylo-<v>-windows-x64.zip…), so when a button is clicked we ask GitHub's API for the latest
-// release and go straight to the right file. If that fails, the release page opens instead.
-// Nothing is fetched until a button is clicked.
+// The hero's main button offers the visitor's own platform. Download links are plain links to
+// keylo.dev/download/<os>, which redirects to the newest release's file (public/_redirects), so
+// nothing is fetched from GitHub's API.
 ---
 <script>
-  const RELEASES = 'https://github.com/tulde23/keylo/releases/latest';
-  const API = 'https://api.github.com/repos/tulde23/keylo/releases/latest';
-  const MATCH: Record<string, RegExp> = {
-    windows: /^Keylo_.*_x64-setup\.exe$/,
-    macos: /^keylo-.*-macos-arm64\.zip$/,
-    linux: /^Keylo_.*_amd64\.deb$/,
-  };
   // The hero's main button offers the visitor's own platform (it says Windows until we know).
   // The phones get their beta; the glyph and link come from that platform's button in the list.
   const ua = navigator.userAgent;
@@ -27,35 +19,11 @@
   const main = document.querySelector<HTMLAnchorElement>('a[data-detect]');
   const match = document.querySelector<HTMLAnchorElement>(`.platforms a[data-os="${os}"]`);
   if (main && match && os !== 'windows') {
-    main.href = match.href;
-    if (match.dataset.download) main.dataset.download = match.dataset.download;
-    else delete main.dataset.download;
+    // An ARM64 Linux browser says so ("aarch64"): give it the ARM64 package.
+    main.href = os === 'linux' && /aarch64|arm64/i.test(ua) ? '/download/linux-arm64' : match.href;
     main.querySelector('svg')?.replaceWith(match.querySelector('svg')!.cloneNode(true));
     main.querySelector('svg')?.setAttribute('width', '18');
     main.querySelector('svg')?.setAttribute('height', '18');
     main.querySelector('span')!.textContent = LABEL[os];
-  }
-
-  for (const a of document.querySelectorAll<HTMLAnchorElement>('a[data-download]')) {
-    a.addEventListener('click', async (ev) => {
-      const re = MATCH[a.dataset.download ?? ''];
-      if (!re) return;
-      ev.preventDefault();
-      let url = RELEASES;
-      try {
-        const ctl = new AbortController();
-        const t = setTimeout(() => ctl.abort(), 4000);
-        const res = await fetch(API, { signal: ctl.signal, headers: { Accept: 'application/vnd.github+json' } });
-        clearTimeout(t);
-        if (res.ok) {
-          const rel = await res.json();
-          const asset = (rel.assets ?? []).find((x: { name: string }) => re.test(x.name));
-          if (asset) url = asset.browser_download_url;
-        }
-      } catch {
-        /* fall back to the release page */
-      }
-      window.location.href = url;
-    });
   }
 </script>

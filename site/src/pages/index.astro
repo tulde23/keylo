@@ -19,14 +19,14 @@ const screens = import.meta.glob<{ default: ImageMetadata }>('../assets/screens/
 const mobileList = screens['../assets/screens/phone-list.png']?.default;
 
 const GH = 'https://github.com/tulde23/keylo';
-const RELEASES = `${GH}/releases/latest`;
+// Each platform's newest file: keylo.dev/download/<os> redirects to it (public/_redirects).
 // The phone apps are in beta: TestFlight on iPhone and iPad, Google Play testing on Android.
 const IOS_BETA = '/docs/mobile-app/#join-the-beta';
 const ANDROID_BETA = 'https://play.google.com/apps/testing/dev.keylo.app';
 const platforms = [
-  { os: 'windows', label: 'Windows', href: RELEASES, download: 'windows' },
-  { os: 'macos', label: 'macOS', href: RELEASES, download: 'macos' },
-  { os: 'linux', label: 'Linux', href: RELEASES, download: 'linux' },
+  { os: 'windows', label: 'Windows', href: '/download/windows' },
+  { os: 'macos', label: 'macOS', href: '/download/macos' },
+  { os: 'linux', label: 'Linux', href: '/download/linux' },
   { os: 'ios', label: 'iOS', href: IOS_BETA, beta: true },
   { os: 'android', label: 'Android', href: ANDROID_BETA, beta: true },
 ] as const;
@@ -94,12 +94,12 @@ const log = [
       <h1>Your agents use your secrets. They never see them.</h1>
       <p class="lead">Keylo is a locked-down vault for your secrets: API keys, passwords, tokens and private files. You decide which secrets each AI agent may use, which sites it may send them to and which commands may touch them. Values stay out of the agent's context, and every use is on the record.</p>
       <div class="ctas">
-        <a href={RELEASES} data-download="windows" data-detect class="btn primary lg"><OsGlyph os="windows" /><span>Download for Windows</span></a>
+        <a href="/download/windows" data-detect class="btn primary lg"><OsGlyph os="windows" /><span>Download for Windows</span></a>
         <a href="#shell" class="btn ghost lg">See the sandbox</a>
       </div>
       <nav class="platforms" aria-label="Download for your platform">
         {platforms.map((p) => (
-          <a href={p.href} data-os={p.os} data-download={'download' in p ? p.download : undefined} class="plat">
+          <a href={p.href} data-os={p.os} class="plat">
             <OsGlyph os={p.os} size={16} /><span>{p.label}</span>{'beta' in p && <em class="beta">Beta</em>}
           </a>
         ))}
@@ -342,7 +342,7 @@ keylo headless publish --to ./keylo</pre>
       <p class="body">Add a secret, limit where it can go, and give your agent a key of its own.</p>
       <div class="dl-btns">
         {platforms.map((p, i) => (
-          <a href={p.href} data-download={'download' in p ? p.download : undefined} class={i === 0 ? 'btn primary' : 'btn ghost'}>
+          <a href={p.href} class={i === 0 ? 'btn primary' : 'btn ghost'}>
             <OsGlyph os={p.os} /><span>{p.label}</span>{'beta' in p && <em class="beta">Beta</em>}
           </a>
         ))}

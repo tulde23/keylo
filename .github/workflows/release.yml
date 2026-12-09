@@ -17,6 +17,9 @@
 #                                    Developer ID and notarized (the ticket is stapled)
 #   keylo-<v>-macos-arm64.app.tar.gz the same Keylo.app, for the in-app updater
 #   *.sig, latest.json               update signatures and the update manifest
+#   Keylo-<platform>.<ext>           the same files under names without the version, so that
+#                                    github.com/…/releases/latest/download/<name> always gets the newest
+#                                    one; keylo.dev/download/<platform> redirects there (site/public/_redirects)
 #
 # macOS signing secrets (the release fails without them: an ad-hoc signed build would make the
 # Keychain ask again for every secret after an update, since only a Developer ID signature stays
@@ -358,6 +361,17 @@ jobs:
                "windows-x86_64": {url: $wurl, signature: ($wsig | rtrimstr("\n"))},
                "darwin-aarch64": {url: $murl, signature: ($msig | rtrimstr("\n"))}}}' > out/latest.json
           cat out/latest.json
+
+      # Copies under fixed names, for keylo.dev's download links (site/public/_redirects). Each glob
+      # must match exactly one file, or cp fails and so does the release.
+      - name: Fixed-name copies
+        working-directory: out
+        run: |
+          cp Keylo_*_x64-setup.exe Keylo-windows-x64-setup.exe
+          cp keylo-*-windows-x64.zip Keylo-windows-x64.zip
+          cp keylo-*-macos-arm64.zip Keylo-macos-arm64.zip
+          for a in amd64 arm64; do cp Keylo_*_"$a".deb "Keylo-linux-$a.deb"; done
+          for a in x64 arm64; do cp keylo-*-linux-"$a".tar.gz "Keylo-linux-$a.tar.gz"; done
 
       - name: Checksums
         working-directory: out

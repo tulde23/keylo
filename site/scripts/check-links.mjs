@@ -42,6 +42,15 @@ const fileFor = (urlPath) => {
   return null;
 };
 
+// Paths that public/_redirects sends elsewhere (keylo.dev/download/<os> → the release file) count as
+// found: the host answers them with a redirect.
+const redirectsFile = join(dist, '_redirects');
+const redirected = new Set(
+  existsSync(redirectsFile)
+    ? readFileSync(redirectsFile, 'utf8').split('\n').map((l) => l.trim().split(/\s+/)[0]).filter((p) => p && !p.startsWith('#'))
+    : [],
+);
+
 let checked = 0;
 const broken = [];
 for (const page of pages) {
@@ -52,6 +61,7 @@ for (const page of pages) {
     if (/^(https?:|mailto:|data:|javascript:|\/\/)/.test(raw)) continue;
     checked++;
     const url = new URL(raw, 'https://keylo.dev' + pageUrl);
+    if (redirected.has(url.pathname)) continue;
     const target = url.pathname === pageUrl && raw.startsWith('#') ? page : fileFor(url.pathname);
     if (!target) {
       broken.push(`${pageUrl}: ${raw} (no such page or file)`);
