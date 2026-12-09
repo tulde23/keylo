@@ -185,6 +185,7 @@ mod imp {
 mod imp {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     use std::os::unix::io::AsRawFd;
     use std::os::unix::net::{UnixListener, UnixStream};
 

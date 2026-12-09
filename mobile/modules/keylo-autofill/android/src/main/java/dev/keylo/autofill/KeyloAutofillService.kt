@@ -35,7 +35,11 @@ class KeyloAutofillService : AutofillService() {
       callback.onSuccess(null)
       return
     }
-    learnFromLastFill()
+    // Before Android 16 the last session's history is read here; from 16 it arrives in onSessionDestroyed.
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) {
+      @Suppress("DEPRECATION")
+      learnFrom(runCatching { fillEventHistory }.getOrNull())
+    }
     val parsed = AutofillParser.parse(structure)
     // Not Keylo itself, and only a form with something to fill.
     if (parsed.isEmpty || parsed.packageName == packageName) {
@@ -119,11 +123,11 @@ class KeyloAutofillService : AutofillService() {
     var added = 0
     for (p in chosen) {
       val title = listOfNotNull(p.title, p.values["full_name"]).distinct().joinToString(" · ")
-      val dataset = Dataset.Builder(presentation(this, title)).setId("profile:${p.name}")
+      val dataset = Datasets.builder(presentation(this, title)).setId("profile:${p.name}")
       var any = false
       for (f in form.profile) {
         val value = valueOf(p, kinds.getValue(FormMemory.fieldKey(f))) ?: continue
-        dataset.setValue(f.id, AutofillValue.forText(value))
+        Datasets.set(dataset, f.id, AutofillValue.forText(value))
         any = true
       }
       if (any) {
@@ -140,9 +144,14 @@ class KeyloAutofillService : AutofillService() {
     return added
   }
 
+  /** Android 16+: the finished session's history, in place of the deprecated fillEventHistory. */
+  override fun onSessionDestroyed(history: FillEventHistory?) {
+    learnFrom(history)
+  }
+
   /** Remembers the profile the person picked on the last form we answered (Android's fill history). */
-  private fun learnFromLastFill() {
-    val history = runCatching { fillEventHistory }.getOrNull() ?: return
+  private fun learnFrom(history: FillEventHistory?) {
+    if (history == null) return
     for (event in history.events.orEmpty()) {
       if (event.type != FillEventHistory.Event.TYPE_DATASET_SELECTED) continue
       val id = event.datasetId ?: continue
@@ -158,8 +167,8 @@ class KeyloAutofillService : AutofillService() {
   /** A suggestion covering these fields, whose values come from the fill screen. */
   private fun locked(ids: List<android.view.autofill.AutofillId>, presentation: RemoteViews, intent: Intent): Dataset {
     val sender = PendingIntent.getActivity(this, codes.incrementAndGet(), intent, PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE).intentSender
-    val dataset = Dataset.Builder(presentation)
-    for (id in ids) dataset.setValue(id, null)
+    val dataset = Datasets.builder(presentation)
+    for (id in ids) Datasets.set(dataset, id, null)
     dataset.setAuthentication(sender)
     return dataset.build()
   }

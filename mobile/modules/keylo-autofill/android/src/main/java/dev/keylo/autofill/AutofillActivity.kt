@@ -194,11 +194,11 @@ class AutofillActivity : ReactActivity() {
   fun fillCard(title: String, number: String, name: String?, month: String?, year: String?, code: String?) {
     if (answered) return
     val r = request ?: return cancel()
-    val builder = Dataset.Builder(KeyloAutofillService.presentation(this, title))
+    val builder = Datasets.builder(KeyloAutofillService.presentation(this, title))
     var any = false
     for (f in r.card) {
       val value = CardFill.value(f, number, name, month, year, code) ?: continue
-      builder.setValue(f.id, value)
+      Datasets.set(builder, f.id, value)
       any = true
     }
     if (!any) return cancel()
@@ -305,14 +305,14 @@ class AutofillActivity : ReactActivity() {
   fun fill(title: String, username: String?, password: String?) {
     if (answered) return
     val r = request ?: return cancel()
-    val builder = Dataset.Builder(KeyloAutofillService.presentation(this, title))
+    val builder = Datasets.builder(KeyloAutofillService.presentation(this, title))
     var any = false
     if (r.usernameId != null && !username.isNullOrEmpty()) {
-      builder.setValue(r.usernameId, AutofillValue.forText(username))
+      Datasets.set(builder, r.usernameId, AutofillValue.forText(username))
       any = true
     }
     if (r.passwordId != null && !password.isNullOrEmpty()) {
-      builder.setValue(r.passwordId, AutofillValue.forText(password))
+      Datasets.set(builder, r.passwordId, AutofillValue.forText(password))
       any = true
     }
     if (!any) return cancel()
@@ -325,11 +325,11 @@ class AutofillActivity : ReactActivity() {
     val r = request ?: return cancel()
     val p = AutofillIndex.profiles(this).firstOrNull { it.name.equals(name, ignoreCase = true) } ?: return cancel()
     val title = listOfNotNull(p.title, p.values["full_name"]).distinct().joinToString(" · ")
-    val builder = Dataset.Builder(KeyloAutofillService.presentation(this, title))
+    val builder = Datasets.builder(KeyloAutofillService.presentation(this, title))
     var any = false
     for (f in r.profile) {
       val value = KeyloAutofillService.valueOf(p, f.kind) ?: continue
-      builder.setValue(f.id, AutofillValue.forText(value))
+      Datasets.set(builder, f.id, AutofillValue.forText(value))
       any = true
     }
     if (!any) return cancel()
