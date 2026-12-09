@@ -4,3 +4,6 @@ crates/keylo-core/testdata/* -text
 # uniffi-bindgen-react-native regenerates mobile/keylo-rn on every phone build and writes LF. Checked
 # out as LF too, so a build doesn't leave its files looking changed (and blocking pulls) on Windows.
 mobile/keylo-rn/** text=auto eol=lf
+# The AutoFill extension's Swift bindings and header, rewritten by scripts/build-rust.mjs (LF) on
+# every build: *.swift was covered above, keylo_ffiFFI.h was not and showed as changed.
+mobile/targets/autofill/generated/** text=auto eol=lf
