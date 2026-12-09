@@ -378,6 +378,28 @@ fn phone_sync(vault: &Vault, dir: &std::path::Path) {
     assert_eq!(vault.sync_now().unwrap().received, 1);
     assert_eq!(vault.field_value("work/db".into(), PLAIN_FIELD.into()).unwrap(), "pg3");
 
+    // Activity: the desktop's reads reach the phone under All devices, and the phone can keep its
+    // own to itself (what it shared is taken out of the folder).
+    keylo_core::access::audit_in(&desktop.data_dir, "get", &["work/db".to_string()], None, "you (app)").unwrap();
+    core::sync(&desktop).unwrap();
+    vault.sync_now().unwrap();
+    assert!(vault.has_shared_activity());
+    let all = vault.activity(200, true).unwrap();
+    assert!(all.iter().any(|e| e.device.as_deref() == Some("Desktop") && e.kind == "use" && e.secrets == ["work/db"] && e.text.starts_with("get")), "{all:?}");
+    assert!(vault.activity(200, false).unwrap().iter().all(|e| e.device.is_none()));
+    assert!(vault.activity_alerts().unwrap().is_empty());
+    let shared_files = || {
+        std::fs::read_dir(folder.join("devices")).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.starts_with(&phone_id) && n.ends_with(".keylo-activity")).count()
+    };
+    assert!(shared_files() > 0, "the phone shares its activity by default");
+    assert!(!vault.activity_local_only());
+    vault.set_activity_local_only(true).unwrap();
+    assert!(vault.activity_local_only());
+    vault.sync_now().unwrap();
+    assert_eq!(shared_files(), 0);
+    vault.set_activity_local_only(false).unwrap();
+    assert!(!vault.activity_local_only());
+
     // Icons, colours, types and app only, changed on the phone, reach the desktop. App only is a
     // tighter rule, so it applies there at once.
     vault.set_secret_style("work/db".into(), Some("Database24".into()), Some("#0EA5E9".into())).unwrap();

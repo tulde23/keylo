@@ -73,6 +73,8 @@ const MAX_DAYS: i64 = 366;
 const MAX_PER_BLOCK: usize = 5000;
 /// A file bigger than this isn't read (a month of activity is far smaller).
 const MAX_FILE_BYTES: usize = 16 << 20;
+/// An entry dated more than this far ahead isn't taken: it would sort first and never age out.
+const MAX_AHEAD_HOURS: i64 = 24;
 
 // ---------------------------------------------------------------------------- the setting
 
@@ -179,6 +181,8 @@ struct Block {
     header_bytes: Vec<u8>,
     body: Vec<u8>,
     hash: String,
+    /// Its length in the file.
+    len: usize,
 }
 
 /// The key activity is encrypted with: one-way from the vault key, so it's never the vault key itself.
@@ -275,7 +279,8 @@ fn verify_blocks(data: &[u8], sign: &str, vault: &str, device: &str, month: &str
             break;
         }
         let hash = r.hash();
-        out.push(Block { header, header_bytes: r.header_bytes, body: r.body, hash });
+        let len = r.signed.len() + r.sig.len();
+        out.push(Block { header, header_bytes: r.header_bytes, body: r.body, hash, len });
     }
     (out, problem)
 }
@@ -385,6 +390,14 @@ fn lines_after(lines: &[String], cursor: Option<&Cursor>) -> usize {
         .unwrap_or(lines.len())
 }
 
+/// The first audit log line written after `t`.
+fn cursor_back_to(lines: &[String], t: DateTime<Utc>) -> usize {
+    lines
+        .iter()
+        .position(|l| serde_json::from_str::<Value>(l).ok().as_ref().and_then(time_of).is_some_and(|lt| lt > t))
+        .unwrap_or(lines.len())
+}
+
 fn cursor_at(lines: &[String]) -> Option<Cursor> {
     let last = lines.last()?;
     let time = serde_json::from_str::<Value>(last).ok().as_ref().and_then(time_of).map(|t| t.to_rfc3339()).unwrap_or_default();
@@ -439,19 +452,38 @@ pub(super) fn publish(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, 
     let month = month_of(now);
     let rel = file_rel(me, &month);
 
-    // Append to this month's file when it's whole and ours; otherwise start it again (readers keep
-    // what they read, and skip what they already have).
+    // Append to this month's file. When its end is damaged, or the folder brought back an older copy
+    // (blocks this device wrote are missing), keep the blocks that check out and add after them, so
+    // the others don't lose blocks they haven't read yet; and send again what went into the missing
+    // ones (readers skip what they already have). Only a file with no good block starts again.
     let mut data = empty_file();
     let (mut seq, mut prev) = (0u64, String::new());
     if let Some(existing) = store.read(&rel)? {
         let (blocks, problem) = verify_blocks(&existing, &keys.public.sign, &config.vault, me, &month);
         let tip_ok = st.own.get(&month).is_none_or(|tip| tip.blocks == 0 || blocks.get(tip.blocks as usize - 1).is_some_and(|b| b.hash == tip.hash));
-        if problem.is_none() && tip_ok && existing.len() < MAX_FILE_BYTES {
-            data = existing;
+        let keep = 5 + blocks.iter().map(|b| b.len).sum::<usize>();
+        if blocks.is_empty() || keep >= MAX_FILE_BYTES {
+            if problem.is_some() || !tip_ok {
+                crate::diag::warn("sync", format!("this device's activity file for {month} was damaged or changed; starting it again"));
+            }
+        } else {
+            if problem.is_some() || !tip_ok {
+                crate::diag::warn("sync", format!("this device's activity file for {month} was damaged or an older copy; keeping its first {} blocks", blocks.len()));
+                if let Some(last) = blocks.last() {
+                    // Everything after the last block that's there goes again.
+                    let again = cursor_back_to(&lines, last.header.written);
+                    entries = lines[again..]
+                        .iter()
+                        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+                        .filter(|v| v.is_object() && time_of(v).is_some_and(|t| t >= cutoff))
+                        .collect();
+                    let skip = entries.len().saturating_sub(MAX_PER_BLOCK);
+                    entries.drain(..skip);
+                }
+            }
+            data = existing[..keep].to_vec();
             seq = blocks.len() as u64;
             prev = blocks.last().map(|b| b.hash.clone()).unwrap_or_default();
-        } else {
-            crate::diag::warn("sync", format!("this device's activity file for {month} was damaged or changed; starting it again"));
         }
     }
     let header = BlockHeader {
@@ -585,8 +617,13 @@ pub(super) fn merge(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, t:
             };
             match open_block(b, &activity_key(&vk)) {
                 Ok(entries) => {
+                    let mut ahead = 0;
                     for e in entries.into_iter().filter(|e| e.is_object()) {
                         if time_of(&e).is_none_or(|t| t < cutoff) {
+                            continue;
+                        }
+                        if time_of(&e).is_some_and(|t| t > now + Duration::hours(MAX_AHEAD_HOURS)) {
+                            ahead += 1;
                             continue;
                         }
                         let eid = entry_id(&id, &e);
@@ -594,6 +631,9 @@ pub(super) fn merge(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, t:
                             index.push(IndexLine { id: eid, device: id.clone(), entry: e });
                             out.received += 1;
                         }
+                    }
+                    if ahead > 0 {
+                        out.problems.push(format!("{} ({month}): block {}: {ahead} entries dated in the future left out", d.name, b.header.seq + 1));
                     }
                 }
                 Err(e) => {
@@ -617,7 +657,8 @@ pub(super) fn merge(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, t:
     st.read.retain(|name, _| present.contains(name));
 
     let before = index.len();
-    index.retain(|l| time_of(&l.entry).is_some_and(|t| t >= cutoff));
+    let ahead = now + Duration::hours(MAX_AHEAD_HOURS);
+    index.retain(|l| time_of(&l.entry).is_some_and(|t| t >= cutoff && t <= ahead));
     if out.received > 0 || index.len() != before || !dir.join(INDEX_FILE).exists() {
         write_index(dir, &index)?;
     }
@@ -648,22 +689,49 @@ pub struct SharedEntry {
 
 /// The other devices' entries, newest first (at most `limit`).
 pub fn shared_entries(dir: &Path, limit: usize) -> Vec<SharedEntry> {
+    all_shared(dir).iter().take(limit).cloned().collect()
+}
+
+/// A file's size and time, to tell when it changed.
+type Stamp = Option<(u64, std::time::SystemTime)>;
+
+fn stamp(path: &Path) -> Stamp {
+    let m = fs::metadata(path).ok()?;
+    Some((m.len(), m.modified().ok()?))
+}
+
+/// Every entry in the index, newest first. Kept in memory until the index (or the device names)
+/// change: the Activity view, its alerts and "which devices read this" all ask often, and a year of
+/// several devices' activity is a lot to read and sort each time.
+fn all_shared(dir: &Path) -> std::sync::Arc<Vec<SharedEntry>> {
+    type Cached = (std::path::PathBuf, Stamp, Stamp, std::sync::Arc<Vec<SharedEntry>>);
+    static CACHE: std::sync::Mutex<Option<Cached>> = std::sync::Mutex::new(None);
+    let (index_stamp, state_stamp) = (stamp(&dir.join(INDEX_FILE)), stamp(&dir.join(STATE_FILE)));
+    let mut cache = CACHE.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some((d, i, s, entries)) = cache.as_ref() {
+        if d == dir && *i == index_stamp && *s == state_stamp && index_stamp.is_some() {
+            return entries.clone();
+        }
+    }
     let st = LocalState::load(dir);
     let mut lines = read_index(dir);
     lines.sort_by_key(|l| std::cmp::Reverse(time_of(&l.entry)));
-    lines
-        .into_iter()
-        .take(limit)
-        .map(|l| {
-            let known = st.devices.get(&l.device);
-            SharedEntry {
-                device_name: known.map(|k| k.name.clone()).unwrap_or_else(|| short_id(&l.device)),
-                removed: known.is_none_or(|k| k.removed),
-                device_id: l.device,
-                entry: l.entry,
-            }
-        })
-        .collect()
+    let entries: std::sync::Arc<Vec<SharedEntry>> = std::sync::Arc::new(
+        lines
+            .into_iter()
+            .map(|l| {
+                let known = st.devices.get(&l.device);
+                SharedEntry {
+                    device_name: known.map(|k| k.name.clone()).unwrap_or_else(|| short_id(&l.device)),
+                    removed: known.is_none_or(|k| k.removed),
+                    device_id: l.device,
+                    entry: l.entry,
+                }
+            })
+            .collect(),
+    );
+    *cache = Some((dir.to_path_buf(), index_stamp, state_stamp, entries.clone()));
+    entries
 }
 
 fn short_id(id: &str) -> String {
@@ -730,7 +798,7 @@ pub fn readers(dev: &Device, secret: Option<&str>, days: i64, now: DateTime<Utc>
         }
     }
     if config.is_some() {
-        for e in shared_entries(dir, usize::MAX) {
+        for e in all_shared(dir).iter() {
             add(&e.device_id, e.device_name.clone(), false, e.removed, &e.entry);
         }
     }
@@ -774,13 +842,13 @@ pub fn alerts(dir: &Path, now: DateTime<Utc>) -> Vec<Alert> {
     let recent_from = now - Duration::days(ALERT_DAYS);
     let history_from = recent_from - Duration::days(30);
     let mut by: HashMap<String, (String, Vec<DateTime<FixedOffset>>)> = HashMap::new();
-    for e in shared_entries(dir, usize::MAX) {
+    for e in all_shared(dir).iter() {
         if e.removed || !is_read(&e.entry) {
             continue;
         }
         let Some(t) = time_of(&e.entry) else { continue };
         if t >= history_from {
-            by.entry(e.device_id).or_insert_with(|| (e.device_name, Vec::new())).1.push(t);
+            by.entry(e.device_id.clone()).or_insert_with(|| (e.device_name.clone(), Vec::new())).1.push(t);
         }
     }
     let mut out = Vec::new();
@@ -978,6 +1046,64 @@ mod tests {
         // The next sync tries that block again, though the file hasn't changed.
         let r = sync(&b).unwrap();
         assert!(r.activity_problems.iter().any(|p| p.contains("doesn't have yet")), "{:?}", r.activity_problems);
+    }
+
+    #[test]
+    fn an_older_copy_of_a_devices_own_file_keeps_its_blocks_and_sends_the_rest_again() {
+        let (a, b, f) = pair();
+        read(&a, "dev/one");
+        sync(&a).unwrap();
+        let path = file_of(&f, &a);
+        let older = fs::read(&path).unwrap();
+        read(&a, "dev/two");
+        sync(&a).unwrap();
+
+        // The folder brings back the older copy before the laptop reads the second block.
+        fs::write(&path, &older).unwrap();
+        read(&a, "dev/three");
+        sync(&a).unwrap();
+        let data = fs::read(&path).unwrap();
+        assert!(data.starts_with(&older), "the blocks that were there are kept");
+        assert!(data.len() > older.len());
+
+        sync(&b).unwrap();
+        for s in ["dev/one", "dev/two", "dev/three"] {
+            assert_eq!(reads_of(&b, s).len(), 1, "{s}");
+        }
+    }
+
+    #[test]
+    fn entries_dated_far_ahead_are_left_out() {
+        let (a, b, f) = pair();
+        read(&a, "dev/now");
+        sync(&a).unwrap();
+        let path = file_of(&f, &a);
+        let good = fs::read(&path).unwrap();
+        let t = load_trust(&a).unwrap();
+        let config = super::super::load_config(&a).unwrap().unwrap();
+        let r = t.roster().unwrap();
+        let keys = t.device.as_ref().unwrap().open().unwrap();
+        let month = month_of(Utc::now());
+        let (blocks, _) = verify_blocks(&good, &keys.public.sign, &config.vault, &config.device_id, &month);
+        let later = (chrono::Local::now() + Duration::days(3)).to_rfc3339();
+        let header = BlockHeader {
+            vault: config.vault.clone(),
+            device: config.device_id.clone(),
+            month,
+            seq: blocks.len() as u64,
+            prev: blocks.last().unwrap().hash.clone(),
+            key_epoch: r.key_epoch,
+            count: 1,
+            written: Utc::now(),
+        };
+        let entry = serde_json::json!({ "time": later, "operation": "get", "secrets": ["dev/later"], "via": "you (app)" });
+        let block = seal_block(&keys, &header, &activity_key(&t.key(r.key_epoch).unwrap()), &[entry]).unwrap();
+        fs::write(&path, [good, block].concat()).unwrap();
+
+        let r = sync(&b).unwrap();
+        assert!(r.activity_problems.iter().any(|p| p.contains("in the future")), "{:?}", r.activity_problems);
+        assert_eq!(reads_of(&b, "dev/now").len(), 1);
+        assert!(reads_of(&b, "dev/later").is_empty());
     }
 
     #[test]

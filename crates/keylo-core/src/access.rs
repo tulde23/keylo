@@ -413,8 +413,13 @@ pub(crate) fn append_lines(dir: &Path, lines: &[String]) -> Result<()> {
     let path = audit_path_in(dir);
 
     // The CLI, the app and MCP servers can all write at once; a prune must not drop an append.
+    // Android has no file locks in Rust's std (lock() is Unsupported there); the phone app is the
+    // only writer of its log, so it goes without.
     let lock = OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("audit.lock"))?;
-    lock.lock()?;
+    match lock.lock() {
+        Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {}
+        r => r?,
+    }
     let mut file = OpenOptions::new().create(true).append(true).open(&path)?;
     let mut body = String::new();
     for line in lines {

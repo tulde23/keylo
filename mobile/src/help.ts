@@ -44,6 +44,11 @@ export const HELP = {
     text: 'A secret was changed here and on another device before they synced. Pick the version to keep, or keep both.',
     doc: 'mobile-app#when-a-secret-changed-in-two-places',
   },
+  Activity: {
+    title: 'Activity',
+    text: 'Every change to your secrets on this phone. With sync, All devices adds what your other devices shared, including which secrets they used. Names only, never values.',
+    doc: 'mobile-app#activity',
+  },
   HeldChanges: {
     title: 'Rule changes',
     text: 'Another device made the rules for a secret or folder looser. Keylo keeps the stricter rules here until you review the change.',

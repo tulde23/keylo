@@ -151,6 +151,143 @@ const stringConverter = (() => {
 const FfiConverterString = uniffiCreateFfiConverterString(stringConverter);
 
 /**
+ * Something unusual on another device this week.
+ */
+export type ActivityAlert = {
+    device: string,
+    /**
+     * "burst" or "hours".
+     */
+    kind: string,
+    at: string,
+    message: string
+}
+
+/**
+ * Generated factory for {@link ActivityAlert} record objects.
+ */
+export const ActivityAlert = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<ActivityAlert, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<ActivityAlert>,
+    });
+})();
+
+const FfiConverterTypeActivityAlert = (() => {
+    type TypeName = ActivityAlert;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                device: FfiConverterString.readFromCursor(c), 
+                kind: FfiConverterString.readFromCursor(c), 
+                at: FfiConverterString.readFromCursor(c), 
+                message: FfiConverterString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.device, c);
+            FfiConverterString.writeIntoCursor(value.kind, c);
+            FfiConverterString.writeIntoCursor(value.at, c);
+            FfiConverterString.writeIntoCursor(value.message, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.device) +
+             FfiConverterString.allocationSize(value.kind) +
+             FfiConverterString.allocationSize(value.at) +
+             FfiConverterString.allocationSize(value.message);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * One entry in the Activity list.
+ */
+export type ActivityEntry = {
+    /**
+     * RFC 3339, with the offset of the device that wrote it.
+     */
+    time: string,
+    /**
+     * "use" (a secret was read or used) or "change" (the vault was changed).
+     */
+    kind: string,
+    /**
+     * What happened, in a line: "get: dev/api — you (app)".
+     */
+    text: string,
+    /**
+     * The secrets it names.
+     */
+    secrets: Array<string>,
+    /**
+     * The device it happened on; None for this phone.
+     */
+    device?: string,
+    /**
+     * That device was removed from sync since (its entries stay).
+     */
+    deviceRemoved: boolean
+}
+
+/**
+ * Generated factory for {@link ActivityEntry} record objects.
+ */
+export const ActivityEntry = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<ActivityEntry, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<ActivityEntry>,
+    });
+})();
+
+const FfiConverterTypeActivityEntry = (() => {
+    type TypeName = ActivityEntry;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                time: FfiConverterString.readFromCursor(c), 
+                kind: FfiConverterString.readFromCursor(c), 
+                text: FfiConverterString.readFromCursor(c), 
+                secrets: FfiConverterSequenceString.readFromCursor(c), 
+                device: FfiConverterOptionalString.readFromCursor(c), 
+                deviceRemoved: FfiConverterBool.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.time, c);
+            FfiConverterString.writeIntoCursor(value.kind, c);
+            FfiConverterString.writeIntoCursor(value.text, c);
+            FfiConverterSequenceString.writeIntoCursor(value.secrets, c);
+            FfiConverterOptionalString.writeIntoCursor(value.device, c);
+            FfiConverterBool.writeIntoCursor(value.deviceRemoved, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.time) +
+             FfiConverterString.allocationSize(value.kind) +
+             FfiConverterString.allocationSize(value.text) +
+             FfiConverterSequenceString.allocationSize(value.secrets) +
+             FfiConverterOptionalString.allocationSize(value.device) +
+             FfiConverterBool.allocationSize(value.deviceRemoved);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
  * What to fill into a payment form. The expiry is split so each form gets its own shape: "MM" and
  * "YYYY" here, written as "MM/YY", "MMYY" or separate fields by the phone.
  */
@@ -4498,6 +4635,19 @@ const uniffiCallbackInterfaceSyncFolder: { vtable: any; register: () => void; } 
 export interface VaultLike {
     
 /**
+ * The newest `limit` entries (at most 2000), newest first: this phone's, and with `all_devices`
+ * the other synced devices' too.
+ */
+    activity(limit: number, allDevices: boolean) /*throws*/: Array<ActivityEntry>;
+/**
+ * Bursts of reads, and reads at unusual hours, on the other synced devices this week.
+ */
+    activityAlerts() /*throws*/: Array<ActivityAlert>;
+/**
+ * Whether this phone keeps its activity to itself (doesn't share it with your other devices).
+ */
+    activityLocalOnly(): boolean;
+/**
  * Adds a secret. Fails if its path is taken.
  */
     add(input: SecretInput) /*throws*/: SecretSummary;
@@ -4605,6 +4755,10 @@ export interface VaultLike {
  * Every folder path in use, with the folders above them ("work", "work/aws"), sorted.
  */
     folders() /*throws*/: Array<string>;
+/**
+ * Whether any other synced device shared activity with this phone (to offer "All devices").
+ */
+    hasSharedActivity(): boolean;
 /**
  * The rule changes waiting for review here: looser rules another device sent, and any rules
  * changed outside Keylo on this phone. No values. Cheap enough to call for a badge.
@@ -4742,6 +4896,11 @@ export interface VaultLike {
  * Who can use a secret, and whether that can be changed here.
  */
     secretVisibility(name: string) /*throws*/: SecretVisibility;
+/**
+ * Keeps this phone's activity to itself, or shares it again. Turning it on also takes what it
+ * already shared out of the sync folder, at the next sync.
+ */
+    setActivityLocalOnly(on: boolean) /*throws*/: void;
 /**
  * Makes a secret Keylo app only, or lets agents and the command line use it again (within its
  * other rules). Part of its signed rules: the app confirms it's you first. Synced like the
@@ -4916,6 +5075,63 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
 
     
 
+    
+/**
+ * The newest `limit` entries (at most 2000), newest first: this phone's, and with `all_devices`
+ * the other synced devices' too.
+ */
+    activity(limit: number, allDevices: boolean): Array<ActivityEntry> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_activity(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterUInt32.lower(limit, nativeModule().rustbuffer_alloc),
+        FfiConverterBool.lower(allDevices, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterSequenceTypeActivityEntry.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Bursts of reads, and reads at unusual hours, on the other synced devices this week.
+ */
+    activityAlerts(): Array<ActivityAlert> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_activity_alerts(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterSequenceTypeActivityAlert.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Whether this phone keeps its activity to itself (doesn't share it with your other devices).
+ */
+    activityLocalOnly(): boolean {
+    return FfiConverterBool.lift(uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_activity_local_only(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
     
 /**
  * Adds a secret. Fails if its path is taken.
@@ -5393,6 +5609,20 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     } finally {
         nativeModule().rustbuffer_free(__rb);
     }
+    }
+    
+/**
+ * Whether any other synced device shared activity with this phone (to offer "All devices").
+ */
+    hasSharedActivity(): boolean {
+    return FfiConverterBool.lift(uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_has_shared_activity(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
     }
     
 /**
@@ -5974,6 +6204,21 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     } finally {
         nativeModule().rustbuffer_free(__rb);
     }
+    }
+    
+/**
+ * Keeps this phone's activity to itself, or shares it again. Turning it on also takes what it
+ * already shared out of the sync folder, at the next sync.
+ */
+    setActivityLocalOnly(on: boolean): void /*throws*/ {uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => { nativeModule().uniffi_keylo_ffi_fn_method_vault_set_activity_local_only(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterBool.lower(on, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
     }
     
 /**
@@ -6630,11 +6875,11 @@ const uniffiTypeVaultObjectFactory: UniffiObjectFactory<VaultLike> = (() => {
 }})();
 const FfiConverterTypeVault = new FfiConverterObject(uniffiTypeVaultObjectFactory);
 
-// FfiConverter for string | undefined
-const FfiConverterOptionalString = new FfiConverterOptional(FfiConverterString);
-
 // FfiConverter for Array<string>
 const FfiConverterSequenceString = new FfiConverterArray(FfiConverterString);
+
+// FfiConverter for string | undefined
+const FfiConverterOptionalString = new FfiConverterOptional(FfiConverterString);
 
 // FfiConverter for Array<AutofillIndexLogin>
 const FfiConverterSequenceTypeAutofillIndexLogin = new FfiConverterArray(FfiConverterTypeAutofillIndexLogin);
@@ -6698,6 +6943,12 @@ const FfiConverterSequenceTypeSyncFileInfo = new FfiConverterArray(FfiConverterT
 
 // FfiConverter for ArrayBuffer | undefined
 const FfiConverterOptionalBytes = new FfiConverterOptional(FfiConverterArrayBuffer);
+
+// FfiConverter for Array<ActivityEntry>
+const FfiConverterSequenceTypeActivityEntry = new FfiConverterArray(FfiConverterTypeActivityEntry);
+
+// FfiConverter for Array<ActivityAlert>
+const FfiConverterSequenceTypeActivityAlert = new FfiConverterArray(FfiConverterTypeActivityAlert);
 
 // FfiConverter for Array<AutofillCardChoice>
 const FfiConverterSequenceTypeAutofillCardChoice = new FfiConverterArray(FfiConverterTypeAutofillCardChoice);
@@ -6787,6 +7038,15 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_constructor_vault_new() !== 1174) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_constructor_vault_new");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_activity() !== 60694) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_activity");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_activity_alerts() !== 9718) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_activity_alerts");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_activity_local_only() !== 10359) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_activity_local_only");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_add() !== 48316) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_add");
     }
@@ -6852,6 +7112,9 @@ function uniffiEnsureInitialized() {
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_folders() !== 59469) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_folders");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_has_shared_activity() !== 34348) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_has_shared_activity");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_held_changes() !== 63886) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_held_changes");
@@ -6936,6 +7199,9 @@ function uniffiEnsureInitialized() {
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_secret_visibility() !== 10145) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_secret_visibility");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_set_activity_local_only() !== 23025) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_set_activity_local_only");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_set_app_only() !== 7396) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_set_app_only");
@@ -7038,6 +7304,8 @@ function uniffiEnsureInitialized() {
 export default Object.freeze({
   initialize: uniffiEnsureInitialized,
   converters: {
+    FfiConverterTypeActivityAlert,
+    FfiConverterTypeActivityEntry,
     FfiConverterTypeAutofillCard,
     FfiConverterTypeAutofillCardChoice,
     FfiConverterTypeAutofillIndex,

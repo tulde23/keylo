@@ -16,6 +16,8 @@ export type Routes = {
   Import: { fromApp?: number } | undefined;
   /** Secrets changed on two devices before they synced: choose a version. */
   Conflicts: undefined;
+  /** What happened on this phone, and with sync on your other devices too. */
+  Activity: undefined;
   /** Looser rules another device sent, held until you apply or reject them. */
   HeldChanges: undefined;
   /** Your own secret types and the built-in ones: make, change, delete, restyle. */

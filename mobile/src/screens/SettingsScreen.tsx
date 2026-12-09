@@ -157,6 +157,7 @@ export default function SettingsScreen() {
     <ScrollView style={{ backgroundColor: t.bg }} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
       <Group title="YOUR SECRETS">
         <Row first icon="shieldCheck" label="Check passwords" sub="Weak, reused and old passwords" onPress={() => navigation.navigate('Health')} testID="settings-health" />
+        <Row icon="activity" label="Activity" sub={sync ? 'This phone and your other devices' : 'Every change on this phone'} onPress={() => navigation.navigate('Activity')} testID="settings-activity" />
         <Row icon="backup" label="Backup" value={lastBackup === undefined ? 'Never' : when(lastBackup)} onPress={() => navigation.navigate('Backup')} testID="settings-backup" />
         <Row icon="import" label="Import from another app" onPress={() => navigation.navigate('Import')} testID="settings-import" />
         <Row icon="palette" label="Secret types" sub="Make your own, or change icons and colors" onPress={() => navigation.navigate('Types')} testID="settings-types" />

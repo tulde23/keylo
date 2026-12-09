@@ -41,7 +41,7 @@ const FLAGS: &[&str] = &[
     "clip", "yes", "overwrite", "delete-originals", "flat", "plain", "all", "json", "force", "dry-run",
     "password-stdin", "both", "add-to-claude", "help", "stdio", "ask", "no-ask", "check", "set",
     "sync", "off", "verbose", "allow-clear", "clear", "allow-command-clear", "no-scrub-env", "no-shield-fs", "isolate-fs", "isolate-net", "no-isolate-fs", "no-isolate-net", "reveal",
-    "follow", "path", "delete-missing", "restore-missing", "local", "allow-commands", "shortcuts", "rewrite", "restore",
+    "follow", "path", "delete-missing", "restore-missing", "local", "allow-commands", "shortcuts", "rewrite", "restore", "devices", "readers", "alerts",
 ];
 
 /// De-duplicates rules case-insensitively, keeping first-seen order.
@@ -2660,32 +2660,90 @@ fn status(c: &Context, args: &Args) -> CliResult<i32> {
     Ok(0)
 }
 
-/// `keylo audit --log`: the latest audit log entries, uses and changes, newest last.
-fn audit_log(json: bool, only_changes: bool, only_uses: bool, limit: usize) -> CliResult<i32> {
-    let text = std::fs::read_to_string(access::audit_path_in(&paths::data_dir())).unwrap_or_default();
-    let mut lines: Vec<serde_json::Value> = text
-        .lines()
-        .rev()
-        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
-        .filter(|v| {
-            let change = keylo_core::changes::is_change(v);
-            (!only_changes || change) && (!only_uses || !change)
-        })
-        .take(limit.max(1))
-        .collect();
+/// `keylo audit --log`: the latest audit log entries, uses and changes, newest last. With
+/// `devices`, your other synced devices' entries too (as the last sync read them), each marked with
+/// its device.
+fn audit_log(json: bool, only_changes: bool, only_uses: bool, limit: usize, devices: bool) -> CliResult<i32> {
+    let dir = paths::data_dir();
+    let text = std::fs::read_to_string(access::audit_path_in(&dir)).unwrap_or_default();
+    let keep = |v: &serde_json::Value| {
+        let change = keylo_core::changes::is_change(v);
+        (!only_changes || change) && (!only_uses || !change)
+    };
+    let time_of = |v: &serde_json::Value| v.get("time").and_then(|t| t.as_str()).and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok());
+    // (entry, device name: None for this device), newest first.
+    let mut lines: Vec<(serde_json::Value, Option<String>)> =
+        text.lines().rev().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).filter(|v| keep(v)).take(limit.max(1)).map(|v| (v, None)).collect();
+    if devices {
+        let shared = keylo_core::sync::activity::shared_entries(&dir, limit.max(1) * 4);
+        lines.extend(shared.into_iter().filter(|e| keep(&e.entry)).map(|e| {
+            let name = if e.removed { format!("{} (removed)", e.device_name) } else { e.device_name };
+            (e.entry, Some(name))
+        }));
+        lines.sort_by_key(|(v, _)| std::cmp::Reverse(time_of(v)));
+        lines.truncate(limit.max(1));
+    }
     lines.reverse();
     if lines.is_empty() {
         info("The audit log has no entries yet.");
         return Ok(0);
     }
-    for v in &lines {
+    for (v, device) in &lines {
         if json {
+            let mut v = v.clone();
+            if let (Some(d), Some(o)) = (device, v.as_object_mut()) {
+                o.insert("device".into(), serde_json::Value::String(d.clone()));
+            }
             println!("{v}");
         } else {
-            let time = v.get("time").and_then(|t| t.as_str()).and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok());
-            let when = time.map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S").to_string()).unwrap_or_else(|| "?".into());
-            println!("{when}  {}", keylo_core::changes::describe(v));
+            let when = time_of(v).map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S").to_string()).unwrap_or_else(|| "?".into());
+            match device {
+                Some(d) => println!("{when}  [{d}] {}", keylo_core::changes::describe(v)),
+                None => println!("{when}  {}", keylo_core::changes::describe(v)),
+            }
         }
+    }
+    Ok(0)
+}
+
+/// `keylo audit --readers`: which of your devices read secrets (or `secret`) in the last `days` days.
+fn audit_readers(json: bool, secret: Option<&str>, days: i64) -> CliResult<i32> {
+    let dev = keylo_core::sync::Device::local();
+    let who = keylo_core::sync::activity::readers(&dev, secret, days, chrono::Utc::now());
+    if json {
+        println!("{}", serde_json::to_string_pretty(&who).unwrap());
+        return Ok(0);
+    }
+    let what = secret.map(|s| format!("'{s}'")).unwrap_or_else(|| "any secret".into());
+    if who.is_empty() {
+        info(&format!("No device read {what} in the last {days} days."));
+        return Ok(0);
+    }
+    println!("Devices that read {what} in the last {days} days:");
+    for r in &who {
+        let name = if r.this_device { format!("{} (this device)", r.device_name) } else if r.removed { format!("{} (removed)", r.device_name) } else { r.device_name.clone() };
+        let last = r.last.map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string()).unwrap_or_default();
+        let secrets = if secret.is_some() { String::new() } else { format!(", {} secret{}", r.secrets, if r.secrets == 1 { "" } else { "s" }) };
+        println!("  {name:<28} {} read{}{secrets}, last {last}", r.reads, if r.reads == 1 { "" } else { "s" });
+    }
+    println!();
+    println!("Other devices' reads come from the activity they shared. A device that keeps its activity to itself, or was taken over, can leave reads out.");
+    Ok(0)
+}
+
+/// `keylo audit --alerts`: bursts of reads, and reads at unusual hours, on your other devices this week.
+fn audit_alerts(json: bool) -> CliResult<i32> {
+    let alerts = keylo_core::sync::activity::alerts(&paths::data_dir(), chrono::Utc::now());
+    if json {
+        println!("{}", serde_json::to_string_pretty(&alerts).unwrap());
+        return Ok(0);
+    }
+    if alerts.is_empty() {
+        info("Nothing unusual on your other devices this week.");
+        return Ok(0);
+    }
+    for a in &alerts {
+        println!("{}  {}", a.at.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M"), a.message);
     }
     Ok(0)
 }
@@ -2697,9 +2755,26 @@ fn audit(c: &mut Context, args: &Args) -> CliResult<i32> {
     let log = args.flag("log");
     let only_changes = args.flag("changes");
     let only_uses = args.flag("uses");
+    let devices = args.flag("devices");
+    let readers = args.flag("readers");
+    let alerts = args.flag("alerts");
+    let secret = args.option("secret");
+    let days = args.option("days");
     let limit = args.option("limit");
     args.throw_on_unknown(Some(0))?;
-    if log || only_changes || only_uses {
+    if readers {
+        let days = match days {
+            Some(n) => n.parse::<i64>().ok().filter(|d| (1..=366).contains(d)).ok_or_else(|| CliError::Usage(format!("--days needs a number from 1 to 366, not '{n}'.")))?,
+            None => 30,
+        };
+        c.browse()?;
+        return audit_readers(json, secret.as_deref(), days);
+    }
+    if alerts {
+        c.browse()?;
+        return audit_alerts(json);
+    }
+    if log || only_changes || only_uses || devices {
         if only_changes && only_uses {
             usage!("Choose --changes or --uses, not both.");
         }
@@ -2708,7 +2783,7 @@ fn audit(c: &mut Context, args: &Args) -> CliResult<i32> {
             None => 50,
         };
         c.browse()?;
-        return audit_log(json, only_changes, only_uses, limit);
+        return audit_log(json, only_changes, only_uses, limit, devices);
     }
 
     let env = posture::PostureEnv::detect(

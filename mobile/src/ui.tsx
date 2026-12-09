@@ -2,8 +2,8 @@
 import React from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import {
-  ArrowDown, ArrowUp, Archive, BookOpen, Building2, Camera, Check, ChevronDown, ChevronRight, Clock, Cloud, Copy, CreditCard, Database, Dices, Eye, EyeOff, FileDown, FileText, FileUp,
-  Fingerprint, Folder, GitMerge, Globe, IdCard, Info, Image as ImageGlyph, KeyRound, LayoutGrid, Link2, Lock, Mail, Palette, Pin, PinOff, Plus, QrCode,
+  Activity, ArrowDown, ArrowUp, Archive, BookOpen, Building2, Camera, Check, ChevronDown, ChevronRight, Clock, Cloud, Copy, CreditCard, Database, Dices, Eye, EyeOff, FileDown, FileText, FileUp,
+  Fingerprint, Folder, GitMerge, Pencil, Globe, IdCard, Info, Image as ImageGlyph, KeyRound, LayoutGrid, Link2, Lock, Mail, Palette, Pin, PinOff, Plus, QrCode,
   RefreshCw, Server, Settings, Shield, ShieldCheck, Smartphone, StickyNote, Search, Terminal, Timer, Trash2, TriangleAlert, User, Wallet,
   Wifi, X, type LucideIcon,
 } from 'lucide-react-native';
@@ -14,6 +14,7 @@ import { useTheme } from './theme';
 
 // The desktop app's icons (Lucide, ISC licence), by the names the screens use.
 const ICONS = {
+  activity: Activity,
   lock: Lock,
   settings: Settings,
   add: Plus,
@@ -48,6 +49,7 @@ const ICONS = {
   info: Info,
   book: BookOpen,
   palette: Palette,
+  edit: Pencil,
   arrowUp: ArrowUp,
   arrowDown: ArrowDown,
 } satisfies Record<string, LucideIcon>;

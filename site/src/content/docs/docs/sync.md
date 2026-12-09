@@ -296,7 +296,10 @@ device read in the last 30 days, from the activity it shared. See [Shared activi
 ## Shared activity
 
 Each device shares its activity (uses of your secrets and changes to your vault) through the sync
-folder, so **Security → Activity** can show **All devices** as well as **This device**.
+folder, so **Security → Activity** on your computer, and **Settings → Activity** on your phone, can
+show **All devices** as well as **This device**. On the command line, `keylo audit --log --devices`
+adds the other devices' entries, `keylo audit --readers` lists which devices read your secrets, and
+`keylo audit --alerts` shows unusual reads.
 
 - **How it's shared.** Each device writes only its own files, one per month, in the folder's
   `devices` folder. They're encrypted with your sync key, so only your devices can read them. Each
@@ -308,10 +311,12 @@ folder, so **Security → Activity** can show **All devices** as well as **This 
 - **Removed devices.** A device you remove isn't read any more, and its files are deleted from the
   folder. What was already read from it stays, marked as from a removed device. It can't read
   activity written after it was removed.
+- **Clocks.** Entries dated more than a day ahead of this device's clock are left out, so a device
+  with a wrong clock can't push its entries to the top.
 - **How long.** As long as **Keep the activity log** in Settings → General, up to a year. Each
   device deletes its own older months.
-- **Keep activity on this device.** Turn this on in **Settings → General** to stop sharing this
-  device's activity. It deletes what this device already shared from the folder. It still shows the
+- **Keep activity on this device.** Turn this on in **Settings → General** (on a phone, at the
+  bottom of **Activity**) to stop sharing this device's activity. It deletes what this device already shared from the folder. It still shows the
   other devices' activity. Activity from while it was on is never shared, even if you turn it off
   later.
 
@@ -322,7 +327,8 @@ What it can't do:
   shares. Absence from the log doesn't prove a device didn't read a secret.
 - **It shows how you use your secrets.** Anyone with your sync key (every device you sync) can see
   which secrets each device used and when. If that's too much, keep activity on that device.
-- **The phone shares its activity** (the changes made on it) but doesn't show the others' yet.
+- **Phones download the last three months** of the other devices' activity, to save data. A
+  phone shares the changes made on it, not each time you copy or fill a secret there.
 
 ## Updating from an earlier version
 

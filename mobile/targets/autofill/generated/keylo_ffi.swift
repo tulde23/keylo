@@ -1373,6 +1373,33 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func update(originalName: String, input: SecretInput) throws  -> SecretSummary
     
     /**
+     * The newest `limit` entries (at most 2000), newest first: this phone's, and with `all_devices`
+     * the other synced devices' too.
+     */
+    func activity(limit: UInt32, allDevices: Bool) throws  -> [ActivityEntry]
+    
+    /**
+     * Bursts of reads, and reads at unusual hours, on the other synced devices this week.
+     */
+    func activityAlerts() throws  -> [ActivityAlert]
+    
+    /**
+     * Whether this phone keeps its activity to itself (doesn't share it with your other devices).
+     */
+    func activityLocalOnly()  -> Bool
+    
+    /**
+     * Whether any other synced device shared activity with this phone (to offer "All devices").
+     */
+    func hasSharedActivity()  -> Bool
+    
+    /**
+     * Keeps this phone's activity to itself, or shares it again. Turning it on also takes what it
+     * already shared out of the sync folder, at the next sync.
+     */
+    func setActivityLocalOnly(on: Bool) throws 
+    
+    /**
      * The details to fill from a Credit card. Any other type is refused. The app asks the person to
      * confirm it's them first.
      */
@@ -2013,6 +2040,65 @@ open func update(originalName: String, input: SecretInput)throws  -> SecretSumma
         FfiConverterTypeSecretInput_lower(input),$0
     )
 })
+}
+    
+    /**
+     * The newest `limit` entries (at most 2000), newest first: this phone's, and with `all_devices`
+     * the other synced devices' too.
+     */
+open func activity(limit: UInt32, allDevices: Bool)throws  -> [ActivityEntry]  {
+    return try  FfiConverterSequenceTypeActivityEntry.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_activity(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt32.lower(limit),
+        FfiConverterBool.lower(allDevices),$0
+    )
+})
+}
+    
+    /**
+     * Bursts of reads, and reads at unusual hours, on the other synced devices this week.
+     */
+open func activityAlerts()throws  -> [ActivityAlert]  {
+    return try  FfiConverterSequenceTypeActivityAlert.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_activity_alerts(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * Whether this phone keeps its activity to itself (doesn't share it with your other devices).
+     */
+open func activityLocalOnly() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_keylo_ffi_fn_method_vault_activity_local_only(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * Whether any other synced device shared activity with this phone (to offer "All devices").
+     */
+open func hasSharedActivity() -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_keylo_ffi_fn_method_vault_has_shared_activity(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * Keeps this phone's activity to itself, or shares it again. Turning it on also takes what it
+     * already shared out of the sync folder, at the next sync.
+     */
+open func setActivityLocalOnly(on: Bool)throws   {try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_set_activity_local_only(
+            self.uniffiCloneHandle(),
+        FfiConverterBool.lower(on),$0
+    )
+}
 }
     
     /**
@@ -2900,6 +2986,186 @@ public func FfiConverterTypeVault_lower(_ value: Vault) -> UInt64 {
 }
 
 
+
+
+/**
+ * Something unusual on another device this week.
+ */
+public struct ActivityAlert: Equatable, Hashable {
+    public var device: String
+    /**
+     * "burst" or "hours".
+     */
+    public var kind: String
+    public var at: String
+    public var message: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(device: String, 
+        /**
+         * "burst" or "hours".
+         */kind: String, at: String, message: String) {
+        self.device = device
+        self.kind = kind
+        self.at = at
+        self.message = message
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ActivityAlert: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeActivityAlert: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ActivityAlert {
+        return
+            try ActivityAlert(
+                device: FfiConverterString.read(from: &buf), 
+                kind: FfiConverterString.read(from: &buf), 
+                at: FfiConverterString.read(from: &buf), 
+                message: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ActivityAlert, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.device, into: &buf)
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterString.write(value.at, into: &buf)
+        FfiConverterString.write(value.message, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeActivityAlert_lift(_ buf: RustBuffer) throws -> ActivityAlert {
+    return try FfiConverterTypeActivityAlert.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeActivityAlert_lower(_ value: ActivityAlert) -> RustBuffer {
+    return FfiConverterTypeActivityAlert.lower(value)
+}
+
+
+/**
+ * One entry in the Activity list.
+ */
+public struct ActivityEntry: Equatable, Hashable {
+    /**
+     * RFC 3339, with the offset of the device that wrote it.
+     */
+    public var time: String
+    /**
+     * "use" (a secret was read or used) or "change" (the vault was changed).
+     */
+    public var kind: String
+    /**
+     * What happened, in a line: "get: dev/api — you (app)".
+     */
+    public var text: String
+    /**
+     * The secrets it names.
+     */
+    public var secrets: [String]
+    /**
+     * The device it happened on; None for this phone.
+     */
+    public var device: String?
+    /**
+     * That device was removed from sync since (its entries stay).
+     */
+    public var deviceRemoved: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * RFC 3339, with the offset of the device that wrote it.
+         */time: String, 
+        /**
+         * "use" (a secret was read or used) or "change" (the vault was changed).
+         */kind: String, 
+        /**
+         * What happened, in a line: "get: dev/api — you (app)".
+         */text: String, 
+        /**
+         * The secrets it names.
+         */secrets: [String], 
+        /**
+         * The device it happened on; None for this phone.
+         */device: String?, 
+        /**
+         * That device was removed from sync since (its entries stay).
+         */deviceRemoved: Bool) {
+        self.time = time
+        self.kind = kind
+        self.text = text
+        self.secrets = secrets
+        self.device = device
+        self.deviceRemoved = deviceRemoved
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ActivityEntry: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeActivityEntry: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ActivityEntry {
+        return
+            try ActivityEntry(
+                time: FfiConverterString.read(from: &buf), 
+                kind: FfiConverterString.read(from: &buf), 
+                text: FfiConverterString.read(from: &buf), 
+                secrets: FfiConverterSequenceString.read(from: &buf), 
+                device: FfiConverterOptionString.read(from: &buf), 
+                deviceRemoved: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ActivityEntry, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.time, into: &buf)
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterString.write(value.text, into: &buf)
+        FfiConverterSequenceString.write(value.secrets, into: &buf)
+        FfiConverterOptionString.write(value.device, into: &buf)
+        FfiConverterBool.write(value.deviceRemoved, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeActivityEntry_lift(_ buf: RustBuffer) throws -> ActivityEntry {
+    return try FfiConverterTypeActivityEntry.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeActivityEntry_lower(_ value: ActivityEntry) -> RustBuffer {
+    return FfiConverterTypeActivityEntry.lower(value)
+}
 
 
 /**
@@ -7298,6 +7564,56 @@ fileprivate struct FfiConverterSequenceData: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeActivityAlert: FfiConverterRustBuffer {
+    typealias SwiftType = [ActivityAlert]
+
+    public static func write(_ value: [ActivityAlert], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeActivityAlert.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ActivityAlert] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ActivityAlert]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeActivityAlert.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeActivityEntry: FfiConverterRustBuffer {
+    typealias SwiftType = [ActivityEntry]
+
+    public static func write(_ value: [ActivityEntry], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeActivityEntry.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ActivityEntry] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ActivityEntry]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeActivityEntry.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeAutofillCardChoice: FfiConverterRustBuffer {
     typealias SwiftType = [AutofillCardChoice]
 
@@ -8023,6 +8339,21 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_update() != 50064) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_activity() != 60694) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_activity_alerts() != 9718) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_activity_local_only() != 10359) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_has_shared_activity() != 34348) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_set_activity_local_only() != 23025) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_autofill_card() != 11651) {

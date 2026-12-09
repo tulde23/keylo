@@ -77,14 +77,26 @@ function toEntry(row: AuditRow, i: number): Entry {
 
 /** Loads the other synced devices' activity (as the last sync read it) and any alerts about it. */
 function fetchShared(setRemote: (f: (prev: AuditRow[]) => AuditRow[]) => void, setAlerts: (a: ActivityAlert[]) => void) {
-  api.sharedActivity(5000).then((r) => setRemote((prev) => (prev.length === r.length && prev[0]?.time === r[0]?.time ? prev : r))).catch(() => {});
+  api.sharedActivity(SHARED_ROWS).then((r) => setRemote((prev) => (prev.length === r.length && prev[0]?.time === r[0]?.time ? prev : r))).catch(() => {});
   api.activityAlerts().then(setAlerts).catch(() => {});
 }
 
-/** This device's rows and, for "All devices", the other synced devices' too, newest first. */
+/** How many of this device's rows, and of the other devices', the view loads. */
+const OWN_ROWS = 2000;
+const SHARED_ROWS = 5000;
+
+/**
+ * This device's rows and, for "All devices", the other synced devices' too, newest first. When
+ * either list was cut short, the merged list stops where the shorter one does, so older rows from
+ * one side don't show without the other side's from the same time.
+ */
 function merged(rows: AuditRow[], remote: AuditRow[], where: Where): AuditRow[] {
   if (where === "this" || remote.length === 0) return rows;
-  return [...rows, ...remote].sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
+  const oldest = (list: AuditRow[], full: number) => (list.length >= full ? new Date(list[list.length - 1].time).getTime() : -Infinity);
+  const from = Math.max(oldest(rows, OWN_ROWS), oldest(remote, SHARED_ROWS));
+  return [...rows, ...remote]
+    .filter((r) => new Date(r.time).getTime() >= from)
+    .sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
 }
 
 /**
@@ -115,7 +127,7 @@ export default function ActivityView({ run, version, search }: { run: Run; versi
   }, [search?.nonce]);
 
   useEffect(() => {
-    run(() => api.audit(2000)).then((r) => setRows(r ?? []));
+    run(() => api.audit(OWN_ROWS)).then((r) => setRows(r ?? []));
     api.keys().then(setKeys).catch(() => {});
     api.mcpClients().then(setClients).catch(() => {});
     fetchShared(setRemote, setAlerts);
@@ -123,7 +135,7 @@ export default function ActivityView({ run, version, search }: { run: Run; versi
   // Agents write the log from their own process: pick up new lines while the page is in view.
   const refresh = useCallback(() => {
     if (document.visibilityState !== "visible") return;
-    api.audit(2000).then((a) => setRows((prev) => (prev && prev.length === a.length && prev[0]?.time === a[0]?.time ? prev : a))).catch(() => {});
+    api.audit(OWN_ROWS).then((a) => setRows((prev) => (prev && prev.length === a.length && prev[0]?.time === a[0]?.time ? prev : a))).catch(() => {});
     api.keys().then(setKeys).catch(() => {});
     fetchShared(setRemote, setAlerts);
   }, []);
@@ -132,7 +144,7 @@ export default function ActivityView({ run, version, search }: { run: Run; versi
   const [refreshing, setRefreshing] = useState(false);
   const refreshNow = async () => {
     setRefreshing(true);
-    const a = await run(() => api.audit(2000));
+    const a = await run(() => api.audit(OWN_ROWS));
     if (a) setRows(a);
     api.keys().then(setKeys).catch(() => {});
     fetchShared(setRemote, setAlerts);

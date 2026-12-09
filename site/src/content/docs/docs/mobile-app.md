@@ -460,13 +460,26 @@ holds even if someone knows your passcode.
   Your original photo stays in your library.
 - The vault isn't included in device backups. To move to a new device, use [sync](/docs/sync/) or a
   [Keylo backup](#back-up-and-restore).
-- Keylo keeps an activity log of changes made on mobile, as on your computer. When you sync, that
-  log is shared with your other devices, encrypted and signed, so **Activity → All devices** on your
-  computer shows it, marked with this device's name. See [Shared activity](/docs/sync/#shared-activity).
+- Keylo keeps an activity log of every change on mobile. See [Activity](#activity).
+
+## Activity
+
+**Settings → Activity** lists what changed on this phone, newest first: each secret you added,
+edited or deleted, and each setting. It shows names only, never values. (The phone doesn't log each
+time you copy or fill a secret, as your computer does.)
+
+If you [sync](/docs/sync/), you can choose **This phone** or **All devices**. All devices adds what
+your other devices shared, marked with each device's name. Pull down to refresh after a sync. On top,
+Keylo warns you when another device read many secrets at once, or read them at an hour it usually
+doesn't.
+
+Your other devices see this phone's activity too, encrypted so only your devices can read it. To stop
+that, turn on **Keep activity on this phone** at the bottom of the screen. It also removes what this
+phone already shared, at the next sync. See [Shared activity](/docs/sync/#shared-activity).
 
 ## Settings
 
-Settings, Sync, Backup, Check passwords, Import, Secret types, Sync conflicts and Rule changes each have an **ⓘ** at the top
+Settings, Activity, Sync, Backup, Check passwords, Import, Secret types, Sync conflicts and Rule changes each have an **ⓘ** at the top
 right. Tap it for a short note on what the screen is for, with a link to its part of this guide.
 
 | Setting | What it does |
@@ -477,6 +490,7 @@ right. Tap it for a short note on what the screen is for, with a link to its par
 | Fill passwords in other apps | Android: choose Keylo as the phone's autofill service. iPhone: turn on Keylo in AutoFill & Passwords |
 | Suggest before unlocking | Show your logins under a form (Android) or above the keyboard (iPhone), and offer your Web profiles in your browser and apps you've filled before (Android), before you unlock. On by default |
 | Check passwords | Weak, reused and old passwords, and logins without a one-time code |
+| Activity | What happened on this phone, and with sync on your other devices. See [Activity](#activity) |
 | Backup | Make an encrypted backup, or restore one. Shows when you last made one |
 | Import from another app | Bring in passwords from another app on your phone, or a CSV export |
 | Secret types | Make your own types, change their fields, and change any type's icon and color. See [Secret types](#secret-types) |
@@ -497,5 +511,3 @@ right. Tap it for a short note on what the screen is for, with a link to its par
   [backup](#back-up-and-restore).
 - You make a whole folder app only, choose which types are app only by default, and upload pictures
   as icons in the desktop app.
-- It has no Activity screen, so it doesn't show your other devices' activity, and it has no setting
-  to keep its own activity on the phone. Its shared activity is the changes made on it.
