@@ -112,6 +112,9 @@ An agent you gave a key is prompt-injected, or buggy, and tries to use or leak y
   at all, using a value needs a fresh check.
 - **Its settings file.** Connected agents get a reference to their key, not the key itself; the key
   stays sealed by your OS.
+- **After untrusted input.** Once an agent's session has read an API response, downloaded something,
+  or reported outside content, a change, a new site or command, or a new secret asks you, even
+  within its key. See [After untrusted input](/docs/security/agent-access/#after-untrusted-input-keylo-asks).
 - **What's left:** a key with scope **all** and no expiry, or a secret with no rules. Redaction
   catches values in output, not a value a program is coaxed into writing to a file. An allowed site
   that echoes a value somewhere else.

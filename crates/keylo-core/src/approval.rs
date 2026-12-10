@@ -13,6 +13,8 @@ pub const DENIED: i32 = 10;
 pub const ALLOWED_ONCE: i32 = 11;
 /// Allowed, and the secrets were added to the requesting key's scope.
 pub const ALLOWED_ALWAYS: i32 = 12;
+/// Allowed once, and the agent's session is trusted again (see `untrusted`).
+pub const ALLOWED_AND_TRUSTED: i32 = 13;
 const MAX_TEXT: usize = 2000;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -34,6 +36,10 @@ pub struct ApprovalRequest {
     /// values). Allowing it allows that one request: never remembered, never added to the key.
     #[serde(default)]
     pub change: bool,
+    /// Keylo asks because the agent's session read untrusted input: why, in Keylo's words. The
+    /// window says so and can also trust the session again.
+    #[serde(default)]
+    pub untrusted: Option<String>,
 }
 
 impl ApprovalRequest {

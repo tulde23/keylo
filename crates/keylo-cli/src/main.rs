@@ -14,6 +14,7 @@ mod policy_cmd;
 mod proxy;
 mod runner;
 mod sync_cmd;
+mod taint;
 mod terminal;
 mod vaults;
 

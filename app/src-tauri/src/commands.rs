@@ -1511,6 +1511,8 @@ pub struct ApprovalDto {
     grant_only: bool,
     /// One API call that changes something: allowing it allows that request only.
     change: bool,
+    /// Why Keylo asks: the agent's session read untrusted input.
+    untrusted: Option<String>,
     verifier_name: String,
 }
 
@@ -1539,13 +1541,14 @@ pub async fn approval_request(state: State<'_, AppState>) -> Res<Option<Approval
             command: r.command.clone(),
             grant_only: r.grant_only,
             change: r.change,
+            untrusted: r.untrusted.clone(),
             verifier_name: platform::current().verifier_name(),
         }
     }))
 }
 
-/// "deny", "once" or "always": verifies the user for an allow, grants for always, then exits with
-/// the answer for `keylo mcp`.
+/// "deny", "once", "always" or "trust" (once, and trust the agent's session again): verifies the
+/// user for an allow, grants for always, then exits with the answer for `keylo mcp`.
 #[tauri::command]
 pub async fn answer_approval(window: WebviewWindow, app: AppHandle, state: State<'_, AppState>, choice: String) -> Res<()> {
     let Some(request) = state.approval.clone() else { return Err("No approval is pending.".into()) };
@@ -1566,7 +1569,7 @@ pub async fn answer_approval(window: WebviewWindow, app: AppHandle, state: State
         let _ = window.set_focus();
         return Err(e);
     }
-    let mut code = approval::ALLOWED_ONCE;
+    let mut code = if choice == "trust" && request.untrusted.is_some() { approval::ALLOWED_AND_TRUSTED } else { approval::ALLOWED_ONCE };
     if always {
         let mut c = KeyloConfig::load().map_err(err)?;
         if access::grant(&mut c, request.key_id.as_deref().unwrap_or(""), &request.secrets) && c.save().is_ok() {
@@ -1592,6 +1595,7 @@ mod approval_tests {
             can_always_allow: true,
             grant_only: false,
             change: false,
+            untrusted: None,
         }
     }
 

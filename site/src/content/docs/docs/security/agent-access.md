@@ -240,6 +240,32 @@ What it can't guarantee: that a request to an **allowed** destination, within th
 want. A key that may `POST` to `api.github.com` can be talked into posting the wrong thing there.
 Narrow keys, method and path rules, and **ask each time** shrink that window; they don't close it.
 
+### After untrusted input, Keylo asks
+
+Keylo narrows that window further for each agent session (one MCP connection). Once the session has
+taken in something it can't vouch for, it's **untrusted**, and Keylo asks you before anything that
+could act on hidden instructions, even when the key would allow it:
+
+- **What makes it untrusted:** a `call_with_secrets` response (Keylo can't tell what's in it), a
+  `run_with_secrets` command that downloads things (`curl`, `wget`, `gh`, `git pull`, and similar),
+  or the agent saying it read outside content (`report_untrusted_input`), such as an email or a web
+  page it read with its own tools.
+- **What asks you then:** a request that changes something (any method but GET or HEAD), a site or
+  program this session hasn't used yet, or a secret it hasn't used yet. Repeating what it already
+  did doesn't ask, so a session that keeps reading the same API stays quiet.
+- **The approval says why**, for example "This agent read untrusted input earlier (a response from
+  api.github.com), and it sends to evil.example, which this session hasn't used."
+- **Clearing it:** **Allow and trust again** in the approval allows the request and trusts the session
+  again. The site or program you allowed it for stops counting as untrusted for the rest of the
+  session. Everything clears when the session ends.
+
+Limits:
+
+- Keylo sees only its own tools. Content the agent read with other tools counts only if the agent
+  reports it, and an agent that's already been fooled may not.
+- A sandboxed agent (`keylo shell`) can't ask anyone, so this doesn't apply there. Its key and
+  network are fixed when the sandbox starts.
+
 The defense against injection itself belongs in the agent. Designs such as the **dual LLM** (or
 quarantined LLM) pattern keep the model that reads untrusted text away from the model that can call
 tools. Keylo doesn't provide that: it's the layer underneath, which keeps a fooled agent from taking

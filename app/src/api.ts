@@ -477,6 +477,8 @@ export interface Approval {
   grantOnly: boolean;
   /** One API call that changes something; command holds the whole request. */
   change: boolean;
+  /** Keylo asks because the agent's session read untrusted input: why. */
+  untrusted: string | null;
   verifierName: string;
 }
 
@@ -1259,7 +1261,7 @@ export const api = {
   headlessSetSsh: (host: string, port: number | null, dir: string) => invoke<void>("headless_set_ssh", { host, port, dir }),
   headlessTestSsh: (host: string, port: number | null, dir: string) => invoke<void>("headless_test_ssh", { host, port, dir }),
   approval: () => invoke<Approval | null>("approval_request"),
-  answerApproval: (choice: "deny" | "once" | "always") => invoke<void>("answer_approval", { choice }),
+  answerApproval: (choice: "deny" | "once" | "always" | "trust") => invoke<void>("answer_approval", { choice }),
   securityPosture: () => invoke<PostureReport>("security_posture"),
   /** Checks every stored password and agent exposure. Asks for the identity check (it reads values). */
   passwordHealth: () => invoke<HealthReport>("password_health"),

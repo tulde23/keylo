@@ -8,7 +8,7 @@ export default function Approve() {
   // asking → (Allow) verifying: the system prompt is up → the app exits with the answer, or back
   // here with what went wrong (failed), offering Try again or Deny.
   const [phase, setPhase] = useState<"asking" | "verifying" | "failed">("asking");
-  const [choice, setChoice] = useState<"once" | "always">("once");
+  const [choice, setChoice] = useState<"once" | "always" | "trust">("once");
   const [error, setError] = useState<string | null>(null);
   const busy = phase === "verifying";
   // The window opens on top and takes focus; a click or key press meant for another window mustn't
@@ -34,7 +34,7 @@ export default function Approve() {
     : request.change ? `${agent} wants to make a change with ${count}`
     : `${agent} wants to use ${count}`;
 
-  const answer = async (c: "deny" | "once" | "always") => {
+  const answer = async (c: "deny" | "once" | "always" | "trust") => {
     if (c !== "deny") {
       setChoice(c);
       setPhase("verifying"); // shown before the prompt opens, so the window never looks stuck
@@ -54,6 +54,13 @@ export default function Approve() {
         <ShieldAlert size={28} />
         <h1>{title}</h1>
       </header>
+      {request.untrusted && (
+        <section className="approve-untrusted" role="note">
+          <h2>Why Keylo is asking</h2>
+          <p className="approve-text">{request.untrusted}</p>
+          <p className="muted small-text">If you didn't expect this request, deny it. <strong>Allow and trust again</strong> also stops these checks for the rest of this agent's session.</p>
+        </section>
+      )}
       <ul className="approve-secrets">
         {request.secrets.map((s) => <li key={s}><code>{s}</code></li>)}
       </ul>
@@ -104,6 +111,11 @@ export default function Approve() {
               {request.canAlwaysAllow && (
                 <button className="button" onClick={() => answer("always")} disabled={busy || !ready} title="Adds these secrets to the agent's access key">
                   Always allow
+                </button>
+              )}
+              {request.untrusted && (
+                <button className="button" onClick={() => answer("trust")} disabled={busy || !ready} title="Allows this request and stops asking about untrusted input for the rest of this agent's session">
+                  Allow and trust again
                 </button>
               )}
               <button className="button primary" onClick={() => answer("once")} disabled={busy || !ready}>{request.change ? "Allow this request" : "Allow once"}</button>
