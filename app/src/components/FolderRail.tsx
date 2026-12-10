@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, Folder, FolderCog, FolderPlus, FolderTree, Globe, PanelLeft, Pencil, Pin, Search, Star, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Folder, FolderCog, FolderPlus, Globe, PanelLeft, Pencil, Pin, Search, Star, X } from "lucide-react";
 import ContextMenu, { type MenuItem } from "./ContextMenu";
 import type { CategorySummary } from "../api";
 import { ancestors, buildCategoryTree, leaf, visibleNodes, type CatNode } from "../categoryTree";
 import { IconView } from "./ui";
 import { SECRETS_DRAG_TYPE } from "./HomeView";
+
+/** How many folder rows the rail shows before "Show N more folders". */
+const RAIL_ROWS = 12;
 
 /**
  * The persistent folder tree beside the search view: filter folders, click one to scope the search to
@@ -30,6 +33,9 @@ export default function FolderRail(props: {
   const { categories, selected, collapsed } = props;
   const [filter, setFilter] = useState("");
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  // "Show more folders", remembered between visits.
+  const [showAll, setShowAllState] = useState(() => localStorage.getItem("keylo.rail.showAll") === "1");
+  const setShowAll = (v: boolean) => { setShowAllState(v); localStorage.setItem("keylo.rail.showAll", v ? "1" : "0"); };
   const [menu, setMenu] = useState<{ path: string; pinned: boolean; x: number; y: number } | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
   const [fade, setFade] = useState({ top: false, bottom: false });
@@ -100,6 +106,13 @@ export default function FolderRail(props: {
     { label: pinned ? "Unpin" : "Pin to the top", icon: <Pin size={15} />, run: () => props.onTogglePin(path, !pinned) },
   ];
 
+  // A long list shows its first rows and "Show N more folders"; filtering shows every match, and
+  // the selected folder is never hidden.
+  const limited = !q && !showAll && nodes.length > RAIL_ROWS + 2;
+  const selIndex = selected ? nodes.findIndex((n) => n.path === selected) : -1;
+  const shownNodes = limited ? nodes.slice(0, Math.max(RAIL_ROWS, selIndex + 1)) : nodes;
+  const hidden = nodes.length - shownNodes.length;
+
   if (collapsed) {
     return (
       <aside className="folder-rail collapsed">
@@ -119,7 +132,6 @@ export default function FolderRail(props: {
             </button>
           ))}
         </div>
-        <button className="rail-icon" title="Manage folders: organize them on the Folders page" aria-label="Manage folders" onClick={() => props.onManage(selected ?? "")}><FolderTree size={16} /></button>
       </aside>
     );
   }
@@ -151,15 +163,21 @@ export default function FolderRail(props: {
           </button>
         )}
         {nodes.length === 0 && q && <p className="rail-nohits muted small-text">No folders match “{filter}”.</p>}
-        {nodes.map((n) => <RailRow key={n.path} node={n} selected={selected} expanded={expandedFn(n.path)}
+        {shownNodes.map((n) => <RailRow key={n.path} node={n} selected={selected} expanded={expandedFn(n.path)}
           filtering={!!q} onSelect={props.onSelect} onDropSecrets={props.onDropSecrets}
           onMenu={(x, y) => setMenu({ path: n.path, pinned: n.pinned, x, y })}
           onToggle={(to) => setOpen((o) => ({ ...o, [n.path.toLowerCase()]: to ?? !o[n.path.toLowerCase()] }))} />)}
+        {hidden > 0 && (
+          <button type="button" className="rail-more" onClick={() => setShowAll(true)}>
+            <ChevronDown size={14} /> Show {hidden} more folder{hidden === 1 ? "" : "s"}
+          </button>
+        )}
+        {showAll && !q && nodes.length > RAIL_ROWS && (
+          <button type="button" className="rail-more" onClick={() => setShowAll(false)}>
+            <ChevronUp size={14} /> Show fewer
+          </button>
+        )}
       </div>
-      <button type="button" className="rail-all" onClick={() => props.onManage(selected ?? "")}
-        title="Organize folders on the Folders page: add, rename, move, delete and set rules">
-        <FolderTree size={14} /> Manage folders <ArrowRight size={13} />
-      </button>
       {menu && <ContextMenu x={menu.x} y={menu.y} label={`Folder ${leaf(menu.path)}`} items={menuItems(menu.path, menu.pinned)} onClose={() => setMenu(null)} />}
     </aside>
   );

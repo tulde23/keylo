@@ -2660,9 +2660,9 @@ body, .detail-pane, .list-pane, .home, .page, .agents-view { background-image: v
 .rail-tree.fade-bottom { mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
 .rail-tree.fade-top { mask-image: linear-gradient(to bottom, transparent, #000 28px); }
 .rail-tree.fade-top.fade-bottom { mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
-.rail-all { display: flex; align-items: center; gap: 6px; margin: 0; padding: 9px 14px; border: 0; border-top: 1px solid var(--border);
-  background: transparent; color: var(--accent); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; text-align: left; flex: none; }
-.rail-all:hover { background: var(--row-hover); }
+.rail-more { display: flex; align-items: center; gap: 6px; width: 100%; margin: 2px 0 6px; padding: 6px 10px 6px 30px; border: 0; border-radius: 8px;
+  background: none; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
+.rail-more:hover { background: var(--row-hover); }
 
 /* below this the middle column would drop under ~500px (side columns take up to 280 + 440), so the panel moves under */
 @media (max-width: 1240px) {
