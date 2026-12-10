@@ -55,8 +55,9 @@ Then a short setup asks three things. Skip any of them; they're all in **Setting
 - **Make a strong password**: under a password field, tap **Make a strong one**. Choose a random
   password (with or without symbols) or a passphrase of words, and how long. Tap the preview for
   another.
-- **Search** names, folders, usernames and other non-secret fields from the box at the top. Values are
-  never searched. Folders that match show first: tap one to open it.
+- **Search** names, folders, websites, usernames and other non-secret fields from the box at the top.
+  Values are never searched. Folders that match show first: tap one to open it. Search is forgiving,
+  the same as on your computer: see [Search](/docs/concepts/#search).
 - **Browse folders** with **Folders**. A panel opens from the bottom with all your folders and how many
   secrets each holds. Type in its box to filter them. Tap the **×** on the folder button to see
   everything again.
@@ -132,12 +133,17 @@ Keylo checks who's asking before it offers anything:
   before. Keylo remembers that pick for the app and its signing certificate, so a look-alike app
   with the same name doesn't get it.
 - A login can also show because the app's name looks like its website (`com.github.android` and
-  `github.com`). Any app can pick such a name, so it shows as **Possible match**, and Keylo won't
-  fill it in one tap: check that the app is the real one, then pick it in the list.
+  `github.com`), or because Keylo knows the app's website (Bank of America's app is
+  `com.infonow.bofa`). Any app can pick such a name, so it shows as **Possible match**, and Keylo
+  won't fill it in one tap: check that the app is the real one, then pick it in the list.
 
 One account that signs in on more than one site, like a work login used on `office.com` and your
 company's sign-in page, can list every site: edit the login and tap **Add another website**. It's
 offered on each of them, on Android and iPhone.
+
+Some sites share one sign-in, like Microsoft's `live.com` and `microsoft.com`, Google's `youtube.com`
+and `google.com`, or Apple's `icloud.com` and `apple.com`. Keylo knows the common ones, so a login
+saved for one is offered on the others too, below logins saved for that site.
 
 - Keylo asks it's you once for each fill. If Keylo was locked, that also unlocks it, for your usual
   lock time, so opening Keylo right after doesn't ask again. If Keylo locks immediately, it locks again
@@ -150,6 +156,9 @@ offered on each of them, on Android and iPhone.
   To turn this off, open **Settings → Suggest before unlocking**. Then only **Fill with Keylo** shows.
 - After you sign in somewhere new, Android may offer to **save** the login to Keylo (Android 9 and
   later). You can name it and choose a folder.
+- When nothing is saved for the site or app, Keylo's list shows the logins closest to it by name
+  instead of an empty list. Pick one on a website and Keylo offers to save that website to the login,
+  so it shows up right under the form next time.
 - In Chrome, choose **Autofill using another service** in Chrome's settings, so Chrome lets Keylo
   fill.
 
@@ -200,8 +209,12 @@ Keylo fills it. To use another login, tap the key above the keyboard, choose **K
 - A login is suggested on its whole site: one saved for `github.com` also shows on `gist.github.com`.
   A login with more than one website is suggested on each.
 - When you pick a login from Keylo's list on a site it isn't saved for, Keylo suggests it above the
-  keyboard there from then on.
+  keyboard there from then on, and offers to save the site to the login.
+- When nothing is saved for the site, Keylo's list shows the logins closest to it by name.
+- Sites that share one sign-in (like `live.com` and `microsoft.com`) suggest each other's logins.
 - If you turn Keylo on after opening it, open Keylo again once, so iOS gets your logins.
+- Your suggestions stay current: Keylo updates them whenever it syncs, when you open it, and each
+  time you fill from Keylo. A login you add on your computer is suggested once your phone syncs.
 - With Apple's Passwords also turned on, the key asks which one to use each time. Turn Passwords off
   in **AutoFill & Passwords** to go straight to Keylo.
 
@@ -212,6 +225,21 @@ Keylo fills it. To use another login, tap the key above the keyboard, choose **K
   open **Settings → Suggest before unlocking**. Then choose Keylo from the key each time.
 - The iPhone doesn't let other apps save new logins as you sign in. Add them in Keylo.
 - Open Keylo once after you update it, before you use AutoFill.
+
+### When a login isn't offered
+
+If you know you have a login but Keylo doesn't offer it:
+
+- **It has no website.** Autofill matches by website, so a login saved without one is never
+  offered. **Settings → Check passwords** lists these and suggests a website from the name, like
+  `chase.com` for "Chase". Tap **Add suggested websites** to add them all at once. On your computer,
+  [Doctor](/docs/doctor/#logins-with-no-website) does the same.
+- **It's saved for another address.** Edit the login and tap **Add another website**, or pick it from
+  Keylo's list on that site and choose **Save and fill**.
+- **It's new or just changed.** On Android, suggestions update after Keylo syncs or opens. On iPhone,
+  they also update whenever you fill from Keylo.
+- **It's an app.** Pick the login in Keylo's list once. Keylo remembers it for that app.
+- **It's [app-only](/docs/app-only/).** Those show only after you unlock, in Keylo's own list.
 
 ## Passkeys
 
@@ -282,6 +310,10 @@ passwords you haven't changed in over a year, and logins that don't have a
 [one-time code](/docs/one-time-codes/). It reads every password, so it asks for your fingerprint, face
 or screen lock first. The check runs on your device, and nothing is sent anywhere. Tap a result to
 open that secret.
+
+It also lists logins with **no website**, which autofill never offers. Keylo suggests a website from
+each name or folder ("Chase" becomes `chase.com`). Tap **Add suggested websites** to add them all, or
+tap a login to set its website yourself.
 
 ## Back up and restore
 
@@ -489,7 +521,7 @@ right. Tap it for a short note on what the screen is for, with a link to its par
 | Require biometrics | Open Keylo with your fingerprint or face only, never your screen lock. Off by default. See [Require biometrics](#require-biometrics) |
 | Fill passwords in other apps | Android: choose Keylo as the phone's autofill service. iPhone: turn on Keylo in AutoFill & Passwords |
 | Suggest before unlocking | Show your logins under a form (Android) or above the keyboard (iPhone), and offer your Web profiles in your browser and apps you've filled before (Android), before you unlock. On by default |
-| Check passwords | Weak, reused and old passwords, and logins without a one-time code |
+| Check passwords | Weak, reused and old passwords, logins without a one-time code, and logins with no website |
 | Activity | What happened on this phone, and with sync on your other devices. See [Activity](#activity) |
 | Backup | Make an encrypted backup, or restore one. Shows when you last made one |
 | Import from another app | Bring in passwords from another app on your phone, or a CSV export |

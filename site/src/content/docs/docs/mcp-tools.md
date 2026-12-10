@@ -12,7 +12,7 @@ None of these tools returns a secret's value.
 
 | Tool | What it does |
 |---|---|
-| `search_secrets` | Finds secrets by name, folder, username, notes or non-secret fields (`type:database`, `cat:prod` narrow it). Each result has its type, its fields (which are secret, which is the main one), whether the key covers it (`run` or `needs approval`), and any environments. |
+| `search_secrets` | Finds secrets by name, folder, website, username, notes or non-secret fields, best match first, with Keylo's [forgiving search](/docs/concepts/#search) (`type:database`, `cat:prod` narrow it). Each result has its type, its fields (which are secret, which is the main one), whether the key covers it (`run` or `needs approval`), and any environments. |
 | `list_categories` | Folders, how many secrets each holds, how many the key covers, and the folder's description. |
 | `list_types` | Every secret type and its fields. |
 
