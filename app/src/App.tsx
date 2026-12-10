@@ -14,6 +14,7 @@ import VaultUnlock from "./components/VaultUnlock";
 import VaultLoading from "./components/VaultLoading";
 import HomeView, { type View } from "./components/HomeView";
 import SecretDetail from "./components/SecretDetail";
+import DetailDock, { useDockable } from "./components/DetailDock";
 import SecretEditor from "./components/SecretEditor";
 import SettingsView from "./components/SettingsView";
 import { pendingText } from "./components/SyncSection";
@@ -321,6 +322,9 @@ function Shell() {
   }, [categories]);
 
   const current = secrets.find((s) => s.name === selected) ?? null;
+  // A wide window shows a secret beside the Secrets list (DetailDock) instead of over it.
+  const dockable = useDockable();
+  const closeDetail = useCallback(() => setSelected(null), []);
 
   // Immediate pin/unpin: flip local state now, persist in the background, roll back if it fails.
   const togglePin = (name: string, pinned: boolean) => {
@@ -384,6 +388,25 @@ function Shell() {
     setSelected(null);
   };
   const isSecretsView = view === "home" || view === "all" || view.startsWith("cat:") || view.startsWith("type:");
+  // On the Secrets page of a wide window, a secret shows beside the list; elsewhere, over it.
+  const docked = dockable && isSecretsView;
+  const detail = current && (
+    <SecretDetail
+      key={current.name}
+      secret={current}
+      type={typeOf(current)}
+      category={categoryOf(current)}
+      info={info}
+      run={run}
+      autoRefreshCodes={status.mode !== "always"}
+      onEdit={(values) => setEditing({ secret: current, values })}
+      onMove={() => setMoving({ kind: "secrets", names: [current.name] })}
+      onChanged={async (name) => {
+        await run(refresh);
+        setSelected(name === undefined ? current.name : name);
+      }}
+    />
+  );
   const railFolder = view.startsWith("cat:") ? view.slice(4) : null;
   const newSecret = () => setEditing({ secret: null, values: null, folder: railFolder ?? undefined });
   const selectFolder = (path: string | null) => {
@@ -554,27 +577,14 @@ function Shell() {
             initialTab={settingsTab}
           />
         ) : null}
+        {docked && current && !editing && <DetailDock onClose={closeDetail}>{detail}</DetailDock>}
       </div>
 
-      {current && !editing && (
+      {current && !editing && !docked && (
         <div className="detail-overlay" onMouseDown={(e) => e.target === e.currentTarget && setSelected(null)}>
           <aside className="detail-slideover">
             <button className="detail-close icon-button" onClick={() => setSelected(null)} aria-label="Close"><X size={18} /></button>
-            <SecretDetail
-              key={current.name}
-              secret={current}
-              type={typeOf(current)}
-              category={categoryOf(current)}
-              info={info}
-              run={run}
-              autoRefreshCodes={status.mode !== "always"}
-              onEdit={(values) => setEditing({ secret: current, values })}
-              onMove={() => setMoving({ kind: "secrets", names: [current.name] })}
-              onChanged={async (name) => {
-                await run(refresh);
-                setSelected(name === undefined ? current.name : name);
-              }}
-            />
+            {detail}
           </aside>
         </div>
       )}

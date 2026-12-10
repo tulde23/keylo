@@ -50,7 +50,10 @@ your choice. Under the folder's name are its dates: when its first secret was ad
 in it last changed, and when one was last used.
 **Manage folder** opens it on the Folders page.
 
-Choose a secret to open its details. From there you can:
+Choose a secret to open its details. In a wide window they show in a panel beside the list, so you
+can choose another secret without closing them. Drag the panel's left edge to make it wider or
+narrower; Keylo remembers the width. Double-click the edge to reset it, and press Esc to close the
+panel. In a narrower window, the details slide in over the list. From the details you can:
 
 - copy the main value or any field (the clipboard clears itself after 30 seconds);
 - show values, edit, pin, move, push to another vault, or delete;

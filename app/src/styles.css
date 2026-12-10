@@ -2701,3 +2701,27 @@ body, .detail-pane, .list-pane, .home, .page, .agents-view { background-image: v
 /* A folder's list on the Secrets page: its sort menu and its dates. */
 .sort-select { width: auto; }
 .home-folder-dates { margin: 4px 0 10px; }
+
+/* A secret beside the Secrets list (wide windows): resizable from its left edge. */
+.main.with-rail > .detail-dock { flex: 0 0 auto; }
+.detail-dock {
+  position: relative; display: flex; flex-direction: column; min-width: 0; height: 100%;
+  border-left: 1px solid var(--border); background: var(--bg);
+  animation: dock-in 0.14s ease-out;
+}
+.detail-dock .detail-pane { flex: 1; padding: 24px 26px; }
+.detail-dock .detail-pane > * { max-width: none; }
+.detail-dock .detail-close { position: absolute; top: 12px; right: 12px; z-index: 2; }
+.dock-resizer {
+  position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; z-index: 3;
+  cursor: col-resize; touch-action: none;
+}
+.dock-resizer::after {
+  content: ""; position: absolute; left: 3px; top: 0; bottom: 0; width: 2px;
+  background: transparent; transition: background 0.12s;
+}
+.dock-resizer:hover::after, .dock-resizer:focus-visible::after { background: var(--accent); }
+.dock-resizer:focus-visible { outline: none; }
+body.resizing { cursor: col-resize; user-select: none; }
+@keyframes dock-in { from { opacity: 0.4; transform: translateX(12px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .detail-dock { animation: none; } }
