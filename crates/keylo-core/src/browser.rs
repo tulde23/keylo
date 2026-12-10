@@ -650,15 +650,14 @@ pub fn saved_sites(entries: &[LoginEntry]) -> Vec<String> {
     sites
 }
 
-/// Logins matching the words of `query` ([`crate::search::matches`]: names, usernames, notes and
-/// non-secret fields), as [`LoginEntry::row`]s: at most `limit`.
+/// Logins matching the words of `query` (Keylo's forgiving search, [`crate::search`]: names,
+/// websites, usernames, notes and non-secret fields; nicknames and typos too), best first, as
+/// [`LoginEntry::row`]s: at most `limit`.
 pub fn search_logins(entries: &[LoginEntry], query: &str, limit: usize) -> Vec<serde_json::Value> {
     if query.trim().is_empty() {
         return Vec::new();
     }
-    let mut hits: Vec<&LoginEntry> = entries.iter().filter(|e| crate::search::matches(&e.info, Some(query))).collect();
-    hits.sort_by_key(|e| e.info.name.to_lowercase());
-    hits.into_iter().take(limit).map(|e| e.row(None)).collect()
+    crate::search::rank_by(entries, Some(query), |e| &e.info).into_iter().take(limit).map(|e| e.row(None)).collect()
 }
 
 // ---------------------------------------------------------------------------- drafts
