@@ -7,6 +7,7 @@ import EgressSuggest from "./EgressSuggest";
 import TypeDropdown from "./TypeDropdown";
 import { ColorPicker, Drawer, IconPicker, Modal, SecretIcon, useToast } from "./ui";
 import { leaf } from "../categoryTree";
+import { sitesOf } from "../iconImages";
 import { PhotoInput, photoRows } from "./PhotoCard";
 
 const PLAIN = "";
@@ -456,7 +457,8 @@ export default function SecretEditor(props: {
           </div>
           {styling && (
             <div className="style-pickers">
-              <IconPicker value={icon} allowDefault onChange={setIcon} />
+              <IconPicker value={icon} allowDefault onChange={setIcon}
+                sites={sitesOf(formFields.filter((f) => f.kind === "Url").map((f) => fields[f.id]))} />
               <ColorPicker value={color} onChange={setColor} />
             </div>
           )}

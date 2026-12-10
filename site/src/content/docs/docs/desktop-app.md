@@ -62,7 +62,9 @@ The **Folders** page is where you organize folders. It has three parts:
 - **What's in the open folder**, in the middle: its subfolders and secrets. Tick secrets to move
   several at once.
 - **Its settings**, on the right, in two tabs:
-  - **Look**: description, color, icon, and **Pin to the top of Secrets**.
+  - **Look**: description, color, icon, and **Pin to the top of Secrets**. For the icon, you can
+    upload a picture or use the icon of a website in the folder. Keylo contacts the site only when
+    you click. See [Icons](/docs/organize/#icons).
   - **Rules**: who can use the secrets, where agents can send them, and which commands can use them.
     A rule set on a folder above says which folder, with a link to it. See
     [Rules for a whole folder](/docs/egress-and-command-rules/#rules-for-a-whole-folder).

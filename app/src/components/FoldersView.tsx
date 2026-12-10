@@ -9,6 +9,7 @@ import {
   type RecentUse, type Secret, type SecretType,
 } from "../api";
 import type { Run } from "../App";
+import { ruleHosts, sitesOf } from "../iconImages";
 import { ancestors, buildCategoryTree, isUnder, leaf, parentPath, visibleNodes, type CatNode } from "../categoryTree";
 import ContextMenu, { type MenuItem } from "./ContextMenu";
 import FolderEgress from "./FolderEgress";
@@ -703,6 +704,10 @@ export default function FoldersView(props: {
             <div className="fm-tabpanel" role="tabpanel" id="fm-tabpanel" aria-labelledby={`fm-tab-${tab}`}>
               {tab === "look" && (
                 <LookTab key={sel} path={sel} summary={summaryOf(sel)} node={node ?? null} run={run}
+                  sites={[...new Set([
+                    ...sitesOf(secrets.filter((s) => s.category && isUnder(s.category, sel)).map((s) => s.fields.url)),
+                    ...ruleHosts([...(summaryOf(sel)?.ownEgress ?? []), ...(summaryOf(sel)?.inheritedEgress ?? [])]),
+                  ])]}
                   onDescription={async (text) => {
                     const cats = await change(() => api.setCategoryDescription(sel, text));
                     if (cats) { props.onCategoriesChanged(cats); toast(text ? "Description saved." : "Description removed."); }
@@ -853,8 +858,10 @@ function HeldCard({ folder, held, rules, busy, onDecide }: {
   );
 }
 
-function LookTab({ path, summary, node, onDescription, onStyle, onPinned }: {
+function LookTab({ path, summary, node, sites, onDescription, onStyle, onPinned }: {
   path: string;
+  /** Hosts of the websites in the folder and in its rules, for "Use the website's icon". */
+  sites: string[];
   summary: CategorySummary | undefined;
   node: CatNode | null;
   run: Run;
@@ -892,7 +899,7 @@ function LookTab({ path, summary, node, onDescription, onStyle, onPinned }: {
       </div>
       <div className="form-row">
         <span className="form-label">Icon</span>
-        <IconPicker value={ownIcon} allowDefault onChange={(i) => onStyle(i, ownColor)} />
+        <IconPicker value={ownIcon} allowDefault sites={sites} onChange={(i) => onStyle(i, ownColor)} />
       </div>
       <label className="check fm-pin">
         <input type="checkbox" checked={pinned} onChange={(e) => onPinned(e.target.checked)} />

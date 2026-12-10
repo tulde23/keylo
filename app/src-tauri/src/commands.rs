@@ -895,43 +895,22 @@ pub async fn generate_passphrase(words: usize) -> String {
 
 // ---------------------------------------------------------------------------- icon images
 
-const MAX_DOWNLOAD: u64 = 5 * 1024 * 1024;
-
-/// Downloads an image for an icon; returns it as a data: URL for the app to resize. http(s) only,
-/// at most 5 MB, an image content type, 15 seconds.
+/// Downloads an image address for an icon; returns it as a data: URL for the app to resize. https
+/// only, public addresses only, size-capped and checked to be an image: see `keylo_core::site_icon`.
 #[tauri::command]
 pub async fn fetch_image(url: String) -> Res<String> {
-    use base64::Engine;
-    let url = url.trim().to_string();
-    if !(url.starts_with("https://") || url.starts_with("http://")) {
-        return Err("Paste an image address starting with https://.".into());
-    }
-    tauri::async_runtime::spawn_blocking(move || {
-        let agent = keylo_core::net::agent(std::time::Duration::from_secs(15));
-        let mut response = agent.get(&url).call().map_err(|e| format!("Couldn't download it: {e}"))?;
-        let mime = response
-            .headers()
-            .get("content-type")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("")
-            .split(';')
-            .next()
-            .unwrap_or("")
-            .trim()
-            .to_lowercase();
-        if !mime.starts_with("image/") {
-            return Err(format!("That address isn't an image ({}).", if mime.is_empty() { "no content type" } else { &mime }));
-        }
-        let bytes = response
-            .body_mut()
-            .with_config()
-            .limit(MAX_DOWNLOAD)
-            .read_to_vec()
-            .map_err(|_| "That image is too large (the most is 5 MB).".to_string())?;
-        Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || keylo_core::site_icon::fetch_image(&url).map(|i| i.data_url()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// The website's own icon for `site` (a website field: a URL or host), as a data: URL. Runs only
+/// when the person clicks "Use the website's icon", for that one site.
+#[tauri::command]
+pub async fn site_icon(site: String) -> Res<String> {
+    tauri::async_runtime::spawn_blocking(move || keylo_core::site_icon::site_icon(&site).map(|i| i.data_url()))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Stores an icon image (a PNG the app made, base64); returns its icon name ("img" + hash).

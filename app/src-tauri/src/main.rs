@@ -112,6 +112,7 @@ fn main() {
             commands::delete_type,
             commands::categories,
             commands::fetch_image,
+            commands::site_icon,
             commands::save_icon_image,
             commands::icon_image,
             commands::create_category,

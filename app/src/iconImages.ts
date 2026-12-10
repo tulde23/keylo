@@ -86,3 +86,42 @@ export async function importImageUrl(url: string): Promise<string> {
   const dataUrl = trimmed.startsWith("data:image/") ? trimmed : await invoke<string>("fetch_image", { url: trimmed });
   return store(dataUrl);
 }
+
+/**
+ * A website's own icon (found and downloaded by Keylo, only when the person asks, for this one
+ * site); returns the icon name.
+ */
+export async function importSiteIcon(site: string): Promise<string> {
+  return store(await invoke<string>("site_icon", { site }));
+}
+
+/** The host of a website address or a bare name ("https://Example.com/x" → "example.com"), or null. */
+export function hostOf(address: string): string | null {
+  const a = address.trim();
+  if (!a) return null;
+  try {
+    const u = new URL(a.includes("://") ? a : `https://${a}`);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    const host = u.hostname.toLowerCase().replace(/\.$/, "");
+    return host.includes(".") ? host : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The distinct hosts of website fields (each may hold several addresses, one per line). */
+export function sitesOf(values: (string | null | undefined)[]): string[] {
+  const out: string[] = [];
+  for (const v of values) {
+    for (const line of (v ?? "").split(/\r?\n/)) {
+      const h = hostOf(line);
+      if (h && !out.includes(h)) out.push(h);
+    }
+  }
+  return out;
+}
+
+/** The hosts named by egress rules ("[METHODS ]host[:port][/path]"; "*.x.com" gives "x.com"). */
+export function ruleHosts(rules: string[]): string[] {
+  return sitesOf(rules.map((r) => (r.trim().split(/\s+/).pop() ?? "").replace(/^\*\./, "")));
+}

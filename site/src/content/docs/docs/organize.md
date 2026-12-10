@@ -1,6 +1,6 @@
 ---
 title: Move and organize
-description: Folders, moving and renaming secrets, folder descriptions, pins and icons.
+description: Folders, icons, moving and renaming secrets, folder descriptions and pins.
 ---
 
 ## Folders
@@ -18,6 +18,24 @@ into the folder above. Or delete everything in it.
 
 On your phone, open a folder from **Folders** and tap the palette at the top to change its icon and
 color. See [Icons and colors](/docs/mobile-app/#icons-and-colors).
+
+## Icons
+
+In the app, a secret's icon is under **Icon and colour** when you edit it. A folder's is on the
+**Look** tab of the Folders page. Pick one of Keylo's icons, or use a picture:
+
+- **Upload image**: choose a picture on your computer, or paste one.
+- **Use the website's icon**: Keylo gets the site's own icon. It shows when the secret has a
+  website. On a folder, pick one of the sites of the logins in it, or a site its rules let agents
+  send to. With just one site, there's nothing to pick.
+- **Paste an image address**: an `https://` address of a picture.
+
+Keylo contacts a site only when you click, and only that one site. It never fetches icons on its
+own, on import or for a whole list. It uses `https://` only, and it won't connect to your own
+computer or your local network. It accepts PNG, JPEG, GIF, WebP and ICO pictures, but not SVG.
+
+Your choice stays until you change it. To go back, pick another icon, or **Auto** to use the
+folder's or type's.
 
 ## Moving and renaming
 
