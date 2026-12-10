@@ -493,7 +493,7 @@ impl SqliteVault {
         tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('key', ?1)", [new_stored]).map_err(db_err)?;
         tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('guard', ?1)", [b"none".to_vec()]).map_err(db_err)?;
         // The Hello wrap sits on top of the passphrase; removing the passphrase removes it too.
-        tx.execute("DELETE FROM meta WHERE key IN ('kdf', 'kdf_salt', 'hello')", []).map_err(db_err)?;
+        tx.execute("DELETE FROM meta WHERE key IN ('kdf', 'kdf_salt', 'hello', 'hello_tpm')", []).map_err(db_err)?;
         tx.commit().map_err(db_err)?;
         // The passphrase is gone, so the shared session goes too; other processes open with the OS key.
         let _ = std::fs::remove_file(self.session_path());
@@ -611,7 +611,7 @@ impl SqliteVault {
             }
         }
         // The Hello / Touch ID wrap sealed the old key: it can't open the new one, so it goes.
-        tx.execute("DELETE FROM meta WHERE key = 'hello'", []).map_err(db_err)?;
+        tx.execute("DELETE FROM meta WHERE key IN ('hello', 'hello_tpm')", []).map_err(db_err)?;
         // Signed with the new MAC key; the counter carries on from where it was (never reset), so the
         // rotated vault is never older than a copy taken before it.
         sign_state(&tx, &new_keys.mac)?;
@@ -659,6 +659,26 @@ impl SqliteVault {
     /// Requires a master passphrase, so a lost Hello key never loses the vault.
     #[cfg_attr(not(windows), allow(dead_code))]
     pub fn set_hello(&self, enable: bool, passphrase: Option<&str>, hello_kek: Option<&[u8; 32]>) -> Result<()> {
+        self.set_hello_with(enable, passphrase, hello_kek, None)
+    }
+
+    /// The TPM-sealed secret mixed into the Windows Hello key (meta `hello_tpm`), if this vault's
+    /// Hello wrap uses one; None for a wrap from the signature alone (or no wrap).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub fn hello_tpm(&self) -> Result<Option<Vec<u8>>> {
+        if !self.path.is_file() {
+            return Ok(None);
+        }
+        let conn = Connection::open_with_flags(&self.path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
+            .map_err(|e| Error::msg(format!("Couldn't open Keylo's vault ({}): {e}", self.path.display())))?;
+        let v = meta_value(&conn, "hello_tpm")?;
+        Ok(if v.is_empty() { None } else { Some(v) })
+    }
+
+    /// [`set_hello`] that also stores the TPM-sealed secret `hello_kek` was derived with, in the same
+    /// transaction, so the wrap and its secret never get out of step.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub fn set_hello_with(&self, enable: bool, passphrase: Option<&str>, hello_kek: Option<&[u8; 32]>, tpm_sealed: Option<&[u8]>) -> Result<()> {
         if !self.path.is_file() {
             bail!("There's no Keylo vault yet.");
         }
@@ -677,9 +697,13 @@ impl SqliteVault {
             let stored = self.os_key.protect(&seal(&kek[..], &vault_key, HELLO_AAD)?)?;
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_err)?;
             tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('hello', ?1)", [stored]).map_err(db_err)?;
+            match tpm_sealed {
+                Some(t) => tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('hello_tpm', ?1)", [t.to_vec()]).map_err(db_err)?,
+                None => tx.execute("DELETE FROM meta WHERE key = 'hello_tpm'", []).map_err(db_err)?,
+            };
             tx.commit().map_err(db_err)?;
         } else {
-            conn.execute("DELETE FROM meta WHERE key = 'hello'", []).map_err(db_err)?;
+            conn.execute("DELETE FROM meta WHERE key IN ('hello', 'hello_tpm')", []).map_err(db_err)?;
         }
         Ok(())
     }
@@ -1625,6 +1649,25 @@ mod tests {
 
     fn reads(v: &SqliteVault, target: &str) -> Vec<u8> {
         v.read(target).unwrap().unwrap().blob.to_vec()
+    }
+
+    #[test]
+    fn the_tpm_secret_is_stored_with_the_hello_wrap_and_goes_with_it() {
+        let (dir, v) = temp("hello-tpm");
+        v.write("Keylo:a", &inline(b"secret"), None, None, &attrs("x")).unwrap();
+        v.set_passphrase(None, Some(PASS)).unwrap();
+        v.set_hello_with(true, None, Some(&[5u8; 32]), Some(b"sealed-by-tpm")).unwrap();
+        assert_eq!(v.hello_tpm().unwrap().as_deref(), Some(&b"sealed-by-tpm"[..]));
+        // Re-enabling without one (no TPM) drops the old secret, so the two never mismatch.
+        v.set_hello_with(true, None, Some(&[6u8; 32]), None).unwrap();
+        assert_eq!(v.hello_tpm().unwrap(), None);
+        v.set_hello_with(true, None, Some(&[5u8; 32]), Some(b"sealed-by-tpm")).unwrap();
+        v.set_hello(false, None, None).unwrap();
+        assert_eq!(v.hello_tpm().unwrap(), None, "turning Hello off removes its TPM secret");
+        v.set_hello_with(true, None, Some(&[5u8; 32]), Some(b"sealed-by-tpm")).unwrap();
+        v.change_passphrase(Some(PASS), Some(PASS2)).unwrap();
+        assert_eq!(v.hello_tpm().unwrap(), None, "a new vault key removes the Hello wrap and its TPM secret");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

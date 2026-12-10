@@ -1298,6 +1298,11 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func delete(name: String) throws  -> Bool
     
     /**
+     * Sets aside (or, once applied, marks as handled) the offered profile.
+     */
+    func dismissProfileOffer() throws 
+    
+    /**
      * One field's value: the explicit reveal (or copy). A one-time code field gives its setup key;
      * use [`Vault::totp`] for the code.
      */
@@ -1323,6 +1328,17 @@ public protocol VaultProtocol: AnyObject, Sendable {
      * Forgets the keys; nothing can be read until the next unlock.
      */
     func lock() 
+    
+    /**
+     * A profile chosen on another device, when it differs from `current` (this phone's level, None
+     * for Custom) and hasn't been applied or set aside here.
+     */
+    func profileOffer(current: String?)  -> ProfileOffer?
+    
+    /**
+     * Offers the profile chosen on this phone to your other devices (they apply it when you say so).
+     */
+    func publishProfile(level: String) throws 
     
     /**
      * Wraps the vault's keys again under a new hardware key, after the app made one with a different
@@ -1910,6 +1926,16 @@ open func delete(name: String)throws  -> Bool  {
 }
     
     /**
+     * Sets aside (or, once applied, marks as handled) the offered profile.
+     */
+open func dismissProfileOffer()throws   {try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_dismiss_profile_offer(
+            self.uniffiCloneHandle(),$0
+    )
+}
+}
+    
+    /**
      * One field's value: the explicit reveal (or copy). A one-time code field gives its setup key;
      * use [`Vault::totp`] for the code.
      */
@@ -1964,6 +1990,30 @@ open func list()throws  -> [SecretSummary]  {
 open func lock()  {try! rustCall() {
     uniffi_keylo_ffi_fn_method_vault_lock(
             self.uniffiCloneHandle(),$0
+    )
+}
+}
+    
+    /**
+     * A profile chosen on another device, when it differs from `current` (this phone's level, None
+     * for Custom) and hasn't been applied or set aside here.
+     */
+open func profileOffer(current: String?) -> ProfileOffer?  {
+    return try!  FfiConverterOptionTypeProfileOffer.lift(try! rustCall() {
+    uniffi_keylo_ffi_fn_method_vault_profile_offer(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionString.lower(current),$0
+    )
+})
+}
+    
+    /**
+     * Offers the profile chosen on this phone to your other devices (they apply it when you say so).
+     */
+open func publishProfile(level: String)throws   {try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_publish_profile(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(level),$0
     )
 }
 }
@@ -5673,6 +5723,85 @@ public func FfiConverterTypePasskeyRequestInfo_lower(_ value: PasskeyRequestInfo
 }
 
 
+/**
+ * A security profile chosen on another device that this phone hasn't applied or set aside yet.
+ */
+public struct ProfileOffer: Equatable, Hashable {
+    /**
+     * relaxed, balanced, careful or paranoid.
+     */
+    public var level: String
+    /**
+     * The device that chose it.
+     */
+    public var device: String
+    /**
+     * It asks less than the phone's current level (the phone asks for biometrics before applying it).
+     */
+    public var looser: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * relaxed, balanced, careful or paranoid.
+         */level: String, 
+        /**
+         * The device that chose it.
+         */device: String, 
+        /**
+         * It asks less than the phone's current level (the phone asks for biometrics before applying it).
+         */looser: Bool) {
+        self.level = level
+        self.device = device
+        self.looser = looser
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ProfileOffer: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeProfileOffer: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ProfileOffer {
+        return
+            try ProfileOffer(
+                level: FfiConverterString.read(from: &buf), 
+                device: FfiConverterString.read(from: &buf), 
+                looser: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ProfileOffer, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.level, into: &buf)
+        FfiConverterString.write(value.device, into: &buf)
+        FfiConverterBool.write(value.looser, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeProfileOffer_lift(_ buf: RustBuffer) throws -> ProfileOffer {
+    return try FfiConverterTypeProfileOffer.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeProfileOffer_lower(_ value: ProfileOffer) -> RustBuffer {
+    return FfiConverterTypeProfileOffer.lower(value)
+}
+
+
 public struct RestoreReport: Equatable, Hashable {
     public var added: UInt32
     public var replaced: UInt32
@@ -7841,6 +7970,30 @@ fileprivate struct FfiConverterOptionData: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeProfileOffer: FfiConverterRustBuffer {
+    typealias SwiftType = ProfileOffer?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeProfileOffer.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeProfileOffer.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeSyncLast: FfiConverterRustBuffer {
     typealias SwiftType = SyncLast?
 
@@ -8746,6 +8899,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_delete() != 15721) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_keylo_ffi_checksum_method_vault_dismiss_profile_offer() != 2972) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_keylo_ffi_checksum_method_vault_field_value() != 37350) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -8759,6 +8915,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_lock() != 8833) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_profile_offer() != 38678) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_publish_profile() != 14528) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_reprotect_key() != 46529) {

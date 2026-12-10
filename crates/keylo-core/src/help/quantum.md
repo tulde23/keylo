@@ -9,7 +9,7 @@ The worry is "record now, decrypt later": someone copies your disk or records yo
 - **Vault encryption** — every value in {{store}} is sealed with AES-256-GCM under a random 256-bit key; sub-keys come from HKDF-SHA256. The master passphrase is stretched with Argon2id.
 - **Backups** — Argon2id, then AES-256-GCM.
 - **Sync** — per-device files are sealed with AES-256-GCM under a 256-bit vault key that you move between devices yourself (the join code). There is no public-key exchange to attack.
-- **Keylo's own HTTPS** — update checks and downloads, and `call_with_secrets` requests, use TLS with the hybrid **X25519MLKEM768** key exchange (classical X25519 plus ML-KEM-768, the NIST post-quantum standard). Most large providers (Cloudflare, Google, AWS) support it; with a server that doesn't, the connection falls back to classical X25519, which is not quantum-resistant. Links to other vaults (AWS Secrets Manager, 1Password) go through those vendors' own command-line tools and their TLS, not Keylo's.
+- **Keylo's own HTTPS** — update checks and downloads, and `call_with_secrets` requests, use TLS with the hybrid **X25519MLKEM768** key exchange (classical X25519 plus ML-KEM-768, the NIST post-quantum standard). Most large providers (Cloudflare, Google, AWS) support it; with a server that doesn't, the connection falls back to classical X25519, which is not quantum-resistant. Links to other vaults (1Password, AWS Secrets Manager and the rest) go through those vendors' own command-line tools and their TLS, not Keylo's.
 
 ## Not yet
 

@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, Cloud, KeyRound, Link2, Plus, Trash2, Upload, XCircle } from "lucide-react";
+import { Boxes, CheckCircle2, Cloud, KeyRound, Link2, Plus, Server, Shield, Trash2, Upload, Vault, XCircle } from "lucide-react";
 import { api, type ProviderStatus, type VaultEnvironment, type VaultProvider } from "../api";
 import type { Run } from "../App";
 import { useToast } from "./ui";
 
 const settingLabel = (key: string) =>
-  ({ kms_key_id: "KMS key ID" } as Record<string, string>)[key] ?? key.charAt(0).toUpperCase() + key.slice(1).replace(/_/g, " ");
+  ({ kms_key_id: "KMS key ID", vault_name: "Key vault" } as Record<string, string>)[key] ?? key.charAt(0).toUpperCase() + key.slice(1).replace(/_/g, " ");
 
 const looksLikeProduction = (name: string) => /^(prod|production|prd)$|^prod-/i.test(name);
 
@@ -13,12 +13,17 @@ const looksLikeProduction = (name: string) => /^(prod|production|prd)$|^prod-/i.
 const ABOUT: Record<string, { blurb: string; tool: string; icon: typeof Cloud; color: string }> = {
   "1password": { blurb: "Link to items in your 1Password vaults, or push secrets into one.", tool: "op", icon: KeyRound, color: "#1A8CFF" },
   aws: { blurb: "Link to AWS Secrets Manager, per environment, or push secrets into it.", tool: "aws", icon: Cloud, color: "#E8890C" },
+  azure: { blurb: "Link to secrets in an Azure key vault, or push secrets into one.", tool: "az", icon: Cloud, color: "#0078D4" },
+  bitwarden: { blurb: "Link to items in your Bitwarden vault, or push secrets into a folder.", tool: "bw", icon: Shield, color: "#175DDC" },
+  doppler: { blurb: "Link to Doppler secrets, per config (dev, stg, prd), or push secrets into one.", tool: "doppler", icon: Boxes, color: "#4F5BD5" },
+  gcp: { blurb: "Link to Google Cloud Secret Manager, or push secrets into a project.", tool: "gcloud", icon: Server, color: "#1A73E8" },
+  vault: { blurb: "Link to key/value secrets in HashiCorp Vault, or push secrets into it.", tool: "vault", icon: Vault, color: "#1F1F1F" },
 };
 
 /**
  * Settings → Vault providers: what pushing uses (1Password vault, AWS profile and region…) and,
- * for AWS, the environments per-environment links read from (each a profile and region on this
- * computer). Saving asks for the identity check, since "always ask" decides what agents may use.
+ * for AWS and Doppler, the environments per-environment links read from (for AWS a profile and
+ * region on this computer, for Doppler a config and project). Saving asks for the identity check, since "always ask" decides what agents may use.
  */
 export default function VaultsSection({ run, verifierName }: { run: Run; verifierName: string }) {
   const [providers, setProviders] = useState<VaultProvider[] | null>(null);
@@ -100,6 +105,7 @@ function ProviderCard({ provider, run, verifierName, onSaved, onCancel }: {
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial());
   const profiles = provider.settings.find((s) => s.key === "profile")?.options ?? [];
   const regions = provider.settings.find((s) => s.key === "region")?.options ?? [];
+  const [first, second] = provider.environmentColumns;
 
   const setEnv = (i: number, change: Partial<VaultEnvironment>) =>
     setDraft((d) => ({ ...d, environments: d.environments.map((e, j) => (j === i ? { ...e, ...change } : e)) }));
@@ -179,14 +185,14 @@ function ProviderCard({ provider, run, verifierName, onSaved, onCancel }: {
           <h3 className="provider-sub"><Cloud size={15} aria-hidden /> Environments</h3>
           <p className="muted small-text">
             Use a secret linked per environment as <code>name@env</code>, like <code>orders-db@uat</code>. Each environment reads
-            from its own profile and region. <b>Always ask</b> means agents need your approval every time, whatever their key covers.
+            from its own {first.label.toLowerCase()} and {second.label.toLowerCase()}. <b>Always ask</b> means agents need your approval every time, whatever their key covers.
           </p>
           {draft.environments.length === 0 ? (
             <p className="muted provider-empty">No environments yet.</p>
           ) : (
             <div className="env-rows">
               <div className="env-row env-row-head" aria-hidden>
-                <span>Name</span><span>Profile</span><span>Region</span><span /><span />
+                <span>Name</span><span>{first.label}</span><span>{second.label}</span><span /><span />
               </div>
               {draft.environments.map((e, i) => {
                 const isDefault = draft.defaultEnvironment === e.name && !!e.name;
@@ -199,10 +205,10 @@ function ProviderCard({ provider, run, verifierName, onSaved, onCancel }: {
                         setEnv(i, { name, ...(looksLikeProduction(name) && !looksLikeProduction(e.name) ? { alwaysAsk: true } : {}) });
                         if (wasDefault) setDraft((d) => ({ ...d, defaultEnvironment: name }));
                       }} />
-                    <input value={e.profile ?? ""} list={`${provider.id}-profiles`} placeholder="default credentials" spellCheck={false}
-                      aria-label={`Profile for ${e.name}`} onChange={(x) => setEnv(i, { profile: x.target.value || null })} />
-                    <input value={e.region ?? ""} list={`${provider.id}-regions`} placeholder="the profile's region" spellCheck={false}
-                      aria-label={`Region for ${e.name}`} onChange={(x) => setEnv(i, { region: x.target.value || null })} />
+                    <input value={e.profile ?? ""} list={`${provider.id}-profiles`} placeholder={first.placeholder} spellCheck={false}
+                      aria-label={`${first.label} for ${e.name}`} onChange={(x) => setEnv(i, { profile: x.target.value || null })} />
+                    <input value={e.region ?? ""} list={`${provider.id}-regions`} placeholder={second.placeholder} spellCheck={false}
+                      aria-label={`${second.label} for ${e.name}`} onChange={(x) => setEnv(i, { region: x.target.value || null })} />
                     <span className="env-toggles">
                       <button type="button" className={`pill-toggle${e.alwaysAsk ? " on warn" : ""}`} aria-pressed={e.alwaysAsk}
                         onClick={() => setEnv(i, { alwaysAsk: !e.alwaysAsk })} title="Agents need your approval every time">Always ask</button>

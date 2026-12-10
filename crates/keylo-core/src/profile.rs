@@ -354,3 +354,130 @@ mod tests {
         assert!(Usage::Developer.opens_up(Usage::All) && !Usage::All.opens_up(Usage::Passwords));
     }
 }
+
+// ---------------------------------------------------------------------------- across devices
+
+/// The last security profile someone chose, on any device. It syncs whole like the color theme
+/// (sync.rs SYNCED_FILES) and is only a proposal: each device's own settings are signed (config.json)
+/// or its own (the phone), so a device applies it only when you say so there. A computer asks for
+/// the identity check either way, as any settings change does; a looser one says so.
+pub const SYNC_FILE: &str = "security-profile.json";
+/// This device's bookkeeping: the last proposal it applied or set aside (by its time). Not synced.
+const HANDLED_FILE: &str = "security-profile-handled.json";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Proposal {
+    /// relaxed, balanced, careful or paranoid.
+    pub level: String,
+    /// How you use Keylo, when a computer chose it; a phone leaves it out (it has no such choice).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<String>,
+    /// The device that chose it, for the message ("Your laptop changed…").
+    pub device: String,
+    /// When (RFC 3339): a newer choice replaces an older one, and handling one is remembered by it.
+    pub at: String,
+}
+
+fn read_json<T: serde::de::DeserializeOwned>(path: &std::path::Path) -> Option<T> {
+    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+}
+
+/// The last choice on any device, if one was published.
+pub fn proposal(dir: &std::path::Path) -> Option<Proposal> {
+    read_json::<Proposal>(&dir.join(SYNC_FILE)).filter(|p| LEVELS.contains(&p.level.as_str()))
+}
+
+/// Publishes a choice made on this device, for the others, and marks it handled here.
+pub fn publish(dir: &std::path::Path, level: &str, usage: Option<Usage>, device: &str) -> crate::Result<()> {
+    if !LEVELS.contains(&level) {
+        crate::bail!("Unknown security profile '{level}'.");
+    }
+    let p = Proposal {
+        level: level.to_string(),
+        usage: usage.map(|u| u.as_str().to_string()),
+        device: device.to_string(),
+        at: chrono::Utc::now().to_rfc3339(),
+    };
+    crate::account_kind::write_atomic(&dir.join(SYNC_FILE), serde_json::to_vec_pretty(&p).unwrap_or_default().as_slice())?;
+    mark_handled(dir, &p)
+}
+
+/// Remembers that this device applied or set aside `p`, so it isn't offered again.
+pub fn mark_handled(dir: &std::path::Path, p: &Proposal) -> crate::Result<()> {
+    let body = serde_json::json!({ "at": p.at });
+    crate::account_kind::write_atomic(&dir.join(HANDLED_FILE), body.to_string().as_bytes())
+}
+
+fn handled_at(dir: &std::path::Path) -> Option<String> {
+    read_json::<serde_json::Value>(&dir.join(HANDLED_FILE))?.get("at")?.as_str().map(str::to_string)
+}
+
+/// What a computer should offer: the newest proposal it hasn't handled, when it differs from its
+/// own settings. `looser` says it would ask less, or let more programs use secrets.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Offer {
+    #[serde(flatten)]
+    pub proposal: Proposal,
+    pub looser: bool,
+}
+
+/// The newest proposal this device hasn't applied or set aside yet.
+pub fn pending(dir: &std::path::Path) -> Option<Proposal> {
+    proposal(dir).filter(|p| handled_at(dir).as_deref() != Some(p.at.as_str()))
+}
+
+pub fn offer(dir: &std::path::Path, config: &KeyloConfig) -> Option<Offer> {
+    let p = pending(dir)?;
+    let usage = p.usage.as_deref().and_then(Usage::parse);
+    let here_usage = self::usage(config);
+    let same_level = level_of(config) == Some(p.level.as_str());
+    if same_level && usage.is_none_or(|u| u == here_usage) {
+        return None;
+    }
+    let from = level_of(config).unwrap_or_else(|| nearest(config));
+    let looser = is_looser(from, &p.level) || usage.is_some_and(|u| here_usage.opens_up(u));
+    Some(Offer { proposal: p, looser })
+}
+
+#[cfg(test)]
+mod sync_tests {
+    use super::*;
+
+    #[test]
+    fn a_choice_elsewhere_is_offered_once_and_looser_says_so() {
+        let dir = std::env::temp_dir().join(format!("keylo-profile-sync-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut config = KeyloConfig::default();
+        apply(&mut config, "balanced");
+        assert!(offer(&dir, &config).is_none(), "nothing published yet");
+
+        // Another device picked Careful (the file arrives by sync).
+        let p = Proposal { level: "careful".into(), usage: None, device: "Laptop".into(), at: "2026-12-10T10:00:00Z".into() };
+        std::fs::write(dir.join(SYNC_FILE), serde_json::to_vec(&p).unwrap()).unwrap();
+        let o = offer(&dir, &config).expect("offered");
+        assert!(!o.looser);
+        assert_eq!(o.proposal.device, "Laptop");
+        mark_handled(&dir, &p).unwrap();
+        assert!(offer(&dir, &config).is_none(), "set aside: not offered again");
+
+        // A newer, looser choice with more usage.
+        let p = Proposal { level: "relaxed".into(), usage: Some("all".into()), device: "Laptop".into(), at: "2026-12-10T11:00:00Z".into() };
+        std::fs::write(dir.join(SYNC_FILE), serde_json::to_vec(&p).unwrap()).unwrap();
+        set_usage(&mut config, Usage::Passwords);
+        assert!(offer(&dir, &config).unwrap().looser);
+
+        // Already matching here: nothing to offer.
+        apply(&mut config, "relaxed");
+        set_usage(&mut config, Usage::All);
+        assert!(offer(&dir, &config).is_none());
+
+        // What this device publishes isn't offered back to it.
+        publish(&dir, "paranoid", Some(Usage::All), "Desk").unwrap();
+        assert!(offer(&dir, &config).is_none());
+        assert_eq!(proposal(&dir).unwrap().level, "paranoid");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

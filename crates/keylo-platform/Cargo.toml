@@ -57,6 +57,7 @@ features = [
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_StationsAndDesktops",
   "Win32_System_Threading",
+  "Win32_System_TpmBaseServices",
   # keylo shell's sandbox job (windows_platform::enter_sandbox_job).
   "Win32_System_JobObjects",
   "Win32_Security",

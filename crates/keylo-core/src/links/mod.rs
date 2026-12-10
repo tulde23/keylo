@@ -1,10 +1,16 @@
-//! Secrets that point at an item in another vault (1Password, AWS Secrets Manager). Keylo stores
+//! Secrets that point at an item in another vault (1Password, Bitwarden, AWS Secrets Manager,
+//! Azure Key Vault, Google Cloud Secret Manager, HashiCorp Vault, Doppler). Keylo stores
 //! only the reference (as attributes, type "link"); values are read from the vault through its CLI
 //! whenever the secret is used, so they're never copied and changes there apply at once. Access
 //! keys, approvals, redaction and the audit log apply exactly as for Keylo's own secrets.
 //!
 
 pub mod aws;
+pub mod azure;
+pub mod bitwarden;
+pub mod doppler;
+pub mod gcp;
+pub mod hashicorp;
 pub mod onepassword;
 pub mod process;
 
@@ -127,6 +133,48 @@ pub(crate) fn matches_words(query: Option<&str>, texts: &[&str]) -> bool {
         let w = w.to_lowercase();
         texts.iter().any(|t| t.contains(&w))
     })
+}
+
+/// A single-value secret's fields: each key of a JSON object (nested values as JSON), else one
+/// "value" field. Cloud secret stores often hold a JSON object of credentials in one secret.
+pub(crate) fn text_fields(text: &str) -> Vec<(LinkedField, zeroize::Zeroizing<String>)> {
+    use serde_json::{Map, Value};
+    let object = text
+        .trim_start()
+        .starts_with('{')
+        .then(|| serde_json::from_str::<Map<String, Value>>(text).ok())
+        .flatten();
+    let Some(object) = object else {
+        return vec![(LinkedField::new("value", "Value", true), zeroize::Zeroizing::new(text.to_string()))];
+    };
+    let mut ids = UniqueIds::default();
+    object
+        .iter()
+        .map(|(key, v)| {
+            let id = ids.take(&FieldDefinition::id_for(key));
+            let text = match v {
+                Value::Null => String::new(),
+                Value::String(s) => s.clone(),
+                other => other.to_string(),
+            };
+            let secret = !looks_public(&id);
+            (LinkedField { id, label: key.clone(), secret }, zeroize::Zeroizing::new(text))
+        })
+        .collect()
+}
+
+/// What a push sends to a single-value store: a typed secret as a JSON object of its fields, a
+/// plain one with a username as {"username","password"}, otherwise its text. Binary values can't go.
+pub(crate) fn push_text(secret: &Secret) -> Result<zeroize::Zeroizing<String>> {
+    match aws::value_for(secret)? {
+        aws::AwsValue::Text(t) => Ok(t),
+        aws::AwsValue::Binary(_) => bail!("Binary values can't be pushed there; only text."),
+    }
+}
+
+/// `text` with every character outside `allowed` (and ASCII letters and digits) replaced by '-'.
+pub(crate) fn safe_name(text: &str, allowed: &str) -> String {
+    text.chars().map(|c| if c.is_ascii_alphanumeric() || allowed.contains(c) { c } else { '-' }).collect()
 }
 
 // ---------------------------------------------------------------------------- environments
@@ -563,6 +611,11 @@ pub trait VaultProvider: Send + Sync {
     fn has_environments(&self) -> bool {
         false
     }
+    /// What an environment's two settings mean for this provider, as (label, shown when blank):
+    /// AWS keeps a profile and region in them; Doppler a config and project.
+    fn environment_columns(&self) -> [(&'static str, &'static str); 2] {
+        [("Profile", "default credentials"), ("Region", "the profile's region")]
+    }
     /// Suggested values for a setting (any text is still accepted), or None for free text.
     fn setting_options(&self, _key: &str) -> Option<Vec<String>> {
         None
@@ -585,7 +638,15 @@ pub trait VaultProvider: Send + Sync {
 /// The built-in providers, sorted by name.
 pub fn providers() -> Vec<Box<dyn VaultProvider>> {
     let runner: Arc<dyn Runner> = Arc::new(SystemRunner::default());
-    vec![Box::new(onepassword::OnePassword::new(runner.clone())), Box::new(aws::Aws::new(runner))]
+    vec![
+        Box::new(onepassword::OnePassword::new(runner.clone())),
+        Box::new(aws::Aws::new(runner.clone())),
+        Box::new(azure::Azure::new(runner.clone())),
+        Box::new(bitwarden::Bitwarden::new(runner.clone())),
+        Box::new(doppler::Doppler::new(runner.clone())),
+        Box::new(gcp::Gcp::new(runner.clone())),
+        Box::new(hashicorp::HashiCorp::new(runner)),
+    ]
 }
 
 pub fn find(id: &str) -> Option<Box<dyn VaultProvider>> {
@@ -624,6 +685,16 @@ mod tests {
             policy_tampered: false,
             binary: None,
         }
+    }
+
+    /// A plain secret (no type) for push tests.
+    pub(crate) fn secret(name: &str, username: Option<&str>, value: &str) -> Secret {
+        let mut d = SecretDraft { name: name.into(), ..draft(name, &sample(), None, None, None, None) };
+        d.type_id = None;
+        d.fields = BTreeMap::new();
+        let mut info = info_from(&d);
+        info.username = username.map(str::to_string);
+        Secret { info, value: zeroize::Zeroizing::new(value.as_bytes().to_vec()) }
     }
 
     fn sample() -> Link {
@@ -681,6 +752,30 @@ mod tests {
         let info = info_from(&draft("x", &plain, None, None, None, None));
         assert!(environment_for(&info, &config, None).unwrap().is_none());
         assert!(environment_for(&info, &config, Some("uat")).is_err());
+    }
+
+    #[test]
+    fn providers_are_sorted_by_name_with_unique_ids() {
+        let all = providers();
+        let names: Vec<String> = all.iter().map(|p| p.display_name().to_lowercase()).collect();
+        let mut sorted = names.clone();
+        sorted.sort();
+        assert_eq!(names, sorted);
+        let mut ids: Vec<&str> = all.iter().map(|p| p.id()).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), all.len());
+        assert!(find("BITWARDEN").is_some() && find("doppler").unwrap().has_environments());
+    }
+
+    #[test]
+    fn text_fields_split_json_objects() {
+        let f = text_fields(r#"{"username":"u","password":"p","port":5432}"#);
+        let ids: Vec<&str> = f.iter().map(|(f, _)| f.id.as_str()).collect();
+        assert_eq!(ids, ["username", "password", "port"]);
+        assert!(!f[0].0.secret && f[1].0.secret);
+        assert_eq!(f[2].1.as_str(), "5432");
+        assert_eq!(text_fields("{not json")[0].0.id, "value");
     }
 
     #[test]

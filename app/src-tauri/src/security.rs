@@ -11,12 +11,14 @@ use crate::commands::{err, Res};
 /// Reads the environment the scorer needs, filling the platform-crate facts (master passphrase,
 /// biometric unlock, store status) that `keylo_core` can't reach on its own.
 fn env() -> PostureEnv {
-    PostureEnv::detect(
+    let mut env = PostureEnv::detect(
         &paths::data_dir(),
         keylo_platform::vault_has_passphrase().unwrap_or(false),
         keylo_platform::vault_has_hello().unwrap_or(false),
         keylo_platform::store_status(),
-    )
+    );
+    env.biometric_unlock_chip_bound = keylo_platform::vault_hello_chip_bound();
+    env
 }
 
 #[tauri::command]

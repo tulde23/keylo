@@ -77,6 +77,10 @@ export default function SettingsScreen() {
   // The key itself says whether only biometrics open it; the setting follows it.
   const [strict, setStrict] = useState(biometricsOnly);
   const [changingKey, setChangingKey] = useState(false);
+  // A level chosen on another device that this phone hasn't applied or set aside.
+  const [offer, setOffer] = useState(() => {
+    try { return getVault().profileOffer(levelOf(s, biometricsOnly()) ?? undefined) ?? null; } catch { return null; }
+  });
   useEffect(() => {
     const sub = AppState.addEventListener('change', (st) => st === 'active' && setAutofill(KeyloAutofill?.isEnabled() ?? false));
     return () => sub.remove();
@@ -107,11 +111,31 @@ export default function SettingsScreen() {
 
   // A security profile sets locking and copying in one choice; from Careful on it also asks to
   // require biometrics, with the same warning as turning that on by hand.
+  // A level chosen here is offered to your other devices; one taken from them isn't sent back.
   const level = levelOf(s, strict);
-  const chooseLevel = (id: Level) => {
+  const chooseLevel = (id: Level, fromOffer = false) => {
     const l = LEVELS.find((x) => x.id === id)!;
     session.saveSettings({ ...s, lockAfterSeconds: l.lockAfterSeconds, clipboardClearSeconds: l.clipboardClearSeconds });
     if (l.biometricsOnly !== strict) void toggleBiometrics(l.biometricsOnly);
+    try {
+      if (fromOffer) getVault().dismissProfileOffer();
+      else getVault().publishProfile(id);
+    } catch { /* offering it elsewhere is best effort */ }
+  };
+
+  // A level chosen on another device: apply it (a looser one asks for biometrics first) or keep this phone's.
+  const applyOffer = async () => {
+    if (!offer) return;
+    if (offer.looser) {
+      const r = await authenticate(`Use the ${LEVELS.find((l) => l.id === offer.level)?.label} profile`);
+      if (!r.ok) return;
+    }
+    chooseLevel(offer.level as Level, true);
+    setOffer(null);
+  };
+  const keepOffer = () => {
+    try { getVault().dismissProfileOffer(); } catch { /* shown again next time */ }
+    setOffer(null);
   };
 
   const toggleBiometrics = async (want?: boolean) => {
@@ -218,8 +242,20 @@ export default function SettingsScreen() {
         </>
       )}
       <Group title="SECURITY PROFILE" footer={level
-        ? 'Sets locking, copying and biometrics in one choice. Change one of them below and your profile becomes Custom. Keylo on your computer has its own profile.'
+        ? 'Sets locking, copying and biometrics in one choice. Change one of them below and your profile becomes Custom. A level you pick is offered to your other devices, and each one applies it only when you say so.'
         : 'Custom: your own mix of the settings below. Pick a level to set them all at once.'}>
+        {offer && (
+          <View testID="profile-offer" style={[styles.row, { flexDirection: 'column', alignItems: 'stretch', gap: 8 }]}>
+            <Text style={{ color: t.text, fontSize: 15 }}>
+              {offer.device} changed your profile to {LEVELS.find((l) => l.id === offer.level)?.label}.
+              {offer.looser ? ' It asks less often. Apply it only if you made that change.' : ''}
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 16, justifyContent: 'flex-end' }}>
+              <Pressable accessibilityRole="button" onPress={keepOffer} testID="profile-offer-keep"><Text style={{ color: t.muted, fontSize: 15 }}>Keep this phone’s</Text></Pressable>
+              <Pressable accessibilityRole="button" onPress={() => void applyOffer()} testID="profile-offer-apply"><Text style={{ color: t.accent, fontSize: 15, fontWeight: '700' }}>Apply here</Text></Pressable>
+            </View>
+          </View>
+        )}
         {LEVELS.map((l, i) => (
           <Pressable key={l.id} testID={`profile-${l.id}`} accessibilityRole="radio" accessibilityState={{ checked: level === l.id }}
             onPress={() => level !== l.id && chooseLevel(l.id)}

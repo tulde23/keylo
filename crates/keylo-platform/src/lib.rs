@@ -18,6 +18,8 @@ pub mod app_icons;
 mod sqlite_vault;
 #[cfg(windows)]
 mod hello_key;
+#[cfg(windows)]
+mod tpm_secret;
 
 #[cfg(windows)]
 mod windows_platform;
@@ -224,6 +226,15 @@ pub fn hello_available() -> bool {
     #[cfg(target_os = "macos")]
     return macos::hello_available();
     #[cfg(not(any(windows, target_os = "macos")))]
+    false
+}
+
+/// Whether the biometric unlock also needs a secret only this device's security chip can read back
+/// (Windows Hello with a TPM-sealed secret), so a copy of the disk can't open the vault that way.
+pub fn vault_hello_chip_bound() -> bool {
+    #[cfg(windows)]
+    return windows_platform::hello_chip_bound();
+    #[cfg(not(windows))]
     false
 }
 

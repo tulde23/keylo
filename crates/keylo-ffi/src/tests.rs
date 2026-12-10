@@ -180,6 +180,7 @@ fn a_phone_vault_end_to_end() {
 
     phone_tools(&vault, &dir);
     autofill(&vault);
+    profile_offers(&vault, &dir);
     passkeys(&vault);
     exchange(&vault);
     edit_meta::exercise(&vault, &dir);
@@ -840,4 +841,21 @@ fn exchange(vault: &Vault) {
     assert!(!plan.items.is_empty());
     let again = vault.exchange_import(out.json, None, false).unwrap();
     assert_eq!(again.imported, 0);
+}
+
+fn profile_offers(vault: &Vault, dir: &std::path::Path) {
+    assert!(vault.profile_offer(Some("balanced".into())).is_none(), "nothing chosen elsewhere");
+    // A computer chose Relaxed (the file arrives by sync): offered as looser, once.
+    let p = serde_json::json!({ "level": "relaxed", "usage": "all", "device": "Desk", "at": "2026-12-10T10:00:00Z" });
+    std::fs::write(dir.join(keylo_core::profile::SYNC_FILE), p.to_string()).unwrap();
+    let o = vault.profile_offer(Some("balanced".into())).unwrap();
+    assert!(o.looser && o.device == "Desk" && o.level == "relaxed");
+    assert!(vault.profile_offer(Some("relaxed".into())).is_none(), "already the same here");
+    vault.dismiss_profile_offer().unwrap();
+    assert!(vault.profile_offer(Some("balanced".into())).is_none(), "set aside");
+    // What the phone publishes isn't offered back to it, and carries no usage choice.
+    vault.publish_profile("careful".into()).unwrap();
+    assert!(vault.profile_offer(Some("balanced".into())).is_none());
+    let mine = keylo_core::profile::proposal(dir).unwrap();
+    assert_eq!((mine.level.as_str(), mine.usage), ("careful", None));
 }

@@ -88,9 +88,10 @@ libraries may send Google basic diagnostic data about how the scanner runs, unde
 
 ### Linked vaults (optional, desktop only)
 
-If you link secrets to **1Password** or **AWS Secrets Manager**, Keylo runs those vendors' own
-command-line tools (`op` and `aws`) on your computer, signed in as you. Those tools talk to 1Password
-or AWS. Keylo never sees your sign-in for them.
+If you link secrets to another vault (**1Password**, **Bitwarden**, **AWS Secrets Manager**, **Azure
+Key Vault**, **Google Cloud Secret Manager**, **HashiCorp Vault** or **Doppler**), Keylo runs that
+vendor's own command-line tool (`op`, `bw`, `aws`, `az`, `gcloud`, `vault` or `doppler`) on your
+computer, signed in as you. That tool talks to the vendor. Keylo never sees your sign-in for it.
 
 ### Things you or your agents ask for
 

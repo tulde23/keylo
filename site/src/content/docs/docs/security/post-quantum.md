@@ -26,12 +26,18 @@ keeps it until such a computer exists. So what matters is which protections rely
 
 ## Not yet
 
-- **Unlock with Windows Hello or Touch ID.** The key that opens the vault this way comes from a
-  classical public-key operation inside your device's security chip (an RSA signature with Windows
-  Hello, a P-256 key agreement with Touch ID). A future quantum computer could reproduce it from
-  public material, so a disk copied today, together with your OS sign-in, could later be opened
-  **without your master passphrase**. If that's in your threat model, turn off **Unlock with Windows
-  Hello / Touch ID** and type the passphrase. The security score marks this.
+- **Unlock with Touch ID, and Windows Hello without a TPM.** The key that opens the vault this way
+  comes from a classical public-key operation inside your device's security chip (an RSA signature
+  with Windows Hello, a P-256 key agreement with Touch ID). A future quantum computer could reproduce
+  it from public material, so a disk copied today, together with your OS sign-in, could later be
+  opened **without your master passphrase**. If that's in your threat model, turn off **Unlock with
+  Windows Hello / Touch ID** and type the passphrase. The security score marks this.
+
+  On Windows with a TPM 2.0, the Hello key also needs a secret
+  [sealed to the TPM](/docs/security/encryption/) with a symmetric key (AES-128 in the standard
+  storage key). A copied disk doesn't include it, and no public key protects it, so a quantum
+  computer gains nothing there. Grover's algorithm leaves AES-128 about 64-bit strong, which still
+  needs the physical chip. The security score counts this as quantum-resistant.
 - **Policy signatures** use the same chips (RSA, P-256) and Ed25519. Forging one needs a quantum
   computer at the time of the attack, so nothing recorded today helps.
 - **Update signatures** use Ed25519 (minisign). Same as above: a forgery needs a quantum computer at

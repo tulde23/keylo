@@ -1,5 +1,6 @@
-//! keylo link, push and provider: secrets linked to 1Password or AWS Secrets Manager (read live
-//! through `op` and `aws`), copying secrets into them, and their settings and environments.
+//! keylo link, push and provider: secrets linked to another vault (1Password, Bitwarden, AWS,
+//! Azure, Google Cloud, HashiCorp Vault, Doppler; read live through each one's CLI), copying
+//! secrets into them, and their settings and environments.
 
 use std::collections::BTreeMap;
 
@@ -27,7 +28,9 @@ fn settings_mut<'a>(c: &'a mut Context, id: &str) -> &'a mut Settings {
 }
 
 /// keylo link NAME --item ITEM: a secret that points at an item in another vault (1Password by
-/// default, or --provider aws); values are read from there on every use. --search QUERY finds items.
+/// default, or --provider ID); values are read from there on every use. --search QUERY finds items.
+/// A provider's settings can be given for this command as options (--profile, --vault-name,
+/// --project, --config, --address…).
 pub fn link(c: &mut Context, args: &Args) -> CliResult<i32> {
     let provider = provider(&args.option("provider").unwrap_or_else(|| "1password".into()))?;
     let search_text = args.option("search");
@@ -38,7 +41,14 @@ pub fn link(c: &mut Context, args: &Args) -> CliResult<i32> {
     let only = args.option("field");
     let category = args.option("category");
     let notes = args.option("notes");
-    let scope: Vec<(&str, String)> = ["account", "profile", "region"].into_iter().filter_map(|k| args.option(k).map(|v| (k, v))).collect();
+    // Where to look, for this command: the provider's settings (push-only ones aside) as options.
+    let mut scope_keys = vec!["account", "profile", "region"];
+    for (k, _) in provider.setting_descriptions() {
+        if !scope_keys.contains(&k) && !matches!(k, "vault" | "folder" | "prefix" | "kms_key_id") {
+            scope_keys.push(k);
+        }
+    }
+    let scope: Vec<(&str, String)> = scope_keys.into_iter().filter_map(|k| args.option(&k.replace('_', "-")).map(|v| (k, v))).collect();
     args.throw_on_unknown(Some(1))?;
 
     let mut settings = links::provider_settings(&c.config, provider.id());
@@ -48,7 +58,8 @@ pub fn link(c: &mut Context, args: &Args) -> CliResult<i32> {
     if let Some(e) = &environment {
         // Search that environment's account; the link itself names only the secret.
         if environments::find(&settings, e).is_none() {
-            usage!("No environment '{e}'. Add one: keylo provider env {} set {e} PROFILE REGION", provider.id());
+            let [(a, _), (b, _)] = provider.environment_columns();
+            usage!("No environment '{e}'. Add one: keylo provider env {} set {e} {} {}", provider.id(), a.to_uppercase(), b.to_uppercase());
         }
         settings.insert(links::ENVIRONMENT_SETTING.into(), e.clone());
     }
@@ -269,12 +280,13 @@ pub fn provider_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             Ok(0)
         }
         "env" => environments_cmd(c, args, provider(&args.positional(1, "provider id")?)?, ask, no_ask),
-        _ => usage!("Usage: keylo provider list | status ID | set ID KEY VALUE | env ID [list | set ENV PROFILE REGION [--ask] | remove ENV | default ENV]"),
+        _ => usage!("Usage: keylo provider list | status ID | set ID KEY VALUE | env ID [list | set ENV A B [--ask] | remove ENV | default ENV]"),
     }
 }
 
-/// keylo provider env aws [list | set ENV PROFILE REGION [--ask|--no-ask] | remove ENV | default ENV]:
-/// the environments per-environment links read from. Changes ask for the identity check, since
+/// keylo provider env aws|doppler [list | set ENV A B [--ask|--no-ask] | remove ENV | default ENV]:
+/// the environments per-environment links read from (A, B: AWS profile and region, Doppler config
+/// and project). Changes ask for the identity check, since
 /// "always ask" decides what agents can use without approval.
 fn environments_cmd(c: &mut Context, args: &Args, p: Box<dyn VaultProvider>, ask: bool, no_ask: bool) -> CliResult<i32> {
     if !p.has_environments() {
@@ -292,11 +304,13 @@ fn environments_cmd(c: &mut Context, args: &Args, p: Box<dyn VaultProvider>, ask
         Ok(())
     };
     let stored_default = links::setting(&settings, environments::DEFAULT_KEY).map(str::to_string);
+    let [(first, first_blank), (second, second_blank)] = p.environment_columns();
+    let set_usage = format!("set ENV {} {}", first.to_uppercase(), second.to_uppercase());
 
     match args.optional_positional(2).map(|a| a.to_lowercase()).unwrap_or_else(|| "list".into()).as_str() {
         "list" => {
             if all.is_empty() {
-                info(&format!("No environments yet. Add one: keylo provider env {} set dev PROFILE REGION", p.id()));
+                info(&format!("No environments yet. Add one: keylo provider env {} {}", p.id(), set_usage.replacen("ENV", "dev", 1)));
                 return Ok(0);
             }
             let rows: Vec<Vec<String>> = all
@@ -304,14 +318,15 @@ fn environments_cmd(c: &mut Context, args: &Args, p: Box<dyn VaultProvider>, ask
                 .map(|e| {
                     vec![
                         e.name.clone(),
-                        e.profile.clone().unwrap_or_else(|| "(default credentials)".into()),
-                        e.region.clone().unwrap_or_else(|| "(profile's)".into()),
+                        e.profile.clone().unwrap_or_else(|| format!("({first_blank})")),
+                        e.region.clone().unwrap_or_else(|| format!("({second_blank})")),
                         if e.always_ask { "yes".into() } else { String::new() },
                         if default.as_deref().is_some_and(|d| eq_ic(d, &e.name)) { "✓".into() } else { String::new() },
                     ]
                 })
                 .collect();
-            print_table(&["ENVIRONMENT", "PROFILE", "REGION", "ALWAYS ASK", "DEFAULT"], &rows);
+            let (a, b) = (first.to_uppercase(), second.to_uppercase());
+            print_table(&["ENVIRONMENT", &a, &b, "ALWAYS ASK", "DEFAULT"], &rows);
             Ok(0)
         }
         "set" => {
@@ -329,9 +344,11 @@ fn environments_cmd(c: &mut Context, args: &Args, p: Box<dyn VaultProvider>, ask
             all.push(updated.clone());
             save(c, &all, stored_default)?;
             info(&format!(
-                "{name}: profile {}, region {}{}.",
-                updated.profile.as_deref().unwrap_or("(default credentials)"),
-                updated.region.as_deref().unwrap_or("(profile's)"),
+                "{name}: {} {}, {} {}{}.",
+                first.to_lowercase(),
+                updated.profile.clone().unwrap_or_else(|| format!("({first_blank})")),
+                second.to_lowercase(),
+                updated.region.clone().unwrap_or_else(|| format!("({second_blank})")),
                 if always_ask { ", always asks" } else { "" }
             ));
             Ok(0)
@@ -358,6 +375,6 @@ fn environments_cmd(c: &mut Context, args: &Args, p: Box<dyn VaultProvider>, ask
             info(&format!("Default environment: {name}."));
             Ok(0)
         }
-        _ => usage!("Usage: keylo provider env {} [list | set ENV PROFILE REGION [--ask|--no-ask] | remove ENV | default ENV]", p.id()),
+        _ => usage!("Usage: keylo provider env {} [list | {set_usage} [--ask|--no-ask] | remove ENV | default ENV]", p.id()),
     }
 }
