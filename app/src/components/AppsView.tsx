@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { PAGE_PURPOSE } from "./TopBar";
 import { AppWindow, Fingerprint, KeyRound, LayoutGrid, List, Plus, Rocket } from "lucide-react";
 import { api, type AccessKey, type AppInfo, type AuditRow, type CategorySummary, type ConnectedApp, type InstalledApp, type Secret, type SecretType } from "../api";
 import type { Run } from "../App";
@@ -116,7 +117,7 @@ export default function AppsView(props: {
       <header className="apps-header">
         <div>
           <h1>Apps <InfoTip topic="apps" /></h1>
-          <p className="muted">Programs that sign in with your secrets. Double-click one to start it.</p>
+          <p className="muted">{PAGE_PURPOSE.apps}. Double-click one to start it.</p>
         </div>
         <div className="apps-header-tools">
           {view === "desktop" && apps !== null && apps.length > 0 && (

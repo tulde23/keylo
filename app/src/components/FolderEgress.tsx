@@ -11,12 +11,34 @@ import EgressSuggest from "./EgressSuggest";
  * folder and its subfolders; a secret can add its own but can't remove these. Rules inherited from a
  * parent folder show as locked chips (edited on the parent). Adding or removing saves immediately.
  */
-export default function FolderEgress({ folder, run, onChanged }: {
+export default function FolderEgress({ folder, run, onChanged, categories, onOpenFolder, stacked }: {
   folder: CategorySummary;
   run: Run;
   onChanged: (cats: CategorySummary[]) => void;
+  /** Every folder: lets an inherited rule name the folder that set it. */
+  categories?: CategorySummary[];
+  /** Given with `categories`: the folder's name on an inherited rule links to it. */
+  onOpenFolder?: (path: string) => void;
+  /** Both boxes one under the other (the Folders screen's Rules tab), not behind tabs. */
+  stacked?: boolean;
 }) {
   const [tab, setTab] = useState<"api" | "command">("api");
+  const source = { categories, onOpenFolder };
+  if (stacked) {
+    const ownOf = (k: "api" | "command") => (k === "api" ? folder.ownEgress ?? [] : folder.ownCommands ?? []);
+    const inheritedOf = (k: "api" | "command") => {
+      const own = ownOf(k);
+      return (k === "api" ? folder.inheritedEgress ?? [] : folder.inheritedCommands ?? []).filter((r) => !own.some((o) => o.toLowerCase() === r.toLowerCase()));
+    };
+    return (
+      <div className="folder-rules-stack">
+        <FolderVisibility folder={folder} run={run} onChanged={onChanged} source={source} />
+        {!folder.appOnly && (["api", "command"] as const).map((k) => (
+          <FolderBox key={k} kind={k} folder={folder} own={ownOf(k)} inherited={inheritedOf(k)} run={run} onChanged={onChanged} source={source} />
+        ))}
+      </div>
+    );
+  }
   const own = tab === "api" ? folder.ownEgress ?? [] : folder.ownCommands ?? [];
   const inheritedAll = tab === "api" ? folder.inheritedEgress ?? [] : folder.inheritedCommands ?? [];
   const inherited = inheritedAll.filter((r) => !own.some((o) => o.toLowerCase() === r.toLowerCase()));
@@ -25,7 +47,7 @@ export default function FolderEgress({ folder, run, onChanged }: {
 
   return (
     <>
-    <FolderVisibility folder={folder} run={run} onChanged={onChanged} />
+    <FolderVisibility folder={folder} run={run} onChanged={onChanged} source={source} />
     {!folder.appOnly && <div className="access-control">
       <div className="access-tabs" role="tablist" aria-label="Folder access control">
         <button role="tab" aria-selected={tab === "api"} className={`access-tab${tab === "api" ? " active" : ""}`} onClick={() => setTab("api")}>
@@ -35,7 +57,7 @@ export default function FolderEgress({ folder, run, onChanged }: {
           <Terminal size={14} /> Command control {cmdOn && <span className="access-dot" title="Limited" />}
         </button>
       </div>
-      <FolderBox kind={tab} folder={folder} own={own} inherited={inherited} run={run} onChanged={onChanged} />
+      <FolderBox kind={tab} folder={folder} own={own} inherited={inherited} run={run} onChanged={onChanged} source={source} />
     </div>}
     </>
   );
@@ -45,9 +67,10 @@ export default function FolderEgress({ folder, run, onChanged }: {
  * Keylo app only, for a whole folder: every secret in it and its subfolders is hidden from agents, the
  * command line and headless vaults, whatever the secret says. A parent folder set to app only locks it.
  */
-function FolderVisibility({ folder, run, onChanged }: { folder: CategorySummary; run: Run; onChanged: (cats: CategorySummary[]) => void }) {
+function FolderVisibility({ folder, run, onChanged, source }: { folder: CategorySummary; run: Run; onChanged: (cats: CategorySummary[]) => void; source: Source }) {
   const toast = useToast();
   const fromParent = folder.appOnly && !folder.ownAppOnly;
+  const setBy = fromParent ? setter(folder.name, source.categories, (c) => !!c.ownAppOnly) : null;
   const choose = async (app: boolean) => {
     if (app === folder.appOnly || fromParent) return;
     const cats = await run(() => api.setCategoryAppOnly(folder.name, app));
@@ -71,7 +94,9 @@ function FolderVisibility({ folder, run, onChanged }: { folder: CategorySummary;
       </div>
       <p className="muted small-text">
         {folder.appOnly
-          ? <>Agents, the command line and headless vaults can't see or use anything in <b>{leafName(folder.name)}</b> or its subfolders.{fromParent && " A parent folder is set to app only: change it there."}</>
+          ? <>Agents, the command line and headless vaults can't see or use anything in <b>{leafName(folder.name)}</b> or its subfolders.{fromParent && (setBy
+              ? <> Set on <FolderLink path={setBy} source={source} />: change it there.</>
+              : " A parent folder is set to app only: change it there.")}</>
           : "Set it to app only for things like passports and bank details: every secret inside stays in the Keylo app."}
       </p>
     </div>
@@ -79,13 +104,14 @@ function FolderVisibility({ folder, run, onChanged }: { folder: CategorySummary;
 }
 
 /** One tab's allowlist (egress or command) for a folder, edited in place. */
-function FolderBox({ kind, folder, own, inherited, run, onChanged }: {
+function FolderBox({ kind, folder, own, inherited, run, onChanged, source }: {
   kind: "api" | "command";
   folder: CategorySummary;
   own: string[];
   inherited: string[];
   run: Run;
   onChanged: (cats: CategorySummary[]) => void;
+  source: Source;
 }) {
   const toast = useToast();
   const [adding, setAdding] = useState(false);
@@ -124,11 +150,16 @@ function FolderBox({ kind, folder, own, inherited, run, onChanged }: {
         <span className={`egress-state ${limited ? "limited" : "any"}`}>{limited ? "Limited" : t.openState}</span>
       </div>
       <div className="egress-sites">
-        {inherited.map((r) => (
-          <span className="egress-site inherited" key={`i-${r}`} title="Set on a parent folder — change it there">
-            <Lock size={12} /><code>{r}</code><span className="egress-from">· from parent</span>
-          </span>
-        ))}
+        {inherited.map((r) => {
+          const by = setter(folder.name, source.categories, (c) =>
+            (kind === "api" ? c.ownEgress ?? [] : c.ownCommands ?? []).some((x) => x.toLowerCase() === r.toLowerCase()));
+          return (
+            <span className="egress-site inherited" key={`i-${r}`} title={by ? `Set on ${by}: change it there` : "Set on a parent folder: change it there"}>
+              <Lock size={12} /><code>{r}</code>
+              <span className="egress-from">· from {by ? <FolderLink path={by} source={source} /> : "parent"}</span>
+            </span>
+          );
+        })}
         {own.map((r) => (
           <span className="egress-site" key={r}>
             <code>{r}</code>
@@ -193,6 +224,27 @@ const commandText = {
   inheritedNoun: (n: number) => (n === 1 ? "command is" : "commands are"),
   footTail: "A secret can add its own commands, but can't remove these.",
 };
+
+type Source = { categories?: CategorySummary[]; onOpenFolder?: (path: string) => void };
+
+/** The nearest folder above `path` that sets a rule (`has`), or null when it can't tell. */
+function setter(path: string, categories: CategorySummary[] | undefined, has: (c: CategorySummary) => boolean): string | null {
+  if (!categories) return null;
+  let p = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+  while (p) {
+    const at = p;
+    const c = categories.find((x) => x.name.toLowerCase() === at.toLowerCase());
+    if (c && has(c)) return c.name;
+    p = p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
+  }
+  return null;
+}
+
+/** A folder's name, as a link to it when the screen can open folders. */
+function FolderLink({ path, source }: { path: string; source: Source }) {
+  if (!source.onOpenFolder) return <b>{leafName(path)}</b>;
+  return <button type="button" className="linklike" title={`Open ${path}`} onClick={() => source.onOpenFolder!(path)}>{leafName(path)}</button>;
+}
 
 function leafName(path: string) {
   return path.split("/").pop() ?? path;

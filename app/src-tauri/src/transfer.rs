@@ -223,9 +223,11 @@ pub async fn password_import_plan(
     state: State<'_, AppState>,
     path: String,
     category: Option<String>,
+    choices: Option<keylo_core::pm_import::Choices>,
 ) -> Res<keylo_core::pm_import::PasswordImport> {
     ensure(&window, &state, "Keylo: check the import against your vault", true).await?;
-    tauri::async_runtime::spawn_blocking(move || keylo_core::pm_import::plan(Path::new(&path), category.as_deref(), &SecretStore::default()))
+    let choices = choices.unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || keylo_core::pm_import::plan_with(Path::new(&path), category.as_deref(), &choices, &SecretStore::default()))
         .await
         .map_err(|e| e.to_string())?
         .map_err(err)

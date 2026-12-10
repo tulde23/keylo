@@ -1,17 +1,30 @@
 import { useEffect, useRef, useState } from "react";
-import { AppWindow, Bot, ChevronDown, Command, FileDown, FolderDown, Home, Link2, Lock, Plus, Settings, ShieldCheck } from "lucide-react";
+import { AppWindow, Bot, ChevronDown, Command, FileDown, FolderDown, FolderTree, KeyRound, Link2, Lock, Plus, Settings, ShieldCheck } from "lucide-react";
 import { IS_MAC, shortcut } from "./ui";
 
 export const TAGLINE = "Secrets for you. Access for your agents.";
 
+/** What each page is for: the tab's tooltip, and the line under the page's title. */
+export const PAGE_PURPOSE = {
+  secrets: "Find, add and use your secrets",
+  folders: "Organize secrets and set rules for each folder",
+  agents: "Choose what AI agents can use, and run them in a sandbox",
+  apps: "Programs that sign in with your passwords and codes",
+  security: "Your score, password checks and activity",
+  settings: "How Keylo locks, syncs and looks",
+} as const;
+
 /**
- * The bar across the top: the brand (Home) on the left, the page tabs (Agents / Security / Settings)
- * next to it, and the action buttons (New, Import, Link, Lock) on the right. Pages are destinations;
- * actions do something — so they look different. Search lives on the Home surface itself.
+ * The bar across the top: the page tabs (Secrets, Folders, Agents, Apps, Security) on the
+ * left, each with an icon and its purpose as a tooltip, and the action buttons (New, Import, Lock) and Settings on
+ * the right. Pages are destinations; actions do something, so they look different. Search lives on
+ * the Secrets page itself.
  */
 export default function TopBar(props: {
   onHome: () => void;
   homeActive: boolean;
+  onFolders: () => void;
+  foldersActive: boolean;
   onNew: () => void;
   /** Pick files (or, with `folder`, a folder) and import them. */
   onImport: (folder: boolean) => void;
@@ -35,10 +48,11 @@ export default function TopBar(props: {
   const [importOpen, setImportOpen] = useState(false);
   const importRef = useRef<HTMLDivElement>(null);
 
-  // Ctrl+N (⌘N) adds a secret; Ctrl+L locks. (Search focus lives on the Home surface.)
+  // Ctrl+N (⌘N) adds a secret; Ctrl+L locks. (Search focus lives on the Secrets page.) With Shift
+  // they're someone else's (Ctrl+Shift+N is a new folder on the Folders page).
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      const ctrl = IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+      const ctrl = (IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.shiftKey && !e.altKey;
       const k = e.key.toLowerCase();
       if (ctrl && k === "n") { e.preventDefault(); onNew(); }
       else if (ctrl && k === "l") { e.preventDefault(); onLock(); }
@@ -60,22 +74,11 @@ export default function TopBar(props: {
   return (
     <header className="topbar">
       <nav className="topbar-tabs" aria-label="Pages">
-        <button className={`topbar-tab${props.homeActive ? " active" : ""}`} onClick={props.onHome}
-          aria-current={props.homeActive ? "page" : undefined} title="Home">
-          <Home size={16} /> Home
-        </button>
-        <button className={`topbar-tab${props.sandboxesActive ? " active" : ""}`} onClick={props.onSandboxes}
-          aria-current={props.sandboxesActive ? "page" : undefined} title="AI apps and coding agents that can use your secrets">
-          <Bot size={16} /> Agents
-        </button>
-        <button className={`topbar-tab${props.appsActive ? " active" : ""}`} onClick={props.onApps}
-          aria-current={props.appsActive ? "page" : undefined} title="Programs that sign in with your passwords and codes">
-          <AppWindow size={16} /> Apps
-        </button>
-        <button className={`topbar-tab${props.securityActive ? " active" : ""}`} onClick={props.onSecurity}
-          aria-current={props.securityActive ? "page" : undefined} title="Your score, password check, activity and tools">
-          <ShieldCheck size={16} /> Security
-        </button>
+        <Tab label="Secrets" icon={<KeyRound size={16} />} purpose={PAGE_PURPOSE.secrets} active={props.homeActive} onClick={props.onHome} />
+        <Tab label="Folders" icon={<FolderTree size={16} />} purpose={PAGE_PURPOSE.folders} active={props.foldersActive} onClick={props.onFolders} />
+        <Tab label="Agents" icon={<Bot size={16} />} purpose={PAGE_PURPOSE.agents} active={props.sandboxesActive} onClick={props.onSandboxes} />
+        <Tab label="Apps" icon={<AppWindow size={16} />} purpose={PAGE_PURPOSE.apps} active={props.appsActive} onClick={props.onApps} />
+        <Tab label="Security" icon={<ShieldCheck size={16} />} purpose={PAGE_PURPOSE.security} active={props.securityActive} onClick={props.onSecurity} />
       </nav>
 
       <div className="topbar-actions">
@@ -109,11 +112,21 @@ export default function TopBar(props: {
             <Lock size={16} /><span className="tile-label">Lock</span>
           </button>
           <button className={`tile quiet${props.settingsActive ? " active" : ""}`} onClick={props.onSettings}
-            aria-current={props.settingsActive ? "page" : undefined} title="Settings" aria-label="Settings">
+            aria-current={props.settingsActive ? "page" : undefined} title={`Settings: ${PAGE_PURPOSE.settings}`} aria-label="Settings" aria-description={PAGE_PURPOSE.settings}>
             <Settings size={16} /><span className="tile-label">Settings</span>
           </button>
         </div>
       </div>
     </header>
+  );
+}
+
+/** A page tab: its icon and name, with what the page is for as the tooltip and accessible description. */
+function Tab({ label, icon, purpose, active, onClick }: { label: string; icon: React.ReactNode; purpose: string; active: boolean; onClick: () => void }) {
+  return (
+    <button className={`topbar-tab${active ? " active" : ""}`} onClick={onClick} aria-current={active ? "page" : undefined}
+      title={`${label}: ${purpose}`} aria-description={purpose}>
+      {icon} {label}
+    </button>
   );
 }

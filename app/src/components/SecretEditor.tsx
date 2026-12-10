@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Copy, Eye, EyeOff, FileUp, Plus, ShieldCheck, Wand2, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, Copy, Eye, EyeOff, FileUp, KeyRound, Plus, ShieldCheck, Wand2, X } from "lucide-react";
+import ContextMenu, { type MenuItem } from "./ContextMenu";
 import { api, formatBytes, message, type StagedFile, type CategorySummary, type Field, type MfaProvider, type MfaReady, type Secret, type SecretType } from "../api";
 import type { Run } from "../App";
 import CategoryDropdown from "./CategoryDropdown";
@@ -7,6 +8,7 @@ import EgressSuggest from "./EgressSuggest";
 import TypeDropdown from "./TypeDropdown";
 import { ColorPicker, Drawer, IconPicker, Modal, SecretIcon, useToast } from "./ui";
 import { leaf } from "../categoryTree";
+import { sitesOf } from "../iconImages";
 import { PhotoInput, photoRows } from "./PhotoCard";
 
 const PLAIN = "";
@@ -49,6 +51,10 @@ export default function SecretEditor(props: {
   const [providers, setProviders] = useState<MfaProvider[]>([]);
   const [setup, setSetup] = useState<{ provider: MfaProvider; fieldId: string } | null>(null);
   const [mfaDone, setMfaDone] = useState<string | null>(null);
+  // An empty one-time code shows only "Add a one-time code": a menu of known providers and Custom…,
+  // which asks for the setup key in a small dialog.
+  const [otpKey, setOtpKey] = useState<{ fieldId: string; draft: string } | null>(null);
+  const [otpMenu, setOtpMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
 
   const linked = !!editing?.linked;
   // A file chosen for the main value (From file… or dropped): saved as its exact bytes.
@@ -70,10 +76,10 @@ export default function SecretEditor(props: {
     [type, linked],
   );
 
-  // Load MFA providers once, when editing a login that has a one-time code field.
+  // Load MFA providers once, for a login with a one-time code field (a new one lists them as "Save first").
   const hasTotp = formFields.some((f) => f.kind === "Totp");
   useEffect(() => {
-    if (editing && hasTotp && providers.length === 0) api.mfaProviders().then(setProviders).catch(() => {});
+    if (hasTotp && providers.length === 0) api.mfaProviders().then(setProviders).catch(() => {});
   }, [editing, hasTotp]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Changing an existing secret's type: values move to the new type's fields with the same id, or
@@ -329,6 +335,32 @@ export default function SecretEditor(props: {
               </div>
             );
           }
+          // A one-time code that isn't set up yet: just a button (and a provider's Set up), no empty box.
+          if (f.kind === "Totp" && !value && !(editing && editing.fields[f.id]) && mfaDone !== f.id) {
+            return (
+              <div className="form-row" key={f.id}>
+                <span>{f.label}</span>
+                <div className="input-group otp-add">
+                  <button type="button" className="button small" aria-haspopup={providers.length > 0 ? "menu" : "dialog"}
+                    onClick={(e) => {
+                      const custom = () => setOtpKey({ fieldId: f.id, draft: "" });
+                      if (providers.length === 0) { custom(); return; }
+                      const r = e.currentTarget.getBoundingClientRect();
+                      setOtpMenu({ x: r.left, y: r.bottom + 4, items: [
+                        ...providers.map((p): MenuItem => editing
+                          ? { label: p.displayName, icon: <ShieldCheck size={15} />, run: () => setSetup({ provider: p, fieldId: f.id }) }
+                          : { label: p.displayName, icon: <ShieldCheck size={15} />, hint: "Save first", disabled: true, run: () => {} }),
+                        "separator",
+                        { label: "Custom…", icon: <KeyRound size={15} />, run: custom },
+                      ] });
+                    }}>
+                    <Plus size={14} /> Add a one-time code{providers.length > 0 && <ChevronDown size={13} />}
+                  </button>
+                </div>
+                <small className="muted">For a site that asks for a code from an authenticator app.</small>
+              </div>
+            );
+          }
           return (
             <label className={`form-row${f.main && f.kind === "SecretText" && dropping ? " file-drop-active" : ""}`} key={f.id}
               {...(f.main && f.kind === "SecretText" ? {
@@ -361,6 +393,7 @@ export default function SecretEditor(props: {
                     onChange={(e) => set(f.id, e.target.value)}
                     list={listId}
                     onPaste={(e) => pasteMultiline(f, e)}
+                    autoFocus={f.kind === "Totp" && focusId === f.id}
                     spellCheck={false}
                     autoComplete="off"
                     placeholder={editing && f.secret && !value ? "unchanged" : f.kind === "Url" ? "https://" : f.kind === "Totp" ? "Setup key or otpauth:// link" : ""}
@@ -442,7 +475,7 @@ export default function SecretEditor(props: {
         </div>
 
         <div className="form-row">
-          <span>Icon and colour</span>
+          <span>Icon and color</span>
           <div className="style-preview">
             {/* As it will show: its own choice, else its category's, else its type's. */}
             <SecretIcon
@@ -456,7 +489,8 @@ export default function SecretEditor(props: {
           </div>
           {styling && (
             <div className="style-pickers">
-              <IconPicker value={icon} allowDefault onChange={setIcon} />
+              <IconPicker value={icon} allowDefault onChange={setIcon}
+                sites={sitesOf(formFields.filter((f) => f.kind === "Url").map((f) => fields[f.id]))} />
               <ColorPicker value={color} onChange={setColor} />
             </div>
           )}
@@ -467,7 +501,8 @@ export default function SecretEditor(props: {
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={255} />
         </label>
 
-        <div className="form-row">
+        {/* A new secret sets its sites here; a saved one changes them on its page, beside its other rules. */}
+        {!editing && <div className="form-row">
           <span>Where agents can send it</span>
           <div className="egress-edit">
             {egress.length === 0 ? (
@@ -497,9 +532,25 @@ export default function SecretEditor(props: {
               })}
             />
           </div>
-        </div>
+        </div>}
         <button type="submit" hidden />
       </form>
+      {otpKey && (
+        <Modal title="Add a one-time code" onClose={() => setOtpKey(null)}
+          footer={<>
+            <button className="button" onClick={() => setOtpKey(null)}>Cancel</button>
+            <button className="button primary" disabled={!otpKey.draft.trim()}
+              onClick={() => { set(otpKey.fieldId, otpKey.draft.trim()); setOtpKey(null); }}>Add</button>
+          </>}>
+          <label className="form-row">
+            <span>Setup key or <code>otpauth://</code> link</span>
+            <input className="mono" autoFocus spellCheck={false} autoComplete="off" value={otpKey.draft}
+              onChange={(e) => setOtpKey({ ...otpKey, draft: e.target.value })}
+              onKeyDown={(e) => { if (e.key === "Enter" && otpKey.draft.trim()) { e.preventDefault(); set(otpKey.fieldId, otpKey.draft.trim()); setOtpKey(null); } }} />
+          </label>
+        </Modal>
+      )}
+      {otpMenu && <ContextMenu x={otpMenu.x} y={otpMenu.y} label="Add a one-time code" items={otpMenu.items} onClose={() => setOtpMenu(null)} />}
       {setup && editing && (
         <MfaSetupDialog
           provider={setup.provider}

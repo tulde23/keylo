@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { PAGE_PURPOSE } from "./TopBar";
 import { Activity, AlertOctagon, Copy, Gauge, KeyRound, RefreshCw, ShieldCheck, Stethoscope, Wrench, ListChecks } from "lucide-react";
 import InfoTip from "./InfoTip";
 import { api, bandClass, type DoctorReport, type HealthFinding, type HealthReport, type PostureReport, type Secret, type Status } from "../api";
@@ -89,6 +90,7 @@ export default function SecurityView({ run, version, tab, activitySearch, onTab,
     <div className="security-view">
       <nav className="security-nav" role="tablist" aria-label="Security" aria-orientation="vertical">
         <h2 className="security-nav-title"><ShieldCheck size={18} aria-hidden /> Security <InfoTip topic="security" /></h2>
+        <p className="page-purpose">{PAGE_PURPOSE.security}</p>
         {TABS.map((t) => {
           const b = badge(t.id);
           return (

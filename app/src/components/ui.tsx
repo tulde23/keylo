@@ -1,12 +1,12 @@
 // Small shared pieces: secret icons, toasts, modals.
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
-  Building2, Cloud, CreditCard, Database, FileText, Fingerprint, Globe, IdCard, ImagePlus, KeyRound, LayoutGrid, Link2, Lock, Mail, Server,
+  Building2, ChevronDown, Cloud, CreditCard, Database, FileText, Fingerprint, Globe, IdCard, ImagePlus, KeyRound, LayoutGrid, Link2, Lock, Mail, Server,
   Shield, Smartphone, StickyNote, Terminal, User, Wallet, Wifi, X, type LucideIcon,
 } from "lucide-react";
 import type { CategorySummary, Secret, SecretType } from "../api";
 import { createPortal } from "react-dom";
-import { importImageFile, importImageUrl, isImageIcon, useIconImage } from "../iconImages";
+import { importImageFile, importImageUrl, importSiteIcon, isImageIcon, useIconImage } from "../iconImages";
 
 // Secrets store Fluent icon names ("Person24"); these are the lucide equivalents. The mobile app has
 // the same map (SECRET_ICONS in mobile/src/ui.tsx): keep the two in step.
@@ -72,22 +72,33 @@ export function IconTile({ icon, color, size = 36, fallback }: {
 
 // ---------------------------------------------------------------------------- toasts
 
-type Toast = { id: number; text: string; error?: boolean };
-const ToastContext = createContext<(text: string, error?: boolean) => void>(() => {});
+/** A button on a toast, such as Undo. */
+export type ToastAction = { label: string; run: () => void; hint?: string };
+type Toast = { id: number; text: string; error?: boolean; action?: ToastAction };
+const ToastContext = createContext<(text: string, error?: boolean, action?: ToastAction) => void>(() => {});
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const show = useCallback((text: string, error = false) => {
+  const show = useCallback((text: string, error = false, action?: ToastAction) => {
     const id = Date.now() + Math.random();
-    setToasts((t) => [...t, { id, text, error }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), error ? 6000 : 3000);
+    // A toast you can act on (Undo) replaces any earlier one: only the latest change can be undone there.
+    setToasts((t) => [...(action ? t.filter((x) => !x.action) : t), { id, text, error, action }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), action ? 8000 : error ? 6000 : 3000);
   }, []);
+  const dismiss = (id: number) => setToasts((t) => t.filter((x) => x.id !== id));
   return (
     <ToastContext.Provider value={show}>
       {children}
       <div className="toasts" role="status" aria-live="polite">
         {toasts.map((t) => (
-          <div key={t.id} className={`toast${t.error ? " toast-error" : ""}`}>{t.text}</div>
+          <div key={t.id} className={`toast${t.error ? " toast-error" : ""}${t.action ? " toast-with-action" : ""}`}>
+            <span>{t.text}</span>
+            {t.action && (
+              <button type="button" className="toast-action" onClick={() => { dismiss(t.id); t.action!.run(); }}>
+                {t.action.label}{t.action.hint && <kbd>{t.action.hint}</kbd>}
+              </button>
+            )}
+          </div>
         ))}
       </div>
     </ToastContext.Provider>
@@ -176,26 +187,31 @@ export function Drawer({ title, onClose, children, footer, dirty = false }: {
 
 // ---------------------------------------------------------------------------- icon and colour pickers
 
-/** Icon choices; `allowDefault` adds a "Default" choice (null: inherit). */
-export function IconPicker({ value, onChange, allowDefault }: {
-  value: string | null; onChange: (icon: string | null) => void; allowDefault?: boolean;
+/**
+ * Icon choices; `allowDefault` adds a "Default" choice (null: inherit). `sites` (hosts) adds "Use
+ * the website's icon": Keylo fetches that one site's icon only when it's clicked.
+ */
+export function IconPicker({ value, onChange, allowDefault, sites = [] }: {
+  value: string | null; onChange: (icon: string | null) => void; allowDefault?: boolean; sites?: string[];
 }) {
   const toast = useToast();
   const [url, setUrl] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"" | "image" | "site">("");
+  const [choosing, setChoosing] = useState(false);
   const file = useRef<HTMLInputElement>(null);
 
-  const take = async (work: () => Promise<string>) => {
-    setBusy(true);
+  const take = async (work: () => Promise<string>, kind: "image" | "site" = "image") => {
+    setBusy(kind);
     try {
       onChange(await work());
-      setUrl("");
+      if (kind === "image") setUrl("");
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), true);
     } finally {
-      setBusy(false);
+      setBusy("");
     }
   };
+  const fromSite = (site: string) => { setChoosing(false); void take(() => importSiteIcon(site), "site"); };
 
   // Ctrl+V with an image (or an image address) on the clipboard, anywhere in the picker.
   const onPaste = (e: React.ClipboardEvent) => {
@@ -234,18 +250,47 @@ export function IconPicker({ value, onChange, allowDefault }: {
         );
       })}
     </div>
-    <div className="image-source">
-      <button type="button" className="button small" onClick={() => file.current?.click()} disabled={busy}>
-        <ImagePlus size={15} /> Upload image
-      </button>
-      <input ref={file} type="file" accept="image/*" hidden
-        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) take(() => importImageFile(f)); }} />
-      <input className="small-input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="…or paste an image address"
-        aria-label="Image address" disabled={busy}
-        onKeyDown={(e) => { if (e.key === "Enter" && url.trim()) { e.preventDefault(); take(() => importImageUrl(url)); } }} />
-      <button type="button" className="button small" disabled={busy || !url.trim()} onClick={() => take(() => importImageUrl(url))}>
-        {busy ? "Adding…" : "Use"}
-      </button>
+    <div className="image-sources">
+      <div className="image-source">
+        <button type="button" className="button small" onClick={() => file.current?.click()} disabled={!!busy}>
+          <ImagePlus size={15} /> Upload image
+        </button>
+        <input ref={file} type="file" accept="image/*" hidden
+          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) take(() => importImageFile(f)); }} />
+        {sites.length > 0 && (
+          <span className="site-icon-pick">
+            <button type="button" className="button small" disabled={!!busy} aria-haspopup={sites.length > 1 ? "menu" : undefined}
+              aria-expanded={sites.length > 1 ? choosing : undefined}
+              title={sites.length === 1 ? `Get ${sites[0]}'s icon` : undefined}
+              onClick={() => (sites.length === 1 ? fromSite(sites[0]) : setChoosing(!choosing))}>
+              <Globe size={15} /> {busy === "site" ? "Getting the icon…" : "Use the website's icon"}
+              {sites.length > 1 && <ChevronDown size={13} />}
+            </button>
+            {choosing && (
+              <div className="site-icon-menu" role="menu" aria-label="Which website"
+                onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setChoosing(false); } }}>
+                {sites.map((site, i) => (
+                  <button key={site} type="button" role="menuitem" className="context-item" autoFocus={i === 0}
+                    onClick={() => fromSite(site)}>{site}</button>
+                ))}
+              </div>
+            )}
+          </span>
+        )}
+      </div>
+      {sites.length > 0 && (
+        <p className="muted small-text image-note">
+          {sites.length === 1 ? "Keylo contacts this site once to get its icon." : "Keylo contacts the site you pick once to get its icon."}
+        </p>
+      )}
+      <div className="image-source">
+        <input className="small-input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="…or paste an image address"
+          aria-label="Image address" disabled={!!busy}
+          onKeyDown={(e) => { if (e.key === "Enter" && url.trim()) { e.preventDefault(); take(() => importImageUrl(url)); } }} />
+        <button type="button" className="button small" disabled={!!busy || !url.trim()} onClick={() => take(() => importImageUrl(url))}>
+          {busy === "image" ? "Adding…" : "Use"}
+        </button>
+      </div>
     </div>
     </div>
   );

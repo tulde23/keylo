@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { PAGE_PURPOSE } from "./TopBar";
 import { AlertTriangle, AppWindow, Blocks, Bot, Check, Code2, Copy, Cpu, Folder, KeyRound, MessageSquare, Plug, Plus, RefreshCw, SlidersHorizontal, SquareTerminal, Trash2, Unplug } from "lucide-react";
 import { isUnder } from "../categoryTree";
 import { api, timeAgo, type AccessKey, type AppInfo, type AuditRow, type CategorySummary, type ClaudeStatus, type KeyloProcess, type McpClient, type SandboxDefaults, type SandboxProfile, type SandboxSummary, type Secret, type SecretType } from "../api";
@@ -166,6 +167,7 @@ export default function AgentsView(props: {
       <div className="sandboxes agents-shell">
         <aside className="sandbox-list security-nav agents-nav" aria-label="Agents">
           <h2 className="security-nav-title"><Bot size={18} aria-hidden /> Agents <InfoTip topic="agents" /></h2>
+          <p className="page-purpose">{PAGE_PURPOSE.agents}</p>
           {/* One way in: "Add" opens a page that asks what you're adding. */}
           <button className={`sandbox-item agents-add${isSel({ kind: "connect" }) ? " active" : ""}`} onClick={() => setSelected({ kind: "connect" })}>
             <span className="agents-row-icon"><Plus size={15} /></span> <span>Add</span>

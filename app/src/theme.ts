@@ -11,7 +11,7 @@ export interface Appearance {
 
 export const THEMES: { value: ThemeName; label: string; description: string; swatch: [string, string] }[] = [
   { value: "QuietViolet", label: "Quiet violet", description: "Near-neutral greys; violet only where it matters. The default.", swatch: ["#6D28D9", "#A78BFA"] },
-  { value: "Graphite", label: "Graphite", description: "Plain greys, no colour at all.", swatch: ["#27272A", "#71717A"] },
+  { value: "Graphite", label: "Graphite", description: "Plain grays, no color at all.", swatch: ["#27272A", "#71717A"] },
   { value: "Ocean", label: "Ocean", description: "Cool grey-blue surfaces with blue accents.", swatch: ["#1D4ED8", "#60A5FA"] },
   { value: "Evergreen", label: "Evergreen", description: "Soft green-grey surfaces with emerald accents.", swatch: ["#065F46", "#34D399"] },
   { value: "Ember", label: "Ember", description: "Warm stone surfaces with burnt-orange accents.", swatch: ["#9A3412", "#FB923C"] },

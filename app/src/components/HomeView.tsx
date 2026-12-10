@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, FileBox, Folder, FolderInput, Pin, Plus, Search, SquareCheck, Tag, X } from "lucide-react";
+import { ChevronRight, FileBox, Folder, FolderCog, FolderInput, Pin, Plus, Search, SquareCheck, Tag, X } from "lucide-react";
 import { api, type CategorySummary, type RecentUse, type SearchResult, type Secret, type SecretType } from "../api";
 import { isUnder, leaf } from "../categoryTree";
 import { IconView, IS_MAC, SecretIcon, shortcut } from "./ui";
-import { TAGLINE } from "./TopBar";
+import { PAGE_PURPOSE, TAGLINE } from "./TopBar";
 import FolderEgress from "./FolderEgress";
 import type { Run } from "../App";
 
@@ -62,6 +62,8 @@ export default function HomeView(props: {
   onCategoriesChanged: (cats: CategorySummary[]) => void;
   /** Opens the folder picker to move these secrets. */
   onMoveSecrets: (names: string[]) => void;
+  /** Opens the Folders page at this folder. */
+  onManageFolder: (path: string) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   // Select mode: tick several secrets, then move them together.
@@ -258,6 +260,7 @@ export default function HomeView(props: {
           <div className="home-mark">
             <div className="home-mark-row"><img src="/keylo.svg" alt="" width={46} height={46} /><h1>keylo</h1></div>
             <p className="home-tagline">{TAGLINE}</p>
+            <p className="page-purpose">{PAGE_PURPOSE.secrets}</p>
           </div>
         )}
         <div className="home-search">
@@ -312,11 +315,14 @@ export default function HomeView(props: {
         ) : folderView ? (
           <div className="home-folder">
             <div className="home-folder-head">
-              <button className="button small" onClick={props.onClearFolder}><ChevronRight size={14} className="flip" /> Home</button>
+              <button className="button small" onClick={props.onClearFolder}><ChevronRight size={14} className="flip" /> All secrets</button>
               <h2>{folderView}</h2>
               <span className="muted">{folderKeys.length === 1 ? "1 key" : `${folderKeys.length} keys`}</span>
               <span className="toolbar-gap" />
               {selectButton}
+              <button className="button small" onClick={() => props.onManageFolder(folderView)} title="Rename, move, delete or restyle this folder on the Folders page">
+                <FolderCog size={14} /> Manage folder
+              </button>
             </div>
             {(() => {
               const f = categories.find((c) => c.name.toLowerCase() === folderView.toLowerCase());

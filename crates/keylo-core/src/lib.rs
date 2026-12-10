@@ -57,6 +57,7 @@ pub mod relocate;
 pub mod search;
 pub mod secrets;
 pub mod services;
+pub mod site_icon;
 pub mod sites;
 pub mod store;
 pub mod sync;

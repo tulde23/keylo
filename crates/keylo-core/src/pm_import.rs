@@ -85,6 +85,55 @@ pub struct Choices {
     pub rows: HashMap<usize, Choice>,
     #[serde(default)]
     pub update_newer: bool,
+    /// Put logins with no folder of their own into a folder for their kind of site ("Banking",
+    /// "Email"…), from the bundled site catalog. Only when no folder for the whole import was chosen.
+    /// A site the catalog doesn't know stays at the top level. See [`ProposedFolder`].
+    #[serde(default)]
+    pub organize: bool,
+    /// With `organize`: another name for a proposed folder, by kind id ("bank" → "Money/Banks").
+    #[serde(default)]
+    pub folder_names: HashMap<String, String>,
+    /// With `organize`: kinds whose logins stay at the top level (a proposed folder unticked).
+    #[serde(default)]
+    pub skip_kinds: Vec<String>,
+}
+
+/// A folder [`Choices::organize`] proposes: the logins of one kind of site.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProposedFolder {
+    /// The kind's id ("bank"), the key for [`Choices::folder_names`] and [`Choices::skip_kinds`].
+    pub kind: String,
+    /// The name Keylo suggests ("Banking").
+    pub suggested: String,
+    /// The folder they go in: the suggestion or your name for it, spelled as an existing folder is.
+    pub folder: String,
+    /// How many rows of the export go in it.
+    pub count: usize,
+    /// It's a folder you have already.
+    pub exists: bool,
+    /// Ticked: false when its logins stay at the top level.
+    pub included: bool,
+}
+
+/// The folder name for logins of a kind of site, or none (for "Other").
+pub fn kind_folder(kind: crate::account_kind::AccountKind) -> Option<&'static str> {
+    use crate::account_kind::AccountKind as K;
+    Some(match kind {
+        K::Bank => "Banking",
+        K::CreditCard => "Credit cards",
+        K::Investing => "Investing",
+        K::Email => "Email",
+        K::PasswordManager => "Password managers",
+        K::Carrier => "Phone carriers",
+        K::Government => "Government",
+        K::Health => "Health",
+        K::Work => "Work",
+        K::Shopping => "Shopping",
+        K::Social => "Social",
+        K::Developer => "Developer",
+        K::Other => return None,
+    })
 }
 
 /// What a row becomes (no passwords).
@@ -136,11 +185,20 @@ pub struct PasswordImport {
     pub imported: usize,
     /// Of those, existing secrets updated with a newer password.
     pub updated: usize,
+    /// Some rows carry a folder of their own (so organizing by kind is less useful).
+    pub has_folders: bool,
+    /// With [`Choices::organize`]: the folders proposed for rows without one, ticked or not.
+    pub folders: Vec<ProposedFolder>,
 }
 
 /// What importing `path` would do, without touching the store: each row checked against the vault.
 pub fn plan(path: &Path, category: Option<&str>, store: &SecretStore) -> Result<PasswordImport> {
-    run_entries(read(path)?, category, &Choices::default(), store, false)
+    plan_with(path, category, &Choices::default(), store)
+}
+
+/// [`plan`], with choices that shape it (such as [`Choices::organize`] and its folder names).
+pub fn plan_with(path: &Path, category: Option<&str>, choices: &Choices, store: &SecretStore) -> Result<PasswordImport> {
+    run_entries(read(path)?, category, choices, store, false)
 }
 
 /// Imports `path`, with each row's default choice: what you have already is skipped, another account
@@ -173,7 +231,12 @@ pub fn detect(path: &Path) -> Option<String> {
 
 /// What importing a Credential Exchange (CXF) export would do, without touching the store.
 pub fn plan_cxf(json: &str, category: Option<&str>, store: &SecretStore) -> Result<PasswordImport> {
-    run_entries(crate::cxf::read(json)?, category, &Choices::default(), store, false)
+    plan_cxf_with(json, category, &Choices::default(), store)
+}
+
+/// [`plan_cxf`], with choices that shape it (such as [`Choices::organize`]).
+pub fn plan_cxf_with(json: &str, category: Option<&str>, choices: &Choices, store: &SecretStore) -> Result<PasswordImport> {
+    run_entries(crate::cxf::read(json)?, category, choices, store, false)
 }
 
 /// Imports a Credential Exchange (CXF) export another app handed Keylo (defaults as [`import`]).
@@ -250,6 +313,8 @@ fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category: Option<&st
     let default_category = category.map(str::trim).filter(|c| !c.is_empty()).map(str::to_string);
 
     let listed = store.list()?;
+    let has_folders = entries.iter().any(|e| !e.folder.trim().is_empty());
+    let mut organizer = (choices.organize && default_category.is_none()).then(|| Organizer::new(choices, &listed, store.data_dir()));
     // Passkeys Keylo already has, by site and id: the same passkey under another name isn't added twice.
     let known_passkeys: HashMap<(String, String), String> = listed
         .iter()
@@ -303,7 +368,9 @@ fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category: Option<&st
     for (i, raw_entry) in entries.iter().enumerate() {
         let (pk_ids, id) = (&ids[i].0, ids[i].1);
         let base = name_for(raw_entry);
-        let category = if raw_entry.folder_is_path { clean_path(&raw_entry.folder) } else { clean_category(&raw_entry.folder) }.or_else(|| default_category.clone());
+        let category = if raw_entry.folder_is_path { clean_path(&raw_entry.folder) } else { clean_category(&raw_entry.folder) }
+            .or_else(|| default_category.clone())
+            .or_else(|| organizer.as_mut().and_then(|o| o.folder_for(&raw_entry.url)));
 
         // Its passkeys, each a secret of its own beside the login.
         for (p, &pk_id) in raw_entry.passkeys.iter().zip(pk_ids) {
@@ -526,7 +593,8 @@ fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category: Option<&st
         }
         items.push(item);
     }
-    Ok(PasswordImport { format, items, skipped, imported, updated })
+    let folders = organizer.map(Organizer::proposed).unwrap_or_default();
+    Ok(PasswordImport { format, items, skipped, imported, updated, has_folders, folders })
 }
 
 /// "Update mine": the import's password goes into the login you have; yours is kept in its earlier
@@ -857,6 +925,62 @@ fn clean_path(path: &str) -> Option<String> {
     Some(joined.trim_end_matches('/').trim().to_string()).filter(|c| !c.is_empty())
 }
 
+/// Sorts rows with no folder into a folder for their kind of site (see [`Choices::organize`]).
+struct Organizer {
+    names: HashMap<String, String>,
+    skip: Vec<String>,
+    /// The folders you have, to reuse their spelling.
+    existing: Vec<String>,
+    /// By kind id: (suggested name, folder, rows, exists, included), in first-seen order.
+    found: Vec<(String, String, String, usize, bool, bool)>,
+}
+
+impl Organizer {
+    fn new(choices: &Choices, listed: &[crate::secrets::SecretInfo], dir: &Path) -> Self {
+        let mut existing: Vec<String> = crate::categories::CategoryCatalog::in_dir(dir).all(listed).into_iter().map(|c| c.name).collect();
+        // A folder implied by a deeper one ("Money" for "Money/Banks") counts too.
+        for c in existing.clone() {
+            let mut p = crate::category::parent(&c).map(str::to_string);
+            while let Some(a) = p {
+                if !existing.iter().any(|e| e.eq_ignore_ascii_case(&a)) {
+                    existing.push(a.clone());
+                }
+                p = crate::category::parent(&a).map(str::to_string);
+            }
+        }
+        Organizer { names: choices.folder_names.clone(), skip: choices.skip_kinds.clone(), existing, found: Vec::new() }
+    }
+
+    /// The folder for a row at `url`, or none: an unknown site, a kind with no folder, or one unticked.
+    fn folder_for(&mut self, url: &str) -> Option<String> {
+        if url.trim().is_empty() {
+            return None;
+        }
+        let kind = crate::account_kind::kind_for_site(url)?;
+        let suggested = kind_folder(kind)?;
+        let id = kind.id().to_string();
+        if let Some(f) = self.found.iter_mut().find(|f| f.0 == id) {
+            f.3 += 1;
+            return f.5.then(|| f.2.clone());
+        }
+        let included = !self.skip.iter().any(|k| k.eq_ignore_ascii_case(&id));
+        let wanted = self.names.get(&id).and_then(|n| clean_path(n)).unwrap_or_else(|| suggested.to_string());
+        let (folder, exists) = match self.existing.iter().find(|e| e.eq_ignore_ascii_case(&wanted)) {
+            Some(e) => (e.clone(), true),
+            None => (wanted, false),
+        };
+        self.found.push((id, suggested.to_string(), folder.clone(), 1, exists, included));
+        included.then_some(folder)
+    }
+
+    fn proposed(self) -> Vec<ProposedFolder> {
+        self.found
+            .into_iter()
+            .map(|(kind, suggested, folder, count, exists, included)| ProposedFolder { kind, suggested, folder, count, exists, included })
+            .collect()
+    }
+}
+
 /// A folder, group or tag as a category: KeePass "Root/Work/Cloud" → "Cloud"; "Root" alone → none.
 fn clean_category(folder: &str) -> Option<String> {
     let last = folder.split(['/', '\\']).map(str::trim).filter(|p| !p.is_empty()).last()?;
@@ -907,6 +1031,89 @@ mod tests {
         let r = import(&f, Some("imported"), false, &s).unwrap();
         assert_eq!(r.imported, 0);
         assert!(r.items.iter().all(|i| i.exists));
+    }
+
+    fn organize() -> Choices {
+        Choices { organize: true, ..Default::default() }
+    }
+
+    #[test]
+    fn organizing_puts_known_sites_in_a_folder_for_their_kind() {
+        let s = store();
+        let f = csv_file(concat!(
+            "name,url,username,password,note\n",
+            "chase.com,https://secure.chase.com/web/auth,me,pw1,\n",
+            "github.com,https://github.com/login,octo,pw2,\n",
+            "gmail,https://accounts.google.com/signin,me@gmail.com,pw3,\n",
+            "my-little-blog.example,https://my-little-blog.example/login,me,pw4,\n",
+            "nourl,,me,pw5,\n",
+        ));
+        let p = plan_with(&f, None, &organize(), &s).unwrap();
+        let folders: Vec<(&str, &str, usize)> = p.folders.iter().map(|x| (x.kind.as_str(), x.folder.as_str(), x.count)).collect();
+        assert_eq!(folders, [("bank", "Banking", 1), ("developer", "Developer", 1), ("email", "Email", 1)]);
+        assert!(!p.has_folders);
+        assert!(s.list().unwrap().is_empty(), "a plan writes nothing");
+
+        let r = import_with(&f, None, &organize(), &s).unwrap();
+        assert_eq!(r.imported, 5);
+        assert!(s.exists("Banking/chase.com").unwrap());
+        assert!(s.exists("Developer/github.com").unwrap());
+        assert!(s.exists("Email/gmail").unwrap());
+        // A site the catalog doesn't know, or no site at all, stays at the top level: no guessing.
+        assert!(s.exists("my-little-blog.example").unwrap());
+        assert!(s.exists("nourl").unwrap());
+    }
+
+    #[test]
+    fn organizing_is_off_by_default_and_never_overrides_a_chosen_or_own_folder() {
+        let s = store();
+        let f = csv_file("name,url,username,password,note\nchase.com,https://chase.com,me,pw1,\n");
+        assert!(plan(&f, None, &s).unwrap().folders.is_empty());
+        // A folder chosen for the whole import wins.
+        let p = plan_with(&f, Some("Imported"), &organize(), &s).unwrap();
+        assert!(p.folders.is_empty());
+        assert_eq!(p.items[0].category.as_deref(), Some("Imported"));
+
+        // A row that carries its own folder keeps it.
+        let f = csv_file(concat!(
+            "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n",
+            "Family,,login,Chase,,,0,https://chase.com,me,pw,\n",
+            ",,login,Amex,,,0,https://www.americanexpress.com,me,pw2,\n",
+        ));
+        let r = import_with(&f, None, &organize(), &s).unwrap();
+        assert!(r.has_folders);
+        assert!(s.exists("Family/Chase").unwrap());
+        assert_eq!(r.folders.iter().map(|x| x.folder.as_str()).collect::<Vec<_>>(), ["Credit cards"]);
+        assert!(s.exists("Credit cards/Amex").unwrap());
+    }
+
+    #[test]
+    fn organizing_applies_renames_and_unticks_and_reuses_existing_folders() {
+        let s = store();
+        let draft = crate::secrets::SecretDraft { name: "old".into(), value: zeroize::Zeroizing::new(b"v".to_vec()), category: Some("banking".into()), ..Default::default() };
+        s.save(&draft, None).unwrap();
+        let f = csv_file(concat!(
+            "name,url,username,password,note\n",
+            "chase.com,https://chase.com,me,pw1,\n",
+            "github.com,https://github.com,octo,pw2,\n",
+            "amazon,https://www.amazon.com,me,pw3,\n",
+        ));
+        let mut choices = organize();
+        choices.folder_names.insert("developer".into(), "Code/Hosts".into());
+        choices.skip_kinds.push("shopping".into());
+        let p = plan_with(&f, None, &choices, &s).unwrap();
+        let bank = p.folders.iter().find(|x| x.kind == "bank").unwrap();
+        // "Banking" matches the "banking" folder you have, and keeps its spelling.
+        assert_eq!((bank.folder.as_str(), bank.exists), ("banking", true));
+        let shop = p.folders.iter().find(|x| x.kind == "shopping").unwrap();
+        assert!(!shop.included);
+
+        import_with(&f, None, &choices, &s).unwrap();
+        assert!(s.exists("banking/chase.com").unwrap());
+        assert!(s.exists("Code/Hosts/github.com").unwrap());
+        assert!(s.exists("amazon").unwrap(), "an unticked folder's logins stay at the top level");
+        // What you had doesn't move.
+        assert!(s.exists("banking/old").unwrap());
     }
 
     #[test]
@@ -1078,7 +1285,7 @@ mod tests {
         assert_eq!(r.imported, 0);
         assert_eq!(password_of(&s, "aws/prod-admin"), "old-pw");
 
-        let choices = Choices { rows: HashMap::from([(row.id, Choice::Update)]), update_newer: false };
+        let choices = Choices { rows: HashMap::from([(row.id, Choice::Update)]), ..Default::default() };
         let r = import_with(&f, None, &choices, &s).unwrap();
         assert_eq!((r.imported, r.updated), (1, 1));
         assert_eq!(password_of(&s, "aws/prod-admin"), "new-pw");

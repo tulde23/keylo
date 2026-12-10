@@ -3,7 +3,7 @@ title: The desktop app
 description: A tour of the Keylo app on Windows, macOS and Linux.
 ---
 
-![The Keylo app's Home page: the folder list on the left, and a search box in the middle](../../../assets/screens/desktop-home.png)
+![The Keylo app's Secrets page: the folder list on the left, and a search box in the middle](../../../assets/screens/desktop-home.png)
 
 Open **Keylo** from the Start menu, Applications or your desktop's app menu. Only one copy runs at a
 time.
@@ -15,25 +15,37 @@ when your screen locks, and when your session ends.
 
 ## The top bar
 
-- **Home**: search and browse your secrets.
-- **Agents**: connect AI apps, manage their access keys and sandboxes, and see or stop the Keylo
-  programs running on this computer. See [Connect your AI apps](/docs/connect-agents/).
+Each tab has an icon. Point at a tab to see what it's for. The same line shows under the page's
+title.
+
+- **Secrets**: find, add and use your secrets.
+- **Folders**: organize secrets and set rules for each folder. See [Folders](#folders) below.
+- **Agents**: choose what AI agents can use, and run them in a sandbox. Connect AI apps, manage
+  their access keys and sandboxes, and see or stop the Keylo programs running on this computer. See
+  [Connect your AI apps](/docs/connect-agents/).
 - **Apps**: programs that sign in with your passwords and one-time codes, such as a trading tool.
   They show up as icons on a desktop: double-click one to start it (no prompt: the click is your
   approval), and the dock shows what's running. Keylo starts them with only the secrets you pick. See [Apps Keylo starts](/docs/launch-apps/).
-- **Security**: your security score, a password check, duplicates to tidy up, the activity log and a
-  password generator.
+- **Security**: your score, password checks and activity: a security score, a password check,
+  duplicates to tidy up, the activity log and a password generator.
 - The **ⓘ** beside a page or section title says what it's for, with a link to its guide here.
 - On the right: the command palette (**Ctrl+K**, or **⌘K** on a Mac), **New**, **Import** (files, a
-  folder, or items from another vault), **Lock** (**Ctrl+L**) and **Settings**.
+  folder, or items from another vault), **Lock** (**Ctrl+L**) and **Settings** (how Keylo locks,
+  syncs and looks).
 
-## Home
+## Secrets
 
 Type to search names, folders, usernames, notes and other non-secret fields. Values are never
 searched. Your folders are listed beside the search, with your pinned folders and secrets and your
 recent secrets below.
 
+A long folder list shows its first folders, then **Show N more folders**. **Show fewer** shortens it
+again, and Keylo remembers your choice. Filtering shows every match. Subfolders start closed: open
+one with its arrow, or with the Right arrow key. Pinned folders come first. Right-click a folder for
+**Manage…** (opens it on the Folders page), **Add a sub-folder**, **Rename** and **Pin to the top**.
+
 With a folder open, **New** files the new secret in that folder; you can still change it.
+**Manage folder** opens it on the Folders page.
 
 Choose a secret to open its details. From there you can:
 
@@ -41,10 +53,83 @@ Choose a secret to open its details. From there you can:
 - show values, edit, pin, move, push to another vault, or delete;
 - copy ready-made `keylo run` commands under **Use it in a command**.
 
+## Folders
+
+The **Folders** page is where you organize folders. It has three parts:
+
+- **The tree**, on the left. Filter it, or choose **New folder**.
+- **What's in the open folder**, in the middle: its subfolders and secrets. Tick secrets to move
+  several at once.
+- **Its settings**, on the right, in two tabs:
+  - **Look**: description, color, icon, and **Pin to the top of Secrets**. For the icon, you can
+    upload a picture or use the icon of a website in the folder. Keylo contacts the site only when
+    you click. See [Icons](/docs/organize/#icons).
+  - **Rules**: who can use the secrets, where agents can send them, and which commands can use them.
+    A rule set on a folder above says which folder, with a link to it. See
+    [Rules for a whole folder](/docs/egress-and-command-rules/#rules-for-a-whole-folder).
+    If another device sent a change that gives agents more room, it waits here until you choose
+    **Allow** or **Turn down**.
+
+Folders sync with the rest of your vault. You set up sync in **Settings**. See [Sync](/docs/sync/).
+
+To get there, choose **Folders** in the top bar, the folder count in the footer (it opens the folder
+you're in), or right-click a folder in the list on the Secrets page.
+
+| To | Do this |
+| --- | --- |
+| Make a folder | **New folder**, or **Ctrl+Shift+N**. It goes inside the open folder. Type its name. |
+| Rename a folder | Double-click it, or press **F2**. Press Enter to save, Esc to cancel. |
+| Move a folder or secrets | Drag them onto any folder, in the tree or the middle. The folder you hover over says what will happen, such as "Move 3 secrets here" or "Can't go inside itself". Or choose **Move to…** (**Ctrl+Shift+M**). |
+| Delete a folder | **Delete…**, or the **Delete** key. |
+| Undo | **Undo** on the message that appears, or **Ctrl+Z**. |
+| Close a menu or dialog | **Esc** |
+
+On a Mac, use **⌘** for **Ctrl**, and **⌘⌫** to delete.
+
+A folder name can't be blank or contain `/`, and two folders in the same place can't share a name.
+Keylo won't merge two folders by renaming one.
+
+When you delete a folder, you choose what happens to what's inside:
+
+- **Keep what's inside** moves its secrets and subfolders up one level. For example, deleting
+  `Work/AWS` moves `Work/AWS/Staging/key` to `Work/Staging/key`. You can undo this.
+- **Delete everything in it** deletes its secrets and subfolders too. This can't be undone, so Keylo
+  asks for your identity check first.
+
+<figure class="diagram" data-diagram="folder-keep">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 250" role="img" aria-label="Deleting the folder Work/AWS and keeping what&#x27;s inside. Before: Work holds AWS, which holds prod-key and the subfolder Staging with staging-key. After: prod-key is directly in Work, and Staging, with staging-key still in it, is now Work/Staging.">
+<defs><marker id="folder-keep-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C4B5FD"/></marker><marker id="folder-keep-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#F87171"/></marker><marker id="folder-keep-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8C869B"/></marker></defs>
+<text x="20" y="28" font-size="13" fill="#F4F2FA" text-anchor="start" font-weight="600">Before</text>
+<rect x="20" y="44" width="300" height="40" rx="10" fill="#14121B" stroke="#2A2635" stroke-width="1"/>
+<text x="34" y="68" font-size="12.5" fill="#D0CBDD" text-anchor="start" font-family="JetBrains Mono, monospace">Work / AWS / prod-key</text>
+<rect x="20" y="96" width="300" height="40" rx="10" fill="#14121B" stroke="#2A2635" stroke-width="1"/>
+<text x="34" y="120" font-size="12.5" fill="#D0CBDD" text-anchor="start" font-family="JetBrains Mono, monospace">Work / AWS / Staging / staging-key</text>
+<rect x="350" y="60" width="140" height="60" rx="10" fill="#1A1527" stroke="#3B2A63" stroke-width="1"/>
+<text x="420" y="86" font-size="13" fill="#F4F2FA" text-anchor="middle" font-weight="600">Delete AWS</text>
+<text x="420" y="103" font-size="11.5" fill="#B8B2C8" text-anchor="middle">keep what&#x27;s inside</text>
+<path d="M322,64 L346,80" fill="none" stroke="#8C869B" stroke-width="1.6" marker-end="url(#folder-keep-m)"/>
+<path d="M322,116 L346,100" fill="none" stroke="#8C869B" stroke-width="1.6" marker-end="url(#folder-keep-m)"/>
+<text x="520" y="28" font-size="13" fill="#F4F2FA" text-anchor="start" font-weight="600">After: up one level</text>
+<rect x="520" y="44" width="280" height="40" rx="10" fill="#14121B" stroke="#2F5E43" stroke-width="1"/>
+<text x="534" y="68" font-size="12.5" fill="#86EFAC" text-anchor="start" font-family="JetBrains Mono, monospace">Work / prod-key</text>
+<rect x="520" y="96" width="280" height="40" rx="10" fill="#14121B" stroke="#2F5E43" stroke-width="1"/>
+<text x="534" y="120" font-size="12.5" fill="#86EFAC" text-anchor="start" font-family="JetBrains Mono, monospace">Work / Staging / staging-key</text>
+<path d="M492,80 L516,64" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#folder-keep-a)"/>
+<path d="M492,100 L516,116" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#folder-keep-a)"/>
+<rect x="20" y="168" width="780" height="60" rx="10" fill="#14121B" stroke="#6B5A22" stroke-width="1"/>
+<text x="410" y="193" font-size="12" fill="#FCD34D" text-anchor="middle">Subfolders keep their own look and rules, and access keys and pins follow the secrets.</text>
+<text x="410" y="211" font-size="12" fill="#FCD34D" text-anchor="middle">Undo puts it all back. &quot;Delete everything in it&quot; deletes the secrets too, and asks for your identity check.</text>
+</svg>
+<figcaption>Keep what&#x27;s inside moves everything up one level, keeping the folders below it as they were.</figcaption>
+</figure>
+
+Moves, renames, new folders and **Keep what's inside** can all be undone. Nothing asks "Are you
+sure?" first.
+
 ## The footer
 
 The footer shows how many secrets and folders you have, how many were used today, and the
-[sync status](/docs/sync/#the-sync-status). On the right are the version (opens **About**) and your
+[sync status](/docs/sync/#the-sync-status). Choose the folder count to open the Folders page. On the right are the version (opens **About**) and your
 security score (opens **Security**).
 
 ## Security

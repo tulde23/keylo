@@ -28,6 +28,13 @@ straight to and from another password manager on the same phone: see
 
 - Keylo recognizes the format from the file's columns. Any CSV with a password column works.
 - Each row becomes a login, or a secure note. Folders, groups and tags become folders.
+- Chrome, Edge and Brave exports have no folders. Turn on **Organize into folders**, and logins
+  with no folder go in one for their kind of site: Banking, Credit cards, Investing, Email,
+  Password managers, Phone carriers, Government, Health, Work, Shopping, Social or Developer. It's on
+  by default when the export has no folders. A site Keylo doesn't know stays at the top level. The
+  review lists each folder with how many logins go in it: rename one, or untick it to leave its
+  logins at the top level. If you already have a folder by that name, they go in yours. Logins that
+  come with a folder keep it, and nothing you already have moves. This works in the desktop app.
 - One-time code setups come across where the other app exports them.
 - Passkeys come across from Bitwarden's JSON export. Each becomes a passkey beside its login, and
   works on your phone like one Keylo made. Keylo uses P-256 passkeys, the kind nearly every site
