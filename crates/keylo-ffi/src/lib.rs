@@ -222,8 +222,14 @@ pub struct SecretSummary {
     pub icon: Option<String>,
     /// Its tile colour ("#RRGGBB"), by the same order. None: the theme's accent tile.
     pub color: Option<String>,
-    /// Milliseconds since 1970.
+    /// When anything about it last changed. Milliseconds since 1970, like the dates below.
     pub updated_ms: i64,
+    /// When it was added; None if it was added before Keylo kept this.
+    pub created_ms: Option<i64>,
+    /// When its value (a password, a key) last changed; None if not since Keylo kept this.
+    pub secret_changed_ms: Option<i64>,
+    /// When it was last used: shown, copied, filled or used by an agent, here or on a synced device.
+    pub last_used_ms: Option<i64>,
     /// Why only the Keylo app shows it (agents, the command line and servers can't), if it's app only.
     /// The phone is the Keylo app, so it shows these; this is for a badge.
     pub app_only: Option<String>,
@@ -480,20 +486,14 @@ impl Vault {
     /// One field's value: the explicit reveal (or copy). A one-time code field gives its setup key;
     /// use [`Vault::totp`] for the code.
     pub fn field_value(&self, name: String, field_id: String) -> Result<String> {
-        ensure_unlocked()?;
-        let secret = self.store.get(&name)?;
-        let types = self.catalog().all()?;
-        let value = match find_type(&types, secret.info.type_id.as_deref()) {
-            Some(t) => types::read_fields(&t, &secret.info, &secret.value, false).remove(&field_id),
-            None if field_id == PLAIN_FIELD => types::decode_text(&secret.value),
-            None => None,
-        };
-        value.ok_or_else(|| KeyloError::NotFound { message: format!("'{name}' has no value for '{field_id}'.") })
+        let value = self.read_field(&name, &field_id)?;
+        self.note_read("get", &name);
+        Ok(value)
     }
 
     /// The current one-time code from a TOTP field, and how long it lasts.
     pub fn totp(&self, name: String, field_id: String) -> Result<TotpCode> {
-        let key = Zeroizing::new(self.field_value(name, field_id)?);
+        let key = Zeroizing::new(self.read_field(&name, &field_id)?);
         let code = keylo_core::totp::Totp::parse(&key)?.now();
         Ok(TotpCode { code: code.code, seconds_left: code.seconds_left as u32, period: code.period as u32 })
     }
@@ -581,6 +581,28 @@ impl Vault {
         CategoryCatalog::in_dir(&self.dir).all(secrets)
     }
 
+    /// One field's value, unlogged (a one-time code refreshes every 30 seconds; the reveal that showed
+    /// it was the use).
+    fn read_field(&self, name: &str, field_id: &str) -> Result<String> {
+        ensure_unlocked()?;
+        let name = name.to_string();
+        let field_id = field_id.to_string();
+        let secret = self.store.get(&name)?;
+        let types = self.catalog().all()?;
+        let value = match find_type(&types, secret.info.type_id.as_deref()) {
+            Some(t) => types::read_fields(&t, &secret.info, &secret.value, false).remove(&field_id),
+            None if field_id == PLAIN_FIELD => types::decode_text(&secret.value),
+            None => None,
+        };
+        value.ok_or_else(|| KeyloError::NotFound { message: format!("'{name}' has no value for '{field_id}'.") })
+    }
+
+    /// Logs a read of `name`'s value on the phone (the audit log, so other devices see it with sync,
+    /// and its last-used date). Best effort.
+    pub(crate) fn note_read(&self, operation: &str, name: &str) {
+        let _ = keylo_core::access::audit_in(&self.dir, operation, &[name.to_string()], None, "you (phone)");
+    }
+
     fn summary(&self, s: &SecretInfo, types: &[SecretTypeDefinition]) -> SecretSummary {
         summary(s, types, &self.folder_styles(std::slice::from_ref(s)), &self.visibility())
     }
@@ -655,6 +677,9 @@ fn summary(s: &SecretInfo, types: &[SecretTypeDefinition], folders: &[CategorySu
         icon,
         color,
         updated_ms: s.updated_at.timestamp_millis(),
+        created_ms: s.created_at.map(|d| d.timestamp_millis()),
+        secret_changed_ms: s.secret_changed_at.map(|d| d.timestamp_millis()),
+        last_used_ms: s.last_used_at.map(|d| d.timestamp_millis()),
         app_only: visibility.app_only(s).map(|r| keylo_core::visibility::explain(&r)),
     }
 }

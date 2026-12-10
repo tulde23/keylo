@@ -567,6 +567,7 @@ pub(super) fn merge(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, t:
 
     let mut index = read_index(dir);
     let mut ids: BTreeSet<String> = index.iter().map(|l| l.id.clone()).collect();
+    let mut reads: Vec<(String, DateTime<Utc>)> = Vec::new();
     let listed = store.list(DEVICES_DIR).unwrap_or_default();
     let mut present = BTreeSet::new();
     for f in &listed {
@@ -628,6 +629,12 @@ pub(super) fn merge(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, t:
                         }
                         let eid = entry_id(&id, &e);
                         if ids.insert(eid.clone()) {
+                            if is_read(&e) {
+                                if let Some(t) = time_of(&e) {
+                                    let t = t.with_timezone(&Utc);
+                                    reads.extend(secrets_of(&e).map(|n| (n.to_string(), t)));
+                                }
+                            }
                             index.push(IndexLine { id: eid, device: id.clone(), entry: e });
                             out.received += 1;
                         }
@@ -655,6 +662,9 @@ pub(super) fn merge(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, t:
         );
     }
     st.read.retain(|name, _| present.contains(name));
+
+    // Other devices' reads count as uses here too (see crate::last_used).
+    let _ = crate::last_used::note(dir, reads.iter().map(|(n, t)| (n.as_str(), *t)));
 
     let before = index.len();
     let ahead = now + Duration::hours(MAX_AHEAD_HOURS);
@@ -744,7 +754,11 @@ pub fn is_read(v: &Value) -> bool {
     if crate::changes::is_change(v) {
         return false;
     }
-    let op = v.get("operation").and_then(Value::as_str).unwrap_or("");
+    is_read_operation(v.get("operation").and_then(Value::as_str).unwrap_or(""))
+}
+
+/// Whether an audit operation reads a secret's value (by you or an agent).
+pub fn is_read_operation(op: &str) -> bool {
     matches!(op, "get" | "run" | "fill" | "call" | "passkey used") || op.starts_with("run ")
 }
 
@@ -977,6 +991,9 @@ mod tests {
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].device_name, "Desktop");
         assert!(!got[0].removed);
+        // The desktop's read is a use of the secret on the laptop too.
+        assert_eq!(crate::last_used::of(&b.data_dir, "dev/api"), crate::last_used::of(&a.data_dir, "dev/api"));
+        assert!(crate::last_used::of(&b.data_dir, "dev/api").is_some());
 
         // Reading again adds nothing; a second read on the desktop is a second block, read once.
         assert_eq!(sync(&b).unwrap().activity_received, 0);

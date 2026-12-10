@@ -21,7 +21,19 @@ pub struct SecretInfo {
     pub category: Option<String>,
     pub username: Option<String>,
     pub notes: Option<String>,
+    /// When anything about it last changed (its value, a field, its look, its rules…).
     pub updated_at: DateTime<Utc>,
+    /// When it was added. None for a secret added before Keylo kept this.
+    #[serde(default)]
+    pub created_at: Option<DateTime<Utc>>,
+    /// When its value (a password, a key: any secret field) last changed. None for a secret whose
+    /// value hasn't changed since before Keylo kept this.
+    #[serde(default)]
+    pub secret_changed_at: Option<DateTime<Utc>>,
+    /// When it was last used: shown, copied, filled, run or read by an agent, here or on a synced
+    /// device. See [`crate::last_used`]. Filled in by [`crate::store::SecretStore::list`] and `find`.
+    #[serde(default)]
+    pub last_used_at: Option<DateTime<Utc>>,
     pub size: usize,
     pub storage: StorageKind,
     /// An icon name chosen in the app ("Cloud24", or "img{hash}" for an uploaded image).

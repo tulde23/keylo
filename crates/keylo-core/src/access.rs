@@ -9,7 +9,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 
 use base64::Engine;
-use chrono::{DateTime, Duration, FixedOffset, Local};
+use chrono::{DateTime, Duration, FixedOffset, Local, Utc};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -375,8 +375,9 @@ pub fn audit(operation: &str, secrets: &[String], key: Option<&AccessKey>, via: 
 
 /// [`audit`] into the log in `dir` (the data folder).
 pub fn audit_in(dir: &Path, operation: &str, secrets: &[String], key: Option<&AccessKey>, via: &str) -> Result<()> {
+    let time = now();
     let entry = AuditEntry {
-        time: now().to_rfc3339(),
+        time: time.to_rfc3339(),
         operation,
         secrets: secrets.to_vec(),
         key: key.map(|k| k.name.as_str()),
@@ -384,7 +385,12 @@ pub fn audit_in(dir: &Path, operation: &str, secrets: &[String], key: Option<&Ac
         via,
         chain: chain(),
     };
-    append_lines(dir, &[serde_json::to_string(&entry).unwrap()])
+    append_lines(dir, &[serde_json::to_string(&entry).unwrap()])?;
+    if crate::sync::activity::is_read_operation(operation) {
+        let at = time.with_timezone(&Utc);
+        let _ = crate::last_used::note(dir, secrets.iter().map(|n| (n.as_str(), at)));
+    }
+    Ok(())
 }
 
 /// The chain of processes that started this one, for an audit entry ("name(pid)", parent first).
