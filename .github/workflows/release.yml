@@ -371,13 +371,23 @@ jobs:
       - name: Browser extension
         run: bash browser/package.sh "$VERSION" out
 
+      # What this release brings, in plain words: the merged pull request's "## What's new" section
+      # (or its title). Used by the release notes and the app's update prompt. Kept outside out/,
+      # which is uploaded.
+      - name: What's new
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash .github/whats-new.sh "$GITHUB_SHA" > "$RUNNER_TEMP/whats-new.md"
+          cat "$RUNNER_TEMP/whats-new.md"
+
       - name: Update manifest
         run: |
           base="https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION"
           win="keylo-$VERSION-windows-x64.zip"
           mac="keylo-$VERSION-macos-arm64.app.tar.gz"
           jq -n --arg v "$VERSION" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --arg notes "Built from ${GITHUB_SHA::7}." \
+            --rawfile notes "$RUNNER_TEMP/whats-new.md" \
             --arg wurl "$base/$win" --rawfile wsig "out/$win.sig" \
             --arg murl "$base/$mac" --rawfile msig "out/$mac.sig" \
             '{version: $v, notes: $notes, pub_date: $date, platforms: {
@@ -412,19 +422,29 @@ jobs:
         run: |
           version=$VERSION
           tag="v$version"
-          gh release create "$tag" out/* \
-            --target "$GITHUB_SHA" \
-            --title "Keylo $version" \
-            --latest \
-            --notes "Built from $GITHUB_SHA on merge to main.
-
+          notes="$RUNNER_TEMP/notes.md"
+          {
+            echo "## What's new"
+            echo
+            cat "$RUNNER_TEMP/whats-new.md"
+            echo
+            echo "## Download"
+            echo
+            cat <<DOWNLOAD
           - Windows: the setup .exe (adds keylo to your PATH), or keylo-$version-windows-x64.zip (run install.ps1). Also on winget (tulde23.Keylo) and Chocolatey (keylo). Either updates itself from the app.
           - Linux: the .deb, the .rpm (Fedora, openSUSE), or the tarball (run install.sh; the app needs libwebkit2gtk-4.1-0).
           - macOS (Homebrew): brew install --cask tulde23/keylo/keylo
           - macOS (Apple silicon): signed with a Developer ID and notarized; unzip and move Keylo.app to Applications. It updates itself from the app.
           - Browser extension (preview): keylo-$version-browser-chrome.zip for Chrome, Edge and Brave (load unpacked). See https://keylo.dev/docs/browser-extension/.
 
-          Check downloads against SHA256SUMS.txt."
+          Check downloads against SHA256SUMS.txt. Built from $GITHUB_SHA.
+          DOWNLOAD
+          } > "$notes"
+          gh release create "$tag" out/* \
+            --target "$GITHUB_SHA" \
+            --title "Keylo $version" \
+            --latest \
+            --notes-file "$notes"
 
       # Homebrew: point the tap's cask (tulde23/homebrew-keylo, Casks/keylo.rb) at this release. The
       # release is already out, so a failure here is reported but doesn't fail the run.

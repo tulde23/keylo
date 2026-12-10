@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { refreshAppearance } from "./theme";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -188,6 +189,10 @@ function Shell() {
   useEffect(() => {
     if (view === "settings" && status?.unlocked) run(refresh);
   }, [view, status?.unlocked, refresh, run]);
+  // The color theme is shared by your devices: one chosen elsewhere arrives with a sync.
+  useEffect(() => {
+    if (dataVersion > 0) refreshAppearance();
+  }, [dataVersion]);
   // The footer's security badge: (re)load the posture when unlocked and whenever Keylo's data changes.
   useEffect(() => {
     if (status?.unlocked) api.securityPosture().then(setPosture).catch(() => {});

@@ -118,10 +118,11 @@ const MAX_SKEW_MS: u64 = 24 * 60 * 60 * 1000;
 /// A device that hasn't synced for this long is flagged in the status.
 const STALE_DAYS: i64 = 14;
 /// Files in the data folder that sync whole (newest wins).
+/// `appearance.json` (the shared color theme) is cosmetic and syncs the same way.
 /// `account-settings.json` (account kinds and reset links) is unsigned, non-secret metadata like
 /// `types.json`: it loosens no rule, so it syncs without review. A panic plan's progress is per
 /// device and doesn't sync.
-const SYNCED_FILES: &[&str] = &["types.json", "categories.json", crate::account_kind::SETTINGS_FILE];
+const SYNCED_FILES: &[&str] = &["types.json", "categories.json", crate::account_kind::SETTINGS_FILE, crate::appearance::FILE];
 /// Moves made here since the last sync (see the module docs).
 const MOVES_FILE: &str = "sync-moves.json";
 const MAX_MOVE_NOTES: usize = 5000;
@@ -3710,6 +3711,15 @@ mod tests {
         settle(&a, &b);
         assert!(b.store.find("work/api2").unwrap().is_none());
         assert!(review_items(&b).is_empty(), "deleted: {:?}", review_items(&b));
+    }
+
+    #[test]
+    fn the_color_theme_syncs_without_review() {
+        let (a, b, _) = protected_pair();
+        crate::appearance::set_theme(&a.data_dir, "Ember").unwrap();
+        settle(&a, &b);
+        assert!(review_items(&b).is_empty(), "{:?}", review_items(&b));
+        assert_eq!(crate::appearance::theme(&b.data_dir), Some("ember"));
     }
 
     #[test]

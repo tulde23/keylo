@@ -528,7 +528,7 @@ right. Tap it for a short note on what the screen is for, with a link to its par
 | Secret types | Make your own types, change their fields, and change any type's icon and color. See [Secret types](#secret-types) |
 | Send to another app | iOS 26 and later: send your logins, passkeys and notes to another password manager |
 | Sync conflicts | Shows when a secret changed in two places (only when there are some) |
-| Theme | The desktop app's color themes: Quiet violet (the default), Graphite, Ocean, Evergreen, Ember, Rose, Teal, Gold, Plum or Sand |
+| Theme | The desktop app's color themes: Quiet violet (the default), Graphite, Ocean, Evergreen, Ember, Rose, Teal, Gold, Plum or Sand. With sync, it applies on all your devices. |
 | Light or dark | Match your device (the default), light or dark |
 | Sync your devices | Start [sync](/docs/sync/) or join it, show a code to add a device, see your devices, approve or remove them, review rule changes, see the password for copies of deleted secrets. A red count means rule changes wait for review |
 | Vault key | Shows where the key is kept on this device |

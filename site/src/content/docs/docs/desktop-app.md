@@ -51,6 +51,7 @@ Choose a secret to open its details. From there you can:
 
 - copy the main value or any field (the clipboard clears itself after 30 seconds);
 - show values, edit, pin, move, push to another vault, or delete;
+- click its icon to change its icon and color;
 - copy ready-made `keylo run` commands under **Use it in a command**.
 
 ## Folders
@@ -184,7 +185,7 @@ The **Security** page has six sections, listed down the left side. Score, Setup,
 | Tab | What's there |
 |---|---|
 | General | The master passphrase and what it does to your score, when to check it's you, session length, how long changes from the keylo command go through without asking, clipboard timeout, how long to keep the activity log, and **Keep activity on this device** (don't [share it with your other devices](/docs/sync/#shared-activity)) |
-| Appearance | Light, dark or match your system, and one of ten color themes |
+| Appearance | Light, dark or match your system, and one of ten color themes. With [sync](/docs/sync/), the color theme applies on all your devices; light or dark stays per device. |
 | Access keys | Keys that let agents use secrets, and how keys work |
 | Secret types | Your own types, icons and colors for built-in ones, and which types are [app only](/docs/app-only/) |
 | Vault providers | Connect 1Password or AWS, and set up AWS environments |

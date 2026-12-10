@@ -195,13 +195,14 @@ Check the clock on your other devices.
 ## What syncs
 
 **Syncs:** every secret with its value and details, moves and renames, custom types, folders with
-their icons, colors, descriptions and rules, and uploaded icons. Whether a secret or folder is
-[app only](/docs/app-only/) syncs too.
+their icons, colors, descriptions and rules, uploaded icons, and your color theme. Whether a secret
+or folder is [app only](/docs/app-only/) syncs too.
 
 **Shared, not synced:** each device's activity. Your other devices can show it, but each keeps its
 own log. See [Shared activity](#shared-activity).
 
-**Doesn't sync:** access keys and what they cover, settings, pins and recent secrets. These belong
+**Doesn't sync:** access keys and what they cover, other settings (light or dark included), pins and
+recent secrets. These belong
 to each device, so an agent's key on one computer does nothing on another.
 [Linked secrets](/docs/linked-vaults/) don't sync either. Each one stays on the device where you
 made it, because another device may not have that vault's tool or be signed in to it.

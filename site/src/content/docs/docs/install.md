@@ -134,7 +134,8 @@ shasum -a 256 Keylo-linux-amd64.deb
 ## Updates
 
 The desktop app checks for a new version when it starts and every 6 hours. When there is one, a card
-says so. Nothing is installed until you choose to.
+says so, with what's new in it. Nothing is installed until you choose to. Every version's notes are
+on the [releases page](https://github.com/tulde23/keylo/releases).
 
 - **Windows and macOS:** choose **Install and restart**. Keylo downloads the update, checks its
   signature and restarts. The `keylo` command is updated too. On macOS, Keylo must run from

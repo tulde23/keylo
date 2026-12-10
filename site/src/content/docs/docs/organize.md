@@ -21,8 +21,8 @@ color. See [Icons and colors](/docs/mobile-app/#icons-and-colors).
 
 ## Icons
 
-In the app, a secret's icon is under **Icon and color** when you edit it. A folder's is on the
-**Look** tab of the Folders page. Pick one of Keylo's icons, or use a picture:
+In the app, click a secret's icon at the top of its page to change its icon and color. It's also
+under **Icon and color** when you edit it. A folder's is on the **Look** tab of the Folders page. Pick one of Keylo's icons, or use a picture:
 
 - **Upload image**: choose a picture on your computer, or paste one.
 - **Use the website's icon**: Keylo gets the site's own icon. It shows when the secret has a

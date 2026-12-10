@@ -157,8 +157,11 @@ fn pick(value: Option<&str>, choices: &[&str]) -> String {
 #[tauri::command]
 pub async fn ui_theme() -> UiTheme {
     let ui = ui_json();
+    // The color theme is shared with your other devices (appearance.json, synced); light or dark is
+    // this device's own (ui.json). Before the shared file exists, this device's old choice applies.
+    let shared = keylo_core::appearance::theme(&paths::data_dir());
     UiTheme {
-        theme: pick(ui.get("Theme").and_then(|v| v.as_str()), THEMES),
+        theme: pick(shared.or(ui.get("Theme").and_then(|v| v.as_str())), THEMES),
         mode: pick(ui.get("Mode").and_then(|v| v.as_str()), MODES),
     }
 }
@@ -172,6 +175,7 @@ pub async fn set_ui_theme(theme: String, mode: String) -> Res<UiTheme> {
     let dir = paths::data_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     std::fs::write(dir.join("ui.json"), serde_json::to_string(&ui).unwrap()).map_err(|e| e.to_string())?;
+    keylo_core::appearance::set_theme(&dir, &theme).map_err(|e| e.to_string())?;
     Ok(ui_theme().await)
 }
 
@@ -857,6 +861,26 @@ pub async fn set_egress(window: WebviewWindow, state: State<'_, AppState>, name:
     let secret = store.get(&name).map_err(err)?;
     let mut draft = SecretDraft::from_secret(&secret);
     draft.egress = Some(rules.into_iter().map(|r| r.trim().to_string()).filter(|r| !r.is_empty()).collect());
+    store.save(&draft, Some(&name)).map_err(err)
+}
+
+/// Sets just a secret's own icon and color (none: it shows its folder's, else its type's), keeping
+/// its value, fields and rules exactly as stored. Lets the detail view restyle it without the editor.
+#[tauri::command]
+pub async fn set_secret_style(window: WebviewWindow, state: State<'_, AppState>, name: String, icon: Option<String>, color: Option<String>) -> Res<SecretInfo> {
+    ensure(&window, &state, "Unlock Keylo", false).await?;
+    let blank = |v: Option<String>| v.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let icon = keylo_core::store::normalize_icon(blank(icon).as_deref()).map_err(err)?;
+    let color = keylo_core::store::normalize_color(blank(color).as_deref()).map_err(err)?;
+    let store = SecretStore::default();
+    let secret = store.get(&name).map_err(err)?;
+    let mut draft = SecretDraft::from_secret(&secret);
+    draft.icon = icon;
+    draft.color = color;
+    // Leave the rules exactly as stored (held ones stay held).
+    draft.egress = None;
+    draft.commands = None;
+    draft.visibility = None;
     store.save(&draft, Some(&name)).map_err(err)
 }
 
