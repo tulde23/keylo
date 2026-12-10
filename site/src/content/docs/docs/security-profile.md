@@ -13,8 +13,10 @@ its own shield in the bottom corner of the app:
 | **Careful** | orange, three notches | Shorter unlocks, and agents need more approvals. |
 | **Paranoid** | red, four notches | Shared or work computers. Asks every time. |
 
-Choose one in **Settings → Security profile**. The first time you open Keylo, setup asks you. If you
-already used Keylo, a card on the start page offers it once. Nothing changes until you pick a level.
+Choose one in **Settings → Security profile**. The first time you open Keylo, setup asks you. On
+Windows and macOS, setup then offers a [master passphrase](/docs/security/encryption/), with
+Windows Hello or Touch ID unlock on top. You can skip that step and add one later. If you already
+used Keylo, a card on the start page offers a profile once. Nothing changes until you pick a level.
 
 ## What each level sets
 
@@ -47,6 +49,22 @@ A stricter level asks for Windows Hello or Touch ID, as any settings change does
 always asks for it, even if Keylo is set to never ask. So something running on your computer can't
 quietly make Keylo less careful.
 
+## Across your devices
+
+When you [sync](/docs/sync/), the profile you choose on one device is offered to your others. Each
+device asks before it changes anything:
+
+- **On a computer**, a window says which device changed the profile. **Apply here** asks for
+  Windows Hello or Touch ID, as any settings change does. **Keep this device's** leaves it as it is.
+- **On a phone**, the offer shows at the top of **Settings → Security profile**. A looser level asks
+  for your fingerprint or face before it applies.
+
+If the new profile asks less often, or lets more programs use your secrets, the window says so.
+Apply it only if you made that change. A device that took over your sync can offer a profile, but
+it can't apply one anywhere without you.
+
+How you use Keylo goes along from a computer. A phone only shares its level.
+
 ## How will you use Keylo?
 
 On the same page, choose what Keylo is for:
@@ -69,8 +87,9 @@ Keylo also hides the pages you left out: **Agents** and **Apps** at the top, and
 
 ## On your phone
 
-Keylo on your phone has its own profile, in **Settings → Security profile**. There it sets when
-Keylo locks and when a copied value is cleared:
+Keylo on your phone has its own settings, in **Settings → Security profile**. The levels are the
+same, and a level you pick on one device is [offered to the others](#across-your-devices). On the
+phone, a level sets when Keylo locks and when a copied value is cleared:
 
 | Level | Locks | Clears copies | Biometrics only |
 |---|---|---|---|

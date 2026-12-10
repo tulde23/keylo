@@ -86,6 +86,9 @@ pub struct PostureEnv {
     /// The vault also opens with the biometric unlock (Windows Hello / Touch ID), whose key comes from
     /// a classical public-key operation in the TPM / Secure Enclave. Drives the quantum-readiness check.
     pub biometric_unlock: bool,
+    /// That unlock also needs a secret sealed to this device's TPM (symmetric, so a future quantum
+    /// computer gains nothing from a copied disk). Set by the caller after [`PostureEnv::detect`].
+    pub biometric_unlock_chip_bound: bool,
     /// The passphrase vault's PBKDF2 iteration count, when there is one.
     pub vault_kdf_iterations: Option<u64>,
     pub passphrase_in_env: bool,
@@ -135,6 +138,7 @@ impl PostureEnv {
             backend,
             has_master_passphrase,
             biometric_unlock,
+            biometric_unlock_chip_bound: false,
             vault_kdf_iterations,
             passphrase_in_env: env_set("KEYLO_PASSPHRASE") || env_set("KEYLO_PASSPHRASE_FILE"),
             data_dir_relocated: env_set("KEYLO_HOME"),
@@ -538,7 +542,7 @@ fn quantum_readiness(env: &PostureEnv) -> (PostureCheck, f64) {
     const RESISTANT: &str = "Vault encryption, backups and sync use 256-bit symmetric keys (AES-256-GCM), and Keylo's own HTTPS offers the hybrid post-quantum key exchange X25519MLKEM768, used whenever the server supports it.";
     const NOT_YET: &str = "Update signatures are still classical (Ed25519); a forged update would need a quantum computer at the time of the attack, and a hybrid signature is planned before that's practical.";
     let v = &env.verifier_name;
-    if env.biometric_unlock {
+    if env.biometric_unlock && !env.biometric_unlock_chip_bound {
         check(
             "quantum", "Quantum readiness", PostureLevel::Reasonable,
             format!("{v} unlock derives its key from classical public-key cryptography; the rest is quantum-resistant."),
@@ -553,7 +557,11 @@ fn quantum_readiness(env: &PostureEnv) -> (PostureCheck, f64) {
         check(
             "quantum", "Quantum readiness", PostureLevel::Strong,
             "Your vault, backups, sync and Keylo's HTTPS are quantum-resistant.".to_string(),
-            &format!("{RESISTANT} {NOT_YET}"),
+            &if env.biometric_unlock {
+                format!("{v} unlock also needs a secret sealed to this PC's TPM with a symmetric key, so a copy of the disk can't be opened that way, even by a future quantum computer. {RESISTANT} {NOT_YET}")
+            } else {
+                format!("{RESISTANT} {NOT_YET}")
+            },
             None, "quantum", 5.0,
         )
     }
@@ -703,6 +711,7 @@ mod tests {
             backend: StoreBackend::OsSealed,
             has_master_passphrase: true,
             biometric_unlock: false,
+            biometric_unlock_chip_bound: false,
             vault_kdf_iterations: None,
             passphrase_in_env: false,
             data_dir_relocated: false,
@@ -883,6 +892,12 @@ mod tests {
         assert!(c.tradeoff.contains("Windows login"), "{}", c.tradeoff);
         assert!(c.suggestion.as_deref().is_some_and(|s| s.contains("Unlock with Windows Hello")));
         assert!(report.score < 100, "score was {}", report.score);
+
+        // Bound to the TPM: a copied disk isn't enough, so it's strong again.
+        env.biometric_unlock_chip_bound = true;
+        let c = find(&evaluate(&hardened_config(), &env), "quantum").clone();
+        assert_eq!(c.level, PostureLevel::Strong);
+        assert!(c.tradeoff.contains("TPM"), "{}", c.tradeoff);
     }
 
     #[test]

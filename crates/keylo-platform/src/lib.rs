@@ -229,6 +229,15 @@ pub fn hello_available() -> bool {
     false
 }
 
+/// Whether the biometric unlock also needs a secret only this device's security chip can read back
+/// (Windows Hello with a TPM-sealed secret), so a copy of the disk can't open the vault that way.
+pub fn vault_hello_chip_bound() -> bool {
+    #[cfg(windows)]
+    return windows_platform::hello_chip_bound();
+    #[cfg(not(windows))]
+    false
+}
+
 /// Whether a biometric unlock (Windows Hello / Touch ID) is set up for the vault.
 pub fn vault_has_hello() -> keylo_core::Result<bool> {
     #[cfg(windows)]

@@ -2816,12 +2816,13 @@ fn audit(c: &mut Context, args: &Args) -> CliResult<i32> {
         return audit_log(json, only_changes, only_uses, limit, devices);
     }
 
-    let env = posture::PostureEnv::detect(
+    let mut env = posture::PostureEnv::detect(
         &paths::data_dir(),
         keylo_platform::vault_has_passphrase().unwrap_or(false),
         keylo_platform::vault_has_hello().unwrap_or(false),
         keylo_platform::store_status(),
     );
+    env.biometric_unlock_chip_bound = keylo_platform::vault_hello_chip_bound();
 
     if let Some(topic) = explain {
         return match posture::render_help(&topic, &env) {

@@ -225,6 +225,15 @@ vault key is wrapped a second way, under a key the gesture releases from the TPM
 `KeyCredentialManager`) or the Secure Enclave. The private key never leaves the chip. The passphrase
 stays your recovery key: a reset PIN or a new machine loses only the shortcut, never the vault.
 
+On Windows with a TPM 2.0, that key also mixes in a random 32-byte secret sealed to the TPM. It's a
+TPM sealed data object under the storage root key, encrypted and integrity-protected with keys
+derived from a seed that never leaves the chip. The key is HKDF-SHA256 with the secret as the salt
+and the Hello signature as the input. A copy of the disk, even with your Windows sign-in, can't
+unlock the vault with Hello on another machine. A vault that turned Hello on before this moves to it
+the next time you unlock with Hello, with no extra prompt. If the TPM is cleared or replaced, unlock
+with the passphrase and turn Hello unlock on again. A PC without a usable TPM keeps the
+signature-only key.
+
 ### The vault file (servers and SSH)
 
 On Linux without a keyring (servers, containers, WSL), and on macOS over SSH, Keylo uses a vault file

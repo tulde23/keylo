@@ -70,6 +70,11 @@ pub(crate) fn set_passphrase(current: Option<&str>, new: Option<&str>) -> Result
 }
 
 /// Whether "unlock with Windows Hello" is set up for the vault.
+/// Whether the Hello wrap also needs this PC's TPM (tpm_secret.rs).
+pub(crate) fn hello_chip_bound() -> bool {
+    VAULT.get().and_then(|v| v.hello_tpm().ok().flatten()).is_some()
+}
+
 pub(crate) fn has_hello() -> Result<bool> {
     match VAULT.get() {
         Some(v) => v.has_hello(),
