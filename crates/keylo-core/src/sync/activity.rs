@@ -537,6 +537,19 @@ fn read_index(dir: &Path) -> Vec<IndexLine> {
         .collect()
 }
 
+/// Every read of a secret in the other devices' entries read so far: name and time.
+pub fn index_reads(dir: &Path) -> Vec<(String, DateTime<Utc>)> {
+    let mut out = Vec::new();
+    for l in read_index(dir) {
+        if is_read(&l.entry) {
+            if let Some(t) = time_of(&l.entry) {
+                out.extend(secrets_of(&l.entry).map(|n| (n.to_string(), t.with_timezone(&Utc))));
+            }
+        }
+    }
+    out
+}
+
 fn write_index(dir: &Path, lines: &[IndexLine]) -> Result<()> {
     let mut body = String::new();
     for l in lines {

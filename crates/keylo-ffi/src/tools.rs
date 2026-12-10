@@ -56,6 +56,8 @@ pub struct HealthReport {
     pub reused: Vec<Vec<HealthFinding>>,
     /// Not changed in over a year.
     pub old: Vec<HealthFinding>,
+    /// Not used in over a year: candidates to delete (not a problem as such).
+    pub unused: Vec<HealthFinding>,
     /// Logins with no one-time code set up.
     pub no_codes: Vec<String>,
 }
@@ -266,6 +268,7 @@ impl Vault {
             weak: r.weak.into_iter().map(finding).collect(),
             reused: r.reused.into_iter().map(|g| g.into_iter().map(finding).collect()).collect(),
             old: r.old.into_iter().map(finding).collect(),
+            unused: r.unused.into_iter().map(finding).collect(),
             no_codes: r.no_codes,
         })
     }

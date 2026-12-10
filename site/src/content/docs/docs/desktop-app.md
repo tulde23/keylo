@@ -44,7 +44,10 @@ again, and Keylo remembers your choice. Filtering shows every match. Subfolders 
 one with its arrow, or with the Right arrow key. Pinned folders come first. Right-click a folder for
 **Manage…** (opens it on the Folders page), **Add a sub-folder**, **Rename** and **Pin to the top**.
 
-With a folder open, **New** files the new secret in that folder; you can still change it.
+With a folder open, **New** files the new secret in that folder; you can still change it. **Sort**
+orders its secrets by name, last used, newest, oldest password or recently updated. Keylo remembers
+your choice. Under the folder's name are its dates: when its first secret was added, when something
+in it last changed, and when one was last used.
 **Manage folder** opens it on the Folders page.
 
 Choose a secret to open its details. From there you can:
@@ -52,6 +55,8 @@ Choose a secret to open its details. From there you can:
 - copy the main value or any field (the clipboard clears itself after 30 seconds);
 - show values, edit, pin, move, push to another vault, or delete;
 - click its icon to change its icon and color;
+- see when it was added, when its password last changed, and when it was last used (see
+  [Dates](/docs/organize/#dates));
 - copy ready-made `keylo run` commands under **Use it in a command**.
 
 ## Folders
@@ -142,8 +147,8 @@ The **Security** page has six sections, listed down the left side. Score, Setup,
   `keylo audit` shows the same score in a terminal.
 - **Setup**: each setting behind the score, with a **Learn more** explanation.
 - **Passwords**: checks every saved password for weak, reused and old ones (not changed in over a
-  year), and lists logins without one-time codes, ID documents agents can reach, and secrets agents
-  can use with no limits. It runs on this device and sends nothing anywhere. It asks for your
+  year), and lists logins without one-time codes, ID documents agents can reach, secrets agents
+  can use with no limits, and secrets you haven't used in over a year. It runs on this device and sends nothing anywhere. It asks for your
   identity check first, because it reads every password.
 - **Doctor**: finds secrets saved more than once, out-of-date copies, and look-alikes that are
   different accounts, and helps you combine or rename them. See [Doctor](/docs/doctor/).

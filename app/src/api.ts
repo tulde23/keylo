@@ -52,7 +52,14 @@ export interface Secret {
   category: string | null;
   username: string | null;
   notes: string | null;
+  /** When anything about it last changed. */
   updatedAt: string;
+  /** When it was added; null if before Keylo kept this. */
+  createdAt: string | null;
+  /** When its value (a password, a key) last changed; null if not since Keylo kept this. */
+  secretChangedAt: string | null;
+  /** When it was last used (shown, copied, filled, run, read by an agent), here or on a synced device. */
+  lastUsedAt: string | null;
   size: number;
   icon: string | null;
   color: string | null;
@@ -1421,6 +1428,13 @@ export function message(e: unknown): string {
   return typeof e === "string" ? e : e instanceof Error ? e.message : String(e);
 }
 
+/** A date to read at a glance: "3 d ago" for the last month, then "Mar 3, 2024". */
+export function dateLabel(iso: string): string {
+  const days = (Date.now() - new Date(iso).getTime()) / 86400000;
+  if (days < 30) return timeAgo(iso);
+  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+
 export function timeAgo(iso: string): string {
   const seconds = (Date.now() - new Date(iso).getTime()) / 1000;
   if (seconds < 60) return "just now";
@@ -1444,6 +1458,8 @@ export interface HealthReport {
   /** Each group shares one password. */
   reused: HealthFinding[][];
   old: HealthFinding[];
+  /** Not used in over a year: candidates to delete (not counted as a problem). */
+  unused: HealthFinding[];
   noCodes: string[];
   reachableDocuments: string[];
   unlimited: string[];

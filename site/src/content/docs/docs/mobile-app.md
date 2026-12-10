@@ -307,7 +307,8 @@ or code back. Assistants can't read your secrets.
 
 **Settings → Check passwords** looks for weak passwords, passwords you use for more than one secret,
 passwords you haven't changed in over a year, and logins that don't have a
-[one-time code](/docs/one-time-codes/). It reads every password, so it asks for your fingerprint, face
+[one-time code](/docs/one-time-codes/). It also lists secrets you haven't used in over a year, in case
+you no longer need them. It reads every password, so it asks for your fingerprint, face
 or screen lock first. The check runs on your device, and nothing is sent anywhere. Tap a result to
 open that secret.
 
@@ -496,9 +497,9 @@ holds even if someone knows your passcode.
 
 ## Activity
 
-**Settings → Activity** lists what changed on this phone, newest first: each secret you added,
-edited or deleted, and each setting. It shows names only, never values. (The phone doesn't log each
-time you copy or fill a secret, as your computer does.)
+**Settings → Activity** lists what happened on this phone, newest first: each secret you showed,
+copied, filled or signed in with, each one you added, edited or deleted, and each setting. It shows
+names only, never values.
 
 If you [sync](/docs/sync/), you can choose **This phone** or **All devices**. All devices adds what
 your other devices shared, marked with each device's name. Pull down to refresh after a sync. On top,

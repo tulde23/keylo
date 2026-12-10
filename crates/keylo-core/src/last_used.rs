@@ -20,8 +20,16 @@ use crate::Result;
 pub const FILE: &str = "last-used.json";
 const LOCK: &str = "last-used.lock";
 
-/// Every secret's last use, by lowercase name.
+/// Every secret's last use, by lowercase name. The first time, it's filled from the reads already in
+/// the audit log and the shared activity (see [`backfill`]).
 pub fn all(dir: &Path) -> BTreeMap<String, DateTime<Utc>> {
+    if !dir.join(FILE).exists() {
+        let _ = edit(dir, |_| true);
+    }
+    load(dir)
+}
+
+fn load(dir: &Path) -> BTreeMap<String, DateTime<Utc>> {
     fs::read_to_string(dir.join(FILE))
         .ok()
         .and_then(|s| serde_json::from_str(s.trim_start_matches('\u{feff}')).ok())
@@ -74,6 +82,30 @@ pub fn forget(dir: &Path, name: &str) -> Result<()> {
     edit(dir, |map| map.remove(&name).is_some())
 }
 
+/// What the file starts from: every read in this device's audit log and in the other devices'
+/// entries read by sync. Used once, when there's no file yet.
+fn backfill(dir: &Path) -> BTreeMap<String, DateTime<Utc>> {
+    let mut uses: Vec<(String, DateTime<Utc>)> = crate::sync::activity::index_reads(dir);
+    for line in fs::read_to_string(crate::access::audit_path_in(dir)).unwrap_or_default().lines() {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+        if !crate::sync::activity::is_read(&v) {
+            continue;
+        }
+        let Some(t) = v.get("time").and_then(|t| t.as_str()).and_then(|t| DateTime::parse_from_rfc3339(t).ok()) else { continue };
+        for n in v.get("secrets").and_then(|s| s.as_array()).into_iter().flatten().filter_map(|n| n.as_str()) {
+            uses.push((n.to_string(), t.with_timezone(&Utc)));
+        }
+    }
+    let mut map = BTreeMap::new();
+    for (name, time) in uses {
+        let name = key(&name);
+        if !name.is_empty() && map.get(&name).is_none_or(|t| *t < time) {
+            map.insert(name, time);
+        }
+    }
+    map
+}
+
 /// The secret a logged name is for: "orders-db@prod" is "orders-db". Lowercase.
 fn key(logged: &str) -> String {
     let name = logged.trim();
@@ -98,8 +130,9 @@ fn edit(dir: &Path, change: impl FnOnce(&mut BTreeMap<String, DateTime<Utc>>) ->
         Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {}
         other => other?,
     }
-    let mut map = all(dir);
-    if change(&mut map) {
+    let fresh = !dir.join(FILE).exists();
+    let mut map = if fresh { backfill(dir) } else { load(dir) };
+    if change(&mut map) || fresh {
         crate::account_kind::write_atomic(&dir.join(FILE), serde_json::to_string(&map).unwrap_or_default().as_bytes())?;
     }
     Ok(())
@@ -125,5 +158,17 @@ mod tests {
         assert_eq!(of(&dir, "home/db"), Some(now));
         forget(&dir, "home/db").unwrap();
         assert!(all(&dir).is_empty());
+    }
+
+    #[test]
+    fn starts_from_the_reads_already_in_the_audit_log() {
+        let dir = crate::testing::setup();
+        crate::access::audit_in(&dir, "update", &["work/notes".to_string()], None, "you (app)").unwrap();
+        crate::access::audit_in(&dir, "run", &["work/db".to_string()], None, "access key").unwrap();
+        // As if those were logged by a version that didn't keep this file.
+        fs::remove_file(dir.join(FILE)).unwrap();
+        let map = all(&dir);
+        assert!(map.contains_key("work/db"), "a read counts");
+        assert!(!map.contains_key("work/notes"), "a change isn't a use");
     }
 }

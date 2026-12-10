@@ -118,6 +118,24 @@ without asking you to unlock. Keep one for home and one for work.
 In **Settings → Secret types**, your own types can have **Photo** fields too. Name a pair
 "Badge (front)" and "Badge (back)" to show them side by side.
 
+## Dates
+
+Each secret shows four dates at the bottom of its page:
+
+| Date | What it means |
+|---|---|
+| **Added** | When you added it. |
+| **Password changed** | When its password last changed. For a secret without a password, this is **Value changed**: when its key, token or other secret value last changed. |
+| **Last used** | When it was last shown, copied, filled, used in a command or used by an agent. With [sync](/docs/sync/), uses on your other devices count too. |
+| **Updated** | When anything about it last changed, even just its icon. |
+
+Keylo started keeping the first three in this version. For an older secret, **Added** says "before" the
+oldest date Keylo has. **Last used** starts from the uses already in your activity log.
+
+A folder's dates come from the secrets in it. Sort a folder by any of these dates on the Secrets page.
+The password check lists passwords you haven't changed in over a year, and secrets you haven't used in
+over a year, in case you no longer need them.
+
 ## Pins and recent secrets
 
 Pin a secret or folder to keep it at the top of the Secrets page. To pin a folder, right-click it in
