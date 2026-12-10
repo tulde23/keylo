@@ -68,7 +68,8 @@ The **Security** page has six sections, listed down the left side. Score, Setup,
   - If you [sync](/docs/sync/#shared-activity), choose **This device** or **All devices**. All devices
     adds what your other devices shared, each entry marked with the device it came from. Entries
     from a device you removed stay, marked **(removed)**. Your other devices' activity arrives when
-    this device syncs.
+    this device syncs. Until another device has shared something, All devices says so. Phones share
+    only the changes made on them.
   - A warning at the top flags a burst of reads (30 or more within 10 minutes) or reads at an hour
     another device doesn't usually use secrets, in the past week.
   - Another device's access keys can't be revoked from here. Do that on that device.

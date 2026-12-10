@@ -111,6 +111,12 @@ export default function ActivityView({ run, version, search }: { run: Run; versi
   const [remote, setRemote] = useState<AuditRow[]>([]);
   const [alerts, setAlerts] = useState<ActivityAlert[]>([]);
   const [where, setWhere] = useState<Where>("all");
+  // Whether this device syncs: the device switch shows whenever it does, even before another
+  // device has shared anything (All devices then says why it's empty).
+  const [syncing, setSyncing] = useState(false);
+  useEffect(() => {
+    api.syncStatus().then((s) => setSyncing(!!s)).catch(() => setSyncing(false));
+  }, [version]);
   const [keys, setKeys] = useState<AccessKey[]>([]);
   const [clients, setClients] = useState<McpClient[]>([]);
   const [q, setQ] = useState("");
@@ -201,7 +207,7 @@ export default function ActivityView({ run, version, search }: { run: Run; versi
 
   const filtered = q.trim() !== "" || what !== "all" || who !== "all" || !!actor || !!op || range !== "all";
   const clear = () => { setQ(""); setWhat("all"); setWho("all"); setActor(""); setOp(""); setRange("all"); };
-  const synced = remote.length > 0;
+  const synced = syncing || remote.length > 0;
 
   return (
     <main className="page wide activity-page">
@@ -234,6 +240,9 @@ export default function ActivityView({ run, version, search }: { run: Run; versi
             </select>
             <Segmented label="When" value={range} onChange={setRange} options={[["1", "24 h"], ["7", "7 days"], ["30", "30 days"], ["all", "All"]]} />
             {synced && <Segmented label="Devices" value={where} onChange={setWhere} options={[["this", "This device"], ["all", "All devices"]]} />}
+            {synced && where === "all" && remote.length === 0 && (
+              <p className="muted small-text">Your other devices haven't shared any activity yet. It arrives when they sync. Phones share the changes made on them.</p>
+            )}
             <div className="activity-toolbar-end">
               <label className="activity-group">
                 <span className="muted small-text">Group by</span>
