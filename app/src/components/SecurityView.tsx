@@ -1,14 +1,15 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { PAGE_PURPOSE } from "./TopBar";
 import { Activity, AlertOctagon, Copy, Gauge, KeyRound, RefreshCw, ShieldCheck, Stethoscope, Wrench, ListChecks } from "lucide-react";
 import InfoTip from "./InfoTip";
-import { api, bandClass, type DoctorReport, type HealthFinding, type HealthReport, type PostureReport, type Secret, type Status } from "../api";
+import { api, bandClass, type DoctorReport, type HealthReport, type PostureReport, type Secret, type Status } from "../api";
 import type { Run } from "../App";
 import SecuritySection from "./SecuritySection";
 import ActivityView from "./ActivityView";
 import ScoreTab from "./ScoreTab";
 import DoctorTab from "./DoctorTab";
 import PanicTab from "./PanicTab";
+import PasswordReview from "./PasswordReview";
 import { useToast } from "./ui";
 
 export type SecurityTab = "score" | "setup" | "passwords" | "doctor" | "activity" | "tools" | "panic";
@@ -110,7 +111,7 @@ export default function SecurityView({ run, version, tab, activitySearch, onTab,
           onLock={onLock} onSettings={onSettings} onActivityFor={onActivityFor} onEditKey={onEditKey} onChanged={() => setScored((n) => n + 1)} />
       )}
       {tab === "setup" && <SecuritySection run={run} />}
-      {tab === "passwords" && <PasswordsTab health={health} checking={checking} onCheck={checkPasswords} onOpenSecret={onOpenSecret} />}
+      {tab === "passwords" && <PasswordReview health={health} checking={checking} onCheck={checkPasswords} onOpenSecret={onOpenSecret} onHealth={setHealth} run={run} />}
       {tab === "doctor" && (
         <DoctorTab run={run} report={doctor} scanning={scanning} onScan={scanDoctor} onReport={setDoctor} onOpenSecret={onOpenSecret} />
       )}
@@ -118,85 +119,6 @@ export default function SecurityView({ run, version, tab, activitySearch, onTab,
       {tab === "tools" && <ToolsTab />}
       {tab === "panic" && <PanicTab run={run} secrets={secrets} onLock={onLock} onOpenSecret={onOpenSecret} />}
     </div>
-  );
-}
-
-// ---------------------------------------------------------------------------- Passwords
-
-function PasswordsTab({ health, checking, onCheck, onOpenSecret }: {
-  health: HealthReport | null;
-  checking: boolean;
-  onCheck: () => void;
-  onOpenSecret: (name: string) => void;
-}) {
-  const name = (n: string) => <button className="link-button" onClick={() => onOpenSecret(n)}>{n}</button>;
-  const findings = (list: HealthFinding[]) => list.map((f) => (
-    <li key={`${f.name}:${f.field}`}>{name(f.name)}{f.note && <small className="muted"> · {f.note}</small>}</li>
-  ));
-  return (
-    <main className="page wide security-page">
-      <div className="card-header security-head">
-        <div>
-          <h1 className="page-title"><KeyRound size={22} /> Passwords <InfoTip topic="security.passwords" /></h1>
-          <p className="muted">Checks every saved password for weak, reused and old ones, and which secrets agents can reach. It runs on this device; nothing is sent anywhere.</p>
-        </div>
-        <button className="button primary" disabled={checking} onClick={onCheck}>
-          <RefreshCw size={16} /> {checking ? "Checking…" : health ? "Check again" : "Check passwords"}
-        </button>
-      </div>
-      {!health ? (
-        <p className="muted">Keylo asks you to confirm it's you first, because the check reads every password.</p>
-      ) : (
-        <>
-          <p className="muted">{count(health.checked, "password")} checked.</p>
-          <HealthCard title="ID documents agents can use" items={health.reachableDocuments.length}
-            hint="Passports, licenses, cards and bank details are safest set to Keylo app only. Open each one and choose “Keylo app only”, or set it for the whole type in Settings → Secret types.">
-            {health.reachableDocuments.map((n) => <li key={n}>{name(n)}</li>)}
-          </HealthCard>
-          <HealthCard title="Reused passwords" items={health.reused.length} hint="If one site leaks it, the others are exposed too. Give each a password of its own.">
-            {health.reused.map((g, i) => <li key={i}>{g.map((f, j) => <span key={f.name}>{j > 0 && ", "}{name(f.name)}</span>)}</li>)}
-          </HealthCard>
-          <HealthCard title="Weak passwords" items={health.weak.length} hint="Use the generator in Tools for a long, random one.">
-            {findings(health.weak)}
-          </HealthCard>
-          <HealthCard title="Logins without one-time codes" items={health.noCodes.length} hint="Where a site offers two-factor codes, add the setup key so Keylo can show the codes.">
-            {health.noCodes.map((n) => <li key={n}>{name(n)}</li>)}
-          </HealthCard>
-          <HealthCard title="Old passwords" items={health.old.length} hint="Not changed in over a year. Change the ones that matter most.">
-            {findings(health.old)}
-          </HealthCard>
-          <HealthCard title="Agents can use these with no limits" items={health.unlimited.length} soft
-            hint="No limit on where they can be sent or which commands get them. Fine for some; for the rest, add a limit on the secret or its folder.">
-            {health.unlimited.map((n) => <li key={n}>{name(n)}</li>)}
-          </HealthCard>
-          <HealthCard title="Not used in over a year" items={health.unused.length} soft
-            hint="Keylo hasn't seen these used in a year. If you don't need one, delete it, so there's less to keep safe.">
-            {findings(health.unused)}
-          </HealthCard>
-        </>
-      )}
-    </main>
-  );
-}
-
-function HealthCard({ title, items, hint, soft, children }: { title: string; items: number; hint: string; soft?: boolean; children: ReactNode }) {
-  const [all, setAll] = useState(false);
-  const list = Array.isArray(children) ? children : [children];
-  const shown = all ? list : list.slice(0, 8);
-  return (
-    <section className={`card health-card${items === 0 ? " ok" : soft ? " soft" : " bad"}`}>
-      <div className="health-head">
-        <h2>{title}</h2>
-        <span className={`posture-chip ${items === 0 ? "strong" : soft ? "reasonable" : "consider"}`}>{items === 0 ? "None" : items}</span>
-      </div>
-      {items > 0 && (
-        <>
-          <p className="muted small-text">{hint}</p>
-          <ul className="health-list">{shown}</ul>
-          {list.length > 8 && <button className="link-button" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${list.length}`}</button>}
-        </>
-      )}
-    </section>
   );
 }
 
@@ -245,8 +167,4 @@ function Generator({ kind }: { kind: "password" | "passphrase" }) {
       </div>
     </section>
   );
-}
-
-function count(n: number, noun: string) {
-  return `${n} ${noun}${n === 1 ? "" : "s"}`;
 }

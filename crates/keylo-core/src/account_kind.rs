@@ -495,11 +495,14 @@ pub struct AccountSetting {
     /// Their own change-password link (https only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub change_url: Option<String>,
+    /// The person marked it "Not important" in the password check: its findings are set aside.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub not_important: bool,
 }
 
 impl AccountSetting {
     fn is_empty(&self) -> bool {
-        self.kind.is_none() && self.change_url.is_none()
+        self.kind.is_none() && self.change_url.is_none() && !self.not_important
     }
 }
 
@@ -578,6 +581,16 @@ impl AccountSettings {
         self.update(name, |e| e.change_url = url)
     }
 
+    /// Marks the secret "Not important" for the password check, or undoes it.
+    pub fn set_not_important(&mut self, name: &str, not_important: bool) -> Result<()> {
+        self.update(name, |e| e.not_important = not_important)
+    }
+
+    /// Whether the person marked the secret "Not important".
+    pub fn is_not_important(&self, name: &str) -> bool {
+        self.get(name).is_some_and(|s| s.not_important)
+    }
+
     /// A secret or folder was renamed: moves its choices, and those of everything under a folder.
     pub fn rename(&mut self, old: &str, new: &str) -> Result<()> {
         let (old, new) = (old.trim().trim_end_matches('/'), new.trim().trim_end_matches('/'));
@@ -645,7 +658,11 @@ impl AccountSettings {
         let mut n = 0;
         for (name, setting) in entries.iter().filter(|(_, s)| !s.is_empty()) {
             // A link from a backup is checked like one typed in.
-            let setting = AccountSetting { kind: setting.kind, change_url: setting.change_url.as_deref().and_then(|u| check_change_url(u).ok()) };
+            let setting = AccountSetting {
+                kind: setting.kind,
+                change_url: setting.change_url.as_deref().and_then(|u| check_change_url(u).ok()),
+                not_important: setting.not_important,
+            };
             if setting.is_empty() {
                 continue;
             }
@@ -846,9 +863,9 @@ pub(crate) mod tests {
         assert!(!s.remove_secret("a/b").unwrap());
 
         let backup: BTreeMap<String, AccountSetting> = [
-            ("x".to_string(), AccountSetting { kind: Some(AccountKind::Other), change_url: None }),
-            ("y".to_string(), AccountSetting { kind: None, change_url: Some("javascript:alert(1)".into()) }),
-            ("z".to_string(), AccountSetting { kind: Some(AccountKind::Health), change_url: Some("https://z.example/pw".into()) }),
+            ("x".to_string(), AccountSetting { kind: Some(AccountKind::Other), change_url: None, ..Default::default() }),
+            ("y".to_string(), AccountSetting { kind: None, change_url: Some("javascript:alert(1)".into()), ..Default::default() }),
+            ("z".to_string(), AccountSetting { kind: Some(AccountKind::Health), change_url: Some("https://z.example/pw".into()), ..Default::default() }),
         ]
         .into();
         assert_eq!(s.merge(&backup, false).unwrap(), 1, "x is kept; y's bad link leaves nothing; z is added");
@@ -861,7 +878,7 @@ pub(crate) mod tests {
         std::fs::write(dir.join(SETTINGS_FILE), r#"{"secrets":{"q":{"changeUrl":"file:///etc/passwd"},"r":{"kind":"bank","changeUrl":"http://x"}}}"#).unwrap();
         let s = AccountSettings::load(&dir);
         assert!(s.get("q").is_none());
-        assert_eq!(s.get("r"), Some(&AccountSetting { kind: Some(AccountKind::Bank), change_url: None }));
+        assert_eq!(s.get("r"), Some(&AccountSetting { kind: Some(AccountKind::Bank), change_url: None, ..Default::default() }));
     }
 
     #[test]

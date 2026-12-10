@@ -496,6 +496,21 @@ d.box(20, 168, 780, 60, sub=('Subfolders keep their own look and rules, and acce
 add('desktop-app.md', 'asks for your identity check first.', d,
     "Keep what's inside moves everything up one level, keeping the folders below it as they were.")
 
+# desktop-app.md: changing a password from the password check
+d = D('change-password', 230, "Changing a password in three steps. 1, new password: Keylo makes a random one and saves it to the login; the old one goes to its earlier passwords. 2, change it on the site: open the site's page and enter the old password, then the new one. 3, did it work? Yes: done. No: Keylo puts the old one back and keeps the new one in the earlier passwords. At every step both passwords are in the login.")
+steps = [
+    (20, '1  New password', ('Keylo makes a random one', 'and saves it to the login;', 'the old one: earlier passwords'), 'keylo'),
+    (290, '2  Change it on the site', ("open the site's page,", 'enter the old password,', 'then the new one'), 'node'),
+    (560, '3  Did it work?', ('yes: done', 'no: Keylo puts the old one back,', 'the new one: earlier passwords'), 'check'),
+]
+for x, t, sub, k in steps:
+    d.box(x, 20, 240, 120, t, sub=sub, kind=k, fs=14, subfs=12)
+d.arrow([(262, 80), (286, 80)])
+d.arrow([(532, 80), (556, 80)])
+d.box(20, 162, 780, 48, sub=('At every step, both passwords are in the login: one as its password, the other in its earlier passwords.',), kind='ok', subfs=12)
+add('desktop-app.md', 'earlier passwords in case the site took it after all.', d,
+    "Keylo can't change the password on the site, but it never loses either one.")
+
 # ---- insert ----
 import os
 done = []
