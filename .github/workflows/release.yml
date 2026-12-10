@@ -371,9 +371,9 @@ jobs:
       - name: Browser extension
         run: bash browser/package.sh "$VERSION" out
 
-      # What this release brings, in plain words: the merged pull request's "## What's new" section
-      # (or its title). Used by the release notes and the app's update prompt. Kept outside out/,
-      # which is uploaded.
+      # What this release brings, in plain words: the "## What's new" sections (or titles) of every
+      # pull request merged since the latest release, so a failed or skipped run loses nothing. Used
+      # by the release notes and the app's update prompt. Kept outside out/, which is uploaded.
       - name: What's new
         env:
           GH_TOKEN: ${{ github.token }}
