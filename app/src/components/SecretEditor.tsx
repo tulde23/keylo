@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Copy, Eye, EyeOff, FileUp, Plus, ShieldCheck, Wand2, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, Copy, Eye, EyeOff, FileUp, KeyRound, Plus, ShieldCheck, Wand2, X } from "lucide-react";
+import ContextMenu, { type MenuItem } from "./ContextMenu";
 import { api, formatBytes, message, type StagedFile, type CategorySummary, type Field, type MfaProvider, type MfaReady, type Secret, type SecretType } from "../api";
 import type { Run } from "../App";
 import CategoryDropdown from "./CategoryDropdown";
@@ -50,8 +51,10 @@ export default function SecretEditor(props: {
   const [providers, setProviders] = useState<MfaProvider[]>([]);
   const [setup, setSetup] = useState<{ provider: MfaProvider; fieldId: string } | null>(null);
   const [mfaDone, setMfaDone] = useState<string | null>(null);
-  // One-time code fields the user chose to add (an empty one shows only a button until then).
-  const [otpOpen, setOtpOpen] = useState<Record<string, boolean>>({});
+  // An empty one-time code shows only "Add a one-time code": a menu of known providers and Custom…,
+  // which asks for the setup key in a small dialog.
+  const [otpKey, setOtpKey] = useState<{ fieldId: string; draft: string } | null>(null);
+  const [otpMenu, setOtpMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
 
   const linked = !!editing?.linked;
   // A file chosen for the main value (From file… or dropped): saved as its exact bytes.
@@ -73,10 +76,10 @@ export default function SecretEditor(props: {
     [type, linked],
   );
 
-  // Load MFA providers once, when editing a login that has a one-time code field.
+  // Load MFA providers once, for a login with a one-time code field (a new one lists them as "Save first").
   const hasTotp = formFields.some((f) => f.kind === "Totp");
   useEffect(() => {
-    if (editing && hasTotp && providers.length === 0) api.mfaProviders().then(setProviders).catch(() => {});
+    if (hasTotp && providers.length === 0) api.mfaProviders().then(setProviders).catch(() => {});
   }, [editing, hasTotp]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Changing an existing secret's type: values move to the new type's fields with the same id, or
@@ -333,21 +336,26 @@ export default function SecretEditor(props: {
             );
           }
           // A one-time code that isn't set up yet: just a button (and a provider's Set up), no empty box.
-          if (f.kind === "Totp" && !value && !(editing && editing.fields[f.id]) && mfaDone !== f.id && !otpOpen[f.id]) {
+          if (f.kind === "Totp" && !value && !(editing && editing.fields[f.id]) && mfaDone !== f.id) {
             return (
               <div className="form-row" key={f.id}>
                 <span>{f.label}</span>
                 <div className="input-group otp-add">
-                  <button type="button" className="button small" onClick={() => { setOtpOpen((o) => ({ ...o, [f.id]: true })); setFocusId(f.id); }}>
-                    <Plus size={14} /> Add a one-time code
+                  <button type="button" className="button small" aria-haspopup={providers.length > 0 ? "menu" : "dialog"}
+                    onClick={(e) => {
+                      const custom = () => setOtpKey({ fieldId: f.id, draft: "" });
+                      if (providers.length === 0) { custom(); return; }
+                      const r = e.currentTarget.getBoundingClientRect();
+                      setOtpMenu({ x: r.left, y: r.bottom + 4, items: [
+                        ...providers.map((p): MenuItem => editing
+                          ? { label: p.displayName, icon: <ShieldCheck size={15} />, run: () => setSetup({ provider: p, fieldId: f.id }) }
+                          : { label: p.displayName, icon: <ShieldCheck size={15} />, hint: "Save first", disabled: true, run: () => {} }),
+                        "separator",
+                        { label: "Custom…", icon: <KeyRound size={15} />, run: custom },
+                      ] });
+                    }}>
+                    <Plus size={14} /> Add a one-time code{providers.length > 0 && <ChevronDown size={13} />}
                   </button>
-                  {editing && providers.length > 0 && (
-                    <select className="mfa-provider-select" value="" aria-label="Set up this one-time code with a provider"
-                      onChange={(e) => { const p = providers.find((x) => x.id === e.target.value); e.currentTarget.value = ""; if (p) setSetup({ provider: p, fieldId: f.id }); }}>
-                      <option value="">Set up…</option>
-                      {providers.map((p) => <option key={p.id} value={p.id}>With {p.displayName}</option>)}
-                    </select>
-                  )}
                 </div>
                 <small className="muted">For a site that asks for a code from an authenticator app.</small>
               </div>
@@ -527,6 +535,22 @@ export default function SecretEditor(props: {
         </div>}
         <button type="submit" hidden />
       </form>
+      {otpKey && (
+        <Modal title="Add a one-time code" onClose={() => setOtpKey(null)}
+          footer={<>
+            <button className="button" onClick={() => setOtpKey(null)}>Cancel</button>
+            <button className="button primary" disabled={!otpKey.draft.trim()}
+              onClick={() => { set(otpKey.fieldId, otpKey.draft.trim()); setOtpKey(null); }}>Add</button>
+          </>}>
+          <label className="form-row">
+            <span>Setup key or <code>otpauth://</code> link</span>
+            <input className="mono" autoFocus spellCheck={false} autoComplete="off" value={otpKey.draft}
+              onChange={(e) => setOtpKey({ ...otpKey, draft: e.target.value })}
+              onKeyDown={(e) => { if (e.key === "Enter" && otpKey.draft.trim()) { e.preventDefault(); set(otpKey.fieldId, otpKey.draft.trim()); setOtpKey(null); } }} />
+          </label>
+        </Modal>
+      )}
+      {otpMenu && <ContextMenu x={otpMenu.x} y={otpMenu.y} label="Add a one-time code" items={otpMenu.items} onClose={() => setOtpMenu(null)} />}
       {setup && editing && (
         <MfaSetupDialog
           provider={setup.provider}
