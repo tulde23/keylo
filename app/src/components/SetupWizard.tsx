@@ -1,0 +1,219 @@
+import { useState } from "react";
+import { api, type SecurityProfile } from "../api";
+import type { Run } from "../App";
+import { describe, dismissSetup, LEVELS, levelInfo, USAGES, usageInfo, type Level, type Usage } from "../profile";
+import Shield from "./Shield";
+
+/**
+ * First run, on an empty vault: welcome → "How will you use Keylo?" → "How careful should Keylo
+ * be?" (a slider of the four levels, with what the picked one sets) → done. Nothing is saved until
+ * the last step; "Not now" leaves Keylo as it is and doesn't ask again on this device.
+ */
+export function SetupWizard({ profile, verifierName, run, onDone, onImport }: {
+  profile: SecurityProfile;
+  verifierName: string;
+  run: Run;
+  onDone: (p: SecurityProfile | null) => void;
+  onImport: () => void;
+}) {
+  const [step, setStep] = useState(0);
+  const [usage, setUsage] = useState<Usage>(profile.usage);
+  const [level, setLevel] = useState<Level>(profile.level ?? profile.nearest);
+  const [saved, setSaved] = useState<SecurityProfile | null>(null);
+  const idx = LEVELS.findIndex((l) => l.id === level);
+  const cur = LEVELS[idx];
+  const settings = profile.levels.find((l) => l.id === level)!.settings;
+  const base = describe(profile.levels.find((l) => l.id === "balanced")!.settings, verifierName);
+  const rows = describe(settings, verifierName);
+
+  const finish = async () => {
+    const p = await run(() => api.setSecurityProfile(level, usage));
+    if (p) { dismissSetup(); setSaved(p); setStep(3); }
+  };
+  const later = () => { dismissSetup(); onDone(null); };
+
+  return (
+    <div className="setup-backdrop" role="dialog" aria-modal="true" aria-label="Set up Keylo">
+      <div className="setup-card">
+        <div className="setup-steps" aria-label={`Step ${step + 1} of 4`}>
+          {[0, 1, 2, 3].map((i) => <span key={i} className={i <= step ? "on" : undefined} />)}
+        </div>
+
+        {step === 0 && (
+          <div className="setup-center">
+            <Shield level={level} size={64} />
+            <h1>Welcome to Keylo</h1>
+            <p className="muted">Two quick questions, then you're in. You can change both later in Settings.</p>
+            <ol className="setup-list">
+              <li>How will you use Keylo? This sets what Keylo lets other programs do.</li>
+              <li>How careful should Keylo be? This sets how often it asks for {verifierName}.</li>
+            </ol>
+            <div className="setup-row">
+              <button type="button" className="button" onClick={later}>Not now</button>
+              <button type="button" className="button primary" onClick={() => setStep(1)}>Get started</button>
+            </div>
+          </div>
+        )}
+
+        {step === 1 && (
+          <div className="setup-body">
+            <h1>How will you use Keylo?</h1>
+            <p className="muted">What you leave out is refused, not just hidden: if a program tries it, Keylo says no and lists the try in Activity.</p>
+            <div className="setup-usages" role="radiogroup" aria-label="How will you use Keylo?">
+              {USAGES.map((u) => (
+                <button key={u.id} type="button" role="radio" aria-checked={usage === u.id} className={`usage-choice${usage === u.id ? " on" : ""}`}
+                  onClick={() => setUsage(u.id)}>
+                  <b>{u.title}</b>
+                  <small className="muted">{u.sub}</small>
+                </button>
+              ))}
+            </div>
+            <p className="muted small-text">The browser extension and your phone's autofill work with every choice.</p>
+          </div>
+        )}
+
+        {step === 2 && (
+          <div className="setup-body">
+            <h1>How careful should Keylo be?</h1>
+            <p className="muted">Slide toward Paranoid and Keylo asks for {verifierName} more often. Balanced suits most people.</p>
+            <div className="setup-slider-wrap">
+              <div className={`setup-shield lvl-${level}`}>
+                <Shield level={level} size={120} />
+                <b className="lvl-text">{cur.label}</b>
+                <span className="muted small-text">{cur.blurb}</span>
+              </div>
+              <div className="setup-slider-side">
+                <div role="radiogroup" aria-label="Security profile" className={`setup-slider lvl-${level}`}
+                  onKeyDown={(e) => {
+                    const d = e.key === "ArrowRight" || e.key === "ArrowUp" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowDown" ? -1 : 0;
+                    if (d) { e.preventDefault(); setLevel(LEVELS[Math.min(3, Math.max(0, idx + d))].id); }
+                  }}>
+                  <div className="setup-track">{LEVELS.map((l, i) => <span key={l.id} className={i <= idx ? "on" : undefined} />)}</div>
+                  <div className="setup-stops">
+                    {LEVELS.map((l) => (
+                      <button key={l.id} type="button" role="radio" aria-checked={l.id === level} tabIndex={l.id === level ? 0 : -1}
+                        className={`setup-stop lvl-${l.id}${l.id === level ? " on" : ""}`} onClick={() => setLevel(l.id)}>{l.label}</button>
+                    ))}
+                  </div>
+                </div>
+                <div className={`setup-rows lvl-${level}`}>
+                  {rows.map((r, i) => (
+                    <div key={r.key} className={level !== "balanced" && r.value !== base[i].value ? "changed" : undefined}>
+                      <span className="muted">{r.label}</span><b>{r.value}</b>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <p className="muted small-text">Every level keeps your secrets encrypted, unlocks with {verifierName}, and asks you before an agent gets a secret it hasn't had.</p>
+          </div>
+        )}
+
+        {step === 3 && (
+          <div className="setup-center">
+            <Shield level={saved?.level ?? level} size={72} />
+            <h1>You're all set</h1>
+            <div className="setup-row">
+              <span className="setup-pill">{usageInfo(saved?.usage ?? usage).title}</span>
+              <span className={`setup-pill lvl lvl-${level}`}>{levelInfo(level)?.label} profile</span>
+            </div>
+            <p className="muted">The shield in the bottom corner shows your profile. Change either choice any time in Settings → Security profile.</p>
+            <div className="setup-row">
+              <button type="button" className="button" onClick={() => { onDone(saved); onImport(); }}>Import passwords</button>
+              <button type="button" className="button primary" onClick={() => onDone(saved)}>Open Keylo</button>
+            </div>
+          </div>
+        )}
+
+        {(step === 1 || step === 2) && (
+          <div className="setup-nav">
+            <button type="button" className="button" onClick={() => setStep(step - 1)}>Back</button>
+            <button type="button" className="button primary" onClick={() => (step === 1 ? setStep(2) : finish())}>Continue</button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * For someone who already uses Keylo: a card on the Secrets page offering a profile. It starts on
+ * "Keep mine" (nothing changes) and says which level their settings are closest to.
+ */
+export function PickProfileCard({ profile, verifierName, run, onDone }: {
+  profile: SecurityProfile;
+  verifierName: string;
+  run: Run;
+  onDone: (p: SecurityProfile | null) => void;
+}) {
+  const [pick, setPick] = useState<Level | null>(null);
+  const [showUsage, setShowUsage] = useState(false);
+  const [usage, setUsage] = useState<Usage>(profile.usage);
+  const near = levelInfo(profile.nearest)!;
+  const now = describe(profile.current, verifierName);
+  const nearRows = describe(profile.levels.find((l) => l.id === profile.nearest)!.settings, verifierName);
+  const differs = now.map((r, i) => ({ ...r, near: nearRows[i].value })).filter((r) => r.value !== r.near);
+  const changing = pick !== null || usage !== profile.usage;
+
+  const save = async () => {
+    if (!changing) { dismissSetup(); onDone(null); return; }
+    const p = await run(() => api.setSecurityProfile(pick, usage !== profile.usage ? usage : null));
+    if (p) { dismissSetup(); onDone(p); }
+  };
+
+  return (
+    <section className="pick-card" aria-label="Pick your security profile">
+      <div className="pick-head">
+        <Shield level={profile.level} size={40} />
+        <div>
+          <h2>New: pick a security profile</h2>
+          <p className="muted">
+            A profile sets how often Keylo asks for {verifierName}, in one choice. Nothing has changed yet.{" "}
+            {profile.level
+              ? <>Your settings match <b className={`lvl-text lvl-${near.id}`}>{near.label}</b>.</>
+              : <>Your settings are closest to <b className={`lvl-text lvl-${near.id}`}>{near.label}</b>, with {differs.length === 1 ? "one difference" : `${differs.length} differences`}.</>}
+          </p>
+        </div>
+        <button type="button" className="icon-button" aria-label="Not now" title="Not now" onClick={() => { dismissSetup(); onDone(null); }}>×</button>
+      </div>
+      {!profile.level && differs.length > 0 && (
+        <div className="pick-diff">
+          {differs.slice(0, 3).map((d) => (
+            <div key={d.key}><span className="muted">{d.label}</span><span><b>{d.value}</b> <span className="muted">({near.label}: {d.near})</span></span></div>
+          ))}
+          <div><span className="muted">Everything else</span><b>Same as {near.label}</b></div>
+        </div>
+      )}
+      <div className="pick-options" role="radiogroup" aria-label="Security profile">
+        <button type="button" role="radio" aria-checked={pick === null} className={`pick-option${pick === null ? " on" : ""}`} onClick={() => setPick(null)}>
+          <Shield level={profile.level} size={28} /><b>Keep mine</b><small className="muted">{profile.level ? levelInfo(profile.level)?.label : "Custom"}</small>
+        </button>
+        {LEVELS.map((l) => (
+          <button key={l.id} type="button" role="radio" aria-checked={pick === l.id} className={`pick-option${pick === l.id ? " on" : ""}`} onClick={() => setPick(l.id)}>
+            <Shield level={l.id} size={28} /><b>{l.label}</b><small className="muted">{l.id === profile.nearest ? "Closest" : l.short}</small>
+          </button>
+        ))}
+      </div>
+      {showUsage && (
+        <div className="usage-choices">
+          {USAGES.map((u) => (
+            <button key={u.id} type="button" aria-pressed={usage === u.id} className={`usage-choice${usage === u.id ? " on" : ""}`} onClick={() => setUsage(u.id)}>
+              <b>{u.title}</b><small className="muted">{u.sub}</small>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="pick-foot">
+        {!showUsage && (
+          <>
+            <span className="muted small-text">{profile.usage === "all" ? "Agents and the keylo command can use your secrets, as before." : usageInfo(profile.usage).title}.</span>
+            <button type="button" className="link-button" onClick={() => setShowUsage(true)}>Turn off what I don't use…</button>
+          </>
+        )}
+        <span className="spacer" />
+        <button type="button" className="button" onClick={() => { dismissSetup(); onDone(null); }}>Not now</button>
+        <button type="button" className="button primary" onClick={save}>{changing ? (pick ? `Use ${levelInfo(pick)?.label}` : "Save") : "Keep my settings"}</button>
+      </div>
+    </section>
+  );
+}

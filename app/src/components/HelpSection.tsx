@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { AppWindow, ArrowRight, BookOpen, Bot, ChevronDown, ExternalLink, EyeOff, Info, KeyRound, LifeBuoy, Lock, MonitorSmartphone, ScanFace, ShieldCheck, Sparkles, Stethoscope, type LucideIcon } from "lucide-react";
 import { api, type AppInfo } from "../api";
 
-type Go = "general" | "agents" | "types" | "sync" | "backup" | "diagnostics";
+type Go = "profile" | "general" | "agents" | "types" | "sync" | "backup" | "diagnostics";
 
 interface Topic {
   id: string;
@@ -92,7 +92,7 @@ export default function HelpSection({ info, onGo }: { info: AppInfo; onGo?: (tab
               as you can't get past.</p>
             <p>Once it's set, you can unlock with {v} instead of typing it. The passphrase stays your way back in.</p>
           </>,
-          go: { tab: "general", label: "Vault security" },
+          go: { tab: "general", label: "Passphrase & unlock" },
         },
         {
           id: "check", icon: ScanFace, title: "When Keylo asks for " + v,
@@ -102,7 +102,7 @@ export default function HelpSection({ info, onGo }: { info: AppInfo; onGo?: (tab
               for {v}.</p>
             <p>You choose how often: once per session, every time, or never. Changing that choice always asks for {v} too.</p>
           </>,
-          go: { tab: "general", label: "General" },
+          go: { tab: "profile", label: "Security profile" },
         },
       ],
     },

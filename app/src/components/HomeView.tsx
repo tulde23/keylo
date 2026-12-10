@@ -45,6 +45,8 @@ function folderMatches(path: string, query: string): boolean {
 }
 
 export default function HomeView(props: {
+  /** Shown under the search on the start page (the "pick a security profile" card). */
+  banner?: React.ReactNode;
   view: View;
   query: string;
   onQuery: (q: string) => void;
@@ -275,6 +277,7 @@ export default function HomeView(props: {
             ? <button className="icon-button small" onClick={() => props.onQuery("")} aria-label="Clear search"><X size={15} /></button>
             : <kbd>{shortcut("K")}</kbd>}
         </div>
+        {idle && props.banner}
         {idle && recentTypes.length > 0 && (
           <div className="home-quick">
             {recentTypes.map((t) => (

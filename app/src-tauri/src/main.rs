@@ -152,6 +152,8 @@ fn main() {
             commands::recent,
             commands::settings,
             commands::save_settings,
+            commands::security_profile,
+            commands::set_security_profile,
             commands::access_keys,
             commands::create_key,
             commands::update_key,

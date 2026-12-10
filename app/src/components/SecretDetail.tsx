@@ -100,6 +100,8 @@ export default function SecretDetail(props: {
   onMove: () => void;
   /** Keep a shown one-time code current (not when every use asks for the identity check). */
   autoRefreshCodes: boolean;
+  /** How you use Keylo: the command line and agent rules show only when it includes them. */
+  usage: string;
 }) {
   const { secret, type, run } = props;
   const toast = useToast();
@@ -416,9 +418,9 @@ export default function SecretDetail(props: {
 
       <AccountKindBox key={`kind:${secret.name}`} name={secret.name} updatedAt={secret.updatedAt} run={run} />
       {!secret.policyTampered && <VisibilityBox secret={secret} run={run} onChanged={props.onChanged} />}
-      {!link && !(secret.appOnly && secret.appOnly.kind !== "untrusted") && <AccessControl secret={secret} inherited={props.category?.inheritedEgress ?? []} inheritedCommands={props.category?.inheritedCommands ?? []} run={run} onChanged={props.onChanged} />}
+      {props.usage === "all" && !link && !(secret.appOnly && secret.appOnly.kind !== "untrusted") && <AccessControl secret={secret} inherited={props.category?.inheritedEgress ?? []} inheritedCommands={props.category?.inheritedCommands ?? []} run={run} onChanged={props.onChanged} />}
 
-      <div className="use-box">
+      {props.usage !== "passwords" && <div className="use-box">
         <h3><Terminal size={15} /> Use it in a command</h3>
         {binaryKind ? (
           <p className="muted">
@@ -452,7 +454,7 @@ export default function SecretDetail(props: {
           environment. Don't write <code>$VAR</code> or <code>%VAR%</code> in the command itself: your shell
           fills those in before Keylo runs, while the variable is still empty.
         </p>
-      </div>
+      </div>}
 
       <SecretDates secret={secret} type={type} />
       <p className="meta">

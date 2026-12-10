@@ -47,6 +47,32 @@ export interface Status {
   vaultLocked: boolean;
 }
 
+/** Every setting a security profile level sets (keylo-core/src/profile.rs). */
+export interface ProfileSettings {
+  hello: "session" | "always" | "never";
+  sessionMinutes: number;
+  changeWindowMinutes: number;
+  clipboardSeconds: number;
+  auditRetentionDays: number;
+  shortcutsStartWithoutAsking: boolean;
+  newKeyChanges: "allow" | "ask" | "block";
+  newKeyExpiryDays: number | null;
+  hideAlwaysAllow: boolean;
+}
+
+export interface SecurityProfile {
+  /** How you use Keylo: what the keylo command and agents may do. */
+  usage: "passwords" | "developer" | "all";
+  /** The level the settings match; null: Custom. */
+  level: "relaxed" | "balanced" | "careful" | "paranoid" | null;
+  /** The closest level. */
+  nearest: "relaxed" | "balanced" | "careful" | "paranoid";
+  current: ProfileSettings;
+  levels: { id: "relaxed" | "balanced" | "careful" | "paranoid"; settings: ProfileSettings }[];
+  /** The setup wizard was finished (on any device that saved it). */
+  setUp: boolean;
+}
+
 export interface Secret {
   name: string;
   category: string | null;
@@ -1235,6 +1261,9 @@ export const api = {
   previewSecret: (name: string) => invoke<{ mime: string; data: string }>("preview_secret", { name }),
   replaceSecretFromFile: (name: string) => invoke<Secret | null>("replace_secret_from_file", { name }),
   setEgress: (name: string, rules: string[]) => invoke<Secret>("set_egress", { name, rules }),
+  securityProfile: () => invoke<SecurityProfile>("security_profile"),
+  /** Sets the level and/or the usage (each optional); a looser choice asks for the identity check. */
+  setSecurityProfile: (level: string | null, usage: string | null) => invoke<SecurityProfile>("set_security_profile", { level, usage }),
   setSecretStyle: (name: string, icon: string | null, color: string | null) =>
     invoke<Secret>("set_secret_style", { name, icon, color }),
   setCommands: (name: string, rules: string[]) => invoke<Secret>("set_commands", { name, rules }),

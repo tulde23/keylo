@@ -21,6 +21,8 @@ export const PAGE_PURPOSE = {
  * the Secrets page itself.
  */
 export default function TopBar(props: {
+  /** How you use Keylo: Agents and Apps show only with "all"; vault links only with developer keys. */
+  usage: string;
   onHome: () => void;
   homeActive: boolean;
   onFolders: () => void;
@@ -76,8 +78,8 @@ export default function TopBar(props: {
       <nav className="topbar-tabs" aria-label="Pages">
         <Tab label="Secrets" icon={<KeyRound size={16} />} purpose={PAGE_PURPOSE.secrets} active={props.homeActive} onClick={props.onHome} />
         <Tab label="Folders" icon={<FolderTree size={16} />} purpose={PAGE_PURPOSE.folders} active={props.foldersActive} onClick={props.onFolders} />
-        <Tab label="Agents" icon={<Bot size={16} />} purpose={PAGE_PURPOSE.agents} active={props.sandboxesActive} onClick={props.onSandboxes} />
-        <Tab label="Apps" icon={<AppWindow size={16} />} purpose={PAGE_PURPOSE.apps} active={props.appsActive} onClick={props.onApps} />
+        {props.usage === "all" && <Tab label="Agents" icon={<Bot size={16} />} purpose={PAGE_PURPOSE.agents} active={props.sandboxesActive} onClick={props.onSandboxes} />}
+        {props.usage === "all" && <Tab label="Apps" icon={<AppWindow size={16} />} purpose={PAGE_PURPOSE.apps} active={props.appsActive} onClick={props.onApps} />}
         <Tab label="Security" icon={<ShieldCheck size={16} />} purpose={PAGE_PURPOSE.security} active={props.securityActive} onClick={props.onSecurity} />
       </nav>
 
@@ -101,9 +103,11 @@ export default function TopBar(props: {
               <button className="menu-item" role="menuitem" onClick={() => { setImportOpen(false); props.onImport(true); }}>
                 <FolderDown size={16} /><span>Folder…</span>
               </button>
-              <button className="menu-item" role="menuitem" onClick={() => { setImportOpen(false); props.onLink(); }}>
-                <Link2 size={16} /><span>From a vault…</span>
-              </button>
+              {props.usage !== "passwords" && (
+                <button className="menu-item" role="menuitem" onClick={() => { setImportOpen(false); props.onLink(); }}>
+                  <Link2 size={16} /><span>From a vault…</span>
+                </button>
+              )}
             </div>
           )}
         </div>
