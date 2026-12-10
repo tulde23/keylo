@@ -648,6 +648,31 @@ export interface PasswordImport {
   imported: number;
   /** Of those, your logins updated with a newer password. */
   updated: number;
+  /** Some rows carry a folder of their own. */
+  hasFolders: boolean;
+  /** With `organize`: the folders proposed for logins with none, by kind of site. */
+  folders: ProposedFolder[];
+}
+
+/** A folder an import proposes for one kind of site ("Banking"). */
+export interface ProposedFolder {
+  /** The kind's id ("bank"): the key for a new name or for leaving it out. */
+  kind: string;
+  suggested: string;
+  /** Where they go: the suggestion or your name for it, spelled as an existing folder is. */
+  folder: string;
+  count: number;
+  exists: boolean;
+  included: boolean;
+}
+
+/** How to sort logins with no folder into folders by kind of site. */
+export interface ImportOrganize {
+  organize: boolean;
+  /** Kind id → your name for its folder. */
+  folderNames: Record<string, string>;
+  /** Kinds whose logins stay at the top level. */
+  skipKinds: string[];
 }
 
 // ---------------------------------------------------------------------------- Doctor
@@ -1093,10 +1118,11 @@ export const api = {
   otpCode: (name: string, field: string) => invoke<{ code: string; secondsLeft: number; period: number }>("otp_code", { name, field }),
   pickPasswordExport: () => invoke<string | null>("pick_password_export"),
   passwordExportFormat: (path: string) => invoke<string | null>("password_export_format", { path }),
-  passwordImportPlan: (path: string, category: string | null) => invoke<PasswordImport>("password_import_plan", { path, category }),
+  passwordImportPlan: (path: string, category: string | null, organize?: ImportOrganize) =>
+    invoke<PasswordImport>("password_import_plan", { path, category, choices: organize ? { ...organize } : null }),
   /** Imports with a choice per row id (rows not listed take their default; a newer password keeps yours). */
-  passwordImport: (path: string, category: string | null, choices: Record<number, ImportChoice>, deleteFile: boolean) =>
-    invoke<PasswordImport>("password_import", { path, category, choices: { rows: choices, updateNewer: false }, deleteFile }),
+  passwordImport: (path: string, category: string | null, choices: Record<number, ImportChoice>, deleteFile: boolean, organize?: ImportOrganize) =>
+    invoke<PasswordImport>("password_import", { path, category, choices: { rows: choices, updateNewer: false, ...(organize ?? {}) }, deleteFile }),
   pickPasswordExportSave: (format: ExportFormat) => invoke<string | null>("pick_password_export_save", { format }),
   exportPasswords: (path: string, format: ExportFormat, category: string | null) =>
     invoke<PasswordExport>("export_passwords", { path, format, category }),

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, FileUp, KeyRound } from "lucide-react";
-import { api, type CategorySummary, type ImportChoice, type ImportedLogin, type ImportStatus, type PasswordImport } from "../api";
+import { AlertTriangle, FileUp, FolderTree, KeyRound } from "lucide-react";
+import { api, type CategorySummary, type ImportChoice, type ImportedLogin, type ImportOrganize, type ImportStatus, type PasswordImport } from "../api";
 import CategoryDropdown from "./CategoryDropdown";
 import type { Run } from "../App";
 import { Modal, useToast } from "./ui";
@@ -46,18 +46,37 @@ export default function PasswordImportDialog({ initialPath, categories, run, onC
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState<ImportStatus | "all">("all");
   const [picks, setPicks] = useState<Record<number, ImportChoice>>({});
+  // Organize logins with no folder into folders by kind of site. null: not chosen yet, which means on
+  // unless the export has folders of its own.
+  const [organizeOn, setOrganizeOn] = useState<boolean | null>(null);
+  const [folderNames, setFolderNames] = useState<Record<string, string>>({});
+  const [skipKinds, setSkipKinds] = useState<string[]>([]);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const organize: ImportOrganize | undefined = category.trim() ? undefined : { organize: organizeOn ?? true, folderNames, skipKinds };
+  const organizeKey = JSON.stringify(organize ?? null);
 
+  useEffect(() => { setPicks({}); setOrganizeOn(null); setFolderNames({}); setSkipKinds([]); setDrafts({}); }, [path]);
   useEffect(() => {
     if (!path) return setPlan(null);
     let current = true;
-    run(() => api.passwordImportPlan(path, category.trim() || null)).then((p) => {
-      if (current && p) {
-        setPlan(p);
-        setPicks({});
-      }
+    run(() => api.passwordImportPlan(path, category.trim() || null, organize)).then((p) => {
+      if (!current || !p) return;
+      // An export with its own folders: don't organize unless asked.
+      if (organizeOn === null && p.hasFolders && organize?.organize) { setOrganizeOn(false); return; }
+      setPlan(p);
     });
     return () => { current = false; };
-  }, [path, category, run]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path, category, organizeKey, run]);
+  const organizing = !!organize?.organize && !(organizeOn === null && plan?.hasFolders);
+  const renameFolder = (kind: string, suggested: string) => {
+    const v = (drafts[kind] ?? "").trim();
+    setFolderNames((n) => {
+      const next = { ...n };
+      if (!v || v === suggested) delete next[kind]; else next[kind] = v;
+      return next;
+    });
+  };
 
   const pick = async () => {
     const p = await run(() => api.pickPasswordExport());
@@ -98,7 +117,7 @@ export default function PasswordImportDialog({ initialPath, categories, run, onC
     // Every row's choice, so the import does exactly what the review shows.
     const choices: Record<number, ImportChoice> = {};
     for (const i of items) choices[i.id] = choiceOf(i);
-    const r = await run(() => api.passwordImport(path, category.trim() || null, choices, deleteFile));
+    const r = await run(() => api.passwordImport(path, category.trim() || null, choices, deleteFile, organize));
     setBusy(false);
     if (r) {
       const added = r.imported - r.updated;
@@ -121,7 +140,8 @@ export default function PasswordImportDialog({ initialPath, categories, run, onC
       {!plan && (
         <p className="muted">
           Export your passwords as CSV from Chrome, Edge, Firefox, Bitwarden, 1Password, LastPass, KeePassXC or Apple Passwords,
-          then choose the file. Logins keep their website, username, notes and one-time codes; folders become categories.
+          then choose the file. Logins keep their website, username, notes and one-time codes, and their folders.
+          An export with no folders (like Chrome's) can be organized into folders by kind of site.
           To bring your passkeys from Bitwarden too, export as <strong>JSON</strong> (not the encrypted kind).
         </p>
       )}
@@ -193,6 +213,37 @@ export default function PasswordImportDialog({ initialPath, categories, run, onC
               <CategoryDropdown value={category} onChange={setCategory} categories={categories} noneLabel="None" />
             </div>
           </div>
+
+          {!category.trim() && (
+            <div className="import-organize">
+              <label className="check">
+                <input type="checkbox" checked={organizing} onChange={(e) => setOrganizeOn(e.target.checked)} />
+                <span><FolderTree size={14} /> <b>Organize into folders</b>
+                  <span className="muted small-text"> Logins with no folder go in one for their kind of site, like Banking or Email. Sites Keylo doesn't know stay at the top level.{plan.hasFolders ? " This export has folders of its own, which stay as they are." : ""}</span>
+                </span>
+              </label>
+              {organizing && plan.folders.length === 0 && <p className="muted small-text">None of these sites are ones Keylo knows, so nothing gets a new folder.</p>}
+              {organizing && plan.folders.length > 0 && (
+                <ul className="import-folders" aria-label="Proposed folders">
+                  {plan.folders.map((f) => (
+                    <li key={f.kind} className={f.included ? "" : "off"}>
+                      <input type="checkbox" checked={f.included} aria-label={`Use the ${f.folder} folder`}
+                        onChange={(e) => setSkipKinds((k) => (e.target.checked ? k.filter((x) => x !== f.kind) : [...k, f.kind]))} />
+                      <input type="text" value={drafts[f.kind] ?? folderNames[f.kind] ?? f.suggested} disabled={!f.included} maxLength={64}
+                        aria-label={`Name for the ${f.suggested} folder`}
+                        onChange={(e) => setDrafts((d) => ({ ...d, [f.kind]: e.target.value }))}
+                        onBlur={() => renameFolder(f.kind, f.suggested)}
+                        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); renameFolder(f.kind, f.suggested); } }} />
+                      <span className="muted small-text">
+                        {f.count === 1 ? "1 login" : `${f.count} logins`}
+                        {f.included ? (f.exists ? ` · into your ${f.folder} folder` : " · new folder") : " · stay at the top level"}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
 
           {plan.skipped.length > 0 && (
             <details className="small-text">
