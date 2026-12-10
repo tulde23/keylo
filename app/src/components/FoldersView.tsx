@@ -601,7 +601,7 @@ export default function FoldersView(props: {
             <span className="muted small-text">{meta}{summaryOf(sel)?.appOnly ? " · Keylo app only" : ""}</span>
           </div>
           <span className="toolbar-gap" />
-          <button type="button" className="button small" onClick={() => void createFolder(sel)} disabled={busy}><FolderPlus size={14} /> New folder{sel ? " inside" : ""}</button>
+          <button type="button" className="button small" onClick={() => void createFolder(sel)} disabled={busy}><FolderPlus size={14} /> {sel ? "Add a sub-folder" : "New folder"}</button>
           {sel && (
             <>
               <button type="button" className="button small" onClick={() => setRenaming({ path: sel, draft: leaf(sel), isNew: false })}><Pencil size={14} /> Rename</button>
@@ -627,7 +627,7 @@ export default function FoldersView(props: {
             <p className="muted small-text">Drag secrets or folders here from the tree, or start one.</p>
             <div className="fm-empty-actions">
               <button type="button" className="button small" onClick={() => props.onNewSecret(sel || undefined)}><Plus size={14} /> New secret here</button>
-              <button type="button" className="button small" onClick={() => void createFolder(sel)}><FolderPlus size={14} /> New folder{sel ? " inside" : ""}</button>
+              <button type="button" className="button small" onClick={() => void createFolder(sel)}><FolderPlus size={14} /> {sel ? "Add a sub-folder" : "New folder"}</button>
             </div>
             {drag && over !== null && eq(over, sel) && <p className="fm-drop-hint">{dropText(drag, sel)}</p>}
           </div>
