@@ -42,7 +42,7 @@ recent secrets below.
 The folder list scrolls on its own, so the filter box stays at the top. A soft fade at the top or
 bottom edge means there's more to scroll. Subfolders start closed: open one with its arrow, or with
 the Right arrow key. Pinned folders come first. Right-click a folder for **Manage…** (opens it on the
-Folders page), **Add a sub-folder**, **Rename** and **Pin to the top**. **All folders** at the bottom
+Folders page), **Add a sub-folder**, **Rename** and **Pin to the top**. **Manage folders** at the bottom
 of the list opens the Folders page.
 
 With a folder open, **New** files the new secret in that folder; you can still change it.

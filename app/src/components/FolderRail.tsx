@@ -11,7 +11,7 @@ import { SECRETS_DRAG_TYPE } from "./HomeView";
  * it. A folder with an egress policy shows a globe. Collapses to an icon strip so search keeps the room.
  * The list scrolls on its own under the filter, fading at an edge while there's more past it; subfolders
  * start collapsed. Managing folders happens on the Folders page: a folder's right-click menu opens it
- * there, and "All folders" at the bottom opens the whole tree.
+ * there, and "Manage folders" at the bottom opens the whole tree.
  */
 export default function FolderRail(props: {
   categories: CategorySummary[];
@@ -119,7 +119,7 @@ export default function FolderRail(props: {
             </button>
           ))}
         </div>
-        <button className="rail-icon" title="All folders: organize them on the Folders page" aria-label="All folders" onClick={() => props.onManage(selected ?? "")}><FolderTree size={16} /></button>
+        <button className="rail-icon" title="Manage folders: organize them on the Folders page" aria-label="Manage folders" onClick={() => props.onManage(selected ?? "")}><FolderTree size={16} /></button>
       </aside>
     );
   }
@@ -158,7 +158,7 @@ export default function FolderRail(props: {
       </div>
       <button type="button" className="rail-all" onClick={() => props.onManage(selected ?? "")}
         title="Organize folders on the Folders page: add, rename, move, delete and set rules">
-        <FolderTree size={14} /> All folders <ArrowRight size={13} />
+        <FolderTree size={14} /> Manage folders <ArrowRight size={13} />
       </button>
       {menu && <ContextMenu x={menu.x} y={menu.y} label={`Folder ${leaf(menu.path)}`} items={menuItems(menu.path, menu.pinned)} onClose={() => setMenu(null)} />}
     </aside>
