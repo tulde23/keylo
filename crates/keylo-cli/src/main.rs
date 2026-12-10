@@ -555,11 +555,15 @@ fn list(c: &mut Context, args: &Args) -> CliResult<i32> {
         return Ok(0);
     }
     if secrets.is_empty() {
-        info(if !query.is_empty() || category.is_some() {
-            "No matching secrets."
-        } else {
-            "No secrets yet. Add one with 'keylo set NAME'."
-        });
+        if query.trim().is_empty() && category.is_none() {
+            info("No secrets yet. Add one with 'keylo set NAME'.");
+            return Ok(0);
+        }
+        let scope: Vec<_> = all.iter().filter(|s| category.as_deref().is_none_or(|c| s.category.as_deref().is_some_and(|sc| eq_ic(sc, c)))).cloned().collect();
+        match search::did_you_mean(&scope, &query) {
+            Some(close) => info(&format!("No matching secrets. Did you mean '{close}'?")),
+            None => info("No matching secrets."),
+        }
         return Ok(0);
     }
     let rows: Vec<Vec<String>> = secrets

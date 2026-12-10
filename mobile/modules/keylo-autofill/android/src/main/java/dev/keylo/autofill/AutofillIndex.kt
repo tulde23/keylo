@@ -14,8 +14,12 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** A login the service can offer by name: never its password. `sites`: its hosts' sites, by the Public Suffix List. */
-data class IndexedLogin(val name: String, val title: String, val username: String?, val hosts: List<String>, val apps: List<String>, val sites: List<String>)
+/**
+ * A login the service can offer by name: never its password. `sites`: its hosts' sites, by the Public
+ * Suffix List; `related`: other sites that share its login (keylo-core's related list: "live.com" for
+ * a microsoft.com login).
+ */
+data class IndexedLogin(val name: String, val title: String, val username: String?, val hosts: List<String>, val apps: List<String>, val sites: List<String>, val related: List<String> = emptyList())
 
 /** A login that fits a form. `possible`: only guessed from the app's package name, which any app can take. */
 data class IndexedMatch(val login: IndexedLogin, val possible: Boolean)
@@ -33,7 +37,8 @@ data class IndexedProfile(val name: String, val title: String, val values: Map<S
  *
  * Matching follows Vault.autofillMatches in crates/keylo-ffi/src/autofill.rs: the person's picks for
  * this site, or this app (its package and signing certificate), then the same address, the same site
- * (by the Public Suffix List), and a guess from the app's package (a possible match only).
+ * (by the Public Suffix List), a site that shares its login, and a guess from the app's package (a
+ * known app's site from the index, else read from the package: a possible match only).
  */
 object AutofillIndex {
   private const val TAG = "KeyloAutofill"
@@ -90,7 +95,7 @@ object AutofillIndex {
     FormMemory.clear(context)
   }
 
-  private class Index(val logins: List<IndexedLogin>, val picks: Map<String, List<String>>, val profiles: List<IndexedProfile>)
+  private class Index(val logins: List<IndexedLogin>, val picks: Map<String, List<String>>, val profiles: List<IndexedProfile>, val knownApps: Map<String, String>)
 
   private fun read(context: Context): Index? {
     if (!showsMatches(context)) return null
@@ -107,6 +112,7 @@ object AutofillIndex {
           apps = it.optJSONArray("apps").strings(),
           // Written by the Rust core; an index from before it had sites works them out here.
           sites = it.optJSONArray("sites").strings().ifEmpty { hosts.map(::siteOf).distinct() },
+          related = it.optJSONArray("related").strings(),
         )
       }
       val picks = json.optJSONArray("picks").objects().associate { it.getString("key") to it.optJSONArray("names").strings() }
@@ -117,7 +123,11 @@ object AutofillIndex {
           values = it.optJSONArray("values").objects().associate { v -> v.getString("field") to v.optString("value") }.filterValues { v -> v.isNotEmpty() },
         )
       }.filter { it.values.isNotEmpty() }
-      Index(logins, picks, profiles)
+      // Apps whose package doesn't read as their site ("com.infonow.bofa" → "bankofamerica.com").
+      val knownApps = (json.optJSONArray("knownApps") ?: json.optJSONArray("known_apps")).objects()
+        .associate { it.optString("package").lowercase() to it.optString("site") }
+        .filter { it.key.isNotEmpty() && it.value.isNotEmpty() }
+      Index(logins, picks, profiles, knownApps)
     } catch (e: Exception) {
       Log.w(TAG, "Couldn't read the autofill index", e)
       null
@@ -136,7 +146,7 @@ object AutofillIndex {
     val index = read(context) ?: return emptyList()
     val host = webDomain?.let(::hostOf)
     val pkg = packageName.trim().lowercase()
-    val guess = if (host == null) siteFromPackage(pkg) else null
+    val guess = if (host == null) index.knownApps[pkg] ?: siteFromPackage(pkg) else null
     val key = pickKey(host, pkg, cert)
     val chosen = key?.let { index.picks[it] }.orEmpty()
     val site = host?.let(::siteOf)
@@ -148,8 +158,9 @@ object AutofillIndex {
       if (host != null) {
         if (l.hosts.contains(host)) return 1 to 0
         if (l.sites.contains(site)) return 2 to 0
+        if (l.related.contains(site)) return 3 to 0
       }
-      if (guess != null && l.sites.contains(guess)) return 3 to 0
+      if (guess != null && (l.sites.contains(guess) || l.related.contains(guess))) return 4 to 0
       return null
     }
 
@@ -157,7 +168,7 @@ object AutofillIndex {
       .mapNotNull { l -> fit(l)?.let { l to it } }
       .sortedWith(compareBy({ it.second.first }, { it.second.second }, { it.first.title.lowercase() }))
       .take(limit)
-      .map { IndexedMatch(it.first, possible = it.second.first == 3) }
+      .map { IndexedMatch(it.first, possible = it.second.first == 4) }
   }
 
   /** Whether the person filled a login from Keylo into this app (its package and certificate) before. */

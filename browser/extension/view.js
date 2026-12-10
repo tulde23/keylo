@@ -297,10 +297,14 @@ const keyloView = (() => {
     if (!page.fillable) {
       parts.push(el("p", { className: "empty", textContent: page.insecure ? "This page isn't secure (http). Keylo never fills passwords on insecure pages." : "Keylo doesn't fill this kind of page." }));
     } else if (!logins.length && !(page.passkeys || []).length) {
-      parts.push(el("p", { className: "empty", textContent: `No logins for ${page.site || "this site"}. Keylo offers a login only on the site it's saved for.` }));
+      parts.push(el("p", { className: "empty", textContent: `No logins for ${page.site || "this site"}. Keylo offers a login on the site it's saved for, and on sites that share its sign-in.` }));
     } else {
       parts.push(el("div", { className: "lbl", textContent: page.warning ? "Logins Keylo won't fill here" : "For this site" }));
-      logins.forEach((login, i) => parts.push(row(login, { sub: login.blocked ? [login.username, login.site].filter(Boolean).join(" · ") : login.username || login.site || "", selected: i === 0, onpick: (e) => fill(login, e) })));
+      // A login saved for a site that shares its sign-in with this one (a Microsoft login on live.com) says so.
+      const subOf = (login) => login.blocked || login.related
+        ? [login.username, login.related ? `from ${login.site}` : login.site].filter(Boolean).join(" · ")
+        : login.username || login.site || "";
+      logins.forEach((login, i) => parts.push(row(login, { sub: subOf(login), selected: i === 0, onpick: (e) => fill(login, e) })));
       if (page.warning && page.warning.consentable) {
         const anyway = el("button", { className: "btn2 anyway", type: "button", textContent: "Fill anyway…", title: "Keylo asks you in its own window first" });
         anyway.onclick = (e) => {

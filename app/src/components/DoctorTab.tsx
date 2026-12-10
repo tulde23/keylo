@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from "react";
-import { AppWindow, Bot, Box, Check, Combine, RefreshCw, Server, Stethoscope } from "lucide-react";
-import { api, type DoctorGroup, type DoctorReport, type DoctorUser } from "../api";
+import { AppWindow, Bot, Box, Check, Combine, Globe, RefreshCw, Server, Stethoscope } from "lucide-react";
+import { api, type DoctorGroup, type DoctorReport, type DoctorUser, type NoWebsite } from "../api";
 import type { Run } from "../App";
 import InfoTip from "./InfoTip";
 import SlidePanel from "./SlidePanel";
@@ -236,6 +236,14 @@ export default function DoctorTab({ run, report, scanning, onScan, onReport, onO
             );
           })}
 
+          {report.noWebsite.length > 0 && (
+            <NoWebsiteSection key={report.checkedAt} list={report.noWebsite} run={run} onOpenSecret={onOpenSecret}
+              onDone={(names) => {
+                onReport({ ...report, noWebsite: report.noWebsite.filter((n) => !names.includes(n.name)) });
+                toast(names.length === 1 ? `Added a website to ${names[0]}.` : `Added websites to ${names.length} logins.`);
+              }} />
+          )}
+
           <p className="muted small-text">
             Also checked when you import: a row that matches a secret you have is never written over without your choice.
             {report.dismissed > 0 && ` ${report.dismissed} group${report.dismissed === 1 ? "" : "s"} you marked as not duplicates ${report.dismissed === 1 ? "is" : "are"} hidden.`}
@@ -249,6 +257,74 @@ export default function DoctorTab({ run, report, scanning, onScan, onReport, onO
         </>
       )}
     </main>
+  );
+}
+
+/**
+ * Logins with no website: autofill on the phones and in the browser never offers them. Keylo
+ * suggests a website from the name or folder ("Chase" → chase.com); check the ones to add, edit any,
+ * and add them all at once.
+ */
+function NoWebsiteSection({ list, run, onOpenSecret, onDone }: {
+  list: NoWebsite[];
+  run: Run;
+  onOpenSecret: (name: string) => void;
+  onDone: (names: string[]) => void;
+}) {
+  const [urls, setUrls] = useState<Record<string, string>>(() => Object.fromEntries(list.map((n) => [n.name, n.suggestedUrl ?? ""])));
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(list.filter((n) => n.suggestedUrl).map((n) => n.name)));
+  const [busy, setBusy] = useState(false);
+  const chosen = list.filter((n) => picked.has(n.name) && (urls[n.name] ?? "").trim());
+  const toggle = (name: string) => setPicked((p) => {
+    const next = new Set(p);
+    if (next.has(name)) next.delete(name); else next.add(name);
+    return next;
+  });
+  const add = async () => {
+    setBusy(true);
+    try {
+      const done = await run(() => api.doctorAddWebsites(chosen.map((n) => [n.name, urls[n.name].trim()] as [string, string])));
+      if (done && done.length) onDone(done);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="doctor-section" aria-label="Logins with no website">
+      <div className="doctor-section-head">
+        <h2>Logins with no website</h2>
+        <span className="doctor-chip check">Not offered by autofill</span>
+      </div>
+      <p className="muted small-text">
+        Autofill on your phone and in your browser offers a login only on its website. Keylo suggests one from the
+        name or folder. Check the ones to add, change any that are wrong, then add them all at once.
+      </p>
+      <ul className="doctor-list doctor-websites">
+        {list.map((n) => (
+          <li key={n.name} className="doctor-website-row">
+            <input type="checkbox" aria-label={`Add a website to ${n.name}`} checked={picked.has(n.name)} onChange={() => toggle(n.name)} />
+            <span className="doctor-row-text">
+              <button className="link-button doctor-col-name" onClick={() => onOpenSecret(n.name)} title={n.name}>{n.name}</button>
+              <small className="muted">{[n.username, n.suggestedSite ? `Looks like ${n.suggestedSite}` : "No suggestion: type its website"].filter(Boolean).join(" · ")}</small>
+            </span>
+            <span className="doctor-website-input">
+              <Globe size={14} aria-hidden />
+              <input type="url" value={urls[n.name] ?? ""} placeholder="https://example.com" spellCheck={false} aria-label={`Website for ${n.name}`}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setUrls((u) => ({ ...u, [n.name]: v }));
+                  if (v.trim() && !picked.has(n.name)) toggle(n.name);
+                }} />
+            </span>
+          </li>
+        ))}
+      </ul>
+      <div className="doctor-actions">
+        <button className="button primary" disabled={busy || chosen.length === 0} onClick={add}>
+          <Globe size={16} /> {busy ? "Adding…" : chosen.length === 1 ? "Add 1 website" : `Add ${chosen.length} websites`}
+        </button>
+      </div>
+    </section>
   );
 }
 

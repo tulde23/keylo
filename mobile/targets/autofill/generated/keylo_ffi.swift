@@ -1334,10 +1334,18 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func reprotectKey() throws 
     
     /**
-     * Secrets matching every word of `query` (name, folder, username, type, non-secret fields; never
-     * values; "type:login" and "cat:work" narrow), in `folder` or any folder under it.
+     * Secrets matching every word of `query`, best first (Keylo's forgiving search,
+     * keylo_core::search: name, folder, website, username, notes, type, non-secret fields; never
+     * values; nicknames like "amex" and small typos count; "type:login" and "cat:work" narrow), in
+     * `folder` or any folder under it. Without a query, every secret by path.
      */
     func search(query: String?, folder: String?) throws  -> [SecretSummary]
+    
+    /**
+     * When `query` finds nothing: a close query that finds something ("githbuu" → "github"), for
+     * "Did you mean …?". None when there's nothing close, or `query` already finds something.
+     */
+    func searchSuggestion(query: String, folder: String?) throws  -> String?
     
     /**
      * A secret's details and fields. Secret fields say only whether they're set.
@@ -1400,6 +1408,13 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func setActivityLocalOnly(on: Bool) throws 
     
     /**
+     * Saves the website (`domain`, only from a browser the phone verified) or the app (`app_id`) to
+     * a login the person picked from the closest matches, so it fits there next time. Its other
+     * addresses stay. Only Logins and Passwords.
+     */
+    func autofillAddSite(name: String, domain: String?, appId: String?) throws  -> SecretSummary
+    
+    /**
      * The details to fill from a Credit card. Any other type is refused. The app asks the person to
      * confirm it's them first.
      */
@@ -1410,6 +1425,15 @@ public protocol VaultProtocol: AnyObject, Sendable {
      * by name. Each with its brand and last four digits (read from the card: Keylo is unlocked).
      */
     func autofillCards(query: String?) throws  -> [AutofillCardChoice]
+    
+    /**
+     * When nothing fits the app or site: the logins closest to it by name, best first, at most 10,
+     * for the fill screen to offer instead of an empty list. Searched for (Keylo's forgiving
+     * search) by the site's name ("chase" for secure.chase.com, "Chase" from the catalog, the company
+     * that shares its login) and the app's name as the phone shows it (`app_label`). Only Logins
+     * and Passwords; nothing is filled until the person picks one.
+     */
+    func autofillClosest(domain: String?, appId: String?, appLabel: String?) throws  -> [SecretSummary]
     
     /**
      * What the phone's autofill service needs to offer logins by name under a form while Keylo is
@@ -1691,6 +1715,11 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func syncUsePath(path: String) throws 
     
     /**
+     * Adds each website to its login (after any it has), in one pass. Returns how many were added.
+     */
+    func addWebsites(websites: [WebsiteToAdd]) throws  -> UInt32
+    
+    /**
      * Writes an encrypted backup of everything to `path`, locked with `password`. The same format as
      * the desktop's, so it restores on a computer too. The app asks the person to authenticate first.
      */
@@ -1742,6 +1771,12 @@ public protocol VaultProtocol: AnyObject, Sendable {
      * When a backup was last made on this phone (milliseconds since 1970), if ever.
      */
     func lastBackupMs()  -> Int64?
+    
+    /**
+     * Logins and Passwords with no website (autofill never offers them), suggestions first, each
+     * with a suggested website when its name or folder names a known site. No values are read.
+     */
+    func loginsWithoutWebsite() throws  -> [NoWebsiteLogin]
     
     /**
      * Notes that a secret was opened, for the recent list.
@@ -1944,14 +1979,30 @@ open func reprotectKey()throws   {try rustCallWithError(FfiConverterTypeKeyloErr
 }
     
     /**
-     * Secrets matching every word of `query` (name, folder, username, type, non-secret fields; never
-     * values; "type:login" and "cat:work" narrow), in `folder` or any folder under it.
+     * Secrets matching every word of `query`, best first (Keylo's forgiving search,
+     * keylo_core::search: name, folder, website, username, notes, type, non-secret fields; never
+     * values; nicknames like "amex" and small typos count; "type:login" and "cat:work" narrow), in
+     * `folder` or any folder under it. Without a query, every secret by path.
      */
 open func search(query: String?, folder: String?)throws  -> [SecretSummary]  {
     return try  FfiConverterSequenceTypeSecretSummary.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
     uniffi_keylo_ffi_fn_method_vault_search(
             self.uniffiCloneHandle(),
         FfiConverterOptionString.lower(query),
+        FfiConverterOptionString.lower(folder),$0
+    )
+})
+}
+    
+    /**
+     * When `query` finds nothing: a close query that finds something ("githbuu" → "github"), for
+     * "Did you mean …?". None when there's nothing close, or `query` already finds something.
+     */
+open func searchSuggestion(query: String, folder: String?)throws  -> String?  {
+    return try  FfiConverterOptionString.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_search_suggestion(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(query),
         FfiConverterOptionString.lower(folder),$0
     )
 })
@@ -2102,6 +2153,22 @@ open func setActivityLocalOnly(on: Bool)throws   {try rustCallWithError(FfiConve
 }
     
     /**
+     * Saves the website (`domain`, only from a browser the phone verified) or the app (`app_id`) to
+     * a login the person picked from the closest matches, so it fits there next time. Its other
+     * addresses stay. Only Logins and Passwords.
+     */
+open func autofillAddSite(name: String, domain: String?, appId: String?)throws  -> SecretSummary  {
+    return try  FfiConverterTypeSecretSummary_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_autofill_add_site(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(name),
+        FfiConverterOptionString.lower(domain),
+        FfiConverterOptionString.lower(appId),$0
+    )
+})
+}
+    
+    /**
      * The details to fill from a Credit card. Any other type is refused. The app asks the person to
      * confirm it's them first.
      */
@@ -2123,6 +2190,24 @@ open func autofillCards(query: String?)throws  -> [AutofillCardChoice]  {
     uniffi_keylo_ffi_fn_method_vault_autofill_cards(
             self.uniffiCloneHandle(),
         FfiConverterOptionString.lower(query),$0
+    )
+})
+}
+    
+    /**
+     * When nothing fits the app or site: the logins closest to it by name, best first, at most 10,
+     * for the fill screen to offer instead of an empty list. Searched for (Keylo's forgiving
+     * search) by the site's name ("chase" for secure.chase.com, "Chase" from the catalog, the company
+     * that shares its login) and the app's name as the phone shows it (`app_label`). Only Logins
+     * and Passwords; nothing is filled until the person picks one.
+     */
+open func autofillClosest(domain: String?, appId: String?, appLabel: String?)throws  -> [SecretSummary]  {
+    return try  FfiConverterSequenceTypeSecretSummary.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_autofill_closest(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionString.lower(domain),
+        FfiConverterOptionString.lower(appId),
+        FfiConverterOptionString.lower(appLabel),$0
     )
 })
 }
@@ -2739,6 +2824,18 @@ open func syncUsePath(path: String)throws   {try rustCallWithError(FfiConverterT
 }
     
     /**
+     * Adds each website to its login (after any it has), in one pass. Returns how many were added.
+     */
+open func addWebsites(websites: [WebsiteToAdd])throws  -> UInt32  {
+    return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_add_websites(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceTypeWebsiteToAdd.lower(websites),$0
+    )
+})
+}
+    
+    /**
      * Writes an encrypted backup of everything to `path`, locked with `password`. The same format as
      * the desktop's, so it restores on a computer too. The app asks the person to authenticate first.
      */
@@ -2863,6 +2960,18 @@ open func importRun(path: String, folder: String?, replace: Bool)throws  -> Impo
 open func lastBackupMs() -> Int64?  {
     return try!  FfiConverterOptionInt64.lift(try! rustCall() {
     uniffi_keylo_ffi_fn_method_vault_last_backup_ms(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * Logins and Passwords with no website (autofill never offers them), suggestions first, each
+     * with a suggested website when its name or folder names a known site. No values are read.
+     */
+open func loginsWithoutWebsite()throws  -> [NoWebsiteLogin]  {
+    return try  FfiConverterSequenceTypeNoWebsiteLogin.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_logins_without_website(
             self.uniffiCloneHandle(),$0
     )
 })
@@ -3309,13 +3418,21 @@ public struct AutofillIndex: Equatable, Hashable {
     public var logins: [AutofillIndexLogin]
     public var picks: [AutofillIndexPick]
     public var profiles: [AutofillIndexProfile]
+    /**
+     * Apps whose package doesn't read as their site, for the guess from an app's package.
+     */
+    public var knownApps: [AutofillKnownApp]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(logins: [AutofillIndexLogin], picks: [AutofillIndexPick], profiles: [AutofillIndexProfile]) {
+    public init(logins: [AutofillIndexLogin], picks: [AutofillIndexPick], profiles: [AutofillIndexProfile], 
+        /**
+         * Apps whose package doesn't read as their site, for the guess from an app's package.
+         */knownApps: [AutofillKnownApp]) {
         self.logins = logins
         self.picks = picks
         self.profiles = profiles
+        self.knownApps = knownApps
     }
 
     
@@ -3336,7 +3453,8 @@ public struct FfiConverterTypeAutofillIndex: FfiConverterRustBuffer {
             try AutofillIndex(
                 logins: FfiConverterSequenceTypeAutofillIndexLogin.read(from: &buf), 
                 picks: FfiConverterSequenceTypeAutofillIndexPick.read(from: &buf), 
-                profiles: FfiConverterSequenceTypeAutofillIndexProfile.read(from: &buf)
+                profiles: FfiConverterSequenceTypeAutofillIndexProfile.read(from: &buf), 
+                knownApps: FfiConverterSequenceTypeAutofillKnownApp.read(from: &buf)
         )
     }
 
@@ -3344,6 +3462,7 @@ public struct FfiConverterTypeAutofillIndex: FfiConverterRustBuffer {
         FfiConverterSequenceTypeAutofillIndexLogin.write(value.logins, into: &buf)
         FfiConverterSequenceTypeAutofillIndexPick.write(value.picks, into: &buf)
         FfiConverterSequenceTypeAutofillIndexProfile.write(value.profiles, into: &buf)
+        FfiConverterSequenceTypeAutofillKnownApp.write(value.knownApps, into: &buf)
     }
 }
 
@@ -3384,6 +3503,11 @@ public struct AutofillIndexLogin: Equatable, Hashable {
      * phone groups a site's addresses the way [`Vault::autofill_matches`] does without its own copy.
      */
     public var sites: [String]
+    /**
+     * Other sites that share a login with `sites` (keylo_core::related: "live.com" for a
+     * microsoft.com login). Offered there below logins saved for the site itself; iOS registers each.
+     */
+    public var related: [String]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -3397,13 +3521,18 @@ public struct AutofillIndexLogin: Equatable, Hashable {
         /**
          * The sites of `hosts` ("gist.github.com" → "github.com"), by the Public Suffix List, so the
          * phone groups a site's addresses the way [`Vault::autofill_matches`] does without its own copy.
-         */sites: [String]) {
+         */sites: [String], 
+        /**
+         * Other sites that share a login with `sites` (keylo_core::related: "live.com" for a
+         * microsoft.com login). Offered there below logins saved for the site itself; iOS registers each.
+         */related: [String]) {
         self.name = name
         self.title = title
         self.username = username
         self.hosts = hosts
         self.apps = apps
         self.sites = sites
+        self.related = related
     }
 
     
@@ -3427,7 +3556,8 @@ public struct FfiConverterTypeAutofillIndexLogin: FfiConverterRustBuffer {
                 username: FfiConverterOptionString.read(from: &buf), 
                 hosts: FfiConverterSequenceString.read(from: &buf), 
                 apps: FfiConverterSequenceString.read(from: &buf), 
-                sites: FfiConverterSequenceString.read(from: &buf)
+                sites: FfiConverterSequenceString.read(from: &buf), 
+                related: FfiConverterSequenceString.read(from: &buf)
         )
     }
 
@@ -3438,6 +3568,7 @@ public struct FfiConverterTypeAutofillIndexLogin: FfiConverterRustBuffer {
         FfiConverterSequenceString.write(value.hosts, into: &buf)
         FfiConverterSequenceString.write(value.apps, into: &buf)
         FfiConverterSequenceString.write(value.sites, into: &buf)
+        FfiConverterSequenceString.write(value.related, into: &buf)
     }
 }
 
@@ -3574,6 +3705,65 @@ public func FfiConverterTypeAutofillIndexProfile_lift(_ buf: RustBuffer) throws 
 #endif
 public func FfiConverterTypeAutofillIndexProfile_lower(_ value: AutofillIndexProfile) -> RustBuffer {
     return FfiConverterTypeAutofillIndexProfile.lower(value)
+}
+
+
+/**
+ * An Android app whose package doesn't read as its website ("com.infonow.bofa" →
+ * "bankofamerica.com"), from keylo_core::related. Still only a possible match: any app can take a
+ * package name.
+ */
+public struct AutofillKnownApp: Equatable, Hashable {
+    public var package: String
+    public var site: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(package: String, site: String) {
+        self.package = package
+        self.site = site
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AutofillKnownApp: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAutofillKnownApp: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AutofillKnownApp {
+        return
+            try AutofillKnownApp(
+                package: FfiConverterString.read(from: &buf), 
+                site: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AutofillKnownApp, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.package, into: &buf)
+        FfiConverterString.write(value.site, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAutofillKnownApp_lift(_ buf: RustBuffer) throws -> AutofillKnownApp {
+    return try FfiConverterTypeAutofillKnownApp.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAutofillKnownApp_lower(_ value: AutofillKnownApp) -> RustBuffer {
+    return FfiConverterTypeAutofillKnownApp.lower(value)
 }
 
 
@@ -4952,6 +5142,86 @@ public func FfiConverterTypeMobileSettings_lift(_ buf: RustBuffer) throws -> Mob
 #endif
 public func FfiConverterTypeMobileSettings_lower(_ value: MobileSettings) -> RustBuffer {
     return FfiConverterTypeMobileSettings.lower(value)
+}
+
+
+/**
+ * A login autofill can't offer because it has no website, with the one Keylo suggests from its
+ * name or folder ("Chase" → https://chase.com).
+ */
+public struct NoWebsiteLogin: Equatable, Hashable {
+    public var name: String
+    public var title: String
+    public var folder: String?
+    public var username: String?
+    public var suggestedUrl: String?
+    /**
+     * The known site it names ("Chase").
+     */
+    public var suggestedSite: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(name: String, title: String, folder: String?, username: String?, suggestedUrl: String?, 
+        /**
+         * The known site it names ("Chase").
+         */suggestedSite: String?) {
+        self.name = name
+        self.title = title
+        self.folder = folder
+        self.username = username
+        self.suggestedUrl = suggestedUrl
+        self.suggestedSite = suggestedSite
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension NoWebsiteLogin: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNoWebsiteLogin: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NoWebsiteLogin {
+        return
+            try NoWebsiteLogin(
+                name: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                folder: FfiConverterOptionString.read(from: &buf), 
+                username: FfiConverterOptionString.read(from: &buf), 
+                suggestedUrl: FfiConverterOptionString.read(from: &buf), 
+                suggestedSite: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: NoWebsiteLogin, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterOptionString.write(value.folder, into: &buf)
+        FfiConverterOptionString.write(value.username, into: &buf)
+        FfiConverterOptionString.write(value.suggestedUrl, into: &buf)
+        FfiConverterOptionString.write(value.suggestedSite, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNoWebsiteLogin_lift(_ buf: RustBuffer) throws -> NoWebsiteLogin {
+    return try FfiConverterTypeNoWebsiteLogin.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNoWebsiteLogin_lower(_ value: NoWebsiteLogin) -> RustBuffer {
+    return FfiConverterTypeNoWebsiteLogin.lower(value)
 }
 
 
@@ -6942,6 +7212,63 @@ public func FfiConverterTypeVaultStatus_lower(_ value: VaultStatus) -> RustBuffe
     return FfiConverterTypeVaultStatus.lower(value)
 }
 
+
+/**
+ * A website to add to a login.
+ */
+public struct WebsiteToAdd: Equatable, Hashable {
+    public var name: String
+    public var url: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(name: String, url: String) {
+        self.name = name
+        self.url = url
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension WebsiteToAdd: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeWebsiteToAdd: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> WebsiteToAdd {
+        return
+            try WebsiteToAdd(
+                name: FfiConverterString.read(from: &buf), 
+                url: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: WebsiteToAdd, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.url, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeWebsiteToAdd_lift(_ buf: RustBuffer) throws -> WebsiteToAdd {
+    return try FfiConverterTypeWebsiteToAdd.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeWebsiteToAdd_lower(_ value: WebsiteToAdd) -> RustBuffer {
+    return FfiConverterTypeWebsiteToAdd.lower(value)
+}
+
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 /**
@@ -7714,6 +8041,31 @@ fileprivate struct FfiConverterSequenceTypeAutofillIndexProfile: FfiConverterRus
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeAutofillKnownApp: FfiConverterRustBuffer {
+    typealias SwiftType = [AutofillKnownApp]
+
+    public static func write(_ value: [AutofillKnownApp], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAutofillKnownApp.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [AutofillKnownApp] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [AutofillKnownApp]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAutofillKnownApp.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeAutofillMatch: FfiConverterRustBuffer {
     typealias SwiftType = [AutofillMatch]
 
@@ -7964,6 +8316,31 @@ fileprivate struct FfiConverterSequenceTypeImportSkipped: FfiConverterRustBuffer
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeNoWebsiteLogin: FfiConverterRustBuffer {
+    typealias SwiftType = [NoWebsiteLogin]
+
+    public static func write(_ value: [NoWebsiteLogin], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeNoWebsiteLogin.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [NoWebsiteLogin] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [NoWebsiteLogin]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeNoWebsiteLogin.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypePasskeyEntry: FfiConverterRustBuffer {
     typealias SwiftType = [PasskeyEntry]
 
@@ -8164,6 +8541,31 @@ fileprivate struct FfiConverterSequenceTypeTypeFieldDraft: FfiConverterRustBuffe
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeWebsiteToAdd: FfiConverterRustBuffer {
+    typealias SwiftType = [WebsiteToAdd]
+
+    public static func write(_ value: [WebsiteToAdd], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeWebsiteToAdd.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [WebsiteToAdd] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [WebsiteToAdd]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeWebsiteToAdd.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceSequenceTypeHealthFinding: FfiConverterRustBuffer {
     typealias SwiftType = [[HealthFinding]]
 
@@ -8314,7 +8716,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_reprotect_key() != 46529) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_keylo_ffi_checksum_method_vault_search() != 738) {
+    if (uniffi_keylo_ffi_checksum_method_vault_search() != 16774) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_search_suggestion() != 35963) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_secret() != 57096) {
@@ -8356,10 +8761,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_set_activity_local_only() != 23025) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_keylo_ffi_checksum_method_vault_autofill_add_site() != 53841) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_keylo_ffi_checksum_method_vault_autofill_card() != 11651) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_autofill_cards() != 59726) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_autofill_closest() != 10499) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_autofill_index() != 41833) {
@@ -8500,6 +8911,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_sync_use_path() != 25239) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_keylo_ffi_checksum_method_vault_add_websites() != 644) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_keylo_ffi_checksum_method_vault_backup_create() != 27374) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -8528,6 +8942,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_last_backup_ms() != 20432) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_logins_without_website() != 5834) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_opened() != 77) {

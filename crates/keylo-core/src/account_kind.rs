@@ -300,9 +300,28 @@ pub fn suggest_site(path: &str) -> Option<&'static Site> {
         if squashed.len() < 3 {
             continue;
         }
-        let found = sites().iter().find(|s| site_names(s).any(|n| n.len() >= 3 && n == squashed && !GENERIC_NAMES.contains(&n.as_str())));
+        let usable = |n: &String| n.len() >= 3 && !GENERIC_NAMES.contains(&n.as_str());
+        let found = sites().iter().find(|s| site_names(s).any(|n| usable(&n) && n == squashed));
         if found.is_some() {
             return found;
+        }
+        // A site named by some of its words ("Chase checking", "My Bank of America card"): the
+        // longest run of words that is a site's name wins.
+        let w = words(seg);
+        let mut best: Option<(usize, &'static Site)> = None;
+        for i in 0..w.len() {
+            for j in (i + 1)..=w.len() {
+                let run: String = w[i..j].concat();
+                if run.len() < 3 || best.is_some_and(|(len, _)| run.len() <= len) {
+                    continue;
+                }
+                if let Some(site) = sites().iter().find(|s| site_names(s).any(|n| usable(&n) && n == run)) {
+                    best = Some((run.len(), site));
+                }
+            }
+        }
+        if let Some((_, site)) = best {
+            return Some(site);
         }
     }
     None
@@ -724,6 +743,8 @@ pub(crate) mod tests {
         assert_eq!(site("Bofa"), Some("bankofamerica.com"));
         assert_eq!(site("Amex"), Some("americanexpress.com"));
         assert_eq!(site("Chase/joint checking"), Some("chase.com"), "a folder names the site");
+        assert_eq!(site("Chase checking"), Some("chase.com"));
+        assert_eq!(site("My Bank of America card"), Some("bankofamerica.com"), "the longest name wins");
         assert_eq!(site("Dev/github.com"), Some("github.com"));
         assert_eq!(site("Work/login"), None);
         assert_eq!(site("Banking/joint"), None);

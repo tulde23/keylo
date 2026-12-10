@@ -392,9 +392,19 @@ const DEFINITIONS = {
       ret: FfiType.RustBuffer,
       hasRustCallStatus: true,
     },
+    "uniffi_keylo_ffi_fn_method_vault_add_websites": {
+      args: [FfiType.Handle, FfiType.RustBuffer],
+      ret: FfiType.UInt32,
+      hasRustCallStatus: true,
+    },
     "uniffi_keylo_ffi_fn_method_vault_apply_held_change": {
       args: [FfiType.Handle, FfiType.RustBuffer],
       ret: FfiType.Void,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_autofill_add_site": {
+      args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer, FfiType.RustBuffer],
+      ret: FfiType.RustBuffer,
       hasRustCallStatus: true,
     },
     "uniffi_keylo_ffi_fn_method_vault_autofill_card": {
@@ -404,6 +414,11 @@ const DEFINITIONS = {
     },
     "uniffi_keylo_ffi_fn_method_vault_autofill_cards": {
       args: [FfiType.Handle, FfiType.RustBuffer],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_autofill_closest": {
+      args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer, FfiType.RustBuffer],
       ret: FfiType.RustBuffer,
       hasRustCallStatus: true,
     },
@@ -537,6 +552,11 @@ const DEFINITIONS = {
       ret: FfiType.Void,
       hasRustCallStatus: true,
     },
+    "uniffi_keylo_ffi_fn_method_vault_logins_without_website": {
+      args: [FfiType.Handle],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
     "uniffi_keylo_ffi_fn_method_vault_opened": {
       args: [FfiType.Handle, FfiType.RustBuffer],
       ret: FfiType.Void,
@@ -623,6 +643,11 @@ const DEFINITIONS = {
       hasRustCallStatus: true,
     },
     "uniffi_keylo_ffi_fn_method_vault_search": {
+      args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_search_suggestion": {
       args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer],
       ret: FfiType.RustBuffer,
       hasRustCallStatus: true,
@@ -897,7 +922,17 @@ const DEFINITIONS = {
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
     },
+    "uniffi_keylo_ffi_checksum_method_vault_add_websites": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
     "uniffi_keylo_ffi_checksum_method_vault_apply_held_change": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_autofill_add_site": {
       args: [],
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
@@ -908,6 +943,11 @@ const DEFINITIONS = {
       hasRustCallStatus: false,
     },
     "uniffi_keylo_ffi_checksum_method_vault_autofill_cards": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_autofill_closest": {
       args: [],
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
@@ -1042,6 +1082,11 @@ const DEFINITIONS = {
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
     },
+    "uniffi_keylo_ffi_checksum_method_vault_logins_without_website": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
     "uniffi_keylo_ffi_checksum_method_vault_opened": {
       args: [],
       ret: FfiType.UInt16,
@@ -1128,6 +1173,11 @@ const DEFINITIONS = {
       hasRustCallStatus: false,
     },
     "uniffi_keylo_ffi_checksum_method_vault_search": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_search_suggestion": {
       args: [],
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
@@ -1498,9 +1548,12 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_fn_method_vault_activity_alerts(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_activity_local_only(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): number;
     uniffi_keylo_ffi_fn_method_vault_add(uniffiSelf: bigint, input: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_add_websites(uniffiSelf: bigint, websites: Uint8Array, uniffi_out_err: UniffiRustCallStatus): number;
     uniffi_keylo_ffi_fn_method_vault_apply_held_change(uniffiSelf: bigint, id: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
+    uniffi_keylo_ffi_fn_method_vault_autofill_add_site(uniffiSelf: bigint, name: Uint8Array, domain: Uint8Array, appId: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_autofill_card(uniffiSelf: bigint, name: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_autofill_cards(uniffiSelf: bigint, query: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_autofill_closest(uniffiSelf: bigint, domain: Uint8Array, appId: Uint8Array, appLabel: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_autofill_index(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_autofill_matches(uniffiSelf: bigint, domain: Uint8Array, appId: Uint8Array, appCert: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_autofill_remember(uniffiSelf: bigint, name: Uint8Array, domain: Uint8Array, appId: Uint8Array, appCert: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
@@ -1527,6 +1580,7 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_fn_method_vault_last_backup_ms(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_list(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_lock(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): void;
+    uniffi_keylo_ffi_fn_method_vault_logins_without_website(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_opened(uniffiSelf: bigint, name: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_keylo_ffi_fn_method_vault_passkey_assert(uniffiSelf: bigint, name: Uint8Array, rpId: Uint8Array, clientDataHash: Uint8Array, allow: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_passkey_caller_trusted(uniffiSelf: bigint, rpId: Uint8Array, caller: Uint8Array, uniffi_out_err: UniffiRustCallStatus): number;
@@ -1545,6 +1599,7 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_fn_method_vault_resolve_conflict(uniffiSelf: bigint, copy: Uint8Array, keepCopy: number, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_keylo_ffi_fn_method_vault_save_type(uniffiSelf: bigint, id: Uint8Array, draft: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_search(uniffiSelf: bigint, query: Uint8Array, folder: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_search_suggestion(uniffiSelf: bigint, query: Uint8Array, folder: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_secret(uniffiSelf: bigint, name: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_secret_style(uniffiSelf: bigint, name: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_secret_visibility(uniffiSelf: bigint, name: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
@@ -1599,9 +1654,12 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_checksum_method_vault_activity_alerts(): number;
     uniffi_keylo_ffi_checksum_method_vault_activity_local_only(): number;
     uniffi_keylo_ffi_checksum_method_vault_add(): number;
+    uniffi_keylo_ffi_checksum_method_vault_add_websites(): number;
     uniffi_keylo_ffi_checksum_method_vault_apply_held_change(): number;
+    uniffi_keylo_ffi_checksum_method_vault_autofill_add_site(): number;
     uniffi_keylo_ffi_checksum_method_vault_autofill_card(): number;
     uniffi_keylo_ffi_checksum_method_vault_autofill_cards(): number;
+    uniffi_keylo_ffi_checksum_method_vault_autofill_closest(): number;
     uniffi_keylo_ffi_checksum_method_vault_autofill_index(): number;
     uniffi_keylo_ffi_checksum_method_vault_autofill_matches(): number;
     uniffi_keylo_ffi_checksum_method_vault_autofill_remember(): number;
@@ -1628,6 +1686,7 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_checksum_method_vault_last_backup_ms(): number;
     uniffi_keylo_ffi_checksum_method_vault_list(): number;
     uniffi_keylo_ffi_checksum_method_vault_lock(): number;
+    uniffi_keylo_ffi_checksum_method_vault_logins_without_website(): number;
     uniffi_keylo_ffi_checksum_method_vault_opened(): number;
     uniffi_keylo_ffi_checksum_method_vault_passkey_assert(): number;
     uniffi_keylo_ffi_checksum_method_vault_passkey_caller_trusted(): number;
@@ -1646,6 +1705,7 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_checksum_method_vault_resolve_conflict(): number;
     uniffi_keylo_ffi_checksum_method_vault_save_type(): number;
     uniffi_keylo_ffi_checksum_method_vault_search(): number;
+    uniffi_keylo_ffi_checksum_method_vault_search_suggestion(): number;
     uniffi_keylo_ffi_checksum_method_vault_secret(): number;
     uniffi_keylo_ffi_checksum_method_vault_secret_style(): number;
     uniffi_keylo_ffi_checksum_method_vault_secret_visibility(): number;

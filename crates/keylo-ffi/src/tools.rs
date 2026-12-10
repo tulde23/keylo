@@ -170,8 +170,49 @@ pub(crate) fn conflict_of(name: &str) -> Option<(String, String, String)> {
     (shape && !base.is_empty() && !device.is_empty()).then(|| (base.to_string(), device.to_string(), when.to_string()))
 }
 
+/// A login autofill can't offer because it has no website, with the one Keylo suggests from its
+/// name or folder ("Chase" → https://chase.com).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct NoWebsiteLogin {
+    pub name: String,
+    pub title: String,
+    pub folder: Option<String>,
+    pub username: Option<String>,
+    pub suggested_url: Option<String>,
+    /// The known site it names ("Chase").
+    pub suggested_site: Option<String>,
+}
+
+/// A website to add to a login.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct WebsiteToAdd {
+    pub name: String,
+    pub url: String,
+}
+
 #[uniffi::export]
 impl Vault {
+    // -- logins with no website -------------------------------------------------------------
+
+    /// Logins and Passwords with no website (autofill never offers them), suggestions first, each
+    /// with a suggested website when its name or folder names a known site. No values are read.
+    pub fn logins_without_website(&self) -> Result<Vec<NoWebsiteLogin>> {
+        ensure_unlocked()?;
+        let types = SecretTypeCatalog::in_dir(&self.dir).all()?;
+        Ok(keylo_core::doctor::no_website(&self.store.list()?, &types)
+            .into_iter()
+            .map(|n| NoWebsiteLogin { name: n.name, title: n.leaf, folder: n.folder, username: n.username, suggested_url: n.suggested_url, suggested_site: n.suggested_site })
+            .collect())
+    }
+
+    /// Adds each website to its login (after any it has), in one pass. Returns how many were added.
+    pub fn add_websites(&self, websites: Vec<WebsiteToAdd>) -> Result<u32> {
+        ensure_unlocked()?;
+        let pairs: Vec<(String, String)> = websites.into_iter().map(|w| (w.name, w.url)).collect();
+        let done = keylo_core::doctor::add_websites(&self.store, &SecretTypeCatalog::in_dir(&self.dir), &pairs)?;
+        Ok(done.len() as u32)
+    }
+
     // -- pinned and recent ------------------------------------------------------------------
 
     /// Pinned secrets, in the order they were pinned. Names that no longer exist are left out.
