@@ -126,6 +126,8 @@ fn main() {
             commands::plan_move,
             commands::move_secrets,
             commands::delete_category,
+            commands::plan_dissolve_category,
+            commands::dissolve_category,
             commands::reveal,
             commands::copy_field,
             commands::copy_sensitive,

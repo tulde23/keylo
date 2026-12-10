@@ -72,22 +72,33 @@ export function IconTile({ icon, color, size = 36, fallback }: {
 
 // ---------------------------------------------------------------------------- toasts
 
-type Toast = { id: number; text: string; error?: boolean };
-const ToastContext = createContext<(text: string, error?: boolean) => void>(() => {});
+/** A button on a toast, such as Undo. */
+export type ToastAction = { label: string; run: () => void; hint?: string };
+type Toast = { id: number; text: string; error?: boolean; action?: ToastAction };
+const ToastContext = createContext<(text: string, error?: boolean, action?: ToastAction) => void>(() => {});
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const show = useCallback((text: string, error = false) => {
+  const show = useCallback((text: string, error = false, action?: ToastAction) => {
     const id = Date.now() + Math.random();
-    setToasts((t) => [...t, { id, text, error }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), error ? 6000 : 3000);
+    // A toast you can act on (Undo) replaces any earlier one: only the latest change can be undone there.
+    setToasts((t) => [...(action ? t.filter((x) => !x.action) : t), { id, text, error, action }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), action ? 8000 : error ? 6000 : 3000);
   }, []);
+  const dismiss = (id: number) => setToasts((t) => t.filter((x) => x.id !== id));
   return (
     <ToastContext.Provider value={show}>
       {children}
       <div className="toasts" role="status" aria-live="polite">
         {toasts.map((t) => (
-          <div key={t.id} className={`toast${t.error ? " toast-error" : ""}`}>{t.text}</div>
+          <div key={t.id} className={`toast${t.error ? " toast-error" : ""}${t.action ? " toast-with-action" : ""}`}>
+            <span>{t.text}</span>
+            {t.action && (
+              <button type="button" className="toast-action" onClick={() => { dismiss(t.id); t.action!.run(); }}>
+                {t.action.label}{t.action.hint && <kbd>{t.action.hint}</kbd>}
+              </button>
+            )}
+          </div>
         ))}
       </div>
     </ToastContext.Provider>

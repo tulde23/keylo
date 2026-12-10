@@ -1129,7 +1129,9 @@ pub async fn move_secrets(window: WebviewWindow, state: State<'_, AppState>, inp
 }
 
 /// Deletes a category: its secrets move to `move_to` (None: uncategorized) or, with
-/// `delete_secrets`, are deleted (which always asks for the identity check).
+/// `delete_secrets`, are deleted with every subfolder (which always asks for the identity check; the
+/// core also clears their pins and recent uses). To keep what's inside by moving it up a level, see
+/// [`dissolve_category`].
 #[tauri::command]
 pub async fn delete_category(
     window: WebviewWindow,
@@ -1146,16 +1148,63 @@ pub async fn delete_category(
         ensure(&window, &state, "Unlock Keylo", false).await?;
     }
     let store = SecretStore::default();
-    let doomed: Vec<String> = if delete_secrets {
-        store.list().map_err(err)?.into_iter().filter(|s| s.category.as_deref().is_some_and(|c| eq_ic(c, &name))).map(|s| s.name).collect()
-    } else {
-        vec![]
-    };
     CategoryCatalog::default().delete(&store, &name, move_to.as_deref().filter(|m| !m.trim().is_empty()), delete_secrets).map_err(err)?;
-    if !doomed.is_empty() {
-        let _ = Activity::default().removed(&doomed);
-    }
     categories(state).await
+}
+
+/// What deleting a folder while keeping what's inside would move (its secrets and subfolders go up
+/// to its parent). Changes nothing. Errors as the delete would (a name already taken up there).
+#[tauri::command]
+pub async fn plan_dissolve_category(state: State<'_, AppState>, name: String) -> Res<relocate::Plan> {
+    require_unlocked(&state)?;
+    let store = SecretStore::default();
+    let dir = paths::data_dir();
+    let request = CategoryCatalog::in_dir(&dir).dissolve_request(&store.list().map_err(err)?, &name).map_err(err)?;
+    relocate::Relocator::new(&store, &dir).plan(&request).map_err(err)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DissolveResultDto {
+    categories: Vec<CategorySummary>,
+    /// The secrets that moved, `(old, new)`.
+    moved: Vec<(String, String)>,
+    /// The subfolders that moved up, `(old, new)`.
+    folders: Vec<(String, String)>,
+    references: relocate::References,
+    warnings: Vec<String>,
+}
+
+/// Deletes a folder but keeps what's inside: its secrets and subfolders move up to its parent (the
+/// top level for a top-level folder), keeping the structure below them. References follow, as for
+/// any move. Asks for approval when signed rules change (the folder had rules, or moving changes
+/// them), else the unlock.
+#[tauri::command]
+pub async fn dissolve_category(window: WebviewWindow, state: State<'_, AppState>, name: String) -> Res<DissolveResultDto> {
+    require_unlocked(&state)?;
+    let store = SecretStore::default();
+    let dir = paths::data_dir();
+    let catalog = CategoryCatalog::in_dir(&dir);
+    let request = catalog.dissolve_request(&store.list().map_err(err)?, &name).map_err(err)?;
+    let relocator = relocate::Relocator::new(&store, &dir).audited("you (app)");
+    let plan = relocator.plan(&request).map_err(err)?;
+    if plan.needs_approval || catalog.has_policy_under(&name) {
+        confirm(&window, &format!("Keylo: delete folder '{name}' and move what's in it up a level")).await?;
+    } else {
+        ensure(&window, &state, "Unlock Keylo", false).await?;
+    }
+    let audit = keylo_core::changes::Batch::begin(&dir, "folder-delete");
+    let outcome = relocator.apply(&plan).map_err(err)?;
+    for w in &outcome.warnings {
+        keylo_core::diag::warn("move", w.clone());
+    }
+    let outcome = outcome.into_result().map_err(err)?;
+    let mut catalog = CategoryCatalog::in_dir(&dir);
+    catalog.forget(&name).map_err(err)?;
+    audit.note(keylo_core::changes::Change::new("folder-delete").folder(&name));
+    audit.finish();
+    let folders = plan.folders.clone();
+    Ok(DissolveResultDto { categories: categories(state).await?, moved: outcome.moved, folders, references: outcome.references, warnings: outcome.warnings })
 }
 
 // ---------------------------------------------------------------------------- settings

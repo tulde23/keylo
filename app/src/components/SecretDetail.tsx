@@ -288,7 +288,7 @@ export default function SecretDetail(props: {
           )
         )}
         <span className="toolbar-gap" />
-        <button className="icon-button" onClick={togglePin} title={secret.pinned ? "Unpin" : "Pin to Home"} aria-label={secret.pinned ? "Unpin" : "Pin"}>
+        <button className="icon-button" onClick={togglePin} title={secret.pinned ? "Unpin" : "Pin to the top of Secrets"} aria-label={secret.pinned ? "Unpin" : "Pin"}>
           {secret.pinned ? <PinOff size={18} /> : <Pin size={18} />}
         </button>
         <button className="icon-button danger" onClick={() => setConfirmDelete(true)} title="Delete" aria-label="Delete">

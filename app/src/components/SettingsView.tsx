@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { PAGE_PURPOSE } from "./TopBar";
 import { Check, Clock, Fingerprint, Folder, FolderSync, Globe, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Settings2, Shapes, ShieldCheck, ShieldOff, Stethoscope, Terminal, TerminalSquare, type LucideIcon } from "lucide-react";
 import InfoTip from "./InfoTip";
 import { api, type CategorySummary, type ClaudeStatus, type AccessKey, type AppInfo, type ChangePolicy, type KeyInput, type KeyScope, type Secret, type SecretType, type Settings } from "../api";
@@ -117,6 +118,7 @@ export default function SettingsView(props: {
     <div className="settings-view" role="region" aria-label="Settings">
       <nav className="settings-tabs" role="tablist" aria-orientation="vertical" aria-label="Settings sections">
         <h2><Settings2 size={18} /> Settings</h2>
+        <p className="page-purpose">{PAGE_PURPOSE.settings}</p>
         {tabs.map((t) => (
           <button key={t.id} role="tab" aria-selected={tab === t.id} className={`settings-tab${tab === t.id ? " active" : ""}`}
             onClick={() => setTab(t.id)}>

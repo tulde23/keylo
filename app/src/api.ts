@@ -284,6 +284,16 @@ export interface MoveResult {
   warnings: string[];
 }
 
+/** A folder deleted with its contents kept: what moved up a level. */
+export interface DissolveResult {
+  categories: CategorySummary[];
+  moved: [string, string][];
+  /** The subfolders that moved up, `[old, new]`. */
+  folders: [string, string][];
+  references: MoveReferences;
+  warnings: string[];
+}
+
 /** The longest folder description, in characters (matches the core). */
 export const MAX_FOLDER_DESCRIPTION = 280;
 
@@ -1044,7 +1054,8 @@ export interface PolicyStatus {
   /** How Keylo's settings are protected, in words. */
   protection: string;
   strength: "basic" | "presence";
-  documents: { name: string; status: PolicyDocStatus }[];
+  /** `fromSync`: the device a held (looser) change came from, when it came by sync. */
+  documents: { name: string; status: PolicyDocStatus; fromSync?: string }[];
   /** Documents changed outside Keylo (status restored or untrusted). */
   tampered: string[];
   /** Secrets whose rules were changed outside Keylo (empty while locked). */
@@ -1195,6 +1206,10 @@ export const api = {
   moveSecrets: (input: MoveInput) => invoke<MoveResult>("move_secrets", { input }),
   deleteCategory: (name: string, moveTo: string | null, deleteSecrets: boolean) =>
     invoke<CategorySummary[]>("delete_category", { name, moveTo, deleteSecrets }),
+  /** What deleting a folder but keeping what's inside would move (up to its parent). */
+  planDissolveCategory: (name: string) => invoke<MovePlan>("plan_dissolve_category", { name }),
+  /** Deletes a folder, moving its secrets and subfolders up to its parent. */
+  dissolveCategory: (name: string) => invoke<DissolveResult>("dissolve_category", { name }),
   settings: () => invoke<Settings>("settings"),
   saveSettings: (settings: Settings) => invoke<Settings>("save_settings", { settings }),
   keys: () => invoke<AccessKey[]>("access_keys"),

@@ -3,8 +3,8 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, LOCKED, message, type AppInfo, type CategorySummary, type PostureReport, type RecentUse, type Secret, type SecretType, type Status } from "./api";
-import CategoryManager from "./components/CategoryManager";
 import FolderRail from "./components/FolderRail";
+import FoldersView, { type FoldersFocus } from "./components/FoldersView";
 import ImportPanel from "./components/ImportPanel";
 import LinkPanel from "./components/LinkPanel";
 import LockScreen from "./components/LockScreen";
@@ -61,7 +61,9 @@ function Shell() {
   const [selected, setSelected] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing>(null);
   const [categories, setCategories] = useState<CategorySummary[]>([]);
-  const [managingCategories, setManagingCategories] = useState(false);
+  // The Folders page: which folder it opens at (and what to start there), and the one open now.
+  const [foldersFocus, setFoldersFocus] = useState<FoldersFocus | null>(null);
+  const [foldersSel, setFoldersSel] = useState("");
   const [moving, setMoving] = useState<MoveSubject | null>(null);
   const [railCollapsed, setRailCollapsed] = useState(() => {
     try { return localStorage.getItem("keylo.folderRail") === "collapsed"; } catch { return false; }
@@ -370,6 +372,12 @@ function Shell() {
     setStatus(await api.status());
   };
 
+  const openFolders = (path: string, action?: "new" | "rename") => {
+    setFoldersFocus({ path, action, nonce: Date.now() });
+    setView("folders");
+    setQuery("");
+    setSelected(null);
+  };
   const isSecretsView = view === "home" || view === "all" || view.startsWith("cat:") || view.startsWith("type:");
   const railFolder = view.startsWith("cat:") ? view.slice(4) : null;
   const newSecret = () => setEditing({ secret: null, values: null, folder: railFolder ?? undefined });
@@ -416,6 +424,8 @@ function Shell() {
       <TopBar
         onHome={() => { setView("home"); setQuery(""); setSelected(null); }}
         homeActive={isSecretsView}
+        onFolders={() => openFolders(view === "folders" ? foldersSel : railFolder ?? "")}
+        foldersActive={view === "folders"}
         onNew={newSecret}
         onImport={async (folder) => {
           const picked = await run(() => api.pickImport(folder));
@@ -469,7 +479,8 @@ function Shell() {
             totalSecrets={secrets.length}
             selected={railFolder}
             onSelect={selectFolder}
-            onManage={() => setManagingCategories(true)}
+            onManage={openFolders}
+            onTogglePin={toggleFolderPin}
             collapsed={railCollapsed}
             onToggleCollapse={toggleRail}
             onDropSecrets={(names, folder) => setMoving({ kind: "secrets", names, target: folder })}
@@ -495,6 +506,24 @@ function Shell() {
             run={run}
             onCategoriesChanged={setCategories}
             onMoveSecrets={(names) => setMoving({ kind: "secrets", names })}
+            onManageFolder={(path) => openFolders(path)}
+          />
+        ) : view === "folders" ? (
+          <FoldersView
+            info={info}
+            categories={categories}
+            secrets={secrets}
+            recent={recent}
+            typeOf={typeOf}
+            categoryOf={categoryOf}
+            run={run}
+            focus={foldersFocus}
+            refresh={refresh}
+            onCategoriesChanged={setCategories}
+            onOpenSecret={setSelected}
+            onNewSecret={(folder) => setEditing({ secret: null, values: null, folder })}
+            onOpenSyncSettings={() => openSettings("sync")}
+            onSelected={setFoldersSel}
           />
         ) : view === "agents" ? (
           <AgentsView info={info} secrets={secrets} types={types} categories={categories} categoryOf={categoryOf} run={run} version={dataVersion} launch={launch} onApps={() => go("apps")} onLock={lock} focus={agentsFocus} />
@@ -548,6 +577,7 @@ function Shell() {
       <Footer info={info} posture={posture}
         secretCount={secrets.length} folderCount={categories.length} todayUses={todayUses}
         onSecrets={() => { setView("home"); setQuery(""); setSelected(null); }}
+        onFolders={() => openFolders(view === "folders" ? foldersSel : railFolder ?? "")}
         onActivity={() => showSecurity("activity")}
         onOpenSecurity={() => showSecurity()} onOpenAbout={() => openSettings("about")} onOpenSync={() => openSettings("sync")} />
       {editing && (
@@ -616,19 +646,6 @@ function Shell() {
       )}
       {paletteOpen && <CommandPalette secrets={secrets} actions={paletteActions} verifier={info.verifierName} onClose={() => setPaletteOpen(false)} />}
       {dropping && <div className="drop-overlay"><div>Drop files or folders to import them</div></div>}
-      {managingCategories && (
-        <CategoryManager
-          categories={categories}
-          run={run}
-          onChanged={(cats) => {
-            setCategories(cats);
-            run(refresh);
-            // A category renamed or deleted while it's the current view: go to everything.
-            if (view.startsWith("cat:") && !cats.some((c) => c.name === view.slice(4))) setView("all");
-          }}
-          onClose={() => setManagingCategories(false)}
-        />
-      )}
     </div>
     {introLeaving && <VaultLoading info={info} leaving />}
     </>

@@ -514,13 +514,20 @@ impl CategoryCatalog {
         // One audit entry for the folder and every secret deleted with it (moves are their own).
         let audit = crate::changes::Batch::begin(&self.dir(), "folder-delete");
         let affected = if delete_secrets {
-            let mut n = 0;
+            // Every secret at or under the folder, subfolders included, and their pins and recent
+            // uses with them.
+            let mut gone: Vec<String> = Vec::new();
             for s in store.list()?.into_iter().filter(|s| s.category.as_deref().is_some_and(|c| crate::category::is_under(c, name))) {
                 if store.delete(&s.name)? {
-                    n += 1;
+                    gone.push(s.name);
                 }
             }
-            n
+            if !gone.is_empty() {
+                if let Err(e) = crate::activity::Activity::in_dir(&self.dir()).removed(&gone) {
+                    crate::diag::warn("folder-delete", format!("Couldn't clear pins and recent uses: {e}"));
+                }
+            }
+            gone.len()
         } else {
             let target = match move_to {
                 Some(m) => {
@@ -566,6 +573,80 @@ impl CategoryCatalog {
         audit.note(crate::changes::Change::new("folder-delete").folder(name));
         audit.finish();
         Ok(affected)
+    }
+
+    /// What deleting `name` while keeping what's inside moves: the secrets directly in it go up to
+    /// its parent folder (the top level for a top-level folder), and each subfolder moves up whole,
+    /// keeping everything below it ("Work/AWS/Staging/key" → "Work/Staging/key" when "Work/AWS" goes).
+    /// A subfolder whose new path is already a folder joins it (a merge the caller should show).
+    pub fn dissolve_request(&self, secrets: &[SecretInfo], name: &str) -> Result<crate::relocate::Request> {
+        let name = validate(name)?;
+        let depth = crate::category::depth(&name);
+        let sep = crate::category::SEPARATOR.to_string();
+        // Every folder at or under `name`, from secrets' folders and the catalog's (empty) folders.
+        let under: Vec<String> = secrets
+            .iter()
+            .filter_map(|s| s.category.clone())
+            .chain(self.entries.keys().cloned())
+            .filter(|f| crate::category::is_under(f, &name))
+            .collect();
+        // The folder as it's spelled ("Work/AWS" when asked for "work/aws").
+        let Some(name) = under.first().map(|f| crate::category::segments(f).into_iter().take(depth).collect::<Vec<_>>().join(&sep)) else {
+            bail!("There's no folder '{name}'.");
+        };
+        let parent = crate::category::parent(&name).map(str::to_string);
+        let up = |leaf: &str| match &parent {
+            Some(p) => format!("{p}{}{leaf}", crate::category::SEPARATOR),
+            None => leaf.to_string(),
+        };
+        // The direct subfolders.
+        let mut children: Vec<String> = Vec::new();
+        for f in &under {
+            if eq_ic(f, &name) {
+                continue;
+            }
+            let child = crate::category::segments(f).into_iter().take(depth + 1).collect::<Vec<_>>().join(&sep);
+            if !children.iter().any(|c| eq_ic(c, &child)) {
+                children.push(child);
+            }
+        }
+        children.sort_by_key(|c| c.to_lowercase());
+        let request = crate::relocate::Request {
+            secrets: secrets
+                .iter()
+                .filter(|s| s.category.as_deref().is_some_and(|c| eq_ic(c, &name)))
+                .map(|s| (s.name.clone(), up(crate::category::leaf(&s.name))))
+                .collect(),
+            folders: children.iter().map(|c| (c.clone(), up(crate::category::leaf(c)))).collect(),
+            overwrite: false,
+        };
+        Ok(request)
+    }
+
+    /// Deletes the folder `name` itself, keeping what's inside (see [`Self::dissolve_request`]): its
+    /// secrets and subfolders move up a level through [`crate::relocate`], so grants, pins and the
+    /// subfolders' own settings follow. The folder's own style, pin and rules go. A secret whose new
+    /// path is taken stops it before anything moves. Returns what moved.
+    pub fn dissolve(&mut self, store: &SecretStore, name: &str) -> Result<crate::relocate::Outcome> {
+        let dir = self.dir();
+        let audit = crate::changes::Batch::begin(&dir, "folder-delete");
+        let relocator = crate::relocate::Relocator::new(store, &dir);
+        let plan = relocator.plan(&self.dissolve_request(&store.list()?, name)?)?;
+        let outcome = relocator.apply(&plan)?.into_result()?;
+        self.reload();
+        self.forget(name)?;
+        audit.note(crate::changes::Change::new("folder-delete").folder(name));
+        audit.finish();
+        Ok(outcome)
+    }
+
+    /// Removes the catalog entry of `name` alone (its style, pin, description and rules), keeping
+    /// any folder under it. Once its secrets and subfolders have moved out, the folder is gone.
+    pub fn forget(&mut self, name: &str) -> Result<()> {
+        let name = validate(name)?;
+        let Some(key) = self.key(&name) else { return Ok(()) };
+        self.entries.remove(&key);
+        self.save()
     }
 
     fn save(&self) -> Result<()> {
@@ -862,6 +943,93 @@ mod tests {
         assert_eq!(catalog.delete(&store, "Product Development", Some("Archive"), false).unwrap(), 2);
         assert_eq!(category_of(&store, "a").as_deref(), Some("Archive/AWS"));
         assert_eq!(category_of(&store, "b").as_deref(), Some("Archive"));
+    }
+
+    #[test]
+    fn dissolving_a_folder_moves_its_contents_up_to_the_parent() {
+        let dir = testing::setup();
+        let store = SecretStore::new(Some(&dir), Some(&testing::prefix()));
+        let mut catalog = CategoryCatalog::in_dir(&dir);
+        add(&store, "prod-key", "Work/AWS");
+        add(&store, "staging-key", "Work/AWS/Staging");
+        add(&store, "vpn", "Work");
+        add(&store, "other", "Personal");
+        catalog.create("Work/AWS", Some("Shield24"), Some("#ef4444")).unwrap();
+        catalog.create("Work/AWS/Staging", None, Some("#10b981")).unwrap();
+        catalog.create("Work/AWS/Empty", None, None).unwrap();
+
+        let outcome = catalog.dissolve(&store, "Work/AWS").unwrap();
+        assert_eq!(outcome.moved.len(), 2);
+        // Up one level, keeping the subfolder structure below it (not flattened to the top level).
+        assert_eq!(category_of(&store, "prod-key").as_deref(), Some("Work"));
+        assert_eq!(category_of(&store, "staging-key").as_deref(), Some("Work/Staging"));
+        assert_eq!(category_of(&store, "vpn").as_deref(), Some("Work"));
+        assert_eq!(category_of(&store, "other").as_deref(), Some("Personal"));
+        let all = CategoryCatalog::in_dir(&dir).all(&store.list().unwrap());
+        let names: Vec<&str> = all.iter().map(|c| c.name.as_str()).collect();
+        assert!(!names.iter().any(|n| crate::category::is_under(n, "Work/AWS")), "{names:?}");
+        // The subfolders' own settings and empty subfolders came along.
+        assert!(names.contains(&"Work/Empty"), "{names:?}");
+        assert_eq!(all.iter().find(|c| c.name == "Work/Staging").unwrap().own_color.as_deref(), Some("#10B981"));
+    }
+
+    #[test]
+    fn dissolving_a_top_level_folder_moves_its_contents_to_the_top_level() {
+        let dir = testing::setup();
+        let store = SecretStore::new(Some(&dir), Some(&testing::prefix()));
+        let mut catalog = CategoryCatalog::in_dir(&dir);
+        add(&store, "x", "A");
+        add(&store, "y", "A/B/C");
+
+        catalog.dissolve(&store, "A").unwrap();
+        assert_eq!(category_of(&store, "x"), None);
+        assert_eq!(category_of(&store, "y").as_deref(), Some("B/C"));
+        assert!(store.find("x").unwrap().is_some());
+    }
+
+    #[test]
+    fn dissolving_stops_before_anything_moves_when_a_name_is_taken() {
+        let dir = testing::setup();
+        let store = SecretStore::new(Some(&dir), Some(&testing::prefix()));
+        let mut catalog = CategoryCatalog::in_dir(&dir);
+        add(&store, "key", "Work");
+        add(&store, "key", "Work/AWS");
+        add(&store, "other", "Work/AWS");
+
+        assert!(catalog.dissolve(&store, "Work/AWS").is_err());
+        assert!(store.find("Work/AWS/key").unwrap().is_some());
+        assert!(store.find("Work/AWS/other").unwrap().is_some());
+        assert!(catalog.dissolve(&store, "Nowhere").is_err());
+    }
+
+    #[test]
+    fn dissolve_request_lists_direct_secrets_and_subfolders() {
+        let dir = testing::setup();
+        let store = SecretStore::new(Some(&dir), Some(&testing::prefix()));
+        let mut catalog = CategoryCatalog::in_dir(&dir);
+        add(&store, "a", "P/Q");
+        add(&store, "b", "P/Q/R/S");
+        catalog.create("P/Q/T", None, None).unwrap();
+        let req = catalog.dissolve_request(&store.list().unwrap(), "p/q").unwrap();
+        assert_eq!(req.secrets, vec![("P/Q/a".to_string(), "P/a".to_string())]);
+        assert_eq!(req.folders, vec![("P/Q/R".to_string(), "P/R".to_string()), ("P/Q/T".to_string(), "P/T".to_string())]);
+    }
+
+    #[test]
+    fn deleting_a_folder_with_its_secrets_clears_their_pins_in_subfolders_too() {
+        let dir = testing::setup();
+        let store = SecretStore::new(Some(&dir), Some(&testing::prefix()));
+        let mut catalog = CategoryCatalog::in_dir(&dir);
+        add(&store, "top", "Work");
+        add(&store, "deep", "Work/AWS/Staging");
+        add(&store, "keep", "Personal");
+        let activity = crate::activity::Activity::in_dir(&dir);
+        for n in ["Work/top", "Work/AWS/Staging/deep", "Personal/keep"] {
+            activity.set_pinned(n, true).unwrap();
+        }
+
+        assert_eq!(catalog.delete(&store, "Work", None, true).unwrap(), 2);
+        assert_eq!(activity.pins(), vec!["Personal/keep".to_string()]);
     }
 
     #[test]
