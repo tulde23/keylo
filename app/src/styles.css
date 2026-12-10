@@ -2824,7 +2824,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 @media (max-width: 760px) { .setup-slider-wrap { flex-direction: column; } .setup-rows { grid-template-columns: 1fr; } }
 
 /* "Pick a security profile", for someone already using Keylo (start page). */
-.pick-card { width: min(760px, 100%); box-sizing: border-box; margin: 6px auto 0; display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); box-shadow: 0 6px 24px rgba(20,20,40,0.08); text-align: left; }
+.pick-card { width: min(760px, 100%); box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); box-shadow: 0 6px 24px rgba(20,20,40,0.08); text-align: left; }
 .pick-head { display: flex; gap: 14px; align-items: flex-start; }
 .pick-head > div { flex: 1; }
 .pick-head h2 { margin: 0; font-size: 17px; font-weight: 650; }

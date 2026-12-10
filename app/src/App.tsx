@@ -532,10 +532,6 @@ function Shell() {
         )}
         {isSecretsView ? (
           <HomeView
-            banner={setup === "card" && profile ? (
-              <PickProfileCard profile={profile} verifierName={info.verifierName} run={run}
-                onDone={(p) => { setSetupClosed(true); if (p) { setProfile(p); api.securityPosture().then(setPosture).catch(() => {}); } }} />
-            ) : undefined}
             view={view}
             query={query}
             onQuery={setQuery}
@@ -607,6 +603,10 @@ function Shell() {
             {detail}
           </aside>
         </div>
+      )}
+      {setup === "card" && profile && (
+        <PickProfileCard profile={profile} verifierName={info.verifierName} run={run}
+          onDone={(p) => { setSetupClosed(true); if (p) { setProfile(p); api.securityPosture().then(setPosture).catch(() => {}); } }} />
       )}
       {setup === "wizard" && profile && (
         <SetupWizard profile={profile} verifierName={info.verifierName} run={run}

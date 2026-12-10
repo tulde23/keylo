@@ -7,7 +7,7 @@ import Shield from "./Shield";
 /**
  * First run, on an empty vault: welcome → "How will you use Keylo?" → "How careful should Keylo
  * be?" (a slider of the four levels, with what the picked one sets) → done. Nothing is saved until
- * the last step; "Not now" leaves Keylo as it is and doesn't ask again on this device.
+ * the last step. There's no way past it without choosing: Balanced and "All of it" are preselected.
  */
 export function SetupWizard({ profile, verifierName, run, onDone, onImport }: {
   profile: SecurityProfile;
@@ -30,7 +30,6 @@ export function SetupWizard({ profile, verifierName, run, onDone, onImport }: {
     const p = await run(() => api.setSecurityProfile(level, usage));
     if (p) { dismissSetup(); setSaved(p); setStep(3); }
   };
-  const later = () => { dismissSetup(); onDone(null); };
 
   return (
     <div className="setup-backdrop" role="dialog" aria-modal="true" aria-label="Set up Keylo">
@@ -49,7 +48,6 @@ export function SetupWizard({ profile, verifierName, run, onDone, onImport }: {
               <li>How careful should Keylo be? This sets how often it asks for {verifierName}.</li>
             </ol>
             <div className="setup-row">
-              <button type="button" className="button" onClick={later}>Not now</button>
               <button type="button" className="button primary" onClick={() => setStep(1)}>Get started</button>
             </div>
           </div>
@@ -137,8 +135,9 @@ export function SetupWizard({ profile, verifierName, run, onDone, onImport }: {
 }
 
 /**
- * For someone who already uses Keylo: a card on the Secrets page offering a profile. It starts on
- * "Keep mine" (nothing changes) and says which level their settings are closest to.
+ * For someone who already uses Keylo: a dialog, shown once, that has to be answered. It starts on
+ * "Keep mine" (nothing changes) and says which level their settings are closest to. Esc and a click
+ * outside don't close it.
  */
 export function PickProfileCard({ profile, verifierName, run, onDone }: {
   profile: SecurityProfile;
@@ -162,7 +161,8 @@ export function PickProfileCard({ profile, verifierName, run, onDone }: {
   };
 
   return (
-    <section className="pick-card" aria-label="Pick your security profile">
+    <div className="setup-backdrop" role="dialog" aria-modal="true" aria-label="Pick your security profile">
+    <section className="pick-card">
       <div className="pick-head">
         <Shield level={profile.level} size={40} />
         <div>
@@ -174,7 +174,6 @@ export function PickProfileCard({ profile, verifierName, run, onDone }: {
               : <>Your settings are closest to <b className={`lvl-text lvl-${near.id}`}>{near.label}</b>, with {differs.length === 1 ? "one difference" : `${differs.length} differences`}.</>}
           </p>
         </div>
-        <button type="button" className="icon-button" aria-label="Not now" title="Not now" onClick={() => { dismissSetup(); onDone(null); }}>×</button>
       </div>
       {!profile.level && differs.length > 0 && (
         <div className="pick-diff">
@@ -211,9 +210,9 @@ export function PickProfileCard({ profile, verifierName, run, onDone }: {
           </>
         )}
         <span className="spacer" />
-        <button type="button" className="button" onClick={() => { dismissSetup(); onDone(null); }}>Not now</button>
-        <button type="button" className="button primary" onClick={save}>{changing ? (pick ? `Use ${levelInfo(pick)?.label}` : "Save") : "Keep my settings"}</button>
+        <button type="button" className="button primary" autoFocus onClick={save}>{changing ? (pick ? `Use ${levelInfo(pick)?.label}` : "Save") : "Keep my settings"}</button>
       </div>
     </section>
+    </div>
   );
 }
