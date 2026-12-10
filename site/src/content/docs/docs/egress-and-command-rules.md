@@ -50,7 +50,8 @@ changed. See [Signed policy](/docs/security/signed-policy/).
 
 ## Egress rules
 
-A rule is a site, with an optional path and methods:
+In the app, set a secret's sites on its page, under **API control**. A new secret can also get them
+while you add it. In the terminal, a rule is a site, with an optional path and methods:
 
 ```bash
 keylo edit github-token --allow api.github.com

@@ -493,7 +493,8 @@ export default function SecretEditor(props: {
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={255} />
         </label>
 
-        <div className="form-row">
+        {/* A new secret sets its sites here; a saved one changes them on its page, beside its other rules. */}
+        {!editing && <div className="form-row">
           <span>Where agents can send it</span>
           <div className="egress-edit">
             {egress.length === 0 ? (
@@ -523,7 +524,7 @@ export default function SecretEditor(props: {
               })}
             />
           </div>
-        </div>
+        </div>}
         <button type="submit" hidden />
       </form>
       {setup && editing && (
