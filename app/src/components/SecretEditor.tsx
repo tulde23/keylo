@@ -50,6 +50,8 @@ export default function SecretEditor(props: {
   const [providers, setProviders] = useState<MfaProvider[]>([]);
   const [setup, setSetup] = useState<{ provider: MfaProvider; fieldId: string } | null>(null);
   const [mfaDone, setMfaDone] = useState<string | null>(null);
+  // One-time code fields the user chose to add (an empty one shows only a button until then).
+  const [otpOpen, setOtpOpen] = useState<Record<string, boolean>>({});
 
   const linked = !!editing?.linked;
   // A file chosen for the main value (From file… or dropped): saved as its exact bytes.
@@ -330,6 +332,27 @@ export default function SecretEditor(props: {
               </div>
             );
           }
+          // A one-time code that isn't set up yet: just a button (and a provider's Set up), no empty box.
+          if (f.kind === "Totp" && !value && !(editing && editing.fields[f.id]) && mfaDone !== f.id && !otpOpen[f.id]) {
+            return (
+              <div className="form-row" key={f.id}>
+                <span>{f.label}</span>
+                <div className="input-group otp-add">
+                  <button type="button" className="button small" onClick={() => { setOtpOpen((o) => ({ ...o, [f.id]: true })); setFocusId(f.id); }}>
+                    <Plus size={14} /> Add a one-time code
+                  </button>
+                  {editing && providers.length > 0 && (
+                    <select className="mfa-provider-select" value="" aria-label="Set up this one-time code with a provider"
+                      onChange={(e) => { const p = providers.find((x) => x.id === e.target.value); e.currentTarget.value = ""; if (p) setSetup({ provider: p, fieldId: f.id }); }}>
+                      <option value="">Set up…</option>
+                      {providers.map((p) => <option key={p.id} value={p.id}>With {p.displayName}</option>)}
+                    </select>
+                  )}
+                </div>
+                <small className="muted">For a site that asks for a code from an authenticator app.</small>
+              </div>
+            );
+          }
           return (
             <label className={`form-row${f.main && f.kind === "SecretText" && dropping ? " file-drop-active" : ""}`} key={f.id}
               {...(f.main && f.kind === "SecretText" ? {
@@ -362,6 +385,7 @@ export default function SecretEditor(props: {
                     onChange={(e) => set(f.id, e.target.value)}
                     list={listId}
                     onPaste={(e) => pasteMultiline(f, e)}
+                    autoFocus={f.kind === "Totp" && focusId === f.id}
                     spellCheck={false}
                     autoComplete="off"
                     placeholder={editing && f.secret && !value ? "unchanged" : f.kind === "Url" ? "https://" : f.kind === "Totp" ? "Setup key or otpauth:// link" : ""}

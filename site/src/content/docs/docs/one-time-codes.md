@@ -9,7 +9,7 @@ like an authenticator app.
 
 ## Add the setup key
 
-- **App:** edit the login and paste the key, or the `otpauth://` link, into **One-time code**.
+- **App:** edit the login, choose **Add a one-time code**, and paste the key or the `otpauth://` link.
 - **Mobile:** the same, in the login's **One-time code** field.
 - **Terminal:** `keylo otp github --set`. Keylo asks for the key, checks it, and shows the first code
   so you can finish the setup on the site.
