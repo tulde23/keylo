@@ -1,4 +1,4 @@
-import { PickProfileCard, SetupWizard } from "./components/SetupWizard";
+import { PickProfileCard, ProfileOfferDialog, SetupWizard } from "./components/SetupWizard";
 import { setupDismissed } from "./profile";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { refreshAppearance } from "./theme";
@@ -603,6 +603,10 @@ function Shell() {
             {detail}
           </aside>
         </div>
+      )}
+      {!setup && profile?.offer && status.unlocked && (
+        <ProfileOfferDialog profile={profile} verifierName={info.verifierName} run={run}
+          onDone={(p) => { setProfile(p); api.securityPosture().then(setPosture).catch(() => {}); }} />
       )}
       {setup === "card" && profile && (
         <PickProfileCard profile={profile} verifierName={info.verifierName} run={run}

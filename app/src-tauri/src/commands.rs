@@ -1335,6 +1335,8 @@ pub struct ProfileDto {
     levels: Vec<ProfileLevelDto>,
     /// The setup wizard (or, for a vault set up before it existed, the "Pick your profile" card) is done.
     set_up: bool,
+    /// A profile chosen on another device that differs from this one's, not yet applied or set aside.
+    offer: Option<keylo_core::profile::Offer>,
 }
 
 const SETUP_SETTING: &str = "setupDone";
@@ -1348,7 +1350,23 @@ fn profile_dto(c: &KeyloConfig) -> ProfileDto {
         current: profile::current(c),
         levels: profile::LEVELS.iter().map(|l| ProfileLevelDto { id: l, settings: profile::settings_of(l).unwrap() }).collect(),
         set_up: c.other.get(SETUP_SETTING).and_then(serde_json::Value::as_bool).unwrap_or(false),
+        offer: profile::offer(&keylo_core::paths::data_dir(), c),
     }
+}
+
+/// This device's name for profile proposals: its sync name, else the computer's name.
+fn this_device_name() -> String {
+    keylo_core::sync::device_name_in(&keylo_core::paths::data_dir()).unwrap_or_else(keylo_core::sync::default_device_name)
+}
+
+/// Sets aside the profile another device chose: it isn't offered here again (a newer choice is).
+#[tauri::command]
+pub async fn dismiss_profile_offer() -> Res<ProfileDto> {
+    let dir = keylo_core::paths::data_dir();
+    if let Some(p) = keylo_core::profile::proposal(&dir) {
+        keylo_core::profile::mark_handled(&dir, &p).map_err(err)?;
+    }
+    Ok(profile_dto(&KeyloConfig::load().map_err(err)?))
 }
 
 #[tauri::command]
@@ -1365,6 +1383,7 @@ pub async fn set_security_profile(
     state: State<'_, AppState>,
     level: Option<String>,
     usage: Option<String>,
+    from_offer: Option<bool>,
 ) -> Res<ProfileDto> {
     use keylo_core::profile;
     let mut c = KeyloConfig::load().map_err(err)?;
@@ -1393,6 +1412,15 @@ pub async fn set_security_profile(
     }
     c.other.insert(SETUP_SETTING.into(), serde_json::Value::Bool(true));
     c.save().map_err(err)?;
+    // Your other devices are offered the same profile. One taken from them is just marked as handled.
+    let dir = keylo_core::paths::data_dir();
+    if from_offer == Some(true) {
+        if let Some(p) = profile::proposal(&dir) {
+            let _ = profile::mark_handled(&dir, &p);
+        }
+    } else if let Some(l) = profile::level_of(&c) {
+        let _ = profile::publish(&dir, l, Some(profile::usage(&c)), &this_device_name());
+    }
     let mut gate = AccessGate::new(&c);
     gate.mark_verified().map_err(err)?;
     *state.gate.lock().unwrap() = gate;

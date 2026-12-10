@@ -209,3 +209,52 @@ export function PickProfileCard({ profile, verifierName, run, onDone }: {
     </div>
   );
 }
+
+/**
+ * A profile chosen on another device: apply it here (with the identity check, as any settings change)
+ * or keep this device's. A looser one says plainly that it asks less.
+ */
+export function ProfileOfferDialog({ profile, verifierName, run, onDone }: {
+  profile: SecurityProfile;
+  verifierName: string;
+  run: Run;
+  onDone: (p: SecurityProfile) => void;
+}) {
+  const offer = profile.offer!;
+  const level = levelInfo(offer.level)!;
+  const here = levelInfo(profile.level);
+  const usageChanges = !!offer.usage && offer.usage !== profile.usage;
+  const levelChanges = offer.level !== profile.level;
+  const apply = async () => {
+    const p = await run(() => api.setSecurityProfile(levelChanges ? offer.level : null, usageChanges ? offer.usage! : null, true));
+    if (p) onDone(p);
+  };
+  const keep = async () => {
+    const p = await run(() => api.dismissProfileOffer());
+    if (p) onDone(p);
+  };
+  return (
+    <div className="setup-backdrop" role="dialog" aria-modal="true" aria-label="Security profile from another device">
+      <section className="pick-card">
+        <div className="pick-head">
+          <Shield level={offer.level} size={40} />
+          <div>
+            <h2>{offer.device} changed your security profile</h2>
+            <p className="muted">
+              {levelChanges && <>It's now <b className={`lvl-text lvl-${level.id}`}>{level.label}</b> there; here it's {here ? here.label : "Custom"}. </>}
+              {usageChanges && <>It also uses Keylo for "{usageInfo(offer.usage!).title}". </>}
+              {offer.looser
+                ? `That asks for ${verifierName} less often, or lets more programs use your secrets. Apply it here only if you made that change.`
+                : `Applying it here asks for ${verifierName}, as any settings change does.`}
+            </p>
+          </div>
+        </div>
+        <div className="pick-foot">
+          <span className="spacer" />
+          <button type="button" className="button" onClick={keep}>Keep this device's</button>
+          <button type="button" className="button primary" autoFocus onClick={apply}>Apply here</button>
+        </div>
+      </section>
+    </div>
+  );
+}

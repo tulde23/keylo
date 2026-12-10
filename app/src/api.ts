@@ -71,6 +71,18 @@ export interface SecurityProfile {
   levels: { id: "relaxed" | "balanced" | "careful" | "paranoid"; settings: ProfileSettings }[];
   /** The setup wizard was finished (on any device that saved it). */
   setUp: boolean;
+  /** A profile chosen on another device that differs from this one's, not yet applied or set aside. */
+  offer: ProfileOffer | null;
+}
+
+export interface ProfileOffer {
+  level: "relaxed" | "balanced" | "careful" | "paranoid";
+  /** How you use Keylo, when a computer chose it (a phone doesn't). */
+  usage?: "passwords" | "developer" | "all";
+  device: string;
+  at: string;
+  /** It asks less, or lets more programs use your secrets. */
+  looser: boolean;
 }
 
 export interface Secret {
@@ -1263,7 +1275,9 @@ export const api = {
   setEgress: (name: string, rules: string[]) => invoke<Secret>("set_egress", { name, rules }),
   securityProfile: () => invoke<SecurityProfile>("security_profile"),
   /** Sets the level and/or the usage (each optional); a looser choice asks for the identity check. */
-  setSecurityProfile: (level: string | null, usage: string | null) => invoke<SecurityProfile>("set_security_profile", { level, usage }),
+  setSecurityProfile: (level: string | null, usage: string | null, fromOffer = false) => invoke<SecurityProfile>("set_security_profile", { level, usage, fromOffer }),
+  /** Sets aside the profile another device chose (a newer choice is offered again). */
+  dismissProfileOffer: () => invoke<SecurityProfile>("dismiss_profile_offer"),
   setSecretStyle: (name: string, icon: string | null, color: string | null) =>
     invoke<Secret>("set_secret_style", { name, icon, color }),
   setCommands: (name: string, rules: string[]) => invoke<Secret>("set_commands", { name, rules }),

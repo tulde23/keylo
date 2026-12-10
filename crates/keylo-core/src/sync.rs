@@ -121,8 +121,9 @@ const STALE_DAYS: i64 = 14;
 /// `appearance.json` (the shared color theme) is cosmetic and syncs the same way.
 /// `account-settings.json` (account kinds and reset links) is unsigned, non-secret metadata like
 /// `types.json`: it loosens no rule, so it syncs without review. A panic plan's progress is per
-/// device and doesn't sync.
-const SYNCED_FILES: &[&str] = &["types.json", "categories.json", crate::account_kind::SETTINGS_FILE, crate::appearance::FILE];
+/// device and doesn't sync. `security-profile.json` is the last profile chosen anywhere: a proposal
+/// each device applies only when you say so there (see `crate::profile::offer`).
+const SYNCED_FILES: &[&str] = &["types.json", "categories.json", crate::account_kind::SETTINGS_FILE, crate::appearance::FILE, crate::profile::SYNC_FILE];
 /// Moves made here since the last sync (see the module docs).
 const MOVES_FILE: &str = "sync-moves.json";
 const MAX_MOVE_NOTES: usize = 5000;
@@ -385,6 +386,12 @@ pub struct Status {
 }
 
 // ---------------------------------------------------------------------------- set up, join, leave
+
+/// This device's name in its sync folder, if it syncs (for "Your <device> changed…" messages).
+pub fn device_name_in(data_dir: &Path) -> Option<String> {
+    let text = fs::read_to_string(data_dir.join("sync.json")).ok()?;
+    serde_json::from_str::<SyncConfig>(&text).ok().map(|c| c.device_name)
+}
 
 /// Whether this device syncs, and with whom.
 pub fn status(dev: &Device) -> Result<Option<Status>> {

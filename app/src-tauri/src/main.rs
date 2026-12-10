@@ -154,6 +154,7 @@ fn main() {
             commands::save_settings,
             commands::security_profile,
             commands::set_security_profile,
+            commands::dismiss_profile_offer,
             commands::access_keys,
             commands::create_key,
             commands::update_key,
