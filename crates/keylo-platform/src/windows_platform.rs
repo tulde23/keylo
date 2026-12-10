@@ -77,22 +77,56 @@ pub(crate) fn has_hello() -> Result<bool> {
     }
 }
 
-/// Turns "unlock with Windows Hello" on (asks for the Hello gesture to bind the key) or off.
+/// A fresh TPM-sealed secret for the Hello key: (the secret, its sealed form). None when this PC has
+/// no usable TPM; the Hello wrap then uses the signature alone, as before.
+fn new_tpm_secret() -> Option<(zeroize::Zeroizing<[u8; 32]>, Vec<u8>)> {
+    let mut secret = zeroize::Zeroizing::new([0u8; 32]);
+    rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut secret[..]);
+    let sealed = crate::tpm_secret::seal(&secret[..]).ok()?;
+    Some((secret, sealed))
+}
+
+/// Turns "unlock with Windows Hello" on (asks for the Hello gesture to bind the key) or off. On a PC
+/// with a TPM, the key also takes a secret only that TPM can read (tpm_secret.rs).
 pub(crate) fn set_hello(enable: bool, passphrase: Option<&str>) -> Result<()> {
     let &v = VAULT.get().ok_or_else(|| Error::msg("Keylo's vault isn't ready."))?;
     if enable {
-        let kek = crate::hello_key::derive()?;
-        v.set_hello(true, passphrase, Some(&kek))
+        let signature = crate::hello_key::gesture()?;
+        match new_tpm_secret() {
+            Some((secret, sealed)) => {
+                let kek = crate::hello_key::kek(&signature, Some(&secret[..]))?;
+                v.set_hello_with(true, passphrase, Some(&*kek), Some(&sealed))
+            }
+            None => v.set_hello_with(true, passphrase, Some(&*crate::hello_key::kek(&signature, None)?), None),
+        }
     } else {
         v.set_hello(false, None, None)
     }
 }
 
 /// Unlocks the vault with Windows Hello (asks for the gesture). Caches the session for the CLI/MCP.
+/// A vault whose Hello wrap predates the TPM secret is moved onto it right after, with the same
+/// gesture (no second prompt).
 pub(crate) fn unlock_hello() -> Result<()> {
     let &v = VAULT.get().ok_or_else(|| Error::msg("Keylo's vault isn't ready."))?;
-    let kek = crate::hello_key::derive()?;
-    v.unlock_hello(&kek)
+    let sealed = v.hello_tpm()?;
+    let signature = crate::hello_key::gesture()?;
+    match sealed {
+        Some(sealed) => {
+            let secret = crate::tpm_secret::unseal(&sealed)?;
+            v.unlock_hello(&*crate::hello_key::kek(&signature, Some(&secret[..]))?)
+        }
+        None => {
+            v.unlock_hello(&*crate::hello_key::kek(&signature, None)?)?;
+            // Unlocked: re-wrap under the TPM secret. If that fails, the old wrap still works.
+            if let Some((secret, sealed)) = new_tpm_secret() {
+                if let Ok(kek) = crate::hello_key::kek(&signature, Some(&secret[..])) {
+                    let _ = v.set_hello_with(true, None, Some(&*kek), Some(&sealed));
+                }
+            }
+            Ok(())
+        }
+    }
 }
 
 pub(crate) fn status() -> Option<String> {

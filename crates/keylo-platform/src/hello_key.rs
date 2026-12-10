@@ -24,6 +24,8 @@ const KEY_NAME: &str = "keylo-vault-hello-key";
 const CHALLENGE: &[u8] = b"keylo-vault-unlock:v1";
 /// HKDF context separating this secret from any other use of the signature.
 const HKDF_INFO: &[u8] = b"keylo-hello-key:v1";
+/// The same, with the TPM-held secret as the HKDF salt (see [`kek`]).
+const HKDF_INFO_V2: &[u8] = b"keylo-hello-key:v2";
 
 /// Turns a Windows error into Keylo's, keeping the message.
 fn w<T>(r: windows::core::Result<T>) -> Result<T> {
@@ -182,17 +184,25 @@ fn sign(cred: &KeyCredential, what: &str) -> Result<Vec<u8>> {
     }
 }
 
-/// Derives Keylo's 32-byte Hello secret: a Hello gesture, a deterministic signature, HKDF to a key.
-/// Creates the Hello key on first use. The secret is stable for the life of that key.
-pub fn derive() -> Result<[u8; 32]> {
+/// The Hello gesture: signs the fixed challenge with Keylo's Hello key (created on first use). The
+/// signature is stable for the life of that key; [`kek`] turns it into the unlock key.
+pub fn gesture() -> Result<zeroize::Zeroizing<Vec<u8>>> {
     if !available() {
         bail!("Windows Hello isn't available on this machine.");
     }
-    let sig = sign(&open_or_create()?, "Unlock Keylo")?;
-    let mut key = [0u8; 32];
-    Hkdf::<Sha256>::new(None, &sig)
-        .expand(HKDF_INFO, &mut key)
-        .map_err(|_| Error::msg("HKDF failed."))?;
+    Ok(zeroize::Zeroizing::new(sign(&open_or_create()?, "Unlock Keylo")?))
+}
+
+/// The 32-byte key that wraps the vault key, from the Hello signature and, when the vault has one,
+/// the TPM-held secret (tpm_secret.rs). Version 1 is the signature alone; version 2 mixes in the
+/// TPM secret, so the signature by itself no longer opens the vault.
+pub fn kek(signature: &[u8], tpm_secret: Option<&[u8]>) -> Result<zeroize::Zeroizing<[u8; 32]>> {
+    let mut key = zeroize::Zeroizing::new([0u8; 32]);
+    match tpm_secret {
+        None => Hkdf::<Sha256>::new(None, signature).expand(HKDF_INFO, &mut key[..]),
+        Some(s) => Hkdf::<Sha256>::new(Some(s), signature).expand(HKDF_INFO_V2, &mut key[..]),
+    }
+    .map_err(|_| Error::msg("HKDF failed."))?;
     Ok(key)
 }
 

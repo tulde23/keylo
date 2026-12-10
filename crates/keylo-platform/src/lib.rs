@@ -18,6 +18,8 @@ pub mod app_icons;
 mod sqlite_vault;
 #[cfg(windows)]
 mod hello_key;
+#[cfg(windows)]
+mod tpm_secret;
 
 #[cfg(windows)]
 mod windows_platform;
