@@ -175,7 +175,7 @@ function UpdatesCard() {
         {actions && <div className="update-panel-actions">{actions}</div>}
       </div>
       {(state.kind === "available" || state.kind === "installing") && state.info.notes && (
-        <pre className="update-notes">{state.info.notes.split("\n").slice(0, 12).join("\n")}</pre>
+        <UpdateNotes notes={state.info.notes} />
       )}
       <label className="switch-row">
         <span className="switch-text">
@@ -186,5 +186,22 @@ function UpdatesCard() {
           onChange={(e) => { setAuto(e.target.checked); setAutoCheck(e.target.checked); }} />
       </label>
     </section>
+  );
+}
+
+/** What's new in an update: the merged pull request's bullets, as a list (other lines as text). */
+function UpdateNotes({ notes }: { notes: string }) {
+  const lines = notes.split("\n").map((l) => l.trimEnd()).filter(Boolean).slice(0, 12);
+  const plain = (l: string) => l.replace(/\*\*(.+?)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+  return (
+    <div className="update-notes">
+      <strong>What's new</strong>
+      <ul>
+        {lines.map((l, i) => {
+          const bullet = /^\s*[-*]\s+/.test(l);
+          return <li key={i} className={bullet ? undefined : "update-notes-text"}>{plain(l.replace(/^\s*[-*]\s+/, ""))}</li>;
+        })}
+      </ul>
+    </div>
   );
 }

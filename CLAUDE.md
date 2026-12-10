@@ -19,6 +19,9 @@ Before opening a PR:
 4. Build and check links, using Node 22.23.4 or later (`npx -y -p node@24 -c "npm run build"` if the
    local Node is older), then `npm run check:links`.
 5. In the PR description, list the docs pages you changed, or say why none needed to change.
+6. Start the PR description with `## What's new`: a few plain bullets on what people will notice.
+   When the PR is merged, the release workflow copies that section into the GitHub release notes
+   and the app's update prompt (`.github/whats-new.sh`). Without it, they get only the PR's title.
 
 Write public copy in plain, modern US English: short sentences, no jargon. Go technical only on the
 architecture and security pages.

@@ -1997,7 +1997,9 @@ button.score-card:hover { border-color: var(--accent); }
 .update-panel-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .update-panel-text strong { font-size: 15px; }
 .update-panel-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.update-notes { margin: 10px 0 0; padding: 12px 14px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border); font-size: 12.5px; white-space: pre-wrap; max-height: 220px; overflow: auto; }
+.update-notes { margin: 10px 0 0; padding: 12px 14px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border); font-size: 13px; max-height: 220px; overflow: auto; }
+.update-notes ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.update-notes-text { list-style: none; margin-left: -18px; }
 .switch-row { display: flex; align-items: center; gap: 16px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); cursor: pointer; }
 .switch-text { flex: 1; display: flex; flex-direction: column; gap: 2px; }
 .switch-text strong { font-size: 14px; }
