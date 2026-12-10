@@ -146,7 +146,6 @@ export function PickProfileCard({ profile, verifierName, run, onDone }: {
   onDone: (p: SecurityProfile | null) => void;
 }) {
   const [pick, setPick] = useState<Level | null>(null);
-  const [showUsage, setShowUsage] = useState(false);
   const [usage, setUsage] = useState<Usage>(profile.usage);
   const near = levelInfo(profile.nearest)!;
   const now = describe(profile.current, verifierName);
@@ -193,22 +192,16 @@ export function PickProfileCard({ profile, verifierName, run, onDone }: {
           </button>
         ))}
       </div>
-      {showUsage && (
-        <div className="usage-choices">
-          {USAGES.map((u) => (
-            <button key={u.id} type="button" aria-pressed={usage === u.id} className={`usage-choice${usage === u.id ? " on" : ""}`} onClick={() => setUsage(u.id)}>
-              <b>{u.title}</b><small className="muted">{u.sub}</small>
-            </button>
-          ))}
-        </div>
-      )}
+      <h3 className="pick-subhead">How will you use Keylo?</h3>
+      <div className="usage-choices" role="radiogroup" aria-label="How will you use Keylo?">
+        {USAGES.map((u) => (
+          <button key={u.id} type="button" role="radio" aria-checked={usage === u.id} className={`usage-choice${usage === u.id ? " on" : ""}`} onClick={() => setUsage(u.id)}>
+            <b>{u.title}</b><small className="muted">{u.sub}</small>
+          </button>
+        ))}
+      </div>
       <div className="pick-foot">
-        {!showUsage && (
-          <>
-            <span className="muted small-text">{profile.usage === "all" ? "Agents and the keylo command can use your secrets, as before." : usageInfo(profile.usage).title}.</span>
-            <button type="button" className="link-button" onClick={() => setShowUsage(true)}>Turn off what I don't use…</button>
-          </>
-        )}
+        <span className="muted small-text">What you leave out is refused, and each try is listed in Activity.</span>
         <span className="spacer" />
         <button type="button" className="button primary" autoFocus onClick={save}>{changing ? (pick ? `Use ${levelInfo(pick)?.label}` : "Save") : "Keep my settings"}</button>
       </div>

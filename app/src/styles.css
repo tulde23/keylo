@@ -2838,3 +2838,4 @@ body.resizing { cursor: col-resize; user-select: none; }
 .pick-option.on { border: 2px solid var(--accent); padding: 9px 5px; background: var(--accent-soft); }
 .pick-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: 12px; }
 .pick-foot .spacer { flex: 1; }
+.pick-subhead { margin: 2px 0 -4px; font-size: 14px; font-weight: 600; }
