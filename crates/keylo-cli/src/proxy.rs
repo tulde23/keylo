@@ -246,8 +246,9 @@ fn handle_client(mut client: Box<dyn Duplex>, rules: &[String], denied: &Denials
         let _ = client.write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n");
         return Ok(());
     };
+    let port: u16 = dial.rsplit_once(':').and_then(|(_, p)| p.parse().ok()).unwrap_or(0);
     // The sandbox fails closed: an empty allowlist lets nothing out (unlike an empty *secret* policy).
-    if rules.is_empty() || !keylo_core::egress::host_allowed(rules, &host) {
+    if rules.is_empty() || !keylo_core::egress::host_allowed(rules, &host, port) {
         denied.record(&host);
         let body = if rules.is_empty() {
             format!("This sandbox may not reach any host. '{host}' was blocked.")
@@ -259,7 +260,27 @@ fn handle_client(mut client: Box<dyn Duplex>, rules: &[String], denied: &Denials
         );
         return Ok(());
     }
-    let upstream = match TcpStream::connect(&dial) {
+    // Resolve here and connect only to addresses the rule reaches: a name whose DNS points at this
+    // machine, a private network or a metadata service isn't a way in (egress::usable_addrs).
+    let resolved: Vec<std::net::SocketAddr> = match std::net::ToSocketAddrs::to_socket_addrs(dial.as_str()) {
+        Ok(a) => a.collect(),
+        Err(_) => {
+            let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\n\r\n");
+            return Ok(());
+        }
+    };
+    let addrs = match keylo_core::egress::usable_addrs(rules, &host, resolved) {
+        Ok(a) => a,
+        Err(why) => {
+            denied.record(&host);
+            let body = format!("This sandbox may not reach that address. {why}");
+            let _ = client.write_all(
+                format!("HTTP/1.1 403 Forbidden\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).as_bytes(),
+            );
+            return Ok(());
+        }
+    };
+    let upstream = match TcpStream::connect(&addrs[..]) {
         Ok(s) => s,
         Err(_) => {
             let _ = client.write_all(b"HTTP/1.1 502 Bad Gateway\r\n\r\n");
@@ -384,6 +405,27 @@ mod tests {
         let resp = read_until_blank(&mut c2);
         assert!(resp.starts_with("HTTP/1.1 403"), "resp was: {resp:?}");
         assert_eq!(proxy.denied_count(), 1);
+    }
+
+    /// An allowed name that resolves to this machine is refused, and so is an allowed host on a port
+    /// its rule doesn't name.
+    #[test]
+    fn a_name_pointing_at_this_machine_or_another_port_is_refused() {
+        let upstream = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = upstream.local_addr().unwrap().port();
+        let proxy = EgressProxy::start(vec![format!("*.localhost:{port}"), "api.github.com".into()]).unwrap();
+        let ask = |line: String| {
+            let mut c = TcpStream::connect(proxy.endpoint()).unwrap();
+            c.write_all(line.as_bytes()).unwrap();
+            let mut all = String::new();
+            let _ = c.read_to_string(&mut all);
+            all
+        };
+        let resp = ask(format!("CONNECT localhost:{port} HTTP/1.1\r\n\r\n"));
+        assert!(resp.starts_with("HTTP/1.1 403") && resp.contains("points to"), "resp was: {resp:?}");
+        let resp = ask("CONNECT api.github.com:22 HTTP/1.1\r\n\r\n".into());
+        assert!(resp.starts_with("HTTP/1.1 403"), "resp was: {resp:?}");
+        assert_eq!(proxy.denied_count(), 2);
     }
 
     #[test]

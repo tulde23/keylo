@@ -943,11 +943,11 @@ impl Server {
                         clip(&url_in),
                         keylo_core::egress::describe(rules)
                     )),
-                    None => Ok(t.uri),
+                    None => Ok(t),
                 }
             });
-        let uri = match checked {
-            Ok(uri) => uri,
+        let (uri, host) = match checked {
+            Ok(t) => (t.uri, t.host),
             Err(why) => {
                 zeroize::Zeroize::zeroize(&mut url);
                 for (_, v) in headers.iter_mut() {
@@ -964,7 +964,7 @@ impl Server {
         // never followed: the next hop wasn't checked against the allowlist, and ureq would carry
         // custom headers (x-api-key) along. The agent gets the 3xx and its Location, and can make a
         // new call, which is checked like any other.
-        let agent = call_agent(Duration::from_secs(timeout));
+        let agent = call_agent(Duration::from_secs(timeout), &host, policies.iter().map(|(_, rules)| rules.clone()).collect());
         let result = match method.as_str() {
             "GET" | "HEAD" | "DELETE" => {
                 let mut b = match method.as_str() {
@@ -1567,8 +1567,13 @@ fn urlencode(s: &str) -> String {
 
 /// The HTTP client for `call_with_secrets`: Keylo's TLS, 4xx/5xx returned as responses, and no
 /// redirects followed (a redirect's target was never checked against the egress allowlist).
-fn call_agent(timeout: Duration) -> ureq::Agent {
-    keylo_core::net::agent_config(timeout).http_status_as_error(false).max_redirects(0).build().into()
+///
+/// Connections to `host` go only to addresses every policy in `policies` reaches (a name pointed at
+/// this machine or a metadata service is refused: see keylo_core::egress::usable_addrs), checked
+/// when the connection is made, not before, so DNS can't change in between.
+fn call_agent(timeout: Duration, host: &str, policies: Vec<Vec<String>>) -> ureq::Agent {
+    let config = keylo_core::net::agent_config(timeout).http_status_as_error(false).max_redirects(0).build();
+    keylo_core::net::checked_agent(config, host, policies)
 }
 
 /// The forms Keylo itself writes a value in when it builds a request: percent-encoded (the query)
@@ -2301,7 +2306,7 @@ mod tests {
             let reply = format!("HTTP/1.1 302 Found\r\nLocation: http://{elsewhere_addr}/steal\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
             c.write_all(reply.as_bytes()).unwrap();
         });
-        let resp = super::call_agent(std::time::Duration::from_secs(10))
+        let resp = super::call_agent(std::time::Duration::from_secs(10), "127.0.0.1", vec![])
             .get(format!("http://{first_addr}/x"))
             .header("x-api-key", "s3cret-value")
             .call()

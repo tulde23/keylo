@@ -144,6 +144,13 @@ All outbound traffic goes through a Keylo proxy. It allows the hosts in the sand
 (Claude Code reaches `api.anthropic.com`). Everything else is refused. A sandbox whose secrets have
 no site rules reaches no other site. `--no-isolate-net` turns this off.
 
+The proxy decides by site and port, and checks the address each site points to, the same way as for
+[a secret's site rules](/docs/egress-and-command-rules/#egress-rules). It can't see inside an HTTPS
+connection, so it can't check paths or methods. A rule like `GET api.github.com/repos/my-org/`
+lets the sandbox send **any** request to `api.github.com`, such as creating a gist. Paths and
+methods are checked only when an agent sends a request through Keylo (`call_with_secrets`). Treat
+every site a sandbox can reach as a place it could send data, and allow as few as you can.
+
 <figure class="diagram">
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 250" role="img" aria-label="The agent's connections go through the Keylo proxy, which allows api.github.com, registry.npmjs.org and api.anthropic.com and blocks other hosts. On Linux and macOS a direct connection that skips the proxy is blocked by the kernel; on Windows the proxy is cooperative.">
 <defs>

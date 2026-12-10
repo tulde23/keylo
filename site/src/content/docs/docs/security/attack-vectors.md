@@ -99,6 +99,9 @@ An agent you gave a key is prompt-injected, or buggy, and tries to use or leak y
   (`https://evil.com?@api.github.com/`) are refused. Secrets only travel over HTTPS, except to your
   own computer. Paths are normalized, so `/repos/../admin` doesn't pass a `/repos` rule. Redirects are
   never followed; the agent gets the new address and has to make a new call, which is checked again.
+  The address a site's name points to is checked when Keylo connects, so a name aimed at your own
+  computer, a private network (for wildcard rules) or a cloud metadata service is refused. Rules
+  allow ports 443 and 80 unless they name another.
 - **Only your tools.** [Command rules](/docs/security/command-isolation/) run the program directly,
   with no shell, so nothing can be chained on. The program is pinned to the path where you allowed
   it; a copy planted earlier on your `PATH` is refused. Options that make a tool run another program
@@ -357,6 +360,9 @@ Everything Keylo doesn't stop today, in one place:
 - **Admin or root malware** beats every app, Keylo included.
 - **`keylo shell` on Windows** has no file isolation, a cooperative network limit, and doesn't
   contain programs started through Task Scheduler, WMI or COM.
+- **Inside `keylo shell`, site rules are whole sites.** The proxy can't see inside HTTPS, so path
+  and method rules don't apply there, and any site the sandbox can reach is a place it could send
+  data. Sites that front many others (some CDNs) may also carry traffic meant for another site.
 - **Passcode fallback on phones, by default.** Your phone passcode opens Keylo, and new fingerprints
   or faces don't lock Keylo out. Turn on [Require biometrics](/docs/mobile-app/#require-biometrics) to
   close this. Then a change to your fingerprints or face locks you out too, until you reinstall and
