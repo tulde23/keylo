@@ -259,6 +259,13 @@ impl Server {
         let Some(name) = params.get("name").and_then(Value::as_str) else { return Err((-32602, "Missing tool name.".into())) };
         let empty = Map::new();
         let args = params.get("arguments").and_then(Value::as_object).unwrap_or(&empty);
+        // How you use Keylo can leave agents out; it can change while this server runs.
+        // The secrets it named, for the log: run_with_secrets' env and files maps, call_with_secrets' secret.
+        let mut named: Vec<String> = ["env", "files"].iter().filter_map(|k| args.get(*k).and_then(Value::as_object)).flat_map(|m| m.values().filter_map(Value::as_str).map(str::to_string)).collect();
+        named.extend(args.get("secret").and_then(Value::as_str).map(str::to_string));
+        if let Err(e) = keylo_core::profile::check(&keylo_core::paths::data_dir(), keylo_core::profile::Integration::Agent, &named, "an MCP client") {
+            return Ok(json!({ "content": [{ "type": "text", "text": e.to_string() }], "isError": true }));
+        }
         let result = match name {
             "search_secrets" => self.search(args),
             "list_categories" => self.list_categories(),

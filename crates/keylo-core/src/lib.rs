@@ -7,6 +7,7 @@ pub mod activity;
 pub mod app_icons;
 pub mod appearance;
 pub mod last_used;
+pub mod profile;
 pub mod apps;
 pub mod approval;
 pub mod backup;
