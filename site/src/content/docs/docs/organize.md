@@ -21,7 +21,7 @@ color. See [Icons and colors](/docs/mobile-app/#icons-and-colors).
 
 ## Icons
 
-In the app, a secret's icon is under **Icon and colour** when you edit it. A folder's is on the
+In the app, a secret's icon is under **Icon and color** when you edit it. A folder's is on the
 **Look** tab of the Folders page. Pick one of Keylo's icons, or use a picture:
 
 - **Upload image**: choose a picture on your computer, or paste one.

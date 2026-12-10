@@ -443,7 +443,7 @@ export default function SecretEditor(props: {
         </div>
 
         <div className="form-row">
-          <span>Icon and colour</span>
+          <span>Icon and color</span>
           <div className="style-preview">
             {/* As it will show: its own choice, else its category's, else its type's. */}
             <SecretIcon
