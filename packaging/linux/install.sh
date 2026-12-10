@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Installs Keylo for this user, from the folder this script is in (the Linux release tarball):
+# Installs Keylo for this user, from the folder this script is in (the Linux release tarball, or the
+# command-only keylo-cli tarball, which has no keylow: then only the command is installed):
 #   ~/.local/lib/keylo       keylow (the app) and keylo (the command)
 #   ~/.local/bin/keylo       link to the command
 #   a menu entry and icon, and (with sudo, once) Keylo's polkit policy for the identity check.
@@ -25,13 +26,18 @@ if [[ ${1:-} == --uninstall ]]; then
   exit 0
 fi
 
-[[ -x $here/keylow && -x $here/keylo ]] || { echo "This isn't a Keylo bundle (no keylow and keylo next to install.sh)." >&2; exit 1; }
+[[ -x $here/keylo ]] || { echo "This isn't a Keylo bundle (no keylo next to install.sh)." >&2; exit 1; }
+app=false
+[[ -x $here/keylow ]] && app=true
 pkill -x keylow 2>/dev/null || true
 
 rm -rf "$lib"
-mkdir -p "$lib" "$(dirname "$link")" "$apps" "$(dirname "$icon")"
-cp "$here/keylow" "$here/keylo" "$lib/"
+mkdir -p "$lib" "$(dirname "$link")"
+cp "$here/keylo" "$lib/"
 ln -sf "$lib/keylo" "$link"
+if $app; then
+mkdir -p "$apps" "$(dirname "$icon")"
+cp "$here/keylow" "$lib/"
 cp "$here/keylo.png" "$icon"
 cat > "$desktop" <<EOF
 [Desktop Entry]
@@ -46,6 +52,10 @@ StartupWMClass=keylow
 EOF
 command -v update-desktop-database >/dev/null && update-desktop-database -q "$apps" 2>/dev/null || true
 echo "Installed Keylo in $lib"
+else
+  rm -f "$desktop" "$icon"
+  echo "Installed the keylo command in $lib"
+fi
 
 # The identity check (Keylo's Windows Hello / Touch ID) is a polkit action, which needs a policy file.
 if [[ " $* " != *" --no-polkit "* ]]; then
@@ -62,7 +72,7 @@ fi
 
 # What the app and the optional parts need from the system.
 missing=()
-ldconfig -p 2>/dev/null | grep -q libwebkit2gtk-4.1.so.0 || missing+=("libwebkit2gtk-4.1-0 (needed by the app, keylow; the keylo command works without it)")
+$app && ! ldconfig -p 2>/dev/null | grep -q libwebkit2gtk-4.1.so.0 && missing+=("libwebkit2gtk-4.1-0 (needed by the app, keylow; the keylo command works without it)")
 command -v zenity >/dev/null || command -v kdialog >/dev/null || missing+=("zenity or kdialog (approval dialogs for AI agents without the app)")
 command -v wl-copy >/dev/null || command -v xclip >/dev/null || command -v xsel >/dev/null || missing+=("wl-clipboard or xclip (copying)")
 if ((${#missing[@]})); then
@@ -71,6 +81,6 @@ if ((${#missing[@]})); then
 fi
 
 case ":$PATH:" in
-  *":$HOME/.local/bin:"*) echo "Run 'keylo help' for the command, or open Keylo from your menu." ;;
+  *":$HOME/.local/bin:"*) if $app; then echo "Run 'keylo help' for the command, or open Keylo from your menu."; else echo "Run 'keylo help' to get started."; fi ;;
   *) echo "Add ~/.local/bin to your PATH (e.g. in ~/.bashrc): export PATH=\"\$HOME/.local/bin:\$PATH\"" ;;
 esac

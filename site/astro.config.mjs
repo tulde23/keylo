@@ -64,6 +64,7 @@ export default defineConfig({
           label: 'Your vault',
           items: [
             'docs/desktop-app',
+            'docs/security-profile',
             'docs/mobile-app',
             'docs/browser-extension',
             'docs/sync',

@@ -5,7 +5,7 @@ description: Keylo's settings, environment variables and data folder.
 
 ## Settings
 
-Change these in **Settings → General** or with `keylo config`. `keylo config` on its own shows them.
+Change these in **Settings → Security profile** (under Fine-tune) or with `keylo config`. `keylo config` on its own shows them.
 
 | Setting | Command | Default | Range |
 |---|---|---|---|
@@ -27,7 +27,7 @@ On Windows and macOS you can add a master passphrase on top of your computer acc
 can't be opened, even by a program running as you, until you type it. You can then unlock with
 **Windows Hello** or **Touch ID** instead of typing it, and the passphrase stays your recovery key.
 
-- **App:** **Settings → General → Master passphrase**.
+- **App:** **Settings → Passphrase & unlock**.
 - **Terminal:** `keylo passphrase set`, `change` or `remove`. `keylo unlock` and `keylo lock` open
   and close the vault.
 

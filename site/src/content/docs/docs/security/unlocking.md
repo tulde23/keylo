@@ -110,7 +110,7 @@ through without asking for **1 minute** (you can set it longer). This is the **c
   session ends, whichever comes first. `keylo status` shows when it ends.
 - It works only in **Session** mode, never inside a [`keylo shell`](/docs/security/command-isolation/#the-sandbox) sandbox, and never for an [agent's command](#commands-an-agent-starts).
 - Every change is still in the activity log.
-- Set its length with `keylo config change-window-minutes N` (0 to 60), or in **Settings → General**.
+- Set its length with `keylo config change-window-minutes N` (0 to 60), or in **Settings → Security profile**.
   `0` asks for every change, as before.
 
 The tradeoff: while the window is open, a program running as you can also add, change or delete

@@ -112,6 +112,22 @@ The script lists anything your system is missing:
 The `keylo` command works on its own on a server, without any of these. `install.sh --uninstall`
 removes Keylo and leaves your secrets.
 
+## Servers and CI
+
+On a server, a CI runner or in a container, you usually want the `keylo` command and not the app.
+The command-only downloads have no app inside, so they don't need WebKit or a desktop.
+
+| System | Download | Install |
+|---|---|---|
+| Debian, Ubuntu | [`keylo-cli-linux-amd64.deb`](/download/cli-linux) ([ARM64](/download/cli-linux-arm64)) | `sudo apt install ./keylo-cli-linux-amd64.deb` |
+| Fedora, openSUSE | [`keylo-cli-linux-x86_64.rpm`](/download/cli-linux-rpm) ([ARM64](/download/cli-linux-arm64-rpm)) | `sudo dnf install ./keylo-cli-linux-x86_64.rpm` |
+| Other Linux | [`keylo-cli-linux-x64.tar.gz`](/download/cli-linux-tar) ([ARM64](/download/cli-linux-arm64-tar)) | unpack it and run `./install.sh` |
+| Windows | [`keylo-cli-windows-x64.zip`](/download/cli-windows) | unzip it and put `keylo.exe` on your PATH |
+| macOS | Homebrew | `brew install tulde23/keylo/keylo-cli` |
+
+The full Keylo download already includes the command, so install one or the other, not both. To
+give a server only the secrets it needs, see [Servers and containers](/docs/servers-and-containers/).
+
 ## Mobile
 
 Keylo Vault for iPhone, iPad and Android is in beta. See [Join the beta](/docs/mobile-app/#join-the-beta).

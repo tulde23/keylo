@@ -20,6 +20,8 @@ title.
 
 - **Secrets**: find, add and use your secrets.
 - **Folders**: organize secrets and set rules for each folder. See [Folders](#folders) below.
+- **Agents** and **Apps** show when [How will you use Keylo?](/docs/security-profile/#how-will-you-use-keylo)
+  is set to everything (the default).
 - **Agents**: choose what AI agents can use, and run them in a sandbox. Connect AI apps, manage
   their access keys and sandboxes, and see or stop the Keylo programs running on this computer. See
   [Connect your AI apps](/docs/connect-agents/).
@@ -138,8 +140,10 @@ sure?" first.
 ## The footer
 
 The footer shows how many secrets and folders you have, how many were used today, and the
-[sync status](/docs/sync/#the-sync-status). Choose the folder count to open the Folders page. On the right are the version (opens **About**) and your
-security score (opens **Security**).
+[sync status](/docs/sync/#the-sync-status). Choose the folder count to open the Folders page. On the right are the version (opens **About**), your
+[security profile](/docs/security-profile/) as a colored shield, and your security score (opens
+**Security**). Choose the profile for a short summary; when it's Custom, it shows what differs and
+offers to go back to the closest level.
 
 ## Security
 
@@ -192,12 +196,13 @@ The **Security** page has six sections, listed down the left side. Score, Setup,
 
 | Tab | What's there |
 |---|---|
-| General | The master passphrase and what it does to your score, when to check it's you, session length, how long changes from the keylo command go through without asking, clipboard timeout, how long to keep the activity log, and **Keep activity on this device** (don't [share it with your other devices](/docs/sync/#shared-activity)) |
+| Security profile | Your [security profile](/docs/security-profile/) (Relaxed to Paranoid) and what it sets, **How will you use Keylo?**, and under **Fine-tune**: when to check it's you, session length, how long changes from the keylo command go through without asking, clipboard timeout, how long to keep the activity log, and whether shortcuts start apps without asking |
+| Passphrase & unlock (Windows, macOS) | The master passphrase and what it does to your score, and unlocking with Windows Hello or Touch ID instead of typing it |
 | Appearance | Light, dark or match your system, and one of ten color themes. With [sync](/docs/sync/), the color theme applies on all your devices; light or dark stays per device. |
 | Access keys | Keys that let agents use secrets, and how keys work |
 | Secret types | Your own types, icons and colors for built-in ones, and which types are [app only](/docs/app-only/) |
 | Vault providers | Connect 1Password or AWS, and set up AWS environments |
-| Sync | [Sync your devices](/docs/sync/) |
+| Sync | [Sync your devices](/docs/sync/), and **Keep activity on this device** (don't [share it with your other devices](/docs/sync/#shared-activity)) |
 | Headless access | Secrets and folders you publish for servers, WSL, containers and SSH sessions. See [Servers, WSL and containers](/docs/servers-and-containers/) |
 | Command line (macOS) | Whether the `keylo` command is on your PATH, and **Install the keylo command** or **Remove**. See [Install](/docs/install/#macos) |
 | Backup & import | Backups, and importing or exporting passwords |

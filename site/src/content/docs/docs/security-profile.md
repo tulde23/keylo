@@ -1,0 +1,84 @@
+---
+title: Security profile
+description: Choose how careful Keylo is, from Relaxed to Paranoid, in one step, and choose whether the keylo command and AI agents can use your secrets at all.
+---
+
+A security profile sets how often Keylo asks it's you, all at once. There are four levels, each with
+its own shield in the bottom corner of the app:
+
+| Level | Shield | For |
+|---|---|---|
+| **Relaxed** | green, one notch | A home computer only you use. Asks the least. |
+| **Balanced** | blue, two notches | Most people. Keylo's defaults. |
+| **Careful** | orange, three notches | Shorter unlocks, and agents need more approvals. |
+| **Paranoid** | red, four notches | Shared or work computers. Asks every time. |
+
+Choose one in **Settings → Security profile**. The first time you open Keylo, setup asks you. If you
+already used Keylo, a card on the start page offers it once. Nothing changes until you pick a level.
+
+## What each level sets
+
+| Setting | Relaxed | Balanced | Careful | Paranoid |
+|---|---|---|---|---|
+| Ask for Windows Hello / Touch ID | Once per session | Once per session | Once per session | Every time |
+| One unlock lasts | 1 hour | 15 minutes | 5 minutes | Each use |
+| Changes without asking (the keylo command) | 10 minutes | 1 minute | Always ask | Always ask |
+| Clear the clipboard | After 1 minute | After 30 seconds | After 15 seconds | After 10 seconds |
+| Activity kept | 90 days | 90 days | 1 year | Forever |
+| Shortcuts start apps | Without asking | After asking | After asking | After asking |
+| New access keys: agent changes (POST, PUT…) | Allowed | Allowed | Ask each time | Ask each time |
+| New access keys expire | Never | Never | After 90 days | After 30 days |
+| "Always allow" in approvals | Shown | Shown | Shown | Hidden |
+
+Every level keeps your secrets encrypted, unlocks with Windows Hello or Touch ID, locks when your
+screen locks or Keylo quits, and asks you before an agent gets a secret it hasn't had.
+
+Your master passphrase isn't part of a profile. Set it in **Settings → Passphrase & unlock**.
+
+## Custom
+
+You can still change any setting yourself, under **Fine-tune** on the same page. When your settings
+don't match a level, your profile is **Custom**, with a gray shield. Keylo shows what differs from the
+closest level, and **Back to Balanced** (or whichever is closest) puts that level's settings back.
+
+## Changing your profile
+
+A stricter level asks for Windows Hello or Touch ID, as any settings change does. A looser level
+always asks for it, even if Keylo is set to never ask. So something running on your computer can't
+quietly make Keylo less careful.
+
+## How will you use Keylo?
+
+On the same page, choose what Keylo is for:
+
+- **Passwords and logins:** websites, cards, notes and codes. The keylo command, agents and apps
+  can't use your secrets.
+- **Passwords plus developer keys:** adds API keys, the keylo command and links to other vaults.
+  Agents and apps still can't.
+- **All of it, including AI agents:** everything Keylo does. This is the default.
+
+What you leave out is refused, not just hidden. If an agent, an app you start with Keylo, a sandbox
+or the keylo command tries to use a secret, Keylo says no, with a short message saying why and where
+to change it. Each refusal is listed in **Activity**. A few commands always work: `keylo version`,
+`keylo status`, `keylo lock` and `keylo update`.
+
+The browser extension and your phone's autofill work with every choice.
+
+Keylo also hides the pages you left out: **Agents** and **Apps** at the top, and in Settings,
+**Access keys**, **Vault providers**, **Headless access** and **Command line**.
+
+## On your phone
+
+Keylo on your phone has its own profile, in **Settings → Security profile**. There it sets when
+Keylo locks and when a copied value is cleared:
+
+| Level | Locks | Clears copies | Biometrics only |
+|---|---|---|---|
+| Relaxed | After 5 minutes | After 1 minute | No |
+| Balanced | After 1 minute | After 30 seconds | No |
+| Careful | At once | After 15 seconds | Yes |
+| Paranoid | At once | After 10 seconds | Yes |
+
+With biometrics only, your phone's passcode or screen lock no longer opens Keylo. If your
+fingerprints or face change, you'd need a backup or sync to get your secrets back. So setup offers
+only Relaxed and Balanced. Make a backup first, then pick Careful or Paranoid in Settings.

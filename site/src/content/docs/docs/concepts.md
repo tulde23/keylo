@@ -90,7 +90,7 @@ system's own check:
 |---|---|---|---|
 | Windows Hello (face, fingerprint or PIN) | Touch ID or your password | your password, through polkit | fingerprint, face or screen lock |
 
-On a computer, you choose how often it asks (**Settings → General**, or `keylo config hello`):
+On a computer, you choose how often it asks (**Settings → Security profile**, or `keylo config hello`):
 
 - **Once per session** (the default): one check, then Keylo stays unlocked for 15 minutes. Using the
   app extends it.

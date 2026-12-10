@@ -233,7 +233,7 @@ the app with `keylo launch`.
 A shortcut asks you to approve each start, as `keylo launch` does. Any program on your computer can
 run what a shortcut runs, so a shortcut can't count as your approval the way a click in Keylo does.
 
-To let shortcuts start apps without asking, turn on **Settings → General → Shortcuts start apps
+To let shortcuts start apps without asking, turn on **Settings → Security profile → Shortcuts start apps
 without asking**, or run `keylo config shortcut-start no-ask`. It's off by default. When it's on and
 Keylo is unlocked and open, a shortcut starts the app without asking. That also means any program
 running as you could start your apps that way. Each app still gets only its own secrets, and a

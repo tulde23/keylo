@@ -36,11 +36,13 @@ Updates arrive through TestFlight and Google Play like any other app.
 Your phone or tablet needs a screen lock (a PIN, pattern, password or passcode). Keylo keeps its key behind it,
 so it won't open without one. If you don't have one, Keylo shows you how to set it up.
 
-Then a short setup asks three things. Skip any of them; they're all in **Settings** later, and
+Then a short setup asks four things. Skip any of them; they're all in **Settings** later, and
 **Settings → Set up Keylo again** runs it again.
 
 - **Unlock with a touch.** Keylo unlocks with your fingerprint or face whenever the phone has one set
   up, and with your screen lock otherwise. If there's none yet, this step shows you where to add it.
+- **How careful should Keylo be?** Relaxed or Balanced: when Keylo locks and when a copied
+  password is cleared. Careful and Paranoid are in Settings. See [Security profile](/docs/security-profile/#on-your-phone).
 - **Fill passwords in other apps.** Opens the phone's AutoFill setting so you can choose Keylo, and
   shows when it's on.
 - **Where are your passwords now?** In Keylo on your computer ([sync](/docs/sync/)), in another
@@ -517,8 +519,9 @@ right. Tap it for a short note on what the screen is for, with a link to its par
 
 | Setting | What it does |
 |---|---|
+| Security profile | Relaxed, Balanced, Careful or Paranoid: sets the three settings below in one step. See [Security profile](/docs/security-profile/#on-your-phone) |
 | Lock Keylo | How long Keylo can be off screen before it locks |
-| Clear copied values | 15 seconds, 30 seconds (the default), 1 minute or 2 minutes |
+| Clear copied values | 10 seconds, 15 seconds, 30 seconds (the default), 1 minute or 2 minutes |
 | Require biometrics | Open Keylo with your fingerprint or face only, never your screen lock. Off by default. See [Require biometrics](#require-biometrics) |
 | Fill passwords in other apps | Android: choose Keylo as the phone's autofill service. iPhone: turn on Keylo in AutoFill & Passwords |
 | Suggest before unlocking | Show your logins under a form (Android) or above the keyboard (iPhone), and offer your Web profiles in your browser and apps you've filled before (Android), before you unlock. On by default |
