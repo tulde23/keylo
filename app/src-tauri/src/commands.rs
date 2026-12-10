@@ -157,8 +157,11 @@ fn pick(value: Option<&str>, choices: &[&str]) -> String {
 #[tauri::command]
 pub async fn ui_theme() -> UiTheme {
     let ui = ui_json();
+    // The color theme is shared with your other devices (appearance.json, synced); light or dark is
+    // this device's own (ui.json). Before the shared file exists, this device's old choice applies.
+    let shared = keylo_core::appearance::theme(&paths::data_dir());
     UiTheme {
-        theme: pick(ui.get("Theme").and_then(|v| v.as_str()), THEMES),
+        theme: pick(shared.or(ui.get("Theme").and_then(|v| v.as_str())), THEMES),
         mode: pick(ui.get("Mode").and_then(|v| v.as_str()), MODES),
     }
 }
@@ -172,6 +175,7 @@ pub async fn set_ui_theme(theme: String, mode: String) -> Res<UiTheme> {
     let dir = paths::data_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     std::fs::write(dir.join("ui.json"), serde_json::to_string(&ui).unwrap()).map_err(|e| e.to_string())?;
+    keylo_core::appearance::set_theme(&dir, &theme).map_err(|e| e.to_string())?;
     Ok(ui_theme().await)
 }
 
