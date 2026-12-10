@@ -218,7 +218,7 @@ export default function SettingsScreen() {
           value={changingKey ? '…' : strict ? 'On' : 'Off'}
           onPress={changingKey ? undefined : () => void toggleBiometrics()} />
       </Group>
-      <Group title="THEME" footer="The same themes as Keylo on your computer. Each device keeps its own choice.">
+      <Group title="THEME" footer="The same themes as Keylo on your computer. With sync, the theme you pick applies on all your devices. Light or dark is set on each device.">
         <SelectRow first testID="theme" label="Theme" value={s.theme || 'quietviolet'} options={THEMES}
           onChange={(v) => session.saveSettings({ ...s, theme: v })} />
       </Group>

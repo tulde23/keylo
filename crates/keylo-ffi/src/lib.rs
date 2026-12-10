@@ -539,8 +539,14 @@ impl Vault {
         keylo_core::icons::load(&name).map(|png| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
     }
 
+    /// This phone's settings. The color theme is the one shared by all devices (synced), when one
+    /// was chosen; light or dark is this phone's own.
     pub fn settings(&self) -> MobileSettings {
-        std::fs::read(self.settings_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        let mut s: MobileSettings = std::fs::read(self.settings_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        if let Some(t) = keylo_core::appearance::theme(&self.dir) {
+            s.theme = t.to_string();
+        }
+        s
     }
 
     pub fn set_settings(&self, settings: MobileSettings) -> Result<()> {
@@ -548,6 +554,7 @@ impl Vault {
         let after = serde_json::to_value(&settings).unwrap_or_default();
         let bytes = serde_json::to_vec_pretty(&settings).map_err(|e| KeyloError::Failed { message: e.to_string() })?;
         std::fs::write(self.settings_path(), bytes).map_err(|e| KeyloError::Failed { message: format!("Couldn't save settings: {e}") })?;
+        keylo_core::appearance::set_theme(&self.dir, &settings.theme).map_err(|e| KeyloError::Failed { message: format!("Couldn't save the theme: {e}") })?;
         // The audit log names the settings that changed (never their values).
         let changed: Vec<String> = after
             .as_object()

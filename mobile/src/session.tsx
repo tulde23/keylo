@@ -4,6 +4,7 @@
  */
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
+import { onSynced } from './sync/engine';
 import type { MobileSettings } from 'keylo-rn';
 
 import { cancelBackgroundLock, clearClipboardIfDue, getVault, lastUnlockAt, lockVault, onBackgroundLockDue, scheduleBackgroundLock } from './keylo';
@@ -36,6 +37,13 @@ export function SessionProvider({ children, autoLock = true }: { children: React
   const [justCreated, setJustCreated] = useState(false);
   const [settings, setSettings] = useState<MobileSettings>(() => getVault().settings());
   const leftAt = useRef<number | undefined>(undefined);
+
+  // The color theme is shared by your devices: re-read settings after each sync, in case another
+  // device chose a new one.
+  useEffect(() => onSynced(() => {
+    const next = getVault().settings();
+    setSettings((cur) => (cur.theme === next.theme ? cur : { ...cur, theme: next.theme }));
+  }), []);
 
   const lock = useCallback(() => {
     lockVault();
