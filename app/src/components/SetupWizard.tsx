@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { Eye, EyeOff, Wand2 } from "lucide-react";
 import { api, type SecurityProfile } from "../api";
 import type { Run } from "../App";
 import { describe, dismissSetup, LEVELS, levelInfo, USAGES, usageInfo, type Level, type Usage } from "../profile";
@@ -6,12 +7,14 @@ import Shield from "./Shield";
 
 /**
  * First run, on an empty vault: welcome → "How will you use Keylo?" → "How careful should Keylo
- * be?" (a slider of the four levels, with what the picked one sets) → done. Nothing is saved until
- * the last step. There's no way past it without choosing: Balanced and "All of it" are preselected.
+ * be?" (a slider of the four levels, with what the picked one sets) → a master passphrase (Windows
+ * and macOS, when the vault has none; skippable) → done. The profile is saved when you leave the
+ * slider. There's no way past it without choosing: Balanced and "All of it" are preselected.
  */
-export function SetupWizard({ profile, verifierName, run, onDone, onImport }: {
+export function SetupWizard({ profile, verifierName, platform, run, onDone, onImport }: {
   profile: SecurityProfile;
   verifierName: string;
+  platform: string;
   run: Run;
   onDone: (p: SecurityProfile | null) => void;
   onImport: () => void;
@@ -26,6 +29,16 @@ export function SetupWizard({ profile, verifierName, run, onDone, onImport }: {
   const base = describe(profile.levels.find((l) => l.id === "balanced")!.settings, verifierName);
   const rows = describe(settings, verifierName);
 
+  // The passphrase step shows where the vault can take one (Windows, macOS) and has none yet.
+  const [askPass, setAskPass] = useState(false);
+  useEffect(() => {
+    if (platform !== "Windows" && platform !== "macOS") return;
+    api.vaultHasPassphrase().then((h) => setAskPass(!h)).catch(() => setAskPass(false));
+  }, [platform]);
+  const [passSet, setPassSet] = useState(false);
+  const steps = askPass ? 5 : 4;
+  const done = steps - 1;
+
   const finish = async () => {
     const p = await run(() => api.setSecurityProfile(level, usage));
     if (p) { dismissSetup(); setSaved(p); setStep(3); }
@@ -34,18 +47,19 @@ export function SetupWizard({ profile, verifierName, run, onDone, onImport }: {
   return (
     <div className="setup-backdrop" role="dialog" aria-modal="true" aria-label="Set up Keylo">
       <div className="setup-card">
-        <div className="setup-steps" aria-label={`Step ${step + 1} of 4`}>
-          {[0, 1, 2, 3].map((i) => <span key={i} className={i <= step ? "on" : undefined} />)}
+        <div className="setup-steps" aria-label={`Step ${step + 1} of ${steps}`}>
+          {Array.from({ length: steps }, (_, i) => <span key={i} className={i <= step ? "on" : undefined} />)}
         </div>
 
         {step === 0 && (
           <div className="setup-center">
             <Shield level={level} size={64} />
             <h1>Welcome to Keylo</h1>
-            <p className="muted">Two quick questions, then you're in. You can change both later in Settings.</p>
+            <p className="muted">{askPass ? "A few quick steps" : "Two quick questions"}, then you're in. You can change all of it later in Settings.</p>
             <ol className="setup-list">
               <li>How will you use Keylo? This sets what Keylo lets other programs do.</li>
               <li>How careful should Keylo be? This sets how often it asks for {verifierName}.</li>
+              {askPass && <li>A master passphrase, so a copy of your vault is useless without it.</li>}
             </ol>
             <div className="setup-row">
               <button type="button" className="button primary" onClick={() => setStep(1)}>Get started</button>
@@ -107,13 +121,19 @@ export function SetupWizard({ profile, verifierName, run, onDone, onImport }: {
           </div>
         )}
 
-        {step === 3 && (
+        {askPass && step === 3 && (
+          <PassphraseStep verifierName={verifierName} platform={platform} run={run}
+            onDone={(set) => { setPassSet(set); setStep(4); }} />
+        )}
+
+        {step === done && (
           <div className="setup-center">
             <Shield level={saved?.level ?? level} size={72} />
             <h1>You're all set</h1>
             <div className="setup-row">
               <span className="setup-pill">{usageInfo(saved?.usage ?? usage).title}</span>
               <span className={`setup-pill lvl lvl-${level}`}>{levelInfo(level)?.label} profile</span>
+              {passSet && <span className="setup-pill">Master passphrase</span>}
             </div>
             <p className="muted">The shield in the bottom corner shows your profile. Change either choice any time in Settings → Security profile.</p>
             <div className="setup-row">
@@ -256,5 +276,83 @@ export function ProfileOfferDialog({ profile, verifierName, run, onDone }: {
         </div>
       </section>
     </div>
+  );
+}
+
+/**
+ * The wizard's passphrase step: set one now (typed or generated), optionally with Windows Hello /
+ * Touch ID unlock on top, or skip it. Saving asks for the identity check, as in Settings.
+ */
+function PassphraseStep({ verifierName, platform, run, onDone }: {
+  verifierName: string;
+  platform: string;
+  run: Run;
+  onDone: (set: boolean) => void;
+}) {
+  const [next, setNext] = useState("");
+  const [again, setAgain] = useState("");
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [helloOk, setHelloOk] = useState(false);
+  const [hello, setHello] = useState(true);
+  useEffect(() => { api.helloAvailable().then(setHelloOk).catch(() => setHelloOk(false)); }, []);
+
+  const generate = async () => {
+    const p = await run(() => api.generatePassphrase(6));
+    if (p) { setNext(p); setAgain(p); setShow(true); }
+  };
+  const short = next.length > 0 && next.length < 10;
+  const mismatch = again.length > 0 && again !== next;
+  const ready = next.length >= 10 && again === next;
+
+  const save = async () => {
+    setBusy(true);
+    const ok = await run(() => api.setVaultPassphrase(null, next));
+    if (ok !== undefined && helloOk && hello) {
+      // Unlocking with the gesture is a convenience on top; if it fails, the passphrase still stands.
+      await run(() => api.setVaultHello(true, next));
+    }
+    setBusy(false);
+    if (ok !== undefined) onDone(true);
+  };
+
+  return (
+    <>
+      <div className="setup-body">
+        <h1>Add a master passphrase</h1>
+        <p className="muted">
+          Your vault is already encrypted and tied to your {platform} account. A passphrase adds a second lock: a copy
+          of the vault, or someone signed in as you, can't open it without it.
+        </p>
+        <form className="form" onSubmit={(e) => { e.preventDefault(); if (ready && !busy) save(); }}>
+          <label className="form-row">
+            <span>Passphrase</span>
+            <div style={{ display: "flex", gap: 6 }}>
+              <input style={{ flex: 1 }} type={show ? "text" : "password"} value={next} onChange={(e) => setNext(e.target.value)} autoFocus aria-label="Passphrase" autoComplete="new-password" />
+              <button type="button" className="icon-button" onClick={() => setShow(!show)} title={show ? "Hide" : "Show"} aria-label={show ? "Hide" : "Show"}>{show ? <EyeOff size={16} /> : <Eye size={16} />}</button>
+              <button type="button" className="icon-button" onClick={generate} title="Make a strong, memorable one" aria-label="Make a strong, memorable one"><Wand2 size={16} /></button>
+            </div>
+          </label>
+          {short && <small className="muted">At least 10 characters. A few words work well, or use the wand.</small>}
+          <label className="form-row">
+            <span>Again</span>
+            <input type="password" value={again} onChange={(e) => setAgain(e.target.value)} aria-label="Confirm passphrase" autoComplete="new-password" />
+          </label>
+          {mismatch && <small className="bad">The passphrases don't match.</small>}
+          {helloOk && (
+            <label className="check-row">
+              <input type="checkbox" checked={hello} onChange={(e) => setHello(e.target.checked)} />
+              <span>Unlock with {verifierName} too, so you rarely type it</span>
+            </label>
+          )}
+          <button type="submit" hidden />
+        </form>
+        <p className="muted small-text">If you forget it, the vault can't be opened. Write it down somewhere safe, or keep a backup.</p>
+      </div>
+      <div className="setup-nav">
+        <button type="button" className="button" onClick={() => onDone(false)}>Skip for now</button>
+        <button type="button" className="button primary" disabled={busy || !ready} onClick={save}>{busy ? "Working…" : "Set passphrase"}</button>
+      </div>
+    </>
   );
 }

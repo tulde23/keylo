@@ -386,6 +386,11 @@ RustBuffer uniffi_keylo_ffi_fn_method_vault_add(uint64_t ptr, RustBuffer input, 
 int8_t uniffi_keylo_ffi_fn_method_vault_delete(uint64_t ptr, RustBuffer name, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_DISMISS_PROFILE_OFFER
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_DISMISS_PROFILE_OFFER
+void uniffi_keylo_ffi_fn_method_vault_dismiss_profile_offer(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_FIELD_VALUE
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_FIELD_VALUE
 RustBuffer uniffi_keylo_ffi_fn_method_vault_field_value(uint64_t ptr, RustBuffer name, RustBuffer field_id, RustCallStatus *_Nonnull out_status
@@ -409,6 +414,16 @@ RustBuffer uniffi_keylo_ffi_fn_method_vault_list(uint64_t ptr, RustCallStatus *_
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_LOCK
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_LOCK
 void uniffi_keylo_ffi_fn_method_vault_lock(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PROFILE_OFFER
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PROFILE_OFFER
+RustBuffer uniffi_keylo_ffi_fn_method_vault_profile_offer(uint64_t ptr, RustBuffer current, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PUBLISH_PROFILE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PUBLISH_PROFILE
+void uniffi_keylo_ffi_fn_method_vault_publish_profile(uint64_t ptr, RustBuffer level, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_REPROTECT_KEY
@@ -1210,6 +1225,12 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_delete(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_DISMISS_PROFILE_OFFER
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_DISMISS_PROFILE_OFFER
+uint16_t uniffi_keylo_ffi_checksum_method_vault_dismiss_profile_offer(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_FIELD_VALUE
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_FIELD_VALUE
 uint16_t uniffi_keylo_ffi_checksum_method_vault_field_value(void
@@ -1237,6 +1258,18 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_list(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_LOCK
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_LOCK
 uint16_t uniffi_keylo_ffi_checksum_method_vault_lock(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PROFILE_OFFER
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PROFILE_OFFER
+uint16_t uniffi_keylo_ffi_checksum_method_vault_profile_offer(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PUBLISH_PROFILE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PUBLISH_PROFILE
+uint16_t uniffi_keylo_ffi_checksum_method_vault_publish_profile(void
     
 );
 #endif

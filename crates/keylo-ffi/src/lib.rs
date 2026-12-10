@@ -279,6 +279,17 @@ pub struct VaultStatus {
     pub protection: String,
 }
 
+/// A security profile chosen on another device that this phone hasn't applied or set aside yet.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ProfileOffer {
+    /// relaxed, balanced, careful or paranoid.
+    pub level: String,
+    /// The device that chose it.
+    pub device: String,
+    /// It asks less than the phone's current level (the phone asks for biometrics before applying it).
+    pub looser: bool,
+}
+
 /// The phone app's own settings (not secret; readable while locked).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase", default)]
@@ -547,6 +558,31 @@ impl Vault {
             s.theme = t.to_string();
         }
         s
+    }
+
+    /// A profile chosen on another device, when it differs from `current` (this phone's level, None
+    /// for Custom) and hasn't been applied or set aside here.
+    pub fn profile_offer(&self, current: Option<String>) -> Option<ProfileOffer> {
+        let p = keylo_core::profile::pending(&self.dir)?;
+        if current.as_deref() == Some(p.level.as_str()) {
+            return None;
+        }
+        let looser = keylo_core::profile::is_looser(current.as_deref().unwrap_or("balanced"), &p.level);
+        Some(ProfileOffer { level: p.level, device: p.device, looser })
+    }
+
+    /// Sets aside (or, once applied, marks as handled) the offered profile.
+    pub fn dismiss_profile_offer(&self) -> Result<()> {
+        if let Some(p) = keylo_core::profile::pending(&self.dir) {
+            keylo_core::profile::mark_handled(&self.dir, &p).map_err(|e| KeyloError::Failed { message: e.to_string() })?;
+        }
+        Ok(())
+    }
+
+    /// Offers the profile chosen on this phone to your other devices (they apply it when you say so).
+    pub fn publish_profile(&self, level: String) -> Result<()> {
+        let name = keylo_core::sync::device_name_in(&self.dir).unwrap_or_else(|| "Your phone".to_string());
+        keylo_core::profile::publish(&self.dir, &level, None, &name).map_err(|e| KeyloError::Failed { message: e.to_string() })
     }
 
     pub fn set_settings(&self, settings: MobileSettings) -> Result<()> {

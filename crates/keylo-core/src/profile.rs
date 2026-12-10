@@ -423,11 +423,13 @@ pub struct Offer {
     pub looser: bool,
 }
 
+/// The newest proposal this device hasn't applied or set aside yet.
+pub fn pending(dir: &std::path::Path) -> Option<Proposal> {
+    proposal(dir).filter(|p| handled_at(dir).as_deref() != Some(p.at.as_str()))
+}
+
 pub fn offer(dir: &std::path::Path, config: &KeyloConfig) -> Option<Offer> {
-    let p = proposal(dir)?;
-    if handled_at(dir).as_deref() == Some(p.at.as_str()) {
-        return None;
-    }
+    let p = pending(dir)?;
     let usage = p.usage.as_deref().and_then(Usage::parse);
     let here_usage = self::usage(config);
     let same_level = level_of(config) == Some(p.level.as_str());

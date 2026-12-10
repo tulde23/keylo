@@ -24,7 +24,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import KeyloAutofill from '../../modules/keylo-autofill';
 import { refreshAutofillIndex } from '../autofill/autofillIndex';
-import { biometricsOnly } from '../keylo';
+import { biometricsOnly, getVault } from '../keylo';
 import type { Routes } from '../navigation';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
@@ -158,7 +158,10 @@ export default function SetupScreen() {
                 const on = levelOf(session.settings, biometricsOnly()) === l.id;
                 return (
                   <Pressable key={l.id} accessibilityRole="radio" accessibilityState={{ checked: on }} testID={`setup-profile-${l.id}`}
-                    onPress={() => session.saveSettings({ ...session.settings, lockAfterSeconds: l.lockAfterSeconds, clipboardClearSeconds: l.clipboardClearSeconds })}
+                    onPress={() => {
+                      session.saveSettings({ ...session.settings, lockAfterSeconds: l.lockAfterSeconds, clipboardClearSeconds: l.clipboardClearSeconds });
+                      try { getVault().publishProfile(l.id); } catch { /* best effort */ }
+                    }}
                     style={({ pressed }) => [styles.choice, { backgroundColor: on ? t.accentSoft : t.surface, borderColor: on ? t.accent : t.border }, pressed && { backgroundColor: t.accentSoft }]}>
                     <Shield level={l.id} size={34} notch={t.surface} />
                     <View style={{ flex: 1 }}>

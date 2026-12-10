@@ -2363,6 +2363,65 @@ const FfiConverterTypePasskeyRequestInfo = (() => {
     return new FFIConverter();
 })();
 
+/**
+ * A security profile chosen on another device that this phone hasn't applied or set aside yet.
+ */
+export type ProfileOffer = {
+    /**
+     * relaxed, balanced, careful or paranoid.
+     */
+    level: string,
+    /**
+     * The device that chose it.
+     */
+    device: string,
+    /**
+     * It asks less than the phone's current level (the phone asks for biometrics before applying it).
+     */
+    looser: boolean
+}
+
+/**
+ * Generated factory for {@link ProfileOffer} record objects.
+ */
+export const ProfileOffer = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<ProfileOffer, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<ProfileOffer>,
+    });
+})();
+
+const FfiConverterTypeProfileOffer = (() => {
+    type TypeName = ProfileOffer;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                level: FfiConverterString.readFromCursor(c), 
+                device: FfiConverterString.readFromCursor(c), 
+                looser: FfiConverterBool.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.level, c);
+            FfiConverterString.writeIntoCursor(value.device, c);
+            FfiConverterBool.writeIntoCursor(value.looser, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.level) +
+             FfiConverterString.allocationSize(value.device) +
+             FfiConverterBool.allocationSize(value.looser);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
 export type RestoreReport = {
     added: number,
     replaced: number,
@@ -4949,6 +5008,10 @@ export interface VaultLike {
  */
     deleteType(id: string) /*throws*/: Array<SecretType>;
 /**
+ * Sets aside (or, once applied, marks as handled) the offered profile.
+ */
+    dismissProfileOffer() /*throws*/: void;
+/**
  * Every login, passkey and secure note, as CXF JSON for the phone to hand another app. Never
  * written to a file: the phone's credential transfer carries it.
  */
@@ -5075,6 +5138,15 @@ export interface VaultLike {
  * Pinned secrets, in the order they were pinned. Names that no longer exist are left out.
  */
     pinned() /*throws*/: Array<string>;
+/**
+ * A profile chosen on another device, when it differs from `current` (this phone's level, None
+ * for Custom) and hasn't been applied or set aside here.
+ */
+    profileOffer(current: string | undefined): ProfileOffer | undefined;
+/**
+ * Offers the profile chosen on this phone to your other devices (they apply it when you say so).
+ */
+    publishProfile(level: string) /*throws*/: void;
 /**
  * Recently opened secrets, newest first.
  */
@@ -5785,6 +5857,19 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
+ * Sets aside (or, once applied, marks as handled) the offered profile.
+ */
+    dismissProfileOffer(): void /*throws*/ {uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => { nativeModule().uniffi_keylo_ffi_fn_method_vault_dismiss_profile_offer(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    }
+    
+/**
  * Every login, passkey and secure note, as CXF JSON for the phone to hand another app. Never
  * written to a file: the phone's credential transfer carries it.
  */
@@ -6350,6 +6435,41 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     } finally {
         nativeModule().rustbuffer_free(__rb);
     }
+    }
+    
+/**
+ * A profile chosen on another device, when it differs from `current` (this phone's level, None
+ * for Custom) and hasn't been applied or set aside here.
+ */
+    profileOffer(current: string | undefined): ProfileOffer | undefined {
+    const __rb: Uint8Array = uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_profile_offer(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterOptionalString.lower(current, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterOptionalTypeProfileOffer.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Offers the profile chosen on this phone to your other devices (they apply it when you say so).
+ */
+    publishProfile(level: string): void /*throws*/ {uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => { nativeModule().uniffi_keylo_ffi_fn_method_vault_publish_profile(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(level, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
     }
     
 /**
@@ -7338,6 +7458,9 @@ const FfiConverterSequenceBytes = new FfiConverterArray(FfiConverterArrayBuffer)
 // FfiConverter for Array<PasskeyEntry>
 const FfiConverterSequenceTypePasskeyEntry = new FfiConverterArray(FfiConverterTypePasskeyEntry);
 
+// FfiConverter for ProfileOffer | undefined
+const FfiConverterOptionalTypeProfileOffer = new FfiConverterOptional(FfiConverterTypeProfileOffer);
+
 // FfiConverter for SyncStatus | undefined
 const FfiConverterOptionalTypeSyncStatus = new FfiConverterOptional(FfiConverterTypeSyncStatus);
 
@@ -7468,6 +7591,9 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_delete_type() !== 14276) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_delete_type");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_dismiss_profile_offer() !== 2972) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_dismiss_profile_offer");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_exchange_export() !== 64354) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_exchange_export");
     }
@@ -7548,6 +7674,12 @@ function uniffiEnsureInitialized() {
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_pinned() !== 30281) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_pinned");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_profile_offer() !== 38678) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_profile_offer");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_publish_profile() !== 14528) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_publish_profile");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_recent() !== 37404) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_recent");
@@ -7721,6 +7853,7 @@ export default Object.freeze({
     FfiConverterTypePasskeyRegistration,
     FfiConverterTypePasskeyRequestInfo,
     FfiConverterTypePlatformKeys,
+    FfiConverterTypeProfileOffer,
     FfiConverterTypeRestoreReport,
     FfiConverterTypeSecretDetail,
     FfiConverterTypeSecretInput,

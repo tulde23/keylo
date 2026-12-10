@@ -613,7 +613,7 @@ function Shell() {
           onDone={(p) => { setSetupClosed(true); if (p) { setProfile(p); api.securityPosture().then(setPosture).catch(() => {}); } }} />
       )}
       {setup === "wizard" && profile && (
-        <SetupWizard profile={profile} verifierName={info.verifierName} run={run}
+        <SetupWizard profile={profile} verifierName={info.verifierName} platform={info.platform} run={run}
           onDone={(p) => { setSetupClosed(true); if (p) { setProfile(p); api.securityPosture().then(setPosture).catch(() => {}); } }}
           onImport={async () => { const picked = await run(() => api.pickImport(false)); if (picked?.length) addImports(picked); }} />
       )}
