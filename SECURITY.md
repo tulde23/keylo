@@ -100,7 +100,8 @@ having Keylo run commands with them, and never **read** them. This is a summary;
   it elsewhere or encoding it so the redactor doesn't recognise it. Redaction catches accidental
   leaks, not deliberate ones. Don't approve commands you don't understand.
 - **Malware running as you.** The identity check is a presence check, not encryption.
-- **Linked vaults** (1Password, AWS Secrets Manager): Keylo is only as strong as their setup.
+- **Linked vaults** (1Password, Bitwarden, AWS Secrets Manager, Azure Key Vault, Google Cloud Secret
+  Manager, HashiCorp Vault, Doppler): Keylo is only as strong as their setup.
 - **A synced device you no longer control,** or anyone with the join code and access to the sync
   folder.
 

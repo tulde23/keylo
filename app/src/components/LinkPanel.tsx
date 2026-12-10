@@ -6,9 +6,10 @@ import { Drawer, useToast } from "./ui";
 import CategoryDropdown from "./CategoryDropdown";
 
 /**
- * Links secrets to items in another vault (1Password, AWS Secrets Manager): Keylo keeps only a
- * reference and reads the values from there each time. Pick a vault (for AWS, a profile and region,
- * or an environment to link per environment), search, choose one item or several, and link.
+ * Links secrets to items in another vault (1Password, Bitwarden, AWS, Azure, Google Cloud,
+ * HashiCorp Vault, Doppler): Keylo keeps only a reference and reads the values from there each
+ * time. Pick a vault (for AWS, a profile and region, or an environment to link per environment; for
+ * Doppler, its settings or an environment), search, choose one item or several, and link.
  */
 export default function LinkPanel({ categories, run, onClose, onLinked }: {
   categories: CategorySummary[];
@@ -22,6 +23,8 @@ export default function LinkPanel({ categories, run, onClose, onLinked }: {
   const [aws, setAws] = useState<AwsChoices | null>(null);
   const [choice, setChoice] = useState(0);
   const [region, setRegion] = useState<string>("");
+  // Other providers with environments (Doppler): "" searches with its settings, else this environment.
+  const [environment, setEnvironment] = useState<string>("");
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<LinkedItem[] | null>(null);
   const [searching, setSearching] = useState(false);
@@ -37,6 +40,7 @@ export default function LinkPanel({ categories, run, onClose, onLinked }: {
   const provider = providers.find((p) => p.id === providerId);
   const isAws = providerId === "aws";
   const picked = aws?.choices[choice];
+  const otherEnvironments = !isAws && provider?.hasEnvironments ? provider.environments : [];
 
   useEffect(() => {
     run(() => api.vaultProviders()).then((p) => p && setProviders(p));
@@ -48,11 +52,15 @@ export default function LinkPanel({ categories, run, onClose, onLinked }: {
     });
   }, [run]);
 
+  // A provider's default environment is where linking starts.
+  useEffect(() => setEnvironment(isAws ? "" : provider?.defaultEnvironment ?? ""), [providerId, provider, isAws]);
+
   const scope: LinkScope = useMemo(() => {
-    if (!isAws || !picked) return { environment: null, profile: null, region: null };
+    if (!isAws) return { environment: otherEnvironments.length > 0 && environment ? environment : null, profile: null, region: null };
+    if (!picked) return { environment: null, profile: null, region: null };
     if (picked.environment) return { environment: picked.environment, profile: null, region: null };
     return { environment: null, profile: picked.profile, region: region || null };
-  }, [isAws, picked, region]);
+  }, [isAws, picked, region, environment, otherEnvironments.length]);
 
   const search = useCallback(async (text: string) => {
     setSearching(true);
@@ -71,7 +79,7 @@ export default function LinkPanel({ categories, run, onClose, onLinked }: {
 
   // Search when the vault or where to look changes (typing searches on Enter). Only when they
   // really change: each search can make 1Password ask for approval.
-  const scopeKey = isAws ? JSON.stringify(scope) : "";
+  const scopeKey = isAws || otherEnvironments.length > 0 ? JSON.stringify(scope) : "";
   const lastAuto = useRef<string | null>(null);
   useEffect(() => {
     if (isAws && !aws) return;
@@ -189,6 +197,26 @@ export default function LinkPanel({ categories, run, onClose, onLinked }: {
             <p className="muted small-text">
               Linked from the {picked.environment} environment, a secret is per environment: it's used as NAME@ENV, and each
               environment reads the secret of the same name from its own account.
+            </p>
+          )}
+        </>
+      )}
+
+      {otherEnvironments.length > 0 && provider && (
+        <>
+          <label className="form-row">
+            <span>Environment</span>
+            <select value={environment} onChange={(e) => setEnvironment(e.target.value)} aria-label={`${provider.name} environment`}>
+              <option value="">{provider.name} settings</option>
+              {otherEnvironments.map((e) => (
+                <option key={e.name} value={e.name}>{[`${e.name} environment`, e.profile, e.region].filter(Boolean).join(" · ")}</option>
+              ))}
+            </select>
+          </label>
+          {environment && (
+            <p className="muted small-text">
+              Linked from the {environment} environment, a secret is per environment: it's used as NAME@ENV, and each
+              environment reads the secret of the same name from its own {provider.environmentColumns[0]?.label.toLowerCase() ?? "place"}.
             </p>
           )}
         </>

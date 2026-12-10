@@ -50,7 +50,7 @@ fn instructions() -> String {
 - Find secrets with search_secrets. Each result says what your access key allows: \"run\" or \"needs approval\".
 - Secrets have types (login, api_key, database, ssh_key, server, email_account, credit_card, and more: list_types has them all; plus the user's custom ones) with named fields; search results include each
   secret's field schema. A secret's name is its folder path (e.g. \"aws/api-key\"); reference it by the name search_secrets gives, or by a unique leaf (\"api-key\"). Address one field as \"name:field\" (e.g. \"prod-db:connection_string\"); a bare name means its main value.
-- Some secrets are links (type \"link\") to items in another vault such as 1Password or AWS Secrets Manager; they work the same way and are read
+- Some secrets are links (type \"link\") to items in another vault such as 1Password, Bitwarden or a cloud secret manager (AWS, Azure, Google Cloud, HashiCorp Vault, Doppler); they work the same way and are read
   live from that vault, which may ask the user to unlock it.
 - Some links are per environment (search_secrets lists their \"environments\"): add \"@env\" to choose one, e.g.
   \"orders-db@uat\" or \"orders-db@prod:password\"; without it the default environment is used. Environments marked

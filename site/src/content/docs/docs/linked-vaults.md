@@ -1,24 +1,29 @@
 ---
 title: Linked vaults
-description: Use secrets that live in 1Password or AWS Secrets Manager, read live, never copied into Keylo.
+description: Use secrets that live in 1Password, Bitwarden, AWS, Azure, Google Cloud, HashiCorp Vault or Doppler, read live, never copied into Keylo.
 ---
 
-A **linked secret** points at an item in another vault: **1Password** or **AWS Secrets Manager**.
+A **linked secret** points at an item in another vault. Keylo works with:
+
+- **1Password**
+- **Bitwarden**
+- **AWS Secrets Manager**
+- **Azure Key Vault**
+- **Google Cloud Secret Manager**
+- **HashiCorp Vault**
+- **Doppler**
+
 Keylo stores only where it points. The value is read from that vault each time it's used, so changes
 and rotations there apply at once.
 
 To you and your agents, a link works like any other secret: the same names, fields, approvals,
 hiding of values and activity log.
 
-Keylo talks to both vaults through their own command-line tools. It never handles your sign-in for
+Keylo talks to each vault through its own command-line tool. It never handles your sign-in for
 them.
 
-A link stays on the device where you made it. [Sync](/docs/sync/) doesn't copy it to your other
-devices, since they may not have the vault's tool or be signed in to it. To use the item on another
-computer, link it there too.
-
 <figure class="diagram" data-diagram="linked">
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 230" role="img" aria-label="Keylo stores only where a linked secret points, such as prod-db pointing at prod/db in AWS. On each use Keylo asks the aws or op command-line tool, signed in as you, for the value, and hands it to the command. The value isn&#x27;t saved in Keylo&#x27;s vault.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 230" role="img" aria-label="Keylo stores only where a linked secret points, such as prod-db pointing at prod/db in AWS. On each use Keylo asks the vault&#x27;s own command-line tool (aws, op, bw, az, gcloud, vault or doppler), signed in as you, for the value, and hands it to the command. The value isn&#x27;t saved in Keylo&#x27;s vault.">
 <defs><marker id="linked-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C4B5FD"/></marker><marker id="linked-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#F87171"/></marker><marker id="linked-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8C869B"/></marker></defs>
 <rect x="20" y="60" width="170" height="70" rx="10" fill="#1D1A27" stroke="#3A3548" stroke-width="1"/>
 <text x="105" y="91" font-size="13.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">You or an agent</text>
@@ -29,10 +34,10 @@ computer, link it there too.
 <text x="350" y="109" font-size="11.5" fill="#B8B2C8" text-anchor="middle">prod-db → aws: prod/db</text>
 <text x="350" y="125" font-size="11.5" fill="#B8B2C8" text-anchor="middle">same rules, approvals, log</text>
 <rect x="510" y="20" width="290" height="56" rx="10" fill="#1D1A27" stroke="#3A3548" stroke-width="1"/>
-<text x="655" y="44" font-size="12.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">aws or op command-line tool</text>
-<text x="655" y="61" font-size="11.5" fill="#B8B2C8" text-anchor="middle">your own sign-in</text>
+<text x="655" y="44" font-size="12.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">the vault&#x27;s command-line tool</text>
+<text x="655" y="61" font-size="11.5" fill="#B8B2C8" text-anchor="middle">aws, op, bw, az… · your own sign-in</text>
 <rect x="510" y="110" width="290" height="56" rx="10" fill="#1A1527" stroke="#3B2A63" stroke-width="1"/>
-<text x="655" y="134" font-size="12.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">AWS Secrets Manager, 1Password</text>
+<text x="655" y="134" font-size="12.5" fill="#F4F2FA" text-anchor="middle" font-weight="600">1Password, AWS, Azure, Doppler…</text>
 <text x="655" y="151" font-size="11.5" fill="#B8B2C8" text-anchor="middle">where the value lives</text>
 <path d="M192,95 L236,95" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#linked-a)"/>
 <path d="M462,70 L506,52" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#linked-a)"/>
@@ -45,6 +50,10 @@ computer, link it there too.
 <figcaption>A linked secret behaves like any other: same names, rules, approvals, redaction and activity log.</figcaption>
 </figure>
 
+A link stays on the device where you made it. [Sync](/docs/sync/) doesn't copy it to your other
+devices, since they may not have the vault's tool or be signed in to it. To use the item on another
+computer, link it there too.
+
 ## Link an item
 
 - **App:** **Import → From a vault…** in the top bar. Choose the vault, search, then pick one item or
@@ -55,6 +64,13 @@ computer, link it there too.
   keylo link --search github
   keylo link gh --item "GitHub" --field password
   ```
+
+  Add `--provider ID` for a vault other than 1Password: `bitwarden`, `aws`, `azure`, `gcp`, `vault`
+  (HashiCorp Vault) or `doppler`.
+
+Before you link, set the vault up in **Settings → Vault providers** (or `keylo provider set`). Click
+**Check setup** to see whether its tool is installed and signed in. If it isn't, Keylo tells you the
+command to run.
 
 ## 1Password
 
@@ -85,7 +101,7 @@ keylo run --env PGPASSWORD=prod-db:password -- psql -h db.internal
 
 ### Environments: dev, uat, prod
 
-When the same secret lives in several AWS accounts, set up **environments** once on each computer
+Environments work with AWS and [Doppler](#doppler). When the same secret lives in several AWS accounts, set up **environments** once on each computer
 (**Settings → Vault providers → AWS → Environments**, or the terminal):
 
 ```bash
@@ -111,10 +127,114 @@ To link, Keylo needs `secretsmanager:ListSecrets`, `secretsmanager:DescribeSecre
 `secretsmanager:PutSecretValue` and `secretsmanager:TagResource` on `keylo/*`. Secrets encrypted with
 your own KMS key also need `kms:Decrypt` (and `kms:GenerateDataKey` to push).
 
+## Bitwarden
+
+1. Install the Bitwarden CLI (`bw`):
+   - Windows: `winget install Bitwarden.CLI`
+   - macOS: `brew install bitwarden-cli`
+   - Linux: `npm install -g @bitwarden/cli`, or see
+     [Bitwarden's instructions](https://bitwarden.com/help/cli/)
+2. Sign in once: `bw login`.
+3. Unlock it: `bw unlock`. It prints a session key. Set `BW_SESSION` to that key, then start Keylo
+   (or run `keylo`) from that same terminal.
+
+```bash
+keylo link github --provider bitwarden --item "GitHub"
+```
+
+- Logins give `username`, `password`, `totp` (the one-time code key) and `website`. Cards, identities
+  and SSH keys give their own fields. Notes and custom fields come through too.
+- If Bitwarden is locked, Keylo says so. Run `bw unlock` again.
+- To push, set a folder: `keylo provider set bitwarden folder Keylo`. Keylo makes it if it's
+  missing.
+
+## Azure Key Vault
+
+1. Install the Azure CLI (`winget install Microsoft.AzureCLI`, `brew install azure-cli`, or
+   [Microsoft's instructions](https://learn.microsoft.com/cli/azure/install-azure-cli)).
+2. Sign in: `az login`.
+3. Choose your key vault: `keylo provider set azure vault_name acme-kv`. If you use more than one
+   subscription, set `subscription` too.
+
+```bash
+keylo link stripe --provider azure --item stripe-key
+keylo link --search db --provider azure --vault-name acme-prod-kv
+```
+
+- A secret that holds JSON becomes one field per key, as with AWS.
+- To link or push, your account needs the **Key Vault Secrets User** role (read) or **Key Vault
+  Secrets Officer** role (push), or matching access policies.
+
+## Google Cloud Secret Manager
+
+1. Install the Google Cloud CLI (`winget install Google.CloudSDK`, `brew install --cask gcloud-cli`,
+   or [Google's instructions](https://cloud.google.com/sdk/docs/install)).
+2. Sign in: `gcloud auth login`.
+3. Choose your project: `keylo provider set gcp project acme-prod`.
+
+```bash
+keylo link orders-db --provider gcp --item orders-db
+```
+
+- Keylo reads the latest version each time.
+- A secret that holds JSON becomes one field per key.
+- To link, your account needs the **Secret Manager Secret Accessor** role. To push, it also needs
+  **Secret Manager Admin** (or the create and add-version permissions).
+
+## HashiCorp Vault
+
+1. Install the Vault CLI (`winget install Hashicorp.Vault`,
+   `brew tap hashicorp/tap && brew install hashicorp/tap/vault`, or
+   [HashiCorp's instructions](https://developer.hashicorp.com/vault/install)).
+2. Tell Keylo where your server is: `keylo provider set vault address https://vault.example.com:8200`.
+   If you use HCP Vault or Vault Enterprise, set `namespace` too.
+3. Sign in: `vault login -address=https://vault.example.com:8200`. Keylo uses the token the CLI
+   saves.
+
+```bash
+keylo link orders-db --provider vault --item apps/orders/db
+```
+
+- Keylo works with the key/value (KV version 2) engine. It uses the `secret` mount unless you set
+  `mount`.
+- Each key in the secret becomes a field, such as `orders-db:password`.
+
+## Doppler
+
+1. Install the Doppler CLI:
+   - Windows: `scoop bucket add doppler https://github.com/DopplerHQ/scoop-doppler.git`, then
+     `scoop install doppler`
+   - macOS: `brew install dopplerhq/cli/doppler`
+   - Linux: see [Doppler's instructions](https://docs.doppler.com/docs/install-cli)
+2. Sign in: `doppler login`.
+3. Choose a project and config:
+
+   ```bash
+   keylo provider set doppler project backend
+   keylo provider set doppler config dev
+   ```
+
+```bash
+keylo link stripe --provider doppler --item STRIPE_KEY
+```
+
+Doppler's configs (dev, stg, prd) work as [environments](#environments-dev-uat-prod). Set one up for
+each config, then link a secret per environment:
+
+```bash
+keylo provider env doppler set dev  dev
+keylo provider env doppler set prod prd     # starts as "always ask"
+keylo link stripe --provider doppler --item STRIPE_KEY --environment dev
+keylo run --env STRIPE_KEY=stripe@prod -- ./deploy
+```
+
+An environment can also name its own project, if prod lives in a different one:
+`keylo provider env doppler set prod prd backend-prod`.
+
 ## Push secrets to another vault
 
-**Push** copies a Keylo secret into 1Password or AWS Secrets Manager, for sharing with a team or a
-server. The copy is separate: later changes in Keylo need another push.
+**Push** copies a Keylo secret into another vault, for sharing with a team or a server. It works with
+every vault above. The copy is separate: later changes in Keylo need another push.
 
 ```bash
 keylo provider set 1password vault Private
@@ -124,3 +244,21 @@ keylo push aws --category prod --yes
 
 In the app, open a secret and choose **Push to…**. Keylo shows where it will go before anything is
 sent. Pushing again updates the item Keylo created, and never touches one it didn't create.
+
+| Vault | Where pushed secrets go |
+| --- | --- |
+| 1Password | The vault you set, as Login or Password items tagged `keylo` |
+| Bitwarden | The folder you set, as Login items |
+| AWS Secrets Manager | `keylo/NAME`, tagged `keylo:managed` |
+| Azure Key Vault | `keylo-NAME` in your key vault, tagged `keylo-managed` |
+| Google Cloud Secret Manager | `keylo-NAME` in your project, labeled `keylo-managed` |
+| HashiCorp Vault | `keylo/NAME` in the mount, marked `keylo-managed` |
+| Doppler | `KEYLO_NAME` in your project and config |
+
+You can change the prefix (`keylo/`, `keylo-`, `KEYLO_`) with the `prefix` setting. Doppler has no
+tags, so the prefix is what keeps Keylo's secrets apart from yours: a push updates a Doppler secret
+with the same name.
+
+Values never go on a command line, where other programs could see them. Keylo hands them to each
+tool on its input. The AWS and Azure tools can't read a value that way, so Keylo writes it to a
+private temporary file, which it erases right after.

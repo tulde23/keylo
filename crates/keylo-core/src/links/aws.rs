@@ -20,7 +20,7 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 use zeroize::Zeroizing;
 
-use super::process::{Output, Runner};
+use super::process::{Output, Runner, TempValue};
 use super::*;
 use crate::types::{self, SecretTypeCatalog};
 
@@ -124,6 +124,13 @@ impl Aws {
         let b64 = v["SecretBinary"].as_str().unwrap_or("");
         let bytes = base64::engine::general_purpose::STANDARD.decode(b64).unwrap_or_default();
         Ok(AwsValue::Binary(Zeroizing::new(bytes)))
+    }
+
+    fn value_file(value: &AwsValue) -> Result<TempValue> {
+        TempValue::new(match value {
+            AwsValue::Text(t) => t.as_bytes(),
+            AwsValue::Binary(b) => b,
+        })
     }
 
     fn value_args(value: &AwsValue, file: &TempValue) -> Vec<String> {
@@ -520,28 +527,7 @@ pub(crate) fn fields(value: &AwsValue) -> Vec<(LinkedField, Zeroizing<String>)> 
         }
         AwsValue::Text(t) => t,
     };
-    let object = text
-        .trim_start()
-        .starts_with('{')
-        .then(|| serde_json::from_str::<Map<String, Value>>(text).ok())
-        .flatten();
-    let Some(object) = object else {
-        return vec![(LinkedField::new("value", "Value", true), text.clone())];
-    };
-    let mut ids = UniqueIds::default();
-    object
-        .iter()
-        .map(|(key, v)| {
-            let id = ids.take(&FieldDefinition::id_for(key));
-            let text = match v {
-                Value::Null => String::new(),
-                Value::String(s) => s.clone(),
-                other => other.to_string(),
-            };
-            let secret = !looks_public(&id);
-            (LinkedField { id, label: key.clone(), secret }, Zeroizing::new(text))
-        })
-        .collect()
+    text_fields(text)
 }
 
 /// Typed secrets as a JSON object of their fields; a plain secret with a username as
@@ -579,7 +565,6 @@ fn tag_value(text: &str) -> String {
         .collect()
 }
 
-/// A value in a temporary file for `file://` arguments; zeroed and deleted when dropped.
 /// An empty, private temp file for a CLI to write a secret into (an MFA setup key via `--outfile`).
 /// Readable only by this user; its contents are zeroed and the file removed on drop.
 struct TempOutfile {
@@ -613,41 +598,6 @@ impl Drop for TempOutfile {
                 let _ = f.write_all(&vec![0u8; meta.len() as usize]);
                 let _ = f.sync_all();
             }
-        }
-        let _ = std::fs::remove_file(&self.path);
-    }
-}
-
-struct TempValue {
-    path: PathBuf,
-    len: usize,
-}
-
-impl TempValue {
-    fn new(value: &AwsValue) -> Result<Self> {
-        let bytes: &[u8] = match value {
-            AwsValue::Text(t) => t.as_bytes(),
-            AwsValue::Binary(b) => b,
-        };
-        let path = std::env::temp_dir().join(format!("keylo-{}.tmp", uuid::Uuid::new_v4().simple()));
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut file = options.open(&path)?;
-        file.write_all(bytes)?;
-        Ok(TempValue { path, len: bytes.len() })
-    }
-}
-
-impl Drop for TempValue {
-    fn drop(&mut self) {
-        if let Ok(mut f) = std::fs::OpenOptions::new().write(true).open(&self.path) {
-            let _ = f.write_all(&vec![0u8; self.len]);
-            let _ = f.sync_all();
         }
         let _ = std::fs::remove_file(&self.path);
     }
@@ -753,7 +703,7 @@ impl VaultProvider for Aws {
             let region = region_for(&scope)?;
             let name = aws_name(&info.name, settings);
             let value = value_for(secret)?;
-            let file = TempValue::new(&value)?;
+            let file = Self::value_file(&value)?;
             if let Some(existing) = self.describe_secret(&scope, &name)? {
                 if !existing.tags.contains_key(MANAGED_TAG) {
                     bail!("“{name}” already exists in {region} and wasn't created by Keylo, so it was left alone.");

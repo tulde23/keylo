@@ -1,7 +1,9 @@
-//! Running the vault CLIs (`op`, `aws`). Values only ever travel on stdin and stdout, never on a
-//! command line (every process can read those).
+//! Running the vault CLIs (`op`, `aws`, `bw`, `az`, `gcloud`, `vault`, `doppler`). Values only
+//! ever travel on stdin and stdout, never on a command line (every process can read those). A CLI
+//! that can't read a value from stdin gets it in a [`TempValue`] file instead.
 
 use std::io::{Read, Write};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -44,7 +46,9 @@ impl Default for SystemRunner {
 
 impl Runner for SystemRunner {
     fn run(&self, program: &str, args: &[String], stdin: Option<&str>) -> Result<Output> {
-        let mut command = Command::new(program);
+        // Windows only finds .exe programs by bare name; `az`, `gcloud` and npm's `bw` are .cmd files.
+        let path: PathBuf = if cfg!(windows) { which(program).unwrap_or_else(|| program.into()) } else { program.into() };
+        let mut command = Command::new(&path);
         command
             .args(args)
             .stdin(Stdio::piped())
@@ -119,4 +123,92 @@ pub fn which(program: &str) -> Option<std::path::PathBuf> {
     std::env::split_paths(&path).find_map(|dir| {
         exts.iter().map(|e| dir.join(format!("{program}{e}"))).find(|p| p.is_file())
     })
+}
+
+/// A value in a private temporary file, for a CLI that only reads values from a file; zeroed and
+/// deleted when dropped.
+pub struct TempValue {
+    pub path: PathBuf,
+    len: usize,
+}
+
+impl TempValue {
+    pub fn new(bytes: &[u8]) -> Result<Self> {
+        let path = std::env::temp_dir().join(format!("keylo-{}.tmp", uuid::Uuid::new_v4().simple()));
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&path)?;
+        file.write_all(bytes)?;
+        Ok(TempValue { path, len: bytes.len() })
+    }
+}
+
+impl Drop for TempValue {
+    fn drop(&mut self) {
+        if let Ok(mut f) = std::fs::OpenOptions::new().write(true).open(&self.path) {
+            let _ = f.write_all(&vec![0u8; self.len]);
+            let _ = f.sync_all();
+        }
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// A stand-in for a vault CLI in tests: answers from a function and records every call.
+#[cfg(test)]
+pub(crate) mod fake {
+    use super::*;
+    use std::sync::Mutex;
+
+    /// One recorded call: its arguments and what it was given on stdin.
+    pub type Call = (Vec<String>, Option<String>);
+
+    /// Answers a call from its arguments and stdin.
+    pub type Answer = Box<dyn Fn(&[String], Option<&str>) -> Output + Send + Sync>;
+
+    pub struct Fake {
+        pub program: &'static str,
+        pub calls: Mutex<Vec<Call>>,
+        pub answer: Answer,
+    }
+
+    impl Fake {
+        pub fn new(program: &'static str, answer: impl Fn(&[String], Option<&str>) -> Output + Send + Sync + 'static) -> std::sync::Arc<Fake> {
+            std::sync::Arc::new(Fake { program, calls: Mutex::new(vec![]), answer: Box::new(answer) })
+        }
+
+        pub fn calls(&self) -> Vec<Call> {
+            self.calls.lock().unwrap().clone()
+        }
+
+        /// The first call whose arguments contain all of `words`, in any order.
+        pub fn find(&self, words: &[&str]) -> Option<Call> {
+            self.calls().into_iter().find(|(args, _)| words.iter().all(|w| args.iter().any(|a| a == w)))
+        }
+    }
+
+    impl Runner for Fake {
+        fn run(&self, program: &str, args: &[String], stdin: Option<&str>) -> Result<Output> {
+            assert_eq!(program, self.program);
+            self.calls.lock().unwrap().push((args.to_vec(), stdin.map(str::to_string)));
+            Ok((self.answer)(args, stdin))
+        }
+    }
+
+    pub fn ok(stdout: &str) -> Output {
+        Output { code: Some(0), stdout: stdout.into(), stderr: String::new() }
+    }
+
+    pub fn fail(code: i32, stderr: &str) -> Output {
+        Output { code: Some(code), stdout: String::new(), stderr: stderr.into() }
+    }
+
+    /// Whether any argument of any call contains `text` (to prove values stay off command lines).
+    pub fn on_a_command_line(fake: &Fake, text: &str) -> bool {
+        fake.calls().iter().any(|(args, _)| args.iter().any(|a| a.contains(text)))
+    }
 }

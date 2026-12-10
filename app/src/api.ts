@@ -176,6 +176,8 @@ export interface VaultProvider {
   id: string;
   name: string;
   hasEnvironments: boolean;
+  /** What an environment's two settings are: AWS a profile and region, Doppler a config and project. */
+  environmentColumns: { label: string; placeholder: string }[];
   pushConfigured: boolean;
   settings: ProviderSetting[];
   environments: VaultEnvironment[];
