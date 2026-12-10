@@ -40,9 +40,74 @@ pub fn agent(timeout: Duration) -> ureq::Agent {
     agent_config(timeout).build().into()
 }
 
+/// A ureq resolver that checks the addresses a name resolves to against egress rules (see
+/// [`crate::egress::usable_addrs`]) at the moment of connecting, so a name can't be checked once
+/// and resolve somewhere else for the connection. It checks only `host`: a proxy set in the
+/// environment (which resolves the name itself) passes through.
+#[derive(Debug)]
+pub struct CheckedResolver {
+    host: String,
+    policies: Vec<Vec<String>>,
+}
+
+impl ureq::unversioned::resolver::Resolver for CheckedResolver {
+    fn resolve(
+        &self,
+        uri: &ureq::http::Uri,
+        config: &ureq::config::Config,
+        timeout: ureq::unversioned::transport::NextTimeout,
+    ) -> Result<ureq::unversioned::resolver::ResolvedSocketAddrs, ureq::Error> {
+        let found = ureq::unversioned::resolver::DefaultResolver::default().resolve(uri, config, timeout)?;
+        if uri.host().map(str::to_ascii_lowercase).as_deref() != Some(self.host.as_str()) {
+            return Ok(found);
+        }
+        let mut addrs: Vec<std::net::SocketAddr> = found.iter().copied().collect();
+        for rules in &self.policies {
+            addrs = crate::egress::usable_addrs(rules, &self.host, addrs)
+                .map_err(|why| ureq::Error::Io(std::io::Error::new(std::io::ErrorKind::PermissionDenied, why)))?;
+        }
+        let mut out = self.empty();
+        for a in addrs {
+            out.push(a);
+        }
+        Ok(out)
+    }
+}
+
+/// An agent from `config` whose connections to `host` go only to addresses every one of
+/// `policies` allows (each a secret's egress rules; an empty one allows any).
+pub fn checked_agent(config: ureq::config::Config, host: &str, policies: Vec<Vec<String>>) -> ureq::Agent {
+    let resolver = CheckedResolver { host: host.trim().to_ascii_lowercase(), policies };
+    ureq::Agent::with_parts(config, ureq::unversioned::transport::DefaultConnector::new(), resolver)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A server on this machine, reached by a name that resolves to it ("localhost"): refused for
+    /// a wildcard rule's name, allowed for a rule naming localhost.
+    #[test]
+    fn a_checked_agent_refuses_addresses_the_rules_dont_reach() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for s in listener.incoming().flatten() {
+                use std::io::{Read, Write};
+                let mut s = s;
+                let mut buf = [0u8; 1024];
+                let _ = s.read(&mut buf);
+                let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+            }
+        });
+        let url = format!("http://localhost:{port}/");
+        let config = || agent_config(Duration::from_secs(5)).proxy(None).build();
+        // "*.localhost" matches the name but reaches only public addresses.
+        let refused = checked_agent(config(), "localhost", vec![vec!["*.localhost".into()]]).get(&url).call();
+        assert!(refused.is_err_and(|e| e.to_string().contains("points to")), "a wildcard rule's name may not reach this machine");
+        let ok = checked_agent(config(), "localhost", vec![vec!["localhost".into()], vec![]]).get(&url).call().unwrap();
+        assert_eq!(ok.status(), 200);
+    }
 
     #[test]
     fn the_provider_prefers_the_hybrid_post_quantum_group() {

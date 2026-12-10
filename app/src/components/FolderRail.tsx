@@ -1,20 +1,30 @@
-import { useMemo, useState } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, Folder, Globe, PanelLeft, Search, Settings2, Star, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Folder, FolderCog, FolderPlus, Globe, PanelLeft, Pencil, Pin, Search, Star, X } from "lucide-react";
+import ContextMenu, { type MenuItem } from "./ContextMenu";
 import type { CategorySummary } from "../api";
 import { ancestors, buildCategoryTree, leaf, visibleNodes, type CatNode } from "../categoryTree";
 import { IconView } from "./ui";
 import { SECRETS_DRAG_TYPE } from "./HomeView";
 
+/** How many folder rows the rail shows before "Show N more folders". */
+const RAIL_ROWS = 12;
+
 /**
  * The persistent folder tree beside the search view: filter folders, click one to scope the search to
  * it. A folder with an egress policy shows a globe. Collapses to an icon strip so search keeps the room.
+ * The list scrolls on its own under the filter, fading at an edge while there's more past it; subfolders
+ * start collapsed. Managing folders happens on the Folders page: a folder's right-click menu opens it
+ * there, and "Manage folders" at the bottom opens the whole tree.
  */
 export default function FolderRail(props: {
   categories: CategorySummary[];
   totalSecrets: number;
   selected: string | null;              // the scoped folder path, or null for "All secrets"
   onSelect: (path: string | null) => void;
-  onManage: () => void;
+  /** Opens the Folders page at a folder ("" for all of them), optionally starting a rename or a new subfolder. */
+  onManage: (path: string, action?: "new" | "rename") => void;
+  /** Pins or unpins a folder. */
+  onTogglePin: (path: string, pinned: boolean) => void;
   collapsed: boolean;
   onToggleCollapse: () => void;
   /** Secrets dragged from the list and dropped on a folder: move them there (after confirming). */
@@ -23,6 +33,19 @@ export default function FolderRail(props: {
   const { categories, selected, collapsed } = props;
   const [filter, setFilter] = useState("");
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  // "Show more folders", remembered between visits.
+  const [showAll, setShowAllState] = useState(() => localStorage.getItem("keylo.rail.showAll") === "1");
+  const setShowAll = (v: boolean) => { setShowAllState(v); localStorage.setItem("keylo.rail.showAll", v ? "1" : "0"); };
+  const [menu, setMenu] = useState<{ path: string; pinned: boolean; x: number; y: number } | null>(null);
+  const treeRef = useRef<HTMLDivElement>(null);
+  const [fade, setFade] = useState({ top: false, bottom: false });
+  const measure = () => {
+    const el = treeRef.current;
+    if (!el) return;
+    const top = el.scrollTop > 2;
+    const bottom = el.scrollTop + el.clientHeight < el.scrollHeight - 2;
+    setFade((f) => (f.top === top && f.bottom === bottom ? f : { top, bottom }));
+  };
 
   const roots = useMemo(() => buildCategoryTree(categories), [categories]);
   const q = filter.trim().toLowerCase();
@@ -44,6 +67,52 @@ export default function FolderRail(props: {
   const expandedFn = (path: string) => (keep ? keep.has(path.toLowerCase()) : !!open[path.toLowerCase()]);
   const nodes = visibleNodes(roots, expandedFn).filter((n) => (keep ? keep.has(n.path.toLowerCase()) : true));
 
+  // The fades follow the list's size as well as its scrolling.
+  useEffect(() => {
+    measure();
+    const el = treeRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
+  // The selected folder stays in view (opening its parents first).
+  useEffect(() => {
+    if (!selected) return;
+    setOpen((o) => {
+      const n = { ...o };
+      let changed = false;
+      ancestors(selected).forEach((a) => { if (!n[a.toLowerCase()]) { n[a.toLowerCase()] = true; changed = true; } });
+      return changed ? n : o;
+    });
+    requestAnimationFrame(() => treeRef.current?.querySelector<HTMLElement>(".frow.active")?.scrollIntoView({ block: "nearest" }));
+  }, [selected]);
+
+  /** Up and Down move between folders; Right opens one, Left closes it. */
+  const rowKeys = (e: React.KeyboardEvent) => {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    const rows = [...(treeRef.current?.querySelectorAll<HTMLElement>(".frow") ?? [])];
+    const i = rows.indexOf(document.activeElement as HTMLElement);
+    const next = e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 : i + (e.key === "ArrowDown" ? 1 : -1);
+    if (next < 0 || next >= rows.length) return;
+    e.preventDefault();
+    rows[next].focus();
+    rows[next].scrollIntoView({ block: "nearest" });
+  };
+  const menuItems = (path: string, pinned: boolean): MenuItem[] => [
+    { label: "Manage…", icon: <FolderCog size={15} />, run: () => props.onManage(path) },
+    { label: "Add a sub-folder", icon: <FolderPlus size={15} />, run: () => props.onManage(path, "new") },
+    { label: "Rename", icon: <Pencil size={15} />, run: () => props.onManage(path, "rename") },
+    { label: pinned ? "Unpin" : "Pin to the top", icon: <Pin size={15} />, run: () => props.onTogglePin(path, !pinned) },
+  ];
+
+  // A long list shows its first rows and "Show N more folders"; filtering shows every match, and
+  // the selected folder is never hidden.
+  const limited = !q && !showAll && nodes.length > RAIL_ROWS + 2;
+  const selIndex = selected ? nodes.findIndex((n) => n.path === selected) : -1;
+  const shownNodes = limited ? nodes.slice(0, Math.max(RAIL_ROWS, selIndex + 1)) : nodes;
+  const hidden = nodes.length - shownNodes.length;
+
   if (collapsed) {
     return (
       <aside className="folder-rail collapsed">
@@ -63,7 +132,6 @@ export default function FolderRail(props: {
             </button>
           ))}
         </div>
-        <button className="rail-icon" title="Manage folders" aria-label="Manage folders" onClick={props.onManage}><Settings2 size={16} /></button>
       </aside>
     );
   }
@@ -74,7 +142,6 @@ export default function FolderRail(props: {
         <div className="rail-head-row">
           <button className="icon-button" title="Collapse folders" aria-label="Collapse folders" onClick={props.onToggleCollapse}><ChevronLeft size={16} /></button>
           <span className="rail-title">Folders</span>
-          <button className="icon-button" title="Manage folders (add, rename, nest, delete)" aria-label="Manage folders" onClick={props.onManage}><Settings2 size={15} /></button>
         </div>
         <div className="rail-filter">
           <Search size={13} />
@@ -85,7 +152,8 @@ export default function FolderRail(props: {
         </div>
       </div>
 
-      <div className="rail-tree">
+      <div ref={treeRef} className={`rail-tree${fade.top ? " fade-top" : ""}${fade.bottom ? " fade-bottom" : ""}`}
+        onScroll={measure} onKeyDown={rowKeys}>
         {!q && (
           <button className={`frow${selected === null ? " active" : ""}`} onClick={() => props.onSelect(null)}>
             <span className="frow-tw" />
@@ -95,10 +163,22 @@ export default function FolderRail(props: {
           </button>
         )}
         {nodes.length === 0 && q && <p className="rail-nohits muted small-text">No folders match “{filter}”.</p>}
-        {nodes.map((n) => <RailRow key={n.path} node={n} selected={selected} expanded={expandedFn(n.path)}
+        {shownNodes.map((n) => <RailRow key={n.path} node={n} selected={selected} expanded={expandedFn(n.path)}
           filtering={!!q} onSelect={props.onSelect} onDropSecrets={props.onDropSecrets}
-          onToggle={() => setOpen((o) => ({ ...o, [n.path.toLowerCase()]: !o[n.path.toLowerCase()] }))} />)}
+          onMenu={(x, y) => setMenu({ path: n.path, pinned: n.pinned, x, y })}
+          onToggle={(to) => setOpen((o) => ({ ...o, [n.path.toLowerCase()]: to ?? !o[n.path.toLowerCase()] }))} />)}
+        {hidden > 0 && (
+          <button type="button" className="rail-more" onClick={() => setShowAll(true)}>
+            <ChevronDown size={14} /> Show {hidden} more folder{hidden === 1 ? "" : "s"}
+          </button>
+        )}
+        {showAll && !q && nodes.length > RAIL_ROWS && (
+          <button type="button" className="rail-more" onClick={() => setShowAll(false)}>
+            <ChevronUp size={14} /> Show fewer
+          </button>
+        )}
       </div>
+      {menu && <ContextMenu x={menu.x} y={menu.y} label={`Folder ${leaf(menu.path)}`} items={menuItems(menu.path, menu.pinned)} onClose={() => setMenu(null)} />}
     </aside>
   );
 }
@@ -111,9 +191,11 @@ function tint(color: string | null): { box: { background: string }; fg: string }
     : { box: { background: "var(--accent-soft)" }, fg: "var(--accent)" };
 }
 
-function RailRow({ node, selected, expanded, filtering, onSelect, onToggle, onDropSecrets }: {
+function RailRow({ node, selected, expanded, filtering, onSelect, onToggle, onDropSecrets, onMenu }: {
   node: CatNode; selected: string | null; expanded: boolean; filtering: boolean;
-  onSelect: (p: string) => void; onToggle: () => void; onDropSecrets: (names: string[], folder: string) => void;
+  onSelect: (p: string) => void; onToggle: (to?: boolean) => void; onDropSecrets: (names: string[], folder: string) => void;
+  /** Opens the folder's menu at a point on screen. */
+  onMenu: (x: number, y: number) => void;
 }) {
   const hasKids = node.children.length > 0;
   const [over, setOver] = useState(false);
@@ -133,8 +215,18 @@ function RailRow({ node, selected, expanded, filtering, onSelect, onToggle, onDr
           if (Array.isArray(names) && names.length) onDropSecrets(names.map(String), node.path);
         } catch { /* not ours */ }
       }}
-      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect(node.path); } }}>
-      <button className="frow-tw" aria-label={expanded ? "Collapse" : "Expand"}
+      onContextMenu={(e) => { e.preventDefault(); onMenu(e.clientX, e.clientY); }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect(node.path); }
+        else if (e.key === "ArrowRight" && hasKids && !filtering && !expanded) { e.preventDefault(); onToggle(true); }
+        else if (e.key === "ArrowLeft" && hasKids && !filtering && expanded) { e.preventDefault(); onToggle(false); }
+        else if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+          e.preventDefault();
+          const r = e.currentTarget.getBoundingClientRect();
+          onMenu(r.left + 24, r.bottom);
+        }
+      }}>
+      <button className="frow-tw" tabIndex={-1} aria-label={expanded ? "Collapse" : "Expand"}
         onClick={(e) => { e.stopPropagation(); if (hasKids && !filtering) onToggle(); }}>
         {hasKids ? (expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />) : null}
       </button>

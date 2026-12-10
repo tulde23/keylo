@@ -162,6 +162,8 @@ pub struct Report {
     pub checked: usize,
     /// Groups hidden because you said they're not duplicates.
     pub dismissed: usize,
+    /// Logins and Passwords with no website, which autofill never offers ([`websites`]).
+    pub no_website: Vec<NoWebsite>,
     pub checked_at: DateTime<Utc>,
 }
 
@@ -378,6 +380,10 @@ pub fn scan(store: &SecretStore, types: &SecretTypeCatalog, dir: &Path) -> Resul
     }
 
     let mut report = Report { checked: facts.len(), checked_at: Utc::now(), ..Default::default() };
+    {
+        let infos: Vec<SecretInfo> = facts.iter().map(|f| f.info.clone()).collect();
+        report.no_website = websites::no_website(&infos, &types.all()?);
+    }
     for (kind, ix) in raw {
         let id = group_id(ix.iter().map(|&i| facts[i].info.name.as_str()));
         if dismissed.contains(&id) {
@@ -981,6 +987,9 @@ impl Matcher {
         self.names.insert(name.to_lowercase());
     }
 }
+
+pub mod websites;
+pub use websites::{add_website, add_websites, no_website, NoWebsite};
 
 #[cfg(test)]
 mod tests;

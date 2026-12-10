@@ -288,7 +288,7 @@ export default function SecretDetail(props: {
           )
         )}
         <span className="toolbar-gap" />
-        <button className="icon-button" onClick={togglePin} title={secret.pinned ? "Unpin" : "Pin to Home"} aria-label={secret.pinned ? "Unpin" : "Pin"}>
+        <button className="icon-button" onClick={togglePin} title={secret.pinned ? "Unpin" : "Pin to the top of Secrets"} aria-label={secret.pinned ? "Unpin" : "Pin"}>
           {secret.pinned ? <PinOff size={18} /> : <Pin size={18} />}
         </button>
         <button className="icon-button danger" onClick={() => setConfirmDelete(true)} title="Delete" aria-label="Delete">
@@ -406,9 +406,9 @@ export default function SecretDetail(props: {
         </div>
       )}
 
-      {!link && secret.type && <EarlierPasswords key={secret.name} name={secret.name} run={run} />}
+      {!link && secret.type && <EarlierPasswords key={`earlier:${secret.name}`} name={secret.name} run={run} />}
 
-      <AccountKindBox key={secret.name} name={secret.name} updatedAt={secret.updatedAt} run={run} />
+      <AccountKindBox key={`kind:${secret.name}`} name={secret.name} updatedAt={secret.updatedAt} run={run} />
       {!secret.policyTampered && <VisibilityBox secret={secret} run={run} onChanged={props.onChanged} />}
       {!link && !(secret.appOnly && secret.appOnly.kind !== "untrusted") && <AccessControl secret={secret} inherited={props.category?.inheritedEgress ?? []} inheritedCommands={props.category?.inheritedCommands ?? []} run={run} onChanged={props.onChanged} />}
 

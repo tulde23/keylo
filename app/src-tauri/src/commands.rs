@@ -372,6 +372,31 @@ pub async fn secrets(state: State<'_, AppState>) -> Res<Vec<SecretRow>> {
         .collect())
 }
 
+/// What a search found: the matching secrets' names, best first, and a close query that finds
+/// something when this one finds nothing ("Did you mean github?").
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResult {
+    names: Vec<String>,
+    did_you_mean: Option<String>,
+}
+
+/// Keylo's one search (keylo_core::search): case, accents, spaces and punctuation ignored;
+/// nicknames ("amex") and small typos count; best matches first. Never reads a value.
+#[tauri::command]
+pub async fn search_secrets(state: State<'_, AppState>, query: String) -> Res<SearchResult> {
+    require_unlocked(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let all = SecretStore::default().list()?;
+        let names: Vec<String> = keylo_core::search::rank(&all, Some(&query)).into_iter().map(|s| s.name.clone()).collect();
+        let did_you_mean = if names.is_empty() { keylo_core::search::did_you_mean(&all, &query) } else { None };
+        Ok::<_, Error>(SearchResult { names, did_you_mean })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(err)
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FieldDto {
@@ -895,43 +920,22 @@ pub async fn generate_passphrase(words: usize) -> String {
 
 // ---------------------------------------------------------------------------- icon images
 
-const MAX_DOWNLOAD: u64 = 5 * 1024 * 1024;
-
-/// Downloads an image for an icon; returns it as a data: URL for the app to resize. http(s) only,
-/// at most 5 MB, an image content type, 15 seconds.
+/// Downloads an image address for an icon; returns it as a data: URL for the app to resize. https
+/// only, public addresses only, size-capped and checked to be an image: see `keylo_core::site_icon`.
 #[tauri::command]
 pub async fn fetch_image(url: String) -> Res<String> {
-    use base64::Engine;
-    let url = url.trim().to_string();
-    if !(url.starts_with("https://") || url.starts_with("http://")) {
-        return Err("Paste an image address starting with https://.".into());
-    }
-    tauri::async_runtime::spawn_blocking(move || {
-        let agent = keylo_core::net::agent(std::time::Duration::from_secs(15));
-        let mut response = agent.get(&url).call().map_err(|e| format!("Couldn't download it: {e}"))?;
-        let mime = response
-            .headers()
-            .get("content-type")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("")
-            .split(';')
-            .next()
-            .unwrap_or("")
-            .trim()
-            .to_lowercase();
-        if !mime.starts_with("image/") {
-            return Err(format!("That address isn't an image ({}).", if mime.is_empty() { "no content type" } else { &mime }));
-        }
-        let bytes = response
-            .body_mut()
-            .with_config()
-            .limit(MAX_DOWNLOAD)
-            .read_to_vec()
-            .map_err(|_| "That image is too large (the most is 5 MB).".to_string())?;
-        Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || keylo_core::site_icon::fetch_image(&url).map(|i| i.data_url()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// The website's own icon for `site` (a website field: a URL or host), as a data: URL. Runs only
+/// when the person clicks "Use the website's icon", for that one site.
+#[tauri::command]
+pub async fn site_icon(site: String) -> Res<String> {
+    tauri::async_runtime::spawn_blocking(move || keylo_core::site_icon::site_icon(&site).map(|i| i.data_url()))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Stores an icon image (a PNG the app made, base64); returns its icon name ("img" + hash).
@@ -1129,7 +1133,9 @@ pub async fn move_secrets(window: WebviewWindow, state: State<'_, AppState>, inp
 }
 
 /// Deletes a category: its secrets move to `move_to` (None: uncategorized) or, with
-/// `delete_secrets`, are deleted (which always asks for the identity check).
+/// `delete_secrets`, are deleted with every subfolder (which always asks for the identity check; the
+/// core also clears their pins and recent uses). To keep what's inside by moving it up a level, see
+/// [`dissolve_category`].
 #[tauri::command]
 pub async fn delete_category(
     window: WebviewWindow,
@@ -1146,16 +1152,63 @@ pub async fn delete_category(
         ensure(&window, &state, "Unlock Keylo", false).await?;
     }
     let store = SecretStore::default();
-    let doomed: Vec<String> = if delete_secrets {
-        store.list().map_err(err)?.into_iter().filter(|s| s.category.as_deref().is_some_and(|c| eq_ic(c, &name))).map(|s| s.name).collect()
-    } else {
-        vec![]
-    };
     CategoryCatalog::default().delete(&store, &name, move_to.as_deref().filter(|m| !m.trim().is_empty()), delete_secrets).map_err(err)?;
-    if !doomed.is_empty() {
-        let _ = Activity::default().removed(&doomed);
-    }
     categories(state).await
+}
+
+/// What deleting a folder while keeping what's inside would move (its secrets and subfolders go up
+/// to its parent). Changes nothing. Errors as the delete would (a name already taken up there).
+#[tauri::command]
+pub async fn plan_dissolve_category(state: State<'_, AppState>, name: String) -> Res<relocate::Plan> {
+    require_unlocked(&state)?;
+    let store = SecretStore::default();
+    let dir = paths::data_dir();
+    let request = CategoryCatalog::in_dir(&dir).dissolve_request(&store.list().map_err(err)?, &name).map_err(err)?;
+    relocate::Relocator::new(&store, &dir).plan(&request).map_err(err)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DissolveResultDto {
+    categories: Vec<CategorySummary>,
+    /// The secrets that moved, `(old, new)`.
+    moved: Vec<(String, String)>,
+    /// The subfolders that moved up, `(old, new)`.
+    folders: Vec<(String, String)>,
+    references: relocate::References,
+    warnings: Vec<String>,
+}
+
+/// Deletes a folder but keeps what's inside: its secrets and subfolders move up to its parent (the
+/// top level for a top-level folder), keeping the structure below them. References follow, as for
+/// any move. Asks for approval when signed rules change (the folder had rules, or moving changes
+/// them), else the unlock.
+#[tauri::command]
+pub async fn dissolve_category(window: WebviewWindow, state: State<'_, AppState>, name: String) -> Res<DissolveResultDto> {
+    require_unlocked(&state)?;
+    let store = SecretStore::default();
+    let dir = paths::data_dir();
+    let catalog = CategoryCatalog::in_dir(&dir);
+    let request = catalog.dissolve_request(&store.list().map_err(err)?, &name).map_err(err)?;
+    let relocator = relocate::Relocator::new(&store, &dir).audited("you (app)");
+    let plan = relocator.plan(&request).map_err(err)?;
+    if plan.needs_approval || catalog.has_policy_under(&name) {
+        confirm(&window, &format!("Keylo: delete folder '{name}' and move what's in it up a level")).await?;
+    } else {
+        ensure(&window, &state, "Unlock Keylo", false).await?;
+    }
+    let audit = keylo_core::changes::Batch::begin(&dir, "folder-delete");
+    let outcome = relocator.apply(&plan).map_err(err)?;
+    for w in &outcome.warnings {
+        keylo_core::diag::warn("move", w.clone());
+    }
+    let outcome = outcome.into_result().map_err(err)?;
+    let mut catalog = CategoryCatalog::in_dir(&dir);
+    catalog.forget(&name).map_err(err)?;
+    audit.note(keylo_core::changes::Change::new("folder-delete").folder(&name));
+    audit.finish();
+    let folders = plan.folders.clone();
+    Ok(DissolveResultDto { categories: categories(state).await?, moved: outcome.moved, folders, references: outcome.references, warnings: outcome.warnings })
 }
 
 // ---------------------------------------------------------------------------- settings
@@ -1511,6 +1564,8 @@ pub struct ApprovalDto {
     grant_only: bool,
     /// One API call that changes something: allowing it allows that request only.
     change: bool,
+    /// Why Keylo asks: the agent's session read untrusted input.
+    untrusted: Option<String>,
     verifier_name: String,
 }
 
@@ -1539,13 +1594,14 @@ pub async fn approval_request(state: State<'_, AppState>) -> Res<Option<Approval
             command: r.command.clone(),
             grant_only: r.grant_only,
             change: r.change,
+            untrusted: r.untrusted.clone(),
             verifier_name: platform::current().verifier_name(),
         }
     }))
 }
 
-/// "deny", "once" or "always": verifies the user for an allow, grants for always, then exits with
-/// the answer for `keylo mcp`.
+/// "deny", "once", "always" or "trust" (once, and trust the agent's session again): verifies the
+/// user for an allow, grants for always, then exits with the answer for `keylo mcp`.
 #[tauri::command]
 pub async fn answer_approval(window: WebviewWindow, app: AppHandle, state: State<'_, AppState>, choice: String) -> Res<()> {
     let Some(request) = state.approval.clone() else { return Err("No approval is pending.".into()) };
@@ -1566,7 +1622,7 @@ pub async fn answer_approval(window: WebviewWindow, app: AppHandle, state: State
         let _ = window.set_focus();
         return Err(e);
     }
-    let mut code = approval::ALLOWED_ONCE;
+    let mut code = if choice == "trust" && request.untrusted.is_some() { approval::ALLOWED_AND_TRUSTED } else { approval::ALLOWED_ONCE };
     if always {
         let mut c = KeyloConfig::load().map_err(err)?;
         if access::grant(&mut c, request.key_id.as_deref().unwrap_or(""), &request.secrets) && c.save().is_ok() {
@@ -1592,6 +1648,7 @@ mod approval_tests {
             can_always_allow: true,
             grant_only: false,
             change: false,
+            untrusted: None,
         }
     }
 

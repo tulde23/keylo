@@ -675,6 +675,49 @@ fn autofill(vault: &Vault) {
     assert_eq!(names(vault.autofill_matches(Some("example.com".into()), None, None).unwrap())[0], "af/example.com 2", "the newest choice first");
     assert!(vault.autofill_save("x".into(), None, String::new(), None, None, None, None).is_err());
 
+    // Related sites: a Google login is offered on youtube.com, with why; the index lists the sites.
+    let m = vault.autofill_matches(Some("www.youtube.com".into()), None, None).unwrap();
+    assert_eq!(names(m.clone()), vec!["af/Google"]);
+    assert_eq!(m[0].reason, "Shares a login with google.com");
+    let google = vault.autofill_index().unwrap().logins.into_iter().find(|l| l.name == "af/Google").unwrap();
+    assert!(google.related.contains(&"youtube.com".to_string()) && !google.related.contains(&"google.com".to_string()));
+    // A known app whose package doesn't read as its site: still only a possible match.
+    vault.add(input("Bank of America", Some("af"), Some("login"), &[("username", "alex"), ("password", "boa-Pass-123456"), ("url", "https://www.bankofamerica.com")])).unwrap();
+    let m = vault.autofill_matches(None, Some("com.infonow.bofa".into()), None).unwrap();
+    assert_eq!(names(m.clone()), vec!["af/Bank of America"]);
+    assert!(m[0].reason.starts_with("Possible match"), "{}", m[0].reason);
+    assert!(vault.autofill_index().unwrap().known_apps.iter().any(|a| a.package == "com.infonow.bofa" && a.site == "bankofamerica.com"));
+
+    // A login with no website: never matched, listed with a suggestion, found as the closest login.
+    vault.add(input("Chase checking", Some("af"), Some("login"), &[("username", "alex"), ("password", "ch-Pass-123456")])).unwrap();
+    assert!(vault.autofill_matches(Some("secure.chase.com".into()), None, None).unwrap().is_empty());
+    let missing = vault.logins_without_website().unwrap();
+    let chase = missing.iter().find(|n| n.name == "af/Chase checking").expect("listed");
+    assert_eq!((chase.suggested_url.as_deref(), chase.suggested_site.as_deref()), (Some("https://chase.com"), Some("Chase")));
+    let close = |d: Option<&str>, app: Option<&str>, label: Option<&str>| -> Vec<String> {
+        vault.autofill_closest(d.map(Into::into), app.map(Into::into), label.map(Into::into)).unwrap().into_iter().map(|s| s.name).collect()
+    };
+    assert_eq!(close(Some("secure.chase.com"), None, None), vec!["af/Chase checking"]);
+    assert_eq!(close(None, Some("com.unknownco.app"), Some("Chase Mobile")), vec!["af/Chase checking"]);
+    assert!(close(Some("nothing-like.example"), None, None).is_empty());
+    // Picking it saves the site, so it fits there next time.
+    vault.autofill_add_site("af/Chase checking".into(), Some("secure.chase.com".into()), None).unwrap();
+    assert_eq!(names(vault.autofill_matches(Some("chase.com".into()), None, None).unwrap()), vec!["af/Chase checking"]);
+    assert!(!vault.logins_without_website().unwrap().iter().any(|n| n.name == "af/Chase checking"));
+    assert_eq!(vault.autofill_values("af/Chase checking".into()).unwrap().password.as_deref(), Some("ch-Pass-123456"));
+    // The check's one pass.
+    vault.add(input("Amex", Some("af"), Some("login"), &[("username", "alex"), ("password", "ax-Pass-123456")])).unwrap();
+    let n = vault.add_websites(vec![WebsiteToAdd { name: "af/Amex".into(), url: "https://americanexpress.com".into() }]).unwrap();
+    assert_eq!(n, 1);
+    assert_eq!(names(vault.autofill_matches(Some("global.americanexpress.com".into()), None, None).unwrap()), vec!["af/Amex"]);
+
+    // Forgiving search: nicknames, typos, ranking and "did you mean".
+    let found = |q: &str| vault.search(Some(q.into()), Some("af".into())).unwrap().into_iter().map(|s| s.name).collect::<Vec<_>>();
+    assert_eq!(found("bofa"), vec!["af/Bank of America"]);
+    assert_eq!(found("githbu")[0], "af/GitHub");
+    assert_eq!(vault.search_suggestion("githbuu".into(), None).unwrap().as_deref(), Some("github"));
+    assert_eq!(vault.search_suggestion("github".into(), None).unwrap(), None);
+
     // Cards: listed with brand and last four, filled with the expiry split.
     vault.add(input("Visa", Some("cards"), Some("credit_card"), &[("number", "4242 4242 4242 4242"), ("cardholder", "Ada Lovelace"), ("expiry", "4/29"), ("cvv", "123"), ("brand", "Visa")])).unwrap();
     let cards = vault.autofill_cards(None).unwrap();

@@ -12,7 +12,7 @@ None of these tools returns a secret's value.
 
 | Tool | What it does |
 |---|---|
-| `search_secrets` | Finds secrets by name, folder, username, notes or non-secret fields (`type:database`, `cat:prod` narrow it). Each result has its type, its fields (which are secret, which is the main one), whether the key covers it (`run` or `needs approval`), and any environments. |
+| `search_secrets` | Finds secrets by name, folder, website, username, notes or non-secret fields, best match first, with Keylo's [forgiving search](/docs/concepts/#search) (`type:database`, `cat:prod` narrow it). Each result has its type, its fields (which are secret, which is the main one), whether the key covers it (`run` or `needs approval`), and any environments. |
 | `list_categories` | Folders, how many secrets each holds, how many the key covers, and the folder's description. |
 | `list_types` | Every secret type and its fields. |
 
@@ -23,6 +23,7 @@ None of these tools returns a secret's value.
 | `run_with_secrets` | Runs a command with secrets as environment variables (`env`) or temporary files (`files`). Returns the exit code and output, with values replaced by `[keylo:name]`. |
 | `call_with_secrets` | Makes a web request with a secret added (`auth`: bearer, basic, a header or a query parameter, or `{{PLACEHOLDER}}` tokens). Returns the status, headers and body, with the secret removed. |
 | `request_access` | Asks you to add secrets to the agent's key for good, with a reason. |
+| `report_untrusted_input` | The agent says it read content someone else could have written (a web page, an email, a file). Afterwards Keylo asks you before changes, new sites or commands, and new secrets in this session. See [After untrusted input](/docs/security/agent-access/#after-untrusted-input-keylo-asks). |
 
 ### `run_with_secrets` options
 

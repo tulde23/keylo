@@ -54,7 +54,7 @@ export default function AppearanceSection({ run }: { run: Run }) {
 
       <section className="card">
         <h2>Theme</h2>
-        <p className="muted">The accent colour and the tint of the surfaces.</p>
+        <p className="muted">The accent color and the tint of the surfaces.</p>
         <div className="theme-row" role="radiogroup" aria-label="Theme">
           {THEMES.map((t) => {
             const on = current.theme === t.value;

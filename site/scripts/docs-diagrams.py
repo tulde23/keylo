@@ -479,6 +479,23 @@ d.box(10, 196, 300, 92, 'Linking, once per browser', sub=('the extension and Key
 add('browser-extension.md', 'username and password back to fill the form.', d,
     'The page never talks to Keylo. The Keylo app decides what goes out, one fill at a time.')
 
+# desktop-app.md: deleting a folder but keeping what's inside
+d = D('folder-keep', 250, "Deleting the folder Work/AWS and keeping what's inside. Before: Work holds AWS, which holds prod-key and the subfolder Staging with staging-key. After: prod-key is directly in Work, and Staging, with staging-key still in it, is now Work/Staging.")
+d.text(20, 28, 'Before', fs=13, col=C['ink'], bold=True)
+d.box(20, 44, 300, 40, sub=('Work / AWS / prod-key',), kind='plain', mono=True, align='start', subfs=12.5, tcol=C['body'])
+d.box(20, 96, 300, 40, sub=('Work / AWS / Staging / staging-key',), kind='plain', mono=True, align='start', subfs=12.5, tcol=C['body'])
+d.box(350, 60, 140, 60, 'Delete AWS', sub=("keep what's inside",), kind='check', fs=13, subfs=11.5)
+d.arrow([(322, 64), (346, 80)], col='faint')
+d.arrow([(322, 116), (346, 100)], col='faint')
+d.text(520, 28, 'After: up one level', fs=13, col=C['ink'], bold=True)
+d.box(520, 44, 280, 40, sub=('Work / prod-key',), kind='ok', mono=True, align='start', subfs=12.5)
+d.box(520, 96, 280, 40, sub=('Work / Staging / staging-key',), kind='ok', mono=True, align='start', subfs=12.5)
+d.arrow([(492, 80), (516, 64)])
+d.arrow([(492, 100), (516, 116)])
+d.box(20, 168, 780, 60, sub=('Subfolders keep their own look and rules, and access keys and pins follow the secrets.', 'Undo puts it all back. "Delete everything in it" deletes the secrets too, and asks for your identity check.'), kind='warn', subfs=12)
+add('desktop-app.md', 'asks for your identity check first.', d,
+    "Keep what's inside moves everything up one level, keeping the folders below it as they were.")
+
 # ---- insert ----
 import os
 done = []

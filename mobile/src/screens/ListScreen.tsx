@@ -55,6 +55,8 @@ export default function ListScreen() {
   const [recent, setRecent] = useState<string[]>([]);
   const [conflicts, setConflicts] = useState<ConflictCopy[]>([]);
   const [nudge, setNudge] = useState(false);
+  // "Did you mean …?" when a search finds nothing.
+  const [suggestion, setSuggestion] = useState<string>();
 
   useLayoutEffect(() => {
     nav.setOptions({
@@ -74,7 +76,9 @@ export default function ListScreen() {
       const v = getVault();
       const q = [query.trim(), typeId && `type:${typeId}`].filter(Boolean).join(' ');
       setAll(v.list());
-      setItems(v.search(q || undefined, folder));
+      const found = v.search(q || undefined, folder);
+      setItems(found);
+      setSuggestion(found.length === 0 && query.trim() ? v.searchSuggestion(query.trim(), folder) ?? undefined : undefined);
       setFolderPaths(v.folders());
       setPinned(v.pinned());
       setRecent(v.recent());
@@ -307,6 +311,11 @@ export default function ListScreen() {
               <Text style={[styles.emptyBody, { color: t.muted }]}>
                 {error ?? (filtered ? 'Try another search, type or folder.' : 'Tap + to add a login, an API key or a note.')}
               </Text>
+              {!error && suggestion && (
+                <Pressable accessibilityRole="button" onPress={() => setQuery(suggestion)} hitSlop={8}>
+                  <Text style={[styles.emptyBody, { color: t.accent }]}>Did you mean “{suggestion}”?</Text>
+                </Pressable>
+              )}
             </View>
           )
         }

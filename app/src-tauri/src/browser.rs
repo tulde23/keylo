@@ -570,6 +570,12 @@ fn fitting(urls: &[String], page: &str, consented: bool) -> Option<String> {
         .map(str::to_string)
 }
 
+/// The first of a login's addresses on a site that shares its login with the page's
+/// (keylo_core::related: a microsoft.com login on login.live.com). https only.
+fn related_fitting(urls: &[String], page: &str) -> Option<String> {
+    urls.iter().flat_map(|u| keylo_core::types::addresses(u)).find(|a| sites::login_fits_related_page(a, page)).map(str::to_string)
+}
+
 /// The form addresses the extension found for the fill (the form's action, the button's
 /// formaction), resolved against the page.
 fn form_actions(r: &HostRequest) -> Vec<String> {
@@ -615,10 +621,18 @@ fn logins(app: &AppHandle, r: &HostRequest) -> Value {
     let mut rows: Vec<(Value, String)> = found
         .iter()
         .filter_map(|e| {
+            let mut related = false;
             let site = match &warning {
                 Some(w) => fits_flagged(e, url, w)?,
                 None => {
-                    let a = fitting(&e.urls, url, false)?;
+                    let a = match fitting(&e.urls, url, false) {
+                        Some(a) => a,
+                        None => {
+                            // A login for a site that shares its sign-in with this one.
+                            related = true;
+                            related_fitting(&e.urls, url)?
+                        }
+                    };
                     sites::parse(&a).map(|a| a.host).unwrap_or(a)
                 }
             };
@@ -626,10 +640,14 @@ fn logins(app: &AppHandle, r: &HostRequest) -> Value {
             if warning.is_some() {
                 row["blocked"] = json!(true);
             }
+            if related {
+                row["related"] = json!(true);
+            }
             Some((row, e.info.name.clone()))
         })
         .collect();
-    rows.sort_by_key(|(v, _)| v["title"].as_str().unwrap_or("").to_lowercase());
+    // Logins saved for this site first, then ones for a site that shares its login; by name.
+    rows.sort_by_key(|(v, _)| (v["related"].as_bool().unwrap_or(false), v["title"].as_str().unwrap_or("").to_lowercase()));
     // The one you used last comes first.
     let usage = Activity::default().usage();
     let last = rows
@@ -698,7 +716,7 @@ fn fill(app: &AppHandle, r: &HostRequest, link: &browser::BrowserLink) -> Value 
     };
     let fits = match &warning {
         Some(w) => fits_flagged(entry, url, w).is_some(),
-        None => fitting(&entry.urls, url, false).is_some(),
+        None => fitting(&entry.urls, url, false).is_some() || related_fitting(&entry.urls, url).is_some(),
     };
     if !fits {
         return no(&format!("'{name}' is for another site, so Keylo won't fill it on this page."));

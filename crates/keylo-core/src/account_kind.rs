@@ -172,6 +172,9 @@ pub struct Site {
     pub kind: AccountKind,
     /// Base domains, or a more specific host ("aws.amazon.com") that beats its base domain.
     pub domains: Vec<String>,
+    /// Other names people call it ("amex", "bofa", "twitter"), for search.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
     /// A curated change-password page, for sites where `/.well-known/change-password` doesn't lead
     /// there. Always https.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -283,9 +286,67 @@ pub fn kind_from_name(path: &str) -> Option<AccountKind> {
     None
 }
 
+/// The catalog site a secret's name or folder names ("Personal/Chase" → Chase, "E*TRADE" → E*TRADE,
+/// "Bofa" → Bank of America, "github.com" → GitHub), for suggesting a website to a login saved
+/// without one. The leaf counts before its folders; everyday words ("key", "public") never match.
+pub fn suggest_site(path: &str) -> Option<&'static Site> {
+    for seg in path.rsplit('/').filter(|s| !s.trim().is_empty()) {
+        if seg.contains('.') {
+            if let Some(s) = site_for(seg.trim()) {
+                return Some(s);
+            }
+        }
+        let squashed = squash(seg);
+        if squashed.len() < 3 {
+            continue;
+        }
+        let usable = |n: &String| n.len() >= 3 && !GENERIC_NAMES.contains(&n.as_str());
+        let found = sites().iter().find(|s| site_names(s).any(|n| usable(&n) && n == squashed));
+        if found.is_some() {
+            return found;
+        }
+        // A site named by some of its words ("Chase checking", "My Bank of America card"): the
+        // longest run of words that is a site's name wins.
+        let w = words(seg);
+        let mut best: Option<(usize, &'static Site)> = None;
+        for i in 0..w.len() {
+            for j in (i + 1)..=w.len() {
+                let run: String = w[i..j].concat();
+                if run.len() < 3 || best.is_some_and(|(len, _)| run.len() <= len) {
+                    continue;
+                }
+                if let Some(site) = sites().iter().find(|s| site_names(s).any(|n| usable(&n) && n == run)) {
+                    best = Some((run.len(), site));
+                }
+            }
+        }
+        if let Some((_, site)) = best {
+            return Some(site);
+        }
+    }
+    None
+}
+
+/// The catalog sites a search word names: by name, nickname or the first part of a domain
+/// ("amex", "bofa", "twitter", "chase"). Case, spaces and punctuation are ignored.
+pub fn sites_named(word: &str) -> Vec<&'static Site> {
+    let w = squash(word);
+    if w.len() < 2 {
+        return Vec::new();
+    }
+    sites().iter().filter(|s| site_names(s).any(|n| n == w)).collect()
+}
+
+/// A site's names, squashed: its name, its nicknames, and the first label of each domain.
+pub fn site_names(s: &Site) -> impl Iterator<Item = String> + '_ {
+    std::iter::once(squash(&s.name))
+        .chain(s.aliases.iter().map(|a| squash(a)))
+        .chain(s.domains.iter().map(|d| squash(d.split('.').next().unwrap_or(d))))
+}
+
 /// Site names that are also everyday words, so a secret called "key" or "public" isn't taken for
 /// KeyBank or Public.com.
-const GENERIC_NAMES: &[&str] = &["key", "public", "box", "render", "linear", "medium", "principal", "stash", "expo", "mail", "visible"];
+const GENERIC_NAMES: &[&str] = &["key", "public", "box", "render", "linear", "medium", "principal", "stash", "expo", "mail", "visible", "login"];
 
 fn squash(s: &str) -> String {
     s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
@@ -672,6 +733,25 @@ pub(crate) mod tests {
         for k in AccountKind::ALL.into_iter().filter(|k| *k != AccountKind::Other) {
             assert!(file.keywords.contains_key(&k), "{k:?}");
         }
+    }
+
+    #[test]
+    fn suggests_a_site_from_the_name_or_folder() {
+        let site = |n: &str| suggest_site(n).map(|s| s.domains[0].as_str());
+        assert_eq!(site("Personal/Chase"), Some("chase.com"));
+        assert_eq!(site("E*TRADE"), Some("etrade.com"));
+        assert_eq!(site("Bofa"), Some("bankofamerica.com"));
+        assert_eq!(site("Amex"), Some("americanexpress.com"));
+        assert_eq!(site("Chase/joint checking"), Some("chase.com"), "a folder names the site");
+        assert_eq!(site("Chase checking"), Some("chase.com"));
+        assert_eq!(site("My Bank of America card"), Some("bankofamerica.com"), "the longest name wins");
+        assert_eq!(site("Dev/github.com"), Some("github.com"));
+        assert_eq!(site("Work/login"), None);
+        assert_eq!(site("Banking/joint"), None);
+        assert_eq!(site("Personal/key"), None, "everyday words aren't sites");
+        assert_eq!(site("Wi-Fi"), None);
+        assert_eq!(sites_named("twitter").first().map(|s| s.name.as_str()), Some("X"));
+        assert!(sites_named("x").is_empty(), "one letter names nothing");
     }
 
     #[test]

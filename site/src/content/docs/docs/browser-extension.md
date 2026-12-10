@@ -134,8 +134,9 @@ this browser isn't linked yet: clicking it starts Keylo, or offers **Link this b
   Hello, Touch ID or your system password first, as the app does. While it waits, the popover says
   **Confirm with Windows Hello in Keylo…**. The prompt is always in Keylo, never on the page.
 - **Keyboard.** `↑` and `↓` choose a login, `Enter` fills it, and `Esc` closes the popover.
-- **Search.** **Search** finds any of your logins by name, username or site. A search result is
-  never filled on a page it isn't saved for. You can only copy its username or password. Keylo puts
+- **Search.** **Search** finds any of your logins by name, username or site. It's the same forgiving
+  search as the app: nicknames like `amex` and small typos still find the login (see
+  [Search](/docs/concepts/#search)). A search result is never filled on a page it isn't saved for. You can only copy its username or password. Keylo puts
   it on the clipboard and clears it after the usual time (30 seconds unless you changed it).
 - **Light and dark** follow your system.
 
@@ -289,6 +290,11 @@ login only on a page whose address belongs to the same site as the login's saved
   sites you're building.
 - A login saved with a port, like `https://example.com:8443`, fills only on that port.
 - An IP address, like `192.168.1.10`, matches only itself.
+- A few big companies use one sign-in on several sites, like Microsoft (`live.com`,
+  `microsoft.com`, `office.com`), Google (`google.com`, `youtube.com`) and Apple (`apple.com`,
+  `icloud.com`). Keylo keeps its own short list of these. A login saved for one is offered on the
+  others too, over `https` only, after the logins saved for that site, and marked **from** its own
+  site.
 
 Keylo checks this in the app, not just in the extension. So even a changed extension can't get a
 login for a site it doesn't belong to. If Keylo doesn't offer a login on a page where you expected

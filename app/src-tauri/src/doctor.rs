@@ -82,6 +82,21 @@ pub async fn doctor_rename(window: WebviewWindow, state: State<'_, AppState>, re
     Ok(outcome.moved)
 }
 
+/// "Add websites": each (login, website) Doctor suggested and you confirmed, in one pass. Reads and
+/// saves each login again with only its website changed. Returns the names that got one.
+#[tauri::command]
+pub async fn doctor_add_websites(window: WebviewWindow, state: State<'_, AppState>, websites: Vec<(String, String)>) -> Res<Vec<String>> {
+    let n = websites.len();
+    ensure(&window, &state, &format!("Keylo: add websites to {n} login{}", if n == 1 { "" } else { "s" }), false).await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _acting = keylo_core::changes::acting_as("you (app)");
+        doctor::add_websites(&SecretStore::default(), &SecretTypeCatalog::default(), &websites)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(err)
+}
+
 /// A secret's earlier values (kept when duplicates were combined or an import updated it): which
 /// field, when and from where. No values.
 #[tauri::command]

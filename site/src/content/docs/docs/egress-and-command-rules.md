@@ -50,12 +50,14 @@ changed. See [Signed policy](/docs/security/signed-policy/).
 
 ## Egress rules
 
-A rule is a site, with an optional path and methods:
+In the app, set a secret's sites on its page, under **API control**. A new secret can also get them
+while you add it. In the terminal, a rule is a site, with an optional port, path and methods:
 
 ```bash
 keylo edit github-token --allow api.github.com
 keylo edit github-token --allow "*.github.com"
 keylo edit github-token --allow "GET,POST api.github.com/repos/my-org/"
+keylo edit gitlab-token --allow git.example.com:8443
 keylo edit github-token --allow-service github      # GitHub's known hosts
 keylo edit github-token --allow-clear               # remove the rules
 ```
@@ -73,6 +75,19 @@ How a request is matched:
   refuses an encoded slash (`%2F`), which a server could read as a different path.
 - **HTTPS only.** A secret is sent over `https://`. Plain `http://` works only to this computer
   (`localhost`, `127.0.0.1`, `::1`), with or without rules.
+- **Ports 443 and 80.** A rule without a port allows only the usual web ports. Add the port for
+  anything else (`git.example.com:8443`). A rule for this computer (`localhost`, `127.0.0.1`,
+  `[::1]`) allows any port.
+- **The real address.** A rule names a site, but the connection goes to the address it looks up.
+  Keylo checks that address too, at the moment it connects:
+  - a wildcard rule (`*.example.com`) reaches only addresses on the internet;
+  - a rule for an exact name (`git.example.com`) also reaches private networks, such as your
+    company's servers;
+  - only a rule for the address itself (`127.0.0.1`, `localhost`, `169.254.169.254`) reaches this
+    computer, its local link or a cloud server's metadata service.
+
+  So a site whose address points at your own computer can't be used to reach programs running on
+  it.
 - **No redirects.** Keylo doesn't follow a redirect. The agent gets the `3xx` answer and its
   `Location`, and a new call to that address is checked like any other.
 
@@ -123,7 +138,9 @@ keylo folder allow-command deploy aws
 keylo folder show deploy            # what applies, and from where
 ```
 
-In the app, open **Manage folders**, then the folder's **API control** and **Command control** tabs.
+In the app, open the folder on the **Folders** page, then its **Rules** tab: **Where agents can send
+secrets in this folder** and **Which commands can use secrets in this folder**. A rule set on a folder
+above names that folder, with a link to it.
 A secret's own rules are on its details panel.
 
 This is the quickest way to lock down a whole area: put every deploy credential under `deploy/`,

@@ -2,10 +2,20 @@
 //! sent by `call_with_secrets`. It turns Keylo's audit ("you can see what an agent did") into
 //! prevention ("the value is never injected into a request to an unapproved destination").
 //!
-//! A rule is `[METHODS ]host[/path-prefix]`:
-//!   api.github.com                      any method, any path on that host
+//! A rule is `[METHODS ]host[:port][/path-prefix]`:
+//!   api.github.com                      any method, any path on that host (ports 443 and 80)
 //!   *.github.com                        that host or any subdomain of it
 //!   GET,POST api.github.com/repos/      only GET and POST under /repos/
+//!   git.example.com:8443                only port 8443
+//! Without a port a rule allows 443 and 80, except a rule for this machine (`localhost`, `127.0.0.1`,
+//! `[::1]`), which allows any port.
+//!
+//! **Addresses.** A rule names a host, but a connection goes to an address. [`usable_addrs`] keeps
+//! a name from reaching addresses its rule didn't mean: a wildcard rule reaches only public
+//! addresses, a rule for an exact name also reaches private networks (10.x, 192.168.x, fc00::/7…),
+//! and only a rule for the address itself (`127.0.0.1`, `169.254.169.254`, `localhost`) reaches this
+//! machine, link-local addresses or cloud metadata services. So a name whose DNS points at
+//! 127.0.0.1 can't turn an allowed site into a way into this machine.
 //!
 //! A secret with **no** rules is unrestricted — egress is opt-in. A secret **with** rules allows a
 //! request only if at least one rule matches it (deny by default within the policy). A placeholder
@@ -32,6 +42,8 @@ pub struct Target {
     pub host: String,
     /// Normalized path, starting with `/`, without the query.
     pub path: String,
+    /// The port the request goes to (the scheme's default when the URL names none).
+    pub port: u16,
 }
 
 impl Target {
@@ -78,7 +90,8 @@ pub fn target(url: &str) -> Result<Target, String> {
     if uri.host().map(str::to_ascii_lowercase).as_deref() != Some(host.as_str()) || uri.path() != path {
         return Err("The URL isn't valid.".into());
     }
-    Ok(Target { uri, scheme, host, path })
+    let port = uri.port_u16().unwrap_or(if scheme == "https" { 443 } else { 80 });
+    Ok(Target { uri, scheme, host, path, port })
 }
 
 fn unreserved(b: u8) -> bool {
@@ -141,6 +154,8 @@ struct Rule {
     host: String,
     wildcard: bool,
     path: String,
+    /// The one port allowed; None: 443 and 80 (any port for this machine).
+    port: Option<u16>,
 }
 
 fn parse(rule: &str) -> Option<Rule> {
@@ -164,9 +179,16 @@ fn parse(rule: &str) -> Option<Rule> {
         None => (rest, String::new()),
     };
     // An IPv6 literal keeps its brackets ("[::1]:8080" → "[::1]"), as the parsed request host does.
-    let host = match hostpart.find(']') {
-        Some(i) if hostpart.starts_with('[') => &hostpart[..=i],
-        _ => hostpart.split(':').next().unwrap_or(""),
+    let (host, port) = match hostpart.find(']') {
+        Some(i) if hostpart.starts_with('[') => (&hostpart[..=i], hostpart[i + 1..].strip_prefix(':')),
+        _ => match hostpart.split_once(':') {
+            Some((h, p)) => (h, Some(p)),
+            None => (hostpart, None),
+        },
+    };
+    let port = match port {
+        Some(p) => Some(p.trim().parse::<u16>().ok().filter(|p| *p != 0)?),
+        None => None,
     };
     let host = host.trim().to_ascii_lowercase();
     if host.is_empty() || host.contains(|c: char| c.is_whitespace()) {
@@ -176,11 +198,19 @@ fn parse(rule: &str) -> Option<Rule> {
         Some(h) if !h.is_empty() => (h.to_string(), true),
         _ => (host, false),
     };
-    Some(Rule { methods, host, wildcard, path })
+    Some(Rule { methods, host, wildcard, path, port })
 }
 
 impl Rule {
-    fn matches(&self, method: &str, host: &str, path: &str) -> bool {
+    /// A rule's port, or without one 443 and 80; a rule for this machine allows any port.
+    fn port_matches(&self, port: u16) -> bool {
+        match self.port {
+            Some(p) => p == port,
+            None => port == 443 || port == 80 || (!self.wildcard && is_loopback(&self.host)),
+        }
+    }
+
+    fn matches(&self, method: &str, host: &str, path: &str, port: u16) -> bool {
         if !self.methods.is_empty() && !self.methods.iter().any(|m| m.eq_ignore_ascii_case(method)) {
             return false;
         }
@@ -189,7 +219,7 @@ impl Rule {
         } else {
             host == self.host
         };
-        host_ok && self.path_matches(path)
+        host_ok && self.port_matches(port) && self.path_matches(path)
     }
 
     /// The rule's path is a prefix on segment boundaries: `/repos` covers `/repos` and `/repos/x`,
@@ -225,7 +255,7 @@ pub fn allows_target(rules: &[String], method: &str, t: &Target) -> bool {
     if rules.is_empty() {
         return true;
     }
-    t.plaintext_ok() && rules.iter().filter_map(|r| parse(r)).any(|r| r.matches(method, &t.host, &t.path))
+    t.plaintext_ok() && rules.iter().filter_map(|r| parse(r)).any(|r| r.matches(method, &t.host, &t.path, t.port))
 }
 
 impl Rule {
@@ -242,18 +272,119 @@ impl Rule {
     }
 }
 
-/// Whether a bare `host` is reachable under `rules` (host-level, for the egress proxy's `CONNECT`
+/// Whether `host` on `port` is reachable under `rules` (host-level, for the egress proxy's `CONNECT`
 /// decision). Empty rules mean unrestricted, matching [`allows`]. A placeholder left in the host
 /// can't match a rule, so it fails closed.
-pub fn host_allowed(rules: &[String], host: &str) -> bool {
+pub fn host_allowed(rules: &[String], host: &str, port: u16) -> bool {
     if rules.is_empty() {
         return true;
     }
-    let host = host.split(':').next().unwrap_or(host).trim().to_ascii_lowercase();
+    let host = host.trim().to_ascii_lowercase();
     if host.is_empty() {
         return false;
     }
-    rules.iter().filter_map(|r| parse(r)).any(|r| r.host_matches(&host))
+    rules.iter().filter_map(|r| parse(r)).any(|r| r.host_matches(&host) && r.port_matches(port))
+}
+
+// ------------------------------------------------------------------------------------ addresses
+
+/// How far an address reaches, from the outside in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Reach {
+    /// On the internet.
+    Public,
+    /// A private network: 10/8, 172.16/12, 192.168/16, 100.64/10 (carrier NAT), 198.18/15, fc00::/7.
+    Private,
+    /// This machine, its link (169.254/16 and fe80::/10, where cloud metadata services live),
+    /// unspecified, multicast or broadcast addresses.
+    Local,
+}
+
+/// The [`Reach`] of an address. An IPv4 address carried in IPv6 (mapped, NAT64, 6to4) counts as
+/// that IPv4 address.
+pub fn reach(ip: std::net::IpAddr) -> Reach {
+    use std::net::{IpAddr, Ipv4Addr};
+    let v4 = |v4: Ipv4Addr| {
+        let o = v4.octets();
+        if v4.is_loopback() || v4.is_link_local() || v4.is_unspecified() || v4.is_broadcast() || v4.is_multicast() || o[0] == 0 {
+            Reach::Local
+        } else if v4.is_private() || (o[0] == 100 && (o[1] & 0xc0) == 64) || (o[0] == 198 && (o[1] & 0xfe) == 18) {
+            Reach::Private
+        } else {
+            Reach::Public
+        }
+    };
+    match ip {
+        IpAddr::V4(a) => v4(a),
+        IpAddr::V6(a) => {
+            if let Some(m) = a.to_ipv4_mapped() {
+                return v4(m);
+            }
+            let s = a.segments();
+            let embedded = |hi: u16, lo: u16| Ipv4Addr::new((hi >> 8) as u8, hi as u8, (lo >> 8) as u8, lo as u8);
+            if s[0] == 0x64 && s[1] == 0xff9b {
+                return v4(embedded(s[6], s[7]));
+            }
+            if s[0] == 0x2002 {
+                return v4(embedded(s[1], s[2]));
+            }
+            // AWS's IPv6 metadata service sits in the unique-local range.
+            if a == std::net::Ipv6Addr::new(0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254) {
+                return Reach::Local;
+            }
+            if a.is_loopback() || a.is_unspecified() || a.is_multicast() || (s[0] & 0xffc0) == 0xfe80 {
+                Reach::Local
+            } else if (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfec0 {
+                Reach::Private
+            } else {
+                Reach::Public
+            }
+        }
+    }
+}
+
+/// How far `rules` let `host` reach: a rule for the address itself (or `localhost`) reaches
+/// anything, an exact name reaches private networks, a wildcard only public addresses. None when no
+/// rule matches.
+fn reach_allowed(rules: &[String], host: &str) -> Option<Reach> {
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    let literal = bare == "localhost" || bare.parse::<std::net::IpAddr>().is_ok();
+    rules
+        .iter()
+        .filter_map(|r| parse(r))
+        .filter(|r| r.host_matches(host))
+        .map(|r| match (literal, r.wildcard) {
+            (true, false) => Reach::Local,
+            (true, true) => Reach::Public,
+            (false, false) => Reach::Private,
+            (false, true) => Reach::Public,
+        })
+        .max()
+}
+
+/// Of the addresses `host` resolved to, the ones `rules` let a connection use (see the module docs,
+/// "Addresses"). Empty rules: all of them. Errs, saying why, when none is left.
+pub fn usable_addrs(rules: &[String], host: &str, addrs: Vec<std::net::SocketAddr>) -> Result<Vec<std::net::SocketAddr>, String> {
+    if rules.is_empty() {
+        return Ok(addrs);
+    }
+    let host = host.trim().to_ascii_lowercase();
+    let Some(allowed) = reach_allowed(rules, &host) else {
+        return Err(format!("'{host}' isn't allowed."));
+    };
+    let (keep, refused): (Vec<_>, Vec<_>) = addrs.into_iter().partition(|a| reach(a.ip()) <= allowed);
+    if !keep.is_empty() {
+        return Ok(keep);
+    }
+    let Some(first) = refused.first() else { return Err(format!("'{host}' didn't resolve to any address.")) };
+    let kind = match reach(first.ip()) {
+        Reach::Local => "this machine or its local link",
+        _ => "a private network",
+    };
+    Err(format!(
+        "'{host}' points to {} ({kind}). A site rule for a name reaches only public addresses (an exact name also reaches private networks). To allow it, add a rule for the address itself.",
+        first.ip()
+    ))
 }
 
 /// Whether a rule string is well-formed (for validation at set-time).
@@ -277,19 +408,75 @@ mod tests {
     #[test]
     fn host_allowed_decides_by_host_for_the_proxy() {
         // Empty policy: anything.
-        assert!(host_allowed(&[], "api.github.com"));
+        assert!(host_allowed(&[], "api.github.com", 443));
         // A method/path rule still permits the host at the tunnel level.
         let r = p(&["GET,POST api.github.com/repos/"]);
-        assert!(host_allowed(&r, "api.github.com"));
-        assert!(host_allowed(&r, "api.github.com:443"));
-        assert!(!host_allowed(&r, "evil.example"));
+        assert!(host_allowed(&r, "api.github.com", 443));
+        assert!(!host_allowed(&r, "evil.example", 443));
         // Wildcards match host and subdomains only.
         let w = p(&["*.github.com"]);
-        assert!(host_allowed(&w, "api.github.com"));
-        assert!(host_allowed(&w, "github.com"));
-        assert!(!host_allowed(&w, "github.com.evil.com"));
+        assert!(host_allowed(&w, "api.github.com", 443));
+        assert!(host_allowed(&w, "github.com", 443));
+        assert!(!host_allowed(&w, "github.com.evil.com", 443));
         // A placeholder left in the host fails closed.
-        assert!(!host_allowed(&p(&["api.github.com"]), "{{host}}"));
+        assert!(!host_allowed(&p(&["api.github.com"]), "{{host}}", 443));
+    }
+
+    #[test]
+    fn a_rule_allows_443_and_80_unless_it_names_a_port() {
+        let r = p(&["api.github.com"]);
+        assert!(host_allowed(&r, "api.github.com", 443) && host_allowed(&r, "api.github.com", 80));
+        assert!(!host_allowed(&r, "api.github.com", 22));
+        assert!(!allows(&r, "GET", "https://api.github.com:8443/x"));
+        let r = p(&["git.example.com:8443", "GET *.example.org:9000/api/"]);
+        assert!(host_allowed(&r, "git.example.com", 8443) && !host_allowed(&r, "git.example.com", 443));
+        assert!(allows(&r, "GET", "https://git.example.com:8443/x"));
+        assert!(!allows(&r, "GET", "https://git.example.com/x"));
+        assert!(allows(&r, "GET", "https://a.example.org:9000/api/x"));
+        // This machine: any port, unless the rule names one.
+        assert!(host_allowed(&p(&["localhost"]), "localhost", 5432));
+        assert!(host_allowed(&p(&["[::1]"]), "[::1]", 5432));
+        assert!(!host_allowed(&p(&["127.0.0.1:3000"]), "127.0.0.1", 5432));
+        // A bad port makes the rule invalid.
+        assert!(!valid("api.github.com:http") && !valid("api.github.com:0") && !valid("api.github.com:99999"));
+    }
+
+    #[test]
+    fn addresses_are_sorted_by_reach() {
+        let r = |s: &str| reach(s.parse().unwrap());
+        for s in ["127.0.0.1", "169.254.169.254", "0.0.0.0", "0.1.2.3", "255.255.255.255", "224.0.0.1", "::1", "::", "fe80::1", "ff02::1", "::ffff:127.0.0.1", "64:ff9b::7f00:1", "2002:7f00:1::", "fd00:ec2::254"] {
+            assert_eq!(r(s), Reach::Local, "{s}");
+        }
+        for s in ["10.1.2.3", "172.16.0.1", "192.168.1.1", "100.100.100.200", "198.18.0.1", "fd12::1", "::ffff:10.0.0.1"] {
+            assert_eq!(r(s), Reach::Private, "{s}");
+        }
+        for s in ["8.8.8.8", "140.82.112.3", "172.32.0.1", "2606:4700::1111", "::ffff:1.1.1.1"] {
+            assert_eq!(r(s), Reach::Public, "{s}");
+        }
+    }
+
+    #[test]
+    fn a_name_reaches_only_the_addresses_its_rule_meant() {
+        let a = |s: &[&str]| s.iter().map(|x| x.parse::<std::net::SocketAddr>().unwrap()).collect::<Vec<_>>();
+        // A wildcard rule: public addresses only; a name pointed at this machine or the metadata
+        // service is refused.
+        let w = p(&["*.nip.io"]);
+        assert!(usable_addrs(&w, "x.nip.io", a(&["127.0.0.1:443"])).unwrap_err().contains("127.0.0.1"));
+        assert!(usable_addrs(&w, "x.nip.io", a(&["169.254.169.254:80"])).is_err());
+        assert!(usable_addrs(&w, "x.nip.io", a(&["10.0.0.5:443"])).is_err());
+        assert_eq!(usable_addrs(&w, "x.nip.io", a(&["127.0.0.1:443", "1.2.3.4:443"])).unwrap(), a(&["1.2.3.4:443"]));
+        // An exact name: private networks too (a company's own servers), never this machine.
+        let e = p(&["git.corp.example"]);
+        assert!(usable_addrs(&e, "git.corp.example", a(&["10.0.0.5:443"])).is_ok());
+        assert!(usable_addrs(&e, "git.corp.example", a(&["127.0.0.1:443"])).is_err());
+        assert!(usable_addrs(&e, "git.corp.example", a(&["[::ffff:127.0.0.1]:443"])).is_err());
+        // The address itself, or localhost: anything it names.
+        assert!(usable_addrs(&p(&["127.0.0.1"]), "127.0.0.1", a(&["127.0.0.1:8080"])).is_ok());
+        assert!(usable_addrs(&p(&["localhost"]), "localhost", a(&["127.0.0.1:8080", "[::1]:8080"])).is_ok());
+        assert!(usable_addrs(&p(&["169.254.169.254"]), "169.254.169.254", a(&["169.254.169.254:80"])).is_ok());
+        // No rule for the host; no rules at all.
+        assert!(usable_addrs(&e, "other.example", a(&["1.2.3.4:443"])).is_err());
+        assert!(usable_addrs(&[], "anything", a(&["127.0.0.1:443"])).is_ok());
     }
 
     #[test]
@@ -325,7 +512,7 @@ mod tests {
     }
 
     #[test]
-    fn port_and_scheme_are_ignored_for_host() {
+    fn this_machine_allows_any_port_and_plain_http() {
         let r = p(&["localhost"]);
         assert!(allows(&r, "GET", "http://localhost:8080/x"));
         assert!(allows(&r, "GET", "https://localhost/x"));

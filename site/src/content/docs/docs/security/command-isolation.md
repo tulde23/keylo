@@ -179,7 +179,12 @@ most remaining risk: that the agent has your identity.
    writable.)
 7. **Network isolation.** Outbound traffic goes through a proxy that allows only the secrets' egress
    hosts, `--allow-host` hosts, and a known agent's own API. It fails closed: no egress rules means no
-   hosts.
+   hosts. It decides by host and port (443 and 80 unless a rule names another), and connects only
+   to the addresses the rule reaches: it resolves the name itself and refuses this machine, link-local
+   and metadata addresses (and, for a wildcard rule, private networks), so DNS pointing an allowed
+   name at 127.0.0.1 doesn't open a way in. HTTPS is opaque to it: path and method rules don't apply
+   inside the sandbox, so any allowed host is a possible exfiltration channel. They apply to requests
+   brokered through `call_with_secrets`.
 
 | | Linux | macOS | Windows |
 |---|---|---|---|

@@ -88,13 +88,15 @@ function SyncStat({ onOpen }: { onOpen: () => void }) {
 }
 
 /** The bar along the bottom of the window: vault metrics on the left, the build and security score on the right. */
-export default function Footer({ info, posture, secretCount, folderCount, todayUses, onSecrets, onActivity, onOpenSecurity, onOpenAbout, onOpenSync }: {
+export default function Footer({ info, posture, secretCount, folderCount, todayUses, onSecrets, onFolders, onActivity, onOpenSecurity, onOpenAbout, onOpenSync }: {
   info: AppInfo;
   posture: PostureReport | null;
   secretCount: number;
   folderCount: number;
   todayUses: number;
   onSecrets: () => void;
+  /** Opens the Folders page at the folder open now. */
+  onFolders: () => void;
   onActivity: () => void;
   onOpenSecurity: () => void;
   onOpenAbout: () => void;
@@ -106,7 +108,7 @@ export default function Footer({ info, posture, secretCount, folderCount, todayU
         <button type="button" className="footer-stat" onClick={onSecrets} title="All secrets">
           <KeyRound size={12} /> {plural(secretCount, "secret")}
         </button>
-        <button type="button" className="footer-stat" onClick={onSecrets} title="Folders">
+        <button type="button" className="footer-stat" onClick={onFolders} title="Organize folders on the Folders page">
           <FolderTree size={12} /> {plural(folderCount, "folder")}
         </button>
         <button type="button" className="footer-stat" onClick={onActivity}

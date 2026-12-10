@@ -94,6 +94,11 @@ agent's key, the secrets, the exact command and the reason the agent gave. You c
   Keylo session ends (15 minutes by default). A different command or address asks again.
 - **Always allow**: the secrets are added to the agent's key.
 
+Keylo also asks, even within the key, after an agent's session has read something it can't vouch
+for (an API response, a download, or content the agent reports) and then tries a change, a new
+site or command, or a new secret. The window says why, and offers **Allow and trust again**. See
+[After untrusted input](/docs/security/agent-access/#after-untrusted-input-keylo-asks).
+
 Allowing needs your identity check. The buttons wait a moment before they respond, so a stray click
 can't answer, and a request nobody answers is denied.
 
@@ -102,6 +107,8 @@ can't answer, and a request nobody answers is denied.
 - Read a value. No tool returns one.
 - Use a secret outside their key without your approval.
 - Use a secret from an "always ask" environment (such as prod) without your approval, every time.
+- Make a change, reach a new site or command, or use a new secret after reading untrusted input,
+  without your approval.
 - See their own access key from inside a command.
 - Change anything in Keylo: secrets, folders, rules, keys or settings.
 

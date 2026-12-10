@@ -296,8 +296,25 @@ function PickLogin({ request, onFilled }: { request: AutofillRequest; onFilled: 
       return [];
     }
   }, [query]);
+  // Nothing saved for this app or site: the logins closest to it by name, instead of an empty list.
+  const closest = useMemo<SecretSummary[]>(() => {
+    if (matches.length) return [];
+    try {
+      return getVault().autofillClosest(request.webDomain ?? undefined, request.packageName, request.appLabel);
+    } catch {
+      return [];
+    }
+  }, [matches, request]);
+  // A login picked from the closest matches or a search, on a website: offer to save the site to it
+  // so it's offered here next time. (An app's pick is remembered for that app already.)
+  const [offer, setOffer] = useState<SecretSummary>();
+  const fits = (s: SecretSummary) => matches.some((m) => m.summary.name === s.name);
+  const choose = (s: SecretSummary) => {
+    if (request.webDomain && !fits(s)) setOffer(s);
+    else void pick(s);
+  };
 
-  const pick = async (s: SecretSummary) => {
+  const pick = async (s: SecretSummary, saveSite = false) => {
     setError(undefined);
     // Confirmed when the screen opened; ask again only if that was a while ago.
     if (!confirmedRecently()) {
@@ -313,6 +330,13 @@ function PickLogin({ request, onFilled }: { request: AutofillRequest; onFilled: 
       if (!v.password && !v.username) {
         setError(`${s.title} has no username or password to fill.`);
         return;
+      }
+      if (saveSite && request.webDomain) {
+        try {
+          getVault().autofillAddSite(s.name, request.webDomain, undefined);
+        } catch {
+          // Not worth failing the fill over: it's remembered for this site below anyway.
+        }
       }
       getVault().autofillRemember(s.name, request.webDomain ?? undefined, request.packageName, request.appCert ?? undefined);
       refreshAutofillIndex();
@@ -349,7 +373,7 @@ function PickLogin({ request, onFilled }: { request: AutofillRequest; onFilled: 
   }, []);
 
   const row = (s: SecretSummary, sub?: string, warn?: boolean) => (
-    <Pressable key={s.name} accessibilityRole="button" accessibilityLabel={`Fill ${s.title}`} onPress={() => void pick(s)}
+    <Pressable key={s.name} accessibilityRole="button" accessibilityLabel={`Fill ${s.title}`} onPress={() => choose(s)}
       style={({ pressed }) => [styles.row, { backgroundColor: pressed ? t.accentSoft : t.surface }]}>
       <SecretIcon icon={s.icon} color={s.color} />
       <View style={{ flex: 1 }}>
@@ -362,7 +386,24 @@ function PickLogin({ request, onFilled }: { request: AutofillRequest; onFilled: 
   const searching = !!query.trim();
   const list = searching
     ? results.map((s) => ({ s, sub: undefined as string | undefined, warn: false }))
-    : matches.map((m) => ({ s: m.summary, sub: m.reason, warn: isPossible(m) }));
+    : matches.length
+      ? matches.map((m) => ({ s: m.summary, sub: m.reason, warn: isPossible(m) }))
+      : closest.map((s) => ({ s, sub: undefined as string | undefined, warn: false }));
+  if (offer) {
+    const site = request.webDomain ?? '';
+    return (
+      <View style={{ flex: 1, padding: 16, gap: 12 }}>
+        <Text style={[styles.rowTitle, { color: t.text }]}>Save {site} to {offer.title}?</Text>
+        <Text style={[styles.body, { color: t.muted }]}>
+          Then Keylo offers {offer.title} on {site} next time, right under the sign-in form.
+        </Text>
+        {error && <Text style={[styles.body, { color: t.danger }]}>{error}</Text>}
+        <Button title="Save and fill" icon="check" onPress={() => void pick(offer, true)} />
+        <Button title="Just fill" kind="secondary" onPress={() => void pick(offer)} />
+        <Button title="Back" kind="secondary" onPress={() => setOffer(undefined)} />
+      </View>
+    );
+  }
   return (
     <View style={{ flex: 1 }}>
       <View style={[styles.search, { backgroundColor: t.surface, borderColor: t.border }]}>
@@ -373,7 +414,7 @@ function PickLogin({ request, onFilled }: { request: AutofillRequest; onFilled: 
       </View>
       {error && <Text style={[styles.body, { color: t.danger, marginHorizontal: 16 }]}>{error}</Text>}
       <Text style={[styles.group, { color: t.muted }]}>
-        {searching ? 'RESULTS' : matches.length ? `FOR ${asking(request).toUpperCase()}` : 'NO SAVED LOGIN FOR THIS'}
+        {searching ? 'RESULTS' : matches.length ? `FOR ${asking(request).toUpperCase()}` : closest.length ? 'NO SAVED LOGIN FOR THIS. CLOSEST MATCHES' : 'NO SAVED LOGIN FOR THIS'}
       </Text>
       <FlatList
         data={list}
