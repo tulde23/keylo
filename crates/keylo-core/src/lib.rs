@@ -52,6 +52,7 @@ pub mod cxf;
 pub mod pm_import;
 pub mod redactor;
 pub mod refs;
+pub mod related;
 pub mod relocate;
 pub mod search;
 pub mod secrets;

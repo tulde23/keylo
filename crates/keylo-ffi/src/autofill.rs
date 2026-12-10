@@ -38,6 +38,18 @@ pub struct AutofillIndexLogin {
     /// The sites of `hosts` ("gist.github.com" → "github.com"), by the Public Suffix List, so the
     /// phone groups a site's addresses the way [`Vault::autofill_matches`] does without its own copy.
     pub sites: Vec<String>,
+    /// Other sites that share a login with `sites` (keylo_core::related: "live.com" for a
+    /// microsoft.com login). Offered there below logins saved for the site itself; iOS registers each.
+    pub related: Vec<String>,
+}
+
+/// An Android app whose package doesn't read as its website ("com.infonow.bofa" →
+/// "bankofamerica.com"), from keylo_core::related. Still only a possible match: any app can take a
+/// package name.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AutofillKnownApp {
+    pub package: String,
+    pub site: String,
 }
 
 /// The logins the person picked for an app or site, newest first. `key` is "web:<site>" or
@@ -69,6 +81,8 @@ pub struct AutofillIndex {
     pub logins: Vec<AutofillIndexLogin>,
     pub picks: Vec<AutofillIndexPick>,
     pub profiles: Vec<AutofillIndexProfile>,
+    /// Apps whose package doesn't read as their site, for the guess from an app's package.
+    pub known_apps: Vec<AutofillKnownApp>,
 }
 
 /// A card the fill screen lists: the secret, and enough to tell cards apart ("Visa", "4242").
@@ -136,6 +150,8 @@ enum Fit {
     Chosen,
     Exact,
     Site,
+    /// A site that shares its login (keylo_core::related).
+    Related,
     Guess,
 }
 
@@ -153,10 +169,15 @@ pub(crate) fn host_of(url: &str) -> Option<String> {
     (!host.is_empty() && (host.contains('.') || host == "localhost")).then_some(host)
 }
 
-/// An app's likely website from its package: "com.github.android" → "github.com". Only a guess,
-/// and any app can take any package name it likes ("com.paypal.anything"), so it ranks last and is
-/// shown as a possible match to check, never as the site.
+/// An app's likely website from its package: a known app's site ("com.infonow.bofa" →
+/// "bankofamerica.com", keylo_core::related::APP_SITES), else read from the package
+/// ("com.github.android" → "github.com"). Only a guess, and any app can take any package name it
+/// likes ("com.paypal.anything"), so it ranks last and is shown as a possible match to check, never
+/// as the site.
 pub(crate) fn site_from_package(package: &str) -> Option<String> {
+    if let Some(site) = keylo_core::related::app_site(package) {
+        return Some(site.to_string());
+    }
     let parts: Vec<&str> = package.split('.').collect();
     let tlds = ["com", "org", "net", "io", "dev", "app", "co", "me", "ai", "uk", "de", "fr", "us", "ca", "au"];
     (parts.len() >= 2 && tlds.contains(&parts[0]) && parts[1].len() > 1).then(|| format!("{}.{}", parts[1], parts[0]))
@@ -218,9 +239,13 @@ impl Vault {
                         if site_of(&h) == site_of(want) {
                             return Some((Fit::Site, site_of(&h)));
                         }
+                        // Only an https address shares its login with a related site.
+                        if !u.trim().to_ascii_lowercase().starts_with("http://") && keylo_core::related::are_related(&h, want) {
+                            return Some((Fit::Related, format!("Shares a login with {}", site_of(&h))));
+                        }
                     }
                     if let Some(g) = &guess {
-                        if site_of(&h) == *g {
+                        if site_of(&h) == *g || keylo_core::related::are_related(&h, g) {
                             return Some((Fit::Guess, format!("Possible match for {g}: check it's the real app")));
                         }
                     }
@@ -280,6 +305,16 @@ impl Vault {
                     sites.push(site);
                 }
             }
+            // The sites that share their login, from https addresses only.
+            let mut related: Vec<String> = Vec::new();
+            for u in urls.iter().filter(|u| !u.trim().to_ascii_lowercase().starts_with("http://")) {
+                let Some(h) = host_of(u) else { continue };
+                for r in keylo_core::related::related_sites(&h) {
+                    if !sites.iter().any(|s| s == r) && !related.iter().any(|x| x == r) {
+                        related.push(r.to_string());
+                    }
+                }
+            }
             let picked = picks.iter().any(|p| p.names.iter().any(|n| keylo_core::eq_ic(n, &s.name)));
             if hosts.is_empty() && apps.is_empty() && !picked {
                 continue;
@@ -289,9 +324,10 @@ impl Vault {
             if summary.app_only.is_some() {
                 continue;
             }
-            logins.push(AutofillIndexLogin { name: summary.name, title: summary.title, username: summary.username, hosts, apps, sites });
+            logins.push(AutofillIndexLogin { name: summary.name, title: summary.title, username: summary.username, hosts, apps, sites, related });
         }
-        Ok(AutofillIndex { logins, picks, profiles })
+        let known_apps = keylo_core::related::APP_SITES.iter().map(|(package, site)| AutofillKnownApp { package: package.to_string(), site: site.to_string() }).collect();
+        Ok(AutofillIndex { logins, picks, profiles, known_apps })
     }
 
     /// Remembers that the person filled `name` into this app (its package and signing certificate)
@@ -318,6 +354,68 @@ impl Vault {
     /// search as the app's list, limited to [`FILLABLE_TYPES`].
     pub fn autofill_search(&self, query: String) -> Result<Vec<SecretSummary>> {
         Ok(self.search(Some(query), None)?.into_iter().filter(|s| fillable(s.type_id.as_deref())).collect())
+    }
+
+    /// When nothing fits the app or site: the logins closest to it by name, best first, at most 10,
+    /// for the fill screen to offer instead of an empty list. Searched for (Keylo's forgiving
+    /// search) by the site's name ("chase" for secure.chase.com, "Chase" from the catalog, the company
+    /// that shares its login) and the app's name as the phone shows it (`app_label`). Only Logins
+    /// and Passwords; nothing is filled until the person picks one.
+    pub fn autofill_closest(&self, domain: Option<String>, app_id: Option<String>, app_label: Option<String>) -> Result<Vec<SecretSummary>> {
+        ensure_unlocked()?;
+        let mut words: Vec<String> = Vec::new();
+        let host = domain.as_deref().and_then(host_of);
+        // An app's own name first (a website's name is sure; an app's site is only a guess).
+        if host.is_none() {
+            if let Some(label) = app_label.map(|l| l.trim().to_string()).filter(|l| !l.is_empty()) {
+                // The whole name, then each word of it that says something ("Chase" of "Chase Mobile").
+                const EMPTY: &[&str] = &["app", "apps", "mobile", "the", "and", "for", "online", "login", "sign", "account", "my"];
+                let parts: Vec<String> = label.split_whitespace().map(str::to_string).filter(|w| !EMPTY.iter().any(|e| keylo_core::eq_ic(e, w))).collect();
+                words.push(label.clone());
+                words.extend(parts.into_iter().filter(|p| *p != label));
+            }
+        }
+        let site = host.clone().or_else(|| app_id.as_deref().and_then(site_from_package)).map(|h| site_of(&h));
+        if let Some(site) = &site {
+            if let Some(c) = keylo_core::account_kind::site_for(site) {
+                words.push(c.name.clone());
+            }
+            if let Some(g) = keylo_core::related::group_of(site) {
+                words.push(g.name.to_string());
+            }
+            // The site's own name: "chase" from chase.com, "bankofamerica" from bankofamerica.com.
+            if let Some(label) = site.split('.').next() {
+                words.push(label.to_string());
+            }
+        }
+        let mut out: Vec<SecretSummary> = Vec::new();
+        for w in words.iter().filter(|w| keylo_core::search::fold(w).chars().count() >= 3) {
+            for s in self.autofill_search(w.clone())? {
+                if !out.iter().any(|o| keylo_core::eq_ic(&o.name, &s.name)) {
+                    out.push(s);
+                }
+            }
+            if out.len() >= 10 {
+                break;
+            }
+        }
+        out.truncate(10);
+        Ok(out)
+    }
+
+    /// Saves the website (`domain`, only from a browser the phone verified) or the app (`app_id`) to
+    /// a login the person picked from the closest matches, so it fits there next time. Its other
+    /// addresses stay. Only Logins and Passwords.
+    pub fn autofill_add_site(&self, name: String, domain: Option<String>, app_id: Option<String>) -> Result<SecretSummary> {
+        ensure_unlocked()?;
+        let url = match (domain.as_deref().and_then(host_of), app_id.map(|a| a.trim().to_lowercase()).filter(|a| !a.is_empty())) {
+            (Some(h), _) => format!("https://{h}"),
+            (None, Some(app)) => format!("androidapp://{app}"),
+            (None, None) => return Err(KeyloError::Failed { message: "There's no website or app to save.".into() }),
+        };
+        let info = keylo_core::doctor::add_website(&self.store, &self.catalog(), &name, &url)?;
+        let types = self.catalog().all()?;
+        Ok(self.summary(&info, &types))
     }
 
     /// The username and password to fill from a Login or Password: its first username and password

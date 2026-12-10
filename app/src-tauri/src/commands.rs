@@ -372,6 +372,31 @@ pub async fn secrets(state: State<'_, AppState>) -> Res<Vec<SecretRow>> {
         .collect())
 }
 
+/// What a search found: the matching secrets' names, best first, and a close query that finds
+/// something when this one finds nothing ("Did you mean github?").
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResult {
+    names: Vec<String>,
+    did_you_mean: Option<String>,
+}
+
+/// Keylo's one search (keylo_core::search): case, accents, spaces and punctuation ignored;
+/// nicknames ("amex") and small typos count; best matches first. Never reads a value.
+#[tauri::command]
+pub async fn search_secrets(state: State<'_, AppState>, query: String) -> Res<SearchResult> {
+    require_unlocked(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let all = SecretStore::default().list()?;
+        let names: Vec<String> = keylo_core::search::rank(&all, Some(&query)).into_iter().map(|s| s.name.clone()).collect();
+        let did_you_mean = if names.is_empty() { keylo_core::search::did_you_mean(&all, &query) } else { None };
+        Ok::<_, Error>(SearchResult { names, did_you_mean })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(err)
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FieldDto {

@@ -12,6 +12,7 @@ import { AppState, Platform } from 'react-native';
 import type { SyncReport, SyncStatus } from 'keylo-rn';
 
 import KeyloKeys from '../../modules/keylo-keys';
+import { refreshAutofillIndex } from '../autofill/autofillIndex';
 import { getVault } from '../keylo';
 import { DriveFolder, DriveError, type DriveLocation } from './drive';
 import { FilesFolder, type FilesLocation } from './files';
@@ -146,6 +147,10 @@ export function onSynced(l: Listener): () => void {
 }
 
 function announce(report: SyncReport | undefined): void {
+  // Logins that just arrived (or changed on another device) are suggested under forms at once:
+  // the autofill index (Android) and iOS's suggestions are rewritten after every sync that brought
+  // something, from the button or the background sync alike, not only when the app comes back.
+  if (report && (report.received > 0 || report.conflicts.length > 0)) refreshAutofillIndex();
   for (const l of listeners) l(report);
 }
 

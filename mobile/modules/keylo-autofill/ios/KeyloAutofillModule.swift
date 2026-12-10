@@ -158,8 +158,9 @@ public class KeyloAutofillModule: Module {
   /// Replaces iOS's suggestions with the logins in `json` (keylo-ffi's AutofillIndex): one identity
   /// per login and website, and one for each of its sites ("gist.github.com" → "github.com", by the
   /// Public Suffix List in the Rust core, so "you.github.io" stays its own site) so the site's other
-  /// addresses suggest it too. Its record id is the login's name, so the extension fills that one
-  /// directly.
+  /// addresses suggest it too, and for each site that shares its login ("related": live.com for a
+  /// microsoft.com login), ranked below the login's own sites. Its record id is the login's name, so
+  /// the extension fills that one directly.
   static func register(_ json: String) {
     guard let data = json.data(using: .utf8),
       let index = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -176,6 +177,13 @@ public class KeyloAutofillModule: Module {
         guard seen.insert("\(name)\u{0}\(domain)").inserted else { continue }
         let service = ASCredentialServiceIdentifier(identifier: domain, type: .domain)
         identities.append(ASPasswordCredentialIdentity(serviceIdentifier: service, user: user, recordIdentifier: name))
+      }
+      for domain in login["related"] as? [String] ?? [] where !domain.isEmpty {
+        guard seen.insert("\(name)\u{0}\(domain)").inserted else { continue }
+        let service = ASCredentialServiceIdentifier(identifier: domain, type: .domain)
+        let identity = ASPasswordCredentialIdentity(serviceIdentifier: service, user: user, recordIdentifier: name)
+        identity.rank = -1
+        identities.append(identity)
       }
     }
     // The logins picked for a site come first there.

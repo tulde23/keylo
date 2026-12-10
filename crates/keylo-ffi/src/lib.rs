@@ -401,21 +401,36 @@ impl Vault {
         self.search(None, None)
     }
 
-    /// Secrets matching every word of `query` (name, folder, username, type, non-secret fields; never
-    /// values; "type:login" and "cat:work" narrow), in `folder` or any folder under it.
+    /// Secrets matching every word of `query`, best first (Keylo's forgiving search,
+    /// keylo_core::search: name, folder, website, username, notes, type, non-secret fields; never
+    /// values; nicknames like "amex" and small typos count; "type:login" and "cat:work" narrow), in
+    /// `folder` or any folder under it. Without a query, every secret by path.
     pub fn search(&self, query: Option<String>, folder: Option<String>) -> Result<Vec<SecretSummary>> {
         ensure_unlocked()?;
         let catalog = self.catalog();
         let types = catalog.all()?;
-        let secrets = self.store.list()?;
+        let secrets: Vec<SecretInfo> = self
+            .store
+            .list()?
+            .into_iter()
+            .filter(|s| folder.as_deref().is_none_or(|f| s.category.as_deref().is_some_and(|c| category::is_under(c, f))))
+            .collect();
         let folders = self.folder_styles(&secrets);
         let visibility = self.visibility();
-        Ok(secrets
-            .iter()
+        Ok(search::rank(&secrets, query.as_deref()).into_iter().map(|s| summary(s, &types, &folders, &visibility)).collect())
+    }
+
+    /// When `query` finds nothing: a close query that finds something ("githbuu" → "github"), for
+    /// "Did you mean …?". None when there's nothing close, or `query` already finds something.
+    pub fn search_suggestion(&self, query: String, folder: Option<String>) -> Result<Option<String>> {
+        ensure_unlocked()?;
+        let secrets: Vec<SecretInfo> = self
+            .store
+            .list()?
+            .into_iter()
             .filter(|s| folder.as_deref().is_none_or(|f| s.category.as_deref().is_some_and(|c| category::is_under(c, f))))
-            .filter(|s| search::matches(s, query.as_deref()))
-            .map(|s| summary(s, &types, &folders, &visibility))
-            .collect())
+            .collect();
+        Ok(search::did_you_mean(&secrets, &query))
     }
 
     /// Every folder path in use, with the folders above them ("work", "work/aws"), sorted.

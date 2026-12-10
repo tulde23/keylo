@@ -86,6 +86,15 @@ pub fn login_fits_page(login_url: &str, page_url: &str) -> bool {
     fillable_page(page_url) && same_site(login_url, page_url)
 }
 
+/// Whether a login saved for `login_url` may be offered on `page_url` because the two sites share
+/// one sign-in ([`crate::related`]: a Microsoft login on live.com): the page is https (or local),
+/// the login's address is https, and the sites are different members of one curated group. Never
+/// for an IP address or a bare name. A login that fits the page itself is [`login_fits_page`].
+pub fn login_fits_related_page(login_url: &str, page_url: &str) -> bool {
+    let (Some(login), Some(page)) = (parse(login_url), parse(page_url)) else { return false };
+    fillable_page(page_url) && login.scheme == "https" && page.scheme == "https" && crate::related::are_related(&login.host, &page.host)
+}
+
 /// Whether a page is plain http on a device of your home or office network: a private IP address
 /// (10/8, 172.16/12, 192.168/16, fc00::/7, fe80::/10) or a ".local" name. Never filled without
 /// your consent in Keylo's window (see [`page_warning`]'s "insecure-local").
@@ -401,6 +410,17 @@ fn punycode_decode(input: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn related_sites_fit_only_https_pages_of_the_group() {
+        assert!(login_fits_related_page("https://login.microsoft.com", "https://login.live.com/oauth"));
+        assert!(login_fits_related_page("icloud.com", "https://appleid.apple.com/sign-in"));
+        assert!(!login_fits_related_page("https://microsoft.com", "http://login.live.com/"), "never plain http");
+        assert!(!login_fits_related_page("http://microsoft.com", "https://login.live.com/"));
+        assert!(!login_fits_related_page("https://microsoft.com", "https://microsoft.com/"), "the same site isn't related");
+        assert!(!login_fits_related_page("https://microsoft.com", "https://live.com.evil.io/"));
+        assert!(!login_fits_related_page("https://google.com", "https://apple.com/"));
+    }
 
     #[test]
     fn a_frame_from_the_pages_own_site_is_not_cross_site() {

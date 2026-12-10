@@ -421,6 +421,11 @@ void uniffi_keylo_ffi_fn_method_vault_reprotect_key(uint64_t ptr, RustCallStatus
 RustBuffer uniffi_keylo_ffi_fn_method_vault_search(uint64_t ptr, RustBuffer query, RustBuffer folder, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SEARCH_SUGGESTION
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SEARCH_SUGGESTION
+RustBuffer uniffi_keylo_ffi_fn_method_vault_search_suggestion(uint64_t ptr, RustBuffer query, RustBuffer folder, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SECRET
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SECRET
 RustBuffer uniffi_keylo_ffi_fn_method_vault_secret(uint64_t ptr, RustBuffer name, RustCallStatus *_Nonnull out_status
@@ -486,6 +491,11 @@ int8_t uniffi_keylo_ffi_fn_method_vault_has_shared_activity(uint64_t ptr, RustCa
 void uniffi_keylo_ffi_fn_method_vault_set_activity_local_only(uint64_t ptr, int8_t on, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_ADD_SITE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_ADD_SITE
+RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_add_site(uint64_t ptr, RustBuffer name, RustBuffer domain, RustBuffer app_id, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_CARD
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_CARD
 RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_card(uint64_t ptr, RustBuffer name, RustCallStatus *_Nonnull out_status
@@ -494,6 +504,11 @@ RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_card(uint64_t ptr, RustBuff
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_CARDS
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_CARDS
 RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_cards(uint64_t ptr, RustBuffer query, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_CLOSEST
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_CLOSEST
+RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_closest(uint64_t ptr, RustBuffer domain, RustBuffer app_id, RustBuffer app_label, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_INDEX
@@ -726,6 +741,11 @@ void uniffi_keylo_ffi_fn_method_vault_sync_use_folder(uint64_t ptr, uint64_t fol
 void uniffi_keylo_ffi_fn_method_vault_sync_use_path(uint64_t ptr, RustBuffer path, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_ADD_WEBSITES
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_ADD_WEBSITES
+uint32_t uniffi_keylo_ffi_fn_method_vault_add_websites(uint64_t ptr, RustBuffer websites, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_BACKUP_CREATE
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_BACKUP_CREATE
 RustBuffer uniffi_keylo_ffi_fn_method_vault_backup_create(uint64_t ptr, RustBuffer path, RustBuffer password, RustCallStatus *_Nonnull out_status
@@ -774,6 +794,11 @@ RustBuffer uniffi_keylo_ffi_fn_method_vault_import_run(uint64_t ptr, RustBuffer 
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_LAST_BACKUP_MS
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_LAST_BACKUP_MS
 RustBuffer uniffi_keylo_ffi_fn_method_vault_last_backup_ms(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_LOGINS_WITHOUT_WEBSITE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_LOGINS_WITHOUT_WEBSITE
+RustBuffer uniffi_keylo_ffi_fn_method_vault_logins_without_website(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_OPENED
@@ -1227,6 +1252,12 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_search(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SEARCH_SUGGESTION
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SEARCH_SUGGESTION
+uint16_t uniffi_keylo_ffi_checksum_method_vault_search_suggestion(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SECRET
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SECRET
 uint16_t uniffi_keylo_ffi_checksum_method_vault_secret(void
@@ -1305,6 +1336,12 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_set_activity_local_only(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_ADD_SITE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_ADD_SITE
+uint16_t uniffi_keylo_ffi_checksum_method_vault_autofill_add_site(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_CARD
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_CARD
 uint16_t uniffi_keylo_ffi_checksum_method_vault_autofill_card(void
@@ -1314,6 +1351,12 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_autofill_card(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_CARDS
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_CARDS
 uint16_t uniffi_keylo_ffi_checksum_method_vault_autofill_cards(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_CLOSEST
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_CLOSEST
+uint16_t uniffi_keylo_ffi_checksum_method_vault_autofill_closest(void
     
 );
 #endif
@@ -1593,6 +1636,12 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_sync_use_path(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_ADD_WEBSITES
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_ADD_WEBSITES
+uint16_t uniffi_keylo_ffi_checksum_method_vault_add_websites(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_BACKUP_CREATE
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_BACKUP_CREATE
 uint16_t uniffi_keylo_ffi_checksum_method_vault_backup_create(void
@@ -1650,6 +1699,12 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_import_run(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_LAST_BACKUP_MS
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_LAST_BACKUP_MS
 uint16_t uniffi_keylo_ffi_checksum_method_vault_last_backup_ms(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_LOGINS_WITHOUT_WEBSITE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_LOGINS_WITHOUT_WEBSITE
+uint16_t uniffi_keylo_ffi_checksum_method_vault_logins_without_website(void
     
 );
 #endif

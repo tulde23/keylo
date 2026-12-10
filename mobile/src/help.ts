@@ -31,7 +31,7 @@ export const HELP = {
   },
   Health: {
     title: 'Check passwords',
-    text: 'Finds passwords that are easy to guess, used in more than one place, or not changed in a year, and logins without a one-time code. The check runs on this device.',
+    text: 'Finds passwords that are easy to guess, used in more than one place, or not changed in a year, logins without a one-time code, and logins with no website, which AutoFill never offers. The check runs on this device.',
     doc: 'mobile-app#check-your-passwords',
   },
   Import: {

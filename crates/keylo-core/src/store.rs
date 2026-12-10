@@ -1087,8 +1087,9 @@ fn add_type_attributes(
         if value.len() > max {
             bail!("'{id}' is longer than {max} bytes. Shorten it, or use a secret field for long text.");
         }
-        if value.chars().any(char::is_control) {
-            bail!("'{id}' cannot contain line breaks or control characters.");
+        // A line break is fine: a website field lists one address per line (types::addresses).
+        if value.chars().any(|c| c.is_control() && c != '\n') {
+            bail!("'{id}' cannot contain control characters.");
         }
         attributes.insert(format!("{FIELD_ATTRIBUTE_PREFIX}{id}"), value.clone());
     }

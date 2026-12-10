@@ -71,6 +71,8 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
   private var passkeySite: PasskeyAsk?
   private var passkeys: [PasskeyEntry] = []
   private var results: [SecretSummary] = []
+  /// Nothing saved for this site: the logins closest to it by name, offered instead of an empty list.
+  private var closest: [SecretSummary] = []
   private var query = ""
   private var started = false
   private var finished = false
@@ -209,6 +211,67 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         if let error { NSLog("Keylo: couldn't add an AutoFill suggestion: \(error)") }
       }
     }
+  }
+
+  /// Replaces iOS's suggestions with the vault's logins and passkeys, as the app does
+  /// (KeyloAutofillModule.register and setPasskeys): each login on its websites, its sites, and the
+  /// sites that share its login (ranked lower); the picks first on their site; every passkey. Never a
+  /// password. Only while "Suggest before unlocking" is on (passkeys always: iOS offers a provider's
+  /// passkeys only from this list). Runs after the extension unlocks.
+  static func refreshSuggestions(from vault: Vault) {
+    let shared = UserDefaults(suiteName: "group.dev.keylo.app")
+    let showMatches = shared?.object(forKey: "keylo.autofill.showMatches") as? Bool ?? true
+    var passwords: [ASPasswordCredentialIdentity] = []
+    if showMatches, let index = try? vault.autofillIndex() {
+      var seen = Set<String>()
+      let add = { (name: String, user: String, domain: String, rank: Int) in
+        guard !domain.isEmpty, seen.insert("\(name)\u{0}\(domain)").inserted else { return }
+        let identity = ASPasswordCredentialIdentity(
+          serviceIdentifier: ASCredentialServiceIdentifier(identifier: domain, type: .domain), user: user, recordIdentifier: name)
+        identity.rank = rank
+        passwords.append(identity)
+      }
+      for login in index.logins {
+        for domain in login.hosts + login.sites { add(login.name, login.username ?? "", domain, 0) }
+        for domain in login.related { add(login.name, login.username ?? "", domain, -1) }
+      }
+      for pick in index.picks where pick.key.hasPrefix("web:") {
+        let site = String(pick.key.dropFirst(4))
+        for (i, name) in pick.names.enumerated() {
+          guard let login = index.logins.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else { continue }
+          passwords.removeAll { $0.recordIdentifier == login.name && $0.serviceIdentifier.identifier == site }
+          seen.remove("\(login.name)\u{0}\(site)")
+          add(login.name, login.username ?? "", site, 100 - i)
+        }
+      }
+    }
+    let entries = (try? vault.passkeyEntries()) ?? []
+    let found = passwords
+    ASCredentialIdentityStore.shared.getState { state in
+      guard state.isEnabled else { return }
+      let done: (Bool, Error?) -> Void = { _, error in
+        if let error { NSLog("Keylo: couldn't update AutoFill suggestions: \(error)") }
+      }
+      if #available(iOS 17.0, *) {
+        var all: [any ASCredentialIdentity] = found.map { $0 as any ASCredentialIdentity }
+        for e in entries {
+          guard let id = CredentialProviderViewController.data(base64url: e.credentialId),
+            let handle = CredentialProviderViewController.data(base64url: e.userHandle)
+          else { continue }
+          all.append(ASPasskeyCredentialIdentity(relyingPartyIdentifier: e.rpId, userName: e.userName, credentialID: id, userHandle: handle, recordIdentifier: e.name))
+        }
+        ASCredentialIdentityStore.shared.replaceCredentialIdentities(all, completion: done)
+      } else {
+        ASCredentialIdentityStore.shared.replaceCredentialIdentities(with: found, completion: done)
+      }
+    }
+  }
+
+  static func data(base64url text: String) -> Data? {
+    var t = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+    guard !t.isEmpty else { return nil }
+    while t.count % 4 != 0 { t += "=" }
+    return Data(base64Encoded: t)
   }
 
   /// "https://accounts.example.com/login" or "example.com" → "accounts.example.com".
@@ -367,6 +430,10 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         if finished { return }
       }
       matches = try v.autofillMatches(domain: domain, appId: nil, appCert: nil)
+      closest = matches.isEmpty ? ((try? v.autofillClosest(domain: domain, appId: nil, appLabel: nil)) ?? []) : []
+      // While unlocked: bring iOS's suggestions up to date, so logins added or fixed on another
+      // device are suggested without opening the app.
+      CredentialProviderViewController.refreshSuggestions(from: v)
       message.isHidden = true
       retry.isHidden = true
       search.isHidden = false
@@ -399,6 +466,25 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
   }
 
   private func fill(_ summary: SecretSummary) { fill(name: summary.name, title: summary.title) }
+
+  /// A login picked from the closest matches or a search, for a site it isn't saved for: offer to
+  /// save the site to it, so it's offered there next time, then fill.
+  private func choose(_ summary: SecretSummary) {
+    guard let domain, !domain.isEmpty, !matches.contains(where: { $0.summary.name == summary.name }) else {
+      fill(summary)
+      return
+    }
+    let alert = UIAlertController(
+      title: "Save \(domain) to \(summary.title)?",
+      message: "Then Keylo suggests \(summary.title) on \(domain) next time.", preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: "Save and Fill", style: .default) { _ in
+      _ = try? self.vault?.autofillAddSite(name: summary.name, domain: domain, appId: nil)
+      self.fill(summary)
+    })
+    alert.addAction(UIAlertAction(title: "Just Fill", style: .default) { _ in self.fill(summary) })
+    alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+    present(alert, animated: true)
+  }
 
   private func fill(name: String, title: String) {
     guard let vault, !finished else { return }
@@ -438,7 +524,9 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
   // MARK: - Table
 
   private var rows: [(SecretSummary, String?)] {
-    query.isEmpty ? matches.map { ($0.summary, $0.reason) } : results.map { ($0, nil) }
+    if !query.isEmpty { return results.map { ($0, nil) } }
+    if matches.isEmpty { return closest.map { ($0, "Closest match") } }
+    return matches.map { ($0.summary, $0.reason) }
   }
 
   /// A site that asked for a passkey gets a section of its passkeys first.
@@ -452,7 +540,10 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
       return passkeys.isEmpty ? "No passkeys for \(site) in Keylo" : "Passkeys for \(site)"
     }
     if !query.isEmpty { return results.isEmpty ? "Nothing matches" : "Results" }
-    if matches.isEmpty { return domain.map { "No logins for \($0) yet. Search above." } ?? "Search above." }
+    if matches.isEmpty {
+      if !closest.isEmpty { return domain.map { "No logins for \($0). Closest matches:" } ?? "Closest matches" }
+      return domain.map { "No logins for \($0) yet. Search above." } ?? "Search above."
+    }
     return domain.map { "For \($0)" } ?? "Logins"
   }
 
@@ -492,6 +583,6 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
       signIn(a, in: vault)
       return
     }
-    fill(rows[indexPath.row].0)
+    choose(rows[indexPath.row].0)
   }
 }

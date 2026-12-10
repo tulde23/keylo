@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, FileBox, Folder, FolderInput, Pin, Plus, Search, SquareCheck, Tag, X } from "lucide-react";
-import { type CategorySummary, type RecentUse, type Secret, type SecretType } from "../api";
+import { api, type CategorySummary, type RecentUse, type SearchResult, type Secret, type SecretType } from "../api";
 import { isUnder, leaf } from "../categoryTree";
 import { IconView, IS_MAC, SecretIcon, shortcut } from "./ui";
 import { TAGLINE } from "./TopBar";
@@ -13,16 +13,25 @@ export type View = string;
 /** The drag type for secrets dragged onto a folder (a JSON list of their paths). */
 export const SECRETS_DRAG_TYPE = "application/x-keylo-secrets";
 
-function matches(s: Secret, query: string, typeName: string | undefined): boolean {
-  const has = (v: string | null | undefined, t: string) => !!v && v.toLowerCase().includes(t);
-  return query.toLowerCase().split(/\s+/).filter(Boolean).every((term) => {
-    if (term.startsWith("cat:")) return has(s.category, term.slice(4));
-    if (term.startsWith("type:")) { const t = term.slice(5); return has(s.type, t) || has(typeName, t); }
-    return has(s.name, term) || has(s.category, term) || has(s.username, term) || has(s.notes, term) ||
-      has(s.type, term) || has(typeName, term) || Object.values(s.fields).some((v) => has(v, term)) ||
-      // "binary", "file" or the kind ("pkcs#12", "keystore") finds secrets holding a file's bytes.
-      (!!s.binary && (has(`binary file ${s.binary}`, term)));
-  });
+/**
+ * Secrets are searched by Keylo's one search in the core (search_secrets): the same as the phone, the
+ * CLI, agents and the browser extension. Case, accents, spaces and punctuation don't matter; nicknames
+ * ("amex") and small typos count; the best matches come first.
+ */
+function useSearch(query: string, secrets: Secret[]): (SearchResult & { query: string }) | null {
+  const [found, setFound] = useState<(SearchResult & { query: string }) | null>(null);
+  useEffect(() => {
+    const q = query.trim();
+    if (!q) { setFound(null); return; }
+    let live = true;
+    const timer = window.setTimeout(() => {
+      api.searchSecrets(q)
+        .then((r) => { if (live) setFound({ ...r, query: q }); })
+        .catch(() => { if (live) setFound({ names: [], didYouMean: null, query: q }); });
+    }, 60);
+    return () => { live = false; window.clearTimeout(timer); };
+  }, [query, secrets]);
+  return found;
 }
 function folderMatches(path: string, query: string): boolean {
   const p = path.toLowerCase();
@@ -88,10 +97,14 @@ export default function HomeView(props: {
     return m;
   }, [props.recent]);
 
-  const matchKeys = useMemo(
-    () => (searching ? secrets.filter((s) => matches(s, query, props.typeOf(s)?.name)) : []),
-    [searching, secrets, query, props.typeOf],
-  );
+  const found = useSearch(query, secrets);
+  const matchKeys = useMemo(() => {
+    if (!searching || !found) return [];
+    const byName = new Map(secrets.map((s) => [s.name, s]));
+    return found.names.map((n) => byName.get(n)).filter((s): s is Secret => !!s);
+  }, [searching, found, secrets]);
+  // Until the first answer comes, say nothing rather than "Nothing matches".
+  const searched = !!found && found.query === query.trim();
   const matchFolders = useMemo(
     () => (searching
       ? categories.filter((c) => folderMatches(c.name, query))
@@ -259,7 +272,7 @@ export default function HomeView(props: {
         {idle && recentTypes.length > 0 && (
           <div className="home-quick">
             {recentTypes.map((t) => (
-              <button key={t.id} className="home-type-chip" onClick={() => props.onQuery(`type:${t.name}`)}
+              <button key={t.id} className="home-type-chip" onClick={() => props.onQuery(`type:${t.id}`)}
                 title={`Show ${t.name} secrets`}>
                 <IconView icon={t.icon} size={14} fallback={Tag} /> {t.name}
               </button>
@@ -271,7 +284,14 @@ export default function HomeView(props: {
       <div className="home-body">
         {searching ? (
           matchFolders.length === 0 && matchKeys.length === 0 ? (
-            <p className="home-empty muted">Nothing matches “{query.trim()}”.</p>
+            searched ? (
+              <p className="home-empty muted">
+                Nothing matches “{query.trim()}”.
+                {found?.didYouMean && (
+                  <> Did you mean <button className="linklike" onClick={() => props.onQuery(found.didYouMean!)}>{found.didYouMean}</button>?</>
+                )}
+              </p>
+            ) : null
           ) : (
             <div className="res-card">
               {matchFolders.length > 0 && (

@@ -1,6 +1,6 @@
 ---
 title: Concepts
-description: Secrets, names, folders, types, the identity check and the activity log.
+description: Secrets, names, folders, types, search, the identity check and the activity log.
 ---
 
 ## Secrets and names
@@ -61,6 +61,25 @@ agents whose key covers the secret can see them. Don't put a secret in a non-sec
 - A secret with no type has one value and an optional username.
 - You can make your own types in **Settings → Secret types**, on your computer or your phone. They
   sync to your other devices.
+
+## Search
+
+One search finds secrets everywhere you look: the desktop app, the phone, the command line
+(`keylo list`), agents (`search_secrets`) and the browser extension. It looks at names, folders,
+websites, usernames, notes and other non-secret fields, never at values. Every word you type has to
+match somewhere. It's forgiving:
+
+- **Case, accents, spaces and punctuation don't matter.** `etrade` finds "E\*TRADE", and `cafe` finds
+  "Café".
+- **Nicknames work.** `amex`, `bofa` and `twitter` find American Express, Bank of America and X, by
+  name or by website. A site that shares its login counts too: `youtube` finds your Google login.
+- **Small typos are fine.** A word of five letters or more can be one letter off (`githbu`), and a
+  word of eight or more, two.
+- **Best matches come first:** a match in the name, then the website, the username, then the notes.
+- **Did you mean?** When nothing matches, Keylo suggests the closest name. Tap or click it to search
+  for that.
+
+`type:login` shows only one type, and `cat:work` only one folder.
 
 ## The identity check
 

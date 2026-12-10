@@ -532,7 +532,12 @@ export type AutofillIndexLogin = {
      * The sites of `hosts` ("gist.github.com" → "github.com"), by the Public Suffix List, so the
      * phone groups a site's addresses the way [`Vault::autofill_matches`] does without its own copy.
      */
-    sites: Array<string>
+    sites: Array<string>,
+    /**
+     * Other sites that share a login with `sites` (keylo_core::related: "live.com" for a
+     * microsoft.com login). Offered there below logins saved for the site itself; iOS registers each.
+     */
+    related: Array<string>
 }
 
 /**
@@ -561,7 +566,8 @@ const FfiConverterTypeAutofillIndexLogin = (() => {
                 username: FfiConverterOptionalString.readFromCursor(c), 
                 hosts: FfiConverterSequenceString.readFromCursor(c), 
                 apps: FfiConverterSequenceString.readFromCursor(c), 
-                sites: FfiConverterSequenceString.readFromCursor(c)
+                sites: FfiConverterSequenceString.readFromCursor(c), 
+                related: FfiConverterSequenceString.readFromCursor(c)
             };
         }
         writeIntoCursor(value: TypeName, c: UniffiCursor): void {
@@ -571,6 +577,7 @@ const FfiConverterTypeAutofillIndexLogin = (() => {
             FfiConverterSequenceString.writeIntoCursor(value.hosts, c);
             FfiConverterSequenceString.writeIntoCursor(value.apps, c);
             FfiConverterSequenceString.writeIntoCursor(value.sites, c);
+            FfiConverterSequenceString.writeIntoCursor(value.related, c);
         }
         allocationSize(value: TypeName): number {
             return FfiConverterString.allocationSize(value.name) +
@@ -578,7 +585,8 @@ const FfiConverterTypeAutofillIndexLogin = (() => {
              FfiConverterOptionalString.allocationSize(value.username) +
              FfiConverterSequenceString.allocationSize(value.hosts) +
              FfiConverterSequenceString.allocationSize(value.apps) +
-             FfiConverterSequenceString.allocationSize(value.sites);
+             FfiConverterSequenceString.allocationSize(value.sites) +
+             FfiConverterSequenceString.allocationSize(value.related);
             
         }
     };
@@ -729,10 +737,62 @@ const FfiConverterTypeAutofillIndexProfile = (() => {
     return new FFIConverter();
 })();
 
+/**
+ * An Android app whose package doesn't read as its website ("com.infonow.bofa" →
+ * "bankofamerica.com"), from keylo_core::related. Still only a possible match: any app can take a
+ * package name.
+ */
+export type AutofillKnownApp = {
+    package: string,
+    site: string
+}
+
+/**
+ * Generated factory for {@link AutofillKnownApp} record objects.
+ */
+export const AutofillKnownApp = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<AutofillKnownApp, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<AutofillKnownApp>,
+    });
+})();
+
+const FfiConverterTypeAutofillKnownApp = (() => {
+    type TypeName = AutofillKnownApp;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                package: FfiConverterString.readFromCursor(c), 
+                site: FfiConverterString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.package, c);
+            FfiConverterString.writeIntoCursor(value.site, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.package) +
+             FfiConverterString.allocationSize(value.site);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
 export type AutofillIndex = {
     logins: Array<AutofillIndexLogin>,
     picks: Array<AutofillIndexPick>,
-    profiles: Array<AutofillIndexProfile>
+    profiles: Array<AutofillIndexProfile>,
+    /**
+     * Apps whose package doesn't read as their site, for the guess from an app's package.
+     */
+    knownApps: Array<AutofillKnownApp>
 }
 
 /**
@@ -758,18 +818,21 @@ const FfiConverterTypeAutofillIndex = (() => {
             return {
                 logins: FfiConverterSequenceTypeAutofillIndexLogin.readFromCursor(c), 
                 picks: FfiConverterSequenceTypeAutofillIndexPick.readFromCursor(c), 
-                profiles: FfiConverterSequenceTypeAutofillIndexProfile.readFromCursor(c)
+                profiles: FfiConverterSequenceTypeAutofillIndexProfile.readFromCursor(c), 
+                knownApps: FfiConverterSequenceTypeAutofillKnownApp.readFromCursor(c)
             };
         }
         writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             FfiConverterSequenceTypeAutofillIndexLogin.writeIntoCursor(value.logins, c);
             FfiConverterSequenceTypeAutofillIndexPick.writeIntoCursor(value.picks, c);
             FfiConverterSequenceTypeAutofillIndexProfile.writeIntoCursor(value.profiles, c);
+            FfiConverterSequenceTypeAutofillKnownApp.writeIntoCursor(value.knownApps, c);
         }
         allocationSize(value: TypeName): number {
             return FfiConverterSequenceTypeAutofillIndexLogin.allocationSize(value.logins) +
              FfiConverterSequenceTypeAutofillIndexPick.allocationSize(value.picks) +
-             FfiConverterSequenceTypeAutofillIndexProfile.allocationSize(value.profiles);
+             FfiConverterSequenceTypeAutofillIndexProfile.allocationSize(value.profiles) +
+             FfiConverterSequenceTypeAutofillKnownApp.allocationSize(value.knownApps);
             
         }
     };
@@ -1854,6 +1917,72 @@ const FfiConverterTypeMobileSettings = (() => {
              FfiConverterString.allocationSize(value.theme) +
              FfiConverterString.allocationSize(value.mode) +
              FfiConverterBool.allocationSize(value.requireBiometrics);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * A login autofill can't offer because it has no website, with the one Keylo suggests from its
+ * name or folder ("Chase" → https://chase.com).
+ */
+export type NoWebsiteLogin = {
+    name: string,
+    title: string,
+    folder?: string,
+    username?: string,
+    suggestedUrl?: string,
+    /**
+     * The known site it names ("Chase").
+     */
+    suggestedSite?: string
+}
+
+/**
+ * Generated factory for {@link NoWebsiteLogin} record objects.
+ */
+export const NoWebsiteLogin = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<NoWebsiteLogin, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<NoWebsiteLogin>,
+    });
+})();
+
+const FfiConverterTypeNoWebsiteLogin = (() => {
+    type TypeName = NoWebsiteLogin;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                name: FfiConverterString.readFromCursor(c), 
+                title: FfiConverterString.readFromCursor(c), 
+                folder: FfiConverterOptionalString.readFromCursor(c), 
+                username: FfiConverterOptionalString.readFromCursor(c), 
+                suggestedUrl: FfiConverterOptionalString.readFromCursor(c), 
+                suggestedSite: FfiConverterOptionalString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.name, c);
+            FfiConverterString.writeIntoCursor(value.title, c);
+            FfiConverterOptionalString.writeIntoCursor(value.folder, c);
+            FfiConverterOptionalString.writeIntoCursor(value.username, c);
+            FfiConverterOptionalString.writeIntoCursor(value.suggestedUrl, c);
+            FfiConverterOptionalString.writeIntoCursor(value.suggestedSite, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.name) +
+             FfiConverterString.allocationSize(value.title) +
+             FfiConverterOptionalString.allocationSize(value.folder) +
+             FfiConverterOptionalString.allocationSize(value.username) +
+             FfiConverterOptionalString.allocationSize(value.suggestedUrl) +
+             FfiConverterOptionalString.allocationSize(value.suggestedSite);
             
         }
     };
@@ -3292,6 +3421,52 @@ const FfiConverterTypeVaultStatus = (() => {
     return new FFIConverter();
 })();
 
+/**
+ * A website to add to a login.
+ */
+export type WebsiteToAdd = {
+    name: string,
+    url: string
+}
+
+/**
+ * Generated factory for {@link WebsiteToAdd} record objects.
+ */
+export const WebsiteToAdd = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<WebsiteToAdd, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<WebsiteToAdd>,
+    });
+})();
+
+const FfiConverterTypeWebsiteToAdd = (() => {
+    type TypeName = WebsiteToAdd;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                name: FfiConverterString.readFromCursor(c), 
+                url: FfiConverterString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.name, c);
+            FfiConverterString.writeIntoCursor(value.url, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.name) +
+             FfiConverterString.allocationSize(value.url);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
 
 // Error type: KeyError
 export enum KeyError_Tags {
@@ -4652,10 +4827,20 @@ export interface VaultLike {
  */
     add(input: SecretInput) /*throws*/: SecretSummary;
 /**
+ * Adds each website to its login (after any it has), in one pass. Returns how many were added.
+ */
+    addWebsites(websites: Array<WebsiteToAdd>) /*throws*/: number;
+/**
  * Applies a held change as it arrived: the looser rules take effect here. The app confirms it's
  * you first.
  */
     applyHeldChange(id: string) /*throws*/: void;
+/**
+ * Saves the website (`domain`, only from a browser the phone verified) or the app (`app_id`) to
+ * a login the person picked from the closest matches, so it fits there next time. Its other
+ * addresses stay. Only Logins and Passwords.
+ */
+    autofillAddSite(name: string, domain: string | undefined, appId: string | undefined) /*throws*/: SecretSummary;
 /**
  * The details to fill from a Credit card. Any other type is refused. The app asks the person to
  * confirm it's them first.
@@ -4666,6 +4851,14 @@ export interface VaultLike {
  * by name. Each with its brand and last four digits (read from the card: Keylo is unlocked).
  */
     autofillCards(query: string | undefined) /*throws*/: Array<AutofillCardChoice>;
+/**
+ * When nothing fits the app or site: the logins closest to it by name, best first, at most 10,
+ * for the fill screen to offer instead of an empty list. Searched for (Keylo's forgiving
+ * search) by the site's name ("chase" for secure.chase.com, "Chase" from the catalog, the company
+ * that shares its login) and the app's name as the phone shows it (`app_label`). Only Logins
+ * and Passwords; nothing is filled until the person picks one.
+ */
+    autofillClosest(domain: string | undefined, appId: string | undefined, appLabel: string | undefined) /*throws*/: Array<SecretSummary>;
 /**
  * What the phone's autofill service needs to offer logins by name under a form while Keylo is
  * locked: each login with a web or app address (or one picked before), and the picks. No
@@ -4790,6 +4983,11 @@ export interface VaultLike {
  */
     lock(): void;
 /**
+ * Logins and Passwords with no website (autofill never offers them), suggestions first, each
+ * with a suggested website when its name or folder names a known site. No values are read.
+ */
+    loginsWithoutWebsite() /*throws*/: Array<NoWebsiteLogin>;
+/**
  * Notes that a secret was opened, for the recent list.
  */
     opened(name: string) /*throws*/: void;
@@ -4880,10 +5078,17 @@ export interface VaultLike {
  */
     saveType(id: string | undefined, draft: TypeDraft) /*throws*/: Array<SecretType>;
 /**
- * Secrets matching every word of `query` (name, folder, username, type, non-secret fields; never
- * values; "type:login" and "cat:work" narrow), in `folder` or any folder under it.
+ * Secrets matching every word of `query`, best first (Keylo's forgiving search,
+ * keylo_core::search: name, folder, website, username, notes, type, non-secret fields; never
+ * values; nicknames like "amex" and small typos count; "type:login" and "cat:work" narrow), in
+ * `folder` or any folder under it. Without a query, every secret by path.
  */
     search(query: string | undefined, folder: string | undefined) /*throws*/: Array<SecretSummary>;
+/**
+ * When `query` finds nothing: a close query that finds something ("githbuu" → "github"), for
+ * "Did you mean …?". None when there's nothing close, or `query` already finds something.
+ */
+    searchSuggestion(query: string, folder: string | undefined) /*throws*/: string | undefined;
 /**
  * A secret's details and fields. Secret fields say only whether they're set.
  */
@@ -5155,6 +5360,22 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
+ * Adds each website to its login (after any it has), in one pass. Returns how many were added.
+ */
+    addWebsites(websites: Array<WebsiteToAdd>): number /*throws*/ {
+    return FfiConverterUInt32.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_add_websites(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterSequenceTypeWebsiteToAdd.lower(websites, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+/**
  * Applies a held change as it arrived: the looser rules take effect here. The app confirms it's
  * you first.
  */
@@ -5167,6 +5388,31 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
             },
             /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     );
+    }
+    
+/**
+ * Saves the website (`domain`, only from a browser the phone verified) or the app (`app_id`) to
+ * a login the person picked from the closest matches, so it fits there next time. Its other
+ * addresses stay. Only Logins and Passwords.
+ */
+    autofillAddSite(name: string, domain: string | undefined, appId: string | undefined): SecretSummary /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_autofill_add_site(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(name, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(domain, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(appId, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeSecretSummary.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
     }
     
 /**
@@ -5208,6 +5454,33 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     );
     try {
         return FfiConverterSequenceTypeAutofillCardChoice.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * When nothing fits the app or site: the logins closest to it by name, best first, at most 10,
+ * for the fill screen to offer instead of an empty list. Searched for (Keylo's forgiving
+ * search) by the site's name ("chase" for secure.chase.com, "Chase" from the catalog, the company
+ * that shares its login) and the app's name as the phone shows it (`app_label`). Only Logins
+ * and Passwords; nothing is filled until the person picks one.
+ */
+    autofillClosest(domain: string | undefined, appId: string | undefined, appLabel: string | undefined): Array<SecretSummary> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_autofill_closest(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterOptionalString.lower(domain, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(appId, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(appLabel, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterSequenceTypeSecretSummary.lift(__rb);
     } finally {
         nativeModule().rustbuffer_free(__rb);
     }
@@ -5764,6 +6037,27 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
+ * Logins and Passwords with no website (autofill never offers them), suggestions first, each
+ * with a suggested website when its name or folder names a known site. No values are read.
+ */
+    loginsWithoutWebsite(): Array<NoWebsiteLogin> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_logins_without_website(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterSequenceTypeNoWebsiteLogin.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
  * Notes that a secret was opened, for the recent list.
  */
     opened(name: string): void /*throws*/ {uniffiCaller.rustCallWithError(
@@ -6121,8 +6415,10 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
- * Secrets matching every word of `query` (name, folder, username, type, non-secret fields; never
- * values; "type:login" and "cat:work" narrow), in `folder` or any folder under it.
+ * Secrets matching every word of `query`, best first (Keylo's forgiving search,
+ * keylo_core::search: name, folder, website, username, notes, type, non-secret fields; never
+ * values; nicknames like "amex" and small typos count; "type:login" and "cat:work" narrow), in
+ * `folder` or any folder under it. Without a query, every secret by path.
  */
     search(query: string | undefined, folder: string | undefined): Array<SecretSummary> /*throws*/ {
     const __rb: Uint8Array = uniffiCaller.rustCallWithError(
@@ -6138,6 +6434,29 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     );
     try {
         return FfiConverterSequenceTypeSecretSummary.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * When `query` finds nothing: a close query that finds something ("githbuu" → "github"), for
+ * "Did you mean …?". None when there's nothing close, or `query` already finds something.
+ */
+    searchSuggestion(query: string, folder: string | undefined): string | undefined /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_search_suggestion(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(query, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(folder, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterOptionalString.lift(__rb);
     } finally {
         nativeModule().rustbuffer_free(__rb);
     }
@@ -6893,6 +7212,9 @@ const FfiConverterSequenceTypeAutofillProfileValue = new FfiConverterArray(FfiCo
 // FfiConverter for Array<AutofillIndexProfile>
 const FfiConverterSequenceTypeAutofillIndexProfile = new FfiConverterArray(FfiConverterTypeAutofillIndexProfile);
 
+// FfiConverter for Array<AutofillKnownApp>
+const FfiConverterSequenceTypeAutofillKnownApp = new FfiConverterArray(FfiConverterTypeAutofillKnownApp);
+
 // FfiConverter for Array<HealthFinding>
 const FfiConverterSequenceTypeHealthFinding = new FfiConverterArray(FfiConverterTypeHealthFinding);
 
@@ -6950,14 +7272,17 @@ const FfiConverterSequenceTypeActivityEntry = new FfiConverterArray(FfiConverter
 // FfiConverter for Array<ActivityAlert>
 const FfiConverterSequenceTypeActivityAlert = new FfiConverterArray(FfiConverterTypeActivityAlert);
 
+// FfiConverter for Array<WebsiteToAdd>
+const FfiConverterSequenceTypeWebsiteToAdd = new FfiConverterArray(FfiConverterTypeWebsiteToAdd);
+
 // FfiConverter for Array<AutofillCardChoice>
 const FfiConverterSequenceTypeAutofillCardChoice = new FfiConverterArray(FfiConverterTypeAutofillCardChoice);
 
-// FfiConverter for Array<AutofillMatch>
-const FfiConverterSequenceTypeAutofillMatch = new FfiConverterArray(FfiConverterTypeAutofillMatch);
-
 // FfiConverter for Array<SecretSummary>
 const FfiConverterSequenceTypeSecretSummary = new FfiConverterArray(FfiConverterTypeSecretSummary);
+
+// FfiConverter for Array<AutofillMatch>
+const FfiConverterSequenceTypeAutofillMatch = new FfiConverterArray(FfiConverterTypeAutofillMatch);
 
 // FfiConverter for Array<ConflictCopy>
 const FfiConverterSequenceTypeConflictCopy = new FfiConverterArray(FfiConverterTypeConflictCopy);
@@ -6967,6 +7292,9 @@ const FfiConverterSequenceTypeSecretType = new FfiConverterArray(FfiConverterTyp
 
 // FfiConverter for Array<HeldChange>
 const FfiConverterSequenceTypeHeldChange = new FfiConverterArray(FfiConverterTypeHeldChange);
+
+// FfiConverter for Array<NoWebsiteLogin>
+const FfiConverterSequenceTypeNoWebsiteLogin = new FfiConverterArray(FfiConverterTypeNoWebsiteLogin);
 
 // FfiConverter for Array<ArrayBuffer>
 const FfiConverterSequenceBytes = new FfiConverterArray(FfiConverterArrayBuffer);
@@ -7050,14 +7378,23 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_add() !== 48316) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_add");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_add_websites() !== 644) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_add_websites");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_apply_held_change() !== 45826) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_apply_held_change");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_add_site() !== 53841) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_autofill_add_site");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_card() !== 11651) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_autofill_card");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_cards() !== 59726) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_autofill_cards");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_closest() !== 10499) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_autofill_closest");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_index() !== 41833) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_autofill_index");
@@ -7137,6 +7474,9 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_lock() !== 8833) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_lock");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_logins_without_website() !== 5834) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_logins_without_website");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_opened() !== 77) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_opened");
     }
@@ -7188,8 +7528,11 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_save_type() !== 51303) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_save_type");
     }
-    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_search() !== 738) {
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_search() !== 16774) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_search");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_search_suggestion() !== 35963) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_search_suggestion");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_secret() !== 57096) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_secret");
@@ -7312,6 +7655,7 @@ export default Object.freeze({
     FfiConverterTypeAutofillIndexLogin,
     FfiConverterTypeAutofillIndexPick,
     FfiConverterTypeAutofillIndexProfile,
+    FfiConverterTypeAutofillKnownApp,
     FfiConverterTypeAutofillMatch,
     FfiConverterTypeAutofillProfileValue,
     FfiConverterTypeAutofillValues,
@@ -7333,6 +7677,7 @@ export default Object.freeze({
     FfiConverterTypeKeyError,
     FfiConverterTypeKeyloError,
     FfiConverterTypeMobileSettings,
+    FfiConverterTypeNoWebsiteLogin,
     FfiConverterTypePasskeyAssertion,
     FfiConverterTypePasskeyCaller,
     FfiConverterTypePasskeyCreated,
@@ -7361,5 +7706,6 @@ export default Object.freeze({
     FfiConverterTypeTypeFieldDraft,
     FfiConverterTypeVault,
     FfiConverterTypeVaultStatus,
+    FfiConverterTypeWebsiteToAdd,
   }
 });

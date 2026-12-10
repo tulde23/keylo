@@ -1,10 +1,11 @@
 /**
- * Check passwords: weak, reused and old passwords, and logins with no one-time code. It reads every
- * saved password, so the person confirms it's them first. Everything runs on the phone.
+ * Check passwords: weak, reused and old passwords, logins with no one-time code, and logins with no
+ * website (autofill never offers those; Keylo suggests one from the name and adds them in one go). It
+ * reads every saved password, so the person confirms it's them first. Everything runs on the phone.
  */
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import type { HealthFinding, HealthReport } from 'keylo-rn';
+import type { HealthFinding, HealthReport, NoWebsiteLogin } from 'keylo-rn';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -23,6 +24,8 @@ export default function HealthScreen() {
   const session = useSession();
   const nav = useNavigation<NativeStackNavigationProp<Routes, 'Health'>>();
   const [report, setReport] = useState<HealthReport>();
+  const [noWebsite, setNoWebsite] = useState<NoWebsiteLogin[]>([]);
+  const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -37,6 +40,7 @@ export default function HealthScreen() {
     await paint();
     try {
       setReport(getVault().passwordCheck());
+      setNoWebsite(getVault().loginsWithoutWebsite());
     } catch (e) {
       if (isLockedError(e)) session.lock();
       else setError(errorText(e));
@@ -52,6 +56,22 @@ export default function HealthScreen() {
   }, []);
 
   const open = (name: string) => nav.navigate('Detail', { name });
+  const suggested = noWebsite.filter((n) => n.suggestedUrl);
+  // Adds every suggested website at once; the rest open to be filled in by hand.
+  const addSuggested = () => {
+    setAdding(true);
+    setError(undefined);
+    try {
+      getVault().addWebsites(suggested.map((n) => ({ name: n.name, url: n.suggestedUrl! })));
+      session.changed();
+      setNoWebsite(getVault().loginsWithoutWebsite());
+    } catch (e) {
+      if (isLockedError(e)) session.lock();
+      else setError(errorText(e));
+    } finally {
+      setAdding(false);
+    }
+  };
   const findingRow = (f: HealthFinding, i: number, note = true) => (
     <Row key={`${f.name}:${f.field}`} first={i === 0} label={leaf(f.name)} onPress={() => open(f.name)}
       sub={[note && f.note, folderOf(f.name), f.field !== 'Password' && f.field].filter(Boolean).join('  ·  ')} />
@@ -108,6 +128,20 @@ export default function HealthScreen() {
           ))}
         </Group>
       )}
+      {noWebsite.length > 0 && (
+        <Group title={`NO WEBSITE  ·  ${noWebsite.length}`}
+          footer="AutoFill offers a login only on its website, so these never show up when you sign in. Keylo suggests the website from the name; tap a login to set one yourself.">
+          {noWebsite.map((n, i) => (
+            <Row key={n.name} first={i === 0} label={n.title} onPress={() => open(n.name)}
+              sub={[n.suggestedUrl ? `Add ${n.suggestedUrl.replace(/^https:\/\//, '')}` : 'No suggestion', n.folder].filter(Boolean).join('  ·  ')} />
+          ))}
+        </Group>
+      )}
+      {suggested.length > 0 && (
+        <Button title="Add suggested websites" icon="add"
+          busy={adding} onPress={addSuggested} />
+      )}
+      {error && <Para danger>{error}</Para>}
       <Button title="Check again" kind="secondary" busy={busy} onPress={() => void run()} />
     </ScrollView>
   );

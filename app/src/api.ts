@@ -710,6 +710,26 @@ export interface DoctorReport {
   checked: number;
   dismissed: number;
   checkedAt: string;
+  /** Logins and Passwords with no website: autofill never offers them. Suggestions first. */
+  noWebsite: NoWebsite[];
+}
+
+/** A login with no website, and the one Keylo suggests from its name or folder. */
+export interface NoWebsite {
+  name: string;
+  leaf: string;
+  folder: string | null;
+  username: string | null;
+  /** "https://chase.com". */
+  suggestedUrl: string | null;
+  /** The known site its name names ("Chase"). */
+  suggestedSite: string | null;
+}
+
+/** What a search found: names best first, and a close query when nothing matched. */
+export interface SearchResult {
+  names: string[];
+  didYouMean: string | null;
 }
 
 export interface MergeOutcome {
@@ -1148,6 +1168,8 @@ export const api = {
   panicOpenChange: (name: string) => invoke<void>("panic_open_change", { name }),
   touch: () => invoke<void>("touch"),
   secrets: () => invoke<Secret[]>("secrets"),
+  /** Keylo's one forgiving search (nicknames, typos, best first). Never reads a value. */
+  searchSecrets: (query: string) => invoke<SearchResult>("search_secrets", { query }),
   types: () => invoke<SecretType[]>("secret_types"),
   saveType: (id: string | null, input: TypeInput) => invoke<SecretType[]>("save_type", { id, input }),
   deleteType: (id: string) => invoke<SecretType[]>("delete_type", { id }),
@@ -1273,6 +1295,8 @@ export const api = {
   doctorDismiss: (names: string[]) => invoke<void>("doctor_dismiss", { names }),
   /** Renames to clearer names (a move: rules follow). Returns the [from, to] pairs done. */
   doctorRename: (renames: [string, string][]) => invoke<[string, string][]>("doctor_rename", { renames }),
+  /** Adds each [login, website] in one pass. Returns the names that got one. */
+  doctorAddWebsites: (websites: [string, string][]) => invoke<string[]>("doctor_add_websites", { websites }),
   secretHistory: (name: string) => invoke<EarlierValue[]>("secret_history", { name }),
   /** Copies an earlier value; returns the seconds until the clipboard is cleared. */
   copyEarlierValue: (name: string, index: number) => invoke<number>("copy_earlier_value", { name, index }),

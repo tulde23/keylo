@@ -4,7 +4,8 @@ description: Find secrets saved more than once, out-of-date copies and look-alik
 ---
 
 Doctor finds secrets that are really the same thing, so you can keep one. It also finds look-alikes
-that are different accounts, so you can tell them apart. Open it from **Security → Doctor**, then
+that are different accounts, so you can tell them apart, and logins that autofill can't offer
+because they have no website. Open it from **Security → Doctor**, then
 choose **Check for duplicates**.
 
 ## How Doctor matches
@@ -111,6 +112,24 @@ When you combine:
 
 There's no undo: the others are deleted. Their passwords live on in the survivor's earlier
 passwords. A [backup](/docs/import-export-backup/#backups) made before you start is the way back.
+
+## Logins with no website
+
+Autofill on your phone and in your browser offers a login only on its website. A login saved without
+one is never offered, and you can only find it by name. Doctor lists these under **Logins with no
+website** each time it checks.
+
+Keylo suggests a website from each login's name or folder, using the sites it knows: "Chase" or
+"Chase checking" becomes `chase.com`, "E-Trade" becomes `etrade.com`, and "Bofa" becomes
+`bankofamerica.com`. Logins with a suggestion are ticked for you.
+
+- Change any website that's wrong, or type one where there's no suggestion.
+- Untick the ones to leave alone.
+- Click **Add websites** to add them all at once. Each login keeps its password, folder and rules;
+  only the website changes.
+
+On your phone, **Settings → Check passwords** lists them too. See
+[the mobile app](/docs/mobile-app/#check-your-passwords).
 
 ## Imports use the same matching
 
