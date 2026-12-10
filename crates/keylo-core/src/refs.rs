@@ -51,7 +51,7 @@ pub fn is_valid_environment_name(name: &str) -> bool {
     (1..=32).contains(&name.len()) && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-/// Linked secrets (type "link") point at items in 1Password or AWS Secrets Manager.
+/// Linked secrets (type "link") point at items in another vault (1Password, AWS Secrets Manager…).
 pub const LINK_TYPE: &str = "link";
 
 pub fn is_linked(info: &crate::secrets::SecretInfo) -> bool {

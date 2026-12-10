@@ -363,11 +363,11 @@ add('servers-and-containers.md', 'only the secrets you choose.', d,
     'The other machine never holds the rest of your vault, and needs only the passphrase: no Windows Hello or Touch ID.')
 
 # 12. linked-vaults.md: read live, never copied
-d = D('linked', 230, "Keylo stores only where a linked secret points, such as prod-db pointing at prod/db in AWS. On each use Keylo asks the aws or op command-line tool, signed in as you, for the value, and hands it to the command. The value isn't saved in Keylo's vault.")
+d = D('linked', 230, "Keylo stores only where a linked secret points, such as prod-db pointing at prod/db in AWS. On each use Keylo asks the vault's own command-line tool (aws, op, bw, az, gcloud, vault or doppler), signed in as you, for the value, and hands it to the command. The value isn't saved in Keylo's vault.")
 d.box(20, 60, 170, 70, 'You or an agent', sub=('use prod-db',), kind='node')
 d.box(240, 50, 220, 90, 'Keylo', sub=('stores only the pointer:', 'prod-db → aws: prod/db', 'same rules, approvals, log'), kind='keylo', subfs=11.5)
-d.box(510, 20, 290, 56, 'aws or op command-line tool', sub=('your own sign-in',), kind='node', fs=12.5, subfs=11.5)
-d.box(510, 110, 290, 56, 'AWS Secrets Manager, 1Password', sub=('where the value lives',), kind='check', fs=12.5, subfs=11.5)
+d.box(510, 20, 290, 56, "the vault's command-line tool", sub=('aws, op, bw, az… · your own sign-in',), kind='node', fs=12.5, subfs=11.5)
+d.box(510, 110, 290, 56, '1Password, AWS, Azure, Doppler…', sub=('where the value lives',), kind='check', fs=12.5, subfs=11.5)
 d.arrow([(192, 95), (236, 95)])
 d.arrow([(462, 70), (506, 52)], at=(484, 50), label='read')
 d.arrow([(655, 78), (655, 106)])

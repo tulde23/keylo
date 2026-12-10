@@ -201,7 +201,7 @@ The **Security** page has six sections, listed down the left side. Score, Setup,
 | Appearance | Light, dark or match your system, and one of ten color themes. With [sync](/docs/sync/), the color theme applies on all your devices; light or dark stays per device. |
 | Access keys | Keys that let agents use secrets, and how keys work |
 | Secret types | Your own types, icons and colors for built-in ones, and which types are [app only](/docs/app-only/) |
-| Vault providers | Connect 1Password or AWS, and set up AWS environments |
+| Vault providers | Connect another vault (1Password, Bitwarden, AWS, Azure, Google Cloud, HashiCorp Vault, Doppler), and set up AWS or Doppler environments |
 | Sync | [Sync your devices](/docs/sync/), and **Keep activity on this device** (don't [share it with your other devices](/docs/sync/#shared-activity)) |
 | Headless access | Secrets and folders you publish for servers, WSL, containers and SSH sessions. See [Servers, WSL and containers](/docs/servers-and-containers/) |
 | Command line (macOS) | Whether the `keylo` command is on your PATH, and **Install the keylo command** or **Remove**. See [Install](/docs/install/#macos) |

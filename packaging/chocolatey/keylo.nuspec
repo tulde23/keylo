@@ -22,7 +22,7 @@
 
 - **Agents use secrets without seeing them:** its MCP server and `keylo run` start commands with secrets as environment variables, and values in the output are replaced with `[keylo:name]`.
 - **Access keys and approvals:** each agent gets a key covering chosen secrets; anything else needs your approval with Windows Hello.
-- **Audit log** of every use, a desktop app, linked 1Password and AWS Secrets Manager items, end-to-end encrypted sync, and import from and export to other password managers.
+- **Audit log** of every use, a desktop app, linked items in 1Password, Bitwarden, AWS, Azure, Google Cloud, HashiCorp Vault and Doppler, end-to-end encrypted sync, and import from and export to other password managers.
 
 No server and no account. The installer is per user (`%LOCALAPPDATA%\Keylo`) and adds `keylo` to your PATH.
 ]]></description>

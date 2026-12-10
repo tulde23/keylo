@@ -75,7 +75,7 @@ cloud account, a lost paired device and more), what stops them and what's left, 
 - **Malware running as you while Keylo is unlocked.** It shares your identity. Keylo narrows what it
   can do (see [Threat model](/docs/security/attack-vectors/)), and a master passphrase keeps the
   vault closed while locked, but no app can fully defend against your own account.
-- **The other vault's security** for linked secrets. Keylo is only as strong as your 1Password or AWS setup.
+- **The other vault's security** for linked secrets. Keylo is only as strong as your setup there (1Password, AWS and so on).
 - **A synced device you approved and no longer control.** It can read and change your synced
   secrets until you [remove it](/docs/sync/#removing-a-device), and it keeps what it already had.
   Looser rules it sends still wait for your review.

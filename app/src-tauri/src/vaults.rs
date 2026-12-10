@@ -85,11 +85,19 @@ pub struct ProviderDto {
     id: &'static str,
     name: &'static str,
     has_environments: bool,
+    /// What an environment's two settings are here (AWS: profile, region; Doppler: config, project).
+    environment_columns: Vec<ColumnDto>,
     /// Whether pushing is set up (cheap check, no CLI call).
     push_configured: bool,
     settings: Vec<SettingDto>,
     environments: Vec<VaultEnvironment>,
     default_environment: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct ColumnDto {
+    label: &'static str,
+    placeholder: &'static str,
 }
 
 fn provider_dtos(config: &KeyloConfig) -> Vec<ProviderDto> {
@@ -101,6 +109,7 @@ fn provider_dtos(config: &KeyloConfig) -> Vec<ProviderDto> {
                 id: p.id(),
                 name: p.display_name(),
                 has_environments: p.has_environments(),
+                environment_columns: p.environment_columns().into_iter().map(|(label, placeholder)| ColumnDto { label, placeholder }).collect(),
                 push_configured: p.push_configured(&s),
                 settings: p
                     .setting_descriptions()
@@ -179,8 +188,9 @@ pub async fn vault_status(state: State<'_, AppState>, id: String) -> Res<Provide
 
 // ---------------------------------------------------------------------------- linking
 
-/// Where to search: an AWS environment (links made then are per environment), or a profile and
-/// region (None: the default credentials / the profile's region). Ignored for 1Password.
+/// Where to search: an environment (AWS, Doppler: links made then are per environment), or for AWS
+/// a profile and region (None: the default credentials / the profile's region). Ignored by
+/// providers without environments.
 #[derive(Deserialize, Default, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct LinkScope {
@@ -286,7 +296,7 @@ pub async fn link_search(state: State<'_, AppState>, provider_id: String, query:
 }
 
 fn target_for(p: &dyn links::VaultProvider, item: &LinkedItemSummary, scope: &LinkScope) -> LinkTarget {
-    match per_environment(scope) {
+    match per_environment(scope).filter(|_| p.has_environments()) {
         Some(_) => LinkTarget { provider: p.id().into(), item_id: item.title.clone(), vault_id: None, location: Some(links::PER_ENVIRONMENT.into()) },
         None => LinkTarget { provider: p.id().into(), item_id: item.item_id.clone(), vault_id: item.vault_id.clone(), location: item.location.clone() },
     }

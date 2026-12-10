@@ -45,7 +45,7 @@ CLI, Kiro, JetBrains Junie and LM Studio. See [Connect your AI apps](/docs/conne
 
 Keylo is built for one person and their devices and agents. It has no shared vaults, user management
 or single sign-on. To share a secret with a team, you can [push it](/docs/linked-vaults/#push-secrets-to-another-vault)
-to 1Password or AWS Secrets Manager.
+to a team vault such as 1Password, Bitwarden, AWS Secrets Manager or HashiCorp Vault.
 
 ## Is there a mobile app?
 
