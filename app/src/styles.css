@@ -2627,12 +2627,6 @@ body, .detail-pane, .list-pane, .home, .page, .agents-view { background-image: v
 .fm-held-list { margin: 0; padding-left: 16px; font-size: 12.5px; display: flex; flex-direction: column; gap: 3px; }
 .fm-held-list svg { vertical-align: -1px; }
 .fm-held-actions { display: flex; gap: 8px; }
-.fm-sync { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
-.fm-sync p { margin: 0; }
-.fm-sync-ok { display: flex; align-items: center; gap: 6px; color: var(--muted); }
-.fm-devices { list-style: none; margin: 0; padding: 0; width: 100%; border: 1px solid var(--border); border-radius: 9px; }
-.fm-devices li { display: flex; justify-content: space-between; gap: 10px; padding: 7px 10px; border-top: 1px solid var(--border); }
-.fm-devices li:first-child { border-top: 0; }
 
 .fm-sheet { width: min(520px, 100%); }
 .fm-del-choices { display: flex; flex-direction: column; gap: 8px; }

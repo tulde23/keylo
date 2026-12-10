@@ -61,14 +61,15 @@ The **Folders** page is where you organize folders. It has three parts:
 - **The tree**, on the left. Filter it, or choose **New folder**.
 - **What's in the open folder**, in the middle: its subfolders and secrets. Tick secrets to move
   several at once.
-- **Its settings**, on the right, in three tabs:
+- **Its settings**, on the right, in two tabs:
   - **Look**: description, color, icon, and **Pin to the top of Secrets**.
   - **Rules**: who can use the secrets, where agents can send them, and which commands can use them.
     A rule set on a folder above says which folder, with a link to it. See
     [Rules for a whole folder](/docs/egress-and-command-rules/#rules-for-a-whole-folder).
-  - **Sync**: which of your devices get the folder and its rules. If another device sent a change
-    that gives agents more room, it waits here (and on **Rules**) until you choose **Allow** or
-    **Turn down**.
+    If another device sent a change that gives agents more room, it waits here until you choose
+    **Allow** or **Turn down**.
+
+Folders sync with the rest of your vault. You set up sync in **Settings**. See [Sync](/docs/sync/).
 
 To get there, choose **Folders** in the top bar, the folder count in the footer (it opens the folder
 you're in), or right-click a folder in the list on the Secrets page.

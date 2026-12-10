@@ -2,11 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   ArrowRight, ChevronDown, ChevronRight, Folder, FolderInput, FolderPlus, FolderTree, Globe, Monitor, MoreHorizontal,
-  Palette, Pencil, Pin, Plus, RefreshCw, Search, ShieldCheck, Star, Trash2, X,
+  Palette, Pencil, Pin, Plus, Search, ShieldCheck, Star, Trash2, X,
 } from "lucide-react";
 import {
-  api, MAX_FOLDER_DESCRIPTION, message, timeAgo, type AppInfo, type CategorySummary, type MovePlan, type PolicyStatus,
-  type RecentUse, type Secret, type SecretType, type SyncStatus,
+  api, MAX_FOLDER_DESCRIPTION, message, timeAgo, type AppInfo, type CategorySummary, type MovePlan,
+  type RecentUse, type Secret, type SecretType,
 } from "../api";
 import type { Run } from "../App";
 import { ancestors, buildCategoryTree, isUnder, leaf, parentPath, visibleNodes, type CatNode } from "../categoryTree";
@@ -27,7 +27,7 @@ type Drag = { kind: "folder"; path: string } | { kind: "secrets"; names: string[
 type Picker = { kind: "folder"; path: string } | { kind: "secrets"; names: string[] };
 type Renaming = { path: string; draft: string; isNew: boolean };
 type Undo = { label: string; run: () => Promise<unknown> };
-type Tab = "look" | "rules" | "sync";
+type Tab = "look" | "rules";
 /** One folder's rule that a held change would change. */
 type HeldRule = { rule: string; now: string; proposed: string };
 type Held = { from: string | null; byFolder: Map<string, { folder: string; rules: HeldRule[] }> };
@@ -46,7 +46,7 @@ const typingIn = (t: EventTarget | null) =>
 
 /**
  * The Folders screen: the folder tree (left), what's in the open folder (middle) and its settings
- * (right: Look, Rules, Sync). Create, rename, move and delete happen here, by click, drag or key, and
+ * (right: Look, Rules). Create, rename, move and delete happen here, by click, drag or key, and
  * each reversible change offers Undo instead of asking first.
  */
 export default function FoldersView(props: {
@@ -63,7 +63,6 @@ export default function FoldersView(props: {
   onCategoriesChanged: (cats: CategorySummary[]) => void;
   onOpenSecret: (name: string) => void;
   onNewSecret: (folder: string | undefined) => void;
-  onOpenSyncSettings: () => void;
   /** The folder open here, so the footer and the Secrets page can follow it. */
   onSelected: (path: string) => void;
 }) {
@@ -311,12 +310,10 @@ export default function FoldersView(props: {
 
   // ------------------------------------------------------------------ held rule changes
 
-  const [policy, setPolicy] = useState<PolicyStatus | null>(null);
   const [held, setHeld] = useState<Held | null>(null);
   const loadHeld = useCallback(async () => {
     try {
       const status = await api.policyStatus();
-      setPolicy(status);
       if (!status.tampered.includes("categories.json")) { setHeld(null); return; }
       const review = await api.policyReview("categories.json");
       const from = status.documents.find((d) => d.name === "categories.json")?.fromSync ?? null;
@@ -335,7 +332,6 @@ export default function FoldersView(props: {
   const decideHeld = async (allow: boolean) => {
     const status = await change(() => (allow ? api.policyAccept("categories.json") : api.policyDiscard("categories.json")));
     if (!status) return;
-    setPolicy(status);
     await loadHeld();
     toast(allow ? "Allowed. The new folder rules apply here now." : "Turned down. The folder rules you had stay, and go to your other devices.");
   };
@@ -691,15 +687,15 @@ export default function FoldersView(props: {
         {!sel ? (
           <div className="fm-panel-empty muted">
             <Palette size={22} />
-            <p>Pick a folder to change its look, rules and sync.</p>
+            <p>Pick a folder to change its look and rules.</p>
           </div>
         ) : (
           <>
             <div className="fm-tabs" role="tablist" aria-label="Folder settings">
-              {(["look", "rules", "sync"] as const).map((t) => (
+              {(["look", "rules"] as const).map((t) => (
                 <button key={t} type="button" role="tab" id={`fm-tab-${t}`} aria-selected={tab === t} aria-controls="fm-tabpanel"
                   className={`fm-tab${tab === t ? " active" : ""}`} onClick={() => setTab(t)}>
-                  {t === "look" ? "Look" : t === "rules" ? "Rules" : "Sync"}
+                  {t === "look" ? "Look" : "Rules"}
                   {t === "rules" && heldFor(sel) && <span className="fm-held-dot" aria-label="A change is waiting" />}
                 </button>
               ))}
@@ -725,10 +721,6 @@ export default function FoldersView(props: {
                     Changing a rule asks for {props.info.verifierName}.
                   </p>
                 </>
-              )}
-              {tab === "sync" && (
-                <SyncTab folder={sel} held={heldFor(sel) ? held : null} heldRules={heldFor(sel)?.rules ?? []} policy={policy} busy={busy}
-                  onDecide={(a) => void decideHeld(a)} onOpenSyncSettings={props.onOpenSyncSettings} />
               )}
             </div>
           </>
@@ -906,72 +898,6 @@ function LookTab({ path, summary, node, onDescription, onStyle, onPinned }: {
         <input type="checkbox" checked={pinned} onChange={(e) => onPinned(e.target.checked)} />
         <span><b>Pin to the top of Secrets</b><br /><span className="muted small-text">It shows under Pinned on the Secrets page, and first among its neighbors.</span></span>
       </label>
-    </div>
-  );
-}
-
-function SyncTab({ folder, held, heldRules, policy, busy, onDecide, onOpenSyncSettings }: {
-  folder: string;
-  held: Held | null;
-  heldRules: HeldRule[];
-  policy: PolicyStatus | null;
-  busy: boolean;
-  onDecide: (allow: boolean) => void;
-  onOpenSyncSettings: () => void;
-}) {
-  const [status, setStatus] = useState<SyncStatus | null | undefined>(undefined);
-  const [failed, setFailed] = useState(false);
-  const load = useCallback(() => {
-    setFailed(false);
-    api.syncStatus().then(setStatus).catch(() => { setFailed(true); setStatus(null); });
-  }, []);
-  useEffect(() => {
-    load();
-    const synced = listen("keylo://synced", load);
-    return () => { synced.then((f) => f()); };
-  }, [load]);
-
-  if (status === undefined) return <p className="muted small-text">Checking sync…</p>;
-  if (failed) {
-    return (
-      <div className="fm-sync">
-        <p className="error-text small-text">Couldn't read the sync status.</p>
-        <button type="button" className="button small" onClick={load}><RefreshCw size={14} /> Try again</button>
-      </div>
-    );
-  }
-  if (!status) {
-    return (
-      <div className="fm-sync">
-        <p>This device doesn't sync.</p>
-        <p className="muted small-text">With sync on, folders, their look and their rules go to your other devices with your secrets.</p>
-        <button type="button" className="button small" onClick={onOpenSyncSettings}>Set up sync</button>
-      </div>
-    );
-  }
-  const others = status.devices.filter((d) => !d.thisDevice);
-  const protectedRules = policy?.documents.some((d) => d.name === "categories.json" && d.status !== "unprotected");
-  return (
-    <div className="fm-sync">
-      <p>
-        {leaf(folder)}, its look and its rules sync to {others.length === 0 ? "your other devices once you add one" : plural(others.length, "other device")}.
-        {protectedRules && " A change from another device that gives agents more room waits here until you allow it."}
-      </p>
-      {held ? (
-        <HeldCard folder={folder} held={held} rules={heldRules} busy={busy} onDecide={onDecide} />
-      ) : (
-        <p className="fm-sync-ok small-text"><ShieldCheck size={14} /> Nothing waiting for {leaf(folder)}.</p>
-      )}
-      {others.length > 0 && (
-        <ul className="fm-devices">
-          {others.map((d) => (
-            <li key={d.id}><span>{d.name}</span><span className="muted small-text">{d.syncedAt ? `synced ${timeAgo(d.syncedAt)}` : "not synced yet"}</span></li>
-          ))}
-        </ul>
-      )}
-      {status.last && <p className="muted small-text">This device last synced {timeAgo(status.last.at)}{status.last.ok ? "." : `: ${status.last.summary}`}</p>}
-      {status.problem && <p className="error-text small-text">{status.problem}</p>}
-      <button type="button" className="linklike small-text" onClick={onOpenSyncSettings}>Sync settings</button>
     </div>
   );
 }

@@ -522,7 +522,6 @@ function Shell() {
             onCategoriesChanged={setCategories}
             onOpenSecret={setSelected}
             onNewSecret={(folder) => setEditing({ secret: null, values: null, folder })}
-            onOpenSyncSettings={() => openSettings("sync")}
             onSelected={setFoldersSel}
           />
         ) : view === "agents" ? (
