@@ -241,6 +241,7 @@ impl Vault {
             return Err(failed("That passkey isn't one this site asked for."));
         }
         let (authenticator_data, signature) = p.sign(&hash)?;
+        self.note_read("passkey used", &name);
         Ok(PasskeyAssertion { credential_id: p.credential_id.clone(), user_handle: p.user_handle.clone(), authenticator_data, signature })
     }
 
@@ -261,7 +262,9 @@ impl Vault {
         let options = GetOptions::parse(&request_json)?;
         let data = client_data(self, &caller, &options.rp_id)?;
         let p = self.read_passkey(&name)?;
-        Ok(core_passkey::assertion_response(&p, &options, &data)?)
+        let reply = core_passkey::assertion_response(&p, &options, &data)?;
+        self.note_read("passkey used", &name);
+        Ok(reply)
     }
 }
 

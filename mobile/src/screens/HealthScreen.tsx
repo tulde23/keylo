@@ -121,6 +121,11 @@ export default function HealthScreen() {
           {report.old.map((f, i) => findingRow(f, i))}
         </Group>
       )}
+      {report.unused.length > 0 && (
+        <Group title={`NOT USED IN A YEAR  ·  ${report.unused.length}`} footer="Keylo hasn't seen these used in a year. If you don't need one, delete it, so there's less to keep safe.">
+          {report.unused.map((f, i) => findingRow(f, i))}
+        </Group>
+      )}
       {report.noCodes.length > 0 && (
         <Group title={`NO ONE-TIME CODE  ·  ${report.noCodes.length}`} footer="If a site offers two-step sign-in, turn it on and add its setup key to the login here.">
           {report.noCodes.map((name, i) => (

@@ -11,6 +11,7 @@ import { useTheme } from '../theme';
 import { Button, Group, IconButton, Row, SecretIcon, TotpRing } from '../ui';
 import { showAlert } from '../Dialog';
 import StylePicker from '../StylePicker';
+import { dateLabel } from '../dates';
 
 const MASK = '••••••••••';
 
@@ -257,7 +258,22 @@ export default function DetailScreen() {
           </Group>
         )}
 
-        <Text style={{ color: t.muted, fontSize: 13, textAlign: 'center' }}>Updated {new Date(Number(s.updatedMs)).toLocaleString()}</Text>
+        <Group title="DATES">
+          {(() => {
+            const isPassword = detail.fields.some((f) => f.def.kind === FieldKind.Password);
+            const ms = (v: bigint | number | undefined) => (v === undefined ? undefined : Number(v));
+            const oldest = Math.min(...[ms(s.secretChangedMs), ms(s.updatedMs)].filter((v): v is number => v !== undefined));
+            const created = ms(s.createdMs), changed = ms(s.secretChangedMs), used = ms(s.lastUsedMs);
+            return (
+              <>
+                <Row first label="Added" value={created !== undefined ? dateLabel(created) : `Before ${dateLabel(oldest)}`} />
+                <Row label={isPassword ? 'Password changed' : 'Value changed'} value={changed !== undefined ? dateLabel(changed) : 'Not since added'} />
+                <Row label="Last used" value={used !== undefined ? dateLabel(used) : 'No use on record'} />
+                <Row label="Updated" value={dateLabel(Number(s.updatedMs))} />
+              </>
+            );
+          })()}
+        </Group>
         <Button title="Delete" kind="danger" onPress={remove} />
       </ScrollView>
       <StylePicker

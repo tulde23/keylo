@@ -80,9 +80,14 @@ export const HELP = {
     title: "Tools",
     text: "Make a strong password or passphrase.",
   },
+  "settings.profile": {
+    title: "Security profile",
+    text: "How careful Keylo is, from Relaxed to Paranoid, in one choice; and how you use Keylo, which decides whether the keylo command and agents can use your secrets at all.",
+    doc: "security-profile",
+  },
   "settings.general": {
-    title: "General",
-    text: "How Keylo unlocks and locks, and how it checks it's you before showing or changing a secret.",
+    title: "Passphrase & unlock",
+    text: "Your master passphrase, and unlocking the vault with it or with your fingerprint or face.",
     doc: "security/unlocking",
   },
   "settings.appearance": {

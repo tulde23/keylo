@@ -47,12 +47,45 @@ export interface Status {
   vaultLocked: boolean;
 }
 
+/** Every setting a security profile level sets (keylo-core/src/profile.rs). */
+export interface ProfileSettings {
+  hello: "session" | "always" | "never";
+  sessionMinutes: number;
+  changeWindowMinutes: number;
+  clipboardSeconds: number;
+  auditRetentionDays: number;
+  shortcutsStartWithoutAsking: boolean;
+  newKeyChanges: "allow" | "ask" | "block";
+  newKeyExpiryDays: number | null;
+  hideAlwaysAllow: boolean;
+}
+
+export interface SecurityProfile {
+  /** How you use Keylo: what the keylo command and agents may do. */
+  usage: "passwords" | "developer" | "all";
+  /** The level the settings match; null: Custom. */
+  level: "relaxed" | "balanced" | "careful" | "paranoid" | null;
+  /** The closest level. */
+  nearest: "relaxed" | "balanced" | "careful" | "paranoid";
+  current: ProfileSettings;
+  levels: { id: "relaxed" | "balanced" | "careful" | "paranoid"; settings: ProfileSettings }[];
+  /** The setup wizard was finished (on any device that saved it). */
+  setUp: boolean;
+}
+
 export interface Secret {
   name: string;
   category: string | null;
   username: string | null;
   notes: string | null;
+  /** When anything about it last changed. */
   updatedAt: string;
+  /** When it was added; null if before Keylo kept this. */
+  createdAt: string | null;
+  /** When its value (a password, a key) last changed; null if not since Keylo kept this. */
+  secretChangedAt: string | null;
+  /** When it was last used (shown, copied, filled, run, read by an agent), here or on a synced device. */
+  lastUsedAt: string | null;
   size: number;
   icon: string | null;
   color: string | null;
@@ -1228,6 +1261,9 @@ export const api = {
   previewSecret: (name: string) => invoke<{ mime: string; data: string }>("preview_secret", { name }),
   replaceSecretFromFile: (name: string) => invoke<Secret | null>("replace_secret_from_file", { name }),
   setEgress: (name: string, rules: string[]) => invoke<Secret>("set_egress", { name, rules }),
+  securityProfile: () => invoke<SecurityProfile>("security_profile"),
+  /** Sets the level and/or the usage (each optional); a looser choice asks for the identity check. */
+  setSecurityProfile: (level: string | null, usage: string | null) => invoke<SecurityProfile>("set_security_profile", { level, usage }),
   setSecretStyle: (name: string, icon: string | null, color: string | null) =>
     invoke<Secret>("set_secret_style", { name, icon, color }),
   setCommands: (name: string, rules: string[]) => invoke<Secret>("set_commands", { name, rules }),
@@ -1421,6 +1457,13 @@ export function message(e: unknown): string {
   return typeof e === "string" ? e : e instanceof Error ? e.message : String(e);
 }
 
+/** A date to read at a glance: "3 d ago" for the last month, then "Mar 3, 2024". */
+export function dateLabel(iso: string): string {
+  const days = (Date.now() - new Date(iso).getTime()) / 86400000;
+  if (days < 30) return timeAgo(iso);
+  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+
 export function timeAgo(iso: string): string {
   const seconds = (Date.now() - new Date(iso).getTime()) / 1000;
   if (seconds < 60) return "just now";
@@ -1444,6 +1487,8 @@ export interface HealthReport {
   /** Each group shares one password. */
   reused: HealthFinding[][];
   old: HealthFinding[];
+  /** Not used in over a year: candidates to delete (not counted as a problem). */
+  unused: HealthFinding[];
   noCodes: string[];
   reachableDocuments: string[];
   unlimited: string[];

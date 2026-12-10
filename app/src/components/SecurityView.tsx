@@ -169,6 +169,10 @@ function PasswordsTab({ health, checking, onCheck, onOpenSecret }: {
             hint="No limit on where they can be sent or which commands get them. Fine for some; for the rest, add a limit on the secret or its folder.">
             {health.unlimited.map((n) => <li key={n}>{name(n)}</li>)}
           </HealthCard>
+          <HealthCard title="Not used in over a year" items={health.unused.length} soft
+            hint="Keylo hasn't seen these used in a year. If you don't need one, delete it, so there's less to keep safe.">
+            {findings(health.unused)}
+          </HealthCard>
         </>
       )}
     </main>

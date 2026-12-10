@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Bot, Check, Palette, Copy, Download, Expand, Eye, EyeOff, FileUp, FolderInput, Globe, Link2, Lock, Monitor, Pencil, Pin, PinOff, Plus, Send, ShieldAlert, Terminal, Trash2, X } from "lucide-react";
-import { api, formatBytes, POLICY_DENY_ALL, timeAgo, type AppInfo, type CategorySummary, type AccountKindInfo, type EarlierValue, type PushPreview, type Secret, type SecretType, type VaultProvider } from "../api";
+import { api, dateLabel, formatBytes, POLICY_DENY_ALL, type AppInfo, type CategorySummary, type AccountKindInfo, type EarlierValue, type PushPreview, type Secret, type SecretType, type VaultProvider } from "../api";
 import type { Run } from "../App";
 import { ColorPicker, IconPicker, Modal, SecretIcon, useToast, shortcut } from "./ui";
 import { sitesOf } from "../iconImages";
@@ -100,6 +100,8 @@ export default function SecretDetail(props: {
   onMove: () => void;
   /** Keep a shown one-time code current (not when every use asks for the identity check). */
   autoRefreshCodes: boolean;
+  /** How you use Keylo: the command line and agent rules show only when it includes them. */
+  usage: string;
 }) {
   const { secret, type, run } = props;
   const toast = useToast();
@@ -416,9 +418,9 @@ export default function SecretDetail(props: {
 
       <AccountKindBox key={`kind:${secret.name}`} name={secret.name} updatedAt={secret.updatedAt} run={run} />
       {!secret.policyTampered && <VisibilityBox secret={secret} run={run} onChanged={props.onChanged} />}
-      {!link && !(secret.appOnly && secret.appOnly.kind !== "untrusted") && <AccessControl secret={secret} inherited={props.category?.inheritedEgress ?? []} inheritedCommands={props.category?.inheritedCommands ?? []} run={run} onChanged={props.onChanged} />}
+      {props.usage === "all" && !link && !(secret.appOnly && secret.appOnly.kind !== "untrusted") && <AccessControl secret={secret} inherited={props.category?.inheritedEgress ?? []} inheritedCommands={props.category?.inheritedCommands ?? []} run={run} onChanged={props.onChanged} />}
 
-      <div className="use-box">
+      {props.usage !== "passwords" && <div className="use-box">
         <h3><Terminal size={15} /> Use it in a command</h3>
         {binaryKind ? (
           <p className="muted">
@@ -452,11 +454,11 @@ export default function SecretDetail(props: {
           environment. Don't write <code>$VAR</code> or <code>%VAR%</code> in the command itself: your shell
           fills those in before Keylo runs, while the variable is still empty.
         </p>
-      </div>
+      </div>}
 
+      <SecretDates secret={secret} type={type} />
       <p className="meta">
-        Updated {timeAgo(secret.updatedAt)} ·{" "}
-        {link ? `a link; values stay in ${link.providerName}` : secret.fileBacked ? `stored as a ${props.info.fileProtection}-encrypted file` : `in ${props.info.storeName}`}
+        {link ? `A link; values stay in ${link.providerName}.` : secret.fileBacked ? `Stored as a ${props.info.fileProtection}-encrypted file.` : `Stored in ${props.info.storeName}.`}
       </p>
 
       {styling && (
@@ -868,6 +870,38 @@ function StyleDialog({ secret, type, category, run, onClose, onSaved }: {
         <IconPicker value={icon} allowDefault sites={sites} onChange={setIcon} />
       </div>
     </Modal>
+  );
+}
+
+/**
+ * Its dates: added, when its value last changed, last used and last updated. A date Keylo didn't keep
+ * yet (a secret from before this version) says what's known: "before" the oldest date it has.
+ */
+function SecretDates({ secret, type }: { secret: Secret; type: SecretType | undefined }) {
+  const isPassword = type?.fields.some((f) => f.kind === "Password") ?? false;
+  const oldest = [secret.secretChangedAt, secret.updatedAt].filter((d): d is string => !!d).sort()[0];
+  const exact = (iso: string) => new Date(iso).toLocaleString();
+  const items: { label: string; value: string; title?: string }[] = [
+    secret.createdAt
+      ? { label: "Added", value: dateLabel(secret.createdAt), title: exact(secret.createdAt) }
+      : { label: "Added", value: `before ${dateLabel(oldest)}`, title: "Added before Keylo kept this date" },
+    secret.secretChangedAt
+      ? { label: isPassword ? "Password changed" : "Value changed", value: dateLabel(secret.secretChangedAt), title: exact(secret.secretChangedAt) }
+      : { label: isPassword ? "Password changed" : "Value changed", value: "not since it was added", title: "Keylo hasn't seen it change" },
+    secret.lastUsedAt
+      ? { label: "Last used", value: dateLabel(secret.lastUsedAt), title: exact(secret.lastUsedAt) }
+      : { label: "Last used", value: "no use on record" },
+    { label: "Updated", value: dateLabel(secret.updatedAt), title: exact(secret.updatedAt) },
+  ];
+  return (
+    <dl className="secret-dates" aria-label="Dates">
+      {items.map((i) => (
+        <div key={i.label} title={i.title}>
+          <dt>{i.label}</dt>
+          <dd>{i.value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 

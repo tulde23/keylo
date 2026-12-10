@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, FileBox, Folder, FolderCog, FolderInput, Pin, Plus, Search, SquareCheck, Tag, X } from "lucide-react";
-import { api, type CategorySummary, type RecentUse, type SearchResult, type Secret, type SecretType } from "../api";
+import { api, dateLabel, type CategorySummary, type RecentUse, type SearchResult, type Secret, type SecretType } from "../api";
 import { isUnder, leaf } from "../categoryTree";
 import { IconView, IS_MAC, SecretIcon, shortcut } from "./ui";
 import { PAGE_PURPOSE, TAGLINE } from "./TopBar";
 import FolderEgress from "./FolderEgress";
 import type { Run } from "../App";
+import { folderDates, saveSort, savedSort, SORTS, sortSecrets, type SortKey } from "../dates";
+
 
 /** "home", "cat:PATH", "activity", "security", or "settings" — the top-level view. */
 export type View = string;
@@ -69,6 +71,7 @@ export default function HomeView(props: {
   // Select mode: tick several secrets, then move them together.
   const [selecting, setSelecting] = useState(false);
   const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [sort, setSort] = useState<SortKey>(savedSort);
   const { query, secrets, categories } = props;
   const searching = !!query.trim();
   const folderView = props.view.startsWith("cat:") ? props.view.slice(4) : null;
@@ -117,8 +120,8 @@ export default function HomeView(props: {
     [searching, categories, secrets, query],
   );
   const folderKeys = useMemo(
-    () => (folderView ? secrets.filter((s) => s.category != null && isUnder(s.category, folderView)) : []),
-    [folderView, secrets],
+    () => (folderView ? sortSecrets(secrets.filter((s) => s.category != null && isUnder(s.category, folderView)), sort) : []),
+    [folderView, secrets, sort],
   );
 
   // Leaving a list (another folder, a new search) ends select mode.
@@ -319,6 +322,10 @@ export default function HomeView(props: {
               <h2>{folderView}</h2>
               <span className="muted">{folderKeys.length === 1 ? "1 key" : `${folderKeys.length} keys`}</span>
               <span className="toolbar-gap" />
+              <select className="button small sort-select" value={sort} aria-label="Sort by"
+                onChange={(e) => { const k = e.target.value as SortKey; setSort(k); saveSort(k); }}>
+                {SORTS.map((o) => <option key={o.key} value={o.key}>Sort: {o.label}</option>)}
+              </select>
               {selectButton}
               <button className="button small" onClick={() => props.onManageFolder(folderView)} title="Rename, move, delete or restyle this folder on the Folders page">
                 <FolderCog size={14} /> Manage folder
@@ -332,6 +339,16 @@ export default function HomeView(props: {
                   <FolderEgress folder={f} run={props.run} onChanged={props.onCategoriesChanged} />
                 </>
               ) : null;
+            })()}
+            {folderKeys.length > 0 && (() => {
+              const d = folderDates(folderKeys);
+              return (
+                <p className="home-folder-dates muted small-text">
+                  {d.added && <>Added {d.addedBefore ? "before " : ""}{dateLabel(d.added)}</>}
+                  {d.changed && <> · Last changed {dateLabel(d.changed)}</>}
+                  {" · "}{d.used ? <>Last used {dateLabel(d.used)}</> : "No use on record"}
+                </p>
+              );
             })()}
             {selectBar}
             {folderKeys.length === 0

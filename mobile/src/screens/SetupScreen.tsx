@@ -1,17 +1,20 @@
 /**
  * A short setup, shown once right after the vault is created (and again from Settings → Set up
- * Keylo again). Three steps, each with Skip:
+ * Keylo again). Four steps, each with Skip:
  *
  * 1. Unlock with a touch: Keylo's key already takes a strong fingerprint or face as well as the
  *    screen lock, so this only makes sure the phone has one enrolled. Skipped when the phone has no
  *    such hardware.
- * 2. Fill passwords in other apps: opens the system's autofill setting, and shows whether Keylo is
+ * 2. How careful Keylo should be: Relaxed or Balanced (when it locks, when copies clear). The stricter
+ *    levels need biometrics only, so they're offered in Settings, after a backup.
+ * 3. Fill passwords in other apps: opens the system's autofill setting, and shows whether Keylo is
  *    on when the person comes back. Skipped where the phone can't autofill.
- * 3. Where your passwords are now: sync with Keylo on a computer, import from another password
+ * 4. Where your passwords are now: sync with Keylo on a computer, import from another password
  *    manager, or add the first one. Ends with a line about backups.
  *
  * Nothing here is required, and everything is in Settings afterwards.
  */
+import { LEVELS, levelOf, Shield } from '../profile';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as LocalAuthentication from 'expo-local-authentication';
@@ -28,7 +31,7 @@ import { useTheme } from '../theme';
 import { Button, Icon, type IconName } from '../ui';
 import { showAlert } from '../Dialog';
 
-type Step = 'unlock' | 'autofill' | 'passwords';
+type Step = 'unlock' | 'profile' | 'autofill' | 'passwords';
 type Bio = { hardware: boolean; enrolled: boolean; face: boolean };
 
 const IOS = Platform.OS === 'ios';
@@ -88,6 +91,7 @@ export default function SetupScreen() {
 
   const steps = useMemo<Step[]>(() => [
     ...(bio?.hardware ? (['unlock'] as const) : []),
+    'profile' as const,
     ...(autofillSupported ? (['autofill'] as const) : []),
     'passwords' as const,
   ], [bio?.hardware, autofillSupported]);
@@ -145,6 +149,30 @@ export default function SetupScreen() {
           </>
         )}
 
+        {step === 'profile' && (
+          <>
+            <Hero icon="shieldCheck" title="How careful should Keylo be?" />
+            <Para>This sets when Keylo locks and when a copied password is cleared. Balanced suits most people.</Para>
+            <View style={{ gap: 10 }}>
+              {LEVELS.filter((l) => !l.biometricsOnly).map((l) => {
+                const on = levelOf(session.settings, biometricsOnly()) === l.id;
+                return (
+                  <Pressable key={l.id} accessibilityRole="radio" accessibilityState={{ checked: on }} testID={`setup-profile-${l.id}`}
+                    onPress={() => session.saveSettings({ ...session.settings, lockAfterSeconds: l.lockAfterSeconds, clipboardClearSeconds: l.clipboardClearSeconds })}
+                    style={({ pressed }) => [styles.choice, { backgroundColor: on ? t.accentSoft : t.surface, borderColor: on ? t.accent : t.border }, pressed && { backgroundColor: t.accentSoft }]}>
+                    <Shield level={l.id} size={34} notch={t.surface} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: t.text, fontSize: 16, fontWeight: '600' }}>{l.label}</Text>
+                      <Text style={{ color: t.muted, fontSize: 14 }}>{l.sub}</Text>
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <Para small>Careful and Paranoid also let only your fingerprint or face open Keylo. Make a backup first, then pick them in Settings → Security profile.</Para>
+          </>
+        )}
+
         {step === 'autofill' && (
           <>
             <Hero icon="key" title="Fill passwords in other apps" />
@@ -192,8 +220,8 @@ export default function SetupScreen() {
         {step === 'passwords' ? (
           <Button title="Not now" kind="secondary" testID="setup-finish" onPress={() => finish()} />
         ) : (
-          <Button title={(step === 'unlock' && bio.enrolled) || (step === 'autofill' && autofill) ? 'Next' : 'Skip'}
-            kind={(step === 'unlock' && bio.enrolled) || (step === 'autofill' && autofill) ? 'primary' : 'secondary'}
+          <Button title={(step === 'unlock' && bio.enrolled) || (step === 'autofill' && autofill) || step === 'profile' ? 'Next' : 'Skip'}
+            kind={(step === 'unlock' && bio.enrolled) || (step === 'autofill' && autofill) || step === 'profile' ? 'primary' : 'secondary'}
             testID="setup-next" onPress={next} />
         )}
       </View>

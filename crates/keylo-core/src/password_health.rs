@@ -5,7 +5,10 @@
 //! Findings:
 //! - **Weak**: short, or made of few kinds of characters (an estimate of how hard it is to guess).
 //! - **Reused**: the same password in more than one secret.
-//! - **Old**: not changed in over a year.
+//! - **Old**: not changed in over a year (by the date its value last changed; for a secret from
+//!   before Keylo kept that, its last update).
+//! - **Unused**: not used in over a year, and added over a year ago (by the uses Keylo has seen).
+//!   Candidates to delete; not counted as a problem.
 //! - **No one-time codes**: a login type that can hold a two-factor setup key, without one.
 //! - **Reachable documents**: identity, card or bank secrets that agents can still use.
 //! - **Unlimited**: secrets agents can use with no limit on where they're sent or which commands get
@@ -49,6 +52,8 @@ pub struct HealthReport {
     /// Each group shares one password.
     pub reused: Vec<Vec<Finding>>,
     pub old: Vec<Finding>,
+    /// Secrets of any kind not used in over a year: candidates to delete. Not counted in `issues`.
+    pub unused: Vec<Finding>,
     pub no_codes: Vec<String>,
     pub reachable_documents: Vec<String>,
     pub unlimited: Vec<String>,
@@ -70,6 +75,14 @@ pub fn check(store: &SecretStore, types: &SecretTypeCatalog, visibility: &Visibi
     for info in store.list()? {
         if crate::links::is_linked(&info) {
             continue; // kept in another vault
+        }
+        let added = info.created_at.unwrap_or(info.updated_at).min(info.secret_changed_at.unwrap_or(info.updated_at));
+        if added < old_before && info.last_used_at.is_none_or(|u| u < old_before) {
+            let note = match info.last_used_at {
+                Some(u) => format!("Last used {} ago", age((Utc::now() - u).num_days())),
+                None => "No use on record".to_string(),
+            };
+            report.unused.push(Finding { name: info.name.clone(), field: String::new(), note });
         }
         let app_only = visibility.is_app_only(&info);
         if !app_only {
@@ -99,8 +112,9 @@ pub fn check(store: &SecretStore, types: &SecretTypeCatalog, visibility: &Visibi
             if let Some(note) = weakness(v) {
                 report.weak.push(finding(note));
             }
-            if info.updated_at < old_before {
-                let days = (Utc::now() - info.updated_at).num_days();
+            let changed = info.secret_changed_at.unwrap_or(info.updated_at);
+            if changed < old_before {
+                let days = (Utc::now() - changed).num_days();
                 report.old.push(finding(format!("Last changed {} ago", age(days))));
             }
             let hash: [u8; 32] = Sha256::digest(v.as_bytes()).into();

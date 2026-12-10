@@ -15,6 +15,7 @@ import { Button, Row } from '../ui';
 import { showAlert } from '../Dialog';
 import { when } from './BackupScreen';
 import { heldCount } from './HeldChangesScreen';
+import { LEVELS, levelOf, Shield, type Level } from '../profile';
 
 const LOCK_CHOICES = [
   { seconds: 0, label: 'Immediately' },
@@ -24,6 +25,7 @@ const LOCK_CHOICES = [
 ];
 
 const CLIP_CHOICES = [
+  { seconds: 10, label: '10 seconds' },
   { seconds: 15, label: '15 seconds' },
   { seconds: 30, label: '30 seconds' },
   { seconds: 60, label: '1 minute' },
@@ -103,8 +105,17 @@ export default function SettingsScreen() {
     session.saveSettings({ ...s, requireBiometrics: on });
   };
 
-  const toggleBiometrics = async () => {
-    const on = !strict;
+  // A security profile sets locking and copying in one choice; from Careful on it also asks to
+  // require biometrics, with the same warning as turning that on by hand.
+  const level = levelOf(s, strict);
+  const chooseLevel = (id: Level) => {
+    const l = LEVELS.find((x) => x.id === id)!;
+    session.saveSettings({ ...s, lockAfterSeconds: l.lockAfterSeconds, clipboardClearSeconds: l.clipboardClearSeconds });
+    if (l.biometricsOnly !== strict) void toggleBiometrics(l.biometricsOnly);
+  };
+
+  const toggleBiometrics = async (want?: boolean) => {
+    const on = want ?? !strict;
     if (!on) {
       showAlert('Let your passcode open Keylo?', Platform.OS === 'ios'
         ? 'Keylo will open with Face ID, Touch ID or your passcode. Confirm with Face ID or Touch ID to change it.'
@@ -206,6 +217,22 @@ export default function SettingsScreen() {
         )}
         </>
       )}
+      <Group title="SECURITY PROFILE" footer={level
+        ? 'Sets locking, copying and biometrics in one choice. Change one of them below and your profile becomes Custom. Keylo on your computer has its own profile.'
+        : 'Custom: your own mix of the settings below. Pick a level to set them all at once.'}>
+        {LEVELS.map((l, i) => (
+          <Pressable key={l.id} testID={`profile-${l.id}`} accessibilityRole="radio" accessibilityState={{ checked: level === l.id }}
+            onPress={() => level !== l.id && chooseLevel(l.id)}
+            style={({ pressed }) => [styles.row, { gap: 12 }, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border }, pressed && { backgroundColor: t.accentSoft }]}>
+            <Shield level={l.id} size={28} notch={t.surface} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: t.text, fontSize: 16, fontWeight: level === l.id ? '700' : '400' }}>{l.label}</Text>
+              <Text style={{ color: t.muted, fontSize: 13 }}>{l.sub}</Text>
+            </View>
+            {level === l.id && <Text style={{ color: t.accent, fontSize: 18, fontWeight: '700' }}>✓</Text>}
+          </Pressable>
+        ))}
+      </Group>
       <Group title="LOCKING AND COPYING" footer={`Keylo locks when it's been off the screen this long, even if you don't come back to it${Platform.OS === 'ios' ? ', and as soon as iOS pauses it in the background' : ''}. You unlock again with your ${strict ? 'fingerprint or face' : 'fingerprint, face or screen lock'}. A copied password or code is removed from the clipboard after its time, if it's still there, and never goes to your other devices.`}>
         <SelectRow first testID="lock-after" label="Lock Keylo" value={s.lockAfterSeconds}
           options={LOCK_CHOICES.map((c) => ({ value: c.seconds, label: c.label }))}

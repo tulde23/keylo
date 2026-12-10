@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { PAGE_PURPOSE } from "./TopBar";
-import { Check, Clock, Fingerprint, Folder, FolderSync, Globe, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Settings2, Shapes, ShieldCheck, ShieldOff, Stethoscope, Terminal, TerminalSquare, type LucideIcon } from "lucide-react";
+import { ShieldHalf, LockKeyhole, Check, Clock, Fingerprint, Folder, FolderSync, Globe, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Settings2, Shapes, ShieldCheck, ShieldOff, Stethoscope, Terminal, TerminalSquare, type LucideIcon } from "lucide-react";
 import InfoTip from "./InfoTip";
-import { api, type CategorySummary, type ClaudeStatus, type AccessKey, type AppInfo, type ChangePolicy, type KeyInput, type KeyScope, type Secret, type SecretType, type Settings } from "../api";
+import { api, type SecurityProfile, type CategorySummary, type ClaudeStatus, type AccessKey, type AppInfo, type ChangePolicy, type KeyInput, type KeyScope, type Secret, type SecretType, type Settings } from "../api";
 import { buildCategoryTree, isUnder, visibleNodes } from "../categoryTree";
 import TypesSection from "./TypesSection";
 import BackupSection from "./BackupSection";
@@ -17,13 +17,16 @@ import DiagnosticsSection from "./DiagnosticsSection";
 import AccessKeysSection from "./AccessKeysSection";
 import AboutSection from "./AboutSection";
 import CommandLineSection from "./CommandLineSection";
+import SecurityProfileSection from "./SecurityProfileSection";
+import { showsAgents, showsDeveloper } from "../profile";
 import type { Run } from "../App";
 import { Drawer, IconTile, Modal, NumberTile, SecretIcon, useToast } from "./ui";
 
-type Tab = "general" | "appearance" | "agents" | "types" | "vaults" | "browser" | "sync" | "headless" | "command" | "backup" | "diagnostics" | "help" | "about";
+type Tab = "profile" | "general" | "appearance" | "agents" | "types" | "vaults" | "browser" | "sync" | "headless" | "command" | "backup" | "diagnostics" | "help" | "about";
 
 const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
-  { id: "general", label: "General", icon: Settings2 },
+  { id: "profile", label: "Security profile", icon: ShieldHalf },
+  { id: "general", label: "Passphrase & unlock", icon: LockKeyhole },
   { id: "appearance", label: "Appearance", icon: Palette },
   { id: "agents", label: "Access keys", icon: KeyRound },
   { id: "types", label: "Secret types", icon: Shapes },
@@ -61,8 +64,22 @@ export default function SettingsView(props: {
 }) {
   const { info, run } = props;
   // Command line is macOS's: elsewhere the installer puts keylo on your PATH.
-  const tabs = TABS.filter((t) => t.id !== "command" || info.platform === "macOS");
-  const [tab, setTab] = useState<Tab>(props.initialTab ?? "general");
+  // "How will you use Keylo?" leaves out what it refuses: access keys without agents; vault links,
+  // headless access and the command line without developer keys.
+  const [profile, setProfile] = useState<SecurityProfile | null>(null);
+  const [score, setScore] = useState<number | null>(null);
+  const usage = profile?.usage ?? "all";
+  // Passphrase & unlock: the master passphrase exists on Windows and macOS only.
+  const onPlatform = TABS.filter((t) => (t.id !== "command" || info.platform === "macOS")
+    && (t.id !== "general" || info.platform === "Windows" || info.platform === "macOS"));
+  const tabs = onPlatform.filter((t) => (t.id !== "agents" || showsAgents(usage))
+    && (!["vaults", "headless", "command"].includes(t.id) || showsDeveloper(usage)));
+  const hiddenTabs = onPlatform.length - tabs.length;
+  const [tab, setTab] = useState<Tab>(props.initialTab ?? "profile");
+  const loadProfile = () => {
+    api.securityProfile().then(setProfile).catch(() => {});
+    api.securityPosture().then((r) => setScore(r.score)).catch(() => {});
+  };
   const toast = useToast();
   const [saved, setSaved] = useState<Settings | null>(null);
   const [draft, setDraft] = useState<Settings | null>(null);
@@ -76,6 +93,7 @@ export default function SettingsView(props: {
   const loadKeys = () => run(api.keys).then((k) => k && setKeys(k));
   useEffect(() => {
     run(api.settings).then((s) => { if (s) { setSaved(s); setDraft(s); } });
+    loadProfile();
     loadKeys();
     loadClaude();
   }, []);
@@ -90,6 +108,7 @@ export default function SettingsView(props: {
     api.keys().then(setKeys).catch(() => {});
     loadClaude();
     api.settings().then((s) => { if (!dirtyNow.current) { setSaved(s); setDraft(s); } }).catch(() => {});
+    loadProfile();
   }, [props.version]); // eslint-disable-line react-hooks/exhaustive-deps
   const saveSettings = async () => {
     if (!draft) return;
@@ -98,6 +117,7 @@ export default function SettingsView(props: {
       setSaved(s);
       setDraft(s);
       toast("Settings saved.");
+      loadProfile();
       await props.onSettingsSaved();
     }
   };
@@ -125,6 +145,7 @@ export default function SettingsView(props: {
             <t.icon size={16} /> {t.label}
           </button>
         ))}
+        {hiddenTabs > 0 && <p className="muted small-text settings-hidden-note">{hiddenTabs === 1 ? "1 section is" : `${hiddenTabs} sections are`} left out by "How will you use Keylo?"</p>}
       </nav>
       <div className="settings-main">
       <header className="settings-header">
@@ -136,11 +157,21 @@ export default function SettingsView(props: {
       </header>
       <div className="settings-content" role="tabpanel" aria-label={TABS.find((t) => t.id === tab)?.label}>
 
+      {tab === "profile" && (
+        <SecurityProfileSection profile={profile} verifierName={info.verifierName} score={score} run={run}
+          onChanged={async (p) => {
+            setProfile(p);
+            const s = await api.settings().catch(() => null);
+            if (s) { setSaved(s); setDraft(s); }
+            api.securityPosture().then((r) => setScore(r.score)).catch(() => {});
+            await props.onSettingsSaved();
+          }} />
+      )}
       {tab === "general" && <VaultSecuritySection run={run} platform={info.platform} verifierName={info.verifierName} />}
-      {tab === "general" && (
+      {tab === "profile" && (
       <section className="card critical">
-        <h2 className="critical-title"><Fingerprint size={18} aria-hidden /> Identity check</h2>
-        <p className="muted">When Keylo asks for {info.verifierName}. Changing these asks for it too.</p>
+        <h2 className="critical-title"><Fingerprint size={18} aria-hidden /> Fine-tune: identity check</h2>
+        <p className="muted">When Keylo asks for {info.verifierName}. Changing these asks for it too, and makes your profile Custom.</p>
         {draft && (
           <div className="form">
             <fieldset className="choice-tiles">
@@ -189,18 +220,6 @@ export default function SettingsView(props: {
               <input type="checkbox" role="switch" className="switch" checked={!!draft.shortcutsStartWithoutAsking}
                 onChange={(e) => setDraft({ ...draft, shortcutsStartWithoutAsking: e.target.checked })} />
             </label>
-            <label className="switch-row">
-              <span className="switch-text">
-                <strong>Keep activity on this device</strong>
-                <small className="muted">
-                  {draft.activityLocalOnly
-                    ? "Your other devices don't see what happens here, and what this device already shared is taken out of the sync folder. It still shows theirs."
-                    : "When you sync, your other devices see this device's activity under All devices, encrypted so only your devices can read it."}
-                </small>
-              </span>
-              <input type="checkbox" role="switch" className="switch" checked={!!draft.activityLocalOnly}
-                onChange={(e) => setDraft({ ...draft, activityLocalOnly: e.target.checked })} />
-            </label>
             <div className="form-actions">
               <button className="button" disabled={!dirty} onClick={() => setDraft(saved)}>Undo</button>
               <button className="button primary" disabled={!dirty} onClick={saveSettings}>Save</button>
@@ -224,6 +243,28 @@ export default function SettingsView(props: {
       {tab === "browser" && <BrowserSection run={run} verifierName={info.verifierName} />}
 
       {tab === "sync" && <SyncSection run={run} verifierName={info.verifierName} />}
+      {tab === "sync" && draft && (
+        <section className="card" aria-label="Shared activity">
+          <div className="form">
+            <label className="switch-row">
+              <span className="switch-text">
+                <strong>Keep activity on this device</strong>
+                <small className="muted">
+                  {draft.activityLocalOnly
+                    ? "Your other devices don't see what happens here, and what this device already shared is taken out of the sync folder. It still shows theirs."
+                    : "When you sync, your other devices see this device's activity under All devices, encrypted so only your devices can read it."}
+                </small>
+              </span>
+              <input type="checkbox" role="switch" className="switch" checked={!!draft.activityLocalOnly}
+                onChange={(e) => setDraft({ ...draft, activityLocalOnly: e.target.checked })} />
+            </label>
+            <div className="form-actions">
+              <button className="button" disabled={!dirty} onClick={() => setDraft(saved)}>Undo</button>
+              <button className="button primary" disabled={!dirty} onClick={saveSettings}>Save</button>
+            </div>
+          </div>
+        </section>
+      )}
 
       {tab === "headless" && <HeadlessSection run={run} secrets={props.secrets} verifierName={info.verifierName} />}
 
@@ -313,6 +354,14 @@ export function KeyEditor(props: {
   const [names, setNames] = useState<string[]>(e?.secrets ?? []);
   const [expires, setExpires] = useState<string>("");
   const [changes, setChanges] = useState<ChangePolicy>(e?.changes ?? "allow");
+  // A new key starts from the security profile's defaults for new keys.
+  useEffect(() => {
+    if (e) return;
+    api.securityProfile().then((p) => {
+      setChanges(p.current.newKeyChanges);
+      if (p.current.newKeyExpiryDays) setExpires(String(p.current.newKeyExpiryDays));
+    }).catch(() => {});
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = async () => {
     const input: KeyInput = { name, scope, categories: cats, secrets: names, expiresDays: expires ? Number(expires) : null, changes };

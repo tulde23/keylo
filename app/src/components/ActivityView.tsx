@@ -71,7 +71,9 @@ function toEntry(row: AuditRow, i: number): Entry {
     : kind === "other" ? (via === "phone" ? "Phone" : row.via || "Keylo")
     : row.key ?? "A tool";
   const program = (row.chain[0] ?? "").replace(/\(\d+\)$/, "").trim();
-  const verb = VERBS[row.operation] ?? row.operation;
+  // "refused: agents off (passwords)": a try that "How will you use Keylo?" leaves out.
+  const refused = /^refused: (.+) off \((\w+)\)$/.exec(row.operation);
+  const verb = refused ? `Refused, since ${refused[1]} ${refused[1].startsWith("the ") ? "is" : "are"} turned off:` : VERBS[row.operation] ?? row.operation;
   return { i, row, t: new Date(row.time).getTime(), kind, change, actor, program, verb };
 }
 

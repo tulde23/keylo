@@ -288,6 +288,12 @@ kbd { font-size: 11px; border: 1px solid var(--border); border-radius: 4px; padd
 .code-line { display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); }
 .code-line code { flex: 1; overflow-x: auto; white-space: nowrap; }
 .meta { color: var(--muted); font-size: 12px; margin-top: 18px; }
+/* A secret's dates, under its details: four small label/value pairs in a row that wraps. */
+.secret-dates { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 16px; margin: 22px 0 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.secret-dates > div { min-width: 0; }
+.secret-dates dt { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+.secret-dates dd { margin: 2px 0 0; font-size: 13px; }
+.secret-dates + .meta { margin-top: 8px; }
 
 /* ------------------------------------------------------------------ pages */
 .page { overflow-y: auto; padding: 28px 36px; display: flex; flex-direction: column; gap: 16px; }
@@ -2691,3 +2697,145 @@ body, .detail-pane, .list-pane, .home, .page, .agents-view { background-image: v
 .import-folders { list-style: none; margin: 0 0 0 24px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .import-folders li { display: grid; grid-template-columns: auto minmax(0, 220px) 1fr; gap: 8px; align-items: center; }
 .import-folders li.off input[type="text"] { opacity: 0.55; }
+
+/* A folder's list on the Secrets page: its sort menu and its dates. */
+.sort-select { width: auto; }
+.home-folder-dates { margin: 4px 0 10px; }
+
+/* A secret beside the Secrets list (wide windows): resizable from its left edge. */
+.main.with-rail > .detail-dock { flex: 0 0 auto; }
+.detail-dock {
+  position: relative; display: flex; flex-direction: column; min-width: 0; height: 100%;
+  border-left: 1px solid var(--border); background: var(--bg);
+  animation: dock-in 0.14s ease-out;
+}
+.detail-dock .detail-pane { flex: 1; padding: 24px 26px; }
+.detail-dock .detail-pane > * { max-width: none; }
+.detail-dock .detail-close { position: absolute; top: 12px; right: 12px; z-index: 2; }
+.dock-resizer {
+  position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; z-index: 3;
+  cursor: col-resize; touch-action: none;
+}
+.dock-resizer::after {
+  content: ""; position: absolute; left: 3px; top: 0; bottom: 0; width: 2px;
+  background: transparent; transition: background 0.12s;
+}
+.dock-resizer:hover::after, .dock-resizer:focus-visible::after { background: var(--accent); }
+.dock-resizer:focus-visible { outline: none; }
+body.resizing { cursor: col-resize; user-select: none; }
+@keyframes dock-in { from { opacity: 0.4; transform: translateX(12px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .detail-dock { animation: none; } }
+
+/* The security profile's shield (components/Shield.tsx): each level's color, lighter in dark mode;
+   the notches are cut out in white, or in the background in dark mode. */
+:root { --lvl-relaxed: #16a34a; --lvl-balanced: #2563eb; --lvl-careful: #ea580c; --lvl-paranoid: #dc2626; --lvl-custom: #8a8494; --shield-notch: #ffffff; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-mode="light"]) { --lvl-relaxed: #4ade80; --lvl-balanced: #60a5fa; --lvl-careful: #fb923c; --lvl-paranoid: #f87171; --lvl-custom: #a8a2b4; --shield-notch: var(--bg); }
+}
+:root[data-mode="dark"] { --lvl-relaxed: #4ade80; --lvl-balanced: #60a5fa; --lvl-careful: #fb923c; --lvl-paranoid: #f87171; --lvl-custom: #a8a2b4; --shield-notch: var(--bg); }
+.shield { flex: none; }
+.shield-relaxed { --lvl: var(--lvl-relaxed); }
+.shield-balanced { --lvl: var(--lvl-balanced); }
+.shield-careful { --lvl: var(--lvl-careful); }
+.shield-paranoid { --lvl: var(--lvl-paranoid); }
+.shield-custom { --lvl: var(--lvl-custom); }
+.shield-body { fill: var(--lvl); }
+.shield-notch rect, .shield-mark circle { fill: var(--shield-notch); }
+.shield-mark path { stroke: var(--shield-notch); }
+/* A level's color as text and as a soft tint, for the pieces around a shield. */
+.lvl-relaxed { --lvl: var(--lvl-relaxed); } .lvl-balanced { --lvl: var(--lvl-balanced); } .lvl-careful { --lvl: var(--lvl-careful); }
+.lvl-paranoid { --lvl: var(--lvl-paranoid); } .lvl-custom { --lvl: var(--lvl-custom); }
+
+/* Settings → Security profile. */
+.profile-card { display: flex; flex-direction: column; gap: 14px; }
+.profile-head { display: flex; align-items: center; gap: 16px; }
+.profile-head-text { flex: 1; min-width: 0; }
+.profile-name { font-size: 18px; font-weight: 650; }
+.profile-score { text-align: right; }
+.profile-score b { font-size: 18px; color: var(--text); }
+.profile-custom { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; border: 1px dashed var(--lvl-custom); background: var(--bg); font-size: 13px; }
+.profile-custom .button { margin-left: auto; flex: none; }
+.lvl-text { color: var(--lvl); }
+.profile-levels { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.profile-level { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); text-align: left; cursor: pointer; }
+.profile-level span { display: flex; flex-direction: column; min-width: 0; }
+.profile-level small { font-size: 12px; }
+.profile-level:hover { border-color: var(--lvl); }
+.profile-level.on { border: 2px solid var(--lvl); padding: 9px 11px; background: color-mix(in srgb, var(--lvl) 10%, var(--surface)); cursor: default; }
+.profile-table { width: 100%; border-collapse: collapse; font-size: 13px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.profile-table td { padding: 7px 12px; border-bottom: 1px solid var(--border); }
+.profile-table td:last-child { text-align: right; font-weight: 600; }
+.profile-table tr:last-child td { border-bottom: 0; }
+.profile-table tr.changed td { background: var(--bg); }
+.usage-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.usage-choice { display: flex; flex-direction: column; gap: 3px; text-align: left; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
+.usage-choice small { font-size: 12px; }
+.usage-choice:hover { border-color: var(--accent); }
+.usage-choice.on { border: 2px solid var(--accent); padding: 11px 13px; background: var(--accent-soft); cursor: default; }
+.settings-hidden-note { margin: 10px 10px 0; }
+@media (max-width: 900px) { .profile-levels, .usage-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* The security profile in the footer, and the card it opens. */
+.footer-profile-wrap { position: relative; display: inline-flex; }
+.footer-profile { display: inline-flex; align-items: center; gap: 5px; border: 0; background: none; padding: 1px 7px; border-radius: 5px; font: inherit; font-weight: 600; color: color-mix(in srgb, var(--lvl) 80%, var(--text)); cursor: pointer; white-space: nowrap; }
+.footer-profile:hover { background: var(--row-hover); }
+.profile-pop { position: absolute; right: 0; bottom: calc(100% + 8px); width: 340px; z-index: 70; display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); box-shadow: var(--shadow, 0 10px 40px rgba(20,20,40,0.18)); font-size: 13px; }
+.profile-pop p { margin: 0; }
+.profile-pop-head { display: flex; align-items: center; gap: 8px; }
+.profile-pop-head span { margin-left: auto; }
+.profile-pop-actions { display: flex; gap: 8px; }
+
+/* First-run setup (components/SetupWizard.tsx). */
+.setup-backdrop { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 24px; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(6px); }
+.setup-card { width: min(900px, 100%); max-height: calc(100vh - 48px); overflow: auto; box-sizing: border-box; display: flex; flex-direction: column; gap: 22px; padding: 32px 40px; border-radius: 16px; border: 1px solid var(--border); background: var(--surface); box-shadow: 0 10px 40px rgba(20,20,40,0.14); }
+.setup-card h1 { margin: 0; font-size: 26px; font-weight: 650; }
+.setup-card p { margin: 0; }
+.setup-steps { display: flex; gap: 6px; }
+.setup-steps span { height: 4px; flex: 1; border-radius: 2px; background: var(--border); }
+.setup-steps span.on { background: var(--accent); }
+.setup-center { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 14px; padding: 18px 0 6px; }
+.setup-center > p { max-width: 520px; font-size: 15px; }
+.setup-list { margin: 0; padding-left: 20px; text-align: left; display: flex; flex-direction: column; gap: 6px; }
+.setup-row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.setup-body { display: flex; flex-direction: column; gap: 16px; }
+.setup-body > p.muted:first-of-type { font-size: 15px; }
+.setup-usages { display: flex; flex-direction: column; gap: 10px; }
+.setup-usages .usage-choice { padding: 14px 16px; }
+.setup-usages .usage-choice.on { padding: 13px 15px; }
+.setup-usages .usage-choice b { font-size: 15px; }
+.setup-usages .usage-choice small { font-size: 13px; }
+.setup-slider-wrap { display: flex; gap: 36px; align-items: center; }
+.setup-shield { width: 190px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
+.setup-shield b { font-size: 22px; }
+.setup-slider-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 18px; }
+.setup-slider { display: flex; flex-direction: column; gap: 8px; }
+.setup-track, .setup-stops { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.setup-track span { height: 8px; border-radius: 4px; background: var(--border); }
+.setup-track span.on { background: var(--lvl); }
+.setup-stop { height: 44px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.setup-stop:hover { border-color: var(--lvl); }
+.setup-stop.on { border: 2px solid var(--lvl); background: color-mix(in srgb, var(--lvl) 12%, var(--surface)); color: color-mix(in srgb, var(--lvl) 75%, var(--text)); }
+.setup-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 28px; }
+.setup-rows div { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; border-bottom: 1px solid var(--border); padding: 5px 0; }
+.setup-rows div.changed b { color: color-mix(in srgb, var(--lvl) 75%, var(--text)); }
+.setup-nav { display: flex; justify-content: space-between; }
+.setup-pill { padding: 6px 12px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 13px; }
+.setup-pill.lvl { background: color-mix(in srgb, var(--lvl) 12%, var(--surface)); color: color-mix(in srgb, var(--lvl) 75%, var(--text)); }
+@media (max-width: 760px) { .setup-slider-wrap { flex-direction: column; } .setup-rows { grid-template-columns: 1fr; } }
+
+/* "Pick a security profile", for someone already using Keylo (start page). */
+.pick-card { width: min(760px, 100%); box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); box-shadow: 0 6px 24px rgba(20,20,40,0.08); text-align: left; }
+.pick-head { display: flex; gap: 14px; align-items: flex-start; }
+.pick-head > div { flex: 1; }
+.pick-head h2 { margin: 0; font-size: 17px; font-weight: 650; }
+.pick-head p { margin: 4px 0 0; font-size: 13.5px; }
+.pick-diff { display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; border-radius: 10px; background: var(--bg); font-size: 13px; }
+.pick-diff div { display: flex; justify-content: space-between; gap: 12px; }
+.pick-options { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.pick-option { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
+.pick-option b { font-size: 13px; }
+.pick-option small { font-size: 11.5px; }
+.pick-option.on { border: 2px solid var(--accent); padding: 9px 5px; background: var(--accent-soft); }
+.pick-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: 12px; }
+.pick-foot .spacer { flex: 1; }
+.pick-subhead { margin: 2px 0 -4px; font-size: 14px; font-weight: 600; }

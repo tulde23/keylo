@@ -431,6 +431,7 @@ impl Vault {
         let values: BTreeMap<String, String> = types::read_fields(&t, &secret.info, &secret.value, false).into_iter().collect();
         let pick = |kind: CoreKind| t.fields.iter().filter(|f| f.kind == kind).find_map(|f| values.get(&f.id).filter(|v| !v.is_empty()).cloned());
         let password = pick(CoreKind::Password).map(Zeroizing::new);
+        self.note_read("fill", &name);
         Ok(AutofillValues { username: pick(CoreKind::Username).or_else(|| secret.info.username.clone()), password: password.map(|p| p.to_string()) })
     }
 
@@ -469,6 +470,7 @@ impl Vault {
             return Err(KeyloError::Failed { message: format!("'{name}' has no card number to fill.") });
         }
         let expiry = get("expiry").as_deref().and_then(split_expiry);
+        self.note_read("fill", &name);
         Ok(AutofillCard {
             number,
             cardholder: get("cardholder").or_else(|| secret.info.username.clone()),

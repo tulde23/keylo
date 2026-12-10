@@ -20,6 +20,8 @@ title.
 
 - **Secrets**: find, add and use your secrets.
 - **Folders**: organize secrets and set rules for each folder. See [Folders](#folders) below.
+- **Agents** and **Apps** show when [How will you use Keylo?](/docs/security-profile/#how-will-you-use-keylo)
+  is set to everything (the default).
 - **Agents**: choose what AI agents can use, and run them in a sandbox. Connect AI apps, manage
   their access keys and sandboxes, and see or stop the Keylo programs running on this computer. See
   [Connect your AI apps](/docs/connect-agents/).
@@ -44,14 +46,22 @@ again, and Keylo remembers your choice. Filtering shows every match. Subfolders 
 one with its arrow, or with the Right arrow key. Pinned folders come first. Right-click a folder for
 **Manage…** (opens it on the Folders page), **Add a sub-folder**, **Rename** and **Pin to the top**.
 
-With a folder open, **New** files the new secret in that folder; you can still change it.
+With a folder open, **New** files the new secret in that folder; you can still change it. **Sort**
+orders its secrets by name, last used, newest, oldest password or recently updated. Keylo remembers
+your choice. Under the folder's name are its dates: when its first secret was added, when something
+in it last changed, and when one was last used.
 **Manage folder** opens it on the Folders page.
 
-Choose a secret to open its details. From there you can:
+Choose a secret to open its details. In a wide window they show in a panel beside the list, so you
+can choose another secret without closing them. Drag the panel's left edge to make it wider or
+narrower; Keylo remembers the width. Double-click the edge to reset it, and press Esc to close the
+panel. In a narrower window, the details slide in over the list. From the details you can:
 
 - copy the main value or any field (the clipboard clears itself after 30 seconds);
 - show values, edit, pin, move, push to another vault, or delete;
 - click its icon to change its icon and color;
+- see when it was added, when its password last changed, and when it was last used (see
+  [Dates](/docs/organize/#dates));
 - copy ready-made `keylo run` commands under **Use it in a command**.
 
 ## Folders
@@ -130,8 +140,10 @@ sure?" first.
 ## The footer
 
 The footer shows how many secrets and folders you have, how many were used today, and the
-[sync status](/docs/sync/#the-sync-status). Choose the folder count to open the Folders page. On the right are the version (opens **About**) and your
-security score (opens **Security**).
+[sync status](/docs/sync/#the-sync-status). Choose the folder count to open the Folders page. On the right are the version (opens **About**), your
+[security profile](/docs/security-profile/) as a colored shield, and your security score (opens
+**Security**). Choose the profile for a short summary; when it's Custom, it shows what differs and
+offers to go back to the closest level.
 
 ## Security
 
@@ -142,8 +154,8 @@ The **Security** page has six sections, listed down the left side. Score, Setup,
   `keylo audit` shows the same score in a terminal.
 - **Setup**: each setting behind the score, with a **Learn more** explanation.
 - **Passwords**: checks every saved password for weak, reused and old ones (not changed in over a
-  year), and lists logins without one-time codes, ID documents agents can reach, and secrets agents
-  can use with no limits. It runs on this device and sends nothing anywhere. It asks for your
+  year), and lists logins without one-time codes, ID documents agents can reach, secrets agents
+  can use with no limits, and secrets you haven't used in over a year. It runs on this device and sends nothing anywhere. It asks for your
   identity check first, because it reads every password.
 - **Doctor**: finds secrets saved more than once, out-of-date copies, and look-alikes that are
   different accounts, and helps you combine or rename them. See [Doctor](/docs/doctor/).
@@ -184,12 +196,13 @@ The **Security** page has six sections, listed down the left side. Score, Setup,
 
 | Tab | What's there |
 |---|---|
-| General | The master passphrase and what it does to your score, when to check it's you, session length, how long changes from the keylo command go through without asking, clipboard timeout, how long to keep the activity log, and **Keep activity on this device** (don't [share it with your other devices](/docs/sync/#shared-activity)) |
+| Security profile | Your [security profile](/docs/security-profile/) (Relaxed to Paranoid) and what it sets, **How will you use Keylo?**, and under **Fine-tune**: when to check it's you, session length, how long changes from the keylo command go through without asking, clipboard timeout, how long to keep the activity log, and whether shortcuts start apps without asking |
+| Passphrase & unlock (Windows, macOS) | The master passphrase and what it does to your score, and unlocking with Windows Hello or Touch ID instead of typing it |
 | Appearance | Light, dark or match your system, and one of ten color themes. With [sync](/docs/sync/), the color theme applies on all your devices; light or dark stays per device. |
 | Access keys | Keys that let agents use secrets, and how keys work |
 | Secret types | Your own types, icons and colors for built-in ones, and which types are [app only](/docs/app-only/) |
 | Vault providers | Connect 1Password or AWS, and set up AWS environments |
-| Sync | [Sync your devices](/docs/sync/) |
+| Sync | [Sync your devices](/docs/sync/), and **Keep activity on this device** (don't [share it with your other devices](/docs/sync/#shared-activity)) |
 | Headless access | Secrets and folders you publish for servers, WSL, containers and SSH sessions. See [Servers, WSL and containers](/docs/servers-and-containers/) |
 | Command line (macOS) | Whether the `keylo` command is on your PATH, and **Install the keylo command** or **Remove**. See [Install](/docs/install/#macos) |
 | Backup & import | Backups, and importing or exporting passwords |

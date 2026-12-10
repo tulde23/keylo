@@ -1,9 +1,11 @@
+import { PickProfileCard, SetupWizard } from "./components/SetupWizard";
+import { setupDismissed } from "./profile";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { refreshAppearance } from "./theme";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { api, LOCKED, message, type AppInfo, type CategorySummary, type PostureReport, type RecentUse, type Secret, type SecretType, type Status } from "./api";
+import { api, LOCKED, message, type SecurityProfile, type AppInfo, type CategorySummary, type PostureReport, type RecentUse, type Secret, type SecretType, type Status } from "./api";
 import FolderRail from "./components/FolderRail";
 import FoldersView, { type FoldersFocus } from "./components/FoldersView";
 import ImportPanel from "./components/ImportPanel";
@@ -14,6 +16,7 @@ import VaultUnlock from "./components/VaultUnlock";
 import VaultLoading from "./components/VaultLoading";
 import HomeView, { type View } from "./components/HomeView";
 import SecretDetail from "./components/SecretDetail";
+import DetailDock, { useDockable } from "./components/DetailDock";
 import SecretEditor from "./components/SecretEditor";
 import SettingsView from "./components/SettingsView";
 import { pendingText } from "./components/SyncSection";
@@ -54,6 +57,7 @@ function Shell() {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
   const [secrets, setSecrets] = useState<Secret[]>([]);
+  const [setupClosed, setSetupClosed] = useState(setupDismissed());
   const [types, setTypes] = useState<SecretType[]>([]);
   const [recent, setRecent] = useState<RecentUse[]>([]);
   const [todayUses, setTodayUses] = useState(0);
@@ -72,9 +76,12 @@ function Shell() {
   const [importing, setImporting] = useState<string[] | null>(null);
   const [linking, setLinking] = useState(false);
   const [posture, setPosture] = useState<PostureReport | null>(null);
-  // Which settings section to open on. The gear opens "general"; the footer version opens "about".
-  const [settingsTab, setSettingsTab] = useState<"general" | "about" | "sync" | "headless">("general");
-  const openSettings = (tab: "general" | "about" | "sync" | "headless") => { setSettingsTab(tab); setView("settings"); setQuery(""); setSelected(null); };
+  // Which settings section to open on. The gear opens "profile"; the footer version opens "about".
+  const [settingsTab, setSettingsTab] = useState<"profile" | "general" | "about" | "sync" | "headless">("profile");
+  // The security profile and how you use Keylo: the footer chip, the setup wizard, and which pages show.
+  const [profile, setProfile] = useState<SecurityProfile | null>(null);
+  const usage = profile?.usage ?? "all";
+  const openSettings = (tab: "profile" | "general" | "about" | "sync" | "headless") => { setSettingsTab(tab); setView("settings"); setQuery(""); setSelected(null); };
   const [securityTab, setSecurityTab] = useState<SecurityTab>("score");
   const showSecurity = (tab: SecurityTab = "score") => { setSecurityTab(tab); setView("security"); setQuery(""); setSelected(null); };
   // Activity, opened from another page with a search already in it (an app's name, say).
@@ -88,6 +95,8 @@ function Shell() {
   // False from unlock until the first load finishes, so a slow vault (e.g. just after a reinstall)
   // shows a splash instead of flashing an empty "no secrets" screen.
   const [loaded, setLoaded] = useState(false);
+  // First run on an empty vault: the wizard. Someone already using Keylo: a card on the start page.
+  const setup = !profile || profile.setUp || setupClosed || !loaded ? null : secrets.length === 0 ? "wizard" : "card";
   // Just after the first load: the splash stays on top of the app for a moment, fading out.
   const [introLeaving, setIntroLeaving] = useState(false);
 
@@ -195,9 +204,15 @@ function Shell() {
   }, [dataVersion]);
   // The footer's security badge: (re)load the posture when unlocked and whenever Keylo's data changes.
   useEffect(() => {
-    if (status?.unlocked) api.securityPosture().then(setPosture).catch(() => {});
-    else setPosture(null);
+    if (status?.unlocked) {
+      api.securityPosture().then(setPosture).catch(() => {});
+      api.securityProfile().then(setProfile).catch(() => {});
+    } else setPosture(null);
   }, [status?.unlocked, dataVersion]);
+  // Pages the usage choice leaves out aren't shown; leave one if it's open.
+  useEffect(() => {
+    if (usage !== "all" && (view === "agents" || view === "apps")) setView("home");
+  }, [usage, view]);
   // Locking leaves Settings; unlocking starts back at the secrets (and shows the splash again).
   useEffect(() => {
     if (status && !status.unlocked) {
@@ -321,6 +336,9 @@ function Shell() {
   }, [categories]);
 
   const current = secrets.find((s) => s.name === selected) ?? null;
+  // A wide window shows a secret beside the Secrets list (DetailDock) instead of over it.
+  const dockable = useDockable();
+  const closeDetail = useCallback(() => setSelected(null), []);
 
   // Immediate pin/unpin: flip local state now, persist in the background, roll back if it fails.
   const togglePin = (name: string, pinned: boolean) => {
@@ -384,6 +402,26 @@ function Shell() {
     setSelected(null);
   };
   const isSecretsView = view === "home" || view === "all" || view.startsWith("cat:") || view.startsWith("type:");
+  // On the Secrets page of a wide window, a secret shows beside the list; elsewhere, over it.
+  const docked = dockable && isSecretsView;
+  const detail = current && (
+    <SecretDetail
+      key={current.name}
+      secret={current}
+      type={typeOf(current)}
+      category={categoryOf(current)}
+      info={info}
+      run={run}
+      autoRefreshCodes={status.mode !== "always"}
+      usage={usage}
+      onEdit={(values) => setEditing({ secret: current, values })}
+      onMove={() => setMoving({ kind: "secrets", names: [current.name] })}
+      onChanged={async (name) => {
+        await run(refresh);
+        setSelected(name === undefined ? current.name : name);
+      }}
+    />
+  );
   const railFolder = view.startsWith("cat:") ? view.slice(4) : null;
   const newSecret = () => setEditing({ secret: null, values: null, folder: railFolder ?? undefined });
   const selectFolder = (path: string | null) => {
@@ -410,7 +448,7 @@ function Shell() {
     lock,
     activity: () => showSecurity("activity"),
     security: () => showSecurity(),
-    settings: () => openSettings("general"),
+    settings: () => openSettings("profile"),
     allow: async (name, host) => {
       const s = secrets.find((x) => x.name === name);
       if (!s) return;
@@ -427,6 +465,7 @@ function Shell() {
     <>
     <div className="shell">
       <TopBar
+        usage={usage}
         onHome={() => { setView("home"); setQuery(""); setSelected(null); }}
         homeActive={isSecretsView}
         onFolders={() => openFolders(view === "folders" ? foldersSel : railFolder ?? "")}
@@ -437,7 +476,7 @@ function Shell() {
           if (picked?.length) addImports(picked);
         }}
         onLink={() => setLinking(true)}
-        onSettings={() => { if (view === "settings") { setView("home"); } else { openSettings("general"); } setQuery(""); setSelected(null); }}
+        onSettings={() => { if (view === "settings") { setView("home"); } else { openSettings("profile"); } setQuery(""); setSelected(null); }}
         onSandboxes={() => { setView("agents"); setQuery(""); setSelected(null); }}
         sandboxesActive={view === "agents"}
         onApps={() => go("apps")}
@@ -546,7 +585,7 @@ function Shell() {
             onTypes={setTypes}
             categories={categories}
             run={run}
-            onSettingsSaved={async () => setStatus(await api.status())}
+            onSettingsSaved={async () => { setStatus(await api.status()); api.securityProfile().then(setProfile).catch(() => {}); api.securityPosture().then(setPosture).catch(() => {}); }}
             onDataChanged={() => { run(refresh); api.types().then(setTypes).catch(() => {}); }}
             onClose={() => setView("home")}
             onOpenAgents={() => setView("agents")}
@@ -554,31 +593,32 @@ function Shell() {
             initialTab={settingsTab}
           />
         ) : null}
+        {docked && current && !editing && <DetailDock onClose={closeDetail}>{detail}</DetailDock>}
       </div>
 
-      {current && !editing && (
+      {current && !editing && !docked && (
         <div className="detail-overlay" onMouseDown={(e) => e.target === e.currentTarget && setSelected(null)}>
           <aside className="detail-slideover">
             <button className="detail-close icon-button" onClick={() => setSelected(null)} aria-label="Close"><X size={18} /></button>
-            <SecretDetail
-              key={current.name}
-              secret={current}
-              type={typeOf(current)}
-              category={categoryOf(current)}
-              info={info}
-              run={run}
-              autoRefreshCodes={status.mode !== "always"}
-              onEdit={(values) => setEditing({ secret: current, values })}
-              onMove={() => setMoving({ kind: "secrets", names: [current.name] })}
-              onChanged={async (name) => {
-                await run(refresh);
-                setSelected(name === undefined ? current.name : name);
-              }}
-            />
+            {detail}
           </aside>
         </div>
       )}
-      <Footer info={info} posture={posture}
+      {setup === "card" && profile && (
+        <PickProfileCard profile={profile} verifierName={info.verifierName} run={run}
+          onDone={(p) => { setSetupClosed(true); if (p) { setProfile(p); api.securityPosture().then(setPosture).catch(() => {}); } }} />
+      )}
+      {setup === "wizard" && profile && (
+        <SetupWizard profile={profile} verifierName={info.verifierName} run={run}
+          onDone={(p) => { setSetupClosed(true); if (p) { setProfile(p); api.securityPosture().then(setPosture).catch(() => {}); } }}
+          onImport={async () => { const picked = await run(() => api.pickImport(false)); if (picked?.length) addImports(picked); }} />
+      )}
+      <Footer info={info} posture={posture} profile={profile}
+        onOpenProfile={() => openSettings("profile")}
+        onProfileLevel={async (level) => {
+          const p = await run(() => api.setSecurityProfile(level, null));
+          if (p) { setProfile(p); setStatus(await api.status()); api.securityPosture().then(setPosture).catch(() => {}); }
+        }}
         secretCount={secrets.length} folderCount={categories.length} todayUses={todayUses}
         onSecrets={() => { setView("home"); setQuery(""); setSelected(null); }}
         onFolders={() => openFolders(view === "folders" ? foldersSel : railFolder ?? "")}

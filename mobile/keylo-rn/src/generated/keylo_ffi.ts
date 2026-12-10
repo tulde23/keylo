@@ -384,9 +384,21 @@ export type SecretSummary = {
      */
     color?: string,
     /**
-     * Milliseconds since 1970.
+     * When anything about it last changed. Milliseconds since 1970, like the dates below.
      */
     updatedMs: bigint,
+    /**
+     * When it was added; None if it was added before Keylo kept this.
+     */
+    createdMs?: bigint,
+    /**
+     * When its value (a password, a key) last changed; None if not since Keylo kept this.
+     */
+    secretChangedMs?: bigint,
+    /**
+     * When it was last used: shown, copied, filled or used by an agent, here or on a synced device.
+     */
+    lastUsedMs?: bigint,
     /**
      * Why only the Keylo app shows it (agents, the command line and servers can't), if it's app only.
      * The phone is the Keylo app, so it shows these; this is for a badge.
@@ -426,6 +438,9 @@ const FfiConverterTypeSecretSummary = (() => {
                 icon: FfiConverterOptionalString.readFromCursor(c), 
                 color: FfiConverterOptionalString.readFromCursor(c), 
                 updatedMs: FfiConverterInt64.readFromCursor(c), 
+                createdMs: FfiConverterOptionalInt64.readFromCursor(c), 
+                secretChangedMs: FfiConverterOptionalInt64.readFromCursor(c), 
+                lastUsedMs: FfiConverterOptionalInt64.readFromCursor(c), 
                 appOnly: FfiConverterOptionalString.readFromCursor(c)
             };
         }
@@ -441,6 +456,9 @@ const FfiConverterTypeSecretSummary = (() => {
             FfiConverterOptionalString.writeIntoCursor(value.icon, c);
             FfiConverterOptionalString.writeIntoCursor(value.color, c);
             FfiConverterInt64.writeIntoCursor(value.updatedMs, c);
+            FfiConverterOptionalInt64.writeIntoCursor(value.createdMs, c);
+            FfiConverterOptionalInt64.writeIntoCursor(value.secretChangedMs, c);
+            FfiConverterOptionalInt64.writeIntoCursor(value.lastUsedMs, c);
             FfiConverterOptionalString.writeIntoCursor(value.appOnly, c);
         }
         allocationSize(value: TypeName): number {
@@ -455,6 +473,9 @@ const FfiConverterTypeSecretSummary = (() => {
              FfiConverterOptionalString.allocationSize(value.icon) +
              FfiConverterOptionalString.allocationSize(value.color) +
              FfiConverterInt64.allocationSize(value.updatedMs) +
+             FfiConverterOptionalInt64.allocationSize(value.createdMs) +
+             FfiConverterOptionalInt64.allocationSize(value.secretChangedMs) +
+             FfiConverterOptionalInt64.allocationSize(value.lastUsedMs) +
              FfiConverterOptionalString.allocationSize(value.appOnly);
             
         }
@@ -1421,6 +1442,10 @@ export type HealthReport = {
      */
     old: Array<HealthFinding>,
     /**
+     * Not used in over a year: candidates to delete (not a problem as such).
+     */
+    unused: Array<HealthFinding>,
+    /**
      * Logins with no one-time code set up.
      */
     noCodes: Array<string>
@@ -1451,6 +1476,7 @@ const FfiConverterTypeHealthReport = (() => {
                 weak: FfiConverterSequenceTypeHealthFinding.readFromCursor(c), 
                 reused: FfiConverterSequenceSequenceTypeHealthFinding.readFromCursor(c), 
                 old: FfiConverterSequenceTypeHealthFinding.readFromCursor(c), 
+                unused: FfiConverterSequenceTypeHealthFinding.readFromCursor(c), 
                 noCodes: FfiConverterSequenceString.readFromCursor(c)
             };
         }
@@ -1459,6 +1485,7 @@ const FfiConverterTypeHealthReport = (() => {
             FfiConverterSequenceTypeHealthFinding.writeIntoCursor(value.weak, c);
             FfiConverterSequenceSequenceTypeHealthFinding.writeIntoCursor(value.reused, c);
             FfiConverterSequenceTypeHealthFinding.writeIntoCursor(value.old, c);
+            FfiConverterSequenceTypeHealthFinding.writeIntoCursor(value.unused, c);
             FfiConverterSequenceString.writeIntoCursor(value.noCodes, c);
         }
         allocationSize(value: TypeName): number {
@@ -1466,6 +1493,7 @@ const FfiConverterTypeHealthReport = (() => {
              FfiConverterSequenceTypeHealthFinding.allocationSize(value.weak) +
              FfiConverterSequenceSequenceTypeHealthFinding.allocationSize(value.reused) +
              FfiConverterSequenceTypeHealthFinding.allocationSize(value.old) +
+             FfiConverterSequenceTypeHealthFinding.allocationSize(value.unused) +
              FfiConverterSequenceString.allocationSize(value.noCodes);
             
         }
@@ -5128,6 +5156,10 @@ export interface VaultLike {
     setSecretStyle(name: string, icon: string | undefined, color: string | undefined) /*throws*/: SecretSummary;
     setSettings(settings: MobileSettings) /*throws*/: void;
     setSyncLocation(location: string | undefined) /*throws*/: void;
+/**
+ * This phone's settings. The color theme is the one shared by all devices (synced), when one
+ * was chosen; light or dark is this phone's own.
+ */
     settings(): MobileSettings;
     status(): VaultStatus;
 /**
@@ -6649,6 +6681,10 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     );
     }
     
+/**
+ * This phone's settings. The color theme is the one shared by all devices (synced), when one
+ * was chosen; light or dark is this phone's own.
+ */
     settings(): MobileSettings {
     const __rb: Uint8Array = uniffiCaller.rustCall(
             /*caller:*/ (callStatus) => {
@@ -7200,6 +7236,9 @@ const FfiConverterSequenceString = new FfiConverterArray(FfiConverterString);
 // FfiConverter for string | undefined
 const FfiConverterOptionalString = new FfiConverterOptional(FfiConverterString);
 
+// FfiConverter for bigint | undefined
+const FfiConverterOptionalInt64 = new FfiConverterOptional(FfiConverterInt64);
+
 // FfiConverter for Array<AutofillIndexLogin>
 const FfiConverterSequenceTypeAutofillIndexLogin = new FfiConverterArray(FfiConverterTypeAutofillIndexLogin);
 
@@ -7220,9 +7259,6 @@ const FfiConverterSequenceTypeHealthFinding = new FfiConverterArray(FfiConverter
 
 // FfiConverter for Array<Array<HealthFinding>>
 const FfiConverterSequenceSequenceTypeHealthFinding = new FfiConverterArray(FfiConverterSequenceTypeHealthFinding);
-
-// FfiConverter for bigint | undefined
-const FfiConverterOptionalInt64 = new FfiConverterOptional(FfiConverterInt64);
 
 // FfiConverter for Array<HeldRule>
 const FfiConverterSequenceTypeHeldRule = new FfiConverterArray(FfiConverterTypeHeldRule);
@@ -7564,7 +7600,7 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_set_sync_location() !== 32517) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_set_sync_location");
     }
-    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_settings() !== 29417) {
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_settings() !== 34731) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_settings");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_status() !== 24797) {

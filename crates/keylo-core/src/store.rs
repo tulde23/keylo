@@ -40,6 +40,11 @@ const VISIBILITY_ATTRIBUTE: &str = "KeyloVisibility";
 /// Set on a secret whose value is bytes, not text: the kind ("PKCS#12", "Binary"…). A display hint
 /// only (lists show it without decrypting); see [`crate::binary`].
 const BINARY_ATTRIBUTE: &str = "KeyloBinary";
+/// When the secret was added (RFC 3339, UTC). Set once; every later save carries it over.
+const CREATED_ATTRIBUTE: &str = "KeyloCreated";
+/// When its value (any secret field) last changed (RFC 3339, UTC). Set when a save changes the
+/// value; carried over otherwise.
+const SECRET_CHANGED_ATTRIBUTE: &str = "KeyloSecretChanged";
 
 /// Egress/command rules are stored newline-separated in one attribute.
 fn parse_egress(stored: &str) -> Vec<String> {
@@ -149,6 +154,10 @@ impl SecretStore {
             .iter()
             .filter_map(|d| self.to_info(d, &signed))
             .collect();
+        let used = crate::last_used::all(&self.data_dir);
+        for s in &mut list {
+            s.last_used_at = used.get(&s.name.to_lowercase()).copied();
+        }
         list.sort_by_key(|s| s.name.to_lowercase());
         Ok(list)
     }
@@ -165,7 +174,10 @@ impl SecretStore {
     }
 
     pub fn find(&self, name: &str) -> Result<Option<SecretInfo>> {
-        Ok(creds().read_details(&self.target(name))?.and_then(|d| self.to_info(&d, &self.signed())))
+        Ok(creds().read_details(&self.target(name))?.and_then(|d| self.to_info(&d, &self.signed())).map(|mut s| {
+            s.last_used_at = crate::last_used::of(&self.data_dir, &s.name);
+            s
+        }))
     }
 
     /// A secret's egress and command rules and app-only choice exactly as stored (unverified), for
@@ -403,6 +415,29 @@ impl SecretStore {
             attributes.insert(BINARY_ATTRIBUTE.to_string(), kind.to_string());
         }
 
+        // Its dates: added once; the value's last change only when the value changes. Kept out of
+        // `changed` below (they're not fields people edit).
+        let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let prev_attr = |attr: &str| previous.as_ref().and_then(|p| p.attributes.get(attr)).filter(|v| !v.is_empty()).cloned();
+        let value_changed = match (&previous, &old_value) {
+            (None, _) => true,
+            (Some(_), Some(old)) => value_changes(Some(Some(&old[..])), value, draft.type_id.is_some()).iter().any(|f| f != "history"),
+            (Some(_), None) => true,
+        };
+        match &previous {
+            None => drop(attributes.insert(CREATED_ATTRIBUTE.to_string(), now.clone())),
+            Some(_) => {
+                if let Some(c) = prev_attr(CREATED_ATTRIBUTE) {
+                    attributes.insert(CREATED_ATTRIBUTE.to_string(), c);
+                }
+            }
+        }
+        if value_changed {
+            attributes.insert(SECRET_CHANGED_ATTRIBUTE.to_string(), now);
+        } else if let Some(c) = prev_attr(SECRET_CHANGED_ATTRIBUTE) {
+            attributes.insert(SECRET_CHANGED_ATTRIBUTE.to_string(), c);
+        }
+
         // What this changes, by field name, for the audit log: worked out now, while a replaced
         // value's encrypted file still exists. Compared in memory; nothing about a value is kept.
         let changed = {
@@ -443,6 +478,7 @@ impl SecretStore {
             if !eq_ic(original, &name) {
                 creds().delete(&self.target(original))?;
             }
+            let _ = crate::last_used::rename(&self.data_dir, original, &name);
         }
 
         if let Some(prev) = &previous {
@@ -498,7 +534,7 @@ impl SecretStore {
         add_type_attributes(&mut attributes, info.type_id.as_deref(), &info.fields)?;
         // The policy attributes carry over exactly as stored (a restyle mustn't change or sign them),
         // and so does the binary mark (the value isn't touched).
-        for attr in [EGRESS_ATTRIBUTE, COMMAND_ATTRIBUTE, VISIBILITY_ATTRIBUTE, BINARY_ATTRIBUTE] {
+        for attr in [EGRESS_ATTRIBUTE, COMMAND_ATTRIBUTE, VISIBILITY_ATTRIBUTE, BINARY_ATTRIBUTE, CREATED_ATTRIBUTE, SECRET_CHANGED_ATTRIBUTE] {
             if let Some(v) = details.attribute(attr).filter(|v| !v.is_empty()) {
                 attributes.insert(attr.to_string(), v.to_string());
             }
@@ -632,6 +668,7 @@ impl SecretStore {
         if move_policy {
             policy::rename_secret_policy_in(&self.data_dir, old, new)?;
         }
+        let _ = crate::last_used::rename(&self.data_dir, old, new);
         Ok(())
     }
 
@@ -680,6 +717,7 @@ impl SecretStore {
         creds().delete(&details.target)?;
         let path = details.target.get(self.prefix.len()..).unwrap_or(name).to_string();
         changes::record(&self.data_dir, Change::new("delete").secret(&path));
+        let _ = crate::last_used::forget(&self.data_dir, &path);
         if details.summary.first() == Some(&KIND_FILE) && details.summary.len() == 21 {
             let _ = fs::remove_file(self.blob_path(read_file_reference(&details.summary).0));
         }
@@ -736,6 +774,9 @@ impl SecretStore {
             username: raw.user_name.clone().filter(|u| !u.is_empty()),
             notes: raw.comment.clone().filter(|c| !c.is_empty()),
             updated_at: raw.last_written,
+            created_at: date(raw.attribute(CREATED_ATTRIBUTE)),
+            secret_changed_at: date(raw.attribute(SECRET_CHANGED_ATTRIBUTE)),
+            last_used_at: None,
             size,
             storage,
             icon: non_empty(ICON_ATTRIBUTE),
@@ -841,6 +882,11 @@ fn read_file_reference(blob: &[u8]) -> (Uuid, usize) {
 
 fn entropy(id: Uuid) -> Vec<u8> {
     format!("keylo:blob:{}", id.simple()).into_bytes()
+}
+
+/// A stored date attribute (RFC 3339), if it's there and reads.
+fn date(attribute: Option<&str>) -> Option<chrono::DateTime<chrono::Utc>> {
+    chrono::DateTime::parse_from_rfc3339(attribute?.trim()).ok().map(|d| d.with_timezone(&chrono::Utc))
 }
 
 /// Length in UTF-16 code units, as the OS stores count it.
@@ -1261,5 +1307,43 @@ mod tests {
         let (map, _) = policy::secret_policies_in(&dir);
         assert_eq!(map["api"], policy::secret_digest(&["api.example.com".to_string()], &[], None));
         assert!(!store.find("api").unwrap().unwrap().policy_tampered);
+    }
+
+    #[test]
+    fn keeps_when_a_secret_was_added_its_value_changed_and_it_was_last_used() {
+        let dir = testing::setup();
+        let store = SecretStore::new(Some(&dir), Some(&testing::prefix()));
+        let first = store.save(&draft("work/db", "one", None), None).unwrap();
+        assert!(first.created_at.is_some(), "a new secret has its date");
+        assert_eq!(first.secret_changed_at, first.created_at);
+        assert_eq!(first.last_used_at, None);
+
+        // Dated long ago, so a change shows.
+        let old = "2020-01-02T03:04:05Z";
+        let old_date = date(Some(old));
+        edit_outside(&store, "work/db", CREATED_ATTRIBUTE, Some(old));
+        edit_outside(&store, "work/db", SECRET_CHANGED_ATTRIBUTE, Some(old));
+
+        // A restyle, or an edit that keeps the value, keeps both dates.
+        store.update_details("work/db", None, Some("Cloud24"), None).unwrap();
+        let mut d = draft("work/db", "one", None);
+        d.notes = Some("the main one".into());
+        let kept = store.save(&d, Some("work/db")).unwrap();
+        assert_eq!((kept.created_at, kept.secret_changed_at), (old_date, old_date));
+
+        // A new value dates the change; the added date stays.
+        let changed = store.save(&draft("work/db", "two", None), Some("work/db")).unwrap();
+        assert_eq!(changed.created_at, old_date);
+        assert!(changed.secret_changed_at > old_date);
+
+        // A read in the audit log is a use; a move takes it along; a delete drops it.
+        crate::access::audit_in(&dir, "get", &["work/db".to_string()], None, "you (app)").unwrap();
+        assert!(store.find("work/db").unwrap().unwrap().last_used_at.is_some());
+        crate::access::audit_in(&dir, "update", &["work/db".to_string()], None, "you (app)").unwrap();
+        let moved = store.save(&draft("home/db", "two", None), Some("work/db")).unwrap();
+        assert!(moved.last_used_at.is_some(), "the use moves with it");
+        assert_eq!(moved.created_at, old_date, "and so does the added date");
+        store.delete("home/db").unwrap();
+        assert!(crate::last_used::all(&dir).is_empty());
     }
 }

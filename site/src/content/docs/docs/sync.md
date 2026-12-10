@@ -314,9 +314,9 @@ adds the other devices' entries, `keylo audit --readers` lists which devices rea
   activity written after it was removed.
 - **Clocks.** Entries dated more than a day ahead of this device's clock are left out, so a device
   with a wrong clock can't push its entries to the top.
-- **How long.** As long as **Keep the activity log** in Settings → General, up to a year. Each
+- **How long.** As long as **Activity kept** in Settings → Security profile, up to a year. Each
   device deletes its own older months.
-- **Keep activity on this device.** Turn this on in **Settings → General** (on a phone, at the
+- **Keep activity on this device.** Turn this on in **Settings → Sync** (on a phone, at the
   bottom of **Activity**) to stop sharing this device's activity. It deletes what this device already shared from the folder. It still shows the
   other devices' activity. Activity from while it was on is never shared, even if you turn it off
   later.

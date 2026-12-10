@@ -1354,6 +1354,10 @@ public protocol VaultProtocol: AnyObject, Sendable {
     
     func setSettings(settings: MobileSettings) throws 
     
+    /**
+     * This phone's settings. The color theme is the one shared by all devices (synced), when one
+     * was chosen; light or dark is this phone's own.
+     */
     func settings()  -> MobileSettings
     
     func status()  -> VaultStatus
@@ -2028,6 +2032,10 @@ open func setSettings(settings: MobileSettings)throws   {try rustCallWithError(F
 }
 }
     
+    /**
+     * This phone's settings. The color theme is the one shared by all devices (synced), when one
+     * was chosen; light or dark is this phone's own.
+     */
 open func settings() -> MobileSettings  {
     return try!  FfiConverterTypeMobileSettings_lift(try! rustCall() {
     uniffi_keylo_ffi_fn_method_vault_settings(
@@ -4480,6 +4488,10 @@ public struct HealthReport: Equatable, Hashable {
      */
     public var old: [HealthFinding]
     /**
+     * Not used in over a year: candidates to delete (not a problem as such).
+     */
+    public var unused: [HealthFinding]
+    /**
      * Logins with no one-time code set up.
      */
     public var noCodes: [String]
@@ -4494,12 +4506,16 @@ public struct HealthReport: Equatable, Hashable {
          * Not changed in over a year.
          */old: [HealthFinding], 
         /**
+         * Not used in over a year: candidates to delete (not a problem as such).
+         */unused: [HealthFinding], 
+        /**
          * Logins with no one-time code set up.
          */noCodes: [String]) {
         self.checked = checked
         self.weak = weak
         self.reused = reused
         self.old = old
+        self.unused = unused
         self.noCodes = noCodes
     }
 
@@ -4523,6 +4539,7 @@ public struct FfiConverterTypeHealthReport: FfiConverterRustBuffer {
                 weak: FfiConverterSequenceTypeHealthFinding.read(from: &buf), 
                 reused: FfiConverterSequenceSequenceTypeHealthFinding.read(from: &buf), 
                 old: FfiConverterSequenceTypeHealthFinding.read(from: &buf), 
+                unused: FfiConverterSequenceTypeHealthFinding.read(from: &buf), 
                 noCodes: FfiConverterSequenceString.read(from: &buf)
         )
     }
@@ -4532,6 +4549,7 @@ public struct FfiConverterTypeHealthReport: FfiConverterRustBuffer {
         FfiConverterSequenceTypeHealthFinding.write(value.weak, into: &buf)
         FfiConverterSequenceSequenceTypeHealthFinding.write(value.reused, into: &buf)
         FfiConverterSequenceTypeHealthFinding.write(value.old, into: &buf)
+        FfiConverterSequenceTypeHealthFinding.write(value.unused, into: &buf)
         FfiConverterSequenceString.write(value.noCodes, into: &buf)
     }
 }
@@ -5897,9 +5915,21 @@ public struct SecretSummary: Equatable, Hashable {
      */
     public var color: String?
     /**
-     * Milliseconds since 1970.
+     * When anything about it last changed. Milliseconds since 1970, like the dates below.
      */
     public var updatedMs: Int64
+    /**
+     * When it was added; None if it was added before Keylo kept this.
+     */
+    public var createdMs: Int64?
+    /**
+     * When its value (a password, a key) last changed; None if not since Keylo kept this.
+     */
+    public var secretChangedMs: Int64?
+    /**
+     * When it was last used: shown, copied, filled or used by an agent, here or on a synced device.
+     */
+    public var lastUsedMs: Int64?
     /**
      * Why only the Keylo app shows it (agents, the command line and servers can't), if it's app only.
      * The phone is the Keylo app, so it shows these; this is for a badge.
@@ -5930,8 +5960,17 @@ public struct SecretSummary: Equatable, Hashable {
          * Its tile colour ("#RRGGBB"), by the same order. None: the theme's accent tile.
          */color: String?, 
         /**
-         * Milliseconds since 1970.
+         * When anything about it last changed. Milliseconds since 1970, like the dates below.
          */updatedMs: Int64, 
+        /**
+         * When it was added; None if it was added before Keylo kept this.
+         */createdMs: Int64?, 
+        /**
+         * When its value (a password, a key) last changed; None if not since Keylo kept this.
+         */secretChangedMs: Int64?, 
+        /**
+         * When it was last used: shown, copied, filled or used by an agent, here or on a synced device.
+         */lastUsedMs: Int64?, 
         /**
          * Why only the Keylo app shows it (agents, the command line and servers can't), if it's app only.
          * The phone is the Keylo app, so it shows these; this is for a badge.
@@ -5947,6 +5986,9 @@ public struct SecretSummary: Equatable, Hashable {
         self.icon = icon
         self.color = color
         self.updatedMs = updatedMs
+        self.createdMs = createdMs
+        self.secretChangedMs = secretChangedMs
+        self.lastUsedMs = lastUsedMs
         self.appOnly = appOnly
     }
 
@@ -5977,6 +6019,9 @@ public struct FfiConverterTypeSecretSummary: FfiConverterRustBuffer {
                 icon: FfiConverterOptionString.read(from: &buf), 
                 color: FfiConverterOptionString.read(from: &buf), 
                 updatedMs: FfiConverterInt64.read(from: &buf), 
+                createdMs: FfiConverterOptionInt64.read(from: &buf), 
+                secretChangedMs: FfiConverterOptionInt64.read(from: &buf), 
+                lastUsedMs: FfiConverterOptionInt64.read(from: &buf), 
                 appOnly: FfiConverterOptionString.read(from: &buf)
         )
     }
@@ -5993,6 +6038,9 @@ public struct FfiConverterTypeSecretSummary: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.icon, into: &buf)
         FfiConverterOptionString.write(value.color, into: &buf)
         FfiConverterInt64.write(value.updatedMs, into: &buf)
+        FfiConverterOptionInt64.write(value.createdMs, into: &buf)
+        FfiConverterOptionInt64.write(value.secretChangedMs, into: &buf)
+        FfiConverterOptionInt64.write(value.lastUsedMs, into: &buf)
         FfiConverterOptionString.write(value.appOnly, into: &buf)
     }
 }
@@ -8728,7 +8776,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_set_settings() != 36646) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_keylo_ffi_checksum_method_vault_settings() != 29417) {
+    if (uniffi_keylo_ffi_checksum_method_vault_settings() != 34731) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_status() != 24797) {

@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Activity, FolderTree, KeyRound, RefreshCw, ShieldCheck } from "lucide-react";
-import { api, bandClass, timeAgo, type AppInfo, type PostureReport, type SyncLast, type SyncReport } from "../api";
+import { api, bandClass, timeAgo, type AppInfo, type PostureReport, type SecurityProfile, type SyncLast, type SyncReport } from "../api";
+import { describe, levelInfo } from "../profile";
+import Shield from "./Shield";
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
@@ -88,9 +90,65 @@ function SyncStat({ onOpen }: { onOpen: () => void }) {
 }
 
 /** The bar along the bottom of the window: vault metrics on the left, the build and security score on the right. */
-export default function Footer({ info, posture, secretCount, folderCount, todayUses, onSecrets, onFolders, onActivity, onOpenSecurity, onOpenAbout, onOpenSync }: {
+/**
+ * The security profile in the footer: its shield and name, left of the score. A click opens a small
+ * card: the profile, the score, and for Custom what differs from the closest level with a way back.
+ */
+function ProfileChip({ profile, score, verifierName, onBack, onOpen }: {
+  profile: SecurityProfile; score: number | null; verifierName: string;
+  onBack: (level: string) => void; onOpen: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !(e.target as Element).closest(".profile-pop, .footer-profile")) setOpen(false);
+    };
+    window.addEventListener("mousedown", close);
+    window.addEventListener("keydown", close);
+    return () => { window.removeEventListener("mousedown", close); window.removeEventListener("keydown", close); };
+  }, [open]);
+  const level = levelInfo(profile.level);
+  const base = levelInfo(profile.nearest)!;
+  const label = level?.label ?? "Custom";
+  const now = describe(profile.current, verifierName);
+  const near = describe(profile.levels.find((l) => l.id === profile.nearest)!.settings, verifierName);
+  const differs = now.filter((r, i) => r.value !== near[i].value);
+  return (
+    <span className="footer-profile-wrap">
+      <button type="button" className={`footer-profile lvl-${profile.level ?? "custom"}`} onClick={() => setOpen(!open)} aria-expanded={open}
+        aria-label={`Security profile ${label}${score !== null ? `, score ${score} of 100` : ""}`} title="Your security profile">
+        <Shield level={profile.level} size={12} /> {label}
+      </button>
+      {open && (
+        <div className="profile-pop" role="dialog" aria-label="Security profile">
+          <div className="profile-pop-head">
+            <Shield level={profile.level} size={22} />
+            <b>{level ? `${level.label} profile` : "Custom profile"}</b>
+            {score !== null && <span className="muted small-text">Score {score}</span>}
+          </div>
+          <p className="muted small-text">
+            {level ? level.blurb
+              : differs.length === 1 ? `You changed ${differs[0].label} to ${differs[0].value}. Everything else matches ${base.label}.`
+              : `${differs.length} settings differ from ${base.label}, the closest level.`}
+          </p>
+          <div className="profile-pop-actions">
+            {!level && <button type="button" className="button small primary" onClick={() => { setOpen(false); onBack(base.id); }}>Back to {base.label}</button>}
+            <button type="button" className="button small" onClick={() => { setOpen(false); onOpen(); }}>Open Security profile</button>
+          </div>
+        </div>
+      )}
+    </span>
+  );
+}
+
+export default function Footer({ info, posture, profile, secretCount, folderCount, todayUses, onSecrets, onFolders, onActivity, onOpenSecurity, onOpenAbout, onOpenSync, onOpenProfile, onProfileLevel }: {
   info: AppInfo;
   posture: PostureReport | null;
+  /** The security profile, shown left of the score. */
+  profile: SecurityProfile | null;
+  onOpenProfile: () => void;
+  onProfileLevel: (level: string) => void;
   secretCount: number;
   folderCount: number;
   todayUses: number;
@@ -120,6 +178,7 @@ export default function Footer({ info, posture, secretCount, folderCount, todayU
       <button type="button" className="footer-build" onClick={onOpenAbout}
         title={`${info.storeName} · ${info.dataDir} — check for updates`}
         aria-label={`Keylo ${info.version}. Open About to check for updates.`}>Keylo {info.version}</button>
+      {profile && <ProfileChip profile={profile} score={posture?.score ?? null} verifierName={info.verifierName} onBack={onProfileLevel} onOpen={onOpenProfile} />}
       {posture && (
         <button type="button" className={`footer-posture ${bandClass(posture.score)}`} onClick={onOpenSecurity}
           title={`Security score: ${posture.score}/100 (${posture.band}). Click for details.`}

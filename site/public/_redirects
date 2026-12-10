@@ -10,5 +10,12 @@
 /download/linux-arm64-rpm  https://github.com/tulde23/keylo/releases/latest/download/Keylo-linux-aarch64.rpm     302
 /download/linux-tar        https://github.com/tulde23/keylo/releases/latest/download/Keylo-linux-x64.tar.gz       302
 /download/linux-arm64-tar  https://github.com/tulde23/keylo/releases/latest/download/Keylo-linux-arm64.tar.gz     302
+/download/cli-windows      https://github.com/tulde23/keylo/releases/latest/download/keylo-cli-windows-x64.zip          302
+/download/cli-linux        https://github.com/tulde23/keylo/releases/latest/download/keylo-cli-linux-amd64.deb          302
+/download/cli-linux-arm64  https://github.com/tulde23/keylo/releases/latest/download/keylo-cli-linux-arm64.deb          302
+/download/cli-linux-rpm    https://github.com/tulde23/keylo/releases/latest/download/keylo-cli-linux-x86_64.rpm         302
+/download/cli-linux-arm64-rpm https://github.com/tulde23/keylo/releases/latest/download/keylo-cli-linux-aarch64.rpm        302
+/download/cli-linux-tar    https://github.com/tulde23/keylo/releases/latest/download/keylo-cli-linux-x64.tar.gz         302
+/download/cli-linux-arm64-tar https://github.com/tulde23/keylo/releases/latest/download/keylo-cli-linux-arm64.tar.gz       302
 /download/checksums        https://github.com/tulde23/keylo/releases/latest/download/SHA256SUMS.txt               302
 /download                  https://github.com/tulde23/keylo/releases/latest                                       302

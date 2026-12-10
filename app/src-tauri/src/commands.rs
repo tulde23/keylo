@@ -1313,6 +1313,92 @@ pub async fn save_settings(window: WebviewWindow, state: State<'_, AppState>, se
     self::settings().await
 }
 
+// ---------------------------------------------------------------------------- security profile
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileLevelDto {
+    id: &'static str,
+    settings: keylo_core::profile::Settings,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileDto {
+    /// "passwords", "developer" or "all".
+    usage: &'static str,
+    /// The level the settings match; None: Custom.
+    level: Option<&'static str>,
+    /// The closest level (the one to go back to from Custom).
+    nearest: &'static str,
+    current: keylo_core::profile::Settings,
+    levels: Vec<ProfileLevelDto>,
+    /// The setup wizard (or, for a vault set up before it existed, the "Pick your profile" card) is done.
+    set_up: bool,
+}
+
+const SETUP_SETTING: &str = "setupDone";
+
+fn profile_dto(c: &KeyloConfig) -> ProfileDto {
+    use keylo_core::profile;
+    ProfileDto {
+        usage: profile::usage(c).as_str(),
+        level: profile::level_of(c),
+        nearest: profile::nearest(c),
+        current: profile::current(c),
+        levels: profile::LEVELS.iter().map(|l| ProfileLevelDto { id: l, settings: profile::settings_of(l).unwrap() }).collect(),
+        set_up: c.other.get(SETUP_SETTING).and_then(serde_json::Value::as_bool).unwrap_or(false),
+    }
+}
+
+#[tauri::command]
+pub async fn security_profile() -> Res<ProfileDto> {
+    Ok(profile_dto(&KeyloConfig::load().map_err(err)?))
+}
+
+/// Sets the profile level and/or how you use Keylo (each optional), and marks setup done. Asking less
+/// (a looser level, or more kinds of access) always asks for the identity check, even when it's set
+/// to never ask; anything else asks as a settings change does.
+#[tauri::command]
+pub async fn set_security_profile(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    level: Option<String>,
+    usage: Option<String>,
+) -> Res<ProfileDto> {
+    use keylo_core::profile;
+    let mut c = KeyloConfig::load().map_err(err)?;
+    let level = match level {
+        Some(l) if profile::settings_of(&l).is_some() => Some(l),
+        Some(l) => return Err(format!("There's no security profile called '{l}'.")),
+        None => None,
+    };
+    let usage = match usage {
+        Some(u) => Some(profile::Usage::parse(&u).ok_or_else(|| format!("'{u}' isn't a way to use Keylo."))?),
+        None => None,
+    };
+    let from = profile::level_of(&c).unwrap_or_else(|| profile::nearest(&c));
+    let looser = level.as_deref().is_some_and(|l| profile::is_looser(from, l))
+        || usage.is_some_and(|u| profile::usage(&c).opens_up(u));
+    if looser {
+        confirm_always(&window, "Keylo: ask less often").await?;
+    } else {
+        confirm(&window, "Keylo: change your security profile").await?;
+    }
+    if let Some(l) = &level {
+        profile::apply(&mut c, l);
+    }
+    if let Some(u) = usage {
+        profile::set_usage(&mut c, u);
+    }
+    c.other.insert(SETUP_SETTING.into(), serde_json::Value::Bool(true));
+    c.save().map_err(err)?;
+    let mut gate = AccessGate::new(&c);
+    gate.mark_verified().map_err(err)?;
+    *state.gate.lock().unwrap() = gate;
+    Ok(profile_dto(&c))
+}
+
 // ---------------------------------------------------------------------------- access keys
 
 #[derive(Serialize)]
@@ -1612,7 +1698,9 @@ pub async fn approval_request(state: State<'_, AppState>) -> Res<Option<Approval
         ApprovalDto {
             operation: r.op().as_str().into(),
             secrets: r.secrets.clone(),
-            can_always_allow: r.can_always_allow && key_name.is_some() && !r.grant_only && !r.change,
+            // The security profile can hide "Always allow" (Paranoid).
+            can_always_allow: r.can_always_allow && key_name.is_some() && !r.grant_only && !r.change
+                && !keylo_core::profile::hide_always_allow(&KeyloConfig::load().unwrap_or_default()),
             key_name,
             reason: r.reason.clone(),
             command: r.command.clone(),
@@ -1634,7 +1722,8 @@ pub async fn answer_approval(window: WebviewWindow, app: AppHandle, state: State
         return Ok(());
     }
     // A change is allowed for its one request: never added to the key, whatever the window sent.
-    let always = ((choice == "always" && request.can_always_allow) || request.grant_only) && !request.change;
+    let hidden = keylo_core::profile::hide_always_allow(&KeyloConfig::load().unwrap_or_default());
+    let always = ((choice == "always" && request.can_always_allow && !hidden) || request.grant_only) && !request.change;
     let agent = approval_key_name(&request).unwrap_or_else(|| "an agent".into());
     // The window opened always-on-top so it can't be missed; now it has to step back, or it covers
     // the Windows Hello / Touch ID dialog (on Windows that dialog has no owner window: see

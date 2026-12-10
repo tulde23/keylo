@@ -230,6 +230,7 @@ fn run(argv: &[String]) -> CliResult<i32> {
         c.gate.set_agent_context(agent_context());
     }
     policy_cmd::warn_if_tampered(&command, &args);
+    refuse_if_left_out(&c.config, &command)?;
     match command.as_str() {
         "version" | "--version" | "-v" => {
             println!("keylo {}", keylo_core::build_version!());
@@ -292,6 +293,30 @@ fn run(argv: &[String]) -> CliResult<i32> {
         "provider" | "providers" => vaults::provider_cmd(&mut c, &args),
         _ => usage!("Unknown command '{first}'. Run 'keylo help'."),
     }
+}
+
+/// Refuses the command when Keylo is set not to be used this way (Settings → Security profile → How
+/// will you use Keylo?): the command line at all, or agents, apps and sandboxes. The refusal is logged
+/// to the activity log. Commands that read no secrets and change nothing (version, status, lock,
+/// update) always work.
+fn refuse_if_left_out(config: &KeyloConfig, command: &str) -> CliResult<()> {
+    use keylo_core::profile::{check, usage, Integration, Usage};
+    if usage(config) == Usage::All || matches!(command, "version" | "--version" | "-v" | "status" | "lock" | "update" | "__clip-clear" | "__hello-selftest") {
+        return Ok(());
+    }
+    let agent = agent_context();
+    let (integration, who) = match command {
+        "mcp" => (Integration::Agent, "an MCP client".to_string()),
+        "launch" => (Integration::App, "an app (keylo launch)".to_string()),
+        "shell" | "sandbox" => (Integration::Sandbox, "a sandbox (keylo shell)".to_string()),
+        _ if access::is_present_in_environment() => (Integration::Agent, "an access key".to_string()),
+        _ => match agent {
+            Some(why) => (Integration::Agent, format!("an agent ({why})")),
+            None => (Integration::CommandLine, "you (cli)".to_string()),
+        },
+    };
+    check(&keylo_core::paths::data_dir(), integration, &[], &who)?;
+    Ok(())
 }
 
 /// Why this command looks like an agent's rather than yours, if it does (see
