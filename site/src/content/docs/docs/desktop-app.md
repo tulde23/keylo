@@ -28,10 +28,10 @@ title.
   approval), and the dock shows what's running. Keylo starts them with only the secrets you pick. See [Apps Keylo starts](/docs/launch-apps/).
 - **Security**: your score, password checks and activity: a security score, a password check,
   duplicates to tidy up, the activity log and a password generator.
-- **Settings**: how Keylo locks, syncs and looks.
 - The **ⓘ** beside a page or section title says what it's for, with a link to its guide here.
 - On the right: the command palette (**Ctrl+K**, or **⌘K** on a Mac), **New**, **Import** (files, a
-  folder, or items from another vault) and **Lock** (**Ctrl+L**).
+  folder, or items from another vault), **Lock** (**Ctrl+L**) and **Settings** (how Keylo locks,
+  syncs and looks).
 
 ## Secrets
 

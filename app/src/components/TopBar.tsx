@@ -15,8 +15,8 @@ export const PAGE_PURPOSE = {
 } as const;
 
 /**
- * The bar across the top: the page tabs (Secrets, Folders, Agents, Apps, Security, Settings) on the
- * left, each with an icon and its purpose as a tooltip, and the action buttons (New, Import, Lock) on
+ * The bar across the top: the page tabs (Secrets, Folders, Agents, Apps, Security) on the
+ * left, each with an icon and its purpose as a tooltip, and the action buttons (New, Import, Lock) and Settings on
  * the right. Pages are destinations; actions do something, so they look different. Search lives on
  * the Secrets page itself.
  */
@@ -79,7 +79,6 @@ export default function TopBar(props: {
         <Tab label="Agents" icon={<Bot size={16} />} purpose={PAGE_PURPOSE.agents} active={props.sandboxesActive} onClick={props.onSandboxes} />
         <Tab label="Apps" icon={<AppWindow size={16} />} purpose={PAGE_PURPOSE.apps} active={props.appsActive} onClick={props.onApps} />
         <Tab label="Security" icon={<ShieldCheck size={16} />} purpose={PAGE_PURPOSE.security} active={props.securityActive} onClick={props.onSecurity} />
-        <Tab label="Settings" icon={<Settings size={16} />} purpose={PAGE_PURPOSE.settings} active={props.settingsActive} onClick={props.onSettings} />
       </nav>
 
       <div className="topbar-actions">
@@ -111,6 +110,10 @@ export default function TopBar(props: {
         <div className="tile-bar" role="group" aria-label="Session">
           <button className="tile quiet" onClick={props.onLock} title={`${props.lockTitle} (${shortcut("L")})`} aria-label="Lock">
             <Lock size={16} /><span className="tile-label">Lock</span>
+          </button>
+          <button className={`tile quiet${props.settingsActive ? " active" : ""}`} onClick={props.onSettings}
+            aria-current={props.settingsActive ? "page" : undefined} title={`Settings: ${PAGE_PURPOSE.settings}`} aria-label="Settings" aria-description={PAGE_PURPOSE.settings}>
+            <Settings size={16} /><span className="tile-label">Settings</span>
           </button>
         </div>
       </div>
