@@ -245,6 +245,16 @@ kbd { font-size: 11px; border: 1px solid var(--border); border-radius: 4px; padd
 .empty-state h2 { font-size: 20px; margin-bottom: 6px; }
 .empty-state p { margin: 0; font-size: 13px; line-height: 1.6; }
 .detail-header { display: flex; align-items: center; gap: 16px; }
+/* The icon opens "Icon and color"; a small palette badge shows it can be changed. */
+.detail-icon-button { position: relative; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 12px; flex: none; }
+.detail-icon-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.detail-icon-badge {
+  position: absolute; right: -4px; bottom: -4px; display: grid; place-items: center;
+  width: 20px; height: 20px; border-radius: 50%;
+  background: var(--surface); color: var(--muted); border: 1px solid var(--border);
+  opacity: 0; transition: opacity 0.12s;
+}
+.detail-icon-button:hover .detail-icon-badge, .detail-icon-button:focus-visible .detail-icon-badge { opacity: 1; color: var(--accent); }
 .detail-title { min-width: 0; }
 .detail-title h1 { font-size: 22px; overflow-wrap: anywhere; user-select: text; }
 .detail-crumb { font-size: 12px; font-weight: 600; overflow-wrap: anywhere; margin-bottom: 1px; }

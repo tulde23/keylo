@@ -51,6 +51,7 @@ Choose a secret to open its details. From there you can:
 
 - copy the main value or any field (the clipboard clears itself after 30 seconds);
 - show values, edit, pin, move, push to another vault, or delete;
+- click its icon to change its icon and color;
 - copy ready-made `keylo run` commands under **Use it in a command**.
 
 ## Folders

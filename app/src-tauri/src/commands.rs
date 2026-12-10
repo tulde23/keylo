@@ -864,6 +864,26 @@ pub async fn set_egress(window: WebviewWindow, state: State<'_, AppState>, name:
     store.save(&draft, Some(&name)).map_err(err)
 }
 
+/// Sets just a secret's own icon and color (none: it shows its folder's, else its type's), keeping
+/// its value, fields and rules exactly as stored. Lets the detail view restyle it without the editor.
+#[tauri::command]
+pub async fn set_secret_style(window: WebviewWindow, state: State<'_, AppState>, name: String, icon: Option<String>, color: Option<String>) -> Res<SecretInfo> {
+    ensure(&window, &state, "Unlock Keylo", false).await?;
+    let blank = |v: Option<String>| v.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let icon = keylo_core::store::normalize_icon(blank(icon).as_deref()).map_err(err)?;
+    let color = keylo_core::store::normalize_color(blank(color).as_deref()).map_err(err)?;
+    let store = SecretStore::default();
+    let secret = store.get(&name).map_err(err)?;
+    let mut draft = SecretDraft::from_secret(&secret);
+    draft.icon = icon;
+    draft.color = color;
+    // Leave the rules exactly as stored (held ones stay held).
+    draft.egress = None;
+    draft.commands = None;
+    draft.visibility = None;
+    store.save(&draft, Some(&name)).map_err(err)
+}
+
 /// Sets who may use a secret: "app" (only the Keylo app shows it), "agents", or "" (follow its type's
 /// default). Opening up an app-only secret asks for a fresh approval.
 #[tauri::command]

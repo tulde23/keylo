@@ -1228,6 +1228,8 @@ export const api = {
   previewSecret: (name: string) => invoke<{ mime: string; data: string }>("preview_secret", { name }),
   replaceSecretFromFile: (name: string) => invoke<Secret | null>("replace_secret_from_file", { name }),
   setEgress: (name: string, rules: string[]) => invoke<Secret>("set_egress", { name, rules }),
+  setSecretStyle: (name: string, icon: string | null, color: string | null) =>
+    invoke<Secret>("set_secret_style", { name, icon, color }),
   setCommands: (name: string, rules: string[]) => invoke<Secret>("set_commands", { name, rules }),
   /** "app", "agents", or "" (follow its type). Opening up an app-only secret asks for approval. */
   setVisibility: (name: string, visibility: string) => invoke<Secret>("set_visibility", { name, visibility }),

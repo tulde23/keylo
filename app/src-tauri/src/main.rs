@@ -143,6 +143,7 @@ fn main() {
             files::preview_secret,
             files::replace_secret_from_file,
             commands::set_egress,
+            commands::set_secret_style,
             commands::set_commands,
             commands::set_visibility,
             commands::set_category_app_only,

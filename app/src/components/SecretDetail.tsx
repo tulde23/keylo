@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Bot, Check, Copy, Download, Expand, Eye, EyeOff, FileUp, FolderInput, Globe, Link2, Lock, Monitor, Pencil, Pin, PinOff, Plus, Send, ShieldAlert, Terminal, Trash2, X } from "lucide-react";
+import { Bot, Check, Palette, Copy, Download, Expand, Eye, EyeOff, FileUp, FolderInput, Globe, Link2, Lock, Monitor, Pencil, Pin, PinOff, Plus, Send, ShieldAlert, Terminal, Trash2, X } from "lucide-react";
 import { api, formatBytes, POLICY_DENY_ALL, timeAgo, type AppInfo, type CategorySummary, type AccountKindInfo, type EarlierValue, type PushPreview, type Secret, type SecretType, type VaultProvider } from "../api";
 import type { Run } from "../App";
-import { Modal, SecretIcon, useToast, shortcut } from "./ui";
+import { ColorPicker, IconPicker, Modal, SecretIcon, useToast, shortcut } from "./ui";
+import { sitesOf } from "../iconImages";
 import { leaf } from "../categoryTree";
 import EgressSuggest from "./EgressSuggest";
 import InfoTip from "./InfoTip";
@@ -110,6 +111,7 @@ export default function SecretDetail(props: {
   const [reading, setReading] = useState(false);
   const [providers, setProviders] = useState<VaultProvider[]>([]);
   const [pushing, setPushing] = useState<VaultProvider | null>(null);
+  const [styling, setStyling] = useState(false);
 
   // A photo or PDF shown inline: its object URL goes when it's hidden or the panel closes.
   const [preview, setPreview] = useState<{ mime: string; url: string } | null>(null);
@@ -229,7 +231,11 @@ export default function SecretDetail(props: {
   return (
     <section className="detail-pane" aria-label={secret.name}>
       <header className="detail-header">
-        <SecretIcon secret={secret} type={type} category={props.category} size={48} />
+        <button className="detail-icon-button" onClick={() => setStyling(true)}
+          title="Change its icon and color" aria-label={`Change the icon and color of ${leaf(secret.name)}`}>
+          <SecretIcon secret={secret} type={type} category={props.category} size={48} />
+          <span className="detail-icon-badge" aria-hidden="true"><Palette size={12} /></span>
+        </button>
         <div className="detail-title">
           {secret.category && <div className="detail-crumb muted" title={secret.category}>{secret.category}</div>}
           <div className="detail-name">
@@ -453,6 +459,11 @@ export default function SecretDetail(props: {
         {link ? `a link; values stay in ${link.providerName}` : secret.fileBacked ? `stored as a ${props.info.fileProtection}-encrypted file` : `in ${props.info.storeName}`}
       </p>
 
+      {styling && (
+        <StyleDialog secret={secret} type={type} category={props.category} run={run}
+          onClose={() => setStyling(false)}
+          onSaved={async () => { setStyling(false); await props.onChanged(); }} />
+      )}
       {pushing && <PushDialog provider={pushing} name={secret.name} run={run} onClose={() => setPushing(null)} />}
 
       {confirmDelete && (
@@ -816,6 +827,50 @@ function CommandBox({ secret, inherited, run, onChanged }: { secret: Secret; inh
 }
 
 /** Confirms a push: where it goes, and whether it creates an item or updates the one pushed before. */
+/**
+ * "Icon and color": a secret's own look, changed from its page without opening the editor. Shows it
+ * as it will look; Default goes back to its folder's look, else its type's.
+ */
+function StyleDialog({ secret, type, category, run, onClose, onSaved }: {
+  secret: Secret; type: SecretType | undefined; category: CategorySummary | undefined; run: Run;
+  onClose: () => void; onSaved: () => Promise<void>;
+}) {
+  const [icon, setIcon] = useState<string | null>(secret.icon ?? null);
+  const [color, setColor] = useState<string | null>(secret.color ?? null);
+  const [busy, setBusy] = useState(false);
+  const changed = icon !== (secret.icon ?? null) || color !== (secret.color ?? null);
+  const sites = sitesOf(type ? type.fields.filter((f) => f.kind === "Url").map((f) => secret.fields[f.id]) : []);
+  const save = async () => {
+    setBusy(true);
+    const saved = await run(() => api.setSecretStyle(secret.name, icon, color));
+    setBusy(false);
+    if (saved) await onSaved();
+  };
+  return (
+    <Modal title={`Icon and color for ${leaf(secret.name)}`} onClose={onClose}
+      footer={<>
+        <button className="button" onClick={onClose}>Cancel</button>
+        <button className="button primary" onClick={save} disabled={!changed || busy}>Save</button>
+      </>}>
+      <div className="style-preview">
+        <SecretIcon secret={{ ...secret, icon, color }} type={type} category={category} size={48} />
+        <span className="muted small-text">{icon || color ? "Its own" : "From its folder or type"}</span>
+        {(icon || color) && (
+          <button type="button" className="link-button" onClick={() => { setIcon(null); setColor(null); }}>Use the default</button>
+        )}
+      </div>
+      <div className="form-row">
+        <span className="form-label">Color</span>
+        <ColorPicker value={color} onChange={setColor} />
+      </div>
+      <div className="form-row">
+        <span className="form-label">Icon</span>
+        <IconPicker value={icon} allowDefault sites={sites} onChange={setIcon} />
+      </div>
+    </Modal>
+  );
+}
+
 function PushDialog({ provider, name, run, onClose }: { provider: VaultProvider; name: string; run: Run; onClose: () => void }) {
   const toast = useToast();
   const [preview, setPreview] = useState<PushPreview | null>(null);
