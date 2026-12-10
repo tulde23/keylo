@@ -406,9 +406,9 @@ export default function SecretDetail(props: {
         </div>
       )}
 
-      {!link && secret.type && <EarlierPasswords key={secret.name} name={secret.name} run={run} />}
+      {!link && secret.type && <EarlierPasswords key={`earlier:${secret.name}`} name={secret.name} run={run} />}
 
-      <AccountKindBox key={secret.name} name={secret.name} updatedAt={secret.updatedAt} run={run} />
+      <AccountKindBox key={`kind:${secret.name}`} name={secret.name} updatedAt={secret.updatedAt} run={run} />
       {!secret.policyTampered && <VisibilityBox secret={secret} run={run} onChanged={props.onChanged} />}
       {!link && !(secret.appOnly && secret.appOnly.kind !== "untrusted") && <AccessControl secret={secret} inherited={props.category?.inheritedEgress ?? []} inheritedCommands={props.category?.inheritedCommands ?? []} run={run} onChanged={props.onChanged} />}
 
