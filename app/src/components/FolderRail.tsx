@@ -95,7 +95,7 @@ export default function FolderRail(props: {
   };
   const menuItems = (path: string, pinned: boolean): MenuItem[] => [
     { label: "Manage…", icon: <FolderCog size={15} />, run: () => props.onManage(path) },
-    { label: "New subfolder", icon: <FolderPlus size={15} />, run: () => props.onManage(path, "new") },
+    { label: "Add a sub-folder", icon: <FolderPlus size={15} />, run: () => props.onManage(path, "new") },
     { label: "Rename", icon: <Pencil size={15} />, run: () => props.onManage(path, "rename") },
     { label: pinned ? "Unpin" : "Pin to the top", icon: <Pin size={15} />, run: () => props.onTogglePin(path, !pinned) },
   ];

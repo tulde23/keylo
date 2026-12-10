@@ -171,7 +171,7 @@ export default function FoldersView(props: {
   const nameProblem = (parent: string, name: string, self?: string): string | null => {
     const n = name.trim();
     if (!n) return "A folder needs a name.";
-    if (n.includes("/")) return "Names can't contain /. Use New folder inside to nest one.";
+    if (n.includes("/")) return "Names can't contain /. Use Add a sub-folder to nest one.";
     if (n.length > 64) return "Keep it under 64 characters.";
     const taken = childrenOf(parent).find((c) => eq(c.name, n) && !(self && eq(c.path, self)));
     if (taken) return `There's already a ${taken.name} in ${nice(parent)}.`;
@@ -420,7 +420,7 @@ export default function FoldersView(props: {
   const menuItems = (path: string): MenuItem[] => {
     const s = summaryOf(path);
     return [
-      { label: "New folder inside", icon: <FolderPlus size={15} />, hint: shortcut("Shift+N"), run: () => { select(path); void createFolder(path); } },
+      { label: "Add a sub-folder", icon: <FolderPlus size={15} />, hint: shortcut("Shift+N"), run: () => { select(path); void createFolder(path); } },
       { label: "Rename", icon: <Pencil size={15} />, hint: "F2", run: () => setRenaming({ path, draft: leaf(path), isNew: false }) },
       { label: "Move to…", icon: <FolderInput size={15} />, hint: shortcut("Shift+M"), run: () => setPicker({ kind: "folder", path }) },
       { label: s?.pinned ? "Unpin" : "Pin to the top of Secrets", icon: <Pin size={15} />, run: () => void setPinned(path, !s?.pinned) },
