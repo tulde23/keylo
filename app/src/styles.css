@@ -2521,7 +2521,7 @@ body, .detail-pane, .list-pane, .home, .page, .agents-view { background-image: v
 .danger-link { color: var(--danger); }
 
 /* ------------------------------------------------------------------ Folders page */
-.folders-view { display: grid; grid-template-columns: minmax(230px, 280px) minmax(0, 1fr) minmax(280px, 340px);
+.folders-view { display: grid; grid-template-columns: minmax(230px, 280px) minmax(0, 1fr) minmax(360px, 440px);
   grid-template-rows: auto minmax(0, 1fr); min-height: 0; height: 100%; }
 .fm-page-head { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 12px; padding: 12px 18px 10px; border-bottom: 1px solid var(--border); }
 .fm-page-head h1 { display: flex; align-items: center; gap: 8px; font-size: 17px; margin: 0; }
@@ -2663,7 +2663,8 @@ body, .detail-pane, .list-pane, .home, .page, .agents-view { background-image: v
   background: transparent; color: var(--accent); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; text-align: left; flex: none; }
 .rail-all:hover { background: var(--row-hover); }
 
-@media (max-width: 1100px) {
+/* below this the middle column would drop under ~500px (side columns take up to 280 + 440), so the panel moves under */
+@media (max-width: 1240px) {
   .folders-view { grid-template-columns: minmax(200px, 240px) minmax(0, 1fr); }
   .fm-panel { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--border); max-height: 45vh; }
   .folders-view { grid-template-rows: auto minmax(0, 1fr) auto; }
