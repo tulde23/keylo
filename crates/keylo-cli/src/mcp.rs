@@ -1976,7 +1976,7 @@ pub fn definitions() -> Value {
       {
         "name": "search_secrets",
         "title": "Search secrets",
-        "description": "Find the user's secrets by name, category, username, notes or non-secret field values (never secret values). Each result has its 'type' (login, api_key, database, credit_card… see list_types; a custom type; or plain), its 'fields' schema (which are secret; 'main' is the default value), and 'access': 'run' (usable with run_with_secrets) or 'needs approval' (using it asks the user). 'details' (non-secret field values such as host or url) and notes are only shown for secrets your access key covers.",
+        "description": "Find the user's secrets by name, category, username, notes or non-secret field values (never secret values). Matching forgives case, spacing, small typos and common nicknames (\"bofa\" finds Bank of America), and results come best match first. Each result has its 'type' (login, api_key, database, credit_card… see list_types; a custom type; or plain), its 'fields' schema (which are secret; 'main' is the default value), and 'access': 'run' (usable with run_with_secrets) or 'needs approval' (using it asks the user). 'details' (non-secret field values such as host or url) and notes are only shown for secrets your access key covers.",
         "inputSchema": {
           "type": "object",
           "properties": {
