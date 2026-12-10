@@ -63,8 +63,8 @@ itself from the app, or you can run `brew upgrade`.
 
 1. Unzip `Keylo-macos-arm64.zip` and move **Keylo.app** to Applications.
 2. Open it. The app is signed and notarized by Apple, so it opens like any other app.
-3. Put the `keylo` command on your PATH. In Keylo, choose **Install the keylo command** (on the home
-   screen, or in **Settings → Command line**). macOS asks for your password, then links
+3. Put the `keylo` command on your PATH. In Keylo, choose **Install the keylo command** (on the
+   Secrets page, or in **Settings → Command line**). macOS asks for your password, then links
    `/usr/local/bin/keylo` to the app. Or run this yourself:
 
    ```bash

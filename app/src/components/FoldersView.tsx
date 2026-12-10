@@ -216,7 +216,8 @@ export default function FoldersView(props: {
     const cats = await change(() => api.renameCategory(path, to));
     if (!cats) return;
     props.onCategoriesChanged(cats);
-    select(to);
+    const now = isUnder(sel, path) ? to + sel.slice(path.length) : sel;
+    select(eq(now, to) || isNew ? to : now);
     focusRow(to);
     if (isNew) {
       // A folder just made and named: one step to undo, removing it.
@@ -1098,14 +1099,16 @@ function DeleteSheet({ path, node, summary, total, subfolders, verifier, exists,
 /** A focused dialog for this screen: Esc or a click outside closes it. */
 function Sheet({ title, onClose, children, footer }: { title: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
     const back = document.activeElement as HTMLElement | null;
     const first = ref.current?.querySelector<HTMLElement>("[autofocus], input, button:not(:disabled)");
     if (first && !ref.current?.contains(document.activeElement)) first.focus();
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); } };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeRef.current(); } };
     window.addEventListener("keydown", key, true);
     return () => { window.removeEventListener("keydown", key, true); back?.focus?.(); };
-  }, [onClose]);
+  }, []);
   // Tab stays inside.
   const trap = (e: React.KeyboardEvent) => {
     if (e.key !== "Tab") return;

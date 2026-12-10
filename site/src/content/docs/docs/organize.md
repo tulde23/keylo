@@ -8,9 +8,13 @@ description: Folders, moving and renaming secrets, folder descriptions, pins and
 Folders can hold other folders: `Work/AWS` is the `AWS` folder inside `Work`. A folder can have an
 icon and a color, and its secrets and subfolders use them unless they set their own.
 
-In the app, your folders are listed beside the search on **Home**. Choose one to show only its
-secrets, or pin it to keep it at the top. **Manage folders** creates, nests, renames, restyles and
-deletes folders. Drag a folder onto another to nest it.
+In the app, your folders are listed beside the search on the **Secrets** page. Choose one to show
+only its secrets. The **Folders** page is where you create, nest, rename, restyle, pin and delete
+folders. Open it from the top bar, from the folder count in the footer, or by right-clicking a folder
+in the list. See [Folders](/docs/desktop-app/#folders).
+
+When you delete a folder, you can keep what's inside: its secrets and subfolders move up one level,
+into the folder above. Or delete everything in it.
 
 On your phone, open a folder from **Folders** and tap the palette at the top to change its icon and
 color. See [Icons and colors](/docs/mobile-app/#icons-and-colors).
@@ -22,9 +26,10 @@ A secret's full name includes its folder, so moving a secret and renaming it are
 **In the app:**
 
 - Open a secret and choose **Move to folder…**.
-- Choose **Select** on Home, pick several secrets, then **Move to folder…**.
+- Choose **Select** on the Secrets page, pick several secrets, then **Move to folder…**.
 - Drag secrets onto a folder in the folder list.
-- In **Manage folders**, drag a folder, rename it, or choose where to move it.
+- On the **Folders** page, drag secrets or folders onto any folder, or choose **Move to…**. Press
+  **F2** to rename. **Ctrl+Z** undoes a move or a rename.
 
 **From a terminal:**
 
@@ -49,7 +54,7 @@ A folder can have a short description, up to 280 characters, such as "App Store 
 iOS release". It's shown in the app and to agents, which helps them pick the right secret. Don't put
 secrets in it.
 
-- **App:** **Manage folders**, then the folder's **Description**.
+- **App:** on the **Folders** page, pick the folder, then **Look → Description**.
 - **Terminal:** `keylo folder describe Work/AWS "Production AWS keys"`.
 
 ## Files as secrets
@@ -97,5 +102,6 @@ In **Settings → Secret types**, your own types can have **Photo** fields too. 
 
 ## Pins and recent secrets
 
-Pin a secret or folder to keep it at the top of Home. Pins and recent secrets are per device and
-don't sync.
+Pin a secret or folder to keep it at the top of the Secrets page. To pin a folder, right-click it in
+the folder list, or use **Look → Pin to the top of Secrets** on the Folders page. Pins and recent
+secrets are per device and don't sync.

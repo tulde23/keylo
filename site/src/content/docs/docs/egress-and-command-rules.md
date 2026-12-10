@@ -123,7 +123,9 @@ keylo folder allow-command deploy aws
 keylo folder show deploy            # what applies, and from where
 ```
 
-In the app, open **Manage folders**, then the folder's **API control** and **Command control** tabs.
+In the app, open the folder on the **Folders** page, then its **Rules** tab: **Where agents can send
+secrets in this folder** and **Which commands can use secrets in this folder**. A rule set on a folder
+above names that folder, with a link to it.
 A secret's own rules are on its details panel.
 
 This is the quickest way to lock down a whole area: put every deploy credential under `deploy/`,
