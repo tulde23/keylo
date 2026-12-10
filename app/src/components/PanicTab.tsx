@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertOctagon, Check, ExternalLink, Eye, KeyRound, Lock, Smartphone } from "lucide-react";
+import { AlertOctagon, Check, ExternalLink, Eye, KeyRound, Lock, Mail, MonitorSmartphone, Smartphone, Vault, type LucideIcon } from "lucide-react";
 import { api, message, type DeviceReads, type Exposure, type PanicPlan, type PanicState, type Secret, type SyncStatus } from "../api";
 import type { Run } from "../App";
 import InfoTip from "./InfoTip";
@@ -7,11 +7,11 @@ import { useToast } from "./ui";
 
 type Choice = "email" | "password" | "device" | "vault";
 
-const CHOICES: { id: Choice; label: string; hint: string }[] = [
-  { id: "email", label: "An email account", hint: "Someone may be able to reset your other passwords through it." },
-  { id: "password", label: "One password", hint: "It leaked, or you typed it somewhere you shouldn't have." },
-  { id: "device", label: "A phone or computer", hint: "Lost, stolen, or running something you don't trust." },
-  { id: "vault", label: "My whole Keylo vault", hint: "Your passphrase or a copy of your vault may be out there." },
+const CHOICES: { id: Choice; label: string; hint: string; icon: LucideIcon; reach: string }[] = [
+  { id: "email", label: "An email account", hint: "Someone may be able to reset your other passwords through it.", icon: Mail, reach: "Every account it can reset" },
+  { id: "password", label: "One password", hint: "It leaked, or you typed it somewhere you shouldn't have.", icon: KeyRound, reach: "Every login that uses it" },
+  { id: "device", label: "A phone or computer", hint: "Lost, stolen, or running something you don't trust.", icon: MonitorSmartphone, reach: "That device's access" },
+  { id: "vault", label: "My whole Keylo vault", hint: "Your passphrase or a copy of your vault may be out there.", icon: Vault, reach: "Everything in Keylo" },
 ];
 
 /**
@@ -143,22 +143,25 @@ export default function PanicTab({ run, secrets, onLock, onOpenSecret }: {
           <h2>What do you think was exposed?</h2>
           <div className="panic-choices" role="radiogroup">
             {CHOICES.map((c) => (
-              <label key={c.id} className={`choice-tile${choice === c.id ? " selected" : ""}`}>
+              <label key={c.id} className={`choice-tile panic-choice ${c.id}${choice === c.id ? " selected" : ""}`}>
                 <input type="radio" name="exposure" checked={choice === c.id} onChange={() => { setChoice(c.id); setValue(""); setPreview(null); }} />
+                <span className="panic-choice-icon" aria-hidden><c.icon size={22} /></span>
+                {choice === c.id && <span className="panic-choice-check" aria-hidden><Check size={14} /></span>}
                 <strong>{c.label}</strong>
                 <small className="muted">{c.hint}</small>
+                <span className="panic-choice-reach">{c.reach}</span>
               </label>
             ))}
           </div>
           {choice === "email" && (
-            <label className="field">
+            <label className="field panic-field">
               <span>Which email address?</span>
               <input list="panic-emails" value={value} onChange={(e) => { setValue(e.target.value); setPreview(null); }} placeholder="you@gmail.com" />
               <datalist id="panic-emails">{emails.map((e) => <option key={e} value={e} />)}</datalist>
             </label>
           )}
           {choice === "password" && (
-            <label className="field">
+            <label className="field panic-field">
               <span>Which secret's password?</span>
               <input list="panic-secrets" value={value} onChange={(e) => { setValue(e.target.value); setPreview(null); }} placeholder="Start typing a name" />
               <datalist id="panic-secrets">{secrets.map((s) => <option key={s.name} value={s.name} />)}</datalist>

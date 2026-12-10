@@ -53,8 +53,8 @@ export const HELP = {
   },
   "security.passwords": {
     title: "Passwords",
-    text: "Passwords that are weak, used in more than one place, or not changed in a long time. Open one to fix it.",
-    doc: "security",
+    text: "Passwords that are weak, used in more than one place, or not changed in a long time, with your most important accounts first. Start at the top. Change walks you through a new password without losing the old one.",
+    doc: "desktop-app",
   },
   "secret.accountKind": {
     title: "Kind of account",

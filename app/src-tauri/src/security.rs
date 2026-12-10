@@ -47,7 +47,8 @@ pub async fn password_health(
         let types = keylo_core::types::SecretTypeCatalog::default();
         let visibility = keylo_core::visibility::Visibility::load(&config);
         let catalog = keylo_core::categories::CategoryCatalog::default();
-        keylo_core::password_health::check(&store, &types, &visibility, &catalog)
+        let settings = keylo_core::account_kind::AccountSettings::load(&paths::data_dir());
+        keylo_core::password_health::check(&store, &types, &visibility, &catalog, &settings)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -78,4 +79,76 @@ pub fn passphrase_score() -> Res<PassphraseScore> {
         with: posture::evaluate(&config, &with).score,
         without: posture::evaluate(&config, &without).score,
     })
+}
+
+/// Change password, step 1: saves the new password into the login and keeps the old one in its
+/// earlier values, before the person changes it on the site. Returns the field changed.
+#[tauri::command]
+pub async fn password_change_save(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, crate::AppState>,
+    name: String,
+    password: String,
+) -> Res<String> {
+    let password = zeroize::Zeroizing::new(password);
+    crate::commands::ensure(
+        &window,
+        &state,
+        &format!("Keylo: save a new password for '{name}'"),
+        false,
+    )
+    .await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _acting = keylo_core::changes::acting_as("you (app)");
+        keylo_core::password_change::replace(
+            &keylo_core::store::SecretStore::default(),
+            &keylo_core::types::SecretTypeCatalog::default(),
+            &name,
+            &password,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(err)
+}
+
+/// Change password, "No, keep the old one": puts the old password back (the new one is kept as an
+/// earlier value).
+#[tauri::command]
+pub async fn password_change_undo(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, crate::AppState>,
+    name: String,
+) -> Res<()> {
+    crate::commands::ensure(
+        &window,
+        &state,
+        &format!("Keylo: put back the old password of '{name}'"),
+        true,
+    )
+    .await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _acting = keylo_core::changes::acting_as("you (app)");
+        keylo_core::password_change::undo(
+            &keylo_core::store::SecretStore::default(),
+            &keylo_core::types::SecretTypeCatalog::default(),
+            &name,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(err)
+}
+
+/// "Not important" in the password check (or undoing it). Not a rule, so no identity check.
+#[tauri::command]
+pub async fn account_set_not_important(
+    state: tauri::State<'_, crate::AppState>,
+    name: String,
+    not_important: bool,
+) -> Res<()> {
+    crate::commands::require_unlocked(&state)?;
+    keylo_core::account_kind::AccountSettings::load(&paths::data_dir())
+        .set_not_important(&name, not_important)
+        .map_err(err)
 }

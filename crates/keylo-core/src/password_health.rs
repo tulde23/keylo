@@ -13,6 +13,11 @@
 //! - **Reachable documents**: identity, card or bank secrets that agents can still use.
 //! - **Unlimited**: secrets agents can use with no limit on where they're sent or which commands get
 //!   them (neither the secret nor its folder sets one).
+//!
+//! Each secret named in a finding also gets an entry in [`HealthReport::accounts`]: its account kind
+//! ([`crate::account_kind`]) and whether it's **important** (a kind whose takeover does real harm:
+//! email, banking, phone carrier, government, health, work, developer…), so the app can put those
+//! first. A secret the person marked "Not important" is never important, and the app sets it aside.
 
 use std::collections::BTreeMap;
 
@@ -20,6 +25,7 @@ use chrono::{Duration, Utc};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+use crate::account_kind::{self, AccountSettings};
 use crate::categories::CategoryCatalog;
 use crate::secrets::SecretInfo;
 use crate::store::SecretStore;
@@ -31,6 +37,24 @@ use crate::Result;
 pub const OLD_AFTER_DAYS: i64 = 365;
 /// Below this estimated strength (bits), a password is weak.
 pub const WEAK_BELOW_BITS: f64 = 60.0;
+/// An account kind this harmful or more ([`account_kind::AccountKind::weight`]) is important.
+pub const IMPORTANT_FROM_WEIGHT: u32 = 60;
+
+/// What the app needs to rank a secret named in a finding.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Account {
+    /// Its account kind's id ("email", "bank").
+    pub kind: String,
+    /// The kind's name people see ("Banking").
+    pub kind_label: String,
+    /// How much harm a takeover does, 0–100.
+    pub weight: u32,
+    /// Put first: a harmful kind, and not marked "Not important".
+    pub important: bool,
+    /// The person marked it "Not important".
+    pub not_important: bool,
+}
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -57,6 +81,8 @@ pub struct HealthReport {
     pub no_codes: Vec<String>,
     pub reachable_documents: Vec<String>,
     pub unlimited: Vec<String>,
+    /// Every secret named above, by full name: its kind and whether it's important.
+    pub accounts: BTreeMap<String, Account>,
 }
 
 impl HealthReport {
@@ -67,15 +93,34 @@ impl HealthReport {
 }
 
 /// Checks the whole vault. Reads every typed secret's value, so the caller must have proven presence.
-pub fn check(store: &SecretStore, types: &SecretTypeCatalog, visibility: &Visibility, catalog: &CategoryCatalog) -> Result<HealthReport> {
+pub fn check(
+    store: &SecretStore,
+    types: &SecretTypeCatalog,
+    visibility: &Visibility,
+    catalog: &CategoryCatalog,
+    settings: &AccountSettings,
+) -> Result<HealthReport> {
     let all_types = types.all()?;
     let mut report = HealthReport::default();
+    let mut accounts: BTreeMap<String, Account> = BTreeMap::new();
     let mut by_hash: BTreeMap<[u8; 32], Vec<Finding>> = BTreeMap::new();
     let old_before = Utc::now() - Duration::days(OLD_AFTER_DAYS);
     for info in store.list()? {
         if crate::links::is_linked(&info) {
             continue; // kept in another vault
         }
+        let kind = account_kind::kind_of(&info, settings).kind;
+        let not_important = settings.is_not_important(&info.name);
+        accounts.insert(
+            info.name.clone(),
+            Account {
+                kind: kind.id().to_string(),
+                kind_label: kind.label().to_string(),
+                weight: kind.weight(),
+                important: !not_important && kind.weight() >= IMPORTANT_FROM_WEIGHT,
+                not_important,
+            },
+        );
         let added = info.created_at.unwrap_or(info.updated_at).min(info.secret_changed_at.unwrap_or(info.updated_at));
         if added < old_before && info.last_used_at.is_none_or(|u| u < old_before) {
             let note = match info.last_used_at {
@@ -122,6 +167,17 @@ pub fn check(store: &SecretStore, types: &SecretTypeCatalog, visibility: &Visibi
         }
     }
     report.reused = by_hash.into_values().filter(|g| g.len() > 1).collect();
+    let named: std::collections::BTreeSet<&str> = report
+        .weak
+        .iter()
+        .chain(report.reused.iter().flatten())
+        .chain(&report.old)
+        .chain(&report.unused)
+        .map(|f| f.name.as_str())
+        .chain(report.no_codes.iter().chain(&report.reachable_documents).chain(&report.unlimited).map(String::as_str))
+        .collect();
+    accounts.retain(|name, _| named.contains(name.as_str()));
+    report.accounts = accounts;
     Ok(report)
 }
 
@@ -245,12 +301,20 @@ mod tests {
         let types = SecretTypeCatalog::in_dir(&dir);
         let config = crate::config::KeyloConfig::default();
         let v = Visibility::new(CategoryCatalog::in_dir(&dir), &config);
-        let r = check(&store, &types, &v, &CategoryCatalog::in_dir(&dir)).unwrap();
+        let mut settings = AccountSettings::load(&dir);
+        settings.set_kind("a", Some(account_kind::AccountKind::Bank)).unwrap();
+        settings.set_kind("b", Some(account_kind::AccountKind::Bank)).unwrap();
+        settings.set_not_important("b", true).unwrap();
+        let r = check(&store, &types, &v, &CategoryCatalog::in_dir(&dir), &settings).unwrap();
         assert_eq!(r.checked, 3, "plain secrets aren't passwords");
         assert_eq!(r.weak.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), vec!["c"]);
         assert_eq!(r.reused.len(), 1);
         assert_eq!(r.reused[0].len(), 2);
         assert_eq!(r.no_codes.len(), 3);
         assert!(r.unlimited.contains(&"plain".to_string()));
+        assert!(r.accounts["a"].important, "a bank login is important");
+        assert!(!r.accounts["b"].important && r.accounts["b"].not_important, "unless marked not important");
+        assert!(!r.accounts["c"].important, "a login of no known kind isn't");
+        assert_eq!(r.accounts["a"].kind_label, "Banking");
     }
 }

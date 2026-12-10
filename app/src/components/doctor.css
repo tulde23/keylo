@@ -1,5 +1,7 @@
 /* Security → Doctor: duplicates and stale copies. Theme colors only, so light and dark both work. */
-.doctor-page { position: relative; overflow: hidden; }
+/* Only the list scrolls, never the page around it: `.page.` outranks `.page`'s overflow-y (this file
+   loads before styles.css), and clip, unlike hidden, can't be scrolled by focus or scrollIntoView. */
+.page.doctor-page { position: relative; overflow: clip; }
 /* The summary stays put; the list and the details panel sit side by side and scroll on their own. */
 .doctor-split { flex: 1; min-height: 0; display: flex; gap: 16px; position: relative; }
 .doctor-scroll { flex: 1; min-width: 0; overflow-y: auto; padding-right: 6px; padding-bottom: 12px; }

@@ -1382,6 +1382,12 @@ export const api = {
   securityPosture: () => invoke<PostureReport>("security_posture"),
   /** Checks every stored password and agent exposure. Asks for the identity check (it reads values). */
   passwordHealth: () => invoke<HealthReport>("password_health"),
+  /** Change password: saves the new one, keeping the old one in its earlier values. Returns the field id. */
+  passwordChangeSave: (name: string, password: string) => invoke<string>("password_change_save", { name, password }),
+  /** Change password, "keep the old one": puts the old password back. */
+  passwordChangeUndo: (name: string) => invoke<void>("password_change_undo", { name }),
+  /** "Not important" in the password check. */
+  setNotImportant: (name: string, notImportant: boolean) => invoke<void>("account_set_not_important", { name, notImportant }),
   /** Doctor: duplicates and stale copies. Reads every value to compare (one identity check). */
   doctorScan: () => invoke<DoctorReport>("doctor_scan"),
   /** Combines `others` into `keeper`: fields copied, old passwords kept in history, rules repointed, others deleted. */
@@ -1508,6 +1514,18 @@ export interface HealthReport {
   noCodes: string[];
   reachableDocuments: string[];
   unlimited: string[];
+  /** Every secret named above, by full name: its kind and whether it's important. */
+  accounts: Record<string, HealthAccount>;
+}
+
+export interface HealthAccount {
+  kind: string;
+  kindLabel: string;
+  /** How much harm a takeover does, 0–100. */
+  weight: number;
+  /** Put first: a harmful kind, not marked "Not important". */
+  important: boolean;
+  notImportant: boolean;
 }
 
 export function bandClass(score: number): "strong" | "reasonable" | "consider" {

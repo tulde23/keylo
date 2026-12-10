@@ -262,7 +262,8 @@ impl Vault {
     /// value, so the app asks the person to authenticate first. Runs on the phone; nothing is sent.
     pub fn password_check(&self) -> Result<HealthReport> {
         ensure_unlocked()?;
-        let r = password_health::check(&self.store, &SecretTypeCatalog::in_dir(&self.dir), &self.visibility(), &CategoryCatalog::in_dir(&self.dir))?;
+        let settings = keylo_core::account_kind::AccountSettings::load(&self.dir);
+        let r = password_health::check(&self.store, &SecretTypeCatalog::in_dir(&self.dir), &self.visibility(), &CategoryCatalog::in_dir(&self.dir), &settings)?;
         Ok(HealthReport {
             checked: r.checked as u32,
             weak: r.weak.into_iter().map(finding).collect(),

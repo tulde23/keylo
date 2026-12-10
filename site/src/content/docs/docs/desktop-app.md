@@ -153,10 +153,8 @@ The **Security** page has six sections, listed down the left side. Score, Setup,
   wider attack surface, not a mistake: many choices are a fair trade between safety and convenience.
   `keylo audit` shows the same score in a terminal.
 - **Setup**: each setting behind the score, with a **Learn more** explanation.
-- **Passwords**: checks every saved password for weak, reused and old ones (not changed in over a
-  year), and lists logins without one-time codes, ID documents agents can reach, secrets agents
-  can use with no limits, and secrets you haven't used in over a year. It runs on this device and sends nothing anywhere. It asks for your
-  identity check first, because it reads every password.
+- **Passwords**: checks every saved password for weak, reused and old ones, and what agents can
+  reach. See [The Passwords page](#the-passwords-page).
 - **Doctor**: finds secrets saved more than once, out-of-date copies, and look-alikes that are
   different accounts, and helps you combine or rename them. See [Doctor](/docs/doctor/).
 - **Activity**: every use of a secret and every change to your vault. Filter it by **All**,
@@ -191,6 +189,74 @@ The **Security** page has six sections, listed down the left side. Score, Setup,
   such as what a broad key used. **Open in Activity** shows the full log.
 - **What's protecting you** lists what's already set up well. A check mark means it's a strength. A
   dash means it's fine but optional, like a master passphrase.
+
+### The Passwords page
+
+**Check passwords** looks at every saved password. It runs on this device and sends nothing
+anywhere. It asks for your identity check first, because it reads every password.
+
+- **Start here** shows the three fixes that matter most. Keylo ranks them by what someone could get
+  into: email, banking, phone carrier and government accounts come before shopping and games.
+  Keylo works out each login's kind from its website, type or folder. You can change it on the
+  secret's page.
+- **By issue** has a tab for each kind of problem:
+  - **Reused**: logins that share a password, in groups. Open a group to see its logins, important
+    ones first.
+  - **Weak**: passwords that are easy to guess.
+  - **No one-time codes**: logins where the site offers codes but Keylo has no setup key.
+  - **Old**: passwords not changed in over a year.
+  - **Open to agents**: ID documents agents can use, and secrets agents can use with no limits.
+    **Keylo app only** fixes an ID document in one click.
+  - **Not used**: secrets you haven't used in over a year, in case you no longer need them. These
+    aren't counted as a problem.
+- **By login** lists each login once, with all its problems as tags. Choose **Important** or
+  **Everyday**.
+- **Not important** sets a login aside, so it stops showing up. **Show set aside** at the bottom
+  brings those logins back into view, and **Put back** undoes it.
+- Type in the filter box to narrow the list by name or kind.
+
+#### Change a password
+
+**Change** opens a short guide. Keylo can't change a password on a website for you, but it makes
+sure you don't lose either password along the way:
+
+1. Keylo makes a new, random password. Choose **Save and continue**. Keylo saves it to the login
+   right away and keeps the old one in its **earlier passwords**.
+2. Choose **Open** to go to the site's change-password page. The site asks for your old password,
+   then the new one. Copy each one from the guide.
+3. Once the site shows the change worked, choose **Yes, it changed**. If it didn't work, choose
+   **No, keep the old one**, and Keylo puts the old password back. The new one stays in the
+   earlier passwords in case the site took it after all.
+
+<figure class="diagram" data-diagram="change-password">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 230" role="img" aria-label="Changing a password in three steps. 1, new password: Keylo makes a random one and saves it to the login; the old one goes to its earlier passwords. 2, change it on the site: open the site&#x27;s page and enter the old password, then the new one. 3, did it work? Yes: done. No: Keylo puts the old one back and keeps the new one in the earlier passwords. At every step both passwords are in the login.">
+<defs><marker id="change-password-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#C4B5FD"/></marker><marker id="change-password-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#F87171"/></marker><marker id="change-password-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8C869B"/></marker></defs>
+<rect x="20" y="20" width="240" height="120" rx="10" fill="#241B3A" stroke="#6D28D9" stroke-width="1.5"/>
+<text x="140" y="59" font-size="14" fill="#F4F2FA" text-anchor="middle" font-weight="600">1  New password</text>
+<text x="140" y="77" font-size="12" fill="#B8B2C8" text-anchor="middle">Keylo makes a random one</text>
+<text x="140" y="94" font-size="12" fill="#B8B2C8" text-anchor="middle">and saves it to the login;</text>
+<text x="140" y="112" font-size="12" fill="#B8B2C8" text-anchor="middle">the old one: earlier passwords</text>
+<rect x="290" y="20" width="240" height="120" rx="10" fill="#1D1A27" stroke="#3A3548" stroke-width="1"/>
+<text x="410" y="59" font-size="14" fill="#F4F2FA" text-anchor="middle" font-weight="600">2  Change it on the site</text>
+<text x="410" y="77" font-size="12" fill="#B8B2C8" text-anchor="middle">open the site&#x27;s page,</text>
+<text x="410" y="94" font-size="12" fill="#B8B2C8" text-anchor="middle">enter the old password,</text>
+<text x="410" y="112" font-size="12" fill="#B8B2C8" text-anchor="middle">then the new one</text>
+<rect x="560" y="20" width="240" height="120" rx="10" fill="#1A1527" stroke="#3B2A63" stroke-width="1"/>
+<text x="680" y="59" font-size="14" fill="#F4F2FA" text-anchor="middle" font-weight="600">3  Did it work?</text>
+<text x="680" y="77" font-size="12" fill="#B8B2C8" text-anchor="middle">yes: done</text>
+<text x="680" y="94" font-size="12" fill="#B8B2C8" text-anchor="middle">no: Keylo puts the old one back,</text>
+<text x="680" y="112" font-size="12" fill="#B8B2C8" text-anchor="middle">the new one: earlier passwords</text>
+<path d="M262,80 L286,80" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#change-password-a)"/>
+<path d="M532,80 L556,80" fill="none" stroke="#C4B5FD" stroke-width="1.6" marker-end="url(#change-password-a)"/>
+<rect x="20" y="162" width="780" height="48" rx="10" fill="#14121B" stroke="#2F5E43" stroke-width="1"/>
+<text x="410" y="190" font-size="12" fill="#86EFAC" text-anchor="middle">At every step, both passwords are in the login: one as its password, the other in its earlier passwords.</text>
+</svg>
+<figcaption>Keylo can&#x27;t change the password on the site, but it never loses either one.</figcaption>
+</figure>
+
+If the password was shared with other important logins, Keylo offers the next one. To see earlier
+passwords, open the secret and choose **Show earlier passwords**. To use a different
+change-password page for a login, set it on the secret's page.
 
 ## Settings
 
