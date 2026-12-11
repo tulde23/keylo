@@ -13,7 +13,6 @@
       "supportsTablet": true,
       "infoPlist": {
         "NSFaceIDUsageDescription": "Keylo uses Face ID to unlock your vault.",
-        "ITSAppUsesNonExemptEncryption": true,
         "UISupportedInterfaceOrientations~ipad": [
           "UIInterfaceOrientationPortrait",
           "UIInterfaceOrientationPortraitUpsideDown",
