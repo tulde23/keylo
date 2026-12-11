@@ -1,0 +1,8 @@
+# One screenshot of whatever the device shows. The quickest flow there is, for checking that a
+# device and Maestro work together before running anything longer.
+appId: dev.keylo.app
+name: Screenshot
+tags:
+  - smoke
+---
+- takeScreenshot: screen
