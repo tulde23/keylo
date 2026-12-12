@@ -3,15 +3,26 @@
   //
   // The site is built with Astro (marketing pages + Starlight docs). The Cloudflare project's build
   // "Root directory" is `site`; its build command runs `npm ci && npm run build`, which writes the
-  // static site to `dist/`, and `wrangler deploy` serves that folder. No Worker script.
+  // static site to `dist/`, and `wrangler deploy` serves that folder.
   // `public/.assetsignore` is copied into `dist/` and keeps anything listed there from being served.
+  //
+  // worker/index.js runs only for the paths in run_worker_first: it counts downloads (link name,
+  // country, region; no IP) and serves /api/stats for the /stats page. Every other path is a
+  // static file, served without running it.
   "name": "keylo",
   "compatibility_date": "2026-11-01",
+  "main": "./worker/index.js",
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/download/*", "/api/*"],
     // Serve Starlight's 404 page for unknown paths.
     "not_found_handling": "404-page"
   },
+  // The Worker reads public/_redirects as text, so the download links stay listed in one place.
+  "rules": [{ "type": "Text", "globs": ["**/_redirects"], "fallthrough": true }],
+  // Download counts. The dataset is created by the first write.
+  "analytics_engine_datasets": [{ "binding": "DOWNLOADS", "dataset": "keylo_downloads" }],
   // Keep the *.workers.dev preview URL; the custom domain keylo.dev is attached in the
   // Cloudflare dashboard (Workers > keylo > Domains & Routes).
   "workers_dev": true,
