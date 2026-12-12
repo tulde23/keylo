@@ -50,6 +50,8 @@ const redirected = new Set(
     ? readFileSync(redirectsFile, 'utf8').split('\n').map((l) => l.trim().split(/\s+/)[0]).filter((p) => p && !p.startsWith('#'))
     : [],
 );
+// Paths the Worker answers itself (worker/index.js; wrangler.jsonc run_worker_first).
+const workerPaths = new Set(['/api/stats']);
 
 let checked = 0;
 const broken = [];
@@ -61,7 +63,7 @@ for (const page of pages) {
     if (/^(https?:|mailto:|data:|javascript:|\/\/)/.test(raw)) continue;
     checked++;
     const url = new URL(raw, 'https://keylo.dev' + pageUrl);
-    if (redirected.has(url.pathname)) continue;
+    if (redirected.has(url.pathname) || workerPaths.has(url.pathname)) continue;
     const target = url.pathname === pageUrl && raw.startsWith('#') ? page : fileFor(url.pathname);
     if (!target) {
       broken.push(`${pageUrl}: ${raw} (no such page or file)`);

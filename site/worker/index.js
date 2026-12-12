@@ -1,0 +1,229 @@
+// keylo.dev's Worker. Everything else on the site is static files; this runs only for the paths
+// wrangler.jsonc lists under run_worker_first:
+//
+//   /download/<name>  Counts the download, then redirects to the release file, exactly as
+//                     public/_redirects says (that file stays the one list of download links).
+//                     The count holds the link's name, the country and the region (state or
+//                     province) Cloudflare places the request in, and the time. No IP address,
+//                     no user agent, no cookie, nothing that tells two visitors apart.
+//   /api/stats        The numbers the /stats page shows, as JSON: GitHub's download counts for
+//                     every release plus the downloads counted above.
+//
+// Settings (Cloudflare dashboard → Workers → keylo → Settings → Variables and Secrets):
+//   CF_ACCOUNT_ID       the account id, for the Analytics Engine SQL API
+//   CF_ANALYTICS_TOKEN  an API token with Account Analytics: Read (secret)
+//   GITHUB_TOKEN        optional, read-only; raises GitHub's API limit (secret)
+// Without the first two, /api/stats still returns GitHub's numbers and leaves the site's out.
+
+import redirectsText from '../public/_redirects';
+
+const REPO = 'tulde23/keylo';
+const DATASET = 'keylo_downloads';
+const DAYS = 90;
+const CACHE_SECONDS = 3600;
+
+/** `/download/<name>` → target, read from public/_redirects at build time. */
+const REDIRECTS = new Map(
+  redirectsText
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#'))
+    .map((line) => line.split(/\s+/))
+    .filter(([from, to]) => from && to && from.startsWith('/download'))
+    .map(([from, to, status]) => [from.replace(/\/+$/, ''), { to, status: Number(status) || 302 }]),
+);
+
+// Crawlers and link previews follow download links too; they aren't people downloading Keylo.
+// curl and wget stay counted: scripts and servers install the command line that way.
+const BOT = /bot|crawl|spider|slurp|preview|facebookexternalhit|embedly|whatsapp|telegram|discord|monitor|uptime|lighthouse|headless/i;
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const path = url.pathname.replace(/\/+$/, '');
+
+    if (path.startsWith('/download')) {
+      return download(request, env, path);
+    }
+    if (path === '/api/stats') {
+      return stats(request, env, ctx);
+    }
+    return env.ASSETS.fetch(request);
+  },
+};
+
+function download(request, env, path) {
+  const target = REDIRECTS.get(path);
+  if (!target) {
+    return env.ASSETS.fetch(request);
+  }
+  const counted = request.method === 'GET' && !BOT.test(request.headers.get('user-agent') ?? '');
+  if (counted && env.DOWNLOADS) {
+    const cf = request.cf ?? {};
+    const name = path.slice('/download/'.length) || 'releases-page';
+    // Not awaited: Analytics Engine writes in the background and never delays the redirect.
+    env.DOWNLOADS.writeDataPoint({
+      indexes: [name],
+      blobs: [name, String(cf.country ?? ''), String(cf.region ?? '')],
+      doubles: [1],
+    });
+  }
+  return new Response(null, {
+    status: target.status,
+    headers: { Location: target.to, 'Cache-Control': 'no-store' },
+  });
+}
+
+async function stats(request, env, ctx) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, HEAD' } });
+  }
+  const cache = caches.default;
+  const key = new Request(new URL('/api/stats', request.url).toString());
+  const hit = await cache.match(key);
+  if (hit) {
+    return hit;
+  }
+
+  const [github, site] = await Promise.all([githubStats(env).catch(failed), siteStats(env).catch(failed)]);
+  const body = JSON.stringify({ updated: new Date().toISOString(), days: DAYS, github, site });
+  const response = new Response(body, {
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': `public, max-age=${CACHE_SECONDS}`,
+      'Access-Control-Allow-Origin': '*',
+    },
+  });
+  // Don't keep a half-failed answer for an hour.
+  if (!github.error && !site?.error) {
+    ctx.waitUntil(cache.put(key, response.clone()));
+  }
+  return response;
+}
+
+function failed(error) {
+  return { error: String(error?.message ?? error) };
+}
+
+// ---- GitHub: every release's files and their download counts --------------------------------
+
+/**
+ * What a release file is, from its name. `null` for files nobody installs (signatures, checksums)
+ * and for latest.json, which the desktop apps read once a day to check for updates.
+ */
+export function classify(name) {
+  const n = name.toLowerCase();
+  if (n === 'latest.json' || n.endsWith('.sig') || n.startsWith('sha256sums')) {
+    return null;
+  }
+  const os = /windows|\.exe$|\.msi$/.test(n) ? 'Windows'
+    : /macos|\.dmg$|darwin/.test(n) ? 'macOS'
+    : /linux|\.deb$|\.rpm$|\.appimage$/.test(n) ? 'Linux'
+    : null;
+  if (/browser-(chrome|firefox|edge|safari)/.test(n)) {
+    return { product: 'Browser extension', os: n.includes('firefox') ? 'Firefox' : 'Chrome, Edge, Brave' };
+  }
+  if (n.startsWith('keylo-cli')) {
+    return os ? { product: 'Command line', os } : null;
+  }
+  if (n.startsWith('keylo')) {
+    return os ? { product: 'Desktop app', os } : null;
+  }
+  return null;
+}
+
+async function githubStats(env) {
+  const headers = { 'User-Agent': 'keylo.dev-stats', Accept: 'application/vnd.github+json' };
+  if (env.GITHUB_TOKEN) {
+    headers.Authorization = `Bearer ${env.GITHUB_TOKEN}`;
+  }
+  const releases = [];
+  for (let page = 1; page <= 10; page++) {
+    const res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100&page=${page}`, { headers });
+    if (!res.ok) {
+      throw new Error(`GitHub answered ${res.status}`);
+    }
+    const batch = await res.json();
+    releases.push(...batch);
+    if (batch.length < 100) {
+      break;
+    }
+  }
+
+  const out = [];
+  for (const release of releases) {
+    if (release.draft) {
+      continue;
+    }
+    const downloads = {};
+    let updateChecks = 0;
+    let updates = 0;
+    // A file with a .sig beside it is what the desktop app's updater downloads: an update, not
+    // a new install.
+    const signed = new Set((release.assets ?? []).filter((a) => a.name.endsWith('.sig')).map((a) => a.name.slice(0, -4)));
+    for (const asset of release.assets ?? []) {
+      if (asset.name === 'latest.json') {
+        updateChecks += asset.download_count;
+        continue;
+      }
+      if (signed.has(asset.name)) {
+        updates += asset.download_count;
+        continue;
+      }
+      const kind = classify(asset.name);
+      if (!kind) {
+        continue;
+      }
+      const label = `${kind.product}|${kind.os}`;
+      downloads[label] = (downloads[label] ?? 0) + asset.download_count;
+    }
+    out.push({
+      version: String(release.tag_name).replace(/^v/, ''),
+      date: release.published_at,
+      prerelease: Boolean(release.prerelease),
+      downloads,
+      updates,
+      updateChecks,
+    });
+  }
+  return { releases: out };
+}
+
+// ---- The site's own counts (Analytics Engine) ------------------------------------------------
+
+async function siteStats(env) {
+  if (!env.CF_ACCOUNT_ID || !env.CF_ANALYTICS_TOKEN) {
+    return null;
+  }
+  const since = `timestamp > NOW() - INTERVAL '${DAYS}' DAY`;
+  const [links, countries, regions, days] = await Promise.all([
+    sql(env, `SELECT blob1 AS name, SUM(_sample_interval) AS n FROM ${DATASET} WHERE ${since} GROUP BY name ORDER BY n DESC`),
+    sql(env, `SELECT blob2 AS country, SUM(_sample_interval) AS n FROM ${DATASET} WHERE ${since} GROUP BY country ORDER BY n DESC LIMIT 50`),
+    sql(env, `SELECT blob2 AS country, blob3 AS region, SUM(_sample_interval) AS n FROM ${DATASET} WHERE ${since} AND blob3 != '' GROUP BY country, region ORDER BY n DESC LIMIT 50`),
+    sql(env, `SELECT toStartOfInterval(timestamp, INTERVAL '1' DAY) AS day, SUM(_sample_interval) AS n FROM ${DATASET} WHERE ${since} GROUP BY day ORDER BY day`),
+  ]);
+  const num = (rows) => rows.map((row) => ({ ...row, n: Number(row.n) }));
+  return {
+    links: num(links),
+    countries: num(countries).filter((row) => row.country),
+    regions: num(regions),
+    days: num(days).map((row) => ({ day: String(row.day).slice(0, 10), n: row.n })),
+  };
+}
+
+async function sql(env, query) {
+  const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${env.CF_ACCOUNT_ID}/analytics_engine/sql`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.CF_ANALYTICS_TOKEN}` },
+    body: `${query} FORMAT JSON`,
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    // The table appears with the first download counted; until then there's simply nothing.
+    if (/unknown table|does not exist/i.test(text)) {
+      return [];
+    }
+    throw new Error(`Analytics Engine answered ${res.status}`);
+  }
+  return (await res.json()).data ?? [];
+}

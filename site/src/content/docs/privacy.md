@@ -5,7 +5,7 @@ tableOfContents: true
 editUrl: false
 ---
 
-_Last updated: December 9, 2026_
+_Last updated: December 12, 2026_
 
 This policy covers the Keylo desktop app, the `keylo` command line, the Keylo mobile app ("Keylo
 Vault"), the Keylo browser extension and this website. "We" means Admonis LLC, the company that makes Keylo. Using Keylo is also
@@ -111,11 +111,14 @@ There's nothing for us to sell or share.
 
 ## This website
 
-keylo.dev is a static website hosted by Cloudflare. It doesn't use cookies, analytics or trackers,
-and its fonts are served from keylo.dev itself. Cloudflare handles the requests and may keep
-standard server logs, under [Cloudflare's privacy policy](https://www.cloudflare.com/privacypolicy/).
-When you click a desktop download button, your browser asks GitHub's API which file is the newest
-release, then downloads it from GitHub.
+keylo.dev is a website hosted by Cloudflare. It doesn't use cookies, analytics or trackers, and
+its fonts are served from keylo.dev itself. Cloudflare handles the requests and may keep standard
+server logs, under [Cloudflare's privacy policy](https://www.cloudflare.com/privacypolicy/).
+
+When you click a download button, keylo.dev counts the download, then sends your browser to the
+file on GitHub. The count holds only which file, the time, and the country and state or region
+Cloudflare places the request in. We never see or keep your IP address, and nothing in the count
+tells you apart from anyone else. The totals are public on the [downloads page](/stats/).
 
 ## Children
 

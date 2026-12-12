@@ -1,0 +1,436 @@
+---
+// The /stats page's numbers, drawn in the browser from /api/stats (site/worker/index.js): GitHub's
+// download counts for every release, plus the downloads keylo.dev counted itself (link, country,
+// region; no IP). Every chart has a table view, and every value is in text, not only in a bar.
+// The styles are global, under .stats: the script builds the charts, and Astro's scoped styles
+// only reach elements written in this template.
+---
+<div class="not-content stats" data-stats>
+  <p class="stats-status" data-status>Loading the numbers…</p>
+  <noscript><p class="stats-status">This page needs JavaScript to load the numbers. They're also at <a href="/api/stats">/api/stats</a> as JSON.</p></noscript>
+
+  <div class="stats-body" data-body hidden>
+    <div class="tiles">
+      <div class="tile"><span class="tile-n" data-tile="installs">–</span><span class="tile-l">installs downloaded, all versions</span></div>
+      <div class="tile"><span class="tile-n" data-tile="updates">–</span><span class="tile-l">updates downloaded by the desktop app</span></div>
+      <div class="tile"><span class="tile-n" data-tile="site">–</span><span class="tile-l">downloads from keylo.dev, last <span data-days>90</span> days</span></div>
+    </div>
+
+    <section>
+      <h2>By platform</h2>
+      <p class="note">Every release, from GitHub's download counts. Includes downloads from the releases page, Homebrew and scripts.</p>
+      <div data-chart="platforms"></div>
+    </section>
+
+    <section>
+      <h2>By version</h2>
+      <p class="note">New installs of the last 15 releases. Updates from inside the app aren't included.</p>
+      <div data-chart="versions"></div>
+    </section>
+
+    <section data-site>
+      <h2>Downloads per day</h2>
+      <p class="note">Downloads started from keylo.dev's buttons, last <span data-days>90</span> days.</p>
+      <div data-chart="days"></div>
+    </section>
+
+    <section data-site>
+      <h2>By country</h2>
+      <p class="note">Where keylo.dev's downloads came from, last <span data-days>90</span> days. Cloudflare places each request in a country; we never see or keep the IP address.</p>
+      <div data-chart="countries"></div>
+    </section>
+
+    <section data-site>
+      <h2>By state or region</h2>
+      <p class="note">The same downloads by state or province, where Cloudflare can tell.</p>
+      <div data-chart="regions"></div>
+    </section>
+
+    <p class="note" data-site-missing hidden>keylo.dev's own download counts aren't available yet.</p>
+    <p class="note updated">Updated <span data-updated></span>. Refreshed every hour. Also available as JSON at <a href="/api/stats">/api/stats</a>.</p>
+  </div>
+  <div class="tip" data-tip role="tooltip" hidden></div>
+</div>
+
+<script>
+  type Release = { version: string; date: string; prerelease: boolean; downloads: Record<string, number>; updates: number; updateChecks: number };
+  type Row = { label: string; sub?: string; n: number };
+  type Stats = {
+    updated: string;
+    days: number;
+    github: { releases?: Release[]; error?: string };
+    site: null | { error?: string; links?: { name: string; n: number }[]; countries?: { country: string; n: number }[]; regions?: { country: string; region: string; n: number }[]; days?: { day: string; n: number }[] };
+  };
+
+  const root = document.querySelector<HTMLElement>('[data-stats]')!;
+  const tip = root.querySelector<HTMLElement>('[data-tip]')!;
+  const fmt = new Intl.NumberFormat('en-US');
+  const countryName = (code: string) => {
+    try {
+      return new Intl.DisplayNames(['en'], { type: 'region' }).of(code) ?? code;
+    } catch {
+      return code;
+    }
+  };
+  const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+
+  // One tooltip for every mark: value first, then what it is. Same on hover and keyboard focus.
+  function attachTip(mark: HTMLElement, value: string, label: string) {
+    const show = () => {
+      tip.replaceChildren(el('strong', '', value), el('span', '', label));
+      tip.hidden = false;
+      const box = mark.getBoundingClientRect();
+      const host = root.getBoundingClientRect();
+      tip.style.left = `${Math.min(box.left - host.left + box.width / 2, host.width - 8)}px`;
+      tip.style.top = `${box.top - host.top}px`;
+    };
+    const hide = () => (tip.hidden = true);
+    mark.tabIndex = 0;
+    mark.setAttribute('aria-label', `${label}: ${value}`);
+    mark.addEventListener('pointerenter', show);
+    mark.addEventListener('pointerleave', hide);
+    mark.addEventListener('focus', show);
+    mark.addEventListener('blur', hide);
+  }
+
+  function table(rows: Row[], head: [string, string]) {
+    const details = el('details', 'as-table');
+    details.append(el('summary', '', 'Show as a table'));
+    const t = el('table');
+    const tr = el('tr');
+    tr.append(el('th', '', head[0]), el('th', 'num', head[1]));
+    t.append(el('thead'));
+    t.tHead!.append(tr);
+    const body = el('tbody');
+    for (const row of rows) {
+      const r = el('tr');
+      r.append(el('td', '', row.sub ? `${row.label}, ${row.sub}` : row.label), el('td', 'num', fmt.format(row.n)));
+      body.append(r);
+    }
+    t.append(body);
+    details.append(t);
+    return details;
+  }
+
+  // Horizontal bars: label, bar from a shared zero, value in text beside it.
+  function bars(host: HTMLElement, rows: Row[], head: [string, string]) {
+    host.replaceChildren();
+    if (rows.length === 0) {
+      host.append(el('p', 'note', 'Nothing counted yet.'));
+      return;
+    }
+    const max = Math.max(...rows.map((r) => r.n), 1);
+    const list = el('div', 'hbars');
+    for (const row of rows) {
+      const line = el('div', 'hbar');
+      const name = el('span', 'hbar-label', row.label);
+      if (row.sub) name.append(el('span', 'hbar-sub', ` ${row.sub}`));
+      const track = el('span', 'hbar-track');
+      const fill = el('span', 'hbar-fill');
+      // One scale for every row: the longest bar leaves room for its value.
+      fill.style.width = row.n > 0 ? `max(3px, calc((100% - 64px) * ${row.n / max}))` : '0';
+      track.append(fill, el('span', 'hbar-value', fmt.format(row.n)));
+      line.append(name, track);
+      attachTip(line, fmt.format(row.n), row.sub ? `${row.label}, ${row.sub}` : row.label);
+      list.append(line);
+    }
+    host.append(list, table(rows, head));
+  }
+
+  // Columns for each day, zero-filled so a quiet day shows as a gap, not a missing day.
+  function columns(host: HTMLElement, days: { day: string; n: number }[], span: number) {
+    host.replaceChildren();
+    const byDay = new Map(days.map((d) => [d.day, d.n]));
+    const all: Row[] = [];
+    const today = new Date();
+    for (let i = span - 1; i >= 0; i--) {
+      const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - i));
+      const key = d.toISOString().slice(0, 10);
+      all.push({ label: key, n: byDay.get(key) ?? 0 });
+    }
+    const max = Math.max(...all.map((r) => r.n), 1);
+    const plot = el('div', 'cols');
+    plot.setAttribute('role', 'img');
+    plot.setAttribute('aria-label', `Downloads per day, ${all[0].label} to ${all[all.length - 1].label}, highest ${fmt.format(max)}`);
+    for (const row of all) {
+      const col = el('span', 'col');
+      const fill = el('span', 'col-fill');
+      fill.style.height = `${(row.n / max) * 100}%`;
+      col.append(fill);
+      const when = new Date(`${row.label}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+      attachTip(col, fmt.format(row.n), when);
+      plot.append(col);
+    }
+    const axis = el('div', 'cols-axis');
+    const first = new Date(`${all[0].label}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    axis.append(el('span', '', first), el('span', '', 'Today'));
+    const peak = el('div', 'cols-peak', `Highest day: ${fmt.format(max)}`);
+    host.append(peak, plot, axis, table([...all].reverse(), ['Day', 'Downloads']));
+  }
+
+  function render(data: Stats) {
+    const releases = (data.github.releases ?? []).filter((r) => !r.prerelease);
+    const sum = (o: Record<string, number>) => Object.values(o).reduce((a, b) => a + b, 0);
+
+    const platforms = new Map<string, number>();
+    for (const release of releases) {
+      for (const [key, n] of Object.entries(release.downloads)) {
+        platforms.set(key, (platforms.get(key) ?? 0) + n);
+      }
+    }
+    const installs = [...platforms.values()].reduce((a, b) => a + b, 0);
+    const updates = releases.reduce((a, r) => a + r.updates, 0);
+
+    root.querySelector('[data-tile="installs"]')!.textContent = data.github.error ? '–' : fmt.format(installs);
+    root.querySelector('[data-tile="updates"]')!.textContent = data.github.error ? '–' : fmt.format(updates);
+    for (const node of root.querySelectorAll('[data-days]')) node.textContent = String(data.days);
+
+    bars(
+      root.querySelector('[data-chart="platforms"]')!,
+      [...platforms].map(([key, n]) => {
+        const [product, os] = key.split('|');
+        return { label: product, sub: os, n };
+      }).sort((a, b) => b.n - a.n),
+      ['Platform', 'Downloads'],
+    );
+    bars(
+      root.querySelector('[data-chart="versions"]')!,
+      releases.slice(0, 15).map((r) => ({
+        label: r.version,
+        sub: new Date(r.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+        n: sum(r.downloads),
+      })),
+      ['Version', 'Installs'],
+    );
+
+    const site = data.site;
+    const siteOk = site && !site.error;
+    for (const node of root.querySelectorAll<HTMLElement>('[data-site]')) node.hidden = !siteOk;
+    root.querySelector<HTMLElement>('[data-site-missing]')!.hidden = Boolean(siteOk);
+    if (siteOk) {
+      const total = (site.links ?? []).reduce((a, r) => a + r.n, 0);
+      root.querySelector('[data-tile="site"]')!.textContent = fmt.format(total);
+      columns(root.querySelector('[data-chart="days"]')!, site.days ?? [], data.days);
+      bars(
+        root.querySelector('[data-chart="countries"]')!,
+        (site.countries ?? []).slice(0, 15).map((r) => ({ label: countryName(r.country), n: r.n })),
+        ['Country', 'Downloads'],
+      );
+      bars(
+        root.querySelector('[data-chart="regions"]')!,
+        (site.regions ?? []).slice(0, 15).map((r) => ({ label: r.region, sub: countryName(r.country), n: r.n })),
+        ['State or region', 'Downloads'],
+      );
+    }
+
+    root.querySelector('[data-updated]')!.textContent = new Date(data.updated).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+    const status = root.querySelector<HTMLElement>('[data-status]')!;
+    status.hidden = !data.github.error;
+    if (data.github.error) status.textContent = "GitHub's download counts didn't load. Try again in a few minutes.";
+    root.querySelector<HTMLElement>('[data-body]')!.hidden = false;
+  }
+
+  fetch('/api/stats')
+    .then((res) => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
+    .then(render)
+    .catch(() => {
+      root.querySelector('[data-status]')!.textContent = "The numbers didn't load. Try again in a few minutes.";
+    });
+</script>
+
+<style is:global>
+  .stats {
+    --bar: #8b5cf6;
+    position: relative;
+    margin-top: 1.5rem;
+  }
+  [data-theme='light'] .stats {
+    --bar: #7c3aed;
+  }
+  .stats section {
+    margin-top: 2.5rem;
+  }
+  .stats h2 {
+    font-family: var(--keylo-display);
+    font-size: 1.35rem;
+    color: var(--sl-color-white);
+    margin: 0 0 0.25rem;
+  }
+  .stats .note,
+  .stats-status {
+    color: var(--sl-color-gray-3);
+    font-size: 0.9rem;
+    margin: 0 0 1rem;
+  }
+  .stats .updated {
+    margin-top: 2.5rem;
+  }
+  .stats .tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 12px;
+  }
+  .stats .tile {
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 12px;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .stats .tile-n {
+    font-family: var(--keylo-display);
+    font-size: 2rem;
+    font-weight: 700;
+    color: var(--sl-color-white);
+    font-variant-numeric: tabular-nums;
+  }
+  .stats .tile-l {
+    color: var(--sl-color-gray-3);
+    font-size: 0.85rem;
+  }
+
+  .stats .hbars {
+    display: grid;
+    gap: 2px;
+  }
+  .stats .hbar {
+    display: grid;
+    grid-template-columns: minmax(150px, 34%) 1fr;
+    align-items: center;
+    gap: 12px;
+    padding: 5px 4px;
+    border-radius: 6px;
+    outline-offset: 0;
+  }
+  .stats .hbar:hover,
+  .stats .hbar:focus-visible {
+    background: var(--sl-color-gray-6);
+  }
+  .stats .hbar-label {
+    color: var(--sl-color-gray-2);
+    font-size: 0.9rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .stats .hbar-sub {
+    color: var(--sl-color-gray-3);
+  }
+  .stats .hbar-track {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .stats .hbar-fill {
+    height: 14px;
+    background: var(--bar);
+    border-radius: 0 4px 4px 0;
+    flex: none;
+  }
+  .stats .hbar-value {
+    color: var(--sl-color-gray-2);
+    font-size: 0.85rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .stats .cols-peak {
+    color: var(--sl-color-gray-3);
+    font-size: 0.8rem;
+    margin-bottom: 4px;
+  }
+  .stats .cols {
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 160px;
+    border-bottom: 1px solid var(--sl-color-hairline);
+  }
+  .stats .col {
+    flex: 1 1 0;
+    height: 100%;
+    display: flex;
+    align-items: flex-end;
+    border-radius: 2px;
+  }
+  .stats .col:hover,
+  .stats .col:focus-visible {
+    background: var(--sl-color-gray-6);
+  }
+  .stats .col-fill {
+    width: 100%;
+    background: var(--bar);
+    border-radius: 4px 4px 0 0;
+  }
+  .stats .cols-axis {
+    display: flex;
+    justify-content: space-between;
+    color: var(--sl-color-gray-3);
+    font-size: 0.8rem;
+    margin-top: 4px;
+  }
+
+  .stats .as-table {
+    margin-top: 0.75rem;
+    font-size: 0.85rem;
+  }
+  .stats .as-table summary {
+    cursor: pointer;
+    color: var(--sl-color-text-accent);
+  }
+  .stats .as-table table {
+    margin-top: 0.5rem;
+    border-collapse: collapse;
+    min-width: 280px;
+  }
+  .stats .as-table th,
+  .stats .as-table td {
+    text-align: left;
+    padding: 4px 12px 4px 0;
+    border-bottom: 1px solid var(--sl-color-hairline);
+    color: var(--sl-color-gray-2);
+  }
+  .stats .as-table .num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .stats .tip {
+    position: absolute;
+    transform: translate(-50%, calc(-100% - 8px));
+    pointer-events: none;
+    background: var(--sl-color-black);
+    border: 1px solid var(--sl-color-hairline-light);
+    border-radius: 8px;
+    padding: 6px 10px;
+    display: flex;
+    flex-direction: column;
+    font-size: 0.8rem;
+    white-space: nowrap;
+    box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
+    z-index: 5;
+  }
+  .stats .tip strong {
+    color: var(--sl-color-white);
+    font-size: 0.95rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .stats .tip span {
+    color: var(--sl-color-gray-3);
+  }
+  .stats [hidden] {
+    display: none !important;
+  }
+  @media (forced-colors: active) {
+    .stats .hbar-fill,
+    .stats .col-fill {
+      background: CanvasText;
+    }
+  }
+</style>

@@ -23,7 +23,7 @@ matches the current release.
 keylo list [search...] [--category C] [--json]
 ```
 
-List secrets; search matches name, category, username, notes and fields (type:login, cat:dev narrow it)
+List secrets, best match first. Search matches name, website, username, notes and fields; case, spaces and punctuation don't matter, nicknames (amex, bofa) and small typos still find it (type:login, cat:dev narrow it)
 
 ### `keylo categories`
 
@@ -180,26 +180,26 @@ Provision a login's one-time code via a provider (AWS IAM creates + enables an M
 ### `keylo link`
 
 ```
-keylo link NAME --item ITEM [--provider 1password|aws] [--vault V] [--account A] [--field F] [--category C]
+keylo link NAME --item ITEM [--provider ID] [--vault V] [--account A] [--field F] [--category C]
 ```
 
-Link to an item in another vault (read live, never copied)
+Link to an item in another vault (read live, never copied). ID: 1password (default), bitwarden, aws, azure, gcp, vault (HashiCorp Vault) or doppler
 
 ### `keylo link`
 
 ```
-keylo link --search QUERY [--provider P] [--account A]
+keylo link --search QUERY [--provider ID] [--account A]
 ```
 
-Find items to link (aws: --profile P --region R, else the provider settings)
+Find items to link. Where to look comes from the provider settings, or from options for this search: aws --profile P --region R, azure --vault-name V, gcp --project P, vault --address URL --mount M, doppler --project P --config C
 
 ### `keylo link`
 
 ```
-keylo link NAME --provider aws --item SECRET --environment ENV [--env-name ENV=OTHER-NAME]...
+keylo link NAME --provider aws|doppler --item SECRET --environment ENV [--env-name ENV=OTHER-NAME]...
 ```
 
-Link per environment: NAME@dev, NAME@prod… from each environment's account
+Link per environment: NAME@dev, NAME@prod… each from its own AWS account or Doppler config
 
 ### `keylo push`
 
@@ -207,7 +207,7 @@ Link per environment: NAME@dev, NAME@prod… from each environment's account
 keylo push PROVIDER [NAME...] [--category C] [--all] [--yes]
 ```
 
-Copy secrets into 1Password or AWS Secrets Manager
+Copy secrets into another vault (any provider above)
 
 ### `keylo provider`
 
@@ -220,10 +220,10 @@ Inspect and configure providers
 ### `keylo provider env`
 
 ```
-keylo provider env aws [list | set ENV PROFILE REGION [--ask|--no-ask] | remove ENV | default ENV]
+keylo provider env aws|doppler [list | set ENV A B [--ask|--no-ask] | remove ENV | default ENV]
 ```
 
-Environments (dev, uat, prod…) for per-environment links
+Environments (dev, uat, prod…) for per-environment links. A and B: for aws a profile and region, for doppler a config and project (blank: the environment's name and the project setting)
 
 ## Access keys
 
@@ -558,10 +558,26 @@ Security score: 0-100, with what helps and what to fix
 ### `keylo audit`
 
 ```
-keylo audit --log [--changes | --uses] [--limit N] [--json]
+keylo audit --log [--changes | --uses] [--devices] [--limit N] [--json]
 ```
 
-The audit log: every use of a secret and every change to the vault (add, edit, delete, import, folders, rules, access keys, settings, sync), newest last. Names only, never values
+The audit log: every use of a secret and every change to the vault (add, edit, delete, import, folders, rules, access keys, settings, sync), newest last. Names only, never values. --devices adds your other synced devices' activity, as the last sync read it, each marked with its device
+
+### `keylo audit`
+
+```
+keylo audit --readers [--secret NAME] [--days N] [--json]
+```
+
+Which of your synced devices read secrets (or NAME) in the last N days (default 30), most reads first. Other devices' reads come from the activity they shared
+
+### `keylo audit`
+
+```
+keylo audit --alerts [--json]
+```
+
+Bursts of reads, and reads at hours a device doesn't usually use, on your other synced devices this week
 
 ### `keylo audit`
 
