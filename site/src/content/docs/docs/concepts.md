@@ -79,7 +79,9 @@ match somewhere. It's forgiving:
 - **Did you mean?** When nothing matches, Keylo suggests the closest name. Tap or click it to search
   for that.
 
-`type:login` shows only one type, and `cat:work` only one folder.
+`type:login` shows only one type, `cat:work` only one folder, and `tag:1password` only secrets with
+that tag. Tags come from importing: each imported secret is tagged with the app it came from. Other
+words match tags too.
 
 ## The identity check
 

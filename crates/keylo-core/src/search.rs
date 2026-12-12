@@ -14,7 +14,8 @@
 //!   other details; an exact match beats a typo.
 //! - **"Did you mean"** ([`did_you_mean`]): when nothing matches, the closest names.
 //!
-//! "cat:work" only matches the folder, "type:login" only the type. Every word must match somewhere.
+//! "cat:work" only matches the folder, "type:login" only the type, "tag:1password" only the tags
+//! (other words match tags too, as other details). Every word must match somewhere.
 
 use crate::account_kind::{self, Site};
 use crate::secrets::SecretInfo;
@@ -115,6 +116,8 @@ enum Scope {
     Folder,
     /// "type:…": the type id only.
     Type,
+    /// "tag:…": the tags only.
+    Tag,
 }
 
 struct Term {
@@ -133,6 +136,8 @@ impl Term {
             (Scope::Folder, c.to_string())
         } else if let Some(t) = lower.strip_prefix("type:") {
             (Scope::Type, t.to_string())
+        } else if let Some(t) = lower.strip_prefix("tag:") {
+            (Scope::Tag, t.to_string())
         } else {
             (Scope::Anywhere, lower.clone())
         };
@@ -228,6 +233,7 @@ fn texts(s: &SecretInfo) -> Texts<'_> {
     if let Some(t) = &s.type_id {
         other.push(t.clone());
     }
+    other.extend(s.tags.iter().cloned());
     if let Some(kind) = &s.binary {
         // "binary", "file" or the kind ("PKCS#12", "keystore") finds secrets holding a file's bytes.
         other.push(format!("binary file {kind}"));
@@ -248,6 +254,7 @@ fn term_score(t: &Term, s: &SecretInfo, x: &Texts) -> Option<u32> {
     match t.scope {
         Scope::Folder => return s.category.as_deref().and_then(|c| t.hit(c)).map(|q| q * 2),
         Scope::Type => return s.type_id.as_deref().and_then(|ty| t.hit(ty)).map(|q| q * 2),
+        Scope::Tag => return s.tags.iter().filter_map(|tag| t.hit(tag)).min().map(|q| q * 2),
         Scope::Anywhere => {}
     }
     let mut best: Option<u32> = None;
@@ -459,6 +466,18 @@ mod tests {
         assert_eq!(did_you_mean(&v, "github"), None, "it already finds something");
         assert_eq!(did_you_mean(&v, "zzzzzz"), None);
         assert_eq!(did_you_mean(&v, "qq"), None);
+    }
+
+    #[test]
+    fn tags() {
+        let mut v = vault();
+        let mut imported = info("Personal/bank", Some("login"), None, None);
+        imported.tags = vec!["1password".into(), "Work Stuff".into()];
+        v.push(imported);
+        assert_eq!(names(rank(&v, Some("tag:1password"))), vec!["Personal/bank"]);
+        assert_eq!(names(rank(&v, Some("1password"))), vec!["Personal/bank"], "other words match tags too");
+        assert_eq!(names(rank(&v, Some("tag:workstuff"))), vec!["Personal/bank"]);
+        assert!(rank(&v, Some("tag:github")).is_empty(), "tag: looks at tags only");
     }
 
     #[test]

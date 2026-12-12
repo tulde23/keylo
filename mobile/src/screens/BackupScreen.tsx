@@ -5,10 +5,10 @@
  */
 import { useNavigation } from '@react-navigation/native';
 import { backupPasswordProblem, type BackupPreview } from 'keylo-rn';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { cacheFile, forget, pickFile, shareFile } from '../files';
+import { cacheFile, forget, pickFile, SAVE_TO_PHONE, saveFile, shareFile } from '../files';
 import { authenticate, errorText, getVault, isLockedError } from '../keylo';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
@@ -41,7 +41,11 @@ export default function BackupScreen() {
   // Making one
   const [password, setPassword] = useState('');
   const [again, setAgain] = useState('');
-  const [making, setMaking] = useState(false);
+  const [making, setMaking] = useState<'phone' | 'share'>();
+  /** The backup just made (in Keylo's cache), to save or share again. */
+  const [made, setMade] = useState<{ uri: string; name: string; secrets: number }>();
+  const madeUri = useRef<string | undefined>(undefined);
+  useEffect(() => () => forget(madeUri.current), []);
   const problem = password ? backupPasswordProblem(password) : undefined;
   const mismatch = !!again && again !== password;
 
@@ -57,31 +61,49 @@ export default function BackupScreen() {
     else showAlert('Keylo', errorText(e));
   };
 
-  const make = async () => {
+  /** Saves the backup to a folder on the phone, or hands it to the share sheet. Same encrypted file either way. */
+  const deliver = async (to: 'phone' | 'share', b: { uri: string; name: string; secrets: number }) => {
+    const what = `${b.secrets === 1 ? '1 secret' : `${b.secrets} secrets`} in one encrypted file`;
+    const keep = "Don't lose the password: without it, the backup can't be opened.";
+    try {
+      if (to === 'phone') {
+        if (!(await saveFile(b.uri, b.name))) return;
+        showAlert('Backup saved', `${what}, saved as ${b.name}. If you lose this phone, you lose that copy too: share one somewhere else as well. ${keep}`);
+      } else {
+        await shareFile(b.uri, 'Save your Keylo backup');
+        showAlert('Backup made', `${what}. Keep it somewhere other than this device. ${keep}`);
+      }
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  const make = async (to: 'phone' | 'share') => {
     if (problem || mismatch || !password || password !== again) return;
     const auth = await authenticate('Back up your secrets');
     if (!auth.ok) {
       if (!auth.canceled) showAlert('Keylo', auth.message);
       return;
     }
-    setMaking(true);
+    setMaking(to);
     await paint();
     try {
-      const out = cacheFile(`keylo-backup-${stamp()}.keylo`);
+      const name = `keylo-backup-${stamp()}.keylo`;
+      const out = cacheFile(name);
       const r = v.backupCreate(out.path, password);
+      forget(madeUri.current !== out.uri ? madeUri.current : undefined);
+      madeUri.current = out.uri;
+      const b = { uri: out.uri, name, secrets: r.secrets };
+      setMade(b);
       setLast(v.lastBackupMs());
       setPassword('');
       setAgain('');
-      setMaking(false);
-      await shareFile(out.uri, 'Save your Keylo backup');
-      showAlert(
-        'Backup made',
-        `${r.secrets === 1 ? '1 secret' : `${r.secrets} secrets`} in one encrypted file. Keep it somewhere other than this device, and don't lose the password: without it, the backup can't be opened.`,
-      );
+      setMaking(undefined);
+      await deliver(to, b);
     } catch (e) {
       fail(e);
     } finally {
-      setMaking(false);
+      setMaking(undefined);
     }
   };
 
@@ -155,8 +177,16 @@ export default function BackupScreen() {
         <TextInput testID="backup-again" style={input} value={again} onChangeText={setAgain} placeholder="Type it again" placeholderTextColor={t.muted}
           secureTextEntry autoCapitalize="none" autoCorrect={false} textContentType="newPassword" />
         {(problem || mismatch) && <Para small danger>{problem ?? "The passwords don't match."}</Para>}
-        <Button title="Back up and save" icon="backup" testID="backup-make" busy={making} onPress={make}
+        <Button title={SAVE_TO_PHONE} icon="export" testID="backup-make" busy={making === 'phone'} onPress={() => void make('phone')}
           style={!password || !!problem || again !== password ? { opacity: 0.5 } : undefined} />
+        <Button title="Share" kind="secondary" icon="share" testID="backup-share" busy={making === 'share'} onPress={() => void make('share')}
+          style={!password || !!problem || again !== password ? { opacity: 0.5 } : undefined} />
+        {made && (
+          <Group title="THE BACKUP YOU JUST MADE" footer="The same encrypted file, in another place. It opens with the password you picked.">
+            <Row first icon="export" label={SAVE_TO_PHONE} sub={made.name} onPress={() => void deliver('phone', made)} testID="backup-made-save" />
+            <Row icon="share" label="Share" onPress={() => void deliver('share', made)} testID="backup-made-share" />
+          </Group>
+        )}
       </View>
 
       <View style={{ gap: 8 }}>

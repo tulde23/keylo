@@ -11,8 +11,9 @@ straight to and from another password manager on the same phone: see
 
 ## Import from another password manager
 
-1. Export your passwords as a CSV file from the other app. From Bitwarden, export as JSON to bring
-   your passkeys too.
+1. Export your passwords from the other app. From 1Password, export as 1PUX to keep your vaults
+   and your cards, notes and other items. From Bitwarden, export as JSON to bring your passkeys too.
+   Other apps export a CSV file.
 2. In Keylo, open **Settings → Backup & import → Import passwords**, or drop the file on the window.
 3. Review what Keylo found, change any choices, then import.
 
@@ -21,26 +22,37 @@ straight to and from another password manager on the same phone: see
 | Chrome, Edge, Brave | the browser's password settings, "Export passwords" |
 | Firefox | `about:logins`, the ⋯ menu, export |
 | Bitwarden | Export vault, as `.json` (brings passkeys too; not "JSON (Encrypted)") or `.csv` |
-| 1Password | the desktop app's Export, as CSV |
+| 1Password | the desktop app's Export, as `.1pux` (keeps vaults and item kinds) or CSV |
 | LastPass | Advanced options, Export |
 | KeePassXC | Database, Export to CSV |
 | Apple Passwords | the Passwords app's File menu, export |
 
-- Keylo recognizes the format from the file's columns. Any CSV with a password column works.
-- Each row becomes a login, or a secure note. Folders, groups and tags become folders.
+- Keylo recognizes the format from what's in the file. Any CSV with a password column works.
+- Each row becomes a login, or a secure note. Folders, groups and tags become folders, with their
+  subfolders: a 1Password tag or Bitwarden folder like `Work/Cloud` becomes that folder path.
+- **1Password's 1PUX export** keeps more. Each vault becomes a folder (like `Personal` or `Work`),
+  and each item keeps its kind: logins, passwords, secure notes, credit cards, bank accounts,
+  databases, servers, email accounts, API keys, SSH keys, software licenses, Wi-Fi routers and crypto
+  wallets come in as those types. Kinds Keylo has no type for, like passports and memberships, come
+  in as secure notes with every field written out. Documents (files) aren't imported. Archived items
+  come in tagged `archived`. A 1Password CSV has no vaults, so its first tag is the folder.
+- **Everything you import is tagged with where it came from**: `1password`, `bitwarden`, `lastpass`,
+  `keepassxc`, `apple-passwords`, `firefox`, or `browser` for Chrome, Edge and Brave. The export's
+  own tags come along too. Search for `tag:1password` to see everything that came from 1Password.
 - Chrome, Edge and Brave exports have no folders. Turn on **Organize into folders**, and logins
   with no folder go in one for their kind of site: Banking, Credit cards, Investing, Email,
   Password managers, Phone carriers, Government, Health, Work, Shopping, Social or Developer. It's on
   by default when the export has no folders. A site Keylo doesn't know stays at the top level. The
   review lists each folder with how many logins go in it: rename one, or untick it to leave its
   logins at the top level. If you already have a folder by that name, they go in yours. Logins that
-  come with a folder keep it, and nothing you already have moves. This works in the desktop app.
+  come with a folder keep it, and nothing you already have moves. On your phone, it happens on its
+  own when the export has no folders and you leave the import's folder empty.
 - One-time code setups come across where the other app exports them.
 - Passkeys come across from Bitwarden's JSON export. Each becomes a passkey beside its login, and
   works on your phone like one Keylo made. Keylo uses P-256 passkeys, the kind nearly every site
   uses; any other kind is listed as skipped.
-- Cards, identities and rows without a password aren't imported. The review lists them with the
-  reason.
+- Rows without a password, and cards and identities in a CSV, aren't imported. The review lists
+  them with the reason. Bitwarden's JSON export brings cards and SSH keys.
 - On your phone, you can skip the file: Android and iOS 26 can move logins, passkeys, one-time codes
   and notes straight from another password manager. See
   [Move between apps on your phone](/docs/mobile-app/#move-between-apps-on-your-phone).

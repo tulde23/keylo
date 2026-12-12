@@ -1,10 +1,16 @@
 //! Imports another password manager's CSV export: Chrome / Edge / Brave, Firefox, Bitwarden,
 //! 1Password, LastPass, KeePassXC and Apple Passwords. The format is recognised from the column
 //! names, and each row becomes a login (with its one-time code when the export has one) or, for
-//! secure notes, a note. Folders and groups become categories.
+//! secure notes, a note. Folders and groups become categories (1Password's and Bitwarden's as full
+//! paths: "Work/Cloud").
 //!
 //! Bitwarden's JSON export (not the encrypted one) is read too: it's the only Bitwarden export that
-//! carries passkeys, and each becomes a Passkey secret beside its login.
+//! carries passkeys, and each becomes a Passkey secret beside its login. So is 1Password's 1PUX
+//! export ([`crate::onepux`]), which keeps each vault as a folder and each item's kind (card, bank
+//! account, server…).
+//!
+//! Everything imported is tagged with where it came from ("1password", "bitwarden"…), and keeps the
+//! export's own tags.
 //!
 //! Exports are plain text with every password in it: the preview never returns passwords, and
 //! the CLI and app offer to delete the file afterwards.
@@ -39,6 +45,47 @@ pub(crate) struct Entry {
     /// When the export says the item last changed (Bitwarden's JSON export), to pick the newer of two
     /// rows for one login.
     pub(crate) modified: Option<chrono::DateTime<chrono::Utc>>,
+    /// The export's own tags for it (kept as the secret's tags, beside the source's).
+    pub(crate) tags: Vec<String>,
+    /// Another kind than a login or a note (a card, a server…): its type id and fields, by the
+    /// type's field ids.
+    pub(crate) typed: Option<(String, TypedFields)>,
+    /// What the reader couldn't bring along (fields Keylo has no place for).
+    pub(crate) warnings: Vec<String>,
+}
+
+/// A typed item's fields, by field id. Values are wiped when dropped.
+#[derive(Clone, Default)]
+pub(crate) struct TypedFields(pub(crate) std::collections::BTreeMap<String, String>);
+
+impl Drop for TypedFields {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        for v in self.0.values_mut() {
+            v.zeroize();
+        }
+    }
+}
+
+/// The tag for what an import came from: "1password", "bitwarden", "apple-passwords"… (an app's
+/// name, lowercase, with dashes). A browser's CSV can't say which browser: "browser".
+pub fn source_tag(format: &str) -> String {
+    if format.starts_with("Chrome") {
+        return "browser".into();
+    }
+    if format == "CSV" {
+        return "imported".into();
+    }
+    let mut out = String::new();
+    for c in format.chars().flat_map(char::to_lowercase) {
+        if c.is_alphanumeric() {
+            out.push(c);
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    let out = out.trim_end_matches('-').to_string();
+    if out.is_empty() { "imported".into() } else { out }
 }
 
 /// How a row compares with the vault (Doctor's matching: site and username for logins, the value
@@ -96,6 +143,10 @@ pub struct Choices {
     /// With `organize`: kinds whose logins stay at the top level (a proposed folder unticked).
     #[serde(default)]
     pub skip_kinds: Vec<String>,
+    /// With `organize`: only when no row has a folder of its own (an export that keeps its folders
+    /// is left as it is). The phone's import works this way.
+    #[serde(default)]
+    pub organize_unless_foldered: bool,
 }
 
 /// A folder [`Choices::organize`] proposes: the logins of one kind of site.
@@ -143,7 +194,8 @@ pub struct ImportedLogin {
     /// The row's id, for [`Choices`]: the same in a plan and the import of the same file.
     pub id: usize,
     pub name: String,
-    /// "login", "note" or "passkey".
+    /// Its type: "login", "note", "passkey", or another ("credit_card", "server"…) from an export
+    /// that keeps each item's kind.
     #[serde(rename = "type")]
     pub type_id: String,
     pub url: Option<String>,
@@ -163,6 +215,8 @@ pub struct ImportedLogin {
     pub choice: Choice,
     /// Things changed or dropped on the way in.
     pub warnings: Vec<String>,
+    /// The tags it gets: where it came from, then the export's own.
+    pub tags: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -218,6 +272,9 @@ pub fn import_with(path: &Path, category: Option<&str>, choices: &Choices, store
 
 /// Whether a file looks like a password manager's CSV export (by its header), and from which app.
 pub fn detect(path: &Path) -> Option<String> {
+    if crate::onepux::is_zip(path) {
+        return crate::onepux::detect(path).then(|| "1Password".into());
+    }
     if is_json(path) {
         // Bitwarden's, by its "encrypted" flag and items: not just any JSON file.
         let doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
@@ -306,6 +363,7 @@ fn combine(rows: &[&Entry]) -> (Entry, Vec<String>) {
 
 fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category: Option<&str>, choices: &Choices, store: &SecretStore, write: bool) -> Result<PasswordImport> {
     let (format, entries, mut skipped) = read;
+    let source = source_tag(&format);
     let types = SecretTypeCatalog::in_dir(store.data_dir());
     let login = types.find(Some("login"))?.ok_or_else(|| Error::msg("The login type is missing."))?;
     let note = types.find(Some("note"))?.ok_or_else(|| Error::msg("The note type is missing."))?;
@@ -314,7 +372,8 @@ fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category: Option<&st
 
     let listed = store.list()?;
     let has_folders = entries.iter().any(|e| !e.folder.trim().is_empty());
-    let mut organizer = (choices.organize && default_category.is_none()).then(|| Organizer::new(choices, &listed, store.data_dir()));
+    let organize = choices.organize && default_category.is_none() && !(choices.organize_unless_foldered && has_folders);
+    let mut organizer = organize.then(|| Organizer::new(choices, &listed, store.data_dir()));
     // Passkeys Keylo already has, by site and id: the same passkey under another name isn't added twice.
     let known_passkeys: HashMap<(String, String), String> = listed
         .iter()
@@ -371,6 +430,7 @@ fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category: Option<&st
         let category = if raw_entry.folder_is_path { clean_path(&raw_entry.folder) } else { clean_category(&raw_entry.folder) }
             .or_else(|| default_category.clone())
             .or_else(|| organizer.as_mut().and_then(|o| o.folder_for(&raw_entry.url)));
+        let tags = crate::store::normalize_tags(&std::iter::once(source.clone()).chain(raw_entry.tags.iter().cloned()).collect::<Vec<_>>());
 
         // Its passkeys, each a secret of its own beside the login.
         for (p, &pk_id) in raw_entry.passkeys.iter().zip(pk_ids) {
@@ -398,10 +458,14 @@ fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category: Option<&st
                 choices: if status == Status::Same { vec![Choice::Skip] } else { choices_for(status) },
                 choice,
                 warnings: Vec::new(),
+                tags: tags.clone(),
             };
             if write && choice == Choice::Add {
                 let fields = p.to_fields();
-                match typed_draft(&passkey_type, &pk_name, &fields, category.clone(), None, None, None).and_then(|d| store.save(&d, None)) {
+                match typed_draft(&passkey_type, &pk_name, &fields, category.clone(), None, None, None).and_then(|mut d| {
+                    d.tags = Some(tags.clone());
+                    store.save(&d, None)
+                }) {
                     Ok(_) => imported += 1,
                     Err(err) => {
                         skipped.push(SkippedRow { row: raw_entry.row, title: pk_name, reason: err.to_string() });
@@ -435,6 +499,7 @@ fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category: Option<&st
                     choices: choices_for(Status::Dup),
                     choice: Choice::Merge,
                     warnings: Vec::new(),
+                    tags: tags.clone(),
                 });
                 continue;
             }
@@ -449,7 +514,91 @@ fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category: Option<&st
             None => (raw_entry.clone(), Vec::new()),
         };
 
-        let mut warnings = Vec::new();
+        let mut warnings = e.warnings.clone();
+        // A login's notes are stored with the item (255 characters at most); longer ones are cut.
+        let short_notes = |warnings: &mut Vec<String>| {
+            let n = e.notes.trim();
+            if n.encode_utf16().count() > MAX_NOTES_LENGTH {
+                warnings.push(format!("Notes were cut to {MAX_NOTES_LENGTH} characters."));
+                Some(n.chars().take(MAX_NOTES_LENGTH - 1).collect::<String>() + "…")
+            } else {
+                Some(n.to_string()).filter(|n| !n.is_empty())
+            }
+        };
+
+        // Another kind than a login or a note (a card, a server…), from an export that keeps kinds.
+        if let Some((type_id, raw_fields)) = &e.typed {
+            let Some(t) = types.find(Some(type_id))? else {
+                skipped.push(SkippedRow { row: e.row, title: base.clone(), reason: format!("Keylo has no \u{201c}{type_id}\u{201d} type") });
+                continue;
+            };
+            let mut fields = std::collections::BTreeMap::new();
+            for (k, v) in &raw_fields.0 {
+                let Some(f) = t.field(k).filter(|_| !v.trim().is_empty()) else { continue };
+                // A visible field is an item attribute (256 bytes on Windows): a longer one stays out.
+                if !f.is_secret() && v.len() > 250 {
+                    warnings.push(format!("Left out its {} (too long to store).", f.label.to_lowercase()));
+                    continue;
+                }
+                fields.insert(f.id.clone(), v.clone());
+            }
+            if fields.is_empty() && e.notes.trim().is_empty() {
+                skipped.push(SkippedRow { row: e.row, title: base.clone(), reason: "Nothing in it".into() });
+                continue;
+            }
+            let field_of = |kind: crate::types::FieldKind| t.fields.iter().find(|f| f.kind == kind && fields.contains_key(&f.id)).and_then(|f| fields.get(&f.id));
+            let username = field_of(crate::types::FieldKind::Username).cloned().unwrap_or_default();
+            // Compared the way Doctor does: its password, else its main secret.
+            let main = field_of(crate::types::FieldKind::Password).or_else(|| t.primary().filter(|p| p.is_secret()).and_then(|p| fields.get(&p.id)));
+            let notes = short_notes(&mut warnings);
+            let (name, name_was_taken) = unique(&base, &username, category.as_deref(), &mut used, &vault);
+            // One with a website is matched as Doctor matches logins (site and username), else by value.
+            let site = field_of(crate::types::FieldKind::Url).and_then(|u| crate::types::addresses(u).into_iter().next().map(str::to_string));
+            let same = main.and_then(|v| {
+                let digest = crate::doctor::digest(v.as_bytes());
+                let by_site = site.as_deref().map(|u| vault.login(u, &username)).unwrap_or(&[]);
+                by_site.iter().find(|k| k.hash == Some(digest)).map(|k| k.name.clone()).or_else(|| vault.value(v.as_bytes(), &username).first().cloned())
+            });
+            let (status, matches, note_text) = match same {
+                Some(m) => (Status::Same, Some(m.clone()), format!("Same as your \u{201c}{m}\u{201d}. Nothing new to add.")),
+                None if name_was_taken => (Status::Other, None, format!("You have another secret with this name: imports as \u{201c}{name}\u{201d}.")),
+                None => (Status::New, None, String::new()),
+            };
+            let choice = pick(id, status, choices, write);
+            let item = ImportedLogin {
+                id,
+                name: name.clone(),
+                type_id: t.id.clone(),
+                url: fields.get("url").or_else(|| fields.get("endpoint")).cloned(),
+                username: Some(username).filter(|u| !u.is_empty()),
+                category: category.clone(),
+                has_one_time_code: false,
+                exists: status == Status::Same,
+                status,
+                matches,
+                note: note_text,
+                choices: choices_for(status),
+                choice,
+                warnings,
+                tags: tags.clone(),
+            };
+            if write && matches!(choice, Choice::Add | Choice::Both) {
+                let saved = typed_draft(&t, &name, &fields, category.clone(), notes, None, None).and_then(|mut d| {
+                    d.tags = Some(tags.clone());
+                    store.save(&d, None).map(|_| vault.reserve(&name))
+                });
+                match saved {
+                    Ok(()) => imported += 1,
+                    Err(err) => {
+                        skipped.push(SkippedRow { row: e.row, title: name, reason: err.to_string() });
+                        continue;
+                    }
+                }
+            }
+            items.push(item);
+            continue;
+        }
+
         let (type_def, fields) = if e.note_only {
             if e.notes.trim().is_empty() {
                 skipped.push(SkippedRow { row: e.row, title: e.title.clone(), reason: "An empty note".into() });
@@ -485,18 +634,7 @@ fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category: Option<&st
             (&login, f)
         };
 
-        // A login's notes are stored with the item (255 characters at most); longer ones are cut.
-        let notes = if e.note_only {
-            None
-        } else {
-            let n = e.notes.trim();
-            if n.encode_utf16().count() > MAX_NOTES_LENGTH {
-                warnings.push(format!("Notes were cut to {MAX_NOTES_LENGTH} characters."));
-                Some(n.chars().take(MAX_NOTES_LENGTH - 1).collect::<String>() + "…")
-            } else {
-                Some(n.to_string()).filter(|n| !n.is_empty())
-            }
-        };
+        let notes = if e.note_only { None } else { short_notes(&mut warnings) };
 
         // How it compares with the vault.
         let (name, name_was_taken) = unique(&base, &e.username, category.as_deref(), &mut used, &vault);
@@ -552,6 +690,7 @@ fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category: Option<&st
             choices: choices_for(status),
             choice,
             warnings,
+            tags: tags.clone(),
         };
 
         if write {
@@ -565,6 +704,7 @@ fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category: Option<&st
                 Choice::Add | Choice::Both => {
                     let ordered: std::collections::BTreeMap<String, String> = fields.into_iter().collect();
                     typed_draft(type_def, &name, &ordered, category, notes, None, None).and_then(|mut draft| {
+                        draft.tags = Some(tags.clone());
                         let older = earlier("import");
                         if !older.is_empty() {
                             if let Some(v) = crate::history::push(&draft.value, older) {
@@ -694,6 +834,9 @@ fn read(path: &Path) -> Result<(String, Vec<Entry>, Vec<SkippedRow>)> {
     if is_json(path) {
         return read_bitwarden_json(path);
     }
+    if crate::onepux::is_zip(path) {
+        return crate::onepux::read(path);
+    }
     let mut reader = csv::ReaderBuilder::new()
         .flexible(true)
         .from_path(path)
@@ -732,6 +875,7 @@ fn read(path: &Path) -> Result<(String, Vec<Entry>, Vec<SkippedRow>)> {
             row,
             passkeys: Vec::new(),
             modified: None,
+            ..Default::default()
         };
         match get(c.kind).trim().to_lowercase().as_str() {
             "" | "login" => {}
@@ -746,9 +890,16 @@ fn read(path: &Path) -> Result<(String, Vec<Entry>, Vec<SkippedRow>)> {
             e.note_only = true;
             e.url.clear();
         }
-        if c.format == "1Password" || c.format == "Bitwarden" {
-            // Tags/folders: the first one.
+        if c.format == "1Password" {
+            // 1Password's CSV has no vaults, only tags ("Work, Work/Cloud"; "/" nests them): every tag
+            // is kept as a tag, and the first is its folder.
+            e.tags = e.folder.split(',').map(str::trim).filter(|t| !t.is_empty()).map(str::to_string).collect();
+            e.folder = e.tags.first().cloned().unwrap_or_default();
+            e.folder_is_path = true;
+        } else if c.format == "Bitwarden" {
+            // Its folder, nested with "/" ("Work/Cloud").
             e.folder = e.folder.split(',').next().unwrap_or("").to_string();
+            e.folder_is_path = true;
         }
         entries.push(e);
     }
@@ -791,6 +942,7 @@ fn read_bitwarden_json(path: &Path) -> Result<(String, Vec<Entry>, Vec<SkippedRo
             title: title.clone(),
             notes: zeroize::Zeroizing::new(text_of(&item["notes"])),
             folder,
+            folder_is_path: true,
             row,
             modified: item["revisionDate"].as_str().and_then(|d| chrono::DateTime::parse_from_rfc3339(d).ok()).map(|d| d.with_timezone(&chrono::Utc)),
             ..Default::default()
@@ -810,20 +962,68 @@ fn read_bitwarden_json(path: &Path) -> Result<(String, Vec<Entry>, Vec<SkippedRo
                 }
             }
             Some(2) => e.note_only = true,
+            Some(3) => {
+                let card = &item["card"];
+                let mut f = TypedFields::default();
+                let mut put = |k: &str, v: String| {
+                    if !v.trim().is_empty() {
+                        f.0.insert(k.to_string(), v.trim().to_string());
+                    }
+                };
+                put("number", text_of(&card["number"]));
+                put("cardholder", text_of(&card["cardholderName"]));
+                put("cvv", text_of(&card["code"]));
+                put("brand", card_brand(&text_of(&card["brand"])).to_string());
+                let (month, year) = (text_of(&card["expMonth"]), text_of(&card["expYear"]));
+                if !month.trim().is_empty() && !year.trim().is_empty() {
+                    put("expiry", expiry(&month, &year));
+                }
+                e.typed = Some(("credit_card".into(), f));
+            }
+            Some(5) => {
+                let key = &item["sshKey"];
+                let mut f = TypedFields::default();
+                for (id, k) in [("private_key", "privateKey"), ("public_key", "publicKey")] {
+                    let v = text_of(&key[k]);
+                    if !v.trim().is_empty() {
+                        f.0.insert(id.to_string(), v.trim().to_string());
+                    }
+                }
+                e.typed = Some(("ssh_key".into(), f));
+            }
             other => {
                 let kind = match other {
-                    Some(3) => "card",
-                    Some(4) => "identity",
-                    Some(5) => "SSH key",
-                    _ => "kind of item Keylo doesn't know",
+                    Some(4) => "an identity",
+                    _ => "a kind of item Keylo doesn't know",
                 };
-                skipped.push(SkippedRow { row, title, reason: format!("Not imported: it's a {kind}, and only logins, passkeys and notes are") });
+                skipped.push(SkippedRow { row, title, reason: format!("Not imported: it's {kind}, which Keylo doesn't import") });
                 continue;
             }
         }
         entries.push(e);
     }
     Ok(("Bitwarden".into(), entries, skipped))
+}
+
+/// A card brand as Keylo's Credit card type lists them ("visa" → "Visa"; one it doesn't list: "Other").
+pub(crate) fn card_brand(brand: &str) -> &'static str {
+    let b: String = brand.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+    match b.as_str() {
+        "" => "",
+        "visa" => "Visa",
+        "mastercard" | "mc" => "Mastercard",
+        "amex" | "americanexpress" => "American Express",
+        "discover" => "Discover",
+        _ => "Other",
+    }
+}
+
+/// An expiry date as Keylo's Credit card type has it: "MM/YY".
+pub(crate) fn expiry(month: &str, year: &str) -> String {
+    let m: u32 = month.trim().parse().unwrap_or(0);
+    let y = year.trim();
+    let yy = if y.len() >= 2 { &y[y.len() - 2..] } else { y };
+    if m == 0 { format!("{month}/{yy}") } else { format!("{m:02}/{yy}") }
 }
 
 /// One of Bitwarden's `fido2Credentials`: a P-256 key (PKCS#8, base64url), and ids. Its credential
@@ -1178,7 +1378,7 @@ mod tests {
         assert_eq!(names, ["GitHub passkey", "GitHub", "Shop passkey", "Odd", "Wifi"], "a passkey-only login adds just its passkey");
         assert_eq!(r.imported, 5);
         assert!(r.skipped.iter().any(|x| x.title == "Odd (passkey)" && x.reason.contains("P-256")));
-        assert!(r.skipped.iter().any(|x| x.reason.contains("card")));
+        assert!(r.skipped.iter().any(|x| x.title == "Visa"), "a card with nothing in it");
 
         let pk = s.find("Work/GitHub passkey").unwrap().unwrap();
         assert_eq!(pk.type_id.as_deref(), Some(passkey::TYPE_ID));
@@ -1209,6 +1409,88 @@ mod tests {
         }
         assert_eq!(detect(&csv_file("a,b,c\n1,2,3\n")), None);
         assert!(plan(&csv_file("a,b\n1,2\n"), None, &store()).is_err());
+    }
+
+    #[test]
+    fn imports_are_tagged_with_their_source_and_keep_1password_tags_as_folders() {
+        let s = store();
+        let f = csv_file(concat!(
+            "Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes\n",
+            "GitHub,https://github.com,octo,pw-1,,false,false,\"Work/Code,dev\",\n",
+            "Bank,https://bank.example,me,pw-2,,false,false,,\n",
+        ));
+        let r = import(&f, None, false, &s).unwrap();
+        assert_eq!((r.format.as_str(), r.imported), ("1Password", 2));
+        let gh = s.find("Work/Code/GitHub").unwrap().unwrap();
+        assert_eq!(gh.category.as_deref(), Some("Work/Code"), "1Password's nested tag is the full folder path");
+        assert_eq!(gh.tags, ["1password", "Work/Code", "dev"]);
+        assert_eq!(s.find("Bank").unwrap().unwrap().tags, ["1password"]);
+        assert_eq!(r.items[0].tags, ["1password", "Work/Code", "dev"]);
+
+        for (format, tag) in [("Bitwarden", "bitwarden"), ("Apple Passwords", "apple-passwords"), ("Chrome, Edge or Brave", "browser"), ("CSV", "imported"), ("KeePassXC", "keepassxc")] {
+            assert_eq!(source_tag(format), tag);
+        }
+    }
+
+    #[test]
+    fn the_phone_organizes_only_exports_without_folders() {
+        let s = store();
+        let choices = Choices { organize: true, organize_unless_foldered: true, ..Default::default() };
+        let plain = csv_file("name,url,username,password\nChase,https://www.chase.com,me,pw\n");
+        let p = plan_with(&plain, None, &choices, &s).unwrap();
+        assert_eq!(p.items[0].category.as_deref(), Some("Banking"));
+        let foldered = csv_file(concat!(
+            "Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes\n",
+            "Chase,https://www.chase.com,me,pw,,false,false,,\n",
+            "GitHub,https://github.com,octo,pw-1,,false,false,Work,\n",
+        ));
+        let p = plan_with(&foldered, None, &choices, &s).unwrap();
+        assert_eq!(p.items.iter().map(|i| i.category.as_deref()).collect::<Vec<_>>(), [None, Some("Work")]);
+    }
+
+    #[test]
+    fn a_1pux_export_keeps_vaults_kinds_and_tags() {
+        use serde_json::json;
+        let s = store();
+        let data = crate::onepux::sample(&[
+            ("Personal", vec![json!({ "categoryUuid": "001", "state": "active",
+                "overview": { "title": "GitHub", "url": "https://github.com", "tags": ["dev"] },
+                "details": { "loginFields": [
+                    { "designation": "username", "name": "username", "fieldType": "T", "value": "octo" },
+                    { "designation": "password", "name": "password", "fieldType": "P", "value": "pw-1" }] } })]),
+            ("Work", vec![
+                json!({ "categoryUuid": "110", "state": "active", "overview": { "title": "Build box", "tags": [] },
+                    "details": { "sections": [{ "fields": [
+                        { "id": "url", "title": "URL", "value": { "string": "https://ci.example" } },
+                        { "id": "username", "title": "username", "value": { "string": "admin" } },
+                        { "id": "password", "title": "password", "value": { "concealed": "pw-2" } }] }] } }),
+                json!({ "categoryUuid": "003", "state": "active", "overview": { "title": "Door code", "tags": [] },
+                    "details": { "notesPlain": "1234#" } }),
+            ]),
+        ]);
+        let path = std::env::temp_dir().join(format!("keylo-pm-{}.1pux", uuid::Uuid::new_v4().simple()));
+        {
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+            z.start_file("export.attributes", zip::write::SimpleFileOptions::default()).unwrap();
+            std::io::Write::write_all(&mut z, b"{}").unwrap();
+            z.start_file("export.data", zip::write::SimpleFileOptions::default()).unwrap();
+            std::io::Write::write_all(&mut z, data.as_bytes()).unwrap();
+            z.finish().unwrap();
+        }
+        assert_eq!(detect(&path).as_deref(), Some("1Password"));
+        let r = import(&path, Some("Imported"), false, &s).unwrap();
+        assert_eq!((r.format.as_str(), r.imported), ("1Password", 3), "{:?}", r.skipped.iter().map(|x| &x.reason).collect::<Vec<_>>());
+        let gh = s.find("Personal/GitHub").unwrap().unwrap();
+        assert_eq!((gh.type_id.as_deref(), gh.tags.clone()), (Some("login"), vec!["1password".to_string(), "dev".to_string()]));
+        let server = s.find("Work/Build box").unwrap().unwrap();
+        assert_eq!((server.type_id.as_deref(), server.username.as_deref()), (Some("server"), Some("admin")));
+        assert_eq!(server.fields.get("url").map(String::as_str), Some("https://ci.example"));
+        assert_eq!(s.find("Work/Door code").unwrap().unwrap().type_id.as_deref(), Some("note"));
+
+        // Again: all there already.
+        let again = plan(&path, None, &s).unwrap();
+        assert!(again.items.iter().all(|i| i.status == Status::Same), "{:?}", again.items.iter().map(|i| (&i.name, i.status)).collect::<Vec<_>>());
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

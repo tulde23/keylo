@@ -1,8 +1,9 @@
 /**
- * Import: a CSV export from another password manager (1Password, Bitwarden, LastPass, Chrome, Apple
- * Passwords, …), or straight from another app on the phone (FIDO Credential Exchange: Android asks
- * which app; on iOS 26 the other app's export sheet opens this screen). Keylo shows what it found
- * first, then imports. The same reader as the desktop's.
+ * Import: an export from another password manager (1Password's 1PUX or CSV, Bitwarden, LastPass,
+ * Chrome, Apple Passwords, …), or straight from another app on the phone (FIDO Credential Exchange:
+ * Android asks which app; on iOS 26 the other app's export sheet opens this screen). Keylo shows
+ * what it found first, then imports. The same reader as the desktop's: items keep the export's
+ * folders (1Password's vaults) and kinds, and are tagged with where they came from ("1password").
  */
 import { type RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import type { ImportPlan } from 'keylo-rn';
@@ -28,7 +29,8 @@ export default function ImportScreen() {
   const session = useSession();
   const nav = useNavigation();
   const route = useRoute<RouteProp<Routes, 'Import'>>();
-  const [folder, setFolder] = useState('Imported');
+  // Empty: items keep the export's folders, and an export without any is sorted by kind of site.
+  const [folder, setFolder] = useState('');
   const [file, setFile] = useState<{ path: string; name: string; uri: string }>();
   /** What another app handed over (CXF JSON). Held in memory only, never written to a file. */
   const fromApp = useRef<string | undefined>(undefined);
@@ -65,7 +67,8 @@ export default function ImportScreen() {
 
   const choose = async () => {
     try {
-      const f = await pickFile(['text/csv', 'text/comma-separated-values', 'text/plain', 'application/vnd.ms-excel', 'public.comma-separated-values-text', 'application/json', 'public.json']);
+      // Any file: 1Password's .1pux has no type the picker knows. Keylo reads what's in it.
+      const f = await pickFile(['*/*']);
       if (!f) return;
       forget(picked.current);
       picked.current = f.uri;
@@ -116,7 +119,7 @@ export default function ImportScreen() {
       fromApp.current = undefined;
       showAlert(
         'Imported',
-        `Added ${done.imported === 1 ? '1 secret' : `${done.imported} secrets`}${folder.trim() ? ` to ${folder.trim()}` : ''}.${json ? '' : '\n\nNow delete the file you exported: it has your passwords in plain text.'}`,
+        `Added ${done.imported === 1 ? '1 secret' : `${done.imported} secrets`}, tagged “${tag}” so you can find them (search for tag:${tag}).${json ? '' : '\n\nNow delete the file you exported: it has your passwords in plain text.'}`,
         [{ text: 'OK', onPress: () => nav.goBack() }],
       );
     } catch (e) {
@@ -127,6 +130,8 @@ export default function ImportScreen() {
   };
 
   const existing = plan?.items.filter((i) => i.exists).length ?? 0;
+  const tag = plan?.items[0]?.tags[0] ?? 'imported';
+  const folders = new Set(plan?.items.map((i) => i.folder ?? '').filter(Boolean)).size;
   const count = plan ? (replace ? plan.items.length : plan.items.length - existing) : 0;
 
   return (
@@ -142,13 +147,13 @@ export default function ImportScreen() {
       ) : null}
 
       <Para>
-        {canImportFromApp || iosExchange ? 'Or export' : 'Export'} your passwords as a CSV file from your old password manager or browser, then choose it here. Keylo reads exports from 1Password, Bitwarden, LastPass, KeePassXC, Apple Passwords, Chrome, Edge,
-        Brave and Firefox. To bring your passkeys from Bitwarden too, export as JSON (not the encrypted kind).
+        {canImportFromApp || iosExchange ? 'Or export' : 'Export'} your passwords from your old password manager or browser, then choose the file here. Keylo reads exports from 1Password, Bitwarden, LastPass, KeePassXC, Apple Passwords, Chrome, Edge,
+        Brave and Firefox. From 1Password, export as 1PUX to keep your vaults as folders and your cards, notes and other items as they are. To bring your passkeys from Bitwarden too, export as JSON (not the encrypted kind).
       </Para>
 
       <View style={{ gap: 6 }}>
-        <Text style={[styles.label, { color: t.muted }]}>Put them in this folder</Text>
-        <FolderField value={folder} onChange={(f) => {
+        <Text style={[styles.label, { color: t.muted }]}>Folder for items the export doesn't put in one</Text>
+        <FolderField value={folder} placeholder="Sort them by kind of site" onChange={(f) => {
           setFolder(f);
           if (file || fromApp.current) void read(file, f);
         }} />
@@ -161,10 +166,11 @@ export default function ImportScreen() {
 
       {plan && (
         <>
-          <Group title={`FOUND ${plan.items.length}`} footer={`From ${plan.format}.`}>
+          <Group title={`FOUND ${plan.items.length}`}
+            footer={`From ${plan.format}${folders ? `, in ${folders === 1 ? '1 folder' : `${folders} folders`}` : ''}. Each is tagged “${tag}”.`}>
             {plan.items.slice(0, SHOWN).map((item, i) => (
               <Row key={`${item.name}:${i}`} first={i === 0} label={item.name.split('/').pop() ?? item.name}
-                sub={[item.username, item.url, item.hasOneTimeCode && 'one-time code'].filter(Boolean).join('  ·  ') || undefined}
+                sub={[item.folder, item.username, item.url, item.hasOneTimeCode && 'one-time code'].filter(Boolean).join('  ·  ') || undefined}
                 value={item.exists ? (replace ? 'Replaces' : 'Already here') : undefined} />
             ))}
             {plan.items.length > SHOWN && <Row label={`And ${plan.items.length - SHOWN} more`} />}

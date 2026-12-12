@@ -5,7 +5,8 @@
 //! Keylo writes logins (a "basic-auth" credential, its one-time code as "totp" and its notes as a
 //! "note"), passkeys and secure notes; folders become collections. It reads the same kinds back
 //! through the password import (`pm_import`), so the preview, folders and "already there" work as
-//! for a CSV. Other kinds (cards, addresses, Wi-Fi…) are listed as not imported.
+//! for a CSV, along with cards, Wi-Fi networks and API keys (as Keylo's types for them) and each
+//! item's tags. Other kinds (addresses, ID documents…) are listed as not imported.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -201,14 +202,25 @@ pub(crate) fn read(json: &str) -> Result<(String, Vec<Entry>, Vec<SkippedRow>)> 
         for item in account["items"].as_array().into_iter().flatten() {
             row += 1;
             let title = text(&item["title"]).trim().to_string();
+            let tags: Vec<String> = item["tags"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
             let mut e = Entry {
                 title: title.clone(),
                 url: item["scope"]["urls"].as_array().and_then(|u| u.iter().find_map(Value::as_str)).unwrap_or("").trim().to_string(),
-                folder: item["id"].as_str().and_then(|id| folder_of.get(id)).cloned().unwrap_or_default(),
+                // Its collection; without one, its first tag (as 1Password's CSV does).
+                folder: item["id"].as_str().and_then(|id| folder_of.get(id)).cloned().or_else(|| tags.first().cloned()).unwrap_or_default(),
                 folder_is_path: true,
                 row,
+                tags,
                 ..Default::default()
             };
+            // Another kind Keylo has a type for: its fields, by the type's field ids.
+            let mut typed: Option<(&'static str, crate::pm_import::TypedFields)> = None;
+            fn put(typed: &mut Option<(&'static str, crate::pm_import::TypedFields)>, type_id: &'static str, k: &str, v: String) {
+                let t = typed.get_or_insert_with(|| (type_id, Default::default()));
+                if t.0 == type_id && !v.trim().is_empty() && !t.1 .0.contains_key(k) {
+                    t.1 .0.insert(k.to_string(), v.trim().to_string());
+                }
+            }
             let mut notes: Vec<String> = Vec::new();
             let mut has_login = false;
             for c in item["credentials"].as_array().into_iter().flatten() {
@@ -257,6 +269,35 @@ pub(crate) fn read(json: &str) -> Result<(String, Vec<Entry>, Vec<SkippedRow>)> 
                             Err(err) => skipped.push(SkippedRow { row, title: format!("{title} (passkey)"), reason: err.to_string() }),
                         }
                     }
+                    "credit-card" if typed.as_ref().is_none_or(|t| t.0 == "credit_card") => {
+                        put(&mut typed, "credit_card", "number", value(&c["number"]));
+                        put(&mut typed, "credit_card", "cardholder", value(&c["fullName"]));
+                        put(&mut typed, "credit_card", "cvv", value(&c["verificationNumber"]));
+                        put(&mut typed, "credit_card", "pin", value(&c["pin"]));
+                        put(&mut typed, "credit_card", "brand", crate::pm_import::card_brand(&value(&c["cardType"])).to_string());
+                        // "YYYY-MM"
+                        if let Some((y, m)) = value(&c["expiryDate"]).split_once('-') {
+                            put(&mut typed, "credit_card", "expiry", crate::pm_import::expiry(m, y));
+                        }
+                    }
+                    "wifi" if typed.as_ref().is_none_or(|t| t.0 == "wireless_router") => {
+                        put(&mut typed, "wireless_router", "network_name", value(&c["ssid"]));
+                        put(&mut typed, "wireless_router", "password", value(&c["passphrase"]));
+                        let security = match value(&c["networkSecurityType"]).as_str() {
+                            "unsecured" => "Open",
+                            "wpa-personal" => "WPA",
+                            "wpa2-personal" => "WPA2",
+                            "wpa3-personal" => "WPA3",
+                            "wep" => "WEP",
+                            _ => "",
+                        };
+                        put(&mut typed, "wireless_router", "security", security.to_string());
+                    }
+                    "api-key" if typed.as_ref().is_none_or(|t| t.0 == "api_key") => {
+                        put(&mut typed, "api_key", "secret", value(&c["key"]));
+                        put(&mut typed, "api_key", "key_id", value(&c["username"]));
+                        put(&mut typed, "api_key", "endpoint", value(&c["url"]));
+                    }
                     other => {
                         let kind = match other {
                             "credit-card" => "card".to_string(),
@@ -268,6 +309,20 @@ pub(crate) fn read(json: &str) -> Result<(String, Vec<Entry>, Vec<SkippedRow>)> 
                 }
             }
             e.notes = Zeroizing::new(notes.join("\n\n"));
+            if let Some((type_id, fields)) = typed {
+                if fields.0.is_empty() {
+                    if !has_login && e.passkeys.is_empty() && e.notes.trim().is_empty() {
+                        skipped.push(SkippedRow { row, title: title.clone(), reason: format!("Not imported: it's a {} with nothing in it", type_id.replace('_', " ")) });
+                    }
+                } else if !has_login && e.passkeys.is_empty() {
+                    e.typed = Some((type_id.to_string(), fields));
+                    entries.push(e);
+                    continue;
+                } else {
+                    // A login with a card in it, say: the login comes in, the rest is named as left out.
+                    e.warnings.push(format!("Left out: its {} (bring it in on its own).", type_id.replace('_', " ")));
+                }
+            }
             if !has_login && e.passkeys.is_empty() {
                 if e.notes.trim().is_empty() {
                     continue;
@@ -378,11 +433,12 @@ mod tests {
         let to = store();
         let r = import_cxf(&json.to_string(), None, false, &to).unwrap();
         assert_eq!(r.format, "Passwords");
-        assert_eq!(r.imported, 3);
+        assert_eq!(r.imported, 4);
         assert!(to.exists("Shopping/Shop").unwrap() && to.exists("Shopping/Shop passkey").unwrap());
         assert!(to.exists("Thoughts").unwrap());
-        assert!(r.skipped.iter().any(|x| x.title == "Card" && x.reason.contains("card")));
-        assert!(r.skipped.iter().any(|x| x.title == "Wifi" && x.reason.contains("wifi")));
+        let card = to.find("Shopping/Online/Card").unwrap().unwrap();
+        assert_eq!((card.type_id.as_deref(), card.tags.clone()), (Some("credit_card"), vec!["passwords".to_string()]));
+        assert!(r.skipped.iter().any(|x| x.title == "Wifi" && x.reason.contains("wireless router")), "{:?}", r.skipped);
 
         let newer = json!({ "version": { "major": 2, "minor": 0 }, "accounts": [] });
         assert!(plan_cxf(&newer.to_string(), None, &to).unwrap_err().to_string().contains("newer"));

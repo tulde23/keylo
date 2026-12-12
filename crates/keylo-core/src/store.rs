@@ -45,6 +45,35 @@ const CREATED_ATTRIBUTE: &str = "KeyloCreated";
 /// When its value (any secret field) last changed (RFC 3339, UTC). Set when a save changes the
 /// value; carried over otherwise.
 const SECRET_CHANGED_ATTRIBUTE: &str = "KeyloSecretChanged";
+/// Its tags ("1password", "work"…), one per line. See [`normalize_tags`].
+const TAGS_ATTRIBUTE: &str = "KeyloTags";
+/// The most tags a secret keeps, and the longest a tag can be (in characters). All of them together
+/// fit one attribute (Windows Credential Manager holds 256 bytes in one).
+pub const MAX_TAGS: usize = 16;
+pub const MAX_TAG_LENGTH: usize = 40;
+const MAX_TAGS_BYTES: usize = 256;
+
+/// Tags as stored: trimmed, inner whitespace and line breaks collapsed to one space, cut to
+/// [`MAX_TAG_LENGTH`], without empties or repeats (ignoring case; the first spelling wins), at most
+/// [`MAX_TAGS`] and as many as fit one attribute. Order is kept.
+pub fn normalize_tags<S: AsRef<str>>(tags: &[S]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut bytes = 0;
+    for t in tags {
+        let tag: String = t.as_ref().split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_TAG_LENGTH).collect();
+        let tag = tag.trim().to_string();
+        if tag.is_empty() || out.iter().any(|o| o.to_lowercase() == tag.to_lowercase()) {
+            continue;
+        }
+        let added = tag.len() + usize::from(!out.is_empty());
+        if out.len() >= MAX_TAGS || bytes + added > MAX_TAGS_BYTES {
+            break;
+        }
+        bytes += added;
+        out.push(tag);
+    }
+    out
+}
 
 /// Egress/command rules are stored newline-separated in one attribute.
 fn parse_egress(stored: &str) -> Vec<String> {
@@ -413,6 +442,14 @@ impl SecretStore {
         }
         if let Some(kind) = crate::binary::describe(value) {
             attributes.insert(BINARY_ATTRIBUTE.to_string(), kind.to_string());
+        }
+        // Tags: `None` keeps the ones it has (an edit that doesn't know about tags can't drop them).
+        let tags = match &draft.tags {
+            Some(t) => normalize_tags(t),
+            None => previous.as_ref().map(|p| stored_rules(p.attributes.get(TAGS_ATTRIBUTE).map(String::as_str))).unwrap_or_default(),
+        };
+        if !tags.is_empty() {
+            attributes.insert(TAGS_ATTRIBUTE.to_string(), tags.join("\n"));
         }
 
         // Its dates: added once; the value's last change only when the value changes. Kept out of
@@ -788,6 +825,7 @@ impl SecretStore {
             policy_tampered,
             binary: non_empty(BINARY_ATTRIBUTE),
             visibility: visibility.map(str::to_string),
+            tags: stored_rules(raw.attribute(TAGS_ATTRIBUTE)),
         })
     }
 
@@ -1014,6 +1052,7 @@ fn attribute_field(attribute: &str) -> Option<String> {
             EGRESS_ATTRIBUTE => "egress",
             COMMAND_ATTRIBUTE => "commands",
             VISIBILITY_ATTRIBUTE => "visibility",
+            TAGS_ATTRIBUTE => "tags",
             _ => return None,
         }
         .to_string(),
@@ -1180,6 +1219,27 @@ mod tests {
             None => drop(attrs.remove(attr)),
         }
         creds().write(&raw.target, &raw.blob, raw.user_name.as_deref(), raw.comment.as_deref(), &attrs).unwrap();
+    }
+
+    #[test]
+    fn tags_are_kept_tidy_and_survive_an_edit_that_leaves_them_alone() {
+        let dir = testing::setup();
+        let store = SecretStore::new(Some(&dir), Some(&testing::prefix()));
+        let mut d = draft("t", "v", None);
+        d.tags = Some(vec![" 1password ".into(), "Work\nStuff".into(), "1PASSWORD".into(), "".into()]);
+        store.save(&d, None).unwrap();
+        assert_eq!(store.find("t").unwrap().unwrap().tags, ["1password", "Work Stuff"]);
+        // An edit without tags (None) keeps them; Some(empty) clears them.
+        store.save(&draft("t", "v2", None), Some("t")).unwrap();
+        assert_eq!(store.find("t").unwrap().unwrap().tags, ["1password", "Work Stuff"]);
+        let mut clear = draft("t", "v2", None);
+        clear.tags = Some(Vec::new());
+        store.save(&clear, Some("t")).unwrap();
+        assert!(store.find("t").unwrap().unwrap().tags.is_empty());
+
+        let many: Vec<String> = (0..40).map(|i| format!("tag-{i}-{}", "x".repeat(50))).collect();
+        let kept = normalize_tags(&many);
+        assert!(kept.len() <= MAX_TAGS && kept.join("\n").len() <= MAX_TAGS_BYTES && kept.iter().all(|t| t.chars().count() <= MAX_TAG_LENGTH));
     }
 
     #[test]

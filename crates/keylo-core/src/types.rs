@@ -555,6 +555,7 @@ pub fn typed_draft(
         secret.insert(FIELDS_HASH.into(), fields_hash(username.as_deref(), &visible));
     }
     Ok(SecretDraft {
+        tags: None,
         visibility: None,
         name: name.to_string(),
         value: Zeroizing::new(serde_json::to_vec(&secret).unwrap()),
@@ -751,6 +752,7 @@ mod tests {
         assert_eq!(secret[FIELDS_HASH].len(), 64);
         // Never read back as a field.
         let info = SecretInfo {
+            tags: Vec::new(),
             visibility: None,
             name: "home".into(),
             category: None,
@@ -816,6 +818,7 @@ mod tests {
         let fields: BTreeMap<String, String> = [("password".to_string(), "pw".to_string()), ("totp".to_string(), key.to_string())].into();
         let draft = typed_draft(&login, "github", &fields, None, None, None, None).unwrap();
         let info = SecretInfo {
+            tags: Vec::new(),
             visibility: None,
             name: "github".into(),
             category: None,

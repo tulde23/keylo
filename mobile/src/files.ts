@@ -1,10 +1,11 @@
 /**
  * Files in and out of Keylo: a file the person picks (a backup, a CSV export) and a file Keylo makes for
- * them to keep (a backup), handed to the share sheet so they choose where it goes.
+ * them to keep (a backup), saved to a folder they pick on the phone or handed to the share sheet.
  */
 import * as DocumentPicker from 'expo-document-picker';
-import { File, Paths } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
+import { Platform } from 'react-native';
 
 /** A file:// URI as the plain path the Rust core opens. */
 export function pathOf(uri: string): string {
@@ -35,6 +36,26 @@ export function forget(uri: string | undefined): void {
   } catch {
     // Already gone, or not ours to remove.
   }
+}
+
+/** What saving to the phone is called here: iOS keeps files in its Files app. */
+export const SAVE_TO_PHONE = Platform.OS === 'ios' ? 'Save to Files' : 'Save to this phone';
+
+/**
+ * Saves a copy of a file Keylo made into a folder the person picks on the phone (Android's folder
+ * picker; on iOS, a folder in Files). The bytes are copied as they are. False if they cancel.
+ */
+export async function saveFile(uri: string, name: string, mimeType = 'application/octet-stream'): Promise<boolean> {
+  let folder: Directory;
+  try {
+    folder = await Directory.pickDirectoryAsync();
+  } catch (e) {
+    if (/cancel/i.test(String((e as Error)?.message ?? e))) return false;
+    throw e;
+  }
+  const out = folder.createFile(name, mimeType);
+  out.write(new File(uri).bytesSync());
+  return true;
 }
 
 /** Opens the share sheet for a file: save it to Files, Drive, a USB stick or another app. */

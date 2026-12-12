@@ -1352,7 +1352,7 @@ public protocol VaultProtocol: AnyObject, Sendable {
     /**
      * Secrets matching every word of `query`, best first (Keylo's forgiving search,
      * keylo_core::search: name, folder, website, username, notes, type, non-secret fields; never
-     * values; nicknames like "amex" and small typos count; "type:login" and "cat:work" narrow), in
+     * values; nicknames like "amex" and small typos count; "type:login", "cat:work" and "tag:1password" narrow), in
      * `folder` or any folder under it. Without a query, every secret by path.
      */
     func search(query: String?, folder: String?) throws  -> [SecretSummary]
@@ -1778,12 +1778,15 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func exchangeImportPlan(json: String, folder: String?) throws  -> ImportPlan
     
     /**
-     * What importing a password manager's CSV export would do, without changing anything.
+     * What importing a password manager's export (a CSV, Bitwarden's JSON or 1Password's 1PUX) would
+     * do, without changing anything. Items keep the export's folders (1Password's vaults); the rest go
+     * in `folder`, or with none, logins go in a folder for their kind of site ("Banking", "Email"…)
+     * when the export has no folders at all, as the desktop's import does.
      */
     func importPlan(path: String, folder: String?) throws  -> ImportPlan
     
     /**
-     * Imports the CSV. Secrets with the same name are skipped unless `replace`.
+     * Imports it. Secrets with the same name are skipped unless `replace`.
      */
     func importRun(path: String, folder: String?, replace: Bool) throws  -> ImportPlan
     
@@ -2035,7 +2038,7 @@ open func reprotectKey()throws   {try rustCallWithError(FfiConverterTypeKeyloErr
     /**
      * Secrets matching every word of `query`, best first (Keylo's forgiving search,
      * keylo_core::search: name, folder, website, username, notes, type, non-secret fields; never
-     * values; nicknames like "amex" and small typos count; "type:login" and "cat:work" narrow), in
+     * values; nicknames like "amex" and small typos count; "type:login", "cat:work" and "tag:1password" narrow), in
      * `folder` or any folder under it. Without a query, every secret by path.
      */
 open func search(query: String?, folder: String?)throws  -> [SecretSummary]  {
@@ -2986,7 +2989,10 @@ open func exchangeImportPlan(json: String, folder: String?)throws  -> ImportPlan
 }
     
     /**
-     * What importing a password manager's CSV export would do, without changing anything.
+     * What importing a password manager's export (a CSV, Bitwarden's JSON or 1Password's 1PUX) would
+     * do, without changing anything. Items keep the export's folders (1Password's vaults); the rest go
+     * in `folder`, or with none, logins go in a folder for their kind of site ("Banking", "Email"…)
+     * when the export has no folders at all, as the desktop's import does.
      */
 open func importPlan(path: String, folder: String?)throws  -> ImportPlan  {
     return try  FfiConverterTypeImportPlan_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
@@ -2999,7 +3005,7 @@ open func importPlan(path: String, folder: String?)throws  -> ImportPlan  {
 }
     
     /**
-     * Imports the CSV. Secrets with the same name are skipped unless `replace`.
+     * Imports it. Secrets with the same name are skipped unless `replace`.
      */
 open func importRun(path: String, folder: String?, replace: Bool)throws  -> ImportPlan  {
     return try  FfiConverterTypeImportPlan_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
@@ -4821,7 +4827,23 @@ public func FfiConverterTypeHeldRule_lower(_ value: HeldRule) -> RustBuffer {
 
 
 public struct ImportItem: Equatable, Hashable {
+    /**
+     * Its full path ("Personal/Email/gmail").
+     */
     public var name: String
+    /**
+     * The folder it goes in (the export's own, the one chosen for the import, or one for its kind of
+     * site); None: the top level.
+     */
+    public var folder: String?
+    /**
+     * Its type: "login", "note", "passkey", "credit_card"…
+     */
+    public var typeId: String
+    /**
+     * The tags it gets: where it came from ("1password"), then the export's own.
+     */
+    public var tags: [String]
     public var username: String?
     public var url: String?
     public var hasOneTimeCode: Bool
@@ -4832,11 +4854,27 @@ public struct ImportItem: Equatable, Hashable {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(name: String, username: String?, url: String?, hasOneTimeCode: Bool, 
+    public init(
+        /**
+         * Its full path ("Personal/Email/gmail").
+         */name: String, 
+        /**
+         * The folder it goes in (the export's own, the one chosen for the import, or one for its kind of
+         * site); None: the top level.
+         */folder: String?, 
+        /**
+         * Its type: "login", "note", "passkey", "credit_card"…
+         */typeId: String, 
+        /**
+         * The tags it gets: where it came from ("1password"), then the export's own.
+         */tags: [String], username: String?, url: String?, hasOneTimeCode: Bool, 
         /**
          * A secret with this name exists already (skipped unless replacing).
          */exists: Bool) {
         self.name = name
+        self.folder = folder
+        self.typeId = typeId
+        self.tags = tags
         self.username = username
         self.url = url
         self.hasOneTimeCode = hasOneTimeCode
@@ -4860,6 +4898,9 @@ public struct FfiConverterTypeImportItem: FfiConverterRustBuffer {
         return
             try ImportItem(
                 name: FfiConverterString.read(from: &buf), 
+                folder: FfiConverterOptionString.read(from: &buf), 
+                typeId: FfiConverterString.read(from: &buf), 
+                tags: FfiConverterSequenceString.read(from: &buf), 
                 username: FfiConverterOptionString.read(from: &buf), 
                 url: FfiConverterOptionString.read(from: &buf), 
                 hasOneTimeCode: FfiConverterBool.read(from: &buf), 
@@ -4869,6 +4910,9 @@ public struct FfiConverterTypeImportItem: FfiConverterRustBuffer {
 
     public static func write(_ value: ImportItem, into buf: inout [UInt8]) {
         FfiConverterString.write(value.name, into: &buf)
+        FfiConverterOptionString.write(value.folder, into: &buf)
+        FfiConverterString.write(value.typeId, into: &buf)
+        FfiConverterSequenceString.write(value.tags, into: &buf)
         FfiConverterOptionString.write(value.username, into: &buf)
         FfiConverterOptionString.write(value.url, into: &buf)
         FfiConverterBool.write(value.hasOneTimeCode, into: &buf)
@@ -6064,6 +6108,10 @@ public struct SecretSummary: Equatable, Hashable {
      * The phone is the Keylo app, so it shows these; this is for a badge.
      */
     public var appOnly: String?
+    /**
+     * Its tags ("1password" on what came from 1Password). Search finds them too ("tag:1password").
+     */
+    public var tags: [String]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -6103,7 +6151,10 @@ public struct SecretSummary: Equatable, Hashable {
         /**
          * Why only the Keylo app shows it (agents, the command line and servers can't), if it's app only.
          * The phone is the Keylo app, so it shows these; this is for a badge.
-         */appOnly: String?) {
+         */appOnly: String?, 
+        /**
+         * Its tags ("1password" on what came from 1Password). Search finds them too ("tag:1password").
+         */tags: [String]) {
         self.name = name
         self.title = title
         self.folder = folder
@@ -6119,6 +6170,7 @@ public struct SecretSummary: Equatable, Hashable {
         self.secretChangedMs = secretChangedMs
         self.lastUsedMs = lastUsedMs
         self.appOnly = appOnly
+        self.tags = tags
     }
 
     
@@ -6151,7 +6203,8 @@ public struct FfiConverterTypeSecretSummary: FfiConverterRustBuffer {
                 createdMs: FfiConverterOptionInt64.read(from: &buf), 
                 secretChangedMs: FfiConverterOptionInt64.read(from: &buf), 
                 lastUsedMs: FfiConverterOptionInt64.read(from: &buf), 
-                appOnly: FfiConverterOptionString.read(from: &buf)
+                appOnly: FfiConverterOptionString.read(from: &buf), 
+                tags: FfiConverterSequenceString.read(from: &buf)
         )
     }
 
@@ -6171,6 +6224,7 @@ public struct FfiConverterTypeSecretSummary: FfiConverterRustBuffer {
         FfiConverterOptionInt64.write(value.secretChangedMs, into: &buf)
         FfiConverterOptionInt64.write(value.lastUsedMs, into: &buf)
         FfiConverterOptionString.write(value.appOnly, into: &buf)
+        FfiConverterSequenceString.write(value.tags, into: &buf)
     }
 }
 
@@ -8926,7 +8980,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_reprotect_key() != 46529) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_keylo_ffi_checksum_method_vault_search() != 16774) {
+    if (uniffi_keylo_ffi_checksum_method_vault_search() != 24925) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_search_suggestion() != 35963) {
@@ -9145,10 +9199,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_exchange_import_plan() != 31224) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_keylo_ffi_checksum_method_vault_import_plan() != 59762) {
+    if (uniffi_keylo_ffi_checksum_method_vault_import_plan() != 34739) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_keylo_ffi_checksum_method_vault_import_run() != 13718) {
+    if (uniffi_keylo_ffi_checksum_method_vault_import_run() != 63624) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_last_backup_ms() != 20432) {

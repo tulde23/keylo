@@ -90,7 +90,15 @@ pub struct RestoreReport {
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct ImportItem {
+    /// Its full path ("Personal/Email/gmail").
     pub name: String,
+    /// The folder it goes in (the export's own, the one chosen for the import, or one for its kind of
+    /// site); None: the top level.
+    pub folder: Option<String>,
+    /// Its type: "login", "note", "passkey", "credit_card"…
+    pub type_id: String,
+    /// The tags it gets: where it came from ("1password"), then the export's own.
+    pub tags: Vec<String>,
     pub username: Option<String>,
     pub url: Option<String>,
     pub has_one_time_code: bool,
@@ -316,16 +324,19 @@ impl Vault {
 
     // -- importing --------------------------------------------------------------------------
 
-    /// What importing a password manager's CSV export would do, without changing anything.
+    /// What importing a password manager's export (a CSV, Bitwarden's JSON or 1Password's 1PUX) would
+    /// do, without changing anything. Items keep the export's folders (1Password's vaults); the rest go
+    /// in `folder`, or with none, logins go in a folder for their kind of site ("Banking", "Email"…)
+    /// when the export has no folders at all, as the desktop's import does.
     pub fn import_plan(&self, path: String, folder: Option<String>) -> Result<ImportPlan> {
         ensure_unlocked()?;
-        Ok(plan_record(pm_import::plan(Path::new(&path), clean(folder.as_deref()), &self.store)?))
+        Ok(plan_record(pm_import::plan_with(Path::new(&path), clean(folder.as_deref()), &import_choices(false), &self.store)?))
     }
 
-    /// Imports the CSV. Secrets with the same name are skipped unless `replace`.
+    /// Imports it. Secrets with the same name are skipped unless `replace`.
     pub fn import_run(&self, path: String, folder: Option<String>, replace: bool) -> Result<ImportPlan> {
         ensure_unlocked()?;
-        Ok(plan_record(pm_import::import(Path::new(&path), clean(folder.as_deref()), replace, &self.store)?))
+        Ok(plan_record(pm_import::import_with(Path::new(&path), clean(folder.as_deref()), &import_choices(replace), &self.store)?))
     }
 
     // -- credential exchange (CXF) ----------------------------------------------------------
@@ -334,13 +345,13 @@ impl Vault {
     /// phone's credential transfer) would do, without changing anything.
     pub fn exchange_import_plan(&self, json: String, folder: Option<String>) -> Result<ImportPlan> {
         ensure_unlocked()?;
-        Ok(plan_record(pm_import::plan_cxf(&json, clean(folder.as_deref()), &self.store)?))
+        Ok(plan_record(pm_import::plan_cxf_with(&json, clean(folder.as_deref()), &import_choices(false), &self.store)?))
     }
 
     /// Imports them. Secrets with the same name are skipped unless `replace`.
     pub fn exchange_import(&self, json: String, folder: Option<String>, replace: bool) -> Result<ImportPlan> {
         ensure_unlocked()?;
-        Ok(plan_record(pm_import::import_cxf(&json, clean(folder.as_deref()), replace, &self.store)?))
+        Ok(plan_record(pm_import::import_cxf_with(&json, clean(folder.as_deref()), &import_choices(replace), &self.store)?))
     }
 
     /// Every login, passkey and secure note, as CXF JSON for the phone to hand another app. Never
@@ -400,6 +411,7 @@ impl Vault {
                 egress: if w.is_some() { None } else { Some(loser.info.egress.clone()) },
                 commands: if w.is_some() { None } else { Some(loser.info.commands.clone()) },
                 visibility: if w.is_some() { None } else { loser.info.visibility.clone() },
+                tags: if w.is_some() { None } else { Some(loser.info.tags.clone()) },
             };
             self.store.save(&draft, w.map(|_| base.as_str()))?;
         }
@@ -435,6 +447,12 @@ impl Vault {
     }
 }
 
+/// The phone's import choices: each row's default (a newer password updates yours with `replace`),
+/// and logins sorted into folders by kind of site when the export has no folders of its own.
+fn import_choices(replace: bool) -> pm_import::Choices {
+    pm_import::Choices { update_newer: replace, organize: true, organize_unless_foldered: true, ..Default::default() }
+}
+
 fn clean(folder: Option<&str>) -> Option<&str> {
     folder.map(str::trim).filter(|f| !f.is_empty()).map(|f| f.trim_matches('/')).filter(|f| !category::segments(f).is_empty())
 }
@@ -456,7 +474,16 @@ fn plan_record(p: pm_import::PasswordImport) -> ImportPlan {
         items: p
             .items
             .into_iter()
-            .map(|i| ImportItem { name: i.name, username: i.username, url: i.url, has_one_time_code: i.has_one_time_code, exists: i.exists })
+            .map(|i| ImportItem {
+                name: keylo_core::store::compose_path(i.category.as_deref(), &i.name).unwrap_or(i.name),
+                folder: i.category,
+                type_id: i.type_id,
+                tags: i.tags,
+                username: i.username,
+                url: i.url,
+                has_one_time_code: i.has_one_time_code,
+                exists: i.exists,
+            })
             .collect(),
         skipped: p.skipped.into_iter().map(|s| ImportSkipped { row: s.row as u32, title: s.title, reason: s.reason }).collect(),
         imported: p.imported as u32,

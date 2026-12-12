@@ -403,7 +403,11 @@ export type SecretSummary = {
      * Why only the Keylo app shows it (agents, the command line and servers can't), if it's app only.
      * The phone is the Keylo app, so it shows these; this is for a badge.
      */
-    appOnly?: string
+    appOnly?: string,
+    /**
+     * Its tags ("1password" on what came from 1Password). Search finds them too ("tag:1password").
+     */
+    tags: Array<string>
 }
 
 /**
@@ -441,7 +445,8 @@ const FfiConverterTypeSecretSummary = (() => {
                 createdMs: FfiConverterOptionalInt64.readFromCursor(c), 
                 secretChangedMs: FfiConverterOptionalInt64.readFromCursor(c), 
                 lastUsedMs: FfiConverterOptionalInt64.readFromCursor(c), 
-                appOnly: FfiConverterOptionalString.readFromCursor(c)
+                appOnly: FfiConverterOptionalString.readFromCursor(c), 
+                tags: FfiConverterSequenceString.readFromCursor(c)
             };
         }
         writeIntoCursor(value: TypeName, c: UniffiCursor): void {
@@ -460,6 +465,7 @@ const FfiConverterTypeSecretSummary = (() => {
             FfiConverterOptionalInt64.writeIntoCursor(value.secretChangedMs, c);
             FfiConverterOptionalInt64.writeIntoCursor(value.lastUsedMs, c);
             FfiConverterOptionalString.writeIntoCursor(value.appOnly, c);
+            FfiConverterSequenceString.writeIntoCursor(value.tags, c);
         }
         allocationSize(value: TypeName): number {
             return FfiConverterString.allocationSize(value.name) +
@@ -476,7 +482,8 @@ const FfiConverterTypeSecretSummary = (() => {
              FfiConverterOptionalInt64.allocationSize(value.createdMs) +
              FfiConverterOptionalInt64.allocationSize(value.secretChangedMs) +
              FfiConverterOptionalInt64.allocationSize(value.lastUsedMs) +
-             FfiConverterOptionalString.allocationSize(value.appOnly);
+             FfiConverterOptionalString.allocationSize(value.appOnly) +
+             FfiConverterSequenceString.allocationSize(value.tags);
             
         }
     };
@@ -1649,7 +1656,23 @@ const FfiConverterTypeHeldChange = (() => {
 })();
 
 export type ImportItem = {
+    /**
+     * Its full path ("Personal/Email/gmail").
+     */
     name: string,
+    /**
+     * The folder it goes in (the export's own, the one chosen for the import, or one for its kind of
+     * site); None: the top level.
+     */
+    folder?: string,
+    /**
+     * Its type: "login", "note", "passkey", "credit_card"…
+     */
+    typeId: string,
+    /**
+     * The tags it gets: where it came from ("1password"), then the export's own.
+     */
+    tags: Array<string>,
     username?: string,
     url?: string,
     hasOneTimeCode: boolean,
@@ -1681,6 +1704,9 @@ const FfiConverterTypeImportItem = (() => {
         readFromCursor(c: UniffiCursor): TypeName {
             return {
                 name: FfiConverterString.readFromCursor(c), 
+                folder: FfiConverterOptionalString.readFromCursor(c), 
+                typeId: FfiConverterString.readFromCursor(c), 
+                tags: FfiConverterSequenceString.readFromCursor(c), 
                 username: FfiConverterOptionalString.readFromCursor(c), 
                 url: FfiConverterOptionalString.readFromCursor(c), 
                 hasOneTimeCode: FfiConverterBool.readFromCursor(c), 
@@ -1689,6 +1715,9 @@ const FfiConverterTypeImportItem = (() => {
         }
         writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             FfiConverterString.writeIntoCursor(value.name, c);
+            FfiConverterOptionalString.writeIntoCursor(value.folder, c);
+            FfiConverterString.writeIntoCursor(value.typeId, c);
+            FfiConverterSequenceString.writeIntoCursor(value.tags, c);
             FfiConverterOptionalString.writeIntoCursor(value.username, c);
             FfiConverterOptionalString.writeIntoCursor(value.url, c);
             FfiConverterBool.writeIntoCursor(value.hasOneTimeCode, c);
@@ -1696,6 +1725,9 @@ const FfiConverterTypeImportItem = (() => {
         }
         allocationSize(value: TypeName): number {
             return FfiConverterString.allocationSize(value.name) +
+             FfiConverterOptionalString.allocationSize(value.folder) +
+             FfiConverterString.allocationSize(value.typeId) +
+             FfiConverterSequenceString.allocationSize(value.tags) +
              FfiConverterOptionalString.allocationSize(value.username) +
              FfiConverterOptionalString.allocationSize(value.url) +
              FfiConverterBool.allocationSize(value.hasOneTimeCode) +
@@ -5054,11 +5086,14 @@ export interface VaultLike {
  */
     iconImage(name: string): string | undefined;
 /**
- * What importing a password manager's CSV export would do, without changing anything.
+ * What importing a password manager's export (a CSV, Bitwarden's JSON or 1Password's 1PUX) would
+ * do, without changing anything. Items keep the export's folders (1Password's vaults); the rest go
+ * in `folder`, or with none, logins go in a folder for their kind of site ("Banking", "Email"…)
+ * when the export has no folders at all, as the desktop's import does.
  */
     importPlan(path: string, folder: string | undefined) /*throws*/: ImportPlan;
 /**
- * Imports the CSV. Secrets with the same name are skipped unless `replace`.
+ * Imports it. Secrets with the same name are skipped unless `replace`.
  */
     importRun(path: string, folder: string | undefined, replace: boolean) /*throws*/: ImportPlan;
 /**
@@ -5180,7 +5215,7 @@ export interface VaultLike {
 /**
  * Secrets matching every word of `query`, best first (Keylo's forgiving search,
  * keylo_core::search: name, folder, website, username, notes, type, non-secret fields; never
- * values; nicknames like "amex" and small typos count; "type:login" and "cat:work" narrow), in
+ * values; nicknames like "amex" and small typos count; "type:login", "cat:work" and "tag:1password" narrow), in
  * `folder` or any folder under it. Without a query, every secret by path.
  */
     search(query: string | undefined, folder: string | undefined) /*throws*/: Array<SecretSummary>;
@@ -6058,7 +6093,10 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
- * What importing a password manager's CSV export would do, without changing anything.
+ * What importing a password manager's export (a CSV, Bitwarden's JSON or 1Password's 1PUX) would
+ * do, without changing anything. Items keep the export's folders (1Password's vaults); the rest go
+ * in `folder`, or with none, logins go in a folder for their kind of site ("Banking", "Email"…)
+ * when the export has no folders at all, as the desktop's import does.
  */
     importPlan(path: string, folder: string | undefined): ImportPlan /*throws*/ {
     const __rb: Uint8Array = uniffiCaller.rustCallWithError(
@@ -6080,7 +6118,7 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
- * Imports the CSV. Secrets with the same name are skipped unless `replace`.
+ * Imports it. Secrets with the same name are skipped unless `replace`.
  */
     importRun(path: string, folder: string | undefined, replace: boolean): ImportPlan /*throws*/ {
     const __rb: Uint8Array = uniffiCaller.rustCallWithError(
@@ -6569,7 +6607,7 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
 /**
  * Secrets matching every word of `query`, best first (Keylo's forgiving search,
  * keylo_core::search: name, folder, website, username, notes, type, non-secret fields; never
- * values; nicknames like "amex" and small typos count; "type:login" and "cat:work" narrow), in
+ * values; nicknames like "amex" and small typos count; "type:login", "cat:work" and "tag:1password" narrow), in
  * `folder` or any folder under it. Without a query, every secret by path.
  */
     search(query: string | undefined, folder: string | undefined): Array<SecretSummary> /*throws*/ {
@@ -7621,10 +7659,10 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_icon_image() !== 3171) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_icon_image");
     }
-    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_import_plan() !== 59762) {
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_import_plan() !== 34739) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_import_plan");
     }
-    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_import_run() !== 13718) {
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_import_run() !== 63624) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_import_run");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_last_backup_ms() !== 20432) {
@@ -7696,7 +7734,7 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_save_type() !== 51303) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_save_type");
     }
-    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_search() !== 16774) {
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_search() !== 24925) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_search");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_search_suggestion() !== 35963) {

@@ -364,6 +364,7 @@ pub fn draft(name: &str, link: &Link, category: Option<&str>, notes: Option<&str
         f.insert(ENV_NAMES_KEY.into(), fit(&text.join(";")));
     }
     SecretDraft {
+        tags: None,
         visibility: None,
         name: name.into(),
         value: zeroize::Zeroizing::new(b"{}".to_vec()),
@@ -665,6 +666,7 @@ mod tests {
 
     pub(crate) fn info_from(draft: &SecretDraft) -> SecretInfo {
         SecretInfo {
+            tags: Vec::new(),
             visibility: None,
             name: draft.name.clone(),
             category: draft.category.clone(),

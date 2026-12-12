@@ -3,7 +3,7 @@
  * key (modules/keylo-keys). One vault per app run.
  */
 import * as LocalAuthentication from 'expo-local-authentication';
-import { Linking, Platform } from 'react-native';
+import { AppState, Linking, Platform } from 'react-native';
 import { KeyError, KeyloError, KeyloError_Tags, Vault, type PlatformKeys } from 'keylo-rn';
 
 import KeyloKeys from '../modules/keylo-keys';
@@ -118,17 +118,89 @@ export async function authenticate(reason: string, strict?: boolean): Promise<Au
       return { ok: false, canceled, message: (e as Error).message };
     }
   }
-  const r = await LocalAuthentication.authenticateAsync({
-    promptMessage: reason,
-    // Android's prompt doesn't name the app (iOS's does): say it's Keylo asking, unless the reason does.
-    promptSubtitle: /keylo/i.test(reason) ? undefined : 'Keylo',
-    cancelLabel: 'Cancel',
-    biometricsSecurityLevel: 'strong',
-    disableDeviceFallback: onlyBiometrics,
-  });
+  const ask = () =>
+    androidPrompt(() =>
+      LocalAuthentication.authenticateAsync({
+        promptMessage: reason,
+        // Android's prompt doesn't name the app (iOS's does): say it's Keylo asking, unless the reason does.
+        promptSubtitle: /keylo/i.test(reason) ? undefined : 'Keylo',
+        cancelLabel: 'Cancel',
+        biometricsSecurityLevel: 'strong',
+        disableDeviceFallback: onlyBiometrics,
+      }),
+    );
+  let r = await ask();
+  // "app_cancel" right away: Android still counts an earlier prompt as open (one that never showed).
+  // Clear it and ask once more.
+  if (!r.success && r.error === 'app_cancel') {
+    await clearStuckPrompt();
+    r = await ask();
+  }
   if (r.success) return { ok: true };
   const canceled = r.error === 'user_cancel' || r.error === 'system_cancel' || r.error === 'app_cancel';
   return { ok: false, canceled, message: r.warning ?? describeAuthError(r.error, onlyBiometrics) };
+}
+
+/**
+ * Android's fingerprint / screen lock prompt can't show while Keylo isn't in front (when it was asked
+ * for from the background, or Android closed and rebuilt Keylo's screen meanwhile). It then never
+ * answers, and a button waiting on it would spin for good. So: a prompt asked for that hasn't
+ * answered by the time Keylo has been away and come back is cancelled (it answers "canceled" and the
+ * person can try again), and a new prompt first clears one that's still open.
+ */
+type Pending = { wentAway: boolean };
+let pending: Pending | undefined;
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** How long a prompt that was really shown gets to answer after Keylo is back in front. */
+const ANSWER_GRACE_MS = 800;
+
+async function clearStuckPrompt(): Promise<void> {
+  try {
+    await LocalAuthentication.cancelAuthenticate();
+  } catch {
+    // Nothing was open.
+  }
+  // Android won't show a new prompt while the old one is still going away.
+  await pause(300);
+}
+
+async function androidPrompt(run: () => Promise<LocalAuthentication.LocalAuthenticationResult>): Promise<LocalAuthentication.LocalAuthenticationResult> {
+  if (pending) await clearStuckPrompt();
+  const mine: Pending = { wentAway: AppState.currentState !== 'active' };
+  pending = mine;
+  try {
+    return await run();
+  } finally {
+    if (pending === mine) pending = undefined;
+  }
+}
+
+if (Platform.OS === 'android') {
+  AppState.addEventListener('change', (state) => {
+    const p = pending;
+    if (!p) return;
+    if (state !== 'active') {
+      p.wentAway = true;
+    } else if (p.wentAway) {
+      setTimeout(() => {
+        if (pending === p) void LocalAuthentication.cancelAuthenticate().catch(() => undefined);
+      }, ANSWER_GRACE_MS);
+    }
+  });
+}
+
+/** Resolves when Keylo is in front (Android can't show its prompt otherwise). */
+export function whenActive(): Promise<void> {
+  if (AppState.currentState === 'active') return Promise.resolve();
+  return new Promise((resolve) => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        sub.remove();
+        resolve();
+      }
+    });
+  });
 }
 
 function describeAuthError(code: string, onlyBiometrics: boolean): string {
