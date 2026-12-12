@@ -61,12 +61,18 @@ pub fn parse(url: &str) -> Option<Address> {
     if host.is_empty() || host.contains(char::is_whitespace) {
         return None;
     }
+    // A host name has letters, digits, '-', '.' and '_' (and an internationalized name's letters);
+    // anything else (':' or ',') means this isn't a host at all: "javascript:x.github.com:443".
+    if !host.starts_with('[') && host.chars().any(|c| c.is_ascii() && !(c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_'))) {
+        return None;
+    }
     Some(Address { scheme, host, port })
 }
 
 /// A local address: localhost (or a name under it), 127.0.0.1 or [::1]. Plain http is fine there.
+/// A name that only starts like a loopback address ("127.0.0.1.evil.com") is on the internet.
 fn is_local(host: &str) -> bool {
-    host == "localhost" || host.ends_with(".localhost") || host == "[::1]" || host.starts_with("127.")
+    host == "localhost" || host.ends_with(".localhost") || host == "[::1]" || (host.starts_with("127.") && is_ip(host))
 }
 
 /// Whether a page may be filled at all: https, or plain http on this computer (a site under
@@ -583,5 +589,362 @@ mod tests {
         assert_eq!(kind("http://localhost:3000/", "http://localhost:3000/login"), None);
         assert_eq!(kind("https://example.com/", "javascript:void(0)"), None);
         assert_eq!(kind("https://example.com/", ""), None);
+    }
+}
+
+/// Adversarial tests: pages and form addresses built to trick autofill into filling a login on
+/// the wrong site (see the threat model's "A phishing site or look-alike app" and "A web page in your
+/// browser").
+#[cfg(test)]
+mod bad_actor {
+    use super::*;
+
+    fn saved(sites: &[&str]) -> Vec<String> {
+        sites.iter().map(|s| s.to_string()).collect()
+    }
+
+    // ------------------------------------------------------------ subdomains and public suffixes
+
+    // Attack: a page on another tenant of a shared host (evil.github.io for a victim.github.io login).
+    // Defense: github.io and its kin are public suffixes, so each tenant is its own site.
+    #[test]
+    fn another_tenant_of_a_public_suffix_gets_no_fill() {
+        for (login, page) in [
+            ("https://victim.github.io", "https://evil.github.io/login"),
+            ("https://victim.github.io", "https://github.io/"),
+            ("https://victim.herokuapp.com", "https://evil.herokuapp.com/"),
+            ("https://victim.vercel.app", "https://evil.vercel.app/"),
+            ("https://victim.blogspot.com", "https://evil.blogspot.com/"),
+            ("https://github.io", "https://evil.github.io/"),
+            ("https://co.uk", "https://bank.co.uk/"),
+        ] {
+            assert!(!login_fits_page(login, page), "{login} on {page}");
+        }
+        // The tenant's own pages still fill.
+        assert!(login_fits_page("https://victim.github.io", "https://victim.github.io/app/"));
+        assert!(login_fits_page("https://victim.github.io", "https://www.victim.github.io/"));
+    }
+
+    // Attack: the saved site's name used as labels inside an attacker's domain. Defense: matching is
+    // by registrable domain, which is the attacker's.
+    #[test]
+    fn the_saved_site_inside_an_attackers_domain_gets_no_fill() {
+        for page in [
+            "https://example.com.evil.com/",
+            "https://login.example.com.evil.com/",
+            "https://example.com-evil.com/",
+            "https://evil-example.com/",
+            "https://evilexample.com/",
+            "https://example.co/",
+            "https://example.com.co/",
+            "https://example.org/",
+            "https://wwwexample.com/",
+            "https://example.evil.com/",
+        ] {
+            assert!(!login_fits_page("https://example.com", page), "{page}");
+            assert!(!login_fits_page("https://login.example.com/signin", page), "{page}");
+        }
+    }
+
+    // Attack: credentials in the page address so the saved site appears first
+    // (https://example.com@evil.com). Defense: the host is what follows the last '@' of the authority.
+    #[test]
+    fn a_userinfo_disguise_gets_no_fill() {
+        for page in [
+            "https://example.com@evil.com/",
+            "https://example.com:443@evil.com/",
+            "https://user:pass@example.com@evil.com/",
+            "https://www.example.com%2F@evil.com/",
+            "https://EXAMPLE.COM@EVIL.COM/",
+        ] {
+            assert!(!login_fits_page("https://example.com", page), "{page}");
+        }
+        // The other way round: the attacker's name in the user part, the real site as the host, is the
+        // real site (the browser goes there), but the page is still flagged.
+        assert!(login_fits_page("https://example.com", "https://evil.com@example.com/"));
+        assert_eq!(page_warning("https://evil.com@example.com/", &saved(&["example.com"])).unwrap().kind, "hidden-address");
+    }
+
+    // Attack: a path, query or fragment that holds the saved site after an '@', or a backslash that
+    // some parsers treat as a path. Defense: the authority ends at the first '/', '?', '#' or '\'.
+    #[test]
+    fn the_saved_site_after_the_authority_gets_no_fill() {
+        for page in [
+            "https://evil.com/@example.com",
+            "https://evil.com?@example.com",
+            "https://evil.com#@example.com",
+            "https://evil.com\\@example.com",
+            "https://evil.com/https://example.com/",
+            "https://evil.com/?next=https://example.com",
+        ] {
+            assert!(!login_fits_page("https://example.com", page), "{page}");
+        }
+    }
+
+    // ------------------------------------------------------------ spelling tricks
+
+    // Attack: an internationalized look-alike (Cyrillic letters, as the browser hands it over in
+    // punycode, or raw). Defense: it's another name, so no fill.
+    #[test]
+    fn a_homograph_gets_no_fill() {
+        for page in [
+            "https://xn--80ak6aa92e.com/", // аррӏе.com
+            "https://xn--exmple-4nf.com/", // exаmple.com
+            "https://XN--EXMPLE-4NF.COM/",
+            "https://exаmple.com/", // raw Cyrillic а
+        ] {
+            assert!(!login_fits_page("https://example.com", page), "{page}");
+            assert!(!login_fits_page("https://apple.com", page), "{page}");
+        }
+    }
+
+    // Attack: case and a trailing dot (EXAMPLE.COM., example.com.) to slip past a naive comparison.
+    // Defense: hosts are lowercased and the root dot dropped; a look-alike stays a look-alike.
+    #[test]
+    fn case_and_a_trailing_dot_change_nothing() {
+        assert!(login_fits_page("https://example.com", "https://EXAMPLE.COM./login"));
+        assert!(login_fits_page("HTTPS://Example.Com.", "https://www.example.com/"));
+        assert!(!login_fits_page("https://example.com", "https://EXAMPLE.COM.EVIL.COM./"));
+        assert!(!login_fits_page("https://example.com", "https://example.com.evil.com./"));
+        assert_eq!(site_of("EXAMPLE.COM.EVIL.COM."), "evil.com");
+    }
+
+    // ------------------------------------------------------------ ports, schemes, addresses
+
+    // Attack: the right host on another port (another service on the same machine). Defense: a port
+    // saved with the login must be the page's; a malformed port parses to nothing.
+    #[test]
+    fn a_saved_port_must_match() {
+        assert!(!login_fits_page("https://example.com:8443", "https://example.com/"));
+        assert!(!login_fits_page("https://example.com:8443", "https://example.com:9443/"));
+        assert!(!login_fits_page("https://example.com:443", "https://example.com:8443/"));
+        assert!(!login_fits_page("http://localhost:3000", "http://localhost/"));
+        assert!(!login_fits_page("https://example.com", "https://example.com:99999/"), "not a port");
+        assert!(!login_fits_page("https://example.com", "https://example.com:443abc/"));
+        assert!(!login_fits_page("https://example.com:abc", "https://example.com/"));
+        // Documented: a login saved without a port fills on any port of its site.
+        assert!(login_fits_page("https://example.com", "https://example.com:8443/"));
+    }
+
+    // Attack: the saved site served over plain http (a hostile network). Defense: only https pages,
+    // plus http on this computer; http on a private network only with consent; never on the internet.
+    #[test]
+    fn plain_http_pages_get_no_fill() {
+        for login in ["https://example.com", "http://example.com", "example.com"] {
+            assert!(!login_fits_page(login, "http://example.com/"), "{login}");
+            assert!(!login_fits_page(login, "http://www.example.com/"), "{login}");
+            assert!(!login_fits_consented_page(login, "http://example.com/"), "{login}");
+        }
+        // Private network: never without consent, and with it only the address itself.
+        assert!(!login_fits_page("http://192.168.0.1", "http://192.168.0.1/"));
+        assert!(login_fits_consented_page("http://192.168.0.1", "http://192.168.0.1/"));
+        assert!(!login_fits_consented_page("http://router.local", "http://evil.local/"), "each .local name is a site of its own");
+        // A public address over http isn't local, consent or not.
+        assert!(!login_fits_consented_page("http://8.8.8.8", "http://8.8.8.8/"));
+    }
+
+    // Attack: a public DNS name that only looks like this computer ("localhost.evil.com",
+    // "127.0.0.1.evil.com") so a plain-http page passes as local. Defense: only localhost, names under
+    // .localhost and loopback IP addresses count as this computer.
+    #[test]
+    fn a_name_that_looks_like_this_computer_is_not_local() {
+        for page in [
+            "http://localhost.evil.com/",
+            "http://localhost.example.com/",
+            "http://127.0.0.1.example.com/",
+            "http://127.0.0.1.nip.io/",
+            "http://127.evil.com/",
+            "http://localhostexample.com/",
+        ] {
+            assert!(!fillable_page(page), "{page}");
+            assert!(!login_fits_page("https://example.com", page), "{page}");
+            assert!(!insecure_local_page(page), "{page}");
+        }
+        // The real thing still is.
+        for page in ["http://localhost/", "http://app.localhost:3000/", "http://127.0.0.1/", "http://127.1.2.3:8080/", "http://[::1]/"] {
+            assert!(fillable_page(page), "{page}");
+        }
+    }
+
+    // Attack: an IP address or a bare name that resembles the saved one. Defense: each matches only
+    // itself.
+    #[test]
+    fn ip_addresses_and_bare_names_match_only_themselves() {
+        for (login, page) in [
+            ("https://10.0.0.1", "https://10.0.0.10/"),
+            ("https://10.0.0.1", "https://10.0.0.1.nip.io/"),
+            ("https://10.0.0.1", "https://110.0.0.1/"),
+            ("https://[fd00::1]", "https://[fd00::2]/"),
+            ("https://93.184.216.34", "https://example.com/"),
+            ("https://example.com", "https://93.184.216.34/"),
+            ("https://intranet", "https://intranet.evil.com/"),
+            ("https://intranet", "https://evil.intranet/"),
+            ("https://intranet.evil.com", "https://intranet/"),
+            ("http://localhost", "http://localhost.localdomain/"),
+        ] {
+            assert!(!login_fits_page(login, page), "{login} on {page}");
+        }
+        assert!(login_fits_page("https://10.0.0.1:8443", "https://10.0.0.1:8443/admin"));
+        assert!(login_fits_page("https://intranet", "https://INTRANET/"));
+    }
+
+    // Attack: a page that isn't on the web at all (data:, javascript:, file:, blob:, view-source:,
+    // an extension page) carrying the saved site somewhere in its text. Defense: never fillable.
+    #[test]
+    fn non_web_pages_get_no_fill() {
+        for page in [
+            "data:text/html,<form action=https://example.com>",
+            "data:text/html;base64,PGZvcm0+",
+            "javascript:alert(1)//https://example.com/",
+            "file:///C:/Users/me/example.com.html",
+            "file://example.com/share/login.html",
+            "blob:https://example.com/0b1c6c2e-1111-2222-3333-444455556666",
+            "view-source:https://example.com/",
+            "filesystem:https://example.com/temporary/x.html",
+            "chrome-extension://abcdefghijklmnopabcdefghijklmnop/example.com",
+            "about:blank",
+            "ftp://example.com/",
+            "ws://example.com/",
+            "wss://example.com/",
+        ] {
+            assert!(!fillable_page(page), "{page}");
+            assert!(!login_fits_page("https://example.com", page), "{page}");
+            assert!(!login_fits_consented_page("https://example.com", page), "{page}");
+        }
+    }
+
+    // Attack: a scheme-only page address built so the text after the scheme reads as the saved site
+    // with a port ("javascript:x.example.com:443", "data:,x.example.com:443"). Defense: a host with
+    // characters no host name has (':', ',') isn't a host, so the page isn't fillable.
+    #[test]
+    fn a_scheme_disguised_as_a_host_gets_no_fill() {
+        for page in [
+            "javascript:x.example.com:443",
+            "data:,x.example.com:443",
+            "mailto:x.example.com:443",
+            "about:x.example.com:443",
+            "data:,<b>x.example.com:443",
+        ] {
+            assert!(!fillable_page(page), "{page}");
+            assert!(!login_fits_page("https://example.com", page), "{page}");
+            assert_eq!(site_of_url(page).as_deref().filter(|s| *s == "example.com"), None, "{page}");
+        }
+    }
+
+    // Attack: a login saved with a non-web scheme (javascript:, data:, an app link) offered on a page.
+    // Defense: only http and https logins ever match.
+    #[test]
+    fn a_non_web_login_address_never_matches() {
+        for login in ["javascript://example.com", "data://example.com", "file://example.com", "ftp://example.com", "android://example.com"] {
+            assert!(!login_fits_page(login, "https://example.com/"), "{login}");
+        }
+    }
+
+    // ------------------------------------------------------------ where the form sends it
+
+    // Attack: a real page whose form posts the password over plain http, or to a name that only looks
+    // local. Defense: "insecure-form", which no consent overrides.
+    #[test]
+    fn a_form_posting_over_plain_http_is_refused() {
+        let mine = saved(&["example.com"]);
+        for action in [
+            "http://example.com/login",
+            "HTTP://EXAMPLE.COM/login",
+            "  http://example.com/login",
+            "http://evil.com/collect",
+            "http://localhost.evil.com/collect",
+            "http://127.0.0.1.evil.com/collect",
+            "http://8.8.8.8/collect",
+        ] {
+            let w = form_warning("https://example.com/", action, &mine).unwrap_or_else(|| panic!("{action}"));
+            assert_eq!(w.kind, "insecure-form", "{action}");
+            assert!(!w.consentable(), "{action}");
+        }
+        // This computer is fine.
+        assert_eq!(form_warning("https://example.com/", "http://localhost:8080/login", &mine), None);
+    }
+
+    // Attack: a real page whose form posts to a look-alike of one of your sites, a hidden address or a
+    // public IP. Defense: flagged like the page would be.
+    #[test]
+    fn a_form_posting_to_a_lookalike_is_flagged() {
+        let mine = saved(&["example.com", "github.com"]);
+        let kind = |action: &str| form_warning("https://shop.test/", action, &mine).map(|w| w.kind);
+        assert_eq!(kind("https://examp1e.com/login"), Some("lookalike"));
+        assert_eq!(kind("https://xn--exmple-4nf.com/login"), Some("lookalike"));
+        assert_eq!(kind("https://example.com.evil.net/login"), Some("brand-elsewhere"));
+        assert_eq!(kind("https://github-login.net/session"), Some("brand-elsewhere"));
+        assert_eq!(kind("https://example.com@evil.net/login"), Some("hidden-address"));
+        assert_eq!(kind("https://203.0.113.7/login"), Some("ip-address"));
+        // Documented: another ordinary https site is fine (many sign-ins post to an account domain).
+        assert_eq!(kind("https://accounts.unrelated-idp.net/authorize"), None);
+    }
+
+    // ------------------------------------------------------------ the look-alike warning
+
+    // Attack: look-alike spellings of a saved site (digits, rn/m, i/l, a letter off, Cyrillic, hyphens).
+    // Defense: flagged "lookalike", so every password action needs consent in Keylo's window.
+    #[test]
+    fn lookalike_spellings_are_flagged() {
+        let mine = saved(&["example.com", "apple.com", "microsoft.com", "paypal.com"]);
+        for (page, like) in [
+            ("https://examp1e.com/", "example.com"),
+            ("https://exarnple.com/", "example.com"),
+            ("https://exampie.com/", "example.com"),
+            ("https://exampel.com/", "example.com"),
+            ("https://exxample.com/", "example.com"),
+            ("https://examplle.net/", "example.com"),
+            ("https://ex-ample.com/", "example.com"),
+            ("https://xn--exmple-4nf.com/", "example.com"),
+            ("https://xn--80ak6aa92e.com/", "apple.com"),
+            ("https://rnicrosoft.com/", "microsoft.com"),
+            ("https://paypa1.com/", "paypal.com"),
+            ("https://PAYPA1.COM./", "paypal.com"),
+        ] {
+            let w = page_warning(page, &mine).unwrap_or_else(|| panic!("{page}"));
+            assert_eq!((w.kind, w.looks_like.as_deref()), ("lookalike", Some(like)), "{page}");
+            assert!(w.consentable());
+        }
+    }
+
+    // Attack: a saved site's name placed in someone else's address. Defense: "brand-elsewhere".
+    #[test]
+    fn a_saved_brand_in_another_address_is_flagged() {
+        let mine = saved(&["example.com", "paypal.com"]);
+        for page in [
+            "https://example.com.evil.net/",
+            "https://EXAMPLE.COM.EVIL.NET/",
+            "https://login.example.com.evil.net/",
+            "https://example-login.net/",
+            "https://secure.example.verify-account.io/",
+            "https://paypal.com-secure.io/",
+        ] {
+            assert_eq!(page_warning(page, &mine).map(|w| w.kind), Some("brand-elsewhere"), "{page}");
+        }
+    }
+
+    // Attack: a hidden address on any site, even one of yours; a bare public IP address. Defense:
+    // always flagged.
+    #[test]
+    fn hidden_addresses_and_public_ips_are_flagged() {
+        let mine = saved(&["example.com"]);
+        assert_eq!(page_warning("https://example.com@evil.net/", &mine).unwrap().looks_like.as_deref(), Some("example.com"));
+        assert_eq!(page_warning("https://www.example.com:443@evil.net/", &mine).unwrap().kind, "hidden-address");
+        assert_eq!(page_warning("https://a@example.com/", &mine).unwrap().kind, "hidden-address");
+        assert_eq!(page_warning("https://198.51.100.20/", &mine).unwrap().kind, "ip-address");
+        assert_eq!(page_warning("https://[2001:db8::1]/", &mine).unwrap().kind, "ip-address");
+    }
+
+    // Documented limit: names under 4 letters aren't checked for brands or one-letter spellings, so a
+    // look-alike of a short name ("x.com" → "xx.com") isn't flagged. Exact-site matching still keeps the
+    // login off it.
+    #[test]
+    fn short_names_are_not_flagged_but_still_never_fill() {
+        let mine = saved(&["x.com", "ibm.com"]);
+        for page in ["https://xx.com/", "https://x.com.evil.net/", "https://ibrn.com/", "https://lbm.com/"] {
+            assert_eq!(page_warning(page, &mine), None, "{page}");
+        }
+        assert!(!login_fits_page("https://x.com", "https://x.com.evil.net/"));
+        assert!(!login_fits_page("https://ibm.com", "https://lbm.com/"));
     }
 }
