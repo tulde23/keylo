@@ -142,7 +142,8 @@ The sandbox removes the credentials the agent would otherwise inherit from you:
 An agent that can edit its own settings can give itself new powers: a hook that runs a command, an
 MCP server that runs a program, a permission to skip your approval. An agent that can edit your
 shell startup files or a git hook can run code the next time **you** open a terminal or commit.
-Inside `keylo shell`, on Linux and macOS, these are read-only by default:
+Inside `keylo shell`, on Linux and macOS (and on Windows with `--isolate-fs`), these are read-only by
+default:
 
 - **Agent settings, hooks and tool lists**, in your home folder and in projects: Claude Code
   (`.claude/settings.json`, `hooks`, `commands`, `agents`, `skills`, `plugins`), Codex
@@ -150,7 +151,9 @@ Inside `keylo shell`, on Linux and macOS, these are read-only by default:
   Cursor (`.cursor/mcp.json`, `hooks.json`), project `.mcp.json` files, and the settings, tasks and
   MCP files of VS Code, Cursor, Windsurf and VSCodium.
 - **Shell and login startup files**: `.bashrc`, `.zshrc`, `.profile` and the rest, including ones
-  that don't exist yet, autostart entries, systemd user units and macOS launch agents.
+  that don't exist yet, autostart entries, systemd user units and macOS launch agents. On Windows:
+  the Startup folder, PowerShell profiles, Windows Terminal settings, and the registry's Run and
+  cmd.exe AutoRun entries.
 - **Git**: the hooks and config of the repository you're in and of the other repositories Keylo finds
   in your home folder, so `core.hooksPath` can't be pointed somewhere new.
 - **Programs you run**: the folders on your `PATH` inside your home folder, and Keylo itself.
@@ -227,7 +230,7 @@ every site a sandbox can reach as a place it could send data, and allow as few a
 <text x="432" y="202" fill="#FCA5A5" font-family="Inter" font-size="12.5">direct connection, skipping the proxy:</text>
 <text x="432" y="220" fill="#FCA5A5" font-family="Inter" font-size="12.5">blocked by the kernel on Linux and macOS</text>
 </svg>
-<figcaption>On Windows the proxy is cooperative: well-behaved programs use it, but a program can open its own connection.</figcaption>
+<figcaption>On Windows the kernel blocks direct connections only with <code>--isolate-fs</code>. Without it the proxy is cooperative: well-behaved programs use it, but a program can open its own connection.</figcaption>
 </figure>
 
 ## On each system
@@ -236,17 +239,42 @@ every site a sandbox can reach as a place it could send data, and allow as few a
 |---|---|---|---|
 | Own key, clean environment, cloud logins hidden | Yes | Yes | Yes |
 | Sealed Keylo, for everything the agent starts | Yes, enforced by the kernel | Yes, enforced by the kernel | Yes, except programs started for it by Windows itself (Task Scheduler, for example) |
-| Hidden credential folders | Yes (bubblewrap, or Landlock without it) | Yes (`sandbox-exec`) | Not yet |
-| Read-only settings, hooks and startup files | Yes, on by default | Yes, on by default | Not yet |
-| Network limited to allowed sites | Enforced by the kernel | Enforced by the kernel | A proxy that a program can get around |
+| Hidden credential folders | Yes (bubblewrap, or Landlock without it) | Yes (`sandbox-exec`) | Preview, with `--isolate-fs` (AppContainer) |
+| Read-only settings, hooks and startup files | Yes, on by default | Yes, on by default | Preview, with `--isolate-fs` |
+| Network limited to allowed sites | Enforced by the kernel | Enforced by the kernel | Enforced by the kernel with `--isolate-fs`; otherwise a proxy that a program can get around |
 
 Where a protection can't be enforced, the sandbox still starts with everything else and says plainly
 what isn't covered. `--isolate-fs` or `--isolate-net` makes that an error instead.
 
 On Windows, the sandbox keeps the agent to its key when it goes through Keylo, and everything it
-starts stays in the sandbox. It doesn't stop a program that works around Keylo: that program can
-read your files, reach the network, or ask Windows to start something outside the sandbox. For code
-you don't trust, run the agent in WSL2, a container or a separate user account.
+starts stays in the sandbox. Without `--isolate-fs` it doesn't stop a program that works around
+Keylo: that program can read your files, reach the network, or ask Windows to start something
+outside the sandbox. For code you don't trust, run the agent in WSL2, a container or a separate user
+account.
+
+### Windows file isolation (preview)
+
+`keylo shell --isolate-fs` runs the command in a Windows AppContainer. The command sees only the
+working folder, the folders on your `PATH`, its own program folder and what you `--share`. Your
+credential folders are hidden, the files above are read-only, and the kernel blocks every network
+connection except the one to Keylo's proxy. Keylo adds its own entries to the folders' permissions
+for the run and removes them when it ends. If the shell is killed first, the next `keylo shell`
+cleans up after it.
+
+It's off by default because most AI agents can't run inside an AppContainer yet. What works and what
+doesn't (Windows 11, December 2026):
+
+| Program | Inside the AppContainer |
+|---|---|
+| cmd.exe, Git (`git.exe`), Cargo, Python | Works |
+| Node.js 22 to 27 and Bun | Simple scripts work. Starting a program with its output piped back hangs, which breaks most tools. |
+| PowerShell 7 and Windows PowerShell | Doesn't start: it needs to read the drive root. |
+| Git Bash and other MSYS2 programs | Doesn't start. |
+| Claude Code, Codex, Gemini CLI, Cursor and other agents | Can't run (they need Node.js, Git Bash or PowerShell). Keylo refuses and suggests WSL2. |
+
+Programs must be installed in Program Files or somewhere you own (your user folder, or "for me
+only"). Keylo can't grant the sandbox a folder only an administrator can change, such as a Python
+installed for all users in `C:\Python313`; it tells you which folders it couldn't grant. For AI agents on Windows, use WSL2 for now.
 
 ## Recipes
 
@@ -277,7 +305,8 @@ keylo shell --secret deploy-key --share ~/.kube/dev-config -- ./deploy.sh
 `--no-isolate-fs`, `--no-isolate-net`, `--no-scrub-env` and `--no-shield-fs` each turn one off.
 Keylo prints a red warning and records it in the activity log. `--no-isolate-fs` stops hiding your
 credential folders, but the [files the agent can't change](#files-the-agent-cant-change) stay
-read-only. To let the agent write one, share it.
+read-only. To let the agent write one, share it. On Windows, file isolation and its read-only files
+are off unless you turn them on with `--isolate-fs`.
 
 The technical details, including how the seal and the sandbox key lock work, are in
 [Command isolation](/docs/security/command-isolation/).

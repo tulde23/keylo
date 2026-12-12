@@ -340,6 +340,12 @@ pub fn build(exe: &Path, args: &[String]) -> Command {
     cmd
 }
 
+/// One argument quoted for a `cmd.exe /s /c "…"` line (as [`build`] does for batch files).
+#[cfg(windows)]
+pub(crate) fn cmd_quote(arg: &str) -> String {
+    quote(arg)
+}
+
 #[cfg(windows)]
 fn quote(arg: &str) -> String {
     // cmd.exe splits commands on & | < > (and ^ escapes) outside quotes, so any argument carrying one
@@ -637,7 +643,7 @@ pub fn moved_program(argv: &[String]) -> Option<(String, PathBuf, PathBuf)> {
 }
 
 /// Let Ctrl+C reach the child (which shares the console) without ending keylo first.
-fn ignore_ctrl_c() {
+pub(crate) fn ignore_ctrl_c() {
     #[cfg(windows)]
     unsafe {
         let _ = windows::Win32::System::Console::SetConsoleCtrlHandler(None, true);

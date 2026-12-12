@@ -4,6 +4,9 @@
 #   linux   GitHub-hosted Ubuntu with bubblewrap, on pull requests that touch the sandbox, and by hand.
 #           Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor; bubblewrap needs
 #           them, so the job lifts that restriction on the (throwaway) runner first.
+#   windows GitHub-hosted Windows Server 2025, `keylo shell --isolate-fs` (the AppContainer sandbox),
+#           on the same pull requests and by hand. The runner has no Windows Hello, so the shell's
+#           presence check doesn't prompt.
 #   macos   the project's own Mac (runner label keylo-mac), by hand only: the Mac runner is shared
 #           and limited.
 name: sandbox-escape
@@ -21,6 +24,9 @@ on:
       - crates/keylo-cli/src/main.rs
       - crates/keylo-cli/src/runner.rs
       - crates/keylo-cli/src/proxy.rs
+      - crates/keylo-cli/src/win_sandbox.rs
+      - crates/keylo-platform/src/appcontainer.rs
+      - crates/keylo-platform/src/afunix.rs
       - tests/adversarial/sandbox/**
       - .github/workflows/sandbox-escape.yml
 
@@ -50,6 +56,21 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - name: Escape suite
         run: bash tests/adversarial/sandbox/run-linux.sh
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Escape suite
+        shell: pwsh
+        run: ./tests/adversarial/sandbox/run-windows.ps1
 
   macos:
     if: github.event_name == 'workflow_dispatch' && inputs.macos

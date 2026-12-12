@@ -60,6 +60,10 @@ features = [
   "Win32_System_TpmBaseServices",
   # keylo shell's sandbox job (windows_platform::enter_sandbox_job).
   "Win32_System_JobObjects",
+  # keylo shell's AppContainer sandbox (appcontainer.rs).
+  "Win32_Security_Isolation",
+  # ...and its egress proxy's UNIX socket (afunix.rs).
+  "Win32_Networking_WinSock",
   "Win32_Security",
   "Win32_Security_Authorization",
   "Win32_System_Console",
