@@ -251,10 +251,10 @@ export default function SandboxLauncher(props: {
           <label className={`launcher-toggle${defaults.filesSupported ? "" : " disabled"}`}>
             <input type="checkbox" checked={protectFiles} disabled={!defaults.filesSupported} onChange={(e) => setProtectFiles(e.target.checked)} />
             <span>
-              <b>Protect my files</b>
+              <b>Hide my logins</b>
               <small className="muted">
                 {defaults.filesSupported
-                  ? "Hides ~/.ssh, ~/.aws and your other logins; Keylo's settings, shell startup files and git hooks become read-only. The working folder stays writable."
+                  ? "Hides ~/.ssh, ~/.aws and your other logins. Either way, Keylo's settings, shell startup files, agent settings and git hooks are read-only, and the working folder stays writable."
                   : defaults.filesNote}
               </small>
             </span>

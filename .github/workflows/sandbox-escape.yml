@@ -1,0 +1,68 @@
+# The sandbox escape suite (tests/adversarial/sandbox): a hostile program runs inside `keylo shell`
+# and tries to get out. It uses a throwaway home folder, a throwaway vault and a fake canary.
+#
+#   linux   GitHub-hosted Ubuntu with bubblewrap, on pull requests that touch the sandbox, and by hand.
+#           Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor; bubblewrap needs
+#           them, so the job lifts that restriction on the (throwaway) runner first.
+#   macos   the project's own Mac (runner label keylo-mac), by hand only: the Mac runner is shared
+#           and limited.
+name: sandbox-escape
+
+on:
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: Also run on the project's Mac
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - crates/keylo-core/src/sandbox*.rs
+      - crates/keylo-cli/src/main.rs
+      - crates/keylo-cli/src/runner.rs
+      - crates/keylo-cli/src/proxy.rs
+      - tests/adversarial/sandbox/**
+      - .github/workflows/sandbox-escape.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sandbox-escape-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: System packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: Escape suite
+        run: bash tests/adversarial/sandbox/run-linux.sh
+
+  macos:
+    if: github.event_name == 'workflow_dispatch' && inputs.macos
+    runs-on: keylo-mac
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - name: Build directory
+        run: echo "CARGO_TARGET_DIR=$HOME/.cache/keylo-target" >> "$GITHUB_ENV"
+      - name: Escape suite
+        run: bash tests/adversarial/sandbox/run-macos.sh

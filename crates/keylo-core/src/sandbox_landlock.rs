@@ -108,7 +108,7 @@ const GENERIC_STATE: &[&str] = &[".cache", ".npm"];
 /// Files in Keylo's data folder the sandboxed `keylo` writes in place.
 pub const WRITABLE_DATA_FILES: &[&str] = &["audit.log", "audit.lock", "keylo.db", "keylo.db-wal", "keylo.db-shm"];
 /// Folders in Keylo's data folder the sandboxed `keylo` writes (the diagnostic log, which rotates).
-const WRITABLE_DATA_DIRS: &[&str] = &["logs"];
+pub const WRITABLE_DATA_DIRS: &[&str] = &["logs"];
 
 /// The agent's own state under `$HOME`, which it rewrites as it runs.
 pub fn agent_state(program: &str) -> &'static [&'static str] {
