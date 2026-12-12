@@ -7,8 +7,9 @@
 //!   hardware-wrapped files key), like the vault key.
 //! - **The roster.** The devices the vault trusts: their ids, names and public keys, the vault
 //!   key's epoch and a check value for it, and the ids removed for good. Each version has a higher
-//!   epoch and is signed by a device the previous version trusted, so a device follows the chain
-//!   from the roster it holds. Devices carry the last few versions in their files' headers.
+//!   epoch, names the version it was made from, and is signed by a device the previous version
+//!   trusted, so a device follows the chain from the roster it holds. Devices carry the last few
+//!   versions in their files' headers. Removals hold on every branch ([`advance`]).
 //! - **Device files.** A header in the clear (who wrote it, its sequence number, the roster chain,
 //!   open invites, keys sent to other devices) and a body encrypted under the vault key with the
 //!   header as associated data, all signed with the writer's device key.
@@ -196,6 +197,10 @@ pub(crate) struct Roster {
     /// Devices removed for good: never trusted again (a device that joins again gets a new id).
     #[serde(default)]
     pub removed: Vec<String>,
+    /// The version this one was made from: its hash, hex ([`SignedRoster::hash`]). Versions an
+    /// older Keylo made don't name it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
 }
 
 impl Roster {
@@ -227,6 +232,11 @@ impl SignedRoster {
         sha256(&[self.body.as_bytes()])
     }
 
+    /// [`Self::hash`] as a later version names it ([`Roster::parent`]).
+    pub fn id(&self) -> String {
+        hex::encode(self.hash())
+    }
+
     fn signed_by(&self, sign_b64: &str) -> bool {
         let Ok(sig) = B64.decode(&self.sig) else { return false };
         verify_sig(sign_b64, &[ROSTER_TAG, self.body.as_bytes()].concat(), &sig)
@@ -250,28 +260,138 @@ pub(crate) fn better(candidate: &SignedRoster, c: &Roster, current: &SignedRoste
     c.epoch > cur.epoch || (c.epoch == cur.epoch && candidate.hash() < current.hash())
 }
 
+/// What following the roster chain found ([`advance`]).
+#[derive(Debug, Default)]
+pub(crate) struct Advanced {
+    /// The versions accepted, in order.
+    pub accepted: Vec<SignedRoster>,
+    /// Devices a version this device relies on removed (one it accepted, or a later one it didn't
+    /// pick): never trusted again.
+    pub removed: Vec<String>,
+    /// Versions disagree about which devices were removed, in a way the chain can't settle. Nothing
+    /// is accepted; the user decides on a device they trust.
+    pub conflict: bool,
+}
+
+/// One version in [`advance`]'s graph.
+struct Node {
+    signed: SignedRoster,
+    roster: Roster,
+    hash: [u8; 32],
+}
+
 /// Follows the roster chain from `current` through `candidates` (versions read from device files),
-/// accepting only versions signed by a device the version before trusts. Returns the versions
-/// accepted, in order.
-pub(crate) fn advance(current: &SignedRoster, vault: &str, candidates: &[SignedRoster]) -> Vec<SignedRoster> {
-    let mut accepted = Vec::new();
-    let mut cur = current.clone();
-    for _ in 0..(candidates.len() + 1) {
-        let Some(cur_r) = cur.roster() else { break };
-        let next = candidates
-            .iter()
-            .filter_map(|c| c.roster().map(|r| (c, r)))
-            .filter(|(c, r)| r.vault == vault && better(c, r, &cur, &cur_r) && c.vouched_by(&cur_r))
-            .max_by(|(a, ra), (b, rb)| ra.epoch.cmp(&rb.epoch).then(b.hash().cmp(&a.hash())));
-        match next {
-            Some((c, _)) => {
-                cur = c.clone();
-                accepted.push(c.clone());
-            }
-            None => break,
+/// accepting only versions signed by a device the version before trusts.
+///
+/// Removals are for good, on every branch: a device that a version reachable from `current` removed
+/// (or one in `revoked`, removed before) no longer vouches for anything, except the versions that
+/// led up to its removal. When versions disagree about removals so that which one counts depends
+/// on which is believed first, that's a conflict: nothing is accepted.
+pub(crate) fn advance(current: &SignedRoster, vault: &str, candidates: &[SignedRoster], revoked: &[String]) -> Advanced {
+    let mut out = Advanced::default();
+    let Some(root) = current.roster() else { return out };
+    // Each distinct version once, `current` first.
+    let mut nodes = vec![Node { signed: current.clone(), roster: root, hash: current.hash() }];
+    for c in candidates {
+        let hash = c.hash();
+        if nodes.iter().any(|n| n.hash == hash) {
+            continue;
+        }
+        if let Some(roster) = c.roster().filter(|r| r.vault == vault) {
+            nodes.push(Node { signed: c.clone(), roster, hash });
         }
     }
-    accepted
+    let n = nodes.len();
+
+    // follows[i][j]: version j can come after version i (it's later, and i trusts its signer).
+    let mut sig_ok: BTreeMap<(usize, String), bool> = BTreeMap::new();
+    let mut follows = vec![vec![false; n]; n];
+    for i in 0..n {
+        for j in 1..n {
+            if i == j || !better(&nodes[j].signed, &nodes[j].roster, &nodes[i].signed, &nodes[i].roster) {
+                continue;
+            }
+            let Some(d) = nodes[i].roster.device(&nodes[j].signed.by) else { continue };
+            follows[i][j] = *sig_ok.entry((j, d.sign.clone())).or_insert_with(|| nodes[j].signed.signed_by(&d.sign));
+        }
+    }
+    let reach = |allowed: &dyn Fn(usize) -> bool| -> Vec<bool> {
+        let mut seen = vec![false; n];
+        seen[0] = true;
+        let mut todo = vec![0];
+        while let Some(i) = todo.pop() {
+            for j in 1..n {
+                if !seen[j] && follows[i][j] && allowed(j) {
+                    seen[j] = true;
+                    todo.push(j);
+                }
+            }
+        }
+        seen
+    };
+    let in_graph = reach(&|_| true);
+
+    // Whether `y` is among the versions `x` was made from: by the parents versions name, or, for a
+    // version an older Keylo made (it names none), any earlier version it can follow.
+    let ancestor = |y: usize, x: usize| -> bool {
+        let mut seen = vec![false; n];
+        let mut todo = vec![x];
+        while let Some(k) = todo.pop() {
+            let parents: Vec<usize> = match &nodes[k].roster.parent {
+                Some(p) => (0..n).filter(|&i| in_graph[i] && hex::encode(nodes[i].hash) == *p).collect(),
+                None => (0..n).filter(|&i| in_graph[i] && nodes[i].roster.epoch < nodes[k].roster.epoch && follows[i][k]).collect(),
+            };
+            for i in parents {
+                if i == y {
+                    return true;
+                }
+                if !seen[i] {
+                    seen[i] = true;
+                    todo.push(i);
+                }
+            }
+        }
+        false
+    };
+
+    // A version no longer counts when its signer was removed by another version it didn't lead up
+    // to, or was removed before (`revoked`) with no version here it led up to.
+    let mut discredited = vec![false; n];
+    let mut against: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut known_before = vec![false; n];
+    for j in (1..n).filter(|&j| in_graph[j]) {
+        let signer = &nodes[j].signed.by;
+        let removers: Vec<usize> = (0..n).filter(|&i| in_graph[i] && nodes[i].roster.removed.contains(signer)).collect();
+        let exempt = |i: usize| i == j || ancestor(j, i);
+        against[j] = removers.iter().copied().filter(|&i| !exempt(i)).collect();
+        known_before[j] = revoked.contains(signer) && !removers.iter().any(|&i| exempt(i));
+        discredited[j] = !against[j].is_empty() || known_before[j];
+    }
+    let credible = reach(&|j| !discredited[j]);
+
+    // A version set aside only by versions that don't count themselves: it depends on which is
+    // believed first.
+    out.conflict = (1..n).any(|j| discredited[j] && !known_before[j] && against[j].iter().all(|&i| !credible[i]));
+    if out.conflict {
+        return out;
+    }
+    for i in (0..n).filter(|&i| credible[i]) {
+        for id in &nodes[i].roster.removed {
+            if !out.removed.contains(id) {
+                out.removed.push(id.clone());
+            }
+        }
+    }
+    let mut cur = 0;
+    loop {
+        let next = (1..n)
+            .filter(|&j| credible[j] && follows[cur][j])
+            .max_by(|&a, &b| nodes[a].roster.epoch.cmp(&nodes[b].roster.epoch).then(nodes[b].hash.cmp(&nodes[a].hash)));
+        let Some(j) = next else { break };
+        out.accepted.push(nodes[j].signed.clone());
+        cur = j;
+    }
+    out
 }
 
 /// A value only `key` makes, naming it as the vault key at `epoch`.
@@ -542,10 +662,21 @@ impl Container {
                 .decrypt(&Nonce::try_from(nonce).expect("12-byte nonce"), Payload { msg: ct, aad: &aad })
                 .map_err(|_| Error::msg("it doesn't decrypt with this vault's key (damaged, or from another vault)"))?,
         );
-        let mut plain = Zeroizing::new(Vec::new());
-        flate2::read::GzDecoder::new(&packed[..]).read_to_end(&mut plain)?;
-        Ok(plain)
+        gunzip(&packed, MAX_PLAIN_BYTES)
     }
+}
+
+/// The most a device file's content may unpack to.
+pub(crate) const MAX_PLAIN_BYTES: usize = 512 << 20;
+
+/// Unpacks gzip data, refusing it when it would come to more than `limit` bytes.
+pub(crate) fn gunzip(packed: &[u8], limit: usize) -> Result<Zeroizing<Vec<u8>>> {
+    let mut plain = Zeroizing::new(Vec::new());
+    flate2::read::GzDecoder::new(packed).take(limit as u64 + 1).read_to_end(&mut plain)?;
+    if plain.len() > limit {
+        bail!("its content is larger than Keylo allows");
+    }
+    Ok(plain)
 }
 
 // ---------------------------------------------------------------------------- this device's trust
@@ -605,7 +736,18 @@ pub(crate) struct Trust {
     pub welcomes: BTreeMap<String, String>,
     #[serde(default)]
     pub intents: Intents,
+    /// Devices removed anywhere in the roster chain this device followed: never trusted again, even
+    /// when a roster version still lists one (newest last, at most [`MAX_REVOKED`]).
+    #[serde(default)]
+    pub revoked: Vec<String>,
+    /// The roster versions in the folder disagree in a way the chain can't settle ([`Advanced::conflict`]):
+    /// this device stops syncing until it joins again from a device you trust.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub conflict: bool,
 }
+
+/// How many removed devices [`Trust::revoked`] keeps.
+pub(crate) const MAX_REVOKED: usize = 1024;
 
 impl Drop for Trust {
     fn drop(&mut self) {
@@ -636,10 +778,35 @@ impl Trust {
         if self.chain.last() == Some(&r) {
             return;
         }
+        if let Some(roster) = r.roster() {
+            self.note_removed(&roster.removed);
+        }
         self.chain.retain(|c| c != &r);
         self.chain.push(r);
         let skip = self.chain.len().saturating_sub(CHAIN);
         self.chain.drain(..skip);
+    }
+
+    /// Remembers devices removed for good.
+    pub fn note_removed(&mut self, ids: &[String]) {
+        for id in ids {
+            if !self.revoked.contains(id) {
+                self.revoked.push(id.clone());
+            }
+        }
+        let skip = self.revoked.len().saturating_sub(MAX_REVOKED);
+        self.revoked.drain(..skip);
+    }
+
+    pub fn is_revoked(&self, id: &str) -> bool {
+        self.revoked.iter().any(|r| r == id)
+    }
+
+    /// The next roster version after the current one, made from `r` (a copy of it, changed).
+    pub fn next_version(&self, mut r: Roster) -> Roster {
+        r.epoch += 1;
+        r.parent = self.roster_signed().map(SignedRoster::id);
+        r
     }
 
     pub fn key(&self, epoch: u64) -> Option<Zeroizing<Vec<u8>>> {
@@ -754,13 +921,42 @@ mod tests {
         assert!(unpack(&data).is_err());
     }
 
+    fn dev(id: &str, k: &DeviceKeys) -> RosterDevice {
+        RosterDevice { id: id.into(), name: id.into(), sign: k.public.sign.clone(), kx: k.public.kx_digest(), added: Utc::now() }
+    }
+
+    fn keys() -> DeviceKeys {
+        StoredKeys::generate().unwrap().open().unwrap()
+    }
+
+    /// The next version after `parent`, changed by `f`, signed by `by`.
+    fn next(parent: &SignedRoster, k: &DeviceKeys, by: &str, f: impl FnOnce(&mut Roster)) -> SignedRoster {
+        let mut r = parent.roster().unwrap();
+        r.epoch += 1;
+        r.parent = Some(parent.id());
+        f(&mut r);
+        SignedRoster::sign(k, by, &r)
+    }
+
+    fn drop_device(r: &mut Roster, id: &str) {
+        r.devices.retain(|d| d.id != id);
+        r.removed.push(id.into());
+    }
+
+    /// A vault whose roster has devices a, b and c, signed by a.
+    fn three() -> (DeviceKeys, DeviceKeys, DeviceKeys, SignedRoster) {
+        let (a, b, c) = (keys(), keys(), keys());
+        let r = Roster { vault: "v".into(), epoch: 4, key_epoch: 0, key_check: "c".into(), devices: vec![dev("a", &a), dev("b", &b), dev("c", &c)], removed: vec![], parent: None };
+        let s = SignedRoster::sign(&a, "a", &r);
+        (a, b, c, s)
+    }
+
     #[test]
     fn the_chain_only_follows_signers_the_previous_version_trusts() {
-        let a = StoredKeys::generate().unwrap().open().unwrap();
-        let b = StoredKeys::generate().unwrap().open().unwrap();
-        let m = StoredKeys::generate().unwrap().open().unwrap();
-        let dev = |id: &str, k: &DeviceKeys| RosterDevice { id: id.into(), name: id.into(), sign: k.public.sign.clone(), kx: k.public.kx_digest(), added: Utc::now() };
-        let r1 = Roster { vault: "v".into(), epoch: 1, key_epoch: 0, key_check: "c".into(), devices: vec![dev("a", &a)], removed: vec![] };
+        let a = keys();
+        let b = keys();
+        let m = keys();
+        let r1 = Roster { vault: "v".into(), epoch: 1, key_epoch: 0, key_check: "c".into(), devices: vec![dev("a", &a)], removed: vec![], parent: None };
         let s1 = SignedRoster::sign(&a, "a", &r1);
         let r2 = Roster { epoch: 2, devices: vec![dev("a", &a), dev("b", &b)], ..r1.clone() };
         let s2 = SignedRoster::sign(&a, "a", &r2);
@@ -769,8 +965,127 @@ mod tests {
         // A stranger's version, signed by its own key, never counts.
         let rm = Roster { epoch: 9, devices: vec![dev("m", &m)], ..r1.clone() };
         let sm = SignedRoster::sign(&m, "m", &rm);
-        let got = advance(&s1, "v", &[sm.clone(), s3.clone(), s2.clone()]);
-        assert_eq!(got, vec![s2, s3]);
-        assert!(advance(&s1, "v", &[sm]).is_empty());
+        let got = advance(&s1, "v", &[sm.clone(), s3.clone(), s2.clone()], &[]);
+        assert_eq!(got.accepted, vec![s2, s3]);
+        assert!(!got.conflict);
+        assert!(advance(&s1, "v", &[sm], &[]).accepted.is_empty());
+    }
+
+    #[test]
+    fn roster_removal_is_permanent() {
+        let (a, _b, c, n) = three();
+        let removal = next(&n, &a, "a", |r| drop_device(r, "c"));
+        // Versions from the removed device, and from a device only it added.
+        let m = keys();
+        let mut later = n.roster().unwrap();
+        later.epoch += 50;
+        later.devices.push(dev("m", &m));
+        let later = SignedRoster::sign(&c, "c", &later);
+        let after = next(&later, &m, "m", |r| r.key_epoch += 1);
+        let got = advance(&n, "v", &[later.clone(), removal.clone(), after.clone()], &[]);
+        assert!(!got.conflict);
+        assert_eq!(got.accepted, vec![removal.clone()]);
+        assert!(got.removed.contains(&"c".to_string()));
+        // Once removed, always: with the removal out of sight, what it signs still doesn't count.
+        assert!(advance(&n, "v", &[later.clone(), after.clone()], &["c".to_string()]).accepted.is_empty());
+        // From the removal on, it was never trusted to begin with.
+        assert!(advance(&removal, "v", &[later, after], &[]).accepted.is_empty());
+    }
+
+    #[test]
+    fn conflicting_rosters_stop_sync() {
+        let (a, _b, c, n) = three();
+        let removal = next(&n, &a, "a", |r| drop_device(r, "c"));
+        // Another version from the same parent, with a different removal.
+        let mut other = n.roster().unwrap();
+        other.epoch += 50;
+        drop_device(&mut other, "a");
+        let other = SignedRoster::sign(&c, "c", &other);
+        for candidates in [vec![removal.clone(), other.clone()], vec![other.clone(), removal.clone()]] {
+            let got = advance(&n, "v", &candidates, &[]);
+            assert!(got.conflict);
+            assert!(got.accepted.is_empty() && got.removed.is_empty());
+        }
+        // A version on top of one of them doesn't settle it either.
+        let on_top = next(&other, &c, "c", |r| r.key_epoch += 1);
+        assert!(advance(&n, "v", &[removal, other, on_top], &[]).conflict);
+    }
+
+    #[test]
+    fn a_late_device_follows_a_device_that_replaced_its_approver() {
+        // a approves z, then z removes a: a device still on the first version follows both.
+        for with_parents in [true, false] {
+            let (a, _b, _c, n) = three();
+            let z = keys();
+            let mut added = next(&n, &a, "a", |r| r.devices.push(dev("z", &z)));
+            let mut removal = next(&added, &z, "z", |r| drop_device(r, "a"));
+            if !with_parents {
+                // As an older Keylo made them.
+                let strip = |s: &SignedRoster, k: &DeviceKeys| {
+                    let mut r = s.roster().unwrap();
+                    r.parent = None;
+                    SignedRoster::sign(k, &s.by, &r)
+                };
+                added = strip(&added, &a);
+                removal = strip(&removal, &z);
+            }
+            let got = advance(&n, "v", &[removal.clone(), added.clone()], &[]);
+            assert!(!got.conflict, "parents: {with_parents}");
+            assert_eq!(got.accepted, vec![added, removal], "parents: {with_parents}");
+            assert!(got.removed.contains(&"a".to_string()));
+        }
+    }
+
+    #[test]
+    fn a_device_leaving_and_concurrent_changes_still_work() {
+        let (a, b, c, n) = three();
+        // c leaves: it signs the version without itself.
+        let left = next(&n, &c, "c", |r| drop_device(r, "c"));
+        let got = advance(&n, "v", std::slice::from_ref(&left), &[]);
+        assert_eq!((got.accepted, got.conflict), (vec![left], false));
+        // a removes c while b approves d, both on the same version: no conflict, and c stays removed.
+        let d = keys();
+        let removal = next(&n, &a, "a", |r| drop_device(r, "c"));
+        let approval = next(&n, &b, "b", |r| r.devices.push(dev("d", &d)));
+        let got = advance(&n, "v", &[removal.clone(), approval.clone()], &[]);
+        assert!(!got.conflict);
+        assert_eq!(got.accepted.len(), 1);
+        assert!(got.accepted[0] == removal || got.accepted[0] == approval);
+        assert!(got.removed.contains(&"c".to_string()), "the removal counts even when the other version is picked");
+        // c, unaware, approves e on the same version: that doesn't count, and isn't a conflict.
+        let e = keys();
+        let stale = next(&n, &c, "c", |r| r.devices.push(dev("e", &e)));
+        let got = advance(&n, "v", &[removal.clone(), stale], &[]);
+        assert_eq!((got.accepted, got.conflict), (vec![removal], false));
+    }
+
+    #[test]
+    fn removed_devices_are_remembered_across_restarts() {
+        let (a, _b, _c, n) = three();
+        let mut t = Trust::default();
+        t.adopt(n.clone());
+        t.adopt(next(&n, &a, "a", |r| drop_device(r, "c")));
+        t.conflict = true;
+        let saved = serde_json::to_vec(&t).unwrap();
+        let back: Trust = serde_json::from_slice(&saved).unwrap();
+        assert!(back.is_revoked("c") && !back.is_revoked("b"));
+        assert!(back.conflict);
+        // An older trust file (without either) still loads.
+        let old: Trust = serde_json::from_str("{}").unwrap();
+        assert!(old.revoked.is_empty() && !old.conflict);
+        // The list is bounded.
+        let mut t = Trust::default();
+        t.note_removed(&(0..MAX_REVOKED + 10).map(|i| format!("{i:x}")).collect::<Vec<_>>());
+        assert_eq!(t.revoked.len(), MAX_REVOKED);
+        assert!(t.is_revoked(&format!("{:x}", MAX_REVOKED + 9)));
+    }
+
+    #[test]
+    fn unpacking_is_bounded() {
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        gz.write_all(&vec![0u8; 1 << 20]).unwrap();
+        let packed = gz.finish().unwrap();
+        assert_eq!(gunzip(&packed, 1 << 20).unwrap().len(), 1 << 20);
+        assert!(gunzip(&packed, (1 << 20) - 1).is_err());
     }
 }

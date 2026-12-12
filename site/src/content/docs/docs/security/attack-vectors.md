@@ -323,7 +323,10 @@ the folder as untrusted. See [Sync](/docs/sync/).
 
 - **What stops it:** remove it from any other device. It's taken off the roster, and a new vault key
   goes only to the devices left, encrypted to each one. It can't read anything written after that,
-  and anything it writes is ignored. The next time it syncs, it's told it was removed.
+  and anything it writes is ignored. The next time it syncs, it's told it was removed. A removal is
+  for good: a device that was offline follows it when it catches up, and never trusts the removed
+  device again. If it finds that your devices disagree about who was removed, it stops syncing until
+  you add it again from a device you trust.
 - **Changes it made:** while it was trusted, a device can't loosen rules on your other devices on its
   own. Looser site, tool and app-only rules wait for your review on each device; tighter ones apply
   at once. A sync that would delete more than half your secrets is held unless the device says you
@@ -331,7 +334,8 @@ the folder as untrusted. See [Sync](/docs/sync/).
 - **What it did:** **Activity → All devices** and the panic button show what each device shared
   about its own use, so you can see which device read a secret and when. Bursts of reads and reads at
   unusual hours on another device are flagged.
-- **What's left:** it keeps everything it had before you removed it. A secret moved out of a folder
+- **What's left:** it keeps everything it had before you removed it. A device that was offline may
+  stop syncing until you add it again. Keep every device up to date. A secret moved out of a folder
   that has rules arrives without them and without a review. A compromised device can leave its own
   reads out of what it shares, so its shared activity shows what it chose to report, not proof of
   what it didn't do. Its activity that was read before you removed it stays.

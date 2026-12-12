@@ -261,8 +261,15 @@ Sync never sends anything to a Keylo server; it uses a folder you choose.
   roster, protected like the device's vault key (DPAPI, the keychain, or the phone's hardware-wrapped
   key). This replaces `sync.key`.
 - **The roster** is the signed list of approved devices: their ids, names and public keys, and the
-  vault key's epoch. It's the trust root. Each new version has a higher epoch and is signed by a
-  device the previous version trusted; devices carry the last few versions in their file headers.
+  vault key's epoch. It's the trust root. Each new version has a higher epoch, names the hash of the
+  version it was made from, and is signed by a device the previous version trusted; devices carry
+  the last few versions in their file headers.
+- **Removals are permanent across the chain.** Once any version a device can follow removes a device,
+  that device's signature counts only on the versions that led up to its removal, and the device is
+  never trusted again, even if another version still lists it (`sync-trust.bin` keeps the removed
+  ids). A device still listed by mistake is removed again, with a new key. If versions disagree so
+  that which removal counts depends on which version is read first, the device adopts neither, stops
+  syncing and asks you to join it again from a device you trust.
 - **Device files are signed.** The whole file (a clear header with the writer, a sequence number, the
   roster chain, open invites and keys sent to other devices, then the encrypted body) is signed by
   the writer's device key. A device applies a file only if the roster vouches for its key, and
@@ -275,7 +282,8 @@ Sync never sends anything to a Keylo server; it uses a folder you choose.
 - **Removing a device** signs a roster without it and makes a new vault key, sent in envelopes only
   to the devices left. The removed device can't read anything written after.
 - Without the vault key, the folder shows only how many devices sync and roughly how much data each
-  holds. A changed, damaged or unsigned file is ignored.
+  holds. A changed, damaged or unsigned file is ignored, and so is one whose content would unpack to
+  more than 512 MiB (64 MiB for a block of shared activity).
 - Before applying a confirmed mass deletion, each device saves the last copies to `sync-backups/`,
   as an encrypted Keylo backup. Its password is the **password for copies of deleted secrets**:
   HMAC-SHA256 of the current vault key and its epoch, under a fixed label, as a 52-character code.
@@ -287,6 +295,10 @@ Sync never sends anything to a Keylo server; it uses a folder you choose.
 ## Backups
 
 A backup (`.keylo` file) is encrypted with **AES-256-GCM** under a key derived from your password with
-**Argon2id** (memory-hard, random salt). The header is authenticated too. Nothing, not even the
+**Argon2id** (memory-hard, random salt; 19 MiB, 2 passes). The header is authenticated too. Keylo
+opens only a backup whose settings are within its own range (Argon2id from 19 to 64 MiB, 2 to 8
+passes, 1 to 4 lanes; for older PBKDF2 backups, 600,000 to 1,000,000 iterations) and whose content
+unpacks to at most 512 MiB, so a file from someone else can't tie up your device before the password
+is checked. Nothing, not even the
 secret names, is readable without the password. A backup opens on any system, which makes it your
 portable recovery kit.

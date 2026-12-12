@@ -17,7 +17,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use aes_gcm::aead::{Aead, Payload as AeadPayload};
@@ -49,16 +49,25 @@ const NONCE: usize = 12;
 const TAG: usize = 16;
 const HEADER_V1: usize = 8 + 1 + 4 + SALT + NONCE;
 const HEADER_V2: usize = 8 + 1 + 4 + 4 + 4 + SALT + NONCE;
-const MAX_ITERATIONS: u32 = 10_000_000;
+// The PBKDF2 iterations a file may name: what Keylo always wrote (DEFAULT_ITERATIONS), up to a little
+// more. A file outside them wasn't made by Keylo.
+const MIN_ITERATIONS: u32 = DEFAULT_ITERATIONS;
+const MAX_ITERATIONS: u32 = 1_000_000;
 // Argon2id parameters for new backups (OWASP baseline, same as the vault's passphrase KDF). Memory-
 // hard, so a stolen backup is far harder to brute-force on GPUs than the old PBKDF2 format.
 const ARGON_M: u32 = 19_456; // 19 MiB
 const ARGON_T: u32 = 2;
 const ARGON_P: u32 = 1;
-// Bounds on a file's Argon2 header, so a hostile backup can't force a huge allocation.
-const ARGON_MAX_M: u32 = 4 * 1024 * 1024; // 4 GiB
-const ARGON_MAX_T: u32 = 100;
-const ARGON_MAX_P: u32 = 64;
+// Bounds on a file's Argon2 header: never weaker than what Keylo writes, and never so costly that
+// opening a file someone sent you ties up memory or time before the password is even checked.
+const ARGON_MIN_M: u32 = ARGON_M;
+const ARGON_MAX_M: u32 = 64 * 1024; // 64 MiB
+const ARGON_MIN_T: u32 = ARGON_T;
+const ARGON_MAX_T: u32 = 8;
+const ARGON_MIN_P: u32 = ARGON_P;
+const ARGON_MAX_P: u32 = 4;
+/// The most a backup's content may unpack to.
+const MAX_CONTENT_BYTES: usize = 512 << 20;
 
 const WRONG_PASSWORD: &str = "Wrong password, or the backup file is damaged.";
 
@@ -295,7 +304,7 @@ pub fn read(path: &Path, password: &str) -> Result<BackupContents> {
                 bail!("{WRONG_PASSWORD}");
             }
             let iterations = u32::from_le_bytes(file[9..13].try_into().unwrap());
-            if !(1..=MAX_ITERATIONS).contains(&iterations) {
+            if !(MIN_ITERATIONS..=MAX_ITERATIONS).contains(&iterations) {
                 bail!("{WRONG_PASSWORD}");
             }
             (derive_pbkdf2(password, &file[13..13 + SALT], iterations), HEADER_V1)
@@ -307,7 +316,7 @@ pub fn read(path: &Path, password: &str) -> Result<BackupContents> {
             let m = u32::from_le_bytes(file[9..13].try_into().unwrap());
             let t = u32::from_le_bytes(file[13..17].try_into().unwrap());
             let p = u32::from_le_bytes(file[17..21].try_into().unwrap());
-            if !(1..=ARGON_MAX_M).contains(&m) || !(1..=ARGON_MAX_T).contains(&t) || !(1..=ARGON_MAX_P).contains(&p) {
+            if !argon_params_allowed(m, t, p) {
                 bail!("{WRONG_PASSWORD}");
             }
             (derive_argon2(password, &file[21..21 + SALT], m, t, p)?, HEADER_V2)
@@ -322,10 +331,8 @@ pub fn read(path: &Path, password: &str) -> Result<BackupContents> {
             .map_err(|_| Error::msg(WRONG_PASSWORD))?,
     );
 
-    let mut json = Zeroizing::new(Vec::new());
-    flate2::read::GzDecoder::new(&compressed[..])
-        .read_to_end(&mut json)
-        .map_err(|_| Error::msg("The backup decrypted but its contents are unreadable."))?;
+    let json = crate::sync::trust::gunzip(&compressed, MAX_CONTENT_BYTES)
+        .map_err(|_| Error::msg("The backup decrypted but its contents are unreadable or too large."))?;
     let json = strip_bom(&json);
     serde_json::from_slice(json).map_err(|_| Error::msg("The backup decrypted but its contents are unreadable."))
 }
@@ -426,6 +433,11 @@ fn derive_pbkdf2(password: &str, salt: &[u8], iterations: u32) -> Zeroizing<[u8;
     key
 }
 
+/// Whether a file's Argon2id parameters are within what Keylo opens.
+fn argon_params_allowed(m: u32, t: u32, p: u32) -> bool {
+    (ARGON_MIN_M..=ARGON_MAX_M).contains(&m) && (ARGON_MIN_T..=ARGON_MAX_T).contains(&t) && (ARGON_MIN_P..=ARGON_MAX_P).contains(&p)
+}
+
 /// Argon2id, for current backups: memory-hard, so GPU brute-forcing a stolen file is far costlier.
 fn derive_argon2(password: &str, salt: &[u8], m: u32, t: u32, p: u32) -> Result<Zeroizing<[u8; 32]>> {
     use argon2::{Algorithm, Argon2, Params, Version};
@@ -438,17 +450,21 @@ fn derive_argon2(password: &str, salt: &[u8], m: u32, t: u32, p: u32) -> Result<
 }
 
 fn encrypt(plaintext: &[u8], password: &str) -> Result<Vec<u8>> {
+    encrypt_with(plaintext, password, ARGON_M, ARGON_T, ARGON_P)
+}
+
+fn encrypt_with(plaintext: &[u8], password: &str, m: u32, t: u32, p: u32) -> Result<Vec<u8>> {
     let mut header = Vec::with_capacity(HEADER_V2);
     header.extend_from_slice(MAGIC);
     header.push(V_ARGON2);
-    header.extend_from_slice(&ARGON_M.to_le_bytes());
-    header.extend_from_slice(&ARGON_T.to_le_bytes());
-    header.extend_from_slice(&ARGON_P.to_le_bytes());
+    header.extend_from_slice(&m.to_le_bytes());
+    header.extend_from_slice(&t.to_le_bytes());
+    header.extend_from_slice(&p.to_le_bytes());
     let mut random = [0u8; SALT + NONCE];
     rand::rngs::OsRng.fill_bytes(&mut random);
     header.extend_from_slice(&random);
 
-    let key = derive_argon2(password, &random[..SALT], ARGON_M, ARGON_T, ARGON_P)?;
+    let key = derive_argon2(password, &random[..SALT], m, t, p)?;
     let cipher = Aes256Gcm::new_from_slice(&key[..]).expect("32-byte key");
     // aes-gcm appends the tag to the ciphertext, which is the file's layout.
     let sealed = cipher
@@ -565,7 +581,7 @@ mod tests {
         let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
         gz.write_all(&serde_json::to_vec(&contents).unwrap()).unwrap();
         let compressed = gz.finish().unwrap();
-        let iterations = 1000u32;
+        let iterations = DEFAULT_ITERATIONS;
         let mut header = Vec::new();
         header.extend_from_slice(MAGIC);
         header.push(V_PBKDF2);
@@ -584,6 +600,65 @@ mod tests {
 
         assert_eq!(read(&path, "legacy pass phrase").unwrap().secrets.len(), 1);
         assert!(read(&path, "wrong one!!").is_err());
+    }
+
+    fn packed(contents: &BackupContents) -> Vec<u8> {
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+        gz.write_all(&serde_json::to_vec(contents).unwrap()).unwrap();
+        gz.finish().unwrap()
+    }
+
+    fn empty() -> BackupContents {
+        BackupContents { created_at: Local::now().fixed_offset(), secrets: Vec::new(), categories: BTreeMap::new(), icons: BTreeMap::new(), types: Vec::new(), accounts: BTreeMap::new() }
+    }
+
+    #[test]
+    fn kdf_parameters_outside_keylos_range_are_refused() {
+        // What Keylo writes is allowed, a little more too.
+        assert!(argon_params_allowed(ARGON_M, ARGON_T, ARGON_P));
+        assert!(argon_params_allowed(64 * 1024, 8, 4));
+        // Weaker than Keylo writes, or costly enough to tie up the machine before the password is checked.
+        for (m, t, p) in [(ARGON_M - 1, ARGON_T, ARGON_P), (ARGON_M, 1, ARGON_P), (ARGON_M, ARGON_T, 0), (64 * 1024 + 1, 2, 1), (4 * 1024 * 1024, 2, 1), (ARGON_M, 9, 1), (ARGON_M, 100, 1), (ARGON_M, 2, 5)] {
+            assert!(!argon_params_allowed(m, t, p), "m={m} t={t} p={p}");
+        }
+        // Whole, correctly encrypted files with such parameters don't open.
+        let dir = testing::setup();
+        for (m, t, p) in [(ARGON_M, 1, 1), (ARGON_M, 2, 5), (8 * 1024, 2, 1)] {
+            let path = dir.join(format!("params-{m}-{t}-{p}.keylo"));
+            fs::write(&path, encrypt_with(&packed(&empty()), "a long enough unique line", m, t, p).unwrap()).unwrap();
+            assert!(read(&path, "a long enough unique line").is_err(), "m={m} t={t} p={p}");
+        }
+        let path = dir.join("ok.keylo");
+        fs::write(&path, encrypt_with(&packed(&empty()), "a long enough unique line", ARGON_M, ARGON_T, ARGON_P).unwrap()).unwrap();
+        assert!(read(&path, "a long enough unique line").is_ok());
+    }
+
+    /// A KEYLOBK1 (PBKDF2) file, as an older Keylo wrote them.
+    fn pbkdf2_file(contents: &BackupContents, password: &str, iterations: u32) -> Vec<u8> {
+        let mut header = Vec::new();
+        header.extend_from_slice(MAGIC);
+        header.push(V_PBKDF2);
+        header.extend_from_slice(&iterations.to_le_bytes());
+        let mut random = [0u8; SALT + NONCE];
+        rand::rngs::OsRng.fill_bytes(&mut random);
+        header.extend_from_slice(&random);
+        let key = derive_pbkdf2(password, &random[..SALT], iterations);
+        let sealed = Aes256Gcm::new_from_slice(&key[..])
+            .unwrap()
+            .encrypt(&Nonce::try_from(&random[SALT..]).expect("12-byte nonce"), AeadPayload { msg: &packed(contents), aad: &header })
+            .unwrap();
+        header.extend_from_slice(&sealed);
+        header
+    }
+
+    #[test]
+    fn pbkdf2_iterations_outside_keylos_range_are_refused() {
+        let dir = testing::setup();
+        for iterations in [1000u32, DEFAULT_ITERATIONS - 1, MAX_ITERATIONS + 1] {
+            let path = dir.join(format!("old-{iterations}.keylo"));
+            fs::write(&path, pbkdf2_file(&empty(), "legacy pass phrase", iterations)).unwrap();
+            assert!(read(&path, "legacy pass phrase").is_err(), "{iterations}");
+        }
     }
 
     #[test]

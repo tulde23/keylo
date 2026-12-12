@@ -289,7 +289,21 @@ There are two ways a device stops syncing:
 When you lose a device or stop trusting it, remove it from another device. Then change the passwords
 that matter most, since it still has the secrets it had before.
 
+A removal is for good. Your other devices never trust a removed device again, including a device that
+was off or offline when you removed it: it catches up with the removal the next time it syncs.
+
 To sync a removed device again, stop syncing on it, then join with a new code.
+
+### When sync stops because your devices disagree
+
+Rarely, a device that was away finds that your other devices disagree about which devices you
+removed. Keylo can't tell which one to believe, so it stops syncing on that device and says so. It
+applies nothing until you fix it:
+
+1. On a device you trust, open **Settings → Sync**. Remove any device you don't recognize or no
+   longer use.
+2. On the device that stopped, choose **Stop syncing on this device…**. Its secrets stay.
+3. Add it again with a new code from the device you trust.
 
 Not sure which device to remove? The [panic button](/docs/panic-button/) shows how many secrets each
 device read in the last 30 days, from the activity it shared. See [Shared activity](#shared-activity).
@@ -342,6 +356,9 @@ Older versions of Keylo trusted any device with the linking code. When you updat
    or tablet, or with `keylo sync approve DEVICE`.
 
 A device still on an older Keylo stops syncing and asks you to update it.
+
+Keep all your devices up to date. Some protections, like making sure a removed device stays removed
+on a device that was away, are strongest when every device runs the latest Keylo.
 
 When you approve, check that every device asking is one of yours. Only devices that already had the
 linking code can ask this way, but Keylo can't tell your device from someone else's that had the code.
