@@ -144,6 +144,12 @@ All outbound traffic goes through a Keylo proxy. It allows the hosts in the sand
 (Claude Code reaches `api.anthropic.com`). Everything else is refused. A sandbox whose secrets have
 no site rules reaches no other site. `--no-isolate-net` turns this off.
 
+Only the sandbox can use its proxy. Each run has its own password, which the sandbox gets in the
+proxy address (`HTTPS_PROXY=http://keylo:…@127.0.0.1:PORT`); curl, git, npm, Python, the AWS CLI,
+Go and Node send it from there. (Node uses the proxy only when `NODE_USE_ENV_PROXY` is set, which
+Keylo does; Node 22.21 and 24.5 or later honor it.) Another program on your computer that finds the port gets
+`407 Proxy Authentication Required`. On Linux the proxy's socket is also private to you.
+
 The proxy decides by site and port, and checks the address each site points to, the same way as for
 [a secret's site rules](/docs/egress-and-command-rules/#egress-rules). It can't see inside an HTTPS
 connection, so it can't check paths or methods. A rule like `GET api.github.com/repos/my-org/`

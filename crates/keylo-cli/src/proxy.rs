@@ -17,6 +17,12 @@
 //!   socket the child opens to anywhere else has no route — the allowlist is enforced by the kernel,
 //!   not by the child's cooperation. See `ARCHITECTURE.md, "The sandbox"`.
 //!
+//! Only the sandbox may use it: each run has its own token, given to the sandbox in the proxy's
+//! address (`http://keylo:TOKEN@127.0.0.1:PORT`, which HTTP clients send as a
+//! `Proxy-Authorization: Basic` header), and a request without it gets `407` — so another program on
+//! this computer can't borrow the proxy (or the sandbox's allowlist) by finding its port. The UNIX
+//! socket (Linux) is also made private to you.
+//!
 //! No new dependencies: a small blocking `CONNECT`/HTTP proxy on the standard library, serving only
 //! loopback / a private UNIX socket for the shell's lifetime.
 
@@ -26,6 +32,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
+
+/// The variable that hands the run's token to the in-sandbox forwarder (`keylo __net-bridge`, Linux),
+/// which puts it in the proxy address it gives the agent.
+pub const TOKEN_VAR: &str = "KEYLO_PROXY_TOKEN";
 
 /// A read+write stream the proxy can relay (a TCP socket, or a UNIX socket on Linux). The relay needs
 /// to split a stream across two threads and half-close each direction, so the trait adds a clone and a
@@ -77,6 +87,7 @@ impl Denials {
 /// to exit; in-flight tunnels end when their peers close.
 pub struct EgressProxy {
     endpoint: String,
+    token: String,
     unix_path: Option<std::path::PathBuf>,
     stop: Arc<AtomicBool>,
     denied: Arc<Denials>,
@@ -91,26 +102,35 @@ impl EgressProxy {
         let addr: SocketAddr = listener.local_addr()?;
         listener.set_nonblocking(true)?;
         let (stop, denied) = (Arc::new(AtomicBool::new(false)), Arc::new(Denials::default()));
-        let rules = Arc::new(rules);
-        let (s2, d2, r2) = (stop.clone(), denied.clone(), rules.clone());
-        let handle = std::thread::spawn(move || loop_accept_tcp(listener, s2, d2, r2));
-        Ok(EgressProxy { endpoint: addr.to_string(), unix_path: None, stop, denied, handle: Some(handle) })
+        let token = keylo_core::egress::new_proxy_token();
+        let serve = Arc::new(Serve { rules, token: token.clone(), denied: denied.clone() });
+        let s2 = stop.clone();
+        let handle = std::thread::spawn(move || loop_accept_tcp(listener, s2, serve));
+        Ok(EgressProxy { endpoint: addr.to_string(), token, unix_path: None, stop, denied, handle: Some(handle) })
     }
 
     /// Binds a private UNIX socket at `path` and starts serving (Linux kernel-enforced mode). The
     /// socket is bind-mounted into the sandbox; the in-netns [`run_bridge`] forwards loopback TCP to it.
     #[cfg(unix)]
     pub fn start_unix(rules: Vec<String>, path: std::path::PathBuf) -> std::io::Result<Self> {
+        use std::os::unix::fs::PermissionsExt;
         use std::os::unix::net::UnixListener;
         let _ = std::fs::remove_file(&path);
+        // Only you may reach the socket: its folder and the socket itself are private.
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+        }
         let listener = UnixListener::bind(&path)?;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
         listener.set_nonblocking(true)?;
         let (stop, denied) = (Arc::new(AtomicBool::new(false)), Arc::new(Denials::default()));
-        let rules = Arc::new(rules);
-        let (s2, d2, r2) = (stop.clone(), denied.clone(), rules.clone());
-        let handle = std::thread::spawn(move || loop_accept_unix(listener, s2, d2, r2));
+        let token = keylo_core::egress::new_proxy_token();
+        let serve = Arc::new(Serve { rules, token: token.clone(), denied: denied.clone() });
+        let s2 = stop.clone();
+        let handle = std::thread::spawn(move || loop_accept_unix(listener, s2, serve));
         Ok(EgressProxy {
             endpoint: path.to_string_lossy().into_owned(),
+            token,
             unix_path: Some(path),
             stop,
             denied,
@@ -121,6 +141,16 @@ impl EgressProxy {
     /// The `host:port` (TCP mode) or socket path (UNIX mode) clients reach the proxy at.
     pub fn endpoint(&self) -> String {
         self.endpoint.clone()
+    }
+
+    /// The run's token: a request must carry it (as the proxy password) to be served.
+    pub fn token(&self) -> &str {
+        &self.token
+    }
+
+    /// The address to give the sandbox (TCP mode): `http://keylo:TOKEN@127.0.0.1:PORT`.
+    pub fn proxy_url(&self) -> String {
+        keylo_core::egress::proxy_url(&self.endpoint, &self.token)
     }
 
     /// How many connections the proxy refused for being off the allowlist.
@@ -153,7 +183,14 @@ impl Drop for EgressProxy {
     }
 }
 
-fn loop_accept_tcp(listener: TcpListener, stop: Arc<AtomicBool>, denied: Arc<Denials>, rules: Arc<Vec<String>>) {
+/// What each connection is served with: the allowlist, the run's token, and the denial count.
+struct Serve {
+    rules: Vec<String>,
+    token: String,
+    denied: Arc<Denials>,
+}
+
+fn loop_accept_tcp(listener: TcpListener, stop: Arc<AtomicBool>, serve: Arc<Serve>) {
     while !stop.load(Ordering::Relaxed) {
         match listener.accept() {
             Ok((client, _)) => {
@@ -163,8 +200,8 @@ fn loop_accept_tcp(listener: TcpListener, stop: Arc<AtomicBool>, denied: Arc<Den
                 if client.set_nonblocking(false).is_err() {
                     continue;
                 }
-                let (rules, denied) = (rules.clone(), denied.clone());
-                std::thread::spawn(move || handle_client(Box::new(client), &rules, &denied));
+                let serve = serve.clone();
+                std::thread::spawn(move || handle_client(Box::new(client), &serve));
             }
             Err(e) if e.kind() == ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(40)),
             Err(_) => break,
@@ -176,8 +213,7 @@ fn loop_accept_tcp(listener: TcpListener, stop: Arc<AtomicBool>, denied: Arc<Den
 fn loop_accept_unix(
     listener: std::os::unix::net::UnixListener,
     stop: Arc<AtomicBool>,
-    denied: Arc<Denials>,
-    rules: Arc<Vec<String>>,
+    serve: Arc<Serve>,
 ) {
     while !stop.load(Ordering::Relaxed) {
         match listener.accept() {
@@ -188,8 +224,8 @@ fn loop_accept_unix(
                 if client.set_nonblocking(false).is_err() {
                     continue;
                 }
-                let (rules, denied) = (rules.clone(), denied.clone());
-                std::thread::spawn(move || handle_client(Box::new(client), &rules, &denied));
+                let serve = serve.clone();
+                std::thread::spawn(move || handle_client(Box::new(client), &serve));
             }
             Err(e) if e.kind() == ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(40)),
             Err(_) => break,
@@ -239,8 +275,28 @@ fn parse_target(head: &str) -> Option<(String, String)> {
     Some((host, dial))
 }
 
-fn handle_client(mut client: Box<dyn Duplex>, rules: &[String], denied: &Denials) -> std::io::Result<()> {
+/// The request head without its `Proxy-Authorization` header (it's for this proxy, not the server).
+fn without_proxy_auth(head: &str) -> String {
+    head.split_inclusive("\r\n")
+        .filter(|l| !l.split_once(':').is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case("proxy-authorization")))
+        .collect()
+}
+
+fn handle_client(mut client: Box<dyn Duplex>, serve: &Serve) -> std::io::Result<()> {
+    let (rules, denied) = (&serve.rules[..], &*serve.denied);
     let head = read_head(&mut client)?;
+    // Only the sandbox this proxy was started for has the token.
+    if !keylo_core::egress::proxy_auth_ok(&head, &serve.token) {
+        let body = "This proxy serves only the Keylo sandbox that started it.";
+        let _ = client.write_all(
+            format!(
+                "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"keylo\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .as_bytes(),
+        );
+        return Ok(());
+    }
     let is_connect = head.split_whitespace().next().is_some_and(|m| m.eq_ignore_ascii_case("CONNECT"));
     let Some((host, dial)) = parse_target(&head) else {
         let _ = client.write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n");
@@ -291,7 +347,7 @@ fn handle_client(mut client: Box<dyn Duplex>, rules: &[String], denied: &Denials
         client.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")?;
     } else {
         let mut up = upstream.try_clone()?;
-        up.write_all(head.as_bytes())?;
+        up.write_all(without_proxy_auth(&head).as_bytes())?;
     }
     pump(client, Box::new(upstream));
     Ok(())
@@ -351,6 +407,25 @@ pub fn serve_bridge(listener: TcpListener, unix_path: &str) -> std::io::Result<(
 mod tests {
     use super::*;
 
+    /// The `Proxy-Authorization` header line for `proxy`'s token.
+    fn auth(proxy: &EgressProxy) -> String {
+        format!("Proxy-Authorization: Basic {}\r\n", base64(&format!("keylo:{}", proxy.token())))
+    }
+
+    fn base64(s: &str) -> String {
+        use std::fmt::Write;
+        const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for c in s.as_bytes().chunks(3) {
+            let b = [c[0], *c.get(1).unwrap_or(&0), *c.get(2).unwrap_or(&0)];
+            let n = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
+            let _ = write!(out, "{}{}", A[(n >> 18 & 63) as usize] as char, A[(n >> 12 & 63) as usize] as char);
+            out.push(if c.len() > 1 { A[(n >> 6 & 63) as usize] as char } else { '=' });
+            out.push(if c.len() > 2 { A[(n & 63) as usize] as char } else { '=' });
+        }
+        out
+    }
+
     fn read_until_blank(s: &mut TcpStream) -> String {
         let mut buf = Vec::new();
         let mut b = [0u8; 1];
@@ -392,7 +467,7 @@ mod tests {
         let proxy = EgressProxy::start(vec!["127.0.0.1".into()]).unwrap();
 
         let mut c = TcpStream::connect(proxy.endpoint()).unwrap();
-        c.write_all(format!("CONNECT 127.0.0.1:{} HTTP/1.1\r\n\r\n", up_addr.port()).as_bytes()).unwrap();
+        c.write_all(format!("CONNECT 127.0.0.1:{} HTTP/1.1\r\n{}\r\n", up_addr.port(), auth(&proxy)).as_bytes()).unwrap();
         let ack = read_until_blank(&mut c);
         assert!(ack.starts_with("HTTP/1.1 200"), "ack was: {ack:?}");
         c.write_all(b"ping").unwrap();
@@ -401,7 +476,7 @@ mod tests {
         assert_eq!(&pong, b"pong");
 
         let mut c2 = TcpStream::connect(proxy.endpoint()).unwrap();
-        c2.write_all(b"CONNECT evil.example:443 HTTP/1.1\r\n\r\n").unwrap();
+        c2.write_all(format!("CONNECT evil.example:443 HTTP/1.1\r\n{}\r\n", auth(&proxy)).as_bytes()).unwrap();
         let resp = read_until_blank(&mut c2);
         assert!(resp.starts_with("HTTP/1.1 403"), "resp was: {resp:?}");
         assert_eq!(proxy.denied_count(), 1);
@@ -416,7 +491,7 @@ mod tests {
         let proxy = EgressProxy::start(vec![format!("*.localhost:{port}"), "api.github.com".into()]).unwrap();
         let ask = |line: String| {
             let mut c = TcpStream::connect(proxy.endpoint()).unwrap();
-            c.write_all(line.as_bytes()).unwrap();
+            c.write_all(line.replace("\r\n\r\n", &format!("\r\n{}\r\n", auth(&proxy))).as_bytes()).unwrap();
             let mut all = String::new();
             let _ = c.read_to_string(&mut all);
             all
@@ -434,7 +509,7 @@ mod tests {
         let port = upstream.local_addr().unwrap().port();
         let proxy = EgressProxy::start(Vec::new()).unwrap();
         let mut c = TcpStream::connect(proxy.endpoint()).unwrap();
-        c.write_all(format!("CONNECT 127.0.0.1:{port} HTTP/1.1\r\n\r\n").as_bytes()).unwrap();
+        c.write_all(format!("CONNECT 127.0.0.1:{port} HTTP/1.1\r\n{}\r\n", auth(&proxy)).as_bytes()).unwrap();
         let resp = read_until_blank(&mut c);
         assert!(resp.starts_with("HTTP/1.1 403"), "resp was: {resp:?}");
         assert_eq!(proxy.denied_count(), 1);
@@ -461,7 +536,7 @@ mod tests {
 
         let mut c = TcpStream::connect(proxy.endpoint()).unwrap();
         std::thread::sleep(Duration::from_millis(150)); // slow to send the request
-        c.write_all(format!("CONNECT 127.0.0.1:{} HTTP/1.1\r\n\r\n", up_addr.port()).as_bytes()).unwrap();
+        c.write_all(format!("CONNECT 127.0.0.1:{} HTTP/1.1\r\n{}\r\n", up_addr.port(), auth(&proxy)).as_bytes()).unwrap();
         let ack = read_until_blank(&mut c);
         assert!(ack.starts_with("HTTP/1.1 200"), "ack was: {ack:?}");
         std::thread::sleep(Duration::from_millis(150)); // slow to start the tunneled protocol
@@ -489,7 +564,9 @@ mod tests {
             }
         });
         let sock = std::env::temp_dir().join(format!("keylo-proxy-test-{}.sock", std::process::id()));
-        let _proxy = EgressProxy::start_unix(vec!["127.0.0.1".into()], sock.clone()).unwrap();
+        let proxy = EgressProxy::start_unix(vec!["127.0.0.1".into()], sock.clone()).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&sock).unwrap().permissions().mode() & 0o777, 0o600, "the socket is private");
         // The forwarder the sandbox would run: loopback TCP → the proxy's UNIX socket.
         let bridge = TcpListener::bind("127.0.0.1:0").unwrap();
         let bridge_addr = bridge.local_addr().unwrap();
@@ -502,7 +579,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(100));
 
         let mut c = TcpStream::connect(bridge_addr).unwrap();
-        c.write_all(format!("CONNECT 127.0.0.1:{} HTTP/1.1\r\n\r\n", up_addr.port()).as_bytes()).unwrap();
+        c.write_all(format!("CONNECT 127.0.0.1:{} HTTP/1.1\r\n{}\r\n", up_addr.port(), auth(&proxy)).as_bytes()).unwrap();
         let ack = read_until_blank(&mut c);
         assert!(ack.starts_with("HTTP/1.1 200"), "ack was: {ack:?}");
         c.write_all(b"ping").unwrap();
@@ -511,3 +588,155 @@ mod tests {
         assert_eq!(&pong, b"pong");
     }
 }
+
+/// Bad-actor tests: another program on this computer borrowing the sandbox's egress proxy.
+#[cfg(test)]
+mod bad_actor {
+    use super::*;
+
+    fn upstream_http() -> (SocketAddr, std::sync::mpsc::Receiver<String>) {
+        let upstream = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = upstream.local_addr().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for s in upstream.incoming() {
+                let Ok(mut s) = s else { continue };
+                let head = read_head(&mut s).unwrap_or_default();
+                let _ = tx.send(head);
+                let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+            }
+        });
+        (addr, rx)
+    }
+
+    fn ask(proxy: &EgressProxy, request: &str) -> String {
+        let mut c = TcpStream::connect(proxy.endpoint()).unwrap();
+        c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        c.write_all(request.as_bytes()).unwrap();
+        let mut all = String::new();
+        let _ = c.read_to_string(&mut all);
+        all
+    }
+
+    fn basic(user_pass: &str) -> String {
+        use std::fmt::Write;
+        const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for c in user_pass.as_bytes().chunks(3) {
+            let b = [c[0], *c.get(1).unwrap_or(&0), *c.get(2).unwrap_or(&0)];
+            let n = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
+            let _ = write!(out, "{}{}", A[(n >> 18 & 63) as usize] as char, A[(n >> 12 & 63) as usize] as char);
+            out.push(if c.len() > 1 { A[(n >> 6 & 63) as usize] as char } else { '=' });
+            out.push(if c.len() > 2 { A[(n & 63) as usize] as char } else { '=' });
+        }
+        out
+    }
+
+    // Attack: another program on this computer finds the proxy's port and sends its own requests
+    // through it (to reach a host on the sandbox's allowlist as if it were the sandbox). Defense: a
+    // request without the run's token, or with another, gets 407 and goes nowhere.
+    #[test]
+    fn a_request_without_the_runs_token_is_refused() {
+        let (up, rx) = upstream_http();
+        let proxy = EgressProxy::start(vec!["127.0.0.1".into()]).unwrap();
+        let target = format!("127.0.0.1:{}", up.port());
+        for header in [
+            String::new(),
+            format!("Proxy-Authorization: Basic {}\r\n", basic("keylo:wrong")),
+            format!("Proxy-Authorization: Basic {}\r\n", basic(&format!("{}:", proxy.token()))),
+            format!("Proxy-Authorization: Bearer {}\r\n", proxy.token()),
+            format!("Authorization: Basic {}\r\n", basic(&format!("keylo:{}", proxy.token()))),
+        ] {
+            for req in [format!("CONNECT {target} HTTP/1.1\r\n{header}\r\n"), format!("GET http://{target}/ HTTP/1.1\r\nHost: {target}\r\n{header}\r\n")] {
+                let resp = ask(&proxy, &req);
+                assert!(resp.starts_with("HTTP/1.1 407") && resp.contains("Proxy-Authenticate: Basic"), "{req:?}: {resp:?}");
+            }
+        }
+        assert!(rx.recv_timeout(Duration::from_millis(200)).is_err(), "nothing reached the server");
+        assert_eq!(proxy.denied_count(), 0, "these aren't the sandbox's own attempts");
+    }
+
+    // Attack: the token reaching the server (a plain HTTP request forwarded with its proxy header).
+    // Defense: Proxy-Authorization is removed before the request goes on.
+    #[test]
+    fn the_token_is_not_forwarded() {
+        let (up, rx) = upstream_http();
+        let proxy = EgressProxy::start(vec!["127.0.0.1".into()]).unwrap();
+        let target = format!("127.0.0.1:{}", up.port());
+        let resp = ask(&proxy, &format!("GET http://{target}/x HTTP/1.1\r\nHost: {target}\r\nProxy-Authorization: Basic {}\r\nAccept: */*\r\n\r\n", basic(&format!("keylo:{}", proxy.token()))));
+        assert!(resp.starts_with("HTTP/1.1 200"), "{resp:?}");
+        let seen = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(!seen.to_ascii_lowercase().contains("proxy-authorization") && !seen.contains(proxy.token()), "{seen:?}");
+        assert!(seen.contains("Accept: */*"), "{seen:?}");
+    }
+
+    // curl takes the proxy's user and password from its address, for plain HTTP and for a tunnel
+    // (CONNECT); without them it gets 407. Skipped where curl isn't installed.
+    #[test]
+    fn curl_sends_the_token_from_the_proxy_address() {
+        let Some(curl) = keylo_core::links::process::which("curl") else { return };
+        let (up, _rx) = upstream_http();
+        let proxy = EgressProxy::start(vec!["127.0.0.1".into()]).unwrap();
+        let url = format!("http://127.0.0.1:{}/", up.port());
+        let run = |proxy_url: &str, tunnel: bool| {
+            let mut cmd = std::process::Command::new(&curl);
+            cmd.args(["-s", "-o", "-", "-w", "|%{http_code}", "--max-time", "10", "--noproxy", "", "-x", proxy_url]);
+            if tunnel {
+                cmd.arg("--proxytunnel");
+            }
+            for v in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy"] {
+                cmd.env_remove(v);
+            }
+            String::from_utf8_lossy(&cmd.arg(&url).output().unwrap().stdout).into_owned()
+        };
+        assert!(run(&proxy.proxy_url(), false).ends_with("ok|200"), "{}", run(&proxy.proxy_url(), false));
+        assert!(run(&proxy.proxy_url(), true).ends_with("ok|200"), "{}", run(&proxy.proxy_url(), true));
+        let bare = format!("http://{}", proxy.endpoint());
+        assert!(run(&bare, false).ends_with("|407"), "{}", run(&bare, false));
+    }
+
+    /// Which installed HTTP clients send the token from the proxy address (each must reach the
+    /// server through the proxy). Node's fetch tunnels even plain HTTP, so it can't be told apart
+    /// here; Node 24 with NODE_USE_ENV_PROXY=1 (which `keylo shell` sets) was checked by hand. Run by hand: `cargo test -p keylo-cli clients_send -- --ignored
+    /// --nocapture`.
+    #[test]
+    #[ignore]
+    fn clients_send_the_token_from_the_proxy_address() {
+        let clients: &[(&str, &[&str])] = &[
+            ("curl", &["-s", "-o", "/dev/null", "{url}"]),
+            ("python3", &["-c", "import urllib.request,sys; urllib.request.urlopen(sys.argv[1]).read()", "{url}"]),
+            ("python3", &["-c", "import requests,sys; requests.get(sys.argv[1])", "{url}"]),
+            ("git", &["ls-remote", "{url}repo.git"]),
+            ("npm", &["view", "left-pad", "--registry", "{url}"]),
+            ("aws", &["s3", "ls", "--endpoint-url", "{url}", "--no-sign-request"]),
+        ];
+        for (program, args) in clients {
+            let Some(exe) = keylo_core::links::process::which(program) else {
+                println!("{program:8} not installed");
+                continue;
+            };
+            let (up, rx) = upstream_http();
+            let proxy = EgressProxy::start(vec!["127.0.0.1".into()]).unwrap();
+            let url = format!("http://127.0.0.1:{}/", up.port());
+            let mut cmd = std::process::Command::new(exe);
+            cmd.args(args.iter().map(|a| a.replace("{url}", &url)));
+            for v in ["NO_PROXY", "no_proxy"] {
+                cmd.env(v, "");
+            }
+            for v in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"] {
+                cmd.env(v, proxy.proxy_url());
+            }
+            cmd.env("NODE_USE_ENV_PROXY", "1").env("GIT_TERMINAL_PROMPT", "0");
+            cmd.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+            let mut child = cmd.spawn().unwrap();
+            // Through the proxy, a plain-HTTP request arrives in absolute form ("GET http://…");
+            // a client that skipped the proxy would send "GET / HTTP/1.1".
+            let head = rx.recv_timeout(Duration::from_secs(20)).unwrap_or_default();
+            let reached = head.split_whitespace().nth(1).is_some_and(|t| t.starts_with("http://"));
+            let _ = child.kill();
+            let _ = child.wait();
+            println!("{program:8} {:?}: {}", args.first().unwrap_or(&""), if reached { "sent the token (reached the server through the proxy)" } else { "did NOT go through the proxy" });
+        }
+    }
+}
+

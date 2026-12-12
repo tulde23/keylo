@@ -1,4 +1,5 @@
-//! The audit log: forging or hiding entries with names that carry line breaks or terminal escapes.
+//! The audit log: forging or hiding entries with names that carry line breaks or terminal escapes,
+//! and editing the file to hide a use.
 
 use std::fs;
 
@@ -53,4 +54,41 @@ fn a_damaged_log_still_records_the_next_use() {
     let last: serde_json::Value = serde_json::from_str(text.lines().last().unwrap()).expect("the new entry reads on its own");
     assert_eq!(last["secrets"][0], "dev/db");
     assert_eq!(text.lines().count(), 2);
+}
+
+// Attack: edit audit.log to hide what an agent did: delete its entry, change the secret's name in
+// it, or cut the last entries off. Defense: `keylo log verify` finds each (the chain of MACs breaks,
+// or the log ends before the chain's recorded last entry).
+#[test]
+fn hiding_a_use_breaks_the_chain() {
+    let dir = testing::setup();
+    for name in ["dev/a", "prod/db", "dev/b"] {
+        access::audit_in(&dir, "run", &[name.into()], None, "access key").unwrap();
+    }
+    let text = fs::read_to_string(audit_path_in(&dir)).unwrap();
+    assert!(crate::audit_chain::verify_in(&dir).ok);
+    let lines: Vec<&str> = text.lines().collect();
+    for edited in [
+        format!("{}\n{}\n", lines[0], lines[2]),
+        text.replace("prod/db", "dev/db"),
+        format!("{}\n{}\n", lines[0], lines[1]),
+    ] {
+        fs::write(audit_path_in(&dir), &edited).unwrap();
+        assert!(!crate::audit_chain::verify_in(&dir).ok, "{edited}");
+    }
+}
+
+// Pinned (documented): putting back an older copy of both the log and the chain's record, or editing
+// with the key itself (a program running as you that can unseal it, as it could read your vault),
+// isn't detected. The chain catches edits by anything that can only write the file.
+#[test]
+fn rolling_back_the_log_and_its_record_together_is_not_detected() {
+    let dir = testing::setup();
+    access::audit_in(&dir, "run", &["dev/a".into()], None, "you (cli)").unwrap();
+    let log = fs::read(audit_path_in(&dir)).unwrap();
+    let state = fs::read(crate::audit_chain::state_path_in(&dir)).unwrap();
+    access::audit_in(&dir, "run", &["prod/db".into()], None, "access key").unwrap();
+    fs::write(audit_path_in(&dir), log).unwrap();
+    fs::write(crate::audit_chain::state_path_in(&dir), state).unwrap();
+    assert!(crate::audit_chain::verify_in(&dir).ok, "documented limit");
 }

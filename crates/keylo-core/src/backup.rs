@@ -817,8 +817,8 @@ mod bad_actor {
         let back = crafted(&dir, &contents);
         let before: Vec<String> = fs::read_dir(dir.parent().unwrap()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().to_string()).collect();
         let r = restore(&store, &mut CategoryCatalog::in_dir(&dir), &SecretTypeCatalog::in_dir(&dir), &dir, &back, false).unwrap();
-        // Control characters, '*' and a leading '/' (an empty first folder) are refused.
-        assert_eq!(r.errors.len(), 4, "{:?}", r.errors);
+        // Control characters, '*', a ".." folder and a leading '/' (an empty first folder) are refused.
+        assert_eq!(r.errors.len(), 5, "{:?}", r.errors);
         assert!(r.errors.iter().any(|e| e.starts_with("/etc/passwd")), "{:?}", r.errors);
         assert!(store.exists("fine").unwrap());
         for listed in store.list().unwrap() {

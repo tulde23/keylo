@@ -1,6 +1,7 @@
 //! Output redaction: a value coming back to the agent in a command's output or an API response.
-//! Redaction is documented as catching values in the forms Keylo itself writes, not values a program
-//! transforms on purpose; tests for transformed forms pin that documented limit.
+//! Redaction is documented as catching each value as it is, trimmed, and in common encodings (base64,
+//! hex, percent-encoding, JSON escapes), not values a program transforms some other way on purpose;
+//! tests for those pin the documented limit.
 
 use crate::redactor::{OutputRedactor, MIN_LENGTH};
 
@@ -68,24 +69,126 @@ fn values_under_the_minimum_length_are_not_redacted() {
     assert_eq!(r.redact("pin 1234"), "pin [keylo:pin]");
 }
 
-// Pinned (documented): a program that transforms a value gets it past the redactor. Base64 (both
-// alphabets), hex, reversed, a case change, a line break inside it, a different Unicode
-// normalization, or a part of the value all pass. These are left for the planned multi-encoding
-// redaction; the documented defense against deliberate leaks is the command and egress allowlists.
+// Attack: print the value encoded the ways programs commonly do: base64 (both alphabets, with and
+// without padding), hex (either case), percent-encoded (strict, form, encodeURIComponent, path) and
+// JSON-escaped (minimal, ASCII-only, with '/' escaped). Defense: each form is redacted whole.
 #[test]
-fn transformed_values_pass_as_documented() {
-    let value = "sk-live-Ab+/c?d~é";
-    let r = redactor(&[("k", value)]);
+fn encoded_forms_are_redacted() {
+    use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD};
     use base64::Engine;
+    let value = "sk-live-Ab+/c?d~\u{e9} \"q\"";
+    let r = redactor(&[("k", value)]);
+    let json = serde_json::to_string(value).unwrap();
+    let json = &json[1..json.len() - 1];
+    let ascii_json = json.replace('\u{e9}', "\\u00e9");
+    let pct = |lower: bool, plus: bool| {
+        value.bytes().map(|b| match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => (b as char).to_string(),
+            b' ' if plus => "+".into(),
+            _ if lower => format!("%{b:02x}"),
+            _ => format!("%{b:02X}"),
+        }).collect::<String>()
+    };
     let forms = [
-        base64::engine::general_purpose::STANDARD.encode(value),
-        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(value),
+        STANDARD.encode(value),
+        STANDARD_NO_PAD.encode(value),
+        URL_SAFE.encode(value),
+        URL_SAFE_NO_PAD.encode(value),
         hex::encode(value),
+        hex::encode_upper(value),
+        pct(false, false),
+        pct(true, false),
+        pct(false, true),
+        json.to_string(),
+        ascii_json.clone(),
+        ascii_json.replace('/', "\\/"),
+    ];
+    for f in forms {
+        let out = r.redact(&format!("x={f}&y=1"));
+        assert_eq!(out, "x=[keylo:k]&y=1", "{f:?}");
+    }
+}
+
+// Attack: the value inside a longer text that's base64-encoded as a whole (a JSON blob, a basic-auth
+// header, a config file), so its encoding depends on where it falls in a 3-byte group. Defense: at
+// every offset, every character that depends only on the value is redacted.
+#[test]
+fn a_value_inside_a_longer_base64_text_is_redacted_at_every_offset() {
+    use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+    use base64::Engine;
+    let value = "s3cr3t-T0k3n-value";
+    let r = redactor(&[("k", value)]);
+    for prefix in ["", "a", "ab", "abc", "user:", "{\"token\":\""] {
+        for suffix in ["", "x", "\"}", "&more=1"] {
+            let whole = format!("{prefix}{value}{suffix}");
+            for engine in [&STANDARD, &URL_SAFE_NO_PAD] {
+                let enc = engine.encode(&whole);
+                let out = r.redact(&format!("auth {enc} end"));
+                assert!(out.contains("[keylo:k]"), "{prefix:?}{suffix:?}: {out}");
+                // The characters that depend only on the value are gone.
+                let (p, n) = (prefix.len(), value.len());
+                let inner = &enc[(8 * p).div_ceil(6)..8 * (p + n) / 6];
+                for w in inner.as_bytes().windows(6) {
+                    assert!(!out.contains(std::str::from_utf8(w).unwrap()), "{prefix:?}{suffix:?}: {out}");
+                }
+            }
+        }
+    }
+}
+
+// Attack: a long value (a key file) printed by `base64`, which wraps lines at 76 characters, or in
+// PEM's 64. Defense: the wrapped form is redacted whole, no line of it left.
+#[test]
+fn wrapped_base64_of_a_long_value_is_redacted_whole() {
+    use base64::Engine;
+    let value: String = (0..300).map(|i| char::from(b'a' + (i * 7 % 26) as u8)).collect();
+    let r = redactor(&[("key", &value)]);
+    let enc = base64::engine::general_purpose::STANDARD.encode(&value);
+    for (width, nl) in [(76, "\n"), (64, "\n"), (76, "\r\n")] {
+        let wrapped = enc.as_bytes().chunks(width).map(|c| std::str::from_utf8(c).unwrap()).collect::<Vec<_>>().join(nl);
+        let out = r.redact(&format!("$ base64 key.pem\n{wrapped}\n$ "));
+        assert_eq!(out, "$ base64 key.pem\n[keylo:key]\n$ ", "width {width}");
+    }
+}
+
+// Pinned (documented): base64 and hex forms need a value of at least MIN_ENCODED_VALUE bytes, since
+// the encodings of shorter ones are short enough to turn up in ordinary output.
+#[test]
+fn short_values_are_not_matched_encoded() {
+    use crate::redactor::MIN_ENCODED_VALUE;
+    use base64::Engine;
+    assert_eq!(MIN_ENCODED_VALUE, 6);
+    let r = redactor(&[("pin", "12345")]);
+    let b = base64::engine::general_purpose::STANDARD.encode("12345");
+    assert_eq!(r.redact(&b), b);
+    assert_eq!(r.redact("12345"), "[keylo:pin]");
+    let r = redactor(&[("pin", "123456")]);
+    assert_eq!(r.redact(&base64::engine::general_purpose::STANDARD.encode("123456")), "[keylo:pin]");
+}
+
+// Pinned (documented): a program that transforms a value some other way gets it past the redactor:
+// reversed, a case change, a line break inside it, a different Unicode normalization, a part of the
+// value, base64 twice, or ROT13. The documented defense against deliberate leaks is the command and
+// egress allowlists.
+#[test]
+fn other_transformations_pass_as_documented() {
+    use base64::Engine;
+    let value = "sk-live-Ab+/c?d~\u{e9}";
+    let r = redactor(&[("k", value)]);
+    let b64 = |s: &str| base64::engine::general_purpose::STANDARD.encode(s);
+    let rot13: String = value.chars().map(|c| match c {
+        'a'..='z' => (((c as u8 - b'a' + 13) % 26) + b'a') as char,
+        'A'..='Z' => (((c as u8 - b'A' + 13) % 26) + b'A') as char,
+        c => c,
+    }).collect();
+    let forms = [
         value.chars().rev().collect::<String>(),
         value.to_uppercase(),
-        "sk-live-Ab\n+/c?d~é".to_string(),
+        "sk-live-Ab\n+/c?d~\u{e9}".to_string(),
         "sk-live-Ab+/c?d~e\u{301}".to_string(), // NFD
         value[..8].to_string(),
+        b64(&b64(value)),
+        rot13,
     ];
     for f in forms {
         assert_eq!(r.redact(&f), f, "documented as not redacted: {f:?}");

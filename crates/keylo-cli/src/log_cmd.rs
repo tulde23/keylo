@@ -1,5 +1,7 @@
 //! keylo log: shows Keylo's diagnostic log (keylo_core::diag): errors, warnings and notable events
 //! from the app, the keylo command and the MCP servers. Never contains secret values.
+//!
+//! `keylo log verify` checks the audit log's tamper-evident chain (keylo_core::audit_chain).
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -15,6 +17,11 @@ use crate::usage;
 const DEFAULT_LINES: usize = 50;
 
 pub fn log_cmd(args: &Args) -> CliResult<i32> {
+    if args.optional_positional(0).as_deref() == Some("verify") {
+        let json = args.flag("json");
+        args.throw_on_unknown(Some(1))?;
+        return verify(json);
+    }
     let lines = match args.option("lines") {
         Some(n) => match n.parse::<usize>() {
             Ok(n) if n > 0 => n,
@@ -130,4 +137,39 @@ fn follow_log(level: Level, json: bool) -> ! {
             }
         }
     }
+}
+
+/// `keylo log verify` (and `keylo audit --verify`): checks the audit log against its chain. Exit
+/// code 1 when something's wrong.
+pub fn verify(json: bool) -> CliResult<i32> {
+    let dir = keylo_core::paths::data_dir();
+    let v = keylo_core::audit_chain::verify_in(&dir);
+    if json {
+        println!("{}", serde_json::to_string_pretty(&v).unwrap());
+        return Ok(if v.ok { 0 } else { 1 });
+    }
+    let path = keylo_core::access::audit_path_in(&dir);
+    if v.ok {
+        println!("{} The audit log is intact: {} {} checked.", color::green("✓"), v.sealed, if v.sealed == 1 { "entry" } else { "entries" });
+    } else {
+        println!("{} The audit log was changed outside Keylo ({}):", color::red("✗"), path.display());
+        for p in &v.problems {
+            match p.line {
+                Some(n) => println!("  line {n}: {}", p.message),
+                None => println!("  {}", p.message),
+            }
+        }
+    }
+    if v.before_chain > 0 {
+        info(&format!("{} older {} from before Keylo started sealing the log can't be checked.", v.before_chain, if v.before_chain == 1 { "entry" } else { "entries" }));
+    }
+    if v.pruned > 0 {
+        info(&format!(
+            "{} older {} removed by the retention setting{}.",
+            v.pruned,
+            if v.pruned == 1 { "entry was" } else { "entries were" },
+            v.pruned_through.as_deref().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).map(|t| format!(" (through {})", t.format("%Y-%m-%d"))).unwrap_or_default()
+        ));
+    }
+    Ok(if v.ok { 0 } else { 1 })
 }

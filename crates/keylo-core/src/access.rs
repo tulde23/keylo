@@ -426,13 +426,15 @@ pub(crate) fn append_lines(dir: &Path, lines: &[String]) -> Result<()> {
         Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {}
         r => r?,
     }
+    // Each entry is sealed into the log's tamper-evident chain (crate::audit_chain).
+    let lines = crate::audit_chain::seal(dir, lines);
     let mut file = OpenOptions::new().create(true).append(true).read(true).open(&path)?;
     let mut body = String::new();
     // A log left ending in half a line (a crash, or a program that cut it) mustn't swallow this entry.
     if ends_mid_line(&mut file) {
         body.push('\n');
     }
-    for line in lines {
+    for line in &lines {
         body.push_str(line);
         body.push('\n');
     }
@@ -445,14 +447,14 @@ pub(crate) fn append_lines(dir: &Path, lines: &[String]) -> Result<()> {
     result.map(|_| ())
 }
 
-/// Drops entries older than `days` (0: keep all). Only rewrites the file when its first entry has
-/// expired. Unreadable lines are kept.
 fn ends_mid_line(file: &mut fs::File) -> bool {
     use std::io::{Read, Seek, SeekFrom};
     let mut last = [0u8; 1];
     file.metadata().is_ok_and(|m| m.len() > 0) && file.seek(SeekFrom::End(-1)).is_ok() && file.read_exact(&mut last).is_ok() && last[0] != b'\n'
 }
 
+/// Drops entries older than `days` (0: keep all). Only rewrites the file when its first entry has
+/// expired. Unreadable lines are kept.
 pub fn prune(path: &Path, days: i64, now: DateTime<FixedOffset>) -> Result<usize> {
     if days <= 0 || !path.exists() {
         return Ok(0);
@@ -465,7 +467,19 @@ pub fn prune(path: &Path, days: i64, now: DateTime<FixedOffset>) -> Result<usize
     }
     let text = fs::read_to_string(path)?;
     let lines: Vec<&str> = text.lines().filter(|l| !l.is_empty()).collect();
-    let kept: Vec<&str> = lines.iter().copied().filter(|l| time_of(l).is_none_or(|t| t >= cutoff)).collect();
+    // Old entries go from the start only, up to the first one still in time (an older one after it,
+    // from a clock change, waits): so what's left is one unbroken run of the sealed chain.
+    let end = lines.iter().position(|l| time_of(l).is_some_and(|t| t >= cutoff)).unwrap_or(lines.len());
+    let mut kept: Vec<&str> = Vec::with_capacity(lines.len());
+    let mut dropped: Vec<&str> = Vec::new();
+    for (i, l) in lines.iter().enumerate() {
+        // Unreadable lines are kept.
+        if i >= end || time_of(l).is_none() {
+            kept.push(l);
+        } else {
+            dropped.push(l);
+        }
+    }
     let temp = path.with_extension("log.tmp");
     let mut body = kept.join("\n");
     if !body.is_empty() {
@@ -473,6 +487,10 @@ pub fn prune(path: &Path, days: i64, now: DateTime<FixedOffset>) -> Result<usize
     }
     fs::write(&temp, body)?;
     fs::rename(&temp, path)?;
+    // The chain now starts after the dropped entries: record where (a checkpoint).
+    if let Some(dir) = path.parent() {
+        crate::audit_chain::pruned(dir, &dropped);
+    }
     Ok(lines.len() - kept.len())
 }
 

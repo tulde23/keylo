@@ -390,7 +390,8 @@ mod tests {
         assert!(to.list().unwrap().is_empty(), "a plan writes nothing");
         let r = import_cxf(&out.json, Some("From Keylo"), false, &to).unwrap();
         assert_eq!(r.imported, 3, "{:?}", r.skipped.iter().map(|x| &x.reason).collect::<Vec<_>>());
-        let got = to.get("Work/Cloud/github").unwrap();
+        // Inside the folder chosen for the import, with its own folders under it.
+        let got = to.get("From Keylo/Work/Cloud/github").unwrap();
         assert_eq!(got.info.username.as_deref(), Some("octo"));
         assert_eq!(got.info.notes.as_deref(), Some("main account"));
         assert!(String::from_utf8_lossy(&got.value).contains("pw1"));
@@ -398,7 +399,7 @@ mod tests {
         let f = read_fields(&t, &got.info, &got.value, false);
         assert_eq!(crate::totp::Totp::parse(&f["totp"]).unwrap().now().code, crate::totp::Totp::parse(KEY).unwrap().now().code);
         assert_eq!(to.find("From Keylo/wifi").unwrap().unwrap().type_id.as_deref(), Some("note"));
-        let pk_back = to.get("Passkeys/example.com passkey").unwrap();
+        let pk_back = to.get("From Keylo/Passkeys/example.com passkey").unwrap();
         let pt = SecretTypeCatalog::default().find(Some(passkey::TYPE_ID)).unwrap().unwrap();
         let back = Passkey::from_fields(&read_fields(&pt, &pk_back.info, &pk_back.value, false)).unwrap();
         assert_eq!(back.public_key_cose().unwrap(), pk.public_key_cose().unwrap());

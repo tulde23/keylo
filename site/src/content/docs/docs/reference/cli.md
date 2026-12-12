@@ -151,7 +151,7 @@ Delete a secret
 keylo run --env VAR=NAME [--file VAR=NAME]... [--reveal] -- CMD [ARGS] | --check
 ```
 
-Run CMD with secrets as environment variables; --file writes one to a temp file and sets VAR to its path. Secret values are redacted from the output; --reveal shows them (warned and audited; never for an access key). --check confirms each value arrives without running anything. Started by an AI agent (or with no terminal), it asks for a fresh check instead of riding your unlock
+Run CMD with secrets as environment variables; --file writes one to a temp file and sets VAR to its path (use it for a file's contents, such as a PEM key or a service-account JSON: variables are inherited by every program CMD starts). Secret values are redacted from the output, as they are and base64-, hex-, URL- or JSON-encoded; --reveal shows them (warned and audited; never for an access key). --check confirms each value arrives without running anything. Started by an AI agent (or with no terminal), it asks for a fresh check instead of riding your unlock
 
 NAME:FIELD maps one field (prod-db:password); NAME@ENV picks a per-environment link
 
@@ -566,6 +566,14 @@ The audit log: every use of a secret and every change to the vault (add, edit, d
 ### `keylo audit`
 
 ```
+keylo audit --verify [--json]
+```
+
+Check that the audit log wasn't changed outside Keylo: each entry is sealed into a chain, so a changed, removed, reordered or added entry shows. Same as 'keylo log verify'
+
+### `keylo audit`
+
+```
 keylo audit --readers [--secret NAME] [--days N] [--json]
 ```
 
@@ -618,6 +626,14 @@ keylo log [--lines N] [--level error|warn|info] [--follow] [--json] | --path | -
 ```
 
 Keylo's diagnostic log: recent errors and warnings from the app, this command and the MCP servers (never secret values). --follow keeps printing new entries
+
+### `keylo log verify`
+
+```
+keylo log verify [--json]
+```
+
+Check the audit log's seals: that no entry was changed, removed, reordered or added outside Keylo since it started sealing them (exit code 1 if one was)
 
 ### `keylo mcp`
 

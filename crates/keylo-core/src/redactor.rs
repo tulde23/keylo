@@ -1,16 +1,287 @@
-//! Replaces secret values in command output with `[keylo:name]` before an agent sees it. Catches
-//! accidental leaks (a command that echoes its token), not deliberate ones: a command can still
-//! transform a value (base64, reversed) so it no longer matches.
+//! Replaces secret values in command output and API responses with `[keylo:name]` before an agent
+//! sees them. Each value is matched as it is, trimmed, and in the encodings programs commonly print
+//! a value in: base64 (standard and URL-safe, with or without padding, wrapped at 64 or 76
+//! characters, or as part of a longer base64 stream), hex (lower and upper case), percent-encoded
+//! (as URLs and forms write it) and JSON-escaped. It catches accidental leaks and casual re-encoding,
+//! not deliberate ones: a value reversed, split up, compressed, encrypted, or encoded some other way
+//! still gets through. The defense against a deliberate leak is the command and egress allowlists.
+//!
+//! [`OutputRedactor`] works on a whole text; [`StreamRedactor`] on a byte stream that arrives in
+//! chunks (a value split across chunks is still caught). Both use the same [`Patterns`].
+
+use std::collections::HashMap;
 
 use zeroize::Zeroize;
 
 /// Shorter values would match ordinary text, so they aren't redacted.
 pub const MIN_LENGTH: usize = 4;
+/// Base64 and hex forms are matched only for values of at least this many bytes: the encodings of
+/// shorter ones are short enough to turn up in ordinary output (hashes, ids, other base64).
+pub const MIN_ENCODED_VALUE: usize = 6;
+/// And only encoded forms (or the stable part of one) of at least this many characters.
+pub const MIN_ENCODED_FORM: usize = 8;
 
+/// Every value's byte patterns, indexed by their first four bytes so a scan checks only the few that
+/// could start at each position. Values are wiped when dropped.
+#[derive(Clone, Default)]
+pub struct Patterns {
+    /// Pattern bytes, and the label each one is replaced with.
+    pats: Vec<(Vec<u8>, usize)>,
+    labels: Vec<Vec<u8>>,
+    /// First four bytes → patterns starting with them, longest first.
+    index: HashMap<[u8; 4], Vec<usize>>,
+    /// Bytes some pattern starts with, for a fast skip.
+    first: [u64; 4],
+    longest: usize,
+}
+
+/// What starts at a position in the scanned bytes.
+pub enum At {
+    /// The pattern with this index (the longest that matches) starts here, this long.
+    Match(usize, usize),
+    /// No pattern starts here.
+    No,
+    /// Can't tell until more bytes arrive.
+    Wait,
+}
+
+impl Patterns {
+    pub fn is_empty(&self) -> bool {
+        self.pats.is_empty()
+    }
+
+    /// Length in bytes of the longest pattern (an encoded form can be longer than the value).
+    pub fn longest(&self) -> usize {
+        self.longest
+    }
+
+    pub fn len(&self) -> usize {
+        self.pats.len()
+    }
+
+    /// Registers `value` under `name`: the value, its trimmed form, and their encodings.
+    pub fn add(&mut self, name: &str, value: &str) {
+        let label = self.label(name);
+        let mut variants = vec![value];
+        if value.trim() != value {
+            variants.push(value.trim());
+        }
+        for v in variants {
+            if v.chars().count() < MIN_LENGTH {
+                continue;
+            }
+            self.push(v.as_bytes(), label);
+            for form in text_forms(v) {
+                self.push(&form, label);
+            }
+            for form in encoded_forms(v.as_bytes()) {
+                self.push(&form, label);
+            }
+        }
+    }
+
+    /// Registers a binary value (a certificate, a keystore) under `name`: its raw bytes (for byte
+    /// streams) and its base64 and hex forms, the ways a program would print it.
+    pub fn add_binary(&mut self, name: &str, value: &[u8]) {
+        if value.len() < MIN_LENGTH {
+            return;
+        }
+        let label = self.label(name);
+        self.push(value, label);
+        for form in encoded_forms(value) {
+            self.push(&form, label);
+        }
+    }
+
+    fn label(&mut self, name: &str) -> usize {
+        let label = format!("[keylo:{name}]").into_bytes();
+        match self.labels.iter().position(|l| *l == label) {
+            Some(i) => i,
+            None => {
+                self.labels.push(label);
+                self.labels.len() - 1
+            }
+        }
+    }
+
+    fn push(&mut self, pattern: &[u8], label: usize) {
+        if pattern.len() < MIN_LENGTH {
+            return;
+        }
+        let key = key(pattern);
+        let bucket = self.index.entry(key).or_default();
+        if bucket.iter().any(|&i| self.pats[i].0 == pattern) {
+            return; // the first label registered for a pattern keeps it
+        }
+        self.pats.push((pattern.to_vec(), label));
+        let id = self.pats.len() - 1;
+        // Longest first, so a value containing another is replaced whole.
+        let pats = &self.pats;
+        let at = bucket.partition_point(|&i| pats[i].0.len() >= pattern.len());
+        bucket.insert(at, id);
+        self.first[pattern[0] as usize / 64] |= 1 << (pattern[0] % 64);
+        self.longest = self.longest.max(pattern.len());
+    }
+
+    /// The label pattern `id` is replaced with.
+    pub fn label_of(&self, id: usize) -> &[u8] {
+        &self.labels[self.pats[id].1]
+    }
+
+    /// What starts at `hay[i..]`. With `eof` false, `hay` may continue: a position where a pattern
+    /// could still complete (a longer one first) is [`At::Wait`].
+    pub fn at(&self, hay: &[u8], i: usize, eof: bool) -> At {
+        let rest = &hay[i..];
+        if rest.is_empty() || self.first[rest[0] as usize / 64] & (1 << (rest[0] % 64)) == 0 {
+            return At::No;
+        }
+        if rest.len() < 4 {
+            // Every pattern is at least 4 bytes, so nothing matches yet; one may still start here.
+            if !eof && self.pats.iter().any(|(p, _)| p.starts_with(rest)) {
+                return At::Wait;
+            }
+            return At::No;
+        }
+        let Some(bucket) = self.index.get(&key(rest)) else { return At::No };
+        for &id in bucket {
+            let p = &self.pats[id].0;
+            if rest.starts_with(p) {
+                return At::Match(id, p.len());
+            }
+            if !eof && rest.len() < p.len() && p.starts_with(rest) {
+                return At::Wait;
+            }
+        }
+        At::No
+    }
+}
+
+impl Drop for Patterns {
+    fn drop(&mut self) {
+        for (p, _) in self.pats.iter_mut() {
+            p.zeroize();
+        }
+    }
+}
+
+fn key(p: &[u8]) -> [u8; 4] {
+    [p[0], p[1], p[2], p[3]]
+}
+
+/// The forms a text value takes when a program writes it into a URL, a form or a JSON document, as
+/// they differ from the value itself.
+fn text_forms(value: &str) -> Vec<Vec<u8>> {
+    let mut out: Vec<String> = Vec::new();
+    // Percent-encoding: strict (RFC 3986 unreserved characters kept), as encodeURIComponent writes
+    // it, as a form (space as '+'), and as a path ('/' kept). Upper- and lower-case hex digits.
+    let unreserved = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~');
+    let percent = |keep: &dyn Fn(u8) -> bool, plus: bool, lower: bool| {
+        let mut s = String::with_capacity(value.len() * 3);
+        for &b in value.as_bytes() {
+            if keep(b) {
+                s.push(b as char);
+            } else if plus && b == b' ' {
+                s.push('+');
+            } else if lower {
+                s.push_str(&format!("%{b:02x}"));
+            } else {
+                s.push_str(&format!("%{b:02X}"));
+            }
+        }
+        s
+    };
+    let component = |b: u8| unreserved(b) || matches!(b, b'!' | b'\'' | b'(' | b')' | b'*');
+    let path = |b: u8| unreserved(b) || b == b'/';
+    for lower in [false, true] {
+        out.push(percent(&unreserved, false, lower));
+        out.push(percent(&unreserved, true, lower));
+        out.push(percent(&component, false, lower));
+        out.push(percent(&path, false, lower));
+    }
+    // JSON string escapes: minimal (serde, JavaScript), every non-ASCII character as \uXXXX
+    // (Python's default), and either with '/' escaped too (PHP).
+    let minimal = serde_json::to_string(value).map(|j| j[1..j.len() - 1].to_string()).unwrap_or_default();
+    let mut ascii = String::with_capacity(minimal.len());
+    for c in minimal.chars() {
+        if c.is_ascii() {
+            ascii.push(c);
+        } else {
+            let mut units = [0u16; 2];
+            for u in c.encode_utf16(&mut units) {
+                ascii.push_str(&format!("\\u{u:04x}"));
+            }
+        }
+    }
+    for j in [minimal, ascii] {
+        out.push(j.replace('/', "\\/"));
+        out.push(j);
+    }
+    let mut forms: Vec<Vec<u8>> = Vec::new();
+    for mut f in out {
+        if f != value && !forms.iter().any(|x| x == f.as_bytes()) {
+            forms.push(f.as_bytes().to_vec());
+        }
+        f.zeroize();
+    }
+    forms
+}
+
+/// The base64 and hex forms of `bytes` (none for values under [`MIN_ENCODED_VALUE`] bytes).
+///
+/// Base64 standing alone: padded and not, in both alphabets, and wrapped the way `base64` and PEM
+/// files wrap it. Base64 of a longer text the value is part of: the value can start at any of three
+/// offsets in a 3-byte group, and the characters that also depend on the bytes around it differ, so
+/// for each offset the form is the run of characters that depend only on the value.
+fn encoded_forms(bytes: &[u8]) -> Vec<Vec<u8>> {
+    use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD};
+    use base64::Engine;
+    let n = bytes.len();
+    if n < MIN_ENCODED_VALUE {
+        return Vec::new();
+    }
+    let mut out: Vec<String> = Vec::new();
+    for (padded, bare) in [(&STANDARD, &STANDARD_NO_PAD), (&URL_SAFE, &URL_SAFE_NO_PAD)] {
+        out.push(padded.encode(bytes));
+        out.push(bare.encode(bytes));
+        for k in 0..3usize {
+            let mut shifted = vec![0u8; k];
+            shifted.extend_from_slice(bytes);
+            let mut enc = bare.encode(&shifted);
+            // Character c covers bits 6c..6c+6 of the shifted bytes: it depends only on the value when
+            // those bits lie within the value's bits (8k .. 8(k+n)).
+            let first = (8 * k).div_ceil(6);
+            let end = 8 * (k + n) / 6;
+            out.push(enc[first..end].to_string());
+            enc.zeroize();
+            shifted.zeroize();
+        }
+    }
+    let wrapped = STANDARD.encode(bytes);
+    for (width, newline) in [(76, "\n"), (64, "\n"), (76, "\r\n")] {
+        if wrapped.len() > width {
+            let lines: Vec<&str> = wrapped.as_bytes().chunks(width).map(|c| std::str::from_utf8(c).unwrap()).collect();
+            out.push(lines.join(newline));
+        }
+    }
+    let lower = hex::encode(bytes);
+    out.push(lower.to_ascii_uppercase());
+    out.push(lower);
+    let mut forms: Vec<Vec<u8>> = Vec::new();
+    for mut f in out {
+        if f.len() >= MIN_ENCODED_FORM && !forms.iter().any(|x| x == f.as_bytes()) {
+            forms.push(f.as_bytes().to_vec());
+        }
+        f.zeroize();
+    }
+    let mut wrapped = wrapped;
+    wrapped.zeroize();
+    forms
+}
+
+/// Replaces values in whole texts (a captured output, an API response).
 #[derive(Default)]
 pub struct OutputRedactor {
-    labels: Vec<(String, String)>,
-    longest: usize,
+    patterns: Patterns,
 }
 
 impl OutputRedactor {
@@ -18,66 +289,135 @@ impl OutputRedactor {
         Self::default()
     }
 
-    /// Length (in bytes) of the longest value, so streaming callers know how much to hold back.
+    /// Length (in bytes) of the longest form of any value, so callers that cut text know how much
+    /// could be the start of one.
     pub fn longest_value(&self) -> usize {
-        self.longest
+        self.patterns.longest()
     }
 
+    /// Registers a text value (with its trimmed form and encodings).
     pub fn add(&mut self, name: &str, value: &str) {
-        // Values imported from files often end with a newline the output won't repeat.
-        for variant in [value, value.trim()] {
-            if variant.chars().count() < MIN_LENGTH || self.labels.iter().any(|(v, _)| v == variant) {
-                continue;
-            }
-            self.labels.push((variant.to_string(), format!("[keylo:{name}]")));
-            self.longest = self.longest.max(variant.len());
-        }
-        // Longest first, so a value containing another is replaced whole.
-        self.labels.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+        self.patterns.add(name, value);
+    }
+
+    /// Registers a binary value's encodings.
+    pub fn add_binary(&mut self, name: &str, value: &[u8]) {
+        self.patterns.add_binary(name, value);
     }
 
     /// Replaces every value in `text` with its label. Matches that overlap (the end of one value is
     /// the start of another, or a value overlaps itself) are merged and replaced as one span, so no
     /// fragment of either survives; the label is that of the longest value starting first.
     pub fn redact(&self, text: &str) -> String {
-        // (start, end, label) of every occurrence of every value, overlapping ones included.
-        let mut spans: Vec<(usize, usize, usize)> = Vec::new();
-        for (idx, (value, _)) in self.labels.iter().enumerate() {
-            let mut from = 0;
-            while let Some(at) = text[from..].find(value.as_str()) {
-                let start = from + at;
-                spans.push((start, start + value.len(), idx));
-                from = start + text[start..].chars().next().map_or(1, char::len_utf8);
-            }
-        }
-        if spans.is_empty() {
+        let hay = text.as_bytes();
+        if self.patterns.is_empty() {
             return text.to_string();
         }
-        spans.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
-        let mut out = String::with_capacity(text.len());
+        let mut out: Vec<u8> = Vec::with_capacity(hay.len());
         let mut copied = 0;
-        let mut k = 0;
-        while k < spans.len() {
-            let (start, mut end, idx) = spans[k];
-            out.push_str(&text[copied..start]);
-            k += 1;
-            while k < spans.len() && spans[k].0 < end {
-                end = end.max(spans[k].1);
-                k += 1;
+        let mut i = 0;
+        while i < hay.len() {
+            let At::Match(id, len) = self.patterns.at(hay, i, true) else {
+                i += 1;
+                continue;
+            };
+            // Extend through every match that starts inside this span.
+            let mut end = i + len;
+            let mut j = i + 1;
+            while j < end {
+                if let At::Match(_, l) = self.patterns.at(hay, j, true) {
+                    end = end.max(j + l);
+                }
+                j += 1;
             }
-            out.push_str(&self.labels[idx].1);
+            out.extend_from_slice(&hay[copied..i]);
+            out.extend_from_slice(self.patterns.label_of(id));
             copied = end;
+            i = end;
         }
-        out.push_str(&text[copied..]);
+        if copied == 0 {
+            return text.to_string();
+        }
+        out.extend_from_slice(&hay[copied..]);
+        // Patterns are whole UTF-8 strings (or ASCII), so cuts fall on character boundaries.
+        String::from_utf8(out).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
+    }
+}
+
+/// A byte-level streaming redactor: replaces each value with `[keylo:name]` in a stream that arrives
+/// in arbitrary chunks. A value (or an encoded form of it) split across chunks is still caught: the
+/// redactor holds back only the tail that is a prefix of some pattern (so at most the longest form's
+/// length less one), and releases everything else at once. Overlapping matches are merged and
+/// replaced as one span. It works on raw bytes, so non-UTF-8 output is redacted too.
+#[derive(Clone, Default)]
+pub struct StreamRedactor {
+    patterns: Patterns,
+    /// Bytes received but not yet released (a possible prefix of a value).
+    pending: Vec<u8>,
+}
+
+impl StreamRedactor {
+    /// From `(name, value)` pairs.
+    pub fn new(secrets: &[(String, String)]) -> Self {
+        let mut patterns = Patterns::default();
+        for (name, value) in secrets {
+            patterns.add(name, value);
+        }
+        StreamRedactor { patterns, pending: Vec::new() }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.patterns.is_empty()
+    }
+
+    /// Adds `chunk` and returns what can safely be released now.
+    pub fn feed(&mut self, chunk: &[u8]) -> Vec<u8> {
+        self.pending.extend_from_slice(chunk);
+        self.drain(false)
+    }
+
+    /// End of stream: releases everything still held, redacted.
+    pub fn finish(&mut self) -> Vec<u8> {
+        self.drain(true)
+    }
+
+    fn drain(&mut self, eof: bool) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.pending.len());
+        let mut i = 0;
+        let hay = &self.pending;
+        'scan: while i < hay.len() {
+            match self.patterns.at(hay, i, eof) {
+                At::No => {
+                    out.push(hay[i]);
+                    i += 1;
+                }
+                At::Wait => break,
+                At::Match(id, len) => {
+                    // Extend through any value overlapping this one, so the merged span goes whole.
+                    let mut end = i + len;
+                    let mut j = i + 1;
+                    while j < end {
+                        match self.patterns.at(hay, j, eof) {
+                            At::Match(_, l) => end = end.max(j + l),
+                            At::Wait => break 'scan,
+                            At::No => {}
+                        }
+                        j += 1;
+                    }
+                    out.extend_from_slice(self.patterns.label_of(id));
+                    i = end;
+                }
+            }
+        }
+        // Wipe the released bytes as they leave the buffer.
+        drop(zeroize::Zeroizing::new(self.pending.drain(..i).collect::<Vec<u8>>()));
         out
     }
 }
 
-impl Drop for OutputRedactor {
+impl Drop for StreamRedactor {
     fn drop(&mut self) {
-        for (v, _) in self.labels.iter_mut() {
-            v.zeroize();
-        }
+        self.pending.zeroize();
     }
 }
 
@@ -182,6 +522,64 @@ mod tests {
         let mut r = OutputRedactor::new();
         r.add("t", "abc");
         assert_eq!(r.redact("abc"), "abc");
+    }
+
+    #[test]
+    fn a_stream_catches_an_encoded_form_split_across_chunks() {
+        use base64::Engine;
+        let value = "SUPERSECRET-123456";
+        let input = format!("a {} b {} c {} d", base64::engine::general_purpose::STANDARD.encode(value), hex::encode(value), value);
+        for step in 1..input.len() {
+            let mut r = StreamRedactor::new(&[("api".into(), value.into())]);
+            let mut out = Vec::new();
+            for c in input.as_bytes().chunks(step) {
+                out.extend(r.feed(c));
+            }
+            out.extend(r.finish());
+            assert_eq!(String::from_utf8(out).unwrap(), "a [keylo:api] b [keylo:api] c [keylo:api] d", "step {step}");
+        }
+    }
+
+    #[test]
+    fn binary_values_are_matched_by_their_encodings() {
+        use base64::Engine;
+        let der = [0x30u8, 0x82, 0x01, 0x0a, 0x02, 0x82, 0x01, 0x01, 0x00, 0xc3];
+        let mut r = OutputRedactor::new();
+        r.add_binary("cert", &der);
+        let b = base64::engine::general_purpose::STANDARD.encode(der);
+        assert_eq!(r.redact(&format!("{b} {}", hex::encode(der))), "[keylo:cert] [keylo:cert]");
+    }
+
+    /// Timing for many secrets over a large output. Run with
+    /// `cargo test --release -p keylo-core redaction_speed -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn redaction_speed() {
+        use std::time::Instant;
+        for secrets in [1usize, 50, 500] {
+            let t = Instant::now();
+            let mut r = OutputRedactor::new();
+            for i in 0..secrets {
+                r.add(&format!("s{i}"), &format!("sk-live-{i:04}-{}", "x9Q/+".repeat(8)));
+            }
+            let build = t.elapsed();
+            let line = "2026-12-12T10:00:00Z INFO request id=8f14e45f ceea167a 5a36dedd4bea2543 ok {\"a\":\"b+c/d==\"}\n";
+            let text = line.repeat(1_000_000 / line.len());
+            let t = Instant::now();
+            let out = r.redact(&text);
+            let scan = t.elapsed();
+            assert_eq!(out.len(), text.len());
+            let mut s = StreamRedactor::new(&(0..secrets).map(|i| (format!("s{i}"), format!("sk-live-{i:04}-{}", "x9Q/+".repeat(8)))).collect::<Vec<_>>());
+            let t = Instant::now();
+            let mut n = 0;
+            for c in text.as_bytes().chunks(8192) {
+                n += s.feed(c).len();
+            }
+            n += s.finish().len();
+            let stream = t.elapsed();
+            assert_eq!(n, text.len());
+            println!("{secrets} secrets ({} patterns): build {build:?}, 1 MB whole {scan:?}, 1 MB streamed {stream:?}", r.patterns.len());
+        }
     }
 
     #[test]

@@ -10,6 +10,7 @@ pub mod last_used;
 pub mod profile;
 pub mod apps;
 pub mod approval;
+pub mod audit_chain;
 pub mod backup;
 pub mod binary;
 pub mod browser;
@@ -24,6 +25,10 @@ pub mod desktop_run;
 pub mod diag;
 pub mod doctor;
 pub mod egress;
+/// Entry points for the fuzz targets in fuzz/ (not an API).
+#[doc(hidden)]
+pub mod fuzzing;
+pub mod jsonrpc;
 pub mod error;
 pub mod gate;
 pub mod headless;

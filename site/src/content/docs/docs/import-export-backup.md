@@ -30,6 +30,11 @@ straight to and from another password manager on the same phone: see
 - Keylo recognizes the format from what's in the file. Any CSV with a password column works.
 - Each row becomes a login, or a secure note. Folders, groups and tags become folders, with their
   subfolders: a 1Password tag or Bitwarden folder like `Work/Cloud` becomes that folder path.
+- **If you choose a folder for the import, everything goes inside it.** The export's own folders, and
+  a `/` in a title, become subfolders of yours: importing into `From Bob` puts a `Work/github` row
+  at `From Bob/Work/github`, never next to your own `Work` folder. Leave the folder empty to keep the
+  export's folders as they are, which is how a Keylo export comes back with the same names. Parts
+  named `.` or `..` are dropped; Keylo doesn't allow them as folder names.
 - **1Password's 1PUX export** keeps more. Each vault becomes a folder (like `Personal` or `Work`),
   and each item keeps its kind: logins, passwords, secure notes, credit cards, bank accounts,
   databases, servers, email accounts, API keys, SSH keys, software licenses, Wi-Fi routers and crypto
@@ -86,7 +91,8 @@ Turn files into secrets, one per file, named after the file. Use **Import → Fi
 **Import → Folder…** in the top bar, or drop files on the window. Keylo spots SSH keys, database
 addresses, API tokens and passwords, and lets you change each name, type and folder before
 importing. A file whose value you already have under another name is skipped, and the result says
-which secret has it.
+which secret has it. Links (shortcuts and symbolic links) aren't followed: a folder you import can't
+pull in a file from somewhere else, such as your cloud credentials. They're listed as skipped.
 
 ## Export to another password manager
 
@@ -100,6 +106,11 @@ which secret has it.
 A login with more than one website exports the first as its website and lists the others with its
 other details. Linked secrets and files aren't exported. The export holds every value in plain text, so save it
 somewhere that doesn't sync, and delete it after importing.
+
+A name, username, website, note or folder that starts like a spreadsheet formula (`=`, `+`, `-`, `@`)
+gets a `'` in front, so opening the file in Excel or Google Sheets can't run it. Keylo's import takes
+the `'` off again. Passwords and one-time codes are written exactly, so they import correctly: open
+the file in a text editor rather than a spreadsheet.
 
 ## Backups
 

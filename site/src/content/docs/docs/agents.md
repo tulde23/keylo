@@ -9,7 +9,8 @@ need credentials, and the usual ways of giving them leak:
 - **`.env` files** sit in plain text next to your code. Agents read them, repeat them and sometimes
   commit them.
 - **Pasting a key into the chat** puts it in the conversation, its logs, and the AI provider's servers.
-- **Environment variables** reach every program you start, and an agent that runs `env` prints them all.
+- **Environment variables** reach every program you start, and an agent that runs `env` prints them
+  all. They're also the first thing a malicious package collects when it runs its install script.
 - **Command output** often repeats tokens back (`curl -v`, debug logs, error messages), straight into
   the agent's context.
 
@@ -84,6 +85,22 @@ keylo run --file GOOGLE_APPLICATION_CREDENTIALS=google-sa -- gcloud auth activat
 ```
 
 Agents use the `files` option of `run_with_secrets` the same way.
+
+Prefer a file for anything shaped like one, even when a program could also take it as a variable.
+Every process a command starts inherits its environment variables, including a dependency's install
+script, and worms that spread through package registries harvest exactly those. A file's path is
+less useful to them, and the file is gone when the command ends. If you pass a PEM key, a
+service-account JSON or a kubeconfig as a variable, Keylo still runs the command and adds a note
+suggesting `--file` (or `files`).
+
+To keep exposure small:
+
+- Give a command only the secrets it needs, and only for that command (`keylo run`, not a shell you
+  export variables into).
+- Use [command rules](/docs/egress-and-command-rules/) so a secret goes only to the program meant
+  for it, and [site rules](/docs/egress-and-command-rules/) so it can only be sent where it belongs.
+- Install dependencies without secrets in the environment, and run untrusted code in
+  [`keylo shell`](/docs/keylo-shell/).
 
 ## Approvals
 

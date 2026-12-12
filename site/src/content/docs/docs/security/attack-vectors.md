@@ -386,6 +386,13 @@ Everything Keylo doesn't stop today, in one place:
   Unlink browsers you don't use.
 - **Screen lock without the app.** A lock and unlock with no `keylo` command in between isn't seen
   when the app isn't running.
+- **Redaction is for accidents.** A command can still print a value in a form the redactor doesn't
+  know: reversed, hashed, compressed, encrypted, encoded twice, or in pieces. See
+  [what redaction catches](/docs/security/agent-access/#what-redaction-catches).
+- **The activity log is tamper-evident, not tamper-proof.** A program running as you that can unseal
+  its key (as it could read your vault while unlocked) can rewrite it, and putting back an older copy
+  of both the log and its chain record isn't detected. `keylo log verify` catches edits by anything
+  else.
 
 ## How Keylo was reviewed
 
