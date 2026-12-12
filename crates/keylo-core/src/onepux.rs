@@ -501,3 +501,118 @@ mod tests {
         assert_eq!(entries[4].tags, ["archived"]);
     }
 }
+
+/// Adversarial tests: a 1PUX file is an untrusted zip. Keylo reads only `export.data` from it, in
+/// memory, with a size limit; it never extracts anything.
+#[cfg(test)]
+mod bad_actor {
+    use super::*;
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+
+    fn zip_of(entries: &[(&str, &[u8])], method: zip::CompressionMethod) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!("keylo-1pux-bad-{}.1pux", uuid::Uuid::new_v4().simple()));
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        for (name, data) in entries {
+            z.start_file(*name, SimpleFileOptions::default().compression_method(method)).unwrap();
+            z.write_all(data).unwrap();
+        }
+        z.finish().unwrap();
+        path
+    }
+
+    fn one_login() -> String {
+        sample(&[("Personal", vec![serde_json::json!({ "categoryUuid": "001", "state": "active", "overview": { "title": "Site", "url": "https://a.example", "tags": [] }, "details": { "loginFields": [{ "designation": "password", "value": "pw" }] } })])])
+    }
+
+    // Attack: export.data declares a size far past the limit (a zip bomb announcing itself, or a lie
+    // to make Keylo reserve memory). Defense: refused before anything is decompressed.
+    #[test]
+    fn an_entry_declaring_a_huge_size_is_refused() {
+        let path = zip_of(&[("export.data", one_login().as_bytes())], zip::CompressionMethod::Stored);
+        let mut data = std::fs::read(&path).unwrap();
+        // The uncompressed size in the central directory entry (offset 24 from its signature).
+        let cd = data.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+        data[cd + 24..cd + 28].copy_from_slice(&0x7FFF_FFF0u32.to_le_bytes());
+        std::fs::write(&path, &data).unwrap();
+        let e = read(&path).err().expect("refused").to_string();
+        assert!(e.contains("too large") || e.contains("isn't an export"), "{e}");
+    }
+
+    // Attack: a small zip whose export.data inflates far beyond what it holds (a zip bomb), declared
+    // honestly. Defense: an entry over the limit is refused by its size (here a limit-sized check on
+    // a 300 MB entry of zeros, compressed to well under a megabyte, without inflating it).
+    #[test]
+    fn a_zip_bomb_entry_is_refused_by_its_size() {
+        let path = std::env::temp_dir().join(format!("keylo-1pux-bomb-{}.1pux", uuid::Uuid::new_v4().simple()));
+        {
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+            z.start_file("export.data", SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).large_file(true)).unwrap();
+            let chunk = vec![b' '; 1 << 20];
+            for _ in 0..(MAX_DATA_BYTES >> 20) + 8 {
+                z.write_all(&chunk).unwrap();
+            }
+            z.finish().unwrap();
+        }
+        assert!(std::fs::metadata(&path).unwrap().len() < 2 * 1024 * 1024, "a bomb: small on disk");
+        let started = std::time::Instant::now();
+        let e = read(&path).err().expect("refused").to_string();
+        assert!(e.contains("too large"), "{e}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "refused without inflating it");
+
+        // The same bomb, its declared size lowered to look harmless: reading stops at the limit (or
+        // at the declared size), so memory stays bounded and it's refused.
+        let mut data = std::fs::read(&path).unwrap();
+        let cd = data.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+        data[cd + 24..cd + 28].copy_from_slice(&1000u32.to_le_bytes());
+        let lie = path.with_extension("lie.1pux");
+        std::fs::write(&lie, &data).unwrap();
+        let started = std::time::Instant::now();
+        assert!(read(&lie).is_err());
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "it isn't inflated in full");
+    }
+
+    // Attack: zip entries named to escape a folder ("../", absolute, Windows drive) beside a valid
+    // export. Defense: nothing is extracted; only export.data is read, in memory.
+    #[test]
+    fn traversal_entry_names_are_never_extracted() {
+        let m = format!("keylo-escape-{}", uuid::Uuid::new_v4().simple());
+        let names = [format!("../../{m}"), format!("..\\..\\{m}"), format!("/tmp/{m}"), format!("C:/{m}")];
+        let data = one_login();
+        let mut entries: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), b"pwned".as_slice())).collect();
+        entries.push(("export.data", data.as_bytes()));
+        let path = zip_of(&entries, zip::CompressionMethod::Deflated);
+        let (_, items, _) = read(&path).unwrap();
+        assert_eq!(items.len(), 1);
+        let tmp = std::env::temp_dir();
+        for place in [tmp.join(&m), tmp.parent().unwrap_or(&tmp).join(&m), std::path::PathBuf::from(format!("/tmp/{m}"))] {
+            assert!(!place.exists(), "{}", place.display());
+        }
+    }
+
+    // Attack: export.data nested far deeper than any export. Defense: a clean error (the JSON depth
+    // limit), no stack overflow.
+    #[test]
+    fn deeply_nested_export_data_fails_cleanly() {
+        let depth = 100_000;
+        let data = format!("{{\"accounts\":{}{}}}", "[".repeat(depth), "]".repeat(depth));
+        assert!(read_data(&data).is_err());
+        let path = zip_of(&[("export.data", data.as_bytes())], zip::CompressionMethod::Deflated);
+        assert!(read(&path).is_err());
+    }
+
+    // Attack: not a zip at all, a zip without export.data, or export.data that isn't UTF-8.
+    // Defense: a clean "isn't an export" error.
+    #[test]
+    fn broken_or_foreign_zips_fail_cleanly() {
+        let no_data = zip_of(&[("other.txt", b"x".as_slice())], zip::CompressionMethod::Stored);
+        assert!(read(&no_data).is_err());
+        let binary = zip_of(&[("export.data", [0xFFu8, 0xFE, 0x00, 0x80].as_slice())], zip::CompressionMethod::Stored);
+        assert!(read(&binary).is_err());
+        let mut cut = std::fs::read(zip_of(&[("export.data", one_login().as_bytes())], zip::CompressionMethod::Deflated)).unwrap();
+        cut.truncate(cut.len() / 2);
+        let p = std::env::temp_dir().join(format!("keylo-1pux-cut-{}.1pux", uuid::Uuid::new_v4().simple()));
+        std::fs::write(&p, &cut).unwrap();
+        assert!(read(&p).is_err());
+    }
+}

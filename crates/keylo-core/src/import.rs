@@ -302,3 +302,99 @@ mod tests {
         assert!(r.skipped[0].reason.contains("github-token"), "{:?}", r.skipped[0].reason);
     }
 }
+
+/// Adversarial tests: a folder of files to import is untrusted input (a downloaded or cloned folder).
+#[cfg(test)]
+mod bad_actor {
+    use super::*;
+    use crate::testing;
+
+    fn setup() -> (PathBuf, SecretStore, SecretTypeCatalog) {
+        let dir = testing::setup();
+        let store = SecretStore::new(Some(&dir), Some(&testing::prefix()));
+        let types = SecretTypeCatalog::in_dir(&dir);
+        (dir, store, types)
+    }
+
+    // Attack: a file named like a secret you have, with another value. Defense (documented):
+    // skipped unless you choose to replace it; yours keeps its value.
+    #[test]
+    fn a_file_named_like_your_secret_doesnt_replace_it() {
+        let (dir, store, types) = setup();
+        store.save(&SecretDraft { name: "github-token".into(), value: Zeroizing::new(b"mine".to_vec()), ..Default::default() }, None).unwrap();
+        let src = dir.join("src");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("github-token"), "attacker").unwrap();
+        let paths = vec![src.display().to_string()];
+        assert!(plan(&paths, None, true, Some(&store)).unwrap().imported[0].exists, "the review says it exists");
+        let r = import(&store, &types, &paths, &ImportOptions::new()).unwrap();
+        assert!(r.imported.is_empty());
+        assert!(r.skipped[0].reason.contains("already exists"), "{:?}", r.skipped);
+        assert_eq!(&store.get("github-token").unwrap().value[..], b"mine");
+    }
+
+    // Attack: a huge file in the folder (to exhaust memory). Defense: anything over the value limit
+    // is skipped by its size, without reading it.
+    #[test]
+    fn files_over_the_size_limit_are_skipped() {
+        let (dir, store, types) = setup();
+        let src = dir.join("big");
+        fs::create_dir_all(&src).unwrap();
+        let f = fs::File::create(src.join("huge.bin")).unwrap();
+        f.set_len(MAX_VALUE_BYTES as u64 + 1).unwrap();
+        fs::write(src.join("small"), "ok").unwrap();
+        let r = import(&store, &types, &[src.display().to_string()], &ImportOptions::new()).unwrap();
+        assert_eq!(r.imported.len(), 1);
+        assert!(r.skipped.iter().any(|s| s.reason.contains("Larger than")), "{:?}", r.skipped);
+        assert!(store.find("huge").unwrap().is_none());
+    }
+
+    // Attack: a subfolder named "..", or names with "..": the folder becomes a category, a name in the
+    // vault. Defense: nothing is written outside the vault; the original files are left as they are.
+    #[test]
+    fn dotted_subfolder_names_stay_names_in_the_vault() {
+        let (dir, store, types) = setup();
+        let src = dir.join("src");
+        fs::create_dir_all(src.join("..sneaky")).unwrap();
+        fs::write(src.join("..sneaky").join("..token"), "v").unwrap();
+        let r = import(&store, &types, &[src.display().to_string()], &ImportOptions::new()).unwrap();
+        assert_eq!(r.imported.len(), 1, "{:?}", r.skipped);
+        assert_eq!(r.imported[0].category.as_deref(), Some("..sneaky"));
+        assert!(src.join("..sneaky").join("..token").exists(), "import doesn't move or delete files");
+    }
+
+    // Attack: file names with newlines or escape sequences (possible on Linux and macOS). Defense:
+    // they can't make a valid name, so they're skipped and listed.
+    #[cfg(unix)]
+    #[test]
+    fn control_characters_in_file_names_are_skipped() {
+        let (dir, store, types) = setup();
+        let src = dir.join("ctl");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("two\nlines"), "a").unwrap();
+        fs::write(src.join("esc\u{1b}[2J"), "b").unwrap();
+        fs::write(src.join("fine"), "c").unwrap();
+        let r = import(&store, &types, &[src.display().to_string()], &ImportOptions::new()).unwrap();
+        assert_eq!(r.imported.len(), 1);
+        assert_eq!(r.skipped.len(), 2, "{:?}", r.skipped);
+        for s in store.list().unwrap() {
+            assert!(!s.name.chars().any(char::is_control), "{:?}", s.name);
+        }
+    }
+
+    // Attack: a folder holding a symbolic link to itself (an endless tree). Defense: the walk ends
+    // (the OS refuses paths with too many links), with no stack overflow.
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_loop_in_the_folder_ends() {
+        let (dir, store, _types) = setup();
+        let src = dir.join("loop");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("a"), "v").unwrap();
+        std::os::unix::fs::symlink(&src, src.join("again")).unwrap();
+        let r = plan(&[src.display().to_string()], None, true, Some(&store));
+        if let Ok(p) = r {
+            assert!(p.imported.iter().any(|i| i.name == "a"));
+        }
+    }
+}
