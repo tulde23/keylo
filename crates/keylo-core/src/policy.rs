@@ -198,7 +198,14 @@ struct Marker {
     /// The sync ledger's counter (see `Synced::n`).
     #[serde(default)]
     ledger: u64,
+    /// Access keys revoked here ([`revoke_in`]): `revocations.json` is an unsigned file, so deleting it
+    /// must not bring a revoked key back. Pruned with it after a signed config write.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    revoked: Vec<String>,
 }
+
+/// The most revocations the vault's record keeps (the newest); the record must fit a credential.
+const MAX_REVOKED_IN_RECORD: usize = 128;
 
 enum MarkerRead {
     /// What the vault holds (`None`: no record, protection was never on here).
@@ -242,7 +249,7 @@ fn remember_marker(dir: &Path, m: Option<Marker>) {
 fn update_marker(dir: &Path, f: impl FnOnce(&mut Marker)) {
     let (mut m, existed) = match marker(dir) {
         MarkerRead::Known(Some(m)) => (m, true),
-        MarkerRead::Known(None) => (Marker { v: 1, strength: Strength::Basic, counters: BTreeMap::new(), ledger: 0 }, false),
+        MarkerRead::Known(None) => (Marker { v: 1, strength: Strength::Basic, counters: BTreeMap::new(), ledger: 0, revoked: Vec::new() }, false),
         MarkerRead::Unknown => return,
     };
     let before = m.clone();
@@ -1325,29 +1332,58 @@ struct Revocations {
     key_ids: Vec<String>,
 }
 
-/// Access key ids revoked without a signed write (a sandbox's key when it exits). Subtract-only.
+/// Access key ids revoked without a signed write (a sandbox's key when it exits). Subtract-only. While
+/// protection is on, the vault's record of revocations counts too, so deleting the file doesn't
+/// bring a key back.
 pub fn revoked_in(dir: &Path) -> Vec<String> {
+    let mut ids = revoked_file_in(dir);
+    if let MarkerRead::Known(Some(m)) = marker(dir) {
+        for id in m.revoked {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+    }
+    ids
+}
+
+fn revoked_file_in(dir: &Path) -> Vec<String> {
     fs::read(dir.join(REVOCATIONS_FILE)).ok().and_then(|b| serde_json::from_slice::<Revocations>(&b).ok()).map(|r| r.key_ids).unwrap_or_default()
 }
 
-/// Revokes an access key without an approval: it can only take access away.
+/// Revokes an access key without an approval: it can only take access away. Recorded in
+/// `revocations.json` and, while protection is on, in the vault's record too.
 pub fn revoke_in(dir: &Path, key_id: &str) -> Result<()> {
-    let mut r = Revocations { key_ids: revoked_in(dir) };
+    let mut r = Revocations { key_ids: revoked_file_in(dir) };
     if !r.key_ids.iter().any(|k| k == key_id) {
         r.key_ids.push(key_id.to_string());
     }
     fs::create_dir_all(dir)?;
-    write_atomic(&dir.join(REVOCATIONS_FILE), &serde_json::to_vec_pretty(&r).unwrap())
+    write_atomic(&dir.join(REVOCATIONS_FILE), &serde_json::to_vec_pretty(&r).unwrap())?;
+    // Only a record that's already there: revoking a key mustn't turn protection on.
+    if matches!(marker(dir), MarkerRead::Known(Some(_))) {
+        update_marker(dir, |m| {
+            if !m.revoked.iter().any(|k| k == key_id) {
+                m.revoked.push(key_id.to_string());
+            }
+            let extra = m.revoked.len().saturating_sub(MAX_REVOKED_IN_RECORD);
+            m.revoked.drain(..extra);
+        });
+    }
+    Ok(())
 }
 
 /// After a signed config write: forget revocations of keys no longer in it.
 pub fn prune_revocations_in(dir: &Path, live_key_ids: &[String]) {
-    let r = Revocations { key_ids: revoked_in(dir).into_iter().filter(|k| live_key_ids.contains(k)).collect() };
+    let r = Revocations { key_ids: revoked_file_in(dir).into_iter().filter(|k| live_key_ids.contains(k)).collect() };
     let path = dir.join(REVOCATIONS_FILE);
     if r.key_ids.is_empty() {
         let _ = fs::remove_file(path);
     } else {
         let _ = write_atomic(&path, &serde_json::to_vec_pretty(&r).unwrap());
+    }
+    if matches!(marker(dir), MarkerRead::Known(Some(ref m)) if !m.revoked.is_empty()) {
+        update_marker(dir, |m| m.revoked.retain(|k| live_key_ids.contains(k)));
     }
 }
 

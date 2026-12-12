@@ -86,3 +86,5 @@ pub fn contains_ic(haystack: &str, needle: &str) -> bool {
 
 #[cfg(test)]
 pub(crate) mod testing;
+#[cfg(test)]
+mod bad_actor;

@@ -136,10 +136,15 @@ impl KeyloConfig {
     /// Revokes an access key without an approval (it only takes access away): drops it here and
     /// records it in `revocations.json`, which every load applies.
     pub fn revoke_key(&mut self, key_id: &str) -> Result<()> {
+        self.revoke_key_in(&paths::data_dir(), key_id)
+    }
+
+    /// [`KeyloConfig::revoke_key`] for the config in `dir` (the data folder).
+    pub fn revoke_key_in(&mut self, dir: &Path, key_id: &str) -> Result<()> {
         let name = self.access_keys.iter().find(|k| k.id == key_id).map(|k| k.name.clone());
         let hash = self.access_keys.iter().find(|k| k.id == key_id).map(|k| k.hash.clone());
         self.access_keys.retain(|k| k.id != key_id);
-        let dir = paths::data_dir();
+        let dir = dir.to_path_buf();
         if let Some(h) = hash {
             crate::access::forget_reference_in(&dir, &h);
         }

@@ -36,13 +36,39 @@ impl OutputRedactor {
         self.labels.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
     }
 
+    /// Replaces every value in `text` with its label. Matches that overlap (the end of one value is
+    /// the start of another, or a value overlaps itself) are merged and replaced as one span, so no
+    /// fragment of either survives; the label is that of the longest value starting first.
     pub fn redact(&self, text: &str) -> String {
-        let mut out = text.to_string();
-        for (value, label) in &self.labels {
-            if out.contains(value.as_str()) {
-                out = out.replace(value.as_str(), label);
+        // (start, end, label) of every occurrence of every value, overlapping ones included.
+        let mut spans: Vec<(usize, usize, usize)> = Vec::new();
+        for (idx, (value, _)) in self.labels.iter().enumerate() {
+            let mut from = 0;
+            while let Some(at) = text[from..].find(value.as_str()) {
+                let start = from + at;
+                spans.push((start, start + value.len(), idx));
+                from = start + text[start..].chars().next().map_or(1, char::len_utf8);
             }
         }
+        if spans.is_empty() {
+            return text.to_string();
+        }
+        spans.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
+        let mut out = String::with_capacity(text.len());
+        let mut copied = 0;
+        let mut k = 0;
+        while k < spans.len() {
+            let (start, mut end, idx) = spans[k];
+            out.push_str(&text[copied..start]);
+            k += 1;
+            while k < spans.len() && spans[k].0 < end {
+                end = end.max(spans[k].1);
+                k += 1;
+            }
+            out.push_str(&self.labels[idx].1);
+            copied = end;
+        }
+        out.push_str(&text[copied..]);
         out
     }
 }

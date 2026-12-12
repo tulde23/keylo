@@ -472,7 +472,9 @@ pub fn describe(v: &serde_json::Value) -> String {
     let via = s("via");
     let key = s("key");
     out.push_str(&format!(" — {}", if key.is_empty() { via } else { format!("{via} ({key})") }));
-    out
+    // One line, shown in a terminal: a name with a line break or an escape sequence (from another
+    // device's shared activity, say) can't forge another line or restyle the screen.
+    out.chars().map(|c| if c.is_control() { '\u{fffd}' } else { c }).collect()
 }
 
 #[cfg(test)]

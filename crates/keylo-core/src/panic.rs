@@ -94,10 +94,15 @@ pub fn clear() {
 /// Revokes every access key: agents' standing keys, sandbox keys and app runs. Revoking needs no
 /// approval (it only takes access away). Returns how many went.
 pub fn revoke_all_keys(config: &mut KeyloConfig) -> usize {
+    revoke_all_keys_in(&paths::data_dir(), config)
+}
+
+/// [`revoke_all_keys`] for the config in `dir` (the data folder).
+pub fn revoke_all_keys_in(dir: &Path, config: &mut KeyloConfig) -> usize {
     let ids: Vec<String> = config.access_keys.iter().map(|k| k.id.clone()).collect();
     let mut n = 0;
     for id in ids {
-        if config.revoke_key(&id).is_ok() {
+        if config.revoke_key_in(dir, &id).is_ok() {
             n += 1;
         }
     }
@@ -115,7 +120,7 @@ pub fn cut_off_in(dir: &Path, config: &mut KeyloConfig, exposure: Value) -> Resu
     if !exposure.is_null() {
         state.exposure = exposure;
     }
-    state.keys_revoked += revoke_all_keys(config);
+    state.keys_revoked += revoke_all_keys_in(dir, config);
     state.cutoff_at = Some(Utc::now());
     state.rekey_pending = true;
     save_in(dir, &state)?;

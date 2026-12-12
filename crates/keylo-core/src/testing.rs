@@ -1,5 +1,6 @@
 //! An in-memory platform for core's tests: a credential store in a map, a reversible "protector",
-//! and a verifier that always says yes. Each test uses its own prefix and data folder.
+//! and a verifier that says yes unless a test tells it otherwise ([`answer`]) and counts its prompts
+//! ([`prompts`]), per test thread. Each test uses its own prefix and data folder.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -64,10 +65,26 @@ impl DataProtector for Xor {
     }
 }
 
+thread_local! {
+    static ANSWER: std::cell::Cell<VerificationResult> = const { std::cell::Cell::new(VerificationResult::Verified) };
+    static PROMPTS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// What the verifier answers on this test thread from now on (it starts as `Verified`).
+pub fn answer(result: VerificationResult) {
+    ANSWER.with(|a| a.set(result));
+}
+
+/// How many identity prompts the verifier has shown on this test thread.
+pub fn prompts() -> u32 {
+    PROMPTS.with(|p| p.get())
+}
+
 struct Yes;
 impl UserVerifier for Yes {
     fn verify(&self, _: isize, _: &str) -> (VerificationResult, Option<String>) {
-        (VerificationResult::Verified, None)
+        PROMPTS.with(|p| p.set(p.get() + 1));
+        (ANSWER.with(|a| a.get()), None)
     }
 }
 impl SecureClipboard for Yes {
