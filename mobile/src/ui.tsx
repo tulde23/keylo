@@ -4,7 +4,7 @@ import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View, type ViewS
 import {
   Activity, ArrowDown, ArrowUp, Archive, BookOpen, Building2, Camera, Check, ChevronDown, ChevronRight, Clock, Cloud, Copy, CreditCard, Database, Dices, Eye, EyeOff, FileDown, FileText, FileUp,
   Fingerprint, Folder, GitMerge, Pencil, Globe, IdCard, Info, Image as ImageGlyph, KeyRound, LayoutGrid, Link2, Lock, Mail, Palette, Pin, PinOff, Plus, QrCode,
-  RefreshCw, Server, Settings, Shield, ShieldCheck, Smartphone, StickyNote, Search, Terminal, Timer, Trash2, TriangleAlert, User, Wallet,
+  RefreshCw, Server, Settings, Share2, Shield, ShieldCheck, Smartphone, StickyNote, Search, Terminal, Timer, Trash2, TriangleAlert, User, Wallet,
   Wifi, X, type LucideIcon,
 } from 'lucide-react-native';
 import Svg, { Circle } from 'react-native-svg';
@@ -42,6 +42,7 @@ const ICONS = {
   backup: Archive,
   import: FileUp,
   export: FileDown,
+  share: Share2,
   merge: GitMerge,
   shieldCheck: ShieldCheck,
   shield: Shield,
@@ -132,6 +133,7 @@ export function Button({
   icon,
   style,
   testID,
+  retryWhileBusy,
 }: {
   title: string;
   onPress: () => void;
@@ -140,6 +142,8 @@ export function Button({
   icon?: IconName;
   style?: ViewStyle;
   testID?: string;
+  /** A tap while it spins still calls onPress (to try again when what it waits for never answers). */
+  retryWhileBusy?: boolean;
 }) {
   const t = useTheme();
   const bg = kind === 'primary' ? t.accent : kind === 'danger' ? 'transparent' : t.accentSoft;
@@ -149,7 +153,7 @@ export function Button({
       testID={testID}
       accessibilityRole="button"
       onPress={onPress}
-      disabled={busy}
+      disabled={busy && !retryWhileBusy}
       style={({ pressed }) => [styles.button, { backgroundColor: bg, opacity: pressed ? 0.75 : 1 }, kind === 'danger' && { borderWidth: 1, borderColor: t.danger }, style]}
     >
       {busy ? (

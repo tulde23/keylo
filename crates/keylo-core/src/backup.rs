@@ -90,6 +90,8 @@ pub struct BackupSecret {
     /// The secret's own app-only choice ("app" or "agents").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visibility: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
 }
 
 /// A decrypted backup, held in memory only (values are wiped when it's dropped).
@@ -218,6 +220,7 @@ pub fn collect(store: &SecretStore, catalog: &CategoryCatalog, types: &SecretTyp
             egress: info.egress.clone(),
             commands: info.commands.clone(),
             visibility: info.visibility.clone(),
+            tags: info.tags.clone(),
         });
     }
     let categories: BTreeMap<String, CategoryBackup> = catalog
@@ -393,6 +396,7 @@ pub fn restore(
                 egress: Some(s.egress.clone()),
                 commands: Some(s.commands.clone()),
                 visibility: Some(s.visibility.clone().unwrap_or_default()),
+                tags: Some(s.tags.clone()),
             };
             store.save(&draft, found.as_ref().map(|f| f.name.as_str()))?;
             Ok(Some(found.is_some()))
@@ -508,7 +512,13 @@ mod tests {
         let store = SecretStore::new(Some(&dir), Some(&testing::prefix()));
         let mut catalog = CategoryCatalog::in_dir(&dir);
         let types = SecretTypeCatalog::in_dir(&dir);
-        let draft = SecretDraft { name: "api".into(), value: Zeroizing::new(b"s3cret".to_vec()), category: Some("dev".into()), ..Default::default() };
+        let draft = SecretDraft {
+            name: "api".into(),
+            value: Zeroizing::new(b"s3cret".to_vec()),
+            category: Some("dev".into()),
+            tags: Some(vec!["1password".into()]),
+            ..Default::default()
+        };
         store.save(&draft, None).unwrap();
         let mut accounts = AccountSettings::load(&dir);
         accounts.set_kind("dev/api", Some(crate::account_kind::AccountKind::Developer)).unwrap();
@@ -531,6 +541,7 @@ mod tests {
         let r = restore(&store2, &mut catalog2, &SecretTypeCatalog::in_dir(&dir2), &dir2, &read_back, false).unwrap();
         assert_eq!((r.added, r.replaced, r.skipped, r.categories_added), (1, 0, 0, 2));
         assert_eq!(&store2.get("dev/api").unwrap().value[..], b"s3cret");
+        assert_eq!(store2.find("dev/api").unwrap().unwrap().tags, ["1password"], "tags come back too");
         assert_eq!(catalog2.effective_egress("dev"), vec!["api.github.com".to_string()]); // folder egress restored
         let accounts2 = AccountSettings::load(&dir2);
         assert_eq!(accounts2.get("dev/api").unwrap().kind, Some(crate::account_kind::AccountKind::Developer));

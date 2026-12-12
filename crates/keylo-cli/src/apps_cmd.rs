@@ -681,6 +681,7 @@ mod tests {
 
     fn info(name: &str, category: &str) -> SecretInfo {
         SecretInfo {
+            tags: Vec::new(),
             visibility: None,
             name: name.into(),
             category: Some(category.into()),

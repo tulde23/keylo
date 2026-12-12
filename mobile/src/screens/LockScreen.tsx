@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { KeyloMark, SPLASH_MARK_SIZE } from '../brand/KeyloMark';
 import { useIntro } from '../brand/Intro';
-import { biometricsOnly, getVault, hasScreenLock, openScreenLockSettings, SCREEN_LOCK_HELP, unlockVault } from '../keylo';
+import { biometricsOnly, getVault, hasScreenLock, openScreenLockSettings, SCREEN_LOCK_HELP, unlockVault, whenActive } from '../keylo';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
 import { Button } from '../ui';
@@ -27,38 +27,54 @@ export default function LockScreen() {
   // No screen lock: say so up front, with the way to set one, and look again on coming back.
   const [locked, setLocked] = useState(hasScreenLock);
   const tried = useRef(false);
+  // Android can only show its prompt while Keylo is in front: this screen may appear while Keylo is in
+  // the background (it locked on the way out), or before Android has brought it back after closing it.
+  const [active, setActive] = useState(AppState.currentState === 'active');
+  // The latest unlock attempt: an earlier one that answers late doesn't change the screen.
+  const attempt = useRef(0);
   const intro = useIntro();
   const mark = useRef<View>(null);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => {
+      setActive(s === 'active');
       if (s === 'active') {
         const now = hasScreenLock();
         setLocked(now);
         if (now) setError(undefined);
       }
     });
+    // In case it changed before the listener was in place.
+    setActive(AppState.currentState === 'active');
     return () => sub.remove();
   }, []);
 
+  // A tap while it spins asks again: the prompt it waits for may never have shown.
   const unlock = useCallback(async () => {
+    const mine = ++attempt.current;
     setBusy(true);
     setError(undefined);
+    await whenActive();
     const r = await unlockVault(status.exists ? 'Unlock Keylo' : 'Set up Keylo on this device');
+    if (r.ok) {
+      setBusy(false);
+      session.markUnlocked(!status.exists);
+      return;
+    }
+    if (mine !== attempt.current) return;
     setBusy(false);
-    if (r.ok) session.markUnlocked(!status.exists);
-    else if (r.needsScreenLock) setLocked(false);
+    if (r.needsScreenLock) setLocked(false);
     else if (!r.canceled) setError(r.message);
   }, [session, status.exists]);
 
   // An existing vault asks at once, as a password manager should: as soon as the cold-start intro
-  // has finished or been skipped, never during it.
+  // has finished or been skipped, never during it, and only once Keylo is in front.
   useEffect(() => {
-    if (status.exists && locked && intro.done && !tried.current) {
+    if (status.exists && locked && intro.done && active && !tried.current) {
       tried.current = true;
       void unlock();
     }
-  }, [status.exists, locked, intro.done, unlock]);
+  }, [status.exists, locked, intro.done, active, unlock]);
 
   // Tell the intro where this mark is, so its lift lands on it.
   const { setLandingMark } = intro;
@@ -97,7 +113,7 @@ export default function LockScreen() {
         {!locked && Platform.OS === 'android' ? (
           <Button testID="screen-lock" title="Set a screen lock" icon="lock" onPress={() => void openScreenLockSettings()} />
         ) : (
-          <Button testID="unlock" title={status.exists ? 'Unlock' : 'Create my vault'} icon="fingerprint" onPress={unlock} busy={busy} />
+          <Button testID="unlock" title={status.exists ? 'Unlock' : 'Create my vault'} icon="fingerprint" onPress={unlock} busy={busy} retryWhileBusy />
         )}
         <Text style={[styles.note, { color: t.muted }]}>{PROTECTION[status.protection] ?? ''}</Text>
       </View>

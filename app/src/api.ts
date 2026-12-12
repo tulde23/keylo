@@ -120,6 +120,8 @@ export interface Secret {
   visibility?: string | null;
   /** Set when only the Keylo app may show it: agents, the command line and headless vaults can't. */
   appOnly?: AppOnly | null;
+  /** Its tags ("1password" on what came from 1Password). Search finds them ("tag:1password"). */
+  tags?: string[];
 }
 
 export interface AppOnly {

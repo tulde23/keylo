@@ -196,18 +196,18 @@ pub async fn pick_password_export(window: WebviewWindow) -> Option<String> {
         .file()
         .set_parent(&window)
         .set_title("Choose the export from your other password manager")
-        .add_filter("Password export (CSV, or Bitwarden JSON)", &["csv", "json"])
+        .add_filter("Password export (CSV, Bitwarden JSON or 1Password 1PUX)", &["csv", "json", "1pux"])
         .blocking_pick_file()
         .and_then(|p| p.into_path().ok())
         .map(|p| p.display().to_string())
 }
 
-/// The app a CSV (or Bitwarden JSON) was exported from, if it's a password export (for the Import
-/// panel to offer it).
+/// The app a CSV (or Bitwarden JSON, or 1Password 1PUX) was exported from, if it's a password export
+/// (for the Import panel to offer it).
 #[tauri::command]
 pub async fn password_export_format(path: String) -> Option<String> {
     let path = PathBuf::from(path);
-    let is_export = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("csv") || e.eq_ignore_ascii_case("json"));
+    let is_export = path.extension().is_some_and(|e| ["csv", "json", "1pux"].iter().any(|x| e.eq_ignore_ascii_case(x)));
     if !is_export {
         return None;
     }

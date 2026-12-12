@@ -243,6 +243,17 @@ export default function DetailScreen() {
           </View>
         )}
 
+        {s.tags.length > 0 && (
+          <View style={{ gap: 6 }} accessibilityLabel={`Tags: ${s.tags.join(', ')}`}>
+            <Text style={[styles.label, { color: t.muted, marginLeft: 4 }]}>Tags</Text>
+            <View style={styles.tags}>
+              {s.tags.map((tag) => (
+                <Text key={tag} style={[styles.tag, { color: t.accent, backgroundColor: t.accentSoft }]}>{tag}</Text>
+              ))}
+            </View>
+          </View>
+        )}
+
         <Group title="LOOK">
           <Row first icon="palette" label="Icon and color" value={style?.icon || style?.color ? 'Its own' : 'Default'} onPress={() => setStyling(true)} testID="detail-style" />
         </Group>
@@ -351,6 +362,8 @@ const styles = StyleSheet.create({
   masked: { letterSpacing: 2 },
   mono: { fontFamily: 'monospace', fontSize: 14 },
   code: { fontSize: 28, fontWeight: '600', letterSpacing: 2, fontVariant: ['tabular-nums'] },
+  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  tag: { fontSize: 13, fontWeight: '600', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, overflow: 'hidden' },
   photoRow: { flexDirection: 'row', gap: 10 },
   photoSlot: { flex: 1, maxWidth: '50%', gap: 4 },
   photoCard: { aspectRatio: 85.6 / 54, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },

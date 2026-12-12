@@ -25,7 +25,7 @@ function readFolders(): { folders: FolderRow[]; total: number } {
   }
 }
 
-export default function FolderField({ value, onChange, testID = 'folder' }: { value: string; onChange: (folder: string) => void; testID?: string }) {
+export default function FolderField({ value, onChange, testID = 'folder', placeholder = 'No folder' }: { value: string; onChange: (folder: string) => void; testID?: string; placeholder?: string }) {
   const t = useTheme();
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<{ folders: FolderRow[]; total: number }>({ folders: [], total: 0 });
@@ -46,7 +46,7 @@ export default function FolderField({ value, onChange, testID = 'folder' }: { va
         style={({ pressed }) => [styles.field, { backgroundColor: pressed ? t.accentSoft : t.surface, borderColor: t.border }]}
       >
         <Icon name="folder" size={18} color={t.muted} />
-        <Text style={{ flex: 1, fontSize: 16, color: value ? t.text : t.muted }} numberOfLines={1}>{value || 'No folder'}</Text>
+        <Text style={{ flex: 1, fontSize: 16, color: value ? t.text : t.muted }} numberOfLines={1}>{value || placeholder}</Text>
         <Icon name="chevronDown" color={t.muted} />
       </Pressable>
       <FolderSheet

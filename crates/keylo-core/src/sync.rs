@@ -1417,6 +1417,9 @@ struct SecretPayload {
     /// The secret's own app-only choice ("app" or "agents"); absent follows its type.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     visibility: Option<String>,
+    /// Its tags. Absent when it has none, so a secret without tags has the digest it always had.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    tags: Vec<String>,
 }
 
 impl Drop for SecretPayload {
@@ -2220,6 +2223,7 @@ fn backup_copies(dev: &Device, t: &trust::Trust, epoch: u64, copies: &BTreeMap<S
             egress: p.egress.clone(),
             commands: p.commands.clone(),
             visibility: p.visibility.clone(),
+            tags: p.tags.clone(),
         });
     }
     if secrets.is_empty() {
@@ -2413,6 +2417,7 @@ fn local_secret(dev: &Device, key: &[u8], info: crate::secrets::SecretInfo) -> R
         egress: stored.egress,
         commands: stored.commands,
         visibility: stored.visibility,
+        tags: info.tags.clone(),
     };
     let k = secret_key(&info.name);
     let canonical = Zeroizing::new(serde_json::to_vec(&payload).unwrap());
@@ -2655,6 +2660,7 @@ fn draft_of(p: &SecretPayload) -> Result<SecretDraft> {
         egress: Some(p.egress.clone()),
         commands: Some(p.commands.clone()),
         visibility: Some(p.visibility.clone().unwrap_or_default()),
+        tags: Some(p.tags.clone()),
     })
 }
 
@@ -3850,6 +3856,7 @@ mod tests {
     /// A record for a new secret `dev/<leaf>` made by `dev`, at `version`.
     fn forged_secret(dev: &Device, key: &[u8], leaf: &str, version: u64) -> Record {
         let secret = SecretPayload {
+            tags: Vec::new(),
             name: leaf.into(),
             value: base64::engine::general_purpose::STANDARD.encode(b"evil"),
             category: Some("dev".into()),

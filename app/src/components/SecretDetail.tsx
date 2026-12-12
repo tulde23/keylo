@@ -397,6 +397,12 @@ export default function SecretDetail(props: {
             <dd><span className="field-value multiline">{secret.notes}</span></dd>
           </div>
         )}
+        {!!secret.tags?.length && (
+          <div className="field-row">
+            <dt>Tags</dt>
+            <dd><span className="field-value">{secret.tags.join(", ")}</span></dd>
+          </div>
+        )}
       </dl>
 
       {photos.length > 0 && (

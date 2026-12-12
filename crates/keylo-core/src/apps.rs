@@ -252,6 +252,7 @@ mod tests {
 
     fn info(name: &str, category: Option<&str>, commands: &[&str]) -> SecretInfo {
         SecretInfo {
+            tags: Vec::new(),
             visibility: None,
             name: name.into(),
             category: category.map(str::to_string),

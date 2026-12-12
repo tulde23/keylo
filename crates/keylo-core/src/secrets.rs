@@ -68,6 +68,10 @@ pub struct SecretInfo {
     /// in the end also depends on its folder: see [`crate::visibility::Visibility`].
     #[serde(default)]
     pub visibility: Option<String>,
+    /// Labels for finding and grouping it, beside its folder: "1password" on what was imported from
+    /// 1Password, say. See [`crate::store::normalize_tags`].
+    #[serde(default)]
+    pub tags: Vec<String>,
 }
 
 /// A secret together with its value (wiped when dropped).
@@ -97,6 +101,9 @@ pub struct SecretDraft {
     /// The app-only choice to store: `None` keeps the current one; `Some("app")` or `Some("agents")`
     /// sets it; `Some("")` clears it (follow the type's default). Signed with the rules above.
     pub visibility: Option<String>,
+    /// Tags to store: `None` keeps the secret's current ones; `Some(tags)` replaces them (an empty vec
+    /// clears them).
+    pub tags: Option<Vec<String>>,
 }
 
 impl SecretDraft {
@@ -116,6 +123,7 @@ impl SecretDraft {
             egress: Some(i.egress.clone()),
             commands: Some(i.commands.clone()),
             visibility: Some(i.visibility.clone().unwrap_or_default()),
+            tags: Some(i.tags.clone()),
         }
     }
 }

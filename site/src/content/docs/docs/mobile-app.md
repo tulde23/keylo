@@ -322,9 +322,16 @@ tap a login to set its website yourself.
 
 If Keylo is only on your phone, a backup is how you get your secrets back when you lose it.
 **Settings → Backup** makes one encrypted file with all your secrets, locked with a password you
-choose. Then save it somewhere other than your phone: Files, Google Drive, iCloud Drive or another
-app. It's the same kind of backup as on your computer, so it restores there too. See
-[Backups](/docs/import-export-backup/#backups).
+choose. Then pick where it goes:
+
+- **Save to this phone** (on iPhone and iPad, **Save to Files**) asks you to pick a folder, like
+  Downloads or a folder in Files, and saves the file there.
+- **Share** opens your phone's share sheet: Google Drive, iCloud Drive, email or another app.
+
+Either way it's the same encrypted file. A copy only on your phone is lost with the phone, so keep
+one somewhere else too. After you make a backup, Keylo shows it under **The backup you just made**,
+so you can save or share it again. It's the same kind of backup as on your computer, so it restores
+there too. See [Backups](/docs/import-export-backup/#backups).
 
 - The password needs at least 10 characters. Keylo can't recover it, so write it down.
 - Making a backup asks for your fingerprint, face or screen lock.
@@ -335,9 +342,18 @@ app. It's the same kind of backup as on your computer, so it restores there too.
 ## Import from another password manager
 
 **Settings → Import from another app** brings in passwords from another app on your phone (see
-[Move between apps](#move-between-apps-on-your-phone)), or a CSV export from 1Password, Bitwarden, LastPass,
-KeePassXC, Apple Passwords, Chrome, Edge, Brave or Firefox. Choose a folder to put them in, choose the
-file, check the list, then import. Keylo checks each item against your vault by site, username and
+[Move between apps](#move-between-apps-on-your-phone)), or an export file from 1Password, Bitwarden, LastPass,
+KeePassXC, Apple Passwords, Chrome, Edge, Brave or Firefox. Choose the file, check the list, then
+import.
+
+- Items keep the export's folders. From 1Password, export as **1PUX**: each vault becomes a folder,
+  and cards, notes and other items keep their kind.
+- If the export has no folders, logins go in a folder for their kind of site, like Banking or Email.
+  To put everything without a folder in one place instead, choose a folder before you pick the file.
+- Everything you import is tagged with where it came from, like `1password`. A secret's tags show
+  on its page. Search for `tag:1password` to find them all.
+
+Keylo checks each item against your vault by site, username and
 value, not just the name. What you already have is skipped, even under another name. A login for
 another account is added under a clearer name, never over yours. If a login has a different password,
 yours stays unless you choose to replace it; then your old password is kept in its earlier passwords. See [Import from another password manager](/docs/import-export-backup/#import-from-another-password-manager)

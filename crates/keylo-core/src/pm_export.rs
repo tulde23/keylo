@@ -279,6 +279,7 @@ mod tests {
 
     fn info(name: &str, type_id: Option<&str>, fields: &[(&str, &str)]) -> SecretInfo {
         SecretInfo {
+            tags: Vec::new(),
             visibility: None,
             name: name.into(),
             category: Some("Work".into()),

@@ -23,7 +23,7 @@ matches the current release.
 keylo list [search...] [--category C] [--json]
 ```
 
-List secrets, best match first. Search matches name, website, username, notes and fields; case, spaces and punctuation don't matter, nicknames (amex, bofa) and small typos still find it (type:login, cat:dev narrow it)
+List secrets, best match first. Search matches name, website, username, notes and fields; case, spaces and punctuation don't matter, nicknames (amex, bofa) and small typos still find it (type:login, cat:dev, tag:1password narrow it)
 
 ### `keylo categories`
 

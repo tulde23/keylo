@@ -233,6 +233,8 @@ pub struct SecretSummary {
     /// Why only the Keylo app shows it (agents, the command line and servers can't), if it's app only.
     /// The phone is the Keylo app, so it shows these; this is for a badge.
     pub app_only: Option<String>,
+    /// Its tags ("1password" on what came from 1Password). Search finds them too ("tag:1password").
+    pub tags: Vec<String>,
 }
 
 /// One field of a secret. Non-secret fields carry their value; secret fields only whether they're set.
@@ -420,7 +422,7 @@ impl Vault {
 
     /// Secrets matching every word of `query`, best first (Keylo's forgiving search,
     /// keylo_core::search: name, folder, website, username, notes, type, non-secret fields; never
-    /// values; nicknames like "amex" and small typos count; "type:login" and "cat:work" narrow), in
+    /// values; nicknames like "amex" and small typos count; "type:login", "cat:work" and "tag:1password" narrow), in
     /// `folder` or any folder under it. Without a query, every secret by path.
     pub fn search(&self, query: Option<String>, folder: Option<String>) -> Result<Vec<SecretSummary>> {
         ensure_unlocked()?;
@@ -717,6 +719,7 @@ fn summary(s: &SecretInfo, types: &[SecretTypeDefinition], folders: &[CategorySu
         secret_changed_ms: s.secret_changed_at.map(|d| d.timestamp_millis()),
         last_used_ms: s.last_used_at.map(|d| d.timestamp_millis()),
         app_only: visibility.app_only(s).map(|r| keylo_core::visibility::explain(&r)),
+        tags: s.tags.clone(),
     }
 }
 

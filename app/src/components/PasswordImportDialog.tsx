@@ -24,7 +24,7 @@ const CHOICE_LABEL: Record<ImportChoice, string> = {
 };
 
 /**
- * Import another password manager's CSV export (Chrome, Edge, Firefox, Bitwarden, 1Password,
+ * Import another password manager's export (Chrome, Edge, Firefox, Bitwarden, 1Password (CSV or 1PUX),
  * LastPass, KeePassXC, Apple Passwords). Keylo checks every row against the vault first, the way
  * Doctor matches (site and username, or the value; never just the name), and you review it: new,
  * already have, a different password, another account with a name you use, or a duplicate inside
@@ -142,7 +142,9 @@ export default function PasswordImportDialog({ initialPath, categories, run, onC
           Export your passwords as CSV from Chrome, Edge, Firefox, Bitwarden, 1Password, LastPass, KeePassXC or Apple Passwords,
           then choose the file. Logins keep their website, username, notes and one-time codes, and their folders.
           An export with no folders (like Chrome's) can be organized into folders by kind of site.
+          From 1Password, export as <strong>1PUX</strong> to keep your vaults as folders and your cards, notes and other items as they are.
           To bring your passkeys from Bitwarden too, export as <strong>JSON</strong> (not the encrypted kind).
+          Everything you import is tagged with where it came from (like <span className="mono">1password</span>).
         </p>
       )}
       <div className="import-pick">

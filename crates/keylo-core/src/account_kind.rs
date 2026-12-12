@@ -712,6 +712,7 @@ pub(crate) mod tests {
             fields.insert("url".to_string(), u.to_string());
         }
         SecretInfo {
+            tags: Vec::new(),
             name: name.into(),
             category: crate::category::parent(name).map(str::to_string),
             username: username.map(str::to_string),

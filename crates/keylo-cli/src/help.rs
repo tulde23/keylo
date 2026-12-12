@@ -27,7 +27,7 @@ const SECTIONS: &[Section] = &[
     Section {
         title: "SECRETS",
         entries: &[
-            e("list", "[search...] [--category C] [--json]", "List secrets, best match first. Search matches name, website, username, notes and fields; case, spaces and punctuation don't matter, nicknames (amex, bofa) and small typos still find it (type:login, cat:dev narrow it)"),
+            e("list", "[search...] [--category C] [--json]", "List secrets, best match first. Search matches name, website, username, notes and fields; case, spaces and punctuation don't matter, nicknames (amex, bofa) and small typos still find it (type:login, cat:dev, tag:1password narrow it)"),
             e("categories", "", "List categories with counts"),
             e("services", "[filter]", "List known services and their egress hosts (GitHub, Stripe, AWS…), for use with --service / --allow-service."),
             e("folder allow", "PATH RULE... | --service ID... | --clear", "Egress allowlist for a whole folder: limits every secret in it (and its subfolders) to the listed sites. --service fills in a known service's hosts. 'keylo folder show PATH' prints what applies."),

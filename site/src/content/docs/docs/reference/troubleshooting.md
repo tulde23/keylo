@@ -21,6 +21,7 @@ Start with these two commands:
 | A synced secret has a conflict | Choose **Resolve** on the banner and pick a version. |
 | The mobile app says Google Drive sign-in isn't set up | This build of the mobile app can't use Google Drive yet. On iPhone, choose the folder in Files instead. |
 | The mobile app won't unlock | Keylo needs a screen lock. Set a PIN, pattern, password or passcode in your device's settings. |
+| Android: the Unlock button keeps spinning | Update Keylo. Older versions could wait for a fingerprint prompt that Android never showed after the app came back from the background. Now Keylo asks only when it's on screen, and a tap on **Unlock** always asks again. |
 | "1Password CLI (op) isn't installed" or "isn't signed in" | Install `op`, then turn on **Integrate with 1Password CLI** in the 1Password app. |
 | AWS: "no region chosen" | Pass `--region`, set one (`keylo provider set aws region …`), or give your profile a region. |
 | AWS: credentials expired | `aws sso login --profile NAME`. |
