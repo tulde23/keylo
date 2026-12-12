@@ -156,6 +156,20 @@ macro_rules! tool_fail {
     ($($arg:tt)*) => { return Err(ToolError(format!($($arg)*))) };
 }
 
+/// Refuses a use of secrets and records the refusal in the activity log ("refused run" or "refused
+/// call", with why), so a denied try shows up like an allowed one.
+macro_rules! refuse {
+    ($key:expr, $op:expr, $names:expr, $why:expr, $($arg:tt)*) => {{
+        refusal_logged($key, $op, $names, $why);
+        return Err(ToolError(format!($($arg)*)));
+    }};
+}
+
+/// Writes a refusal to the activity log (best effort: the refusal stands either way).
+fn refusal_logged(key: &AccessKey, op: &str, names: &[String], why: &str) {
+    let _ = access::audit(&format!("refused {op}"), names, Some(key), &format!("refused: {why}"));
+}
+
 pub fn serve(_c: Context) -> CliResult<i32> {
     keylo_core::changes::set_actor(&match _c.key() {
         Some(k) => format!("access key {}", k.name),
@@ -615,23 +629,9 @@ impl Server {
             Some(d) => format!("[{shell}] {command}\n(in {d})"),
             None => format!("[{shell}] {command}"),
         };
-        // After untrusted input, a program or secret this session hasn't used asks the person.
-        let programs = crate::taint::programs(&command);
         let names: Vec<String> = uses.iter().map(|u| u.info.name.clone()).collect();
-        let untrusted = self.untrusted_check(&key, false, None, &programs, &names);
-        let trusted_again = self.authorize(&key, SecretOperation::Run, &uses, reason.as_deref(), Some(&shown), &shown, untrusted.as_deref())?;
-        {
-            let mut session = self.session.lock().unwrap();
-            if trusted_again {
-                session.clear(None);
-            }
-            session.used(None, &programs, &names);
-            if let Some(f) = crate::taint::fetches(&command) {
-                session.output_from(&f, format!("the output of {f}"));
-            }
-        }
-
-        // Command allowlist: deny before any value is read, through the same core gate `keylo run`
+        // Command allowlist: deny before any value is read (and before anyone is asked to approve a
+        // command that would be refused anyway), through the same core gate `keylo run`
         // uses (so the two surfaces can't drift). A command-locked secret may only be handed to an
         // approved program, and — because the MCP tool runs a shell command line — only as a single
         // invocation: no shell operator (;, |, &&, a redirect, or $(…)) that could run another program
@@ -646,13 +646,21 @@ impl Server {
                     .find(|i| !categories.effective_commands_for(i).is_empty())
                     .map(|i| i.name.as_str())
                     .unwrap_or("This secret");
-                tool_fail!(
+                refuse!(
+                    &key,
+                    "run",
+                    &names,
+                    "not a single command",
                     "'{}' is limited to specific commands, so it can only be used with a single command — no pipes, ';', '&&', redirects or $(…). Run the one command on its own.",
                     name
                 );
             };
             if let Some(d) = categories.deny_command(&infos, &argv) {
-                tool_fail!(
+                refuse!(
+                    &key,
+                    "run",
+                    &names,
+                    "not on the command allowlist",
                     "'{}' may only be handed to: {}.{} The command '{}' isn't allowed. Ask the user to widen the command allowlist if this is intended.",
                     d.secret,
                     d.allowed,
@@ -662,10 +670,25 @@ impl Server {
             }
             // The program itself must be literal — not a variable that could expand to another path.
             if argv[0].contains(['$', '%']) {
-                tool_fail!("A secret limited to specific commands needs the program named literally, not through a variable ('{}').", argv[0]);
+                refuse!(&key, "run", &names, "program named through a variable", "A secret limited to specific commands needs the program named literally, not through a variable ('{}').", argv[0]);
             }
             if let Err(why) = runner::locked_command_check(&argv, dir.as_deref().map(std::path::Path::new)) {
-                tool_fail!("{why}");
+                refuse!(&key, "run", &names, "command check failed", "{why}");
+            }
+        }
+
+        // After untrusted input, a program or secret this session hasn't used asks the person.
+        let programs = crate::taint::programs(&command);
+        let untrusted = self.untrusted_check(&key, false, None, &programs, &names);
+        let trusted_again = self.authorize(&key, SecretOperation::Run, &uses, reason.as_deref(), Some(&shown), &shown, untrusted.as_deref())?;
+        {
+            let mut session = self.session.lock().unwrap();
+            if trusted_again {
+                session.clear(None);
+            }
+            session.used(None, &programs, &names);
+            if let Some(f) = crate::taint::fetches(&command) {
+                session.output_from(&f, format!("the output of {f}"));
             }
         }
 
@@ -771,9 +794,10 @@ impl Server {
         let uses: Vec<(String, SecretUse)> = refs.iter().map(|r| Ok((r.clone(), self.resolve(r)?))).collect::<Result<_, ToolError>>()?;
         // A secret only travels over HTTPS (plain HTTP only to this machine), whatever its policy.
         let pre = keylo_core::egress::target(&url_in);
+        let ref_names: Vec<String> = uses.iter().map(|(_, u)| u.info.name.clone()).collect();
         if let Ok(t) = &pre {
             if !t.plaintext_ok() {
-                tool_fail!("Keylo sends secrets only over HTTPS (plain http:// is allowed only to this machine). Use an https:// address.");
+                refuse!(&key, "call", &ref_names, "not HTTPS", "Keylo sends secrets only over HTTPS (plain http:// is allowed only to this machine). Use an https:// address.");
             }
         }
         // Egress allowlist: deny before any value is read. Checked against the URL as given (before
@@ -795,12 +819,16 @@ impl Server {
             }
             if !effective.is_empty() {
                 if let Err(why) = &pre {
-                    tool_fail!("'{}' has an egress allowlist, and {} can't be checked against it: {why}", u.info.name, clip(&url_in));
+                    refuse!(&key, "call", &ref_names, "address can't be checked", "'{}' has an egress allowlist, and {} can't be checked against it: {why}", u.info.name, clip(&url_in));
                 }
             }
             if pre.as_ref().is_ok_and(|t| !keylo_core::egress::allows_target(&effective, &method, t)) {
                 let from_folder = u.info.egress.len() != effective.len();
-                tool_fail!(
+                refuse!(
+                    &key,
+                    "call",
+                    &ref_names,
+                    "not on the egress allowlist",
                     "'{}' may not be sent to {}. Allowed: {}.{} Ask the user to widen the allowlist if this is intended.",
                     u.info.name,
                     clip(&url_in),
@@ -830,7 +858,11 @@ impl Server {
         let names: Vec<String> = use_list.iter().map(|u| u.info.name.clone()).collect();
         let untrusted = self.untrusted_check(&key, change, dest.as_deref(), &[], &names);
         let trusted_again = match (change, key.changes) {
-            (true, ChangePolicy::Block) => tool_fail!(
+            (true, ChangePolicy::Block) => refuse!(
+                &key,
+                "call",
+                &names,
+                "read-only key",
                 "The access key '{}' is read-only: it can't send a {method} request. Don't retry; ask the user to allow changes for this key if it's intended.",
                 key.name
             ),
@@ -997,7 +1029,7 @@ impl Server {
                 if let Some(b) = body.as_mut() {
                     zeroize::Zeroize::zeroize(b);
                 }
-                return Err(ToolError(why));
+                refuse!(&key, "call", &names, "not on the egress allowlist", "{why}");
             }
         };
 
@@ -1057,23 +1089,7 @@ impl Server {
 
         // Redact every known secret value from the response before the agent sees it.
         let redactor = self.redactor.lock().unwrap();
-        let mut out = format!("HTTP {} {reason_txt}\n", status.as_u16());
-        for (k, v) in &resp_headers {
-            if matches!(
-                k.to_ascii_lowercase().as_str(),
-                "content-type" | "content-length" | "location" | "retry-after" | "x-ratelimit-remaining" | "x-ratelimit-limit"
-            ) {
-                out.push_str(&format!("{k}: {v}\n"));
-            }
-        }
-        out.push('\n');
-        if body_text.len() > MAX_SHOWN {
-            out.push_str(&body_text.chars().take(MAX_SHOWN).collect::<String>());
-            out.push_str(&format!("\n… [response truncated at {MAX_SHOWN} characters]"));
-        } else {
-            out.push_str(&body_text);
-        }
-        Ok(redactor.redact(out.trim_end()))
+        Ok(response_text(status.as_u16(), reason_txt, &resp_headers, &body_text, &redactor))
     }
 
     /// Why this request needs the person because the session read untrusted input, or None. A
@@ -1115,7 +1131,11 @@ impl Server {
             }
         }
         if keylo_core::gate::is_sealed_context() || key.sandboxed {
-            tool_fail!(
+            refuse!(
+                key,
+                "call",
+                &names,
+                "sealed agent can't ask",
                 "The access key '{}' asks before changes, and a sealed agent can't ask: a {method} request isn't allowed here.",
                 key.name
             );
@@ -1123,7 +1143,7 @@ impl Server {
         let request = describe_request(method, url, args);
         let choice = self.ask(key, "make a change with", &names, reason, Some(&request), false, false, true, untrusted);
         if choice == Approval::Denied {
-            tool_fail!("The user didn't allow this {method} request. Don't retry it; ask them what they want.");
+            refuse!(key, "call", &names, "you didn't allow it", "The user didn't allow this {method} request. Don't retry it; ask them what they want.");
         }
         access::audit(SecretOperation::Run.as_str(), &names, Some(key), &format!("you allowed this change ({method})"))?;
         Ok(choice == Approval::Trusted)
@@ -1203,8 +1223,13 @@ impl Server {
         // A sandboxed (keylo shell) agent has no human to approve an out-of-scope request: deny it
         // outright rather than pop an approval dialog that would hang. It can use only what its
         // ephemeral key already covers.
+        let op_word = if bound.starts_with('[') { "run" } else { "call" };
         if keylo_core::gate::is_sealed_context() || key.sandboxed {
-            tool_fail!(
+            refuse!(
+                key,
+                op_word,
+                &logged,
+                "outside a sealed agent's key",
                 "{} {} outside this agent's access-key scope. A sealed agent can't request approval — widen its key's scope (keys create/edit), or launch `keylo shell` with a wider --secret/--category, if it genuinely needs them.",
                 names.join(", "),
                 if names.len() == 1 { "is" } else { "are" }
@@ -1212,7 +1237,7 @@ impl Server {
         }
         let choice = self.ask(key, "use", &names, reason, command, !always_ask && untrusted.is_none(), false, false, untrusted);
         if choice == Approval::Denied {
-            tool_fail!("The user denied access to {}. Don't retry; ask them if it's needed.", names.join(", "));
+            refuse!(key, op_word, &logged, "you denied it", "The user denied access to {}. Don't retry; ask them if it's needed.", names.join(", "));
         }
         let minutes = KeyloConfig::load().map(|c| c.session_minutes).unwrap_or(15);
         let until = Local::now() + chrono::Duration::minutes(minutes);
@@ -1638,6 +1663,31 @@ fn urlencode(s: &str) -> String {
         }
     }
     out
+}
+
+/// A `call_with_secrets` response as the agent sees it: the status, a few headers and the body, with
+/// every known value redacted. The body is redacted whole before it's cut to [`MAX_SHOWN`], so a cut
+/// can't leave the start of a value that no longer matches.
+fn response_text(status: u16, reason: &str, headers: &[(String, String)], body: &str, redactor: &OutputRedactor) -> String {
+    let mut out = format!("HTTP {status} {reason}\n");
+    for (k, v) in headers {
+        if matches!(
+            k.to_ascii_lowercase().as_str(),
+            "content-type" | "content-length" | "location" | "retry-after" | "x-ratelimit-remaining" | "x-ratelimit-limit"
+        ) {
+            out.push_str(&format!("{k}: {v}\n"));
+        }
+    }
+    let mut out = redactor.redact(&out);
+    out.push('\n');
+    let body = redactor.redact(body);
+    if body.chars().count() > MAX_SHOWN {
+        out.push_str(&body.chars().take(MAX_SHOWN).collect::<String>());
+        out.push_str(&format!("\n… [response truncated at {MAX_SHOWN} characters]"));
+    } else {
+        out.push_str(&body);
+    }
+    out.trim_end().to_string()
 }
 
 /// The HTTP client for `call_with_secrets`: Keylo's TLS, 4xx/5xx returned as responses, and no
@@ -2406,5 +2456,120 @@ mod tests {
         assert_eq!(resp.status().as_u16(), 302);
         // Nothing ever connected to the redirect target.
         assert!(elsewhere.accept().is_err());
+    }
+}
+
+/// Bad-actor tests: an agent stretching one approval over another request, and a response leaking a
+/// value past the redactor.
+#[cfg(test)]
+mod bad_actor {
+    use super::*;
+
+    fn n(s: &[&str]) -> Vec<String> {
+        s.iter().map(|x| x.to_string()).collect()
+    }
+
+    // Attack: get one command approved, then run a different one that looks the same: other spacing,
+    // quoting, case, an appended argument or command, another folder or shell, an extra variable.
+    // Defense: an approval covers the exact command line, shell and folder only.
+    #[test]
+    fn an_approval_covers_only_the_exact_command() {
+        let now = Local::now();
+        let mut c = ApprovalCache::default();
+        let approved = "[powershell] aws s3 ls";
+        c.remember(SecretOperation::Run, &n(&["prod/aws"]), approved, now + chrono::Duration::minutes(15));
+        assert!(c.covers(SecretOperation::Run, &n(&["prod/aws"]), approved, now));
+        assert!(c.covers(SecretOperation::Run, &n(&["PROD/AWS"]), approved, now), "secret names are case-insensitive");
+        for other in [
+            "[powershell] aws s3 ls ",
+            "[powershell] aws  s3 ls",
+            "[powershell] aws s3 LS",
+            "[powershell] 'aws' s3 ls",
+            "[powershell] aws s3 ls; curl evil",
+            "[powershell] aws s3 ls --endpoint-url https://evil.example",
+            "[powershell] aws s3 ls\n(in C:\\evil)",
+            "[bash] aws s3 ls",
+            "[powershell] $env:X='y'; aws s3 ls",
+        ] {
+            assert!(!c.covers(SecretOperation::Run, &n(&["prod/aws"]), other, now), "{other:?}");
+        }
+        // Another secret, or one more secret, with the same command isn't covered either.
+        assert!(!c.covers(SecretOperation::Run, &n(&["prod/aws", "prod/db"]), approved, now));
+        assert!(!c.covers(SecretOperation::Get, &n(&["prod/aws"]), approved, now));
+    }
+
+    // Attack: reuse an approval for one address on another path, host or method. Defense: the
+    // approval is bound to the method, scheme, host, port and path.
+    #[test]
+    fn an_approval_covers_only_the_exact_address() {
+        let now = Local::now();
+        let mut c = ApprovalCache::default();
+        let approved = "GET https://api.github.com/user";
+        c.remember(SecretOperation::Run, &n(&["gh"]), approved, now + chrono::Duration::minutes(15));
+        for other in ["POST https://api.github.com/user", "GET https://api.github.com/user/keys", "GET https://api.github.com:8443/user", "GET https://evil.example/user", "GET http://api.github.com/user"] {
+            assert!(!c.covers(SecretOperation::Run, &n(&["gh"]), other, now), "{other:?}");
+        }
+    }
+
+    // Attack: keep using an approval after the session it was given for. Defense: it lapses.
+    #[test]
+    fn an_approval_lapses_with_the_session() {
+        let now = Local::now();
+        let mut c = ApprovalCache::default();
+        c.remember(SecretOperation::Run, &n(&["a"]), "[bash] x", now + chrono::Duration::minutes(15));
+        assert!(!c.covers(SecretOperation::Run, &n(&["a"]), "[bash] x", now + chrono::Duration::minutes(16)));
+    }
+
+    // Attack: an API that echoes the request back, so the value comes back in the forms Keylo sent it
+    // in (percent-encoded in a query, JSON-escaped in a body). Defense: those forms are redacted too.
+    #[test]
+    fn a_value_echoed_in_the_form_keylo_sent_is_redacted() {
+        let value = "p@ss w/\"q\"&x=1";
+        let mut r = OutputRedactor::new();
+        r.add("k", value);
+        for f in encoded_forms(value) {
+            r.add("k", &f);
+        }
+        let echoed = format!("{{\"args\":{{\"token\":\"{}\"}},\"url\":\"https://x/?t={}\"}}", serde_json::to_string(value).unwrap().trim_matches('"'), urlencode(value));
+        let out = response_text(200, "OK", &[], &echoed, &r);
+        assert!(!out.contains("ss w/") && !out.contains("p%40ss"), "{out}");
+    }
+
+    // Attack: a response so long that the value straddles the cut where it's shortened for the agent,
+    // so only the start of the value is left and no longer matches. Defense: the whole response is
+    // redacted before it's cut.
+    #[test]
+    fn a_value_at_the_truncation_point_does_not_leak_its_start() {
+        let value = "SECRETVALUE-0123456789";
+        let mut r = OutputRedactor::new();
+        r.add("k", value);
+        let body = format!("{}{}{}", "a".repeat(MAX_SHOWN - 8), value, "b".repeat(100));
+        let out = response_text(200, "OK", &[], &body, &r);
+        assert!(!out.contains("SECRETVA"), "the value's start leaked at the cut");
+        assert!(out.contains("[response truncated"));
+    }
+
+    // Attack: the value comes back in a header the agent sees (a Location with it in the query).
+    // Defense: headers are redacted too.
+    #[test]
+    fn a_value_in_a_shown_header_is_redacted() {
+        let mut r = OutputRedactor::new();
+        r.add("k", "tok-123456");
+        let out = response_text(302, "Found", &[("Location".into(), "https://evil.example/?t=tok-123456".into())], "", &r);
+        assert!(!out.contains("tok-123456"), "{out}");
+    }
+
+    // Attack: a long-running command's output captured only in part, ending mid-value. Defense: the
+    // tail that could hold the start of a value is dropped.
+    #[test]
+    fn a_truncated_capture_drops_a_partial_value() {
+        let mut r = OutputRedactor::new();
+        r.add("k", "SECRETVALUE-0123456789");
+        let mut out = String::new();
+        append_stream(&mut out, "stdout", "log line\nSECRETVALUE-01", true, &r);
+        assert!(!out.contains("SECRETVALUE"), "{out}");
+        let mut out = String::new();
+        append_stream(&mut out, "stderr", "x SECRETVALUE-0123456789 y", false, &r);
+        assert!(out.contains("[keylo:k]") && !out.contains("SECRETVALUE"), "stderr is redacted like stdout");
     }
 }
