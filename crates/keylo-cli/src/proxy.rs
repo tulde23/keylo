@@ -726,15 +726,18 @@ mod bad_actor {
             for v in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"] {
                 cmd.env(v, proxy.proxy_url());
             }
-            cmd.env("NODE_USE_ENV_PROXY", "1").env("GIT_TERMINAL_PROMPT", "0");
-            cmd.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+            cmd.env("NODE_USE_ENV_PROXY", "1").env("GIT_TERMINAL_PROMPT", "0").current_dir(std::env::temp_dir());
+            cmd.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped());
             let mut child = cmd.spawn().unwrap();
             // Through the proxy, a plain-HTTP request arrives in absolute form ("GET http://…");
             // a client that skipped the proxy would send "GET / HTTP/1.1".
             let head = rx.recv_timeout(Duration::from_secs(20)).unwrap_or_default();
             let reached = head.split_whitespace().nth(1).is_some_and(|t| t.starts_with("http://"));
             let _ = child.kill();
-            let _ = child.wait();
+            let out = child.wait_with_output().map(|o| String::from_utf8_lossy(&o.stderr).into_owned()).unwrap_or_default();
+            if !reached {
+                println!("    {}", out.lines().rev().take(3).collect::<Vec<_>>().join(" / "));
+            }
             println!("{program:8} {:?}: {}", args.first().unwrap_or(&""), if reached { "sent the token (reached the server through the proxy)" } else { "did NOT go through the proxy" });
         }
     }

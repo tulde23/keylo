@@ -1200,7 +1200,7 @@ impl Organizer {
 
 /// A folder, group or tag as a category: KeePass "Root/Work/Cloud" → "Cloud"; "Root" alone → none.
 fn clean_category(folder: &str) -> Option<String> {
-    let last = folder.split(['/', '\\']).map(str::trim).filter(|p| !p.is_empty() && *p != "." && *p != "..").next_back()?;
+    let last = folder.split(['/', '\\']).map(str::trim).rfind(|p| !p.is_empty() && *p != "." && *p != "..")?;
     if last.eq_ignore_ascii_case("root") {
         return None;
     }
