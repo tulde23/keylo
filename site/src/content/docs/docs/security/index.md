@@ -55,8 +55,11 @@ cloud account, a lost paired device and more), what stops them and what's left, 
 
 ## What Keylo protects against
 
-- **Values reaching an agent.** No MCP tool returns a value. Access keys are use-only. Values that
-  show up in output or a response are replaced with `[keylo:name]`.
+- **Values reaching an agent.** No MCP tool returns a value. Access keys are use-only: the value goes
+  to the command (as an environment variable or a temp file) or the web request, not to the agent.
+  Values that show up in output or a response are replaced with `[keylo:name]`. This matches exact
+  values and the encodings Keylo writes, so a program that changes a value can get it past (see
+  [known limits](/docs/security/attack-vectors/#known-limits)).
 - **Agents using secrets they shouldn't.** Access keys cover chosen secrets; anything else needs your
   approval. "Always ask" environments need it every time.
 - **Secrets going to the wrong place.** Egress and command rules are checked before the value is read.
@@ -89,7 +92,8 @@ download an icon from an address you paste, for sync on Android (Google Drive), 
 
 ## How the code is checked
 
-Every change to Keylo, and every week even without changes, runs these checks in public on GitHub:
+These checks run in public on GitHub. While a lot is changing, they're started by hand rather than
+on every change; each results page shows when it last ran.
 
 - **Dependencies:** [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) checks every Rust
   library against the [RustSec](https://rustsec.org) advisory database, and only allows known open
@@ -106,6 +110,20 @@ reason it doesn't affect Keylo, in
 [`deny.toml`](https://github.com/tulde23/keylo/blob/main/deny.toml) and
 [`osv-scanner.toml`](https://github.com/tulde23/keylo/blob/main/osv-scanner.toml). The results are
 on the [security checks](https://github.com/tulde23/keylo/actions/workflows/security.yml) page.
+
+## How releases are built
+
+Releases are built and published by a public GitHub workflow, from a commit on `main`:
+
+- **Pinned tools.** Every GitHub Action the workflows use is pinned to an exact commit.
+- **Locked dependencies.** Builds use exactly the library versions in the committed lockfiles, and
+  JavaScript packages install without running their install scripts.
+- **Provenance and SBOMs.** Every release file gets a signed build provenance attestation, and each
+  release lists its dependencies as CycloneDX SBOMs.
+- **Signing.** The macOS app is signed and notarized, and updates are signed with Keylo's update key.
+  The Windows installer isn't code-signed yet.
+
+To check a file you downloaded, see [Verify a download](/docs/install/#verify-a-download).
 
 ## Reporting a problem
 

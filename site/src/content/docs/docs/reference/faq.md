@@ -27,7 +27,9 @@ No. There's no analytics, tracking or crash reporting. See [Privacy](/privacy/).
 
 A password manager keeps secrets safe from people, but its job ends when it hands you the value.
 Once a value is in an AI agent's context, it has leaked, however carefully it was stored. Keylo is a
-password manager that also lets agents **use** secrets without ever **receiving** them.
+password manager that also lets agents **use** secrets without Keylo **handing** them the values:
+the value goes to the command or request, and is hidden in what comes back (see the
+[known limits](/docs/security/attack-vectors/#known-limits)).
 
 ## How is it different from tools that inject secrets?
 

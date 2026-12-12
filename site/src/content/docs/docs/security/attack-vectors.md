@@ -361,6 +361,14 @@ Everything Keylo doesn't stop today, in one place:
 - **The same-user ceiling.** While unlocked, a program running as you can use any secret without
   rules, and can hide the signs that it's an agent.
 - **Admin or root malware** beats every app, Keylo included.
+- **A command that uses a secret has the value.** Keylo passes it as an environment variable or a
+  temp file, so the program can do anything with it. Redaction hides exact values, and the
+  encodings Keylo itself writes, in what comes back. A value the program changes (base64, reversed,
+  hashed), writes to a file, or sends somewhere else gets past it, and values under 4 characters
+  aren't hidden. [Command rules](/docs/egress-and-command-rules/) limit which programs get a value.
+- **The Windows installer isn't code-signed yet.** Check it with its
+  [checksum or attestation](/docs/install/#verify-a-download). The macOS app and all in-app updates
+  are signed.
 - **`keylo shell` on Windows** has no file isolation, a cooperative network limit, and doesn't
   contain programs started through Task Scheduler, WMI or COM.
 - **Inside `keylo shell`, site rules are whole sites.** The proxy can't see inside HTTPS, so path

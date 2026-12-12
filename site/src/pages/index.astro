@@ -30,7 +30,7 @@ const platforms = [
 ] as const;
 const title = 'Keylo: secrets for you, access for your agents';
 const description =
-  'Keylo is a password manager and a locked-down vault: your logins, passkeys, API keys, tokens and private files. Your AI agents get controlled access: you decide which secrets each may use, where it may send them and which commands may touch them. They never see the values, and every use is on the record.';
+  'Keylo is a password manager and a locked-down vault: your logins, passkeys, API keys, tokens and private files. Your AI agents get controlled access: you decide which secrets each may use, where it may send them and which commands may touch them. Keylo hands the values to the command or request, not to the agent, and every use is on the record.';
 
 const yours = [
   { h: 'Fills in your browser', p: 'Chrome, Edge, Brave and Safari. Only on the site a login is saved for, and only when you click.' },
@@ -50,7 +50,7 @@ const rows = [
 
 const checks = [
   { h: 'Its own key', p: 'Each agent gets its own key, and it only opens the folders and secrets you pick.', no: "No if it's not on the agent's key" },
-  { h: 'Use, never see', p: 'An agent can run a command or call a website with a secret, but it never gets the secret itself.', no: 'No to showing the secret, always' },
+  { h: 'Use, never see', p: 'An agent can run a command or call a website with a secret. The value goes to that command or request, not to the agent, and is hidden in what comes back.', no: 'No to showing the secret, always' },
   { h: 'Only your sites', p: 'A secret only goes to the websites you list for it, or for its folder.', no: 'No to any other site' },
   { h: 'Only your tools', p: 'Limit a secret to tools like aws or git. Keylo starts them itself, so nothing can be tacked on.', no: 'No to any other tool' },
   { h: 'You approve', p: "Anything outside the agent's key, and anything that touches production, asks for your fingerprint, face or password.", no: 'No unless you approve' },
@@ -106,7 +106,7 @@ const log = [
   <div class="wrap hero">
     <div class="hero-copy">
       <h1>Secrets for you. Access for your agents.</h1>
-      <p class="lead">Keylo is a password manager and a locked-down vault: your logins, passkeys, API keys, tokens and private files, on your computer and phone. Your AI agents get controlled access. They use your secrets but never see them, and every use is on the record.</p>
+      <p class="lead">Keylo is a password manager and a locked-down vault: your logins, passkeys, API keys, tokens and private files, on your computer and phone. Your AI agents get controlled access. They use your secrets without the values passing through them, and every use is on the record.</p>
       <div class="ctas">
         <a href="/download/windows" data-detect class="btn primary lg"><OsGlyph os="windows" /><span>Download for Windows</span></a>
         <a href="#control" class="btn ghost lg">How agents use it</a>
@@ -396,7 +396,7 @@ keylo headless publish --to ./keylo</pre>
     <div class="g3">
       <div class="rule"><h3>Locked on your device</h3><p>Your secrets are encrypted, and the key stays with your computer or phone: Windows Hello, the Mac Keychain, your Linux keyring, or your phone's secure chip.</p></div>
       <div class="rule"><h3>No, unless you said yes</h3><p>No rule, a rule changed outside Keylo, or a site that isn't on your list: the answer is no.</p></div>
-      <div class="rule"><h3>Honest about its limits</h3><p>A program you give a secret to can still misuse it, and so can malware already running as you while Keylo is unlocked. Keylo limits which programs and sites get your secrets.</p></div>
+      <div class="rule"><h3>Honest about its limits</h3><p>A program you give a secret to can still misuse it, and so can malware already running as you while Keylo is unlocked. Keylo limits which programs and sites get your secrets. <a href="/docs/security/attack-vectors/#known-limits">See the known limits.</a></p></div>
     </div>
     <a href="/docs/security/" class="more">How Keylo keeps your secrets safe →</a>
   </div>

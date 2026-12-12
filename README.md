@@ -12,17 +12,20 @@
 
 Keylo keeps your passwords, API keys and one-time codes in an encrypted vault on your computer and
 your phone. And it lets AI agents such as Claude Code use those secrets to run commands and call
-APIs, without ever reading the values.
+APIs, without the values passing through the agent: Keylo hands them to the command or request and
+hides them in what comes back.
 
 <p align="center"><img src="site/public/images/keylo-mcp-demo.gif" alt="An agent using Keylo: it finds the orders-db secret by name and runs the migrations with it, and when it prints the variable the output shows [keylo:orders-db:connection_string] instead of the value" width="900"></p>
 
 - **For your agents:** an MCP server whose tools use a secret (in a command, or an API call) but never
-  return it. Values that show up in output are hidden. Each agent gets its own access key; anything
-  else asks you first.
+  return it. Values that show up in output are hidden (exact matches; see the
+  [known limits](https://keylo.dev/docs/security/attack-vectors/#known-limits)). Each agent gets its
+  own access key; anything else asks you first.
 - **For you:** a desktop app, a command line and a phone app. Folders, search, one-time codes, sync
   through your own Google Drive or iCloud Drive folder, and an activity log of every use and change.
 - **No account, no server of ours.** Secrets stay on your devices, encrypted under a key your
-  operating system or phone hardware protects.
+  operating system or phone hardware protects. Sync stores them end-to-end encrypted in your own
+  cloud folder.
 
 ## Install
 
@@ -48,7 +51,8 @@ keylo run --env GITHUB_TOKEN=github-token -- gh repo list
 keylo keys create "Claude Code" --category dev --add-to-claude
 ```
 
-Restart Claude Code (or run `/mcp`). It can now use `github-token` without ever seeing it. Other AI
+Restart Claude Code (or run `/mcp`). It can now use `github-token`: the value goes to the command,
+not to Claude, and is hidden in the output. Other AI
 apps connect from the app's **Agents** page.
 
 ## Learn more

@@ -4,13 +4,15 @@ description: Brokered execution and privilege separation, use-only access keys, 
 ---
 
 Keylo is a **broker**: it sits between an agent and an action that needs a credential. The agent
-asks for the action by naming a secret. Keylo performs it with the value and returns the result. The
-value never goes back to the agent.
+asks for the action by naming a secret. Keylo performs it with the value and returns the result. No
+tool sends the value back to the agent.
 
 In security terms this is **brokered execution** with **privilege separation**. The agent (the
 less-trusted side, which reads untrusted text) holds no credentials. A separate process, Keylo, holds
 them, performs the privileged action, and asks you, out of band, with your identity check, before
-anything outside the agent's grant happens. The agent can name a secret and use it, but can't read it.
+anything outside the agent's grant happens. The agent can name a secret and use it, but Keylo never
+hands it the value. The action itself does get the value; see
+[The limit: the action has the value](#the-limit-the-action-has-the-value).
 
 ## The four rules of the broker
 
@@ -227,8 +229,9 @@ the **confused deputy** problem: the attacker has no access, but the deputy (the
 
 What Keylo guarantees even then:
 
-- The value never reaches the agent, so injected text can't make it leak the secret into the
-  conversation or keep it for later.
+- No tool returns the value, and output is redacted, so injected text can't simply ask Keylo for the
+  secret and keep it. A program the agent may run does get the value (see
+  [the limit](#the-limit-the-action-has-the-value)), which is what command allowlists are for.
 - A secret goes only to destinations on its egress allowlist, and only to programs on its command
   allowlist.
 - Anything outside the key's scope, and anything in an **always ask** environment, needs you.

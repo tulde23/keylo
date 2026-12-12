@@ -34,7 +34,7 @@ keylo keys create "Claude Code" --category dev --add-to-claude
 
 This makes an **access key** that covers the `dev` folder, and connects Keylo to Claude Code with
 it. Restart Claude Code (or run `/mcp`). Claude can now find `github-token` and run commands with
-it, but it never sees the value. If it asks for a secret outside `dev`, Keylo asks you first.
+it. The value goes to the command, not to Claude, and is hidden in the output. If it asks for a secret outside `dev`, Keylo asks you first.
 
 ## In the desktop app
 

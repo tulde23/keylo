@@ -1,6 +1,6 @@
 ---
 title: How agents use secrets
-description: AI agents use your secrets through Keylo, without ever reading them.
+description: AI agents use your secrets through Keylo, without Keylo handing them the values.
 ---
 
 AI coding agents, such as Claude Code, Cursor or Copilot, run commands and call APIs for you. Those
@@ -64,7 +64,10 @@ You've saved your database login in Keylo as `prod-db`. You ask Claude Code to r
 <figcaption>The value travels from Keylo to the command. The agent only ever gets names, fields and output.</figcaption>
 </figure>
 
-There's no tool that returns a value. An agent can use a secret, but can't read it.
+There's no tool that returns a value. An agent can use a secret, but Keylo never hands it the value.
+The command it runs does get the value, so put [command rules](/docs/egress-and-command-rules/) on
+secrets an agent can use. Redaction hides exact values in output, not a value a program changes or
+writes to a file; see the [known limits](/docs/security/attack-vectors/#known-limits).
 
 ## Calling an API
 

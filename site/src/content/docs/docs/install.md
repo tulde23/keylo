@@ -132,10 +132,14 @@ give a server only the secrets it needs, see [Servers and containers](/docs/serv
 
 Keylo Vault for iPhone, iPad and Android is in beta. See [Join the beta](/docs/mobile-app/#join-the-beta).
 
-## Check your download
+## Verify a download
 
-Each release includes [`SHA256SUMS.txt`](/download/checksums), which lists every file under both names. To
-check a file against it:
+Every release is built and published by a public GitHub workflow
+([`release.yml`](https://github.com/tulde23/keylo/blob/main/.github/workflows/release.yml)) from a
+commit on `main`. You can check a file in three ways.
+
+**Checksums.** Each release includes [`SHA256SUMS.txt`](/download/checksums), which lists every
+file under both names. Compare your file's SHA-256 with it:
 
 ```powershell
 # Windows (PowerShell)
@@ -146,6 +150,30 @@ check a file against it:
 # macOS and Linux
 shasum -a 256 Keylo-linux-amd64.deb
 ```
+
+**Where it was built.** Every release file has a signed
+[build provenance attestation](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations).
+It proves the file came from Keylo's release workflow, and names the commit it was built from. With
+the [GitHub CLI](https://cli.github.com):
+
+```bash
+gh attestation verify Keylo-windows-x64-setup.exe --repo tulde23/keylo
+```
+
+A file that was changed after the build, or built anywhere else, fails this check. Older releases, from before
+attestations were added, don't have one; use the checksums for those.
+
+**What's inside.** Each release lists its dependencies as
+[CycloneDX](https://cyclonedx.org) SBOMs (software bills of materials):
+`keylo-<version>-sbom-app.cdx.json` and `keylo-<version>-sbom-cli.cdx.json` for the Rust libraries
+in the app and the `keylo` command, and `keylo-<version>-sbom-app-npm.cdx.json` for the app's
+JavaScript packages. Every release is built with the exact versions in the project's lockfiles.
+
+**Code signing.** The macOS app is signed with a Developer ID and notarized by Apple. In-app updates
+on Windows and macOS are signed with Keylo's own update key, and the app checks that signature
+before it installs anything (see [Updates](#updates)). The Windows installer and zip aren't
+code-signed yet, so Windows may warn that the publisher is unknown. Use the checks above to confirm
+the file is genuine.
 
 ## Updates
 
