@@ -25,7 +25,10 @@
 #   keylo-cli-<v>-macos-arm64.tar.gz keylo and keylo-mac from the signed Keylo.app, for Homebrew's
 #                                    keylo-cli formula (packaging/homebrew/keylo-cli.rb)
 #   *.sig, latest.json               update signatures and the update manifest
-#   Keylo-<platform>.<ext>           the same files under names without the version, so that
+#   keylo-<v>-sbom-*.cdx.json        CycloneDX SBOMs: the app's and the keylo command's Rust crates
+#                                    (cargo-cyclonedx), and the app's npm packages (npm sbom)
+#   SHA256SUMS.txt                   a SHA-256 checksum for every file above
+#   Keylo-<platform>.<ext>          the same files under names without the version, so that
 #                                    github.com/…/releases/latest/download/<name> always gets the newest
 #                                    one; keylo.dev/download/<platform> redirects there (site/public/_redirects)
 #
@@ -44,6 +47,20 @@
 #                               on tulde23/homebrew-keylo only. After publishing, the release job sets
 #                               Casks/keylo.rb's version and sha256 there (brew install --cask
 #                               tulde23/keylo/keylo); packaging/homebrew/keylo.rb is its template.
+#
+# Supply chain:
+#   - Every Rust build runs with --locked (tauri build passes it on to cargo after "--"), so a
+#     release uses exactly the crates in the committed Cargo.lock. stamp-version.sh stamps the
+#     workspace's own crates in Cargo.lock along with Cargo.toml, so the stamp alone doesn't trip it.
+#   - npm ci runs with --ignore-scripts: no package in app/package-lock.json needs an install script
+#     (Tauri's CLI, Vite and its bundler ship prebuilt binaries as optional packages; fsevents, the
+#     one package with a script, ships prebuilt too). If a new dependency does need one, add it
+#     with "npm rebuild <package>" after npm ci rather than dropping the flag.
+#   - Every release file gets a GitHub build provenance attestation (Sigstore-signed, tied to this
+#     workflow, the commit and the run): gh attestation verify <file> --repo tulde23/keylo
+#   - The jobs that use signing or publishing secrets (windows, macos, release) run in the
+#     "release" environment. Its protection rules (required reviewer, main branch only) and its
+#     secrets are set in the repository's Settings → Environments → release.
 name: release
 
 on:
@@ -87,6 +104,8 @@ jobs:
   windows:
     runs-on: windows-latest
     timeout-minutes: 60
+    # Signs the update (TAURI_SIGNING_PRIVATE_KEY).
+    environment: release
     defaults:
       run:
         shell: bash
@@ -106,18 +125,18 @@ jobs:
         run: bash .github/stamp-version.sh
 
       - name: Unit tests
-        run: cargo test -p keylo-core -p keylo-cli
+        run: cargo test --locked -p keylo-core -p keylo-cli
 
       - name: Build keylo
         run: |
-          cargo build --release -p keylo-cli
+          cargo build --release --locked -p keylo-cli
           ./target/release/keylo.exe version
 
       - name: Build the app
         run: |
           mkdir -p app/src-tauri/binaries
           cp target/release/keylo.exe app/src-tauri/binaries/keylo-x86_64-pc-windows-msvc.exe
-          cd app && npm ci && npx tauri build --bundles nsis --config "$GITHUB_WORKSPACE/app/src-tauri/release/windows.json"
+          cd app && npm ci --ignore-scripts && npx tauri build --bundles nsis --config "$GITHUB_WORKSPACE/app/src-tauri/release/windows.json" -- --locked
 
       - name: Package
         shell: pwsh
@@ -179,10 +198,10 @@ jobs:
         run: bash .github/stamp-version.sh
 
       - name: Unit tests
-        run: cargo test -p keylo-core -p keylo-platform -p keylo-cli
+        run: cargo test --locked -p keylo-core -p keylo-platform -p keylo-cli
 
       - name: Build keylo
-        run: cargo build --release -p keylo-cli
+        run: cargo build --release --locked -p keylo-cli
 
       - name: Store checks (encrypted vault and desktop keyring)
         run: KEYLO_BIN=$PWD/target/release/keylo bash tests/linux-compat.sh
@@ -191,7 +210,7 @@ jobs:
         run: |
           mkdir -p app/src-tauri/binaries
           cp target/release/keylo "app/src-tauri/binaries/keylo-$(rustc -vV | sed -n 's/host: //p')"
-          cd app && npm ci && npx tauri build --bundles deb,rpm --config "$GITHUB_WORKSPACE/app/src-tauri/release/linux.json"
+          cd app && npm ci --ignore-scripts && npx tauri build --bundles deb,rpm --config "$GITHUB_WORKSPACE/app/src-tauri/release/linux.json" -- --locked
 
       - name: Package
         run: |
@@ -218,6 +237,8 @@ jobs:
   macos:
     runs-on: macos-15
     timeout-minutes: 60
+    # Developer ID signing, notarizing and the update signature.
+    environment: release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -234,11 +255,11 @@ jobs:
         run: bash .github/stamp-version.sh
 
       - name: Unit tests
-        run: cargo test -p keylo-core -p keylo-platform -p keylo-cli
+        run: cargo test --locked -p keylo-core -p keylo-platform -p keylo-cli
 
       - name: Build keylo and keylo-mac
         run: |
-          cargo build --release -p keylo-cli
+          cargo build --release --locked -p keylo-cli
           # The embedded Info.plist names the helper "Keylo" in Touch ID prompts.
           swiftc -O packaging/macos/keylo-mac.swift -o target/release/keylo-mac \
             -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker packaging/macos/keylo-mac-Info.plist
@@ -254,7 +275,7 @@ jobs:
           mkdir -p app/src-tauri/binaries
           cp target/release/keylo "app/src-tauri/binaries/keylo-$triple"
           cp target/release/keylo-mac "app/src-tauri/binaries/keylo-mac-$triple"
-          cd app && npm ci && npx tauri build --bundles app --config "$GITHUB_WORKSPACE/app/src-tauri/release/macos.json"
+          cd app && npm ci --ignore-scripts && npx tauri build --bundles app --config "$GITHUB_WORKSPACE/app/src-tauri/release/macos.json" -- --locked
           mkdir -p "$GITHUB_WORKSPACE/target/release/bundle/macos/Keylo.app/Contents/PlugIns"
           ditto "$GITHUB_WORKSPACE/target/release/KeyloSafari.appex" "$GITHUB_WORKSPACE/target/release/bundle/macos/Keylo.app/Contents/PlugIns/KeyloSafari.appex"
 
@@ -363,8 +384,15 @@ jobs:
   release:
     needs: [windows, linux, macos]
     runs-on: ubuntu-24.04
+    environment:
+      name: release
+      url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/v${{ steps.version.outputs.version }}
     permissions:
       contents: write
+      # Build provenance attestations: a Sigstore certificate from the job's OIDC token, then the
+      # attestation stored on the repository. Only this job gets these.
+      id-token: write
+      attestations: write
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -431,9 +459,44 @@ jobs:
             if [ $# -eq 1 ] && [ -f "$1" ]; then cp "$1" "Keylo-linux-$a.rpm"; else echo "::warning::no single .rpm for $a: $*"; fi
           done
 
+      # CycloneDX SBOMs, attached to the release: the Rust crates in the desktop app and in the keylo
+      # command (every target platform's), and the app's npm packages (scope "optional" marks the
+      # build tools). cargo-cyclonedx is a prebuilt release, checked against a pinned SHA-256.
+      - name: SBOM
+        env:
+          CYCLONEDX_VERSION: 0.5.10
+          CYCLONEDX_SHA256: 2e4ef64a53c0a38d4b7d805c593b5f47ecd29821e98d81e484d03abaa0edb95f
+        run: |
+          tool="$RUNNER_TEMP/cargo-cyclonedx"
+          mkdir -p "$tool"
+          archive="cargo-cyclonedx-x86_64-unknown-linux-gnu.tar.xz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/CycloneDX/cyclonedx-rust-cargo/releases/download/cargo-cyclonedx-$CYCLONEDX_VERSION/$archive"
+          echo "$CYCLONEDX_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/$archive" -C "$tool" --strip-components=1
+          # Exactly the committed Cargo.lock (stamped with this version), nothing re-resolved.
+          cargo fetch --locked
+          "$tool/cargo-cyclonedx" cyclonedx --format json --spec-version 1.5 --target all --quiet
+          cp app/src-tauri/keylo-app.cdx.json "out/keylo-$VERSION-sbom-app.cdx.json"
+          cp crates/keylo-cli/keylo-cli.cdx.json "out/keylo-$VERSION-sbom-cli.cdx.json"
+          # app/package.json isn't stamped, so give the SBOM this release's version.
+          (cd app && npm sbom --sbom-format cyclonedx --sbom-type application --package-lock-only) \
+            | jq --arg v "$VERSION" '.metadata.component.version = $v' > "out/keylo-$VERSION-sbom-app-npm.cdx.json"
+          for f in out/keylo-"$VERSION"-sbom-*.cdx.json; do
+            jq -e '.bomFormat == "CycloneDX" and (.components | length) > 0' "$f" > /dev/null
+          done
+
       - name: Checksums
         working-directory: out
         run: sha256sum * | tee SHA256SUMS.txt
+
+      # A signed build provenance attestation for every release file (SHA256SUMS.txt included), so
+      # anyone can check a download was built by this workflow from this commit:
+      #   gh attestation verify <file> --repo tulde23/keylo
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: out/*
 
       - name: Publish
         env:
@@ -457,7 +520,14 @@ jobs:
           - macOS (Apple silicon): signed with a Developer ID and notarized; unzip and move Keylo.app to Applications. It updates itself from the app.
           - Browser extension (preview): keylo-$version-browser-chrome.zip for Chrome, Edge and Brave (load unpacked). See https://keylo.dev/docs/browser-extension/.
 
-          Check downloads against SHA256SUMS.txt. Built from $GITHUB_SHA.
+          ## Verify a download
+
+          - Checksums: compare a file's SHA-256 with SHA256SUMS.txt (sha256sum -c SHA256SUMS.txt --ignore-missing).
+          - Where it was built: gh attestation verify <file> --repo tulde23/keylo checks the file's signed build provenance (this workflow, this commit).
+          - What's inside: keylo-$version-sbom-app.cdx.json, keylo-$version-sbom-cli.cdx.json and keylo-$version-sbom-app-npm.cdx.json list every dependency (CycloneDX).
+          - The Windows installer isn't code-signed yet; the macOS app is signed and notarized, and in-app updates are checked against Keylo's update key.
+
+          More: https://keylo.dev/docs/install/#verify-a-download. Built from $GITHUB_SHA.
           DOWNLOAD
           } > "$notes"
           gh release create "$tag" out/* \

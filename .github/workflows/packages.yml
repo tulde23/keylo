@@ -47,6 +47,8 @@ jobs:
   chocolatey:
     if: inputs.chocolatey
     runs-on: windows-latest
+    # CHOCO_API_KEY: like release.yml's signing and publishing jobs, only in the "release" environment.
+    environment: release
     timeout-minutes: 30
     env:
       VERSION: ${{ inputs.version }}
@@ -101,6 +103,8 @@ jobs:
   winget:
     if: inputs.winget
     runs-on: windows-latest
+    # WINGET_TOKEN: only in the "release" environment.
+    environment: release
     timeout-minutes: 20
     env:
       VERSION: ${{ inputs.version }}
