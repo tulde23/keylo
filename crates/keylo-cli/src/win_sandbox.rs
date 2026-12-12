@@ -110,6 +110,8 @@ pub struct Plan<'a> {
     pub protect: &'a [String],
     pub read_files: &'a [String],
     pub rw_dirs: &'a [String],
+    /// The `PATH` the command gets: its folders' files are readable inside.
+    pub path: &'a str,
 }
 
 /// A prepared AppContainer: profile made, permissions in place. Dropping it undoes everything.
@@ -155,7 +157,7 @@ impl Sandbox {
         if let Ok(me) = std::env::current_exe() {
             exec_paths.push(me.to_string_lossy().into_owned());
         }
-        let path_dirs: Vec<String> = std::env::var("PATH").unwrap_or_default().split(';').map(str::to_string).collect();
+        let path_dirs: Vec<String> = plan.path.split(';').filter(|d| !d.trim().is_empty()).map(str::to_string).collect();
         let (data_s, tmp_s, cwd_s) = (data_dir.to_string_lossy().into_owned(), plan.tmp.to_string_lossy().into_owned(), cwd.to_string_lossy().into_owned());
         let (lock_s, probe_s) = (plan.lock.dir().to_string_lossy().into_owned(), plan.lock.probe_path().to_string_lossy().into_owned());
         let program_s = plan.program.to_string_lossy().into_owned();
@@ -314,7 +316,7 @@ mod tests {
         let proxy = crate::proxy::EgressProxy::start_unix(vec!["example.com".into()], sock.clone()).unwrap();
         let read_files = vec![keylo.clone()];
         let program = PathBuf::from(&python);
-        let plan = Plan { program: &program, shares: &[], tmp: &tmp, lock: &lock, protect: &guard.protect, read_files: &read_files, rw_dirs: &[] };
+        let plan = Plan { program: &program, shares: &[], tmp: &tmp, lock: &lock, protect: &guard.protect, read_files: &read_files, rw_dirs: &[], path: &std::env::var("PATH").unwrap_or_default() };
         let started = std::time::Instant::now();
         let mut sb = Sandbox::prepare(&plan).unwrap();
         eprintln!("prepared in {:?}: {} grants, sweep {} paths, not granted {:?}", started.elapsed(), sb.policy.grants.len(), sb.policy.sweep.len(), sb.not_granted);
@@ -356,7 +358,7 @@ mod tests {
             let tmp = dir.join("tmp");
             let protect = vec![dir.join(".git").join("hooks").to_string_lossy().into_owned()];
             let program = PathBuf::from(r"C:\Windows\System32\cmd.exe");
-            let plan = Plan { program: &program, shares: &[], tmp: &tmp, lock: &lock, protect: &protect, read_files: &[], rw_dirs: &[] };
+            let plan = Plan { program: &program, shares: &[], tmp: &tmp, lock: &lock, protect: &protect, read_files: &[], rw_dirs: &[], path: "" };
             let sb = Sandbox::prepare(&plan).unwrap();
             std::mem::forget(sb); // a crash: no cleanup
             let env: Vec<(String, String)> = std::env::vars().collect();

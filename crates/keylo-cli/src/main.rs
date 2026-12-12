@@ -2127,7 +2127,7 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
         let protect = guard.as_ref().map(|g| g.protect.clone()).unwrap_or_default();
         let read_files: Vec<String> = if wrote_cfg { vec![cfg_str.clone()] } else { Vec::new() };
         let rw_dirs: Vec<String> = if cred_env.is_empty() { Vec::new() } else { vec![shield_dir.to_string_lossy().into_owned()] };
-        let plan = win_sandbox::Plan { program: &program_path, shares: &shares, tmp: &win_tmp, lock: &lock, protect: &protect, read_files: &read_files, rw_dirs: &rw_dirs };
+        let plan = win_sandbox::Plan { program: &program_path, shares: &shares, tmp: &win_tmp, lock: &lock, protect: &protect, read_files: &read_files, rw_dirs: &rw_dirs, path: &std::env::var("PATH").unwrap_or_default() };
         let started = std::time::Instant::now();
         match win_sandbox::Sandbox::prepare(&plan) {
             Ok(sb) => {
