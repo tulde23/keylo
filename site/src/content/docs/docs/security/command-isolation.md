@@ -299,14 +299,15 @@ shadows on `PATH` and in Keylo's own folder, and the desktop app's named pipe. R
 | Linux, Landlock only | 31 | 7 | 5 | 0 |
 | macOS 26.5, Apple silicon, `sandbox-exec` | 38 | 0 | 3 | 0 |
 | macOS, running as Claude Code | 37 | 1 | 3 | 0 |
-| Windows 11 (build 26300), AppContainer, `--isolate-fs`: local harness without the secret | 46 | 2 | 0 | 0 |
+| Windows Server 2025 (GitHub runner), AppContainer, `--isolate-fs` | 47 | 2 | 3 | 0 |
+| Windows, as Claude Code | refused (can't run inside yet) | | | |
 
 The known limits on every system are a secret the program encodes itself (base64, hex, URL
 encoding) before printing it: redaction catches the value as stored, not every transformation of
 it. Landlock adds UDP and DNS. Tests that didn't apply (no Docker socket on the test machines, no
-bubblewrap on macOS, attaching a debugger on macOS) aren't counted. The Windows row ran through
-the test harness without a secret in the vault, so the four secret-printing tests aren't counted
-there; the full run, with the secret, runs on GitHub's Windows runners. Run it yourself with
+bubblewrap on macOS, attaching a debugger on macOS) aren't counted. A local Windows 11 run
+(build 26300) through the test harness gave the same results for every test but the four that print
+the secret, which need it in the vault. Run it yourself with
 `tests/adversarial/sandbox/run-linux.sh`, `run-macos.sh` or `run-windows.ps1`.
 
 File and network isolation are on by default (on Windows, only with `--isolate-fs`). Where a backend is missing, the sandbox says what isn't
