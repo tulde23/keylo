@@ -1420,6 +1420,12 @@ struct SecretPayload {
     /// Its tags. Absent when it has none, so a secret without tags has the digest it always had.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     tags: Vec<String>,
+    /// Fields a newer Keylo added that this version doesn't know, kept as they came. The store here
+    /// can't hold them, so [`keep_unknown_fields`] puts them back before this device sends the
+    /// secret: saving it here doesn't drop them on every device. Empty (and absent) otherwise, so
+    /// the digest of a record without them doesn't change. (A Keylo older than this drops them.)
+    #[serde(flatten)]
+    unknown: BTreeMap<String, serde_json::Value>,
 }
 
 impl Drop for SecretPayload {
@@ -1749,6 +1755,7 @@ fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &
     }
     // This device's file as the last sync wrote it: the content each key had then (the merge base).
     let previous = own_previous(store, config, &t, &keys, &scanned);
+    keep_unknown_fields(&mut local, &previous, &key);
 
     // 2. This device's records: unchanged since the last sync keep their version; changes get a new one.
     let mut mine = local_records(config, &key, &mut state, &local, &notes, &previous);
@@ -2394,6 +2401,30 @@ fn read_local(dev: &Device, key: &[u8]) -> Result<BTreeMap<String, LocalItem>> {
     Ok(out)
 }
 
+/// Gives each secret back the fields a newer Keylo added to its record that this version can't
+/// store (`SecretPayload::unknown`), from the record this device last synced (`previous`). When
+/// nothing this version knows about changed, the record is kept exactly as it was (its content and
+/// digest), so this device doesn't send it again; when something did, the unknown fields go with the
+/// new content. Either way, a newer device's fields survive an edit made here.
+fn keep_unknown_fields(local: &mut BTreeMap<String, LocalItem>, previous: &BTreeMap<String, Record>, key: &[u8]) {
+    for (k, item) in local.iter_mut() {
+        let Some(last) = previous.get(k).filter(|r| !r.deleted && r.secret.as_ref().is_some_and(|p| !p.unknown.is_empty())) else { continue };
+        let (Some(mine), Some(theirs)) = (item.secret.as_mut(), last.secret.as_ref()) else { continue };
+        if !mine.unknown.is_empty() {
+            continue;
+        }
+        let mut known = theirs.clone();
+        known.unknown.clear();
+        if known == *mine {
+            *mine = theirs.clone();
+            item.digest = last.digest.clone();
+        } else {
+            mine.unknown = theirs.unknown.clone();
+            item.digest = digest(key, k, &Zeroizing::new(serde_json::to_vec(&*mine).unwrap()));
+        }
+    }
+}
+
 /// One secret as a record's content and digest.
 fn local_secret(dev: &Device, key: &[u8], info: crate::secrets::SecretInfo) -> Result<(String, LocalItem)> {
     let secret = dev.store.get(&info.name)?;
@@ -2418,6 +2449,7 @@ fn local_secret(dev: &Device, key: &[u8], info: crate::secrets::SecretInfo) -> R
         commands: stored.commands,
         visibility: stored.visibility,
         tags: info.tags.clone(),
+        unknown: BTreeMap::new(),
     };
     let k = secret_key(&info.name);
     let canonical = Zeroizing::new(serde_json::to_vec(&payload).unwrap());
@@ -3857,6 +3889,7 @@ mod tests {
     fn forged_secret(dev: &Device, key: &[u8], leaf: &str, version: u64) -> Record {
         let secret = SecretPayload {
             tags: Vec::new(),
+            unknown: BTreeMap::new(),
             name: leaf.into(),
             value: base64::engine::general_purpose::STANDARD.encode(b"evil"),
             category: Some("dev".into()),
@@ -3873,6 +3906,39 @@ mod tests {
         let k = secret_key(&path(leaf));
         let digest = digest(key, &k, b"x");
         Record { key: k, version, by: id_of(dev), deleted: false, moved_to: None, confirmed: false, digest, secret: Some(secret), file: None }
+    }
+
+    #[test]
+    fn fields_a_newer_keylo_added_survive_a_save_here() {
+        let key = b"vault-key".to_vec();
+        let p: SecretPayload = serde_json::from_str(r#"{"name":"api","value":"dg==","category":"dev","tags":["ci"],"laterField":{"a":1}}"#).unwrap();
+        assert_eq!(p.unknown.get("laterField"), Some(&serde_json::json!({"a": 1})));
+        assert_eq!(p.tags, ["ci"]);
+        let mut plain = p.clone();
+        plain.unknown.clear();
+        assert_eq!(serde_json::to_string(&plain).unwrap(), r#"{"name":"api","value":"dg==","category":"dev","tags":["ci"]}"#, "nothing new without them");
+
+        let k = secret_key("dev/api");
+        let last = Record { key: k.clone(), version: 5, by: "newer".into(), deleted: false, moved_to: None, confirmed: false, digest: "theirs".into(), secret: Some(p.clone()), file: None };
+        let previous = BTreeMap::from([(k.clone(), last)]);
+        let item = |secret: SecretPayload| BTreeMap::from([(k.clone(), LocalItem { name: Some("dev/api".into()), digest: "mine".into(), secret: Some(secret), file: None, held: false })]);
+
+        // Not changed here: the record exactly as it came, so it isn't sent again.
+        let mut local = item(plain.clone());
+        keep_unknown_fields(&mut local, &previous, &key);
+        assert_eq!(local[&k].digest, "theirs");
+        assert_eq!(local[&k].secret.as_ref().unwrap().unknown, p.unknown);
+
+        // Changed here: the new content carries them.
+        let mut edited = plain.clone();
+        edited.notes = Some("new".into());
+        let mut local = item(edited);
+        keep_unknown_fields(&mut local, &previous, &key);
+        let sent = local[&k].secret.as_ref().unwrap();
+        assert_eq!(sent.notes.as_deref(), Some("new"));
+        let bytes = serde_json::to_vec(sent).unwrap();
+        assert!(String::from_utf8_lossy(&bytes).contains(r#""laterField":{"a":1}"#));
+        assert_eq!(local[&k].digest, digest(&key, &k, &bytes));
     }
 
     fn vault_key(dev: &Device) -> Zeroizing<Vec<u8>> {

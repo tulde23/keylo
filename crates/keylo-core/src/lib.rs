@@ -66,6 +66,7 @@ pub mod site_icon;
 pub mod sites;
 pub mod store;
 pub mod sync;
+pub mod tags;
 pub mod totp;
 pub mod types;
 pub mod updates;

@@ -124,6 +124,12 @@ export interface Secret {
   tags?: string[];
 }
 
+/** What a change to many secrets' tags did. */
+export interface TagOutcome {
+  changed: string[];
+  skipped: { name: string; reason: string }[];
+}
+
 export interface AppOnly {
   kind: "folder" | "secret" | "type" | "untrusted";
   /** For "folder": the app-only folder. */
@@ -1285,6 +1291,14 @@ export const api = {
   setSecretStyle: (name: string, icon: string | null, color: string | null) =>
     invoke<Secret>("set_secret_style", { name, icon, color }),
   setCommands: (name: string, rules: string[]) => invoke<Secret>("set_commands", { name, rules }),
+  /** Replaces a secret's tags ([]: none). Too long or too many is an error that says why. */
+  setTags: (name: string, tags: string[]) => invoke<Secret>("set_tags", { name, tags }),
+  /** Adds and removes tags on several secrets; one that can't take a tag is skipped, with the reason. */
+  editTags: (names: string[], add: string[], remove: string[]) => invoke<TagOutcome>("edit_tags", { names, add, remove }),
+  /** Renames a tag on every secret that has it. */
+  renameTag: (from: string, to: string) => invoke<TagOutcome>("rename_tag", { from, to }),
+  /** Removes a tag from every secret that has it. */
+  deleteTag: (tag: string) => invoke<TagOutcome>("delete_tag", { tag }),
   /** "app", "agents", or "" (follow its type). Opening up an app-only secret asks for approval. */
   setVisibility: (name: string, visibility: string) => invoke<Secret>("set_visibility", { name, visibility }),
   remove: (name: string) => invoke<void>("delete_secret", { name }),

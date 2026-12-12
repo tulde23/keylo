@@ -65,6 +65,11 @@ Then a short setup asks four things. Skip any of them; they're all in **Settings
   everything again.
 - **Filter by type**: your three most used types (Login, API key and so on) sit under the search box.
   Tap one to show only that type, and tap it again to clear it.
+- **Filter by tag**: your tags are listed under the types, each with how many secrets have it. Tap
+  one to show only those secrets, and tap it again to clear it.
+- **Tags**: open a secret to add tags under **Tags**. Type one and tap Done (a comma works too), or
+  tap a tag's **×** to remove it. Tap a tag to see every secret that has it. See
+  [Tags](/docs/organize/#tags).
 - **Pinned and recent**: open a secret and tap the pin at the top to keep it at the top of your list.
   The secrets you opened last show under **Recent**. Both are kept on this device only.
 - **Open a secret** to see its fields. Secret fields stay hidden until you choose **Reveal**.
@@ -351,7 +356,7 @@ import.
 - If the export has no folders, logins go in a folder for their kind of site, like Banking or Email.
   To put everything without a folder in one place instead, choose a folder before you pick the file.
 - Everything you import is tagged with where it came from, like `1password`. A secret's tags show
-  on its page. Search for `tag:1password` to find them all.
+  on its page, where you can change them. Tap a tag, or search for `tag:1password`, to find them all.
 
 Keylo checks each item against your vault by site, username and
 value, not just the name. What you already have is skipped, even under another name. A login for

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Folder, FolderCog, FolderPlus, Globe, PanelLeft, Pencil, Pin, Search, Star, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Folder, FolderCog, FolderPlus, Globe, Hash, PanelLeft, Pencil, Pin, Search, Star, Trash2, X } from "lucide-react";
 import ContextMenu, { type MenuItem } from "./ContextMenu";
 import type { CategorySummary } from "../api";
 import { ancestors, buildCategoryTree, leaf, visibleNodes, type CatNode } from "../categoryTree";
@@ -14,7 +14,8 @@ const RAIL_ROWS = 12;
  * it. A folder with an egress policy shows a globe. Collapses to an icon strip so search keeps the room.
  * The list scrolls on its own under the filter, fading at an edge while there's more past it; subfolders
  * start collapsed. Managing folders happens on the Folders page: a folder's right-click menu opens it
- * there, and "Manage folders" at the bottom opens the whole tree.
+ * there, and "Manage folders" at the bottom opens the whole tree. Below the folders, every tag with
+ * how many secrets have it: click one to list them; its right-click menu renames or deletes it.
  */
 export default function FolderRail(props: {
   categories: CategorySummary[];
@@ -29,14 +30,21 @@ export default function FolderRail(props: {
   onToggleCollapse: () => void;
   /** Secrets dragged from the list and dropped on a folder: move them there (after confirming). */
   onDropSecrets: (names: string[], folder: string) => void;
+  /** Every tag, with how many secrets have it. */
+  tags: { tag: string; count: number }[];
+  /** The tag whose secrets are shown, if one is. */
+  selectedTag: string | null;
+  /** Shows a tag's secrets, optionally starting a rename or delete of it. */
+  onSelectTag: (tag: string, action?: "rename" | "delete") => void;
 }) {
-  const { categories, selected, collapsed } = props;
+  const { categories, selected, collapsed, selectedTag } = props;
   const [filter, setFilter] = useState("");
   const [open, setOpen] = useState<Record<string, boolean>>({});
   // "Show more folders", remembered between visits.
   const [showAll, setShowAllState] = useState(() => localStorage.getItem("keylo.rail.showAll") === "1");
   const setShowAll = (v: boolean) => { setShowAllState(v); localStorage.setItem("keylo.rail.showAll", v ? "1" : "0"); };
   const [menu, setMenu] = useState<{ path: string; pinned: boolean; x: number; y: number } | null>(null);
+  const [tagMenu, setTagMenu] = useState<{ tag: string; x: number; y: number } | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
   const [fade, setFade] = useState({ top: false, bottom: false });
   const measure = () => {
@@ -63,6 +71,8 @@ export default function FolderRail(props: {
     return set;
   }, [q, categories]);
 
+  const shownTags = q ? props.tags.filter((t) => t.tag.toLowerCase().includes(q)) : props.tags;
+
   // Top level always visible; deeper levels show when their parent is expanded (or filtering keeps them).
   const expandedFn = (path: string) => (keep ? keep.has(path.toLowerCase()) : !!open[path.toLowerCase()]);
   const nodes = visibleNodes(roots, expandedFn).filter((n) => (keep ? keep.has(n.path.toLowerCase()) : true));
@@ -87,6 +97,12 @@ export default function FolderRail(props: {
     });
     requestAnimationFrame(() => treeRef.current?.querySelector<HTMLElement>(".frow.active")?.scrollIntoView({ block: "nearest" }));
   }, [selected]);
+
+  const tagMenuItems = (tag: string): MenuItem[] => [
+    { label: "Show its secrets", icon: <Hash size={15} />, run: () => props.onSelectTag(tag) },
+    { label: "Rename…", icon: <Pencil size={15} />, run: () => props.onSelectTag(tag, "rename") },
+    { label: "Delete…", icon: <Trash2 size={15} />, run: () => props.onSelectTag(tag, "delete") },
+  ];
 
   /** Up and Down move between folders; Right opens one, Left closes it. */
   const rowKeys = (e: React.KeyboardEvent) => {
@@ -145,8 +161,8 @@ export default function FolderRail(props: {
         </div>
         <div className="rail-filter">
           <Search size={13} />
-          <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter folders…"
-            aria-label="Filter folders" spellCheck={false}
+          <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={props.tags.length ? "Filter folders and tags…" : "Filter folders…"}
+            aria-label={props.tags.length ? "Filter folders and tags" : "Filter folders"} spellCheck={false}
             onKeyDown={(e) => { if (e.key === "Escape") setFilter(""); }} />
           {filter && <button className="rail-filter-clr" aria-label="Clear" onClick={() => setFilter("")}><X size={13} /></button>}
         </div>
@@ -155,14 +171,14 @@ export default function FolderRail(props: {
       <div ref={treeRef} className={`rail-tree${fade.top ? " fade-top" : ""}${fade.bottom ? " fade-bottom" : ""}`}
         onScroll={measure} onKeyDown={rowKeys}>
         {!q && (
-          <button className={`frow${selected === null ? " active" : ""}`} onClick={() => props.onSelect(null)}>
+          <button className={`frow${selected === null && !selectedTag ? " active" : ""}`} onClick={() => props.onSelect(null)}>
             <span className="frow-tw" />
             <span className="frow-chip" style={tint(null).box}><Star size={14} style={{ color: tint(null).fg }} /></span>
             <span className="frow-name">All secrets</span>
             <span className="frow-count">{props.totalSecrets}</span>
           </button>
         )}
-        {nodes.length === 0 && q && <p className="rail-nohits muted small-text">No folders match “{filter}”.</p>}
+        {nodes.length === 0 && q && shownTags.length === 0 && <p className="rail-nohits muted small-text">No folders or tags match “{filter}”.</p>}
         {shownNodes.map((n) => <RailRow key={n.path} node={n} selected={selected} expanded={expandedFn(n.path)}
           filtering={!!q} onSelect={props.onSelect} onDropSecrets={props.onDropSecrets}
           onMenu={(x, y) => setMenu({ path: n.path, pinned: n.pinned, x, y })}
@@ -177,8 +193,31 @@ export default function FolderRail(props: {
             <ChevronUp size={14} /> Show fewer
           </button>
         )}
+        {shownTags.length > 0 && (
+          <div className="rail-tags" role="group" aria-label="Tags">
+            <div className="rail-subtitle">Tags</div>
+            {shownTags.map((t) => (
+              <button key={t.tag} className={`frow trow${selectedTag && selectedTag.toLowerCase() === t.tag.toLowerCase() ? " active" : ""}`}
+                onClick={() => props.onSelectTag(t.tag)} title={`Secrets tagged ${t.tag} (right-click to rename or delete)`}
+                onContextMenu={(e) => { e.preventDefault(); setTagMenu({ tag: t.tag, x: e.clientX, y: e.clientY }); }}
+                onKeyDown={(e) => {
+                  if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+                    e.preventDefault();
+                    const r = e.currentTarget.getBoundingClientRect();
+                    setTagMenu({ tag: t.tag, x: r.left + 24, y: r.bottom });
+                  }
+                }}>
+                <span className="frow-tw" />
+                <span className="frow-chip trow-chip"><Hash size={13} /></span>
+                <span className="frow-name">{t.tag}</span>
+                <span className="frow-count">{t.count}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       {menu && <ContextMenu x={menu.x} y={menu.y} label={`Folder ${leaf(menu.path)}`} items={menuItems(menu.path, menu.pinned)} onClose={() => setMenu(null)} />}
+      {tagMenu && <ContextMenu x={tagMenu.x} y={tagMenu.y} label={`Tag ${tagMenu.tag}`} items={tagMenuItems(tagMenu.tag)} onClose={() => setTagMenu(null)} />}
     </aside>
   );
 }

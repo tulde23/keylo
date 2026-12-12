@@ -14,6 +14,7 @@ mod policy_cmd;
 mod proxy;
 mod runner;
 mod sync_cmd;
+mod tag_cmd;
 mod taint;
 mod terminal;
 mod vaults;
@@ -248,6 +249,8 @@ fn run(argv: &[String]) -> CliResult<i32> {
         "edit" => edit(&mut c, &args),
         "rm" | "delete" | "remove" => remove(&mut c, &args),
         "mv" | "move" | "rename" => move_cmd(&mut c, &args),
+        "tag" => tag_cmd::tag_cmd(&mut c, &args, false),
+        "tags" => tag_cmd::tag_cmd(&mut c, &args, true),
         "run" => run_cmd(&mut c, &args),
         "apps" | "app" => apps_cmd::apps_cmd(&mut c, &args),
         "launch" => apps_cmd::launch_cmd(&mut c, &args),

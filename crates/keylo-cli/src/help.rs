@@ -47,6 +47,19 @@ const SECTIONS: &[Section] = &[
         ],
     },
     Section {
+        title: "TAGS",
+        entries: &[
+            e("tag list", "[--json]", "Every tag with how many secrets have it (also: keylo tags). Find a tag's secrets with keylo list tag:NAME"),
+            e("tag show", "NAME", "A secret's tags"),
+            e("tag add", "NAME TAG...", "Add tags to a secret. Tags ignore case (Work and work are one tag; the first spelling is kept). A secret has up to 16 tags of up to 40 characters, 256 bytes in all: they're stored together in one Windows Credential Manager attribute"),
+            e("tag rm", "NAME TAG...", "Remove tags from a secret"),
+            e("tag add|rm", "TAG... --secret NAME... --category C...", "Add or remove tags on several secrets at once: each --secret, and every secret in each --category folder"),
+            e("tag set", "NAME [TAG...]", "Replace a secret's tags (none: remove them all)"),
+            e("tag rename", "OLD NEW", "Rename a tag on every secret that has it (a secret that has both keeps one)"),
+            e("tag delete", "TAG [--yes]", "Remove a tag from every secret that has it. The secrets stay"),
+        ],
+    },
+    Section {
         title: "RUN A COMMAND",
         entries: &[
             e("run", "--env VAR=NAME [--file VAR=NAME]... [--reveal] -- CMD [ARGS] | --check", "Run CMD with secrets as environment variables; --file writes one to a temp file and sets VAR to its path. Secret values are redacted from the output; --reveal shows them (warned and audited; never for an access key). --check confirms each value arrives without running anything. Started by an AI agent (or with no terminal), it asks for a fresh check instead of riding your unlock"),

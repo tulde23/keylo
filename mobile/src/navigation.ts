@@ -1,7 +1,7 @@
 /** The app's screens and what each is opened with. */
 export type Routes = {
-  /** `query`: a search to start with (from a keylo://search link). */
-  List: { query?: string } | undefined;
+  /** `query`: a search to start with (from a keylo://search link). `tag`: show the secrets with this tag. */
+  List: { query?: string; tag?: string } | undefined;
   Detail: { name: string };
   /** `name`: the secret to edit; none to add one (in `folder`, if given). */
   Edit: { name?: string; folder?: string } | undefined;

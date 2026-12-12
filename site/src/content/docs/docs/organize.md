@@ -1,6 +1,6 @@
 ---
 title: Move and organize
-description: Folders, icons, moving and renaming secrets, folder descriptions and pins.
+description: Folders, tags, icons, moving and renaming secrets, folder descriptions and pins.
 ---
 
 ## Folders
@@ -65,6 +65,55 @@ settings, published headless secrets and folder rules. References outside Keylo,
 stops, unless you choose to replace it (`--overwrite`, or **Replace the secrets already there**).
 
 Moves sync to your other devices.
+
+## Tags
+
+Tags are labels you put on a secret, beside its folder: `work`, `banking`, `shared-with-sam`. A
+secret can have several, and a tag can be on secrets in any folder. Everything you import is tagged
+with the app it came from, like `1password` (see
+[Import](/docs/import-export-backup/#import-from-another-password-manager)).
+
+- **Case doesn't matter.** `Work` and `work` are the same tag. A secret keeps the spelling it got
+  first, and the tag list shows the spelling most secrets use.
+- **Limits:** up to 16 tags on a secret, each up to 40 characters, and 256 bytes for all of them
+  together. On Windows, Keylo keeps a secret's tags in one Windows Credential Manager field, and
+  that's the most one field holds. The same limits apply everywhere, so tags sync as they are.
+  Keylo tells you which limit you hit.
+
+**In the app:**
+
+- Open a secret and add tags under **Tags**: type one and press Enter (a comma works too). Click
+  a tag's **×** to remove it. Click the tag to see every secret that has it.
+- Your tags are listed under your folders beside the search, each with how many secrets have it.
+  Click one to show only those secrets.
+- On a tag's page, **Rename tag** changes it on every secret that has it, and **Delete tag** removes
+  it from all of them. The secrets stay. You can also right-click a tag in the list.
+- Choose **Select**, pick several secrets, then **Add tag…** or **Remove tag…**. A secret that has
+  no room for another tag is skipped, and Keylo tells you which.
+
+**On your phone:** open a secret to add or remove its tags. Tap a tag to see the secrets that have
+it. Your tags are also listed under the search box: tap one to filter the list, and tap it again to
+clear it.
+
+**From a terminal:**
+
+```bash
+keylo tags                                  # every tag, with how many secrets have it
+keylo tag add github-token work ci          # add tags to a secret
+keylo tag rm github-token ci                # remove one
+keylo tag set github-token work             # replace all of its tags
+keylo tag add work --category Work/AWS      # tag every secret in a folder
+keylo tag rename 1password imported         # rename a tag everywhere
+keylo tag delete 1password                  # remove a tag from every secret
+keylo list tag:work                         # the secrets with a tag
+```
+
+Search finds tags too: `tag:work` shows only secrets tagged `work`, and other words match tags as
+well as names (see [Search](/docs/concepts/#search)). Agents see a secret's tags in `search_secrets`.
+
+Tags sync with the secret. Keylo 2.5.118 and older don't know about tags: a device still on one of
+those removes tags from the secrets it syncs, on every device. Update all your devices before you
+use tags. See [Sync](/docs/sync/#updating-from-an-earlier-version).
 
 ## Folder descriptions
 

@@ -35,6 +35,8 @@ mod held;
 pub use held::*;
 mod edit_meta;
 pub use edit_meta::*;
+mod tags;
+pub use tags::*;
 
 // ---------------------------------------------------------------------------------------------
 // Errors

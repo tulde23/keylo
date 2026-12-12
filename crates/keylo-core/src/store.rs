@@ -51,7 +51,7 @@ const TAGS_ATTRIBUTE: &str = "KeyloTags";
 /// fit one attribute (Windows Credential Manager holds 256 bytes in one).
 pub const MAX_TAGS: usize = 16;
 pub const MAX_TAG_LENGTH: usize = 40;
-const MAX_TAGS_BYTES: usize = 256;
+pub const MAX_TAGS_BYTES: usize = 256;
 
 /// Tags as stored: trimmed, inner whitespace and line breaks collapsed to one space, cut to
 /// [`MAX_TAG_LENGTH`], without empties or repeats (ignoring case; the first spelling wins), at most
@@ -571,7 +571,8 @@ impl SecretStore {
         add_type_attributes(&mut attributes, info.type_id.as_deref(), &info.fields)?;
         // The policy attributes carry over exactly as stored (a restyle mustn't change or sign them),
         // and so does the binary mark (the value isn't touched).
-        for attr in [EGRESS_ATTRIBUTE, COMMAND_ATTRIBUTE, VISIBILITY_ATTRIBUTE, BINARY_ATTRIBUTE, CREATED_ATTRIBUTE, SECRET_CHANGED_ATTRIBUTE] {
+        // Tags aren't changed by a restyle either.
+        for attr in [EGRESS_ATTRIBUTE, COMMAND_ATTRIBUTE, VISIBILITY_ATTRIBUTE, BINARY_ATTRIBUTE, CREATED_ATTRIBUTE, SECRET_CHANGED_ATTRIBUTE, TAGS_ATTRIBUTE] {
             if let Some(v) = details.attribute(attr).filter(|v| !v.is_empty()) {
                 attributes.insert(attr.to_string(), v.to_string());
             }
@@ -585,6 +586,29 @@ impl SecretStore {
             changes::record(&self.data_dir, Change::new("update").secret(&info.name).fields(&fields));
         }
         self.find(name)?.ok_or_else(|| Error::NotFound(name.to_string()))
+    }
+
+    /// Replaces a secret's tags, without reading or rewriting its value (nothing else about it
+    /// changes). The tags are checked strictly ([`crate::tags::check`]): one that's too long, or too
+    /// many together, is an error that says why, not cut short. An empty list clears them.
+    pub fn set_tags<S: AsRef<str>>(&self, name: &str, tags: &[S]) -> Result<SecretInfo> {
+        let tags = crate::tags::check(tags)?;
+        let details = creds().read_details(&self.target(name))?.ok_or_else(|| Error::NotFound(name.to_string()))?;
+        let info = self
+            .to_info(&details, &self.signed())
+            .ok_or_else(|| Error::msg(format!("'{name}' is not a Keylo secret or is corrupt.")))?;
+        let mut attributes = details.attributes.clone();
+        attributes.retain(|k, _| !k.eq_ignore_ascii_case(TAGS_ATTRIBUTE));
+        if !tags.is_empty() {
+            attributes.insert(TAGS_ATTRIBUTE.to_string(), tags.join("\n"));
+        }
+        if attributes != details.attributes {
+            if !creds().update_details(&details.target, details.user_name.as_deref(), details.comment.as_deref(), &attributes)? {
+                return Err(Error::NotFound(name.to_string()));
+            }
+            changes::record(&self.data_dir, Change::new("update").secret(&info.name).fields(&["tags".to_string()]));
+        }
+        self.find(&info.name)?.ok_or_else(|| Error::NotFound(name.to_string()))
     }
 
     /// Moves every secret directly in category `from` to `to` (None: uncategorized, i.e. top level).
