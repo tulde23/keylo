@@ -154,6 +154,9 @@ function KeyCard({ k, onEdit, onRevoke }: { k: AccessKey; onEdit: () => void; on
           </span>
         )}
         {broad && <span className="muted small-text">Can run with any secret an agent can reach. Consider limiting it.</span>}
+        {k.codes?.length > 0 && (
+          <span className="muted small-text">2FA codes it may ask for (each use asks you): {k.codes.join(", ")}</span>
+        )}
       </div>
       <div className="key-card-foot">
         <span className="muted small-text">Created {timeAgo(k.created)}</span>

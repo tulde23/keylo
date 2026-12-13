@@ -11,8 +11,9 @@
 //! integrations: they work at every usage.
 //!
 //! **The profile** is a level, from Relaxed to Paranoid: a fixed set of settings that already exist
-//! (when to ask for the identity check, how long an unlock lasts, the clipboard…) plus three that
-//! exist for it (defaults for new access keys, and hiding "Always allow" in approvals). Choosing a
+//! (when to ask for the identity check, how long an unlock lasts, the clipboard…) plus four that
+//! exist for it (defaults for new access keys, hiding "Always allow" in approvals, and keeping 2FA
+//! codes out of logins with passwords). Choosing a
 //! level sets them all. Changing one by hand makes the profile Custom: [`level_of`] finds no level
 //! that matches, and [`nearest`] names the closest. Balanced is exactly Keylo's defaults.
 
@@ -171,11 +172,13 @@ pub struct Settings {
     pub new_key_expiry_days: Option<i64>,
     /// Approvals don't offer "Always allow".
     pub hide_always_allow: bool,
+    /// One-time codes (2FA) can't be saved in a login that has a password ([`crate::two_factor`]).
+    pub keep_codes_separate: bool,
 }
 
 /// The settings of a level (None for an unknown one).
 pub fn settings_of(level: &str) -> Option<Settings> {
-    let s = |hello, session, window, clip, audit, shortcuts, changes, expiry, hide| Settings {
+    let s = |hello, session, window, clip, audit, shortcuts, changes, expiry, hide, codes| Settings {
         hello,
         session_minutes: session,
         change_window_minutes: window,
@@ -185,14 +188,15 @@ pub fn settings_of(level: &str) -> Option<Settings> {
         new_key_changes: changes,
         new_key_expiry_days: expiry,
         hide_always_allow: hide,
+        keep_codes_separate: codes,
     };
     use ChangePolicy::*;
     use HelloMode::*;
     Some(match level {
-        "relaxed" => s(Session, 60, 10, 60, 90, true, Allow, None, false),
-        "balanced" => s(Session, 15, 1, 30, 90, false, Allow, None, false),
-        "careful" => s(Session, 5, 0, 15, 365, false, Ask, Some(90), false),
-        "paranoid" => s(Always, 1, 0, 10, 0, false, Ask, Some(30), true),
+        "relaxed" => s(Session, 60, 10, 60, 90, true, Allow, None, false, false),
+        "balanced" => s(Session, 15, 1, 30, 90, false, Allow, None, false, false),
+        "careful" => s(Session, 5, 0, 15, 365, false, Ask, Some(90), false, false),
+        "paranoid" => s(Always, 1, 0, 10, 0, false, Ask, Some(30), true, true),
         _ => return None,
     })
 }
@@ -209,6 +213,7 @@ pub fn current(config: &KeyloConfig) -> Settings {
         new_key_changes: new_key_changes(config),
         new_key_expiry_days: new_key_expiry_days(config),
         hide_always_allow: hide_always_allow(config),
+        keep_codes_separate: crate::two_factor::keep_separate(config),
     }
 }
 
@@ -248,6 +253,7 @@ pub fn nearest(config: &KeyloConfig) -> &'static str {
             s.new_key_changes == now.new_key_changes,
             s.new_key_expiry_days == now.new_key_expiry_days,
             s.hide_always_allow == now.hide_always_allow,
+            s.keep_codes_separate == now.keep_codes_separate,
         ]
         .iter()
         .filter(|b| **b)
@@ -272,6 +278,7 @@ pub fn apply(config: &mut KeyloConfig, level: &str) -> bool {
     set_new_key_changes(config, s.new_key_changes);
     set_new_key_expiry_days(config, s.new_key_expiry_days);
     set_hide_always_allow(config, s.hide_always_allow);
+    crate::two_factor::set_keep_separate(config, s.keep_codes_separate);
     config.other.insert(PROFILE_SETTING.into(), Value::String(level.into()));
     true
 }

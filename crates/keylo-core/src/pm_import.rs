@@ -369,6 +369,8 @@ fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category: Option<&st
     let note = types.find(Some("note"))?.ok_or_else(|| Error::msg("The note type is missing."))?;
     let passkey_type = types.find(Some(passkey::TYPE_ID))?.ok_or_else(|| Error::msg("The passkey type is missing."))?;
     let default_category = category.map(str::trim).filter(|c| !c.is_empty()).map(str::to_string);
+    // "Keep 2FA codes separate": a login with a password comes in without its code (and says so).
+    let skip_codes = crate::two_factor::skip_code_on_import(store);
 
     let listed = store.list()?;
     let has_folders = entries.iter().any(|e| !e.folder.trim().is_empty());
@@ -554,6 +556,15 @@ fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category: Option<&st
                 }
                 fields.insert(f.id.clone(), v.clone());
             }
+            if skip_codes && t.fields.iter().any(|f| f.kind == crate::types::FieldKind::Password && fields.contains_key(&f.id)) {
+                let codes: Vec<String> = t.fields.iter().filter(|f| f.kind == crate::types::FieldKind::Totp && fields.contains_key(&f.id)).map(|f| f.id.clone()).collect();
+                if !codes.is_empty() {
+                    for c in codes {
+                        fields.remove(&c);
+                    }
+                    warnings.push(crate::two_factor::IMPORT_NOTE.into());
+                }
+            }
             if fields.is_empty() && e.notes.trim().is_empty() {
                 skipped.push(SkippedRow { row: e.row, title: base.clone(), reason: "Nothing in it".into() });
                 continue;
@@ -635,7 +646,9 @@ fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category: Option<&st
                 }
                 f.insert("url".to_string(), u);
             }
-            if !e.totp.trim().is_empty() {
+            if !e.totp.trim().is_empty() && skip_codes && !e.password.is_empty() {
+                warnings.push(crate::two_factor::IMPORT_NOTE.into());
+            } else if !e.totp.trim().is_empty() {
                 match crate::totp::Totp::parse(&e.totp) {
                     Ok(_) => {
                         f.insert("totp".to_string(), e.totp.trim().to_string());

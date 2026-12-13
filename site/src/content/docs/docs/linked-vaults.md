@@ -142,7 +142,8 @@ your own KMS key also need `kms:Decrypt` (and `kms:GenerateDataKey` to push).
 keylo link github --provider bitwarden --item "GitHub"
 ```
 
-- Logins give `username`, `password`, `totp` (the one-time code key) and `website`. Cards, identities
+- Logins give `username`, `password`, `totp` (the current one-time code, never its setup key) and
+  `website`. Cards, identities
   and SSH keys give their own fields. Notes and custom fields come through too.
 - If Bitwarden is locked, Keylo says so. Run `bw unlock` again.
 - To push, set a folder: `keylo provider set bitwarden folder Keylo`. Keylo makes it if it's

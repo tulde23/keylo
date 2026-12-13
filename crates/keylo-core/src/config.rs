@@ -222,6 +222,9 @@ fn audit_config_changes(dir: &Path, before: &KeyloConfig, after: &KeyloConfig) {
         if old.secrets != key.secrets {
             fields.push("secrets");
         }
+        if old.codes != key.codes {
+            fields.push("one-time codes");
+        }
         if old.expires != key.expires {
             fields.push("expires");
         }
@@ -231,10 +234,14 @@ fn audit_config_changes(dir: &Path, before: &KeyloConfig, after: &KeyloConfig) {
         if fields.is_empty() {
             continue;
         }
-        let added: Vec<String> = key.secrets.iter().filter(|s| !old.secrets.iter().any(|o| crate::eq_ic(o, s))).cloned().collect();
+        let mut added: Vec<String> = key.secrets.iter().filter(|s| !old.secrets.iter().any(|o| crate::eq_ic(o, s))).cloned().collect();
+        added.extend(
+            key.codes.iter().filter(|s| !old.codes.iter().any(|o| crate::eq_ic(o, s))).map(|s| format!("{s}{}", crate::access::CODE_SUFFIX)),
+        );
         let added_folders: Vec<String> = key.categories.iter().filter(|s| !old.categories.iter().any(|o| crate::eq_ic(o, s))).cloned().collect();
-        // Only secrets added: an "Always allow" approval (or a grant by hand).
-        let grant = fields == ["secrets"] && old.secrets.iter().all(|o| key.secrets.iter().any(|s| crate::eq_ic(o, s)));
+        // Only secrets (or one-time codes) added: an "Always allow" approval (or a grant by hand).
+        let grant = (fields == ["secrets"] && old.secrets.iter().all(|o| key.secrets.iter().any(|s| crate::eq_ic(o, s))))
+            || (fields == ["one-time codes"] && old.codes.iter().all(|o| key.codes.iter().any(|s| crate::eq_ic(o, s))));
         let mut c = Change::new(if grant { "key-grant" } else { "key-update" }).target(&label).secrets(&added).fields(&fields);
         c.folders = added_folders;
         record(dir, c);

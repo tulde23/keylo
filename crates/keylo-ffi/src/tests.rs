@@ -179,6 +179,7 @@ fn a_phone_vault_end_to_end() {
     assert_eq!(vault.list().unwrap().len(), 1);
 
     phone_tools(&vault, &dir);
+    codes_kept_apart(&vault);
     autofill(&vault);
     profile_offers(&vault, &dir);
     passkeys(&vault);
@@ -865,4 +866,29 @@ fn profile_offers(vault: &Vault, dir: &std::path::Path) {
     assert!(vault.profile_offer(Some("balanced".into())).is_none());
     let mine = keylo_core::profile::proposal(dir).unwrap();
     assert_eq!((mine.level.as_str(), mine.usage), ("careful", None));
+}
+
+/// "Keep 2FA codes separate" on the phone: the finding, the one-tap removal, and the setting refusing
+/// a code in a login with a password (codes already saved stay).
+fn codes_kept_apart(vault: &Vault) {
+    const KEY: &str = "JBSWY3DPEHPK3PXP";
+    let gmail = [("username", "alex@gmail.com"), ("password", "pw-123456"), ("url", "https://mail.google.com"), ("totp", KEY)];
+    vault.add(input("Gmail", Some("Mail"), Some("login"), &gmail)).unwrap();
+    let found = vault.codes_beside_passwords().unwrap();
+    assert!(found.iter().any(|c| c.name == "Mail/Gmail" && c.why == "Email"), "{found:?}");
+
+    let on = MobileSettings { keep_codes_separate: true, ..vault.settings() };
+    vault.set_settings(on).unwrap();
+    let e = vault.add(input("Proton", Some("Mail"), Some("login"), &[("password", "pw"), ("url", "https://proton.me"), ("totp", KEY)])).unwrap_err();
+    assert!(e.to_string().contains("keep 2FA codes separate"), "{e}");
+    // Editing the login that already had its code keeps it.
+    vault.update("Mail/Gmail".into(), input("Gmail", Some("Mail"), Some("login"), &[("password", "pw-654321")])).unwrap();
+    assert!(vault.secret("Mail/Gmail".into()).unwrap().summary.has_totp);
+
+    vault.remove_code("Mail/Gmail".into()).unwrap();
+    assert!(!vault.secret("Mail/Gmail".into()).unwrap().summary.has_totp);
+    assert!(!vault.codes_beside_passwords().unwrap().iter().any(|c| c.name == "Mail/Gmail"));
+    vault.delete("Mail/Gmail".into()).unwrap();
+    let off = MobileSettings { keep_codes_separate: false, ..vault.settings() };
+    vault.set_settings(off).unwrap();
 }

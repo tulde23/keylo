@@ -58,6 +58,8 @@ export interface ProfileSettings {
   newKeyChanges: "allow" | "ask" | "block";
   newKeyExpiryDays: number | null;
   hideAlwaysAllow: boolean;
+  /** One-time codes (2FA) can't be saved in a login that has a password. */
+  keepCodesSeparate: boolean;
 }
 
 export interface SecurityProfile {
@@ -418,6 +420,8 @@ export interface AccessKey {
   changes: ChangePolicy;
   /** One run of an app Keylo launched (the app's id): revoked when the app exits. */
   app: string | null;
+  /** Logins whose one-time code you allowed for this key by name. Each use still asks you. */
+  codes: string[];
 }
 
 /** An app Keylo launches with access to chosen secrets (`keylo launch`). */
@@ -484,6 +488,8 @@ export interface KeyInput {
   secrets: string[];
   expiresDays: number | null;
   changes: ChangePolicy;
+  /** One-time codes it may ask for (left out: unchanged). */
+  codes?: string[];
 }
 
 /** One program in an activity entry's chain. */
@@ -817,6 +823,19 @@ export interface DoctorReport {
   checkedAt: string;
   /** Logins and Passwords with no website: autofill never offers them. Suggestions first. */
   noWebsite: NoWebsite[];
+  /** Important logins that keep their 2FA code next to their password. */
+  codesBeside: CodeBeside[];
+}
+
+/** An important login (email, money, cloud admin…) with its 2FA code next to its password. */
+export interface CodeBeside {
+  name: string;
+  leaf: string;
+  folder: string | null;
+  site: string | null;
+  why: "email" | "finance" | "passwordManager" | "cloud" | "domains" | "codeHosting" | "sync";
+  /** "Email", "Money", "Cloud admin"… */
+  whyLabel: string;
 }
 
 /** A login with no website, and the one Keylo suggests from its name or folder. */
@@ -1301,6 +1320,8 @@ export const api = {
   securityProfile: () => invoke<SecurityProfile>("security_profile"),
   /** Sets the level and/or the usage (each optional); a looser choice asks for the identity check. */
   setSecurityProfile: (level: string | null, usage: string | null, fromOffer = false) => invoke<SecurityProfile>("set_security_profile", { level, usage, fromOffer }),
+  /** "Keep 2FA codes separate". Turning it off always asks for the identity check. */
+  setKeepCodesSeparate: (on: boolean) => invoke<SecurityProfile>("set_keep_codes_separate", { on }),
   /** Sets aside the profile another device chose (a newer choice is offered again). */
   dismissProfileOffer: () => invoke<SecurityProfile>("dismiss_profile_offer"),
   setSecretStyle: (name: string, icon: string | null, color: string | null) =>
@@ -1425,6 +1446,8 @@ export const api = {
   doctorMerge: (keeper: string, others: string[]) => invoke<MergeOutcome>("doctor_merge", { keeper, others }),
   /** "Not duplicates" / "Leave as is": remembered for this set of secrets. */
   doctorDismiss: (names: string[]) => invoke<void>("doctor_dismiss", { names }),
+  /** Removes a login's one-time code (after it's set up in an authenticator app). */
+  doctorRemoveCode: (name: string) => invoke<void>("doctor_remove_code", { name }),
   /** Renames to clearer names (a move: rules follow). Returns the [from, to] pairs done. */
   doctorRename: (renames: [string, string][]) => invoke<[string, string][]>("doctor_rename", { renames }),
   /** Adds each [login, website] in one pass. Returns the names that got one. */

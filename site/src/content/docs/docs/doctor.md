@@ -131,6 +131,24 @@ Keylo suggests a website from each login's name or folder, using the sites it kn
 On your phone, **Settings → Check passwords** lists them too. See
 [the mobile app](/docs/mobile-app/#check-your-passwords).
 
+## 2FA codes next to passwords
+
+Doctor lists important logins that keep their one-time code in the same login as the password: email,
+money, password managers, cloud admin consoles, domains and DNS, code hosting, and cloud storage. If
+someone gets into Keylo, they have both. A login with a passkey for its site isn't listed, and neither
+is one you marked **Not important**.
+
+For each one you can:
+
+- **Use a passkey**: add one on the site and save it in Keylo. It replaces the password and the code.
+- **Remove the code from Keylo**: after you set the account up in an authenticator app. Keylo asks you
+  to confirm that the other app shows working codes first, because once the code is gone, Keylo can't
+  make it.
+- **Not important**: Keylo stops listing it.
+- Or leave it. It's your choice.
+
+See [Where to keep 2FA codes](/docs/one-time-codes/#where-to-keep-2fa-codes).
+
 ## Imports use the same matching
 
 When you import from another password manager, Keylo checks each row the same way before anything

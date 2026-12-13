@@ -54,7 +54,9 @@ straight to and from another password manager on the same phone: see
   logins at the top level. If you already have a folder by that name, they go in yours. Logins that
   come with a folder keep it, and nothing you already have moves. On your phone, it happens on its
   own when the export has no folders and you leave the import's folder empty.
-- One-time code setups come across where the other app exports them.
+- One-time code setups come across where the other app exports them. With
+  [Keep 2FA codes separate](/docs/one-time-codes/#keep-2fa-codes-separate) on, a login with a password
+  comes in without its code, and the import tells you which ones it left out.
 - Passkeys come across from Bitwarden's JSON export. Each becomes a passkey beside its login, and
   works on your phone like one Keylo made. Keylo uses P-256 passkeys, the kind nearly every site
   uses; any other kind is listed as skipped.

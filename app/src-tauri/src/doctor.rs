@@ -48,6 +48,20 @@ pub async fn doctor_merge(window: WebviewWindow, state: State<'_, AppState>, kee
     .map_err(err)
 }
 
+/// "Remove the code from Keylo": after the person has set the account up in an authenticator app.
+/// A change to a secret's data, approved like any edit.
+#[tauri::command]
+pub async fn doctor_remove_code(window: WebviewWindow, state: State<'_, AppState>, name: String) -> Res<()> {
+    ensure(&window, &state, &format!("Keylo: remove the one-time code from '{name}'"), true).await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _acting = keylo_core::changes::acting_as("you (app)");
+        keylo_core::two_factor::remove_code(&SecretStore::default(), &SecretTypeCatalog::default(), &name).map(|_| ())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(err)
+}
+
 /// "Not duplicates" / "Leave as is": remembered for this set of secrets.
 #[tauri::command]
 pub async fn doctor_dismiss(state: State<'_, AppState>, names: Vec<String>) -> Res<()> {

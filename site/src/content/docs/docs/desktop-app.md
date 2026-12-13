@@ -210,7 +210,8 @@ anywhere. It asks for your identity check first, because it reads every password
   - **Reused**: logins that share a password, in groups. Open a group to see its logins, important
     ones first.
   - **Weak**: passwords that are easy to guess.
-  - **No one-time codes**: logins where the site offers codes but Keylo has no setup key.
+  - **No one-time codes**: logins where the site offers codes but Keylo has no setup key. Hidden
+    when [Keep 2FA codes separate](/docs/one-time-codes/#keep-2fa-codes-separate) is on.
   - **Old**: passwords not changed in over a year.
   - **Open to agents**: ID documents agents can use, and secrets agents can use with no limits.
     **Keylo app only** fixes an ID document in one click.

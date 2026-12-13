@@ -76,6 +76,7 @@ pub mod store;
 pub mod sync;
 pub mod tags;
 pub mod totp;
+pub mod two_factor;
 pub mod types;
 pub mod updates;
 pub mod version;

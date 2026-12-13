@@ -31,9 +31,14 @@ used Keylo, a card on the start page offers a profile once. Nothing changes unti
 | New access keys: agent changes (POST, PUT…) | Allowed | Allowed | Ask each time | Ask each time |
 | New access keys expire | Never | Never | After 90 days | After 30 days |
 | "Always allow" in approvals | Shown | Shown | Shown | Hidden |
+| [Keep 2FA codes separate](/docs/one-time-codes/#keep-2fa-codes-separate) | Off | Off | Off | On |
 
 Every level keeps your secrets encrypted, unlocks with Windows Hello or Touch ID, locks when your
 screen locks or Keylo quits, and asks you before an agent gets a secret it hasn't had.
+
+**Keep 2FA codes separate** stops Keylo from saving a one-time code in a login that has a password.
+It has its own switch on the same page. See
+[Where to keep 2FA codes](/docs/one-time-codes/#where-to-keep-2fa-codes).
 
 Your master passphrase isn't part of a profile. Set it in **Settings → Passphrase & unlock**.
 
@@ -91,12 +96,12 @@ Keylo on your phone has its own settings, in **Settings → Security profile**. 
 same, and a level you pick on one device is [offered to the others](#across-your-devices). On the
 phone, a level sets when Keylo locks and when a copied value is cleared:
 
-| Level | Locks | Clears copies | Biometrics only |
-|---|---|---|---|
-| Relaxed | After 5 minutes | After 1 minute | No |
-| Balanced | After 1 minute | After 30 seconds | No |
-| Careful | At once | After 15 seconds | Yes |
-| Paranoid | At once | After 10 seconds | Yes |
+| Level | Locks | Clears copies | Biometrics only | Keep 2FA codes separate |
+|---|---|---|---|---|
+| Relaxed | After 5 minutes | After 1 minute | No | Off |
+| Balanced | After 1 minute | After 30 seconds | No | Off |
+| Careful | At once | After 15 seconds | Yes | Off |
+| Paranoid | At once | After 10 seconds | Yes | On |
 
 With biometrics only, your phone's passcode or screen lock no longer opens Keylo. If your
 fingerprints or face change, you'd need a backup or sync to get your secrets back. So setup offers

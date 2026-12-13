@@ -75,7 +75,12 @@ pub(crate) fn rewrite_grants(config: &mut KeyloConfig, renames: &[(String, Strin
     }
     let mut changed = 0;
     // Access keys and the apps Keylo launches grant secrets the same way.
-    let lists = config.access_keys.iter_mut().map(|k| &mut k.secrets).chain(config.apps.iter_mut().map(|a| &mut a.secrets));
+    // A key's one-time code grants follow their logins too.
+    let lists = config
+        .access_keys
+        .iter_mut()
+        .flat_map(|k| [&mut k.secrets, &mut k.codes])
+        .chain(config.apps.iter_mut().map(|a| &mut a.secrets));
     for secrets in lists {
         for entry in secrets.iter_mut() {
             if let Some((_, new)) = renames.iter().find(|(old, _)| eq_ic(old, entry)) {
@@ -160,6 +165,7 @@ mod tests {
             sandboxed: false,
             changes: Default::default(),
             app: None,
+            codes: vec![],
         }
     }
 

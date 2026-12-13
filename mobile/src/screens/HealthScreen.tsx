@@ -5,7 +5,7 @@
  */
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import type { HealthFinding, HealthReport, NoWebsiteLogin } from 'keylo-rn';
+import type { CodeBesidePassword, HealthFinding, HealthReport, NoWebsiteLogin } from 'keylo-rn';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -14,6 +14,7 @@ import type { Routes } from '../navigation';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
 import { Button, Group, Icon, Para, Row } from '../ui';
+import { showAlert } from '../Dialog';
 import { paint } from './BackupScreen';
 
 const leaf = (name: string) => name.split('/').pop() ?? name;
@@ -25,6 +26,7 @@ export default function HealthScreen() {
   const nav = useNavigation<NativeStackNavigationProp<Routes, 'Health'>>();
   const [report, setReport] = useState<HealthReport>();
   const [noWebsite, setNoWebsite] = useState<NoWebsiteLogin[]>([]);
+  const [codesBeside, setCodesBeside] = useState<CodeBesidePassword[]>([]);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -41,6 +43,7 @@ export default function HealthScreen() {
     try {
       setReport(getVault().passwordCheck());
       setNoWebsite(getVault().loginsWithoutWebsite());
+      setCodesBeside(getVault().codesBesidePasswords());
     } catch (e) {
       if (isLockedError(e)) session.lock();
       else setError(errorText(e));
@@ -48,6 +51,24 @@ export default function HealthScreen() {
       setBusy(false);
     }
   }, [session]);
+
+  // Moving a code to an authenticator app: the other app comes first, or nobody can sign in.
+  const removeCode = (c: CodeBesidePassword) => {
+    showAlert(`Remove the 2FA code from ${c.title}?`,
+      'Set up the other app first: add this account to your authenticator app and check it shows a working code. Once the code is gone from Keylo, Keylo can’t make codes for it. The password and everything else stay.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Remove the code', style: 'destructive', onPress: () => {
+          try {
+            getVault().removeCode(c.name);
+            session.changed();
+            setCodesBeside((list) => list.filter((x) => x.name !== c.name));
+          } catch (e) {
+            if (isLockedError(e)) session.lock();
+            else setError(errorText(e));
+          }
+        } },
+      ]);
+  };
 
   // Once, on opening: the session changes as secrets do, and that shouldn't ask again.
   useEffect(() => {
@@ -130,6 +151,15 @@ export default function HealthScreen() {
         <Group title={`NO ONE-TIME CODE  ·  ${report.noCodes.length}`} footer="If a site offers two-step sign-in, turn it on and add its setup key to the login here.">
           {report.noCodes.map((name, i) => (
             <Row key={name} first={i === 0} label={leaf(name)} sub={folderOf(name)} onPress={() => open(name)} />
+          ))}
+        </Group>
+      )}
+      {codesBeside.length > 0 && (
+        <Group title={`2FA CODE NEXT TO THE PASSWORD  ·  ${codesBeside.length}`}
+          footer="Important accounts whose one-time code is in the same login as the password: if someone gets into Keylo, they have both. Best: add a passkey for the site. Or move the code to an authenticator app, then tap the login here to remove it. Keeping it is your choice.">
+          {codesBeside.map((c, i) => (
+            <Row key={c.name} first={i === 0} label={c.title} icon="key"
+              sub={[c.why, c.folder].filter(Boolean).join('  ·  ')} value="Remove" onPress={() => removeCode(c)} />
           ))}
         </Group>
       )}

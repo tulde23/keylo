@@ -76,6 +76,24 @@ with a broad key can't pull a raw value out through Keylo.
 - The same limits hold on every surface where a key is presented (the MCP tools and `keylo run`), so
   a key can't dodge a limit by dropping to the command line. `keylo run --reveal` is refused with a key.
 
+### One-time codes
+
+A login's one-time code is a second factor, so a key gets it only by name, never through a folder,
+the login itself, or scope **all**:
+
+- The key must list that login's code (`AccessKey.codes`). An agent asks with `request_access` for
+  `name:totp`, or you add it under **2FA codes** when you change the key. Moves and renames carry the
+  grant with the login.
+- Every use asks you, through the approval window or a fresh check. Approvals for codes aren't kept
+  for the session, and there's no "Always allow".
+- A sealed or sandboxed key never gets a code.
+- An agent gets the current code, never the setup key. The same goes for a code field read from a
+  [linked vault](/docs/linked-vaults/): an `otpauth://` link or seed is turned into the current code,
+  and a code field Keylo can't read is left out.
+- This covers `run_with_secrets`, `call_with_secrets`, `keylo run`, `keylo get` and `keylo otp`.
+
+The run of an app Keylo starts (below) keeps reading the codes it covers, because it signs in for you.
+
 ### The one exception: a run of an app Keylo starts
 
 An [app Keylo starts](/docs/launch-apps/) signs in to services itself, so it has to read some values

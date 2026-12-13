@@ -58,6 +58,9 @@ fn setup(c: &mut Context, args: &Args) -> CliResult<i32> {
         fail!("{} secrets have no one-time code field ('{name}' is one). Logins do, and custom types can.", t.name)
     };
 
+    // "Keep 2FA codes separate": say so before anything is created at the provider.
+    keylo_core::two_factor::check_add_code(&c.store, &found.name)?;
+
     // Preflight: is the provider's backend reachable and signed in?
     match provider.preflight(&input)? {
         MfaReady::Ready { summary } => info(&summary),
@@ -76,7 +79,7 @@ fn setup(c: &mut Context, args: &Args) -> CliResult<i32> {
     let mut fields = types::read_fields(&t, &found, &secret.value, false);
     fields.insert(field.id.clone(), draft.setup_key.to_string());
     let typed = types::typed_draft(&t, &found.name, &fields, found.category.clone(), found.notes.clone(), found.icon.clone(), found.color.clone())?;
-    c.store.save(&typed, Some(&found.name))?;
+    keylo_core::two_factor::save_checked(&c.store, &typed, Some(&found.name))?;
 
     let codes = TwoCodes::from_key(&draft.setup_key)?;
     provider.activate(&input, &draft, &codes)?;

@@ -786,6 +786,11 @@ RustBuffer uniffi_keylo_ffi_fn_method_vault_backup_preview(uint64_t ptr, RustBuf
 RustBuffer uniffi_keylo_ffi_fn_method_vault_backup_restore(uint64_t ptr, RustBuffer path, RustBuffer password, int8_t replace, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_CODES_BESIDE_PASSWORDS
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_CODES_BESIDE_PASSWORDS
+RustBuffer uniffi_keylo_ffi_fn_method_vault_codes_beside_passwords(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_CONFLICTS
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_CONFLICTS
 RustBuffer uniffi_keylo_ffi_fn_method_vault_conflicts(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -844,6 +849,11 @@ RustBuffer uniffi_keylo_ffi_fn_method_vault_pinned(uint64_t ptr, RustCallStatus 
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_RECENT
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_RECENT
 RustBuffer uniffi_keylo_ffi_fn_method_vault_recent(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_REMOVE_CODE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_REMOVE_CODE
+void uniffi_keylo_ffi_fn_method_vault_remove_code(uint64_t ptr, RustBuffer name, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_RESOLVE_CONFLICT
@@ -1715,6 +1725,12 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_backup_restore(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_CODES_BESIDE_PASSWORDS
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_CODES_BESIDE_PASSWORDS
+uint16_t uniffi_keylo_ffi_checksum_method_vault_codes_beside_passwords(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_CONFLICTS
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_CONFLICTS
 uint16_t uniffi_keylo_ffi_checksum_method_vault_conflicts(void
@@ -1784,6 +1800,12 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_pinned(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_RECENT
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_RECENT
 uint16_t uniffi_keylo_ffi_checksum_method_vault_recent(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_REMOVE_CODE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_REMOVE_CODE
+uint16_t uniffi_keylo_ffi_checksum_method_vault_remove_code(void
     
 );
 #endif

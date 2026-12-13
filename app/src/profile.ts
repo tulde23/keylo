@@ -41,6 +41,7 @@ export function describe(s: ProfileSettings, verifier: string): { key: keyof Pro
     { key: "newKeyChanges", label: "New access keys: agent changes", value: s.newKeyChanges === "ask" ? "Ask each time" : s.newKeyChanges === "block" ? "Refused" : "Allowed" },
     { key: "newKeyExpiryDays", label: "New access keys expire", value: s.newKeyExpiryDays ? `After ${s.newKeyExpiryDays} days` : "Never" },
     { key: "hideAlwaysAllow", label: "\"Always allow\" in approvals", value: s.hideAlwaysAllow ? "Hidden" : "Shown" },
+    { key: "keepCodesSeparate", label: "2FA codes in logins with passwords", value: s.keepCodesSeparate ? "Not allowed" : "Allowed" },
   ];
 }
 

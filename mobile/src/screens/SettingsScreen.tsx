@@ -115,12 +115,22 @@ export default function SettingsScreen() {
   const level = levelOf(s, strict);
   const chooseLevel = (id: Level, fromOffer = false) => {
     const l = LEVELS.find((x) => x.id === id)!;
-    session.saveSettings({ ...s, lockAfterSeconds: l.lockAfterSeconds, clipboardClearSeconds: l.clipboardClearSeconds });
+    session.saveSettings({ ...s, lockAfterSeconds: l.lockAfterSeconds, clipboardClearSeconds: l.clipboardClearSeconds, keepCodesSeparate: l.keepCodesSeparate });
     if (l.biometricsOnly !== strict) void toggleBiometrics(l.biometricsOnly);
     try {
       if (fromOffer) getVault().dismissProfileOffer();
       else getVault().publishProfile(id);
     } catch { /* offering it elsewhere is best effort */ }
+  };
+
+  // "Keep 2FA codes separate": turning it off lets more in, so it asks for biometrics first.
+  const toggleCodesSeparate = async () => {
+    const on = !s.keepCodesSeparate;
+    if (!on) {
+      const r = await authenticate('Allow 2FA codes next to passwords');
+      if (!r.ok) return;
+    }
+    session.saveSettings({ ...s, keepCodesSeparate: on });
   };
 
   // A level chosen on another device: apply it (a looser one asks for biometrics first) or keep this phone's.
@@ -280,6 +290,13 @@ export default function SettingsScreen() {
           sub={strict ? `Only your ${Platform.OS === 'ios' ? 'Face ID or Touch ID' : 'fingerprint or face'} opens Keylo` : `Your ${Platform.OS === 'ios' ? 'passcode' : 'screen lock'} opens Keylo too`}
           value={changingKey ? '…' : strict ? 'On' : 'Off'}
           onPress={changingKey ? undefined : () => void toggleBiometrics()} />
+      </Group>
+      <Group title="2FA CODES" footer={s.keepCodesSeparate
+        ? 'Keylo won’t save a one-time code in a login that has a password. Codes you already saved stay: Check passwords lists the important ones.'
+        : 'Keeping a code with its password is handy, but anyone who gets into Keylo then has both. For email, banking and other key accounts, a passkey or a separate authenticator app is safer.'}>
+        <Row first icon="shieldCheck" label="Keep 2FA codes separate" testID="keep-codes-separate"
+          value={s.keepCodesSeparate ? 'On' : 'Off'}
+          onPress={() => void toggleCodesSeparate()} />
       </Group>
       <Group title="THEME" footer="The same themes as Keylo on your computer. With sync, the theme you pick applies on all your devices. Light or dark is set on each device.">
         <SelectRow first testID="theme" label="Theme" value={s.theme || 'quietviolet'} options={THEMES}

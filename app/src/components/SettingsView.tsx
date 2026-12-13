@@ -354,6 +354,7 @@ export function KeyEditor(props: {
   const [names, setNames] = useState<string[]>(e?.secrets ?? []);
   const [expires, setExpires] = useState<string>("");
   const [changes, setChanges] = useState<ChangePolicy>(e?.changes ?? "allow");
+  const [codes, setCodes] = useState<string[]>(e?.codes ?? []);
   // A new key starts from the security profile's defaults for new keys.
   useEffect(() => {
     if (e) return;
@@ -364,7 +365,7 @@ export function KeyEditor(props: {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = async () => {
-    const input: KeyInput = { name, scope, categories: cats, secrets: names, expiresDays: expires ? Number(expires) : null, changes };
+    const input: KeyInput = { name, scope, categories: cats, secrets: names, expiresDays: expires ? Number(expires) : null, changes, codes };
     if (e) {
       const ok = await props.run(async () => { await api.updateKey(e.id, input); return true; });
       if (ok) props.onSaved(null);
@@ -376,7 +377,7 @@ export function KeyEditor(props: {
 
   return (
     <Drawer title={e ? `Change ${e.name}` : "New access key"} onClose={props.onClose}
-      dirty={!!e && (scope !== e.scope || changes !== e.changes || JSON.stringify(cats) !== JSON.stringify(e.categories) || JSON.stringify(names) !== JSON.stringify(e.secrets))}
+      dirty={!!e && (scope !== e.scope || changes !== e.changes || JSON.stringify(cats) !== JSON.stringify(e.categories) || JSON.stringify(names) !== JSON.stringify(e.secrets) || JSON.stringify(codes) !== JSON.stringify(e.codes))}
       footer={<>
         <button className="button" onClick={props.onClose}>Cancel</button>
         <button className="button primary" onClick={save} disabled={!name.trim()}>{e ? "Save" : "Create key"}</button>
@@ -392,6 +393,7 @@ export function KeyEditor(props: {
         <ScopePicker scope={scope} setScope={setScope} cats={cats} setCats={setCats} names={names} setNames={setNames}
           categories={props.categories} secrets={props.secrets} types={props.types} />
         <ChangesPicker changes={changes} setChanges={setChanges} />
+        <CodesPicker codes={codes} setCodes={setCodes} secrets={props.secrets} types={props.types} />
         {!e && (
           <label className="form-row">
             <span>Expires after (days, empty = never)</span>
@@ -400,6 +402,41 @@ export function KeyEditor(props: {
         )}
       </div>
     </Drawer>
+  );
+}
+
+/** The 2FA codes a key may ask for: each allowed by name, apart from the login, and each use asks. */
+function CodesPicker({ codes, setCodes, secrets, types }: { codes: string[]; setCodes: (c: string[]) => void; secrets: Secret[]; types: SecretType[] }) {
+  const same = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" }) === 0;
+  const withCode = secrets.filter((s) => {
+    const t = types.find((t) => t.id === s.type);
+    return !!t && t.fields.some((f) => f.kind === "Totp" && s.fields[f.id] === "on");
+  });
+  const addable = withCode.filter((s) => !codes.some((c) => same(c, s.name)));
+  return (
+    <fieldset className="form-row">
+      <legend>2FA codes</legend>
+      <p className="muted small-text">
+        A login's one-time code isn't covered by the secrets above. Allow one here (or when the agent asks), and Keylo still asks
+        you each time the agent uses it. The agent gets the current code, never the setup key.
+      </p>
+      {codes.length > 0 && (
+        <span className="key-card-items">
+          {codes.map((c) => (
+            <span key={c} className="chip chip-soft">
+              {c}
+              <button type="button" className="link-button" aria-label={`Remove the 2FA code of ${c}`} onClick={() => setCodes(codes.filter((x) => x !== c))}>×</button>
+            </span>
+          ))}
+        </span>
+      )}
+      {addable.length > 0 && (
+        <select value="" aria-label="Allow a login's 2FA code" onChange={(ev) => ev.target.value && setCodes([...codes, ev.target.value])}>
+          <option value="">Allow a login's 2FA code…</option>
+          {addable.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
+        </select>
+      )}
+    </fieldset>
   );
 }
 

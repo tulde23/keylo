@@ -86,6 +86,34 @@ export default function SecurityProfileSection({ profile, verifierName, score, r
         </p>
       </section>
 
+      <section className="card" aria-label="Where to keep 2FA codes">
+        <h2>Where to keep 2FA codes</h2>
+        <p className="muted">
+          Keylo can keep a login's one-time code next to its password. That's handy, but anyone who gets into Keylo then has
+          both. For your email, bank and other key accounts, a passkey or a separate authenticator app is safer. Doctor lists
+          the ones to look at.
+        </p>
+        <label className="switch-row">
+          <span className="switch-text">
+            <strong>Keep 2FA codes separate</strong>
+            <small className="muted">
+              {profile.current.keepCodesSeparate
+                ? "Keylo won't save a one-time code in a login that has a password, anywhere: the app, your phone, the keylo command or an import. Codes you already saved stay."
+                : "Off: you can keep a login's code with its password. The Paranoid level turns this on."}
+            </small>
+          </span>
+          <input type="checkbox" role="switch" className="switch" checked={profile.current.keepCodesSeparate}
+            onChange={async (e) => {
+              const on = e.target.checked;
+              const p = await run(() => api.setKeepCodesSeparate(on));
+              if (p) {
+                onChanged(p);
+                toast(on ? "Keylo will keep 2FA codes separate." : "2FA codes can go with passwords again.");
+              }
+            }} />
+        </label>
+      </section>
+
       <section className="card" aria-label="How will you use Keylo?">
         <h2>How will you use Keylo?</h2>
         <p className="muted">

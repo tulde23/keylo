@@ -315,7 +315,10 @@ or code back. Assistants can't read your secrets.
 **Settings → Check passwords** looks for weak passwords, passwords you use for more than one secret,
 passwords you haven't changed in over a year, and logins that don't have a
 [one-time code](/docs/one-time-codes/). It also lists secrets you haven't used in over a year, in case
-you no longer need them. It reads every password, so it asks for your fingerprint, face
+you no longer need them. Under **2FA code next to the password**, it lists important accounts, such as
+email and banks, whose code is in the same login as the password. Tap one to remove the code, after
+you've set it up in an authenticator app. See
+[Where to keep 2FA codes](/docs/one-time-codes/#where-to-keep-2fa-codes). It reads every password, so it asks for your fingerprint, face
 or screen lock first. The check runs on your device, and nothing is sent anywhere. Tap a result to
 open that secret.
 
@@ -541,13 +544,14 @@ right. Tap it for a short note on what the screen is for, with a link to its par
 
 | Setting | What it does |
 |---|---|
-| Security profile | Relaxed, Balanced, Careful or Paranoid: sets the three settings below in one step. See [Security profile](/docs/security-profile/#on-your-phone) |
+| Security profile | Relaxed, Balanced, Careful or Paranoid: sets the four settings below in one step. See [Security profile](/docs/security-profile/#on-your-phone) |
 | Lock Keylo | How long Keylo can be off screen before it locks |
 | Clear copied values | 10 seconds, 15 seconds, 30 seconds (the default), 1 minute or 2 minutes |
 | Require biometrics | Open Keylo with your fingerprint or face only, never your screen lock. Off by default. See [Require biometrics](#require-biometrics) |
+| Keep 2FA codes separate | Don't save a one-time code in a login that has a password. Off by default; on at Paranoid. See [Where to keep 2FA codes](/docs/one-time-codes/#keep-2fa-codes-separate) |
 | Fill passwords in other apps | Android: choose Keylo as the phone's autofill service. iPhone: turn on Keylo in AutoFill & Passwords |
 | Suggest before unlocking | Show your logins under a form (Android) or above the keyboard (iPhone), and offer your Web profiles in your browser and apps you've filled before (Android), before you unlock. On by default |
-| Check passwords | Weak, reused and old passwords, logins without a one-time code, and logins with no website |
+| Check passwords | Weak, reused and old passwords, logins without a one-time code, important logins with the code next to the password, and logins with no website |
 | Activity | What happened on this phone, and with sync on your other devices. See [Activity](#activity) |
 | Backup | Make an encrypted backup, or restore one. Shows when you last made one |
 | Import from another app | Bring in passwords from another app on your phone, or a CSV export |

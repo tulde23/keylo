@@ -113,6 +113,12 @@ When Keylo connects an app for you, the app's settings get a reference to the ke
 the key itself. Keylo keeps the key sealed for your account and looks it up when the app starts
 Keylo. A copied settings file is useless on another computer or after you revoke the key.
 
+## One-time codes
+
+A key that covers a login doesn't cover its one-time code. Under **2FA codes**, allow the logins whose
+code the agent may ask for. Keylo still asks you each time it uses one, and the agent gets the current
+code, never the setup key. See [Agents and codes](/docs/one-time-codes/#agents-and-codes).
+
 ## "Always ask" environments
 
 A secret from an environment marked **always ask** (usually prod) asks you every time, whatever the

@@ -305,6 +305,11 @@ impl Link {
         visible.iter().find(|f| f.secret).or(visible.first()).map(|f| f.id.clone())
     }
 
+    /// Whether field `id` is the item's one-time code ([`is_code_field`], or a field labelled as one).
+    pub fn is_code_field(&self, id: &str) -> bool {
+        is_code_field(id) || self.fields.iter().any(|f| eq_ic(&f.id, id) && label_is_code(&f.label))
+    }
+
     /// The secret's name in `environment`, when it has its own there.
     pub fn name_in(&self, environment: &str) -> Option<&str> {
         self.environment_names.iter().find(|(k, _)| eq_ic(k, environment)).map(|(_, v)| v.as_str())
@@ -313,6 +318,45 @@ impl Link {
 
 pub fn is_linked(info: &SecretInfo) -> bool {
     crate::refs::is_linked(info)
+}
+
+/// Field ids a linked item's one-time code goes by: Bitwarden's `totp`, 1Password's "one-time
+/// password" label, and the like (with the `_2` a repeated label gets).
+pub fn is_code_field(id: &str) -> bool {
+    let id = id.to_ascii_lowercase();
+    let base = id.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end_matches('_');
+    matches!(base, "totp" | "otp" | "one_time_password" | "one_time_code" | "onetimepassword" | "2fa" | "2fa_code" | "mfa" | "mfa_code" | "authenticator")
+}
+
+fn label_is_code(label: &str) -> bool {
+    let l = label.to_lowercase();
+    l.contains("one-time") || l.contains("one time") || l.contains("totp") || l.contains("2fa") || l.contains("authenticator") || l.split(|c: char| !c.is_alphanumeric()).any(|w| w == "otp")
+}
+
+/// One-time code fields as the code now, never the setup key: an `otpauth://` link anywhere, or a
+/// key in a code field, becomes the current code. A code field whose value is neither a code nor a
+/// key Keylo can read is left out, so a key in a form Keylo doesn't know never passes through.
+pub fn codes_not_keys(link: &Link, values: &mut BTreeMap<String, String>) {
+    let mut drop_ids = Vec::new();
+    for (id, v) in values.iter_mut() {
+        let t = v.trim();
+        let uri = t.len() >= 10 && t[..10].eq_ignore_ascii_case("otpauth://");
+        if !uri && !link.is_code_field(id) {
+            continue;
+        }
+        if !uri && (4..=10).contains(&t.len()) && t.chars().all(|c| c.is_ascii_digit()) {
+            continue; // already a code
+        }
+        match crate::totp::Totp::parse(t) {
+            Ok(totp) => *v = totp.now().code,
+            Err(_) => drop_ids.push(id.clone()),
+        }
+    }
+    for id in drop_ids {
+        if let Some(mut v) = values.remove(&id) {
+            zeroize::Zeroize::zeroize(&mut v);
+        }
+    }
 }
 
 fn field<'a>(info: &'a SecretInfo, key: &str) -> Option<&'a str> {
@@ -505,6 +549,7 @@ pub fn resolve_with(
             }
         }
     }
+    codes_not_keys(link, &mut result);
     Ok(result)
 }
 

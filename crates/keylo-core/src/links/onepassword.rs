@@ -125,7 +125,9 @@ pub(crate) fn fields(item: &Value) -> Vec<(LinkedField, Option<String>)> {
         if display.is_empty() {
             continue;
         }
-        out.push((LinkedField { id: ids.take(&id), label: display, secret }, f["value"].as_str().map(str::to_string)));
+        // A one-time password field: its current code (1Password gives it as "totp"), never the key.
+        let value = if kind == "OTP" { f["totp"].as_str().or(f["value"].as_str()) } else { f["value"].as_str() };
+        out.push((LinkedField { id: ids.take(&id), label: display, secret }, value.map(str::to_string)));
     }
     let urls = item["urls"].as_array();
     let url = urls.and_then(|u| u.iter().find(|x| x["primary"].as_bool() == Some(true)).or(u.first()));

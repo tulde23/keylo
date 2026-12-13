@@ -129,6 +129,8 @@ can't answer, and a request nobody answers is denied.
 - Read a value. No tool returns one.
 - Use a secret outside their key without your approval.
 - Use a secret from an "always ask" environment (such as prod) without your approval, every time.
+- Use a login's [one-time code](/docs/one-time-codes/#agents-and-codes) unless you allowed that code
+  by name, and then only with your approval each time. They never get its setup key.
 - Make a change, reach a new site or command, or use a new secret after reading untrusted input,
   without your approval.
 - See their own access key from inside a command.

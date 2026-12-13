@@ -340,6 +340,9 @@ pub struct Context {
     pub gate: AccessGate,
     /// A fresh presence check was made in this process (so a change can be signed now).
     fresh: bool,
+    /// You just allowed an agent's one-time code use with a fresh check ([`Context::code_rule`]): the
+    /// authorization that follows doesn't ask a second time.
+    code_approved: bool,
 }
 
 impl Context {
@@ -351,7 +354,7 @@ impl Context {
         // a transient failure just retries next launch, and it never touches secret values.
         let _ = keylo_core::migrate::to_paths_if_needed(&store, &mut config, &keylo_core::paths::data_dir());
         let gate = AccessGate::new(&config);
-        Ok(Context { config, store, types: SecretTypeCatalog::default(), gate, fresh: false })
+        Ok(Context { config, store, types: SecretTypeCatalog::default(), gate, fresh: false, code_approved: false })
     }
 
     /// The access key in KEYLO_ACCESS_KEY, if it's valid and unexpired.
@@ -446,6 +449,7 @@ impl Context {
     /// ("orders-db@prod").
     pub fn authorize_uses(&mut self, op: SecretOperation, secrets: &[SecretInfo], what: &str, always_ask: bool, logged: &[String]) -> CliResult<()> {
         self.refuse_any_app_only(secrets)?;
+        let code_ok = std::mem::take(&mut self.code_approved);
         if let Some(key) = self.key() {
             let allowed = key.allows(op, secrets);
             if !always_ask && allowed {
@@ -470,6 +474,11 @@ impl Context {
                 platform::current().verifier_name()
             ));
         }
+        if code_ok {
+            // You just allowed it with a fresh check (code_rule): once is enough.
+            let _ = access::audit(op.as_str(), logged, self.key().as_ref(), "you allowed it");
+            return Ok(());
+        }
         // Reveal operations (printing/copying/exporting a value) always require a FRESH presence check
         // — they never ride a standing session unlock, so a co-resident process can't silently read a
         // value out of an unlocked vault; only a human proving presence right now can. Use operations
@@ -482,6 +491,39 @@ impl Context {
         // Your own direct access is logged too, so the audit trail is complete.
         let _ = access::audit(op.as_str(), logged, None, "you (cli)");
         Ok(())
+    }
+
+    /// One-time codes (2FA) and access keys: an agent's key gets a secret's code only when the code was
+    /// allowed for it by name (never through its scope), and each use asks you with a fresh check.
+    /// A sandbox can't ask, so it never gets one. An app Keylo starts (`keylo launch`) uses the codes
+    /// of the logins you gave it, as before. Without an access key nothing changes here: your own
+    /// command, or an agent's without a key, is checked as any value is.
+    pub fn code_rule(&mut self, uses: &[(&SecretInfo, Option<&str>)], what: &str) -> CliResult<()> {
+        use keylo_core::two_factor::{self, CodeAnswer};
+        let Some(key) = self.key() else { return Ok(()) };
+        let codes: Vec<(&SecretInfo, &str)> = uses
+            .iter()
+            .filter(|(i, f)| {
+                let t = self.types.find(i.type_id.as_deref()).ok().flatten();
+                two_factor::is_code_field(t.as_ref(), i, *f)
+            })
+            .map(|(i, f)| (*i, f.unwrap_or("totp")))
+            .collect();
+        let names: Vec<String> = codes.iter().map(|(i, _)| format!("{}{}", i.name, access::CODE_SUFFIX)).collect();
+        match two_factor::agent_code_answer(&key, self.gate.is_sealed(), &codes) {
+            CodeAnswer::AsBefore => Ok(()),
+            CodeAnswer::Refuse { why, message } => {
+                let _ = access::audit("refused get", &names, Some(&key), &format!("refused: {why}"));
+                fail!("{message}")
+            }
+            CodeAnswer::Ask => {
+                let list = codes.iter().map(|(i, _)| format!("'{}'", i.name)).collect::<Vec<_>>().join(", ");
+                self.gate.confirm(0, &format!("Keylo: let '{}' use the one-time code of {list} ({what})", key.name))?;
+                let _ = access::audit("get", &names, Some(&key), "you allowed this one-time code");
+                self.code_approved = true;
+                Ok(())
+            }
+        }
     }
 
     /// "NAME", "NAME:FIELD", "NAME@ENV" or "NAME@ENV:FIELD", and for a per-environment link the
@@ -820,6 +862,9 @@ fn get(c: &mut Context, args: &Args) -> CliResult<i32> {
             None => info.name.clone(),
         };
         let always_ask = env.as_ref().is_some_and(|e| e.always_ask);
+        let code_fields: Vec<String> = if both { link.fields.iter().filter(|f| link.is_code_field(&f.id)).map(|f| f.id.clone()).collect() } else { field.iter().cloned().collect() };
+        let uses: Vec<(&SecretInfo, Option<&str>)> = if code_fields.is_empty() { vec![(&info, None)] } else { code_fields.iter().map(|f| (&info, Some(f.as_str()))).collect() };
+        c.code_rule(&uses, &format!("read '{label}'"))?;
         c.authorize_uses(SecretOperation::Get, std::slice::from_ref(&info), &format!("read '{label}'"), always_ask, std::slice::from_ref(&label))?;
         let values = links::resolve(&info, &c.config, env.as_ref().map(|e| e.name.as_str()))?;
         if both {
@@ -856,6 +901,10 @@ fn get(c: &mut Context, args: &Args) -> CliResult<i32> {
         usage!("'{name}' is a plain secret; --field must be value or username.");
     }
 
+    // --both prints every field, its one-time code too.
+    let code_id = t.as_ref().and_then(|t| keylo_core::two_factor::code_field(t)).map(|f| f.id.clone());
+    let read_field = if both { code_id.as_deref() } else { field.as_deref() };
+    c.code_rule(&[(&info, read_field)], &format!("read '{name}'"))?;
     c.authorize(SecretOperation::Get, std::slice::from_ref(&info), &format!("read '{name}'"))?;
     let secret = c.store.get(&info.name)?;
 
@@ -992,7 +1041,7 @@ fn set(c: &mut Context, args: &Args) -> CliResult<i32> {
             commands: commands.clone(),
             ..Default::default()
         };
-        c.store.save(&draft, original.as_deref())?;
+        keylo_core::two_factor::save_checked(&c.store, &draft, original.as_deref())?;
     } else {
         let t = match &type_name {
             Some(n) => c.types.resolve(n)?,
@@ -1029,7 +1078,7 @@ fn set(c: &mut Context, args: &Args) -> CliResult<i32> {
         )?;
         draft.egress = egress.clone();
         draft.commands = commands.clone();
-        c.store.save(&draft, original.as_deref())?;
+        keylo_core::two_factor::save_checked(&c.store, &draft, original.as_deref())?;
     }
     info(&if existing.is_none() { format!("Added '{name}'.") } else { format!("Updated '{name}'.") });
     Ok(0)
@@ -1116,7 +1165,7 @@ fn edit(c: &mut Context, args: &Args) -> CliResult<i32> {
     if c.move_touches_guard(&found, &target) {
         c.mutate_guard(&format!("move '{original}' to '{target}'"))?;
     }
-    let saved = c.store.save(&draft, Some(&original))?;
+    let saved = keylo_core::two_factor::save_checked(&c.store, &draft, Some(&original))?;
     if saved.name != original {
         let (_, warnings) = keylo_core::relocate::after_rename(&keylo_core::paths::data_dir(), &original, &saved.name);
         for w in warnings {
@@ -1173,14 +1222,17 @@ fn update_cmd(args: &Args) -> CliResult<i32> {
 }
 
 /// keylo otp NAME [--clip]: a secret's current two-factor code. keylo otp NAME --set: stores the
-/// setup key (asked for, so it stays out of shell history).
+/// setup key (asked for, so it stays out of shell history). keylo otp NAME --remove: removes it (after
+/// you've moved it to an authenticator app).
 fn otp_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     let name = args.positional(0, "secret name")?;
     let clip = args.flag("clip");
     let set = args.flag("set");
+    let remove = args.flag("remove");
+    let yes = args.flag("yes");
     args.throw_on_unknown(Some(1))?;
-    if clip && set {
-        usage!("--set stores a setup key; --clip copies a code. Use one.");
+    if [clip, set, remove].iter().filter(|f| **f).count() > 1 {
+        usage!("Use one of --set (store a setup key), --clip (copy a code) or --remove (remove the code).");
     }
 
     let found = c.store.resolve(&name)?.ok_or_else(|| Error::NotFound(name.clone()))?;
@@ -1195,7 +1247,26 @@ fn otp_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
         fail!("{} secrets have no one-time code field ('{name}' is one). Logins do, and custom types can.", t.name)
     };
 
+    if remove {
+        let has = c.store.get(&found.name).ok().is_some_and(|s| keylo_core::two_factor::has_code(&t, &s.info));
+        if !has {
+            fail!("'{name}' has no one-time code.");
+        }
+        if !yes {
+            info("Set up this account in your authenticator app FIRST (scan the site's QR code again, or add the setup key there), and check that it shows the same codes. Once the code is gone from Keylo, Keylo can't make codes for this account.");
+            if !terminal::confirm(&format!("Remove the one-time code from '{}'?", found.name)) {
+                info("Not removed.");
+                return Ok(1);
+            }
+        }
+        c.mutate_data(&format!("remove the one-time code of '{name}'"))?;
+        keylo_core::two_factor::remove_code(&c.store, &c.types, &found.name)?;
+        info(&format!("Removed the one-time code from '{}'. Its password and everything else stay.", found.name));
+        return Ok(0);
+    }
+
     if set {
+        keylo_core::two_factor::check_add_code(&c.store, &found.name)?;
         c.mutate_data(&format!("set the one-time code of '{name}'"))?;
         let key = terminal::read_secret("Setup key or otpauth:// link (from the site's two-factor setup): ", false)?;
         let key = String::from_utf8_lossy(&key).trim().to_string();
@@ -1204,12 +1275,13 @@ fn otp_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
         let mut fields = types::read_fields(&t, &found, &secret.value, false);
         fields.insert(field.id.clone(), key);
         let draft = types::typed_draft(&t, &found.name, &fields, found.category.clone(), found.notes.clone(), found.icon.clone(), found.color.clone())?;
-        c.store.save(&draft, Some(&found.name))?;
+        keylo_core::two_factor::save_checked(&c.store, &draft, Some(&found.name))?;
         let now = totp.now();
         info(&format!("Saved. To finish turning on two-factor sign-in, enter the code {} ({}s left) on the site.", now.code, now.seconds_left));
         return Ok(0);
     }
 
+    c.code_rule(&[(&found, Some(field.id.as_str()))], &format!("read the one-time code of '{name}'"))?;
     c.authorize(SecretOperation::Get, std::slice::from_ref(&found), &format!("read the one-time code of '{name}'"))?;
     let secret = c.store.get(&found.name)?;
     let Some(key) = types::read_fields(&t, &found, &secret.value, false).remove(&field.id) else {
@@ -1526,6 +1598,8 @@ fn run_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     }
     let always_ask = pairs.iter().any(|(_, _, _, e, _)| e.as_ref().is_some_and(|e| e.always_ask));
     let what = if check { format!("check delivery of {}", labels.join(", ")) } else { format!("run with {}", labels.join(", ")) };
+    let uses: Vec<(&SecretInfo, Option<&str>)> = pairs.iter().map(|(_, i, f, _, _)| (i, f.as_deref())).collect();
+    c.code_rule(&uses, &what)?;
     c.authorize_uses(SecretOperation::Run, &infos, &what, always_ask, &labels)?;
 
     if check {
@@ -3384,6 +3458,7 @@ fn config_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
         let days = if cfg.audit_retention_days == 0 { "forever".to_string() } else { cfg.audit_retention_days.to_string() };
         println!("audit-days            {days}");
         println!("shortcut-start        {}", if keylo_core::desktop_run::shortcuts_start_without_asking(cfg) { "no-ask" } else { "ask" });
+        println!("keep-codes-separate   {}", if keylo_core::two_factor::keep_separate(cfg) { "on" } else { "off" });
         return Ok(0);
     };
     let Some(value) = value else { usage!("Missing value for {key}.") };
@@ -3437,7 +3512,18 @@ fn config_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             }
             keylo_core::desktop_run::set_shortcuts_start_without_asking(&mut c.config, on);
         }
-        _ => usage!("Settings: hello, session-minutes, change-window-minutes, clipboard-seconds, audit-days, shortcut-start."),
+        "keep-codes-separate" => {
+            let on = match value.to_lowercase().as_str() {
+                "on" | "true" | "yes" => true,
+                "off" | "false" | "no" => false,
+                _ => usage!("keep-codes-separate must be on or off (the default)."),
+            };
+            keylo_core::two_factor::set_keep_separate(&mut c.config, on);
+            if on {
+                info("Keylo won't save a 2FA code in a login that has a password. Codes you already saved stay: Doctor in the Keylo app lists them.");
+            }
+        }
+        _ => usage!("Settings: hello, session-minutes, change-window-minutes, clipboard-seconds, audit-days, shortcut-start, keep-codes-separate."),
     }
     c.config.save()?;
     c.gate.lock();

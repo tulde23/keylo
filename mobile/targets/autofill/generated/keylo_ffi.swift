@@ -1768,6 +1768,13 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func backupRestore(path: String, password: String, replace: Bool) throws  -> RestoreReport
     
     /**
+     * Important logins that keep their 2FA code next to their password (not ones with a passkey for
+     * their site, or marked "Not important"). Reads each candidate's value, so the app asks the person
+     * to authenticate first.
+     */
+    func codesBesidePasswords() throws  -> [CodeBesidePassword]
+    
+    /**
      * The sync conflict copies on this phone, by the secret they belong to.
      */
     func conflicts() throws  -> [ConflictCopy]
@@ -1833,6 +1840,12 @@ public protocol VaultProtocol: AnyObject, Sendable {
      * Recently opened secrets, newest first.
      */
     func recent() throws  -> [String]
+    
+    /**
+     * Removes a login's one-time code, keeping everything else: for after the person moved it to an
+     * authenticator app.
+     */
+    func removeCode(name: String) throws 
     
     /**
      * Settles a conflict. `keep_copy` false keeps the current version and deletes the copy; true
@@ -2976,6 +2989,19 @@ open func backupRestore(path: String, password: String, replace: Bool)throws  ->
 }
     
     /**
+     * Important logins that keep their 2FA code next to their password (not ones with a passkey for
+     * their site, or marked "Not important"). Reads each candidate's value, so the app asks the person
+     * to authenticate first.
+     */
+open func codesBesidePasswords()throws  -> [CodeBesidePassword]  {
+    return try  FfiConverterSequenceTypeCodeBesidePassword.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_codes_beside_passwords(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
      * The sync conflict copies on this phone, by the secret they belong to.
      */
 open func conflicts()throws  -> [ConflictCopy]  {
@@ -3122,6 +3148,18 @@ open func recent()throws  -> [String]  {
             self.uniffiCloneHandle(),$0
     )
 })
+}
+    
+    /**
+     * Removes a login's one-time code, keeping everything else: for after the person moved it to an
+     * authenticator app.
+     */
+open func removeCode(name: String)throws   {try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_remove_code(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(name),$0
+    )
+}
 }
     
     /**
@@ -4182,6 +4220,88 @@ public func FfiConverterTypeBackupResult_lower(_ value: BackupResult) -> RustBuf
 
 
 /**
+ * An important login (email, money, cloud admin, code hosting…) that keeps its 2FA code next to
+ * its password: anyone who gets into the vault has both. See keylo_core::two_factor.
+ */
+public struct CodeBesidePassword: Equatable, Hashable {
+    public var name: String
+    public var title: String
+    public var folder: String?
+    /**
+     * Its website's host, when it has one.
+     */
+    public var site: String?
+    /**
+     * Why it's important: "Email", "Money", "Cloud admin"…
+     */
+    public var why: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(name: String, title: String, folder: String?, 
+        /**
+         * Its website's host, when it has one.
+         */site: String?, 
+        /**
+         * Why it's important: "Email", "Money", "Cloud admin"…
+         */why: String) {
+        self.name = name
+        self.title = title
+        self.folder = folder
+        self.site = site
+        self.why = why
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension CodeBesidePassword: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCodeBesidePassword: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CodeBesidePassword {
+        return
+            try CodeBesidePassword(
+                name: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                folder: FfiConverterOptionString.read(from: &buf), 
+                site: FfiConverterOptionString.read(from: &buf), 
+                why: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CodeBesidePassword, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterOptionString.write(value.folder, into: &buf)
+        FfiConverterOptionString.write(value.site, into: &buf)
+        FfiConverterString.write(value.why, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCodeBesidePassword_lift(_ buf: RustBuffer) throws -> CodeBesidePassword {
+    return try FfiConverterTypeCodeBesidePassword.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCodeBesidePassword_lower(_ value: CodeBesidePassword) -> RustBuffer {
+    return FfiConverterTypeCodeBesidePassword.lower(value)
+}
+
+
+/**
  * A sync conflict copy: the version that lost when two devices changed the same secret.
  */
 public struct ConflictCopy: Equatable, Hashable {
@@ -5219,6 +5339,11 @@ public struct MobileSettings: Equatable, Hashable {
      * what enforces it: the app re-protects the key ([`Vault::reprotect_key`]) before saving this.
      */
     public var requireBiometrics: Bool
+    /**
+     * "Keep 2FA codes separate": a one-time code can't be saved in a login that has a password
+     * (see keylo_core::two_factor). The Paranoid profile turns it on.
+     */
+    public var keepCodesSeparate: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -5238,12 +5363,17 @@ public struct MobileSettings: Equatable, Hashable {
         /**
          * Unlock with biometrics only (no passcode or screen lock fallback). The app's hardware key is
          * what enforces it: the app re-protects the key ([`Vault::reprotect_key`]) before saving this.
-         */requireBiometrics: Bool) {
+         */requireBiometrics: Bool, 
+        /**
+         * "Keep 2FA codes separate": a one-time code can't be saved in a login that has a password
+         * (see keylo_core::two_factor). The Paranoid profile turns it on.
+         */keepCodesSeparate: Bool) {
         self.lockAfterSeconds = lockAfterSeconds
         self.clipboardClearSeconds = clipboardClearSeconds
         self.theme = theme
         self.mode = mode
         self.requireBiometrics = requireBiometrics
+        self.keepCodesSeparate = keepCodesSeparate
     }
 
     
@@ -5266,7 +5396,8 @@ public struct FfiConverterTypeMobileSettings: FfiConverterRustBuffer {
                 clipboardClearSeconds: FfiConverterUInt32.read(from: &buf), 
                 theme: FfiConverterString.read(from: &buf), 
                 mode: FfiConverterString.read(from: &buf), 
-                requireBiometrics: FfiConverterBool.read(from: &buf)
+                requireBiometrics: FfiConverterBool.read(from: &buf), 
+                keepCodesSeparate: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -5276,6 +5407,7 @@ public struct FfiConverterTypeMobileSettings: FfiConverterRustBuffer {
         FfiConverterString.write(value.theme, into: &buf)
         FfiConverterString.write(value.mode, into: &buf)
         FfiConverterBool.write(value.requireBiometrics, into: &buf)
+        FfiConverterBool.write(value.keepCodesSeparate, into: &buf)
     }
 }
 
@@ -8472,6 +8604,31 @@ fileprivate struct FfiConverterSequenceTypeAutofillProfileValue: FfiConverterRus
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeCodeBesidePassword: FfiConverterRustBuffer {
+    typealias SwiftType = [CodeBesidePassword]
+
+    public static func write(_ value: [CodeBesidePassword], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeCodeBesidePassword.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [CodeBesidePassword] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [CodeBesidePassword]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeCodeBesidePassword.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeConflictCopy: FfiConverterRustBuffer {
     typealias SwiftType = [ConflictCopy]
 
@@ -9319,6 +9476,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_backup_restore() != 37053) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_keylo_ffi_checksum_method_vault_codes_beside_passwords() != 27336) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_keylo_ffi_checksum_method_vault_conflicts() != 15308) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -9353,6 +9513,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_recent() != 37404) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_remove_code() != 37109) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_resolve_conflict() != 53191) {

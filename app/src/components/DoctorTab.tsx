@@ -1,10 +1,10 @@
 import { Fragment, useEffect, useState } from "react";
-import { AppWindow, Bot, Box, Check, Combine, Globe, RefreshCw, Server, Stethoscope } from "lucide-react";
-import { api, type DoctorGroup, type DoctorReport, type DoctorUser, type NoWebsite } from "../api";
+import { AppWindow, Bot, Box, Check, Combine, Globe, KeyRound, RefreshCw, Server, Stethoscope } from "lucide-react";
+import { api, type CodeBeside, type DoctorGroup, type DoctorReport, type DoctorUser, type NoWebsite } from "../api";
 import type { Run } from "../App";
 import InfoTip from "./InfoTip";
 import SlidePanel from "./SlidePanel";
-import { useToast } from "./ui";
+import { Modal, useToast } from "./ui";
 import "./doctor.css";
 
 const SECTIONS: { id: DoctorGroup["section"]; title: string; chip: string; text: string }[] = [
@@ -244,6 +244,18 @@ export default function DoctorTab({ run, report, scanning, onScan, onReport, onO
               }} />
           )}
 
+          {report.codesBeside?.length > 0 && (
+            <CodesBesideSection list={report.codesBeside} run={run} onOpenSecret={onOpenSecret}
+              onRemoved={(name) => {
+                onReport({ ...report, codesBeside: report.codesBeside.filter((c) => c.name !== name) });
+                toast(`Removed the 2FA code from ${name}.`);
+              }}
+              onSetAside={(name) => {
+                onReport({ ...report, codesBeside: report.codesBeside.filter((c) => c.name !== name) });
+                toast(`${name} is marked Not important.`);
+              }} />
+          )}
+
           <p className="muted small-text">
             Also checked when you import: a row that matches a secret you have is never written over without your choice.
             {report.dismissed > 0 && ` ${report.dismissed} group${report.dismissed === 1 ? "" : "s"} you marked as not duplicates ${report.dismissed === 1 ? "is" : "are"} hidden.`}
@@ -257,6 +269,85 @@ export default function DoctorTab({ run, report, scanning, onScan, onReport, onO
         </>
       )}
     </main>
+  );
+}
+
+/**
+ * Important logins (email, money, cloud admin, code hosting…) that keep their 2FA code next to their
+ * password: anyone who gets into Keylo has both. Two ways out, best first: a passkey, or moving the
+ * code to an authenticator app and removing it here (after it works there, so nobody's locked out).
+ */
+function CodesBesideSection({ list, run, onOpenSecret, onRemoved, onSetAside }: {
+  list: CodeBeside[];
+  run: Run;
+  onOpenSecret: (name: string) => void;
+  onRemoved: (name: string) => void;
+  onSetAside: (name: string) => void;
+}) {
+  const [removing, setRemoving] = useState<CodeBeside | null>(null);
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const remove = async (c: CodeBeside) => {
+    setBusy(true);
+    try {
+      const ok = await run(() => api.doctorRemoveCode(c.name).then(() => true));
+      if (ok) {
+        setRemoving(null);
+        onRemoved(c.name);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+  const setAside = async (c: CodeBeside) => {
+    const ok = await run(() => api.setNotImportant(c.name, true).then(() => true));
+    if (ok) onSetAside(c.name);
+  };
+  return (
+    <section className="doctor-section" aria-label="2FA codes next to passwords">
+      <div className="doctor-section-head">
+        <h2>2FA codes next to passwords</h2>
+        <span className="doctor-chip check">Your choice</span>
+      </div>
+      <p className="muted small-text">
+        These important accounts keep their one-time code in the same login as the password. If someone gets into Keylo,
+        they have both. The best fix is a passkey: sign in to the site, add one, and save it in Keylo. Or move the code to
+        an authenticator app on your phone, then remove it here. Keeping it is fine too, if the convenience is worth it to you.{" "}
+        <button type="button" className="link-button" onClick={() => api.openDocs("one-time-codes")}>Where to keep 2FA codes</button>
+      </p>
+      <ul className="doctor-list">
+        {list.map((c) => (
+          <li key={c.name} className="doctor-website-row">
+            <KeyRound size={16} aria-hidden />
+            <span className="doctor-row-text">
+              <button className="link-button doctor-col-name" onClick={() => onOpenSecret(c.name)} title={c.name}>{c.name}</button>
+              <small className="muted">{[c.whyLabel, c.site].filter(Boolean).join(" · ")}</small>
+            </span>
+            <span className="doctor-actions">
+              <button className="button small" onClick={() => api.openDocs("browser-extension")} title="How to save a passkey with Keylo">Use a passkey</button>
+              <button className="button small" disabled={busy} onClick={() => { setReady(false); setRemoving(c); }}>Remove the code from Keylo</button>
+              <button className="button small" disabled={busy} onClick={() => setAside(c)} title="Not important: Keylo stops listing it">Not important</button>
+            </span>
+          </li>
+        ))}
+      </ul>
+      {removing && (
+        <Modal title={`Remove the 2FA code from ${removing.leaf}?`} onClose={() => setRemoving(null)}
+          footer={<>
+            <button className="button" onClick={() => setRemoving(null)}>Cancel</button>
+            <button className="button danger" disabled={!ready || busy} onClick={() => remove(removing)}>{busy ? "Removing…" : "Remove the code"}</button>
+          </>}>
+          <p><b>Set up the other app first.</b> Add this account to your authenticator app (scan the site's QR code again, or
+            use its setup key), and check that it shows a working code. Once the code is gone from Keylo, Keylo can't make
+            codes for {removing.name}.</p>
+          <p className="muted small-text">The password, website and everything else stay.</p>
+          <label className="switch-row">
+            <span className="switch-text"><strong>My authenticator app shows codes for this account</strong></span>
+            <input type="checkbox" checked={ready} onChange={(e) => setReady(e.target.checked)} />
+          </label>
+        </Modal>
+      )}
+    </section>
   );
 }
 

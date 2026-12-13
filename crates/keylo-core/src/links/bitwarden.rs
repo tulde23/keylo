@@ -145,7 +145,7 @@ pub(crate) fn fields(item: &Value) -> Vec<(LinkedField, Option<String>)> {
         out.push((LinkedField { id: ids.take(id), label: label.into(), secret }, value));
     };
     let parts: &[(&str, &str, &str, bool)] = match item["type"].as_i64() {
-        Some(1) => &[("username", "username", "Username", false), ("password", "password", "Password", true), ("totp", "totp", "One-time code key", true)],
+        Some(1) => &[("username", "username", "Username", false), ("password", "password", "Password", true), ("totp", "totp", "One-time code", true)],
         Some(3) => &[
             ("cardholderName", "cardholder", "Cardholder", false),
             ("brand", "brand", "Brand", false),

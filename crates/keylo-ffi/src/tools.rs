@@ -193,6 +193,19 @@ pub struct NoWebsiteLogin {
     pub suggested_site: Option<String>,
 }
 
+/// An important login (email, money, cloud admin, code hosting…) that keeps its 2FA code next to
+/// its password: anyone who gets into the vault has both. See keylo_core::two_factor.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct CodeBesidePassword {
+    pub name: String,
+    pub title: String,
+    pub folder: Option<String>,
+    /// Its website's host, when it has one.
+    pub site: Option<String>,
+    /// Why it's important: "Email", "Money", "Cloud admin"…
+    pub why: String,
+}
+
 /// A website to add to a login.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct WebsiteToAdd {
@@ -221,6 +234,27 @@ impl Vault {
         let pairs: Vec<(String, String)> = websites.into_iter().map(|w| (w.name, w.url)).collect();
         let done = keylo_core::doctor::add_websites(&self.store, &SecretTypeCatalog::in_dir(&self.dir), &pairs)?;
         Ok(done.len() as u32)
+    }
+
+    // -- 2FA codes next to passwords ---------------------------------------------------------
+
+    /// Important logins that keep their 2FA code next to their password (not ones with a passkey for
+    /// their site, or marked "Not important"). Reads each candidate's value, so the app asks the person
+    /// to authenticate first.
+    pub fn codes_beside_passwords(&self) -> Result<Vec<CodeBesidePassword>> {
+        ensure_unlocked()?;
+        Ok(keylo_core::two_factor::beside_passwords(&self.store, &SecretTypeCatalog::in_dir(&self.dir), &self.dir)?
+            .into_iter()
+            .map(|c| CodeBesidePassword { name: c.name, title: c.leaf, folder: c.folder, site: c.site, why: c.why_label })
+            .collect())
+    }
+
+    /// Removes a login's one-time code, keeping everything else: for after the person moved it to an
+    /// authenticator app.
+    pub fn remove_code(&self, name: String) -> Result<()> {
+        ensure_unlocked()?;
+        keylo_core::two_factor::remove_code(&self.store, &SecretTypeCatalog::in_dir(&self.dir), &name)?;
+        Ok(())
     }
 
     // -- pinned and recent ------------------------------------------------------------------

@@ -139,7 +139,16 @@ pub struct AccessKey {
     /// run, and lets the app read the values it covers (see [`crate::apps`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app: Option<AppLaunch>,
+    /// Logins whose one-time code (2FA) this key may ask for, each allowed by name. A code is never
+    /// covered by the key's scope (all secrets, a folder, or the login itself), and each use still
+    /// asks you: see [`AccessKey::covers_code`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub codes: Vec<String>,
 }
+
+/// How an approval names a login's one-time code, rather than the login ("Personal/GitHub (one-time
+/// code)"). Granting a name like that ([`grant`]) allows the code, not the login.
+pub const CODE_SUFFIX: &str = " (one-time code)";
 
 /// Which app a launch key belongs to, and the `keylo launch` process that holds it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -162,6 +171,11 @@ impl AccessKey {
             // A granted category covers its whole subtree: "Product Development" covers
             // "Product Development/AWS" and anything deeper.
             || secret.category.as_ref().is_some_and(|c| self.categories.iter().any(|k| crate::category::is_under(c, k)))
+    }
+
+    /// Whether this key may ask for `secret`'s one-time code: only when the code was allowed by name.
+    pub fn covers_code(&self, secret: &SecretInfo) -> bool {
+        self.codes.iter().any(|s| eq_ic(s, &secret.name))
     }
 
     /// Whether this key alone allows `op` on every one of `secrets`. Browsing is always allowed;
@@ -200,6 +214,7 @@ pub fn create(name: &str, expires_days: Option<i64>) -> (AccessKey, String) {
         sandboxed: false,
         changes: ChangePolicy::Allow,
         app: None,
+        codes: vec![],
     };
     (key, token)
 }
@@ -260,11 +275,20 @@ pub fn env_key_is_sandboxed(config: &KeyloConfig) -> bool {
 
 /// Adds secrets to a key's scope, e.g. after "Always allow" in an approval. For an app's launch key,
 /// the app gets them too, so the next launch has them.
+///
+/// A name ending in [`CODE_SUFFIX`] allows that login's one-time code instead (never for an app).
 pub fn grant(config: &mut KeyloConfig, key_id: &str, secrets: &[String]) -> bool {
     let Some(key) = config.access_keys.iter_mut().find(|k| k.id == key_id) else { return false };
-    for s in secrets {
+    let (codes, secrets): (Vec<&String>, Vec<&String>) = secrets.iter().partition(|s| s.ends_with(CODE_SUFFIX));
+    for c in codes {
+        let name = c.trim_end_matches(CODE_SUFFIX).to_string();
+        if key.app.is_none() && !key.codes.iter().any(|k| eq_ic(k, &name)) {
+            key.codes.push(name);
+        }
+    }
+    for s in &secrets {
         if !key.secrets.iter().any(|k| eq_ic(k, s)) {
-            key.secrets.push(s.clone());
+            key.secrets.push((*s).clone());
         }
     }
     let app = key.app.as_ref().map(|a| a.id.clone());

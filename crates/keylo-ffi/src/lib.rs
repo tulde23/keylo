@@ -309,11 +309,21 @@ pub struct MobileSettings {
     /// Unlock with biometrics only (no passcode or screen lock fallback). The app's hardware key is
     /// what enforces it: the app re-protects the key ([`Vault::reprotect_key`]) before saving this.
     pub require_biometrics: bool,
+    /// "Keep 2FA codes separate": a one-time code can't be saved in a login that has a password
+    /// (see keylo_core::two_factor). The Paranoid profile turns it on.
+    pub keep_codes_separate: bool,
 }
 
 impl Default for MobileSettings {
     fn default() -> Self {
-        MobileSettings { lock_after_seconds: 60, clipboard_clear_seconds: 30, theme: "quietviolet".into(), mode: "system".into(), require_biometrics: false }
+        MobileSettings {
+            lock_after_seconds: 60,
+            clipboard_clear_seconds: 30,
+            theme: "quietviolet".into(),
+            mode: "system".into(),
+            require_biometrics: false,
+            keep_codes_separate: false,
+        }
     }
 }
 
@@ -518,7 +528,7 @@ impl Vault {
         ensure_unlocked()?;
         let types = self.catalog().all()?;
         let draft = draft(&input, &types, None, (None, None))?;
-        let info = self.store.save(&draft, None)?;
+        let info = keylo_core::two_factor::save_checked(&self.store, &draft, None)?;
         Ok(self.summary(&info, &types))
     }
 
@@ -537,7 +547,7 @@ impl Vault {
         }
         let merged = SecretInput { fields: current, ..input };
         let draft = draft(&merged, &types, Some(&existing.info), (existing.info.icon.clone(), existing.info.color.clone()))?;
-        let info = self.store.save(&draft, Some(&original_name))?;
+        let info = keylo_core::two_factor::save_checked(&self.store, &draft, Some(&original_name))?;
         Ok(self.summary(&info, &types))
     }
 

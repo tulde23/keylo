@@ -46,6 +46,7 @@ fn key(secrets: &[&str], categories: &[&str]) -> AccessKey {
         sandboxed: false,
         changes: Default::default(),
         app: None,
+        codes: vec![],
     }
 }
 

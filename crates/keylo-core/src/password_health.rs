@@ -9,7 +9,8 @@
 //!   before Keylo kept that, its last update).
 //! - **Unused**: not used in over a year, and added over a year ago (by the uses Keylo has seen).
 //!   Candidates to delete; not counted as a problem.
-//! - **No one-time codes**: a login type that can hold a two-factor setup key, without one.
+//! - **No one-time codes**: a login type that can hold a two-factor setup key, without one (unless
+//!   "Keep 2FA codes separate" is on: then codes belong in an authenticator app).
 //! - **Reachable documents**: identity, card or bank secrets that agents can still use.
 //! - **Unlimited**: secrets agents can use with no limit on where they're sent or which commands get
 //!   them (neither the secret nor its folder sets one).
@@ -105,6 +106,7 @@ pub fn check(
     let mut accounts: BTreeMap<String, Account> = BTreeMap::new();
     let mut by_hash: BTreeMap<[u8; 32], Vec<Finding>> = BTreeMap::new();
     let old_before = Utc::now() - Duration::days(OLD_AFTER_DAYS);
+    let separate = crate::two_factor::keep_separate_in(store.data_dir());
     for info in store.list()? {
         if crate::links::is_linked(&info) {
             continue; // kept in another vault
@@ -140,7 +142,8 @@ pub fn check(
         }
         let Some(t) = info.type_id.as_deref().and_then(|id| all_types.iter().find(|t| t.id.eq_ignore_ascii_case(id))) else { continue };
         let password_fields: Vec<_> = t.fields.iter().filter(|f| f.kind == FieldKind::Password).collect();
-        if let Some(totp) = t.fields.iter().find(|f| f.kind == FieldKind::Totp) {
+        // With "Keep 2FA codes separate" on, codes belong in an authenticator app: none here is fine.
+        if let Some(totp) = t.fields.iter().find(|f| f.kind == FieldKind::Totp).filter(|_| !separate) {
             if !password_fields.is_empty() && info.fields.get(&totp.id).map(String::as_str) != Some(types::TOTP_MARKER) {
                 report.no_codes.push(info.name.clone());
             }

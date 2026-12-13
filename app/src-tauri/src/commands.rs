@@ -813,6 +813,8 @@ pub async fn save_secret(window: WebviewWindow, state: State<'_, AppState>, mut 
     draft.egress = input.egress.clone();
     draft.commands = input.commands.clone();
     draft.visibility = input.visibility.clone();
+    // "Keep 2FA codes separate": say so before any approval is asked for.
+    keylo_core::two_factor::check_draft(&store, &draft, input.original_name.as_deref()).map_err(err)?;
     if let Some(original) = &input.original_name {
         let before = store.find(original).map_err(err)?;
         if let Some(b) = &before {
@@ -837,7 +839,7 @@ pub async fn save_secret(window: WebviewWindow, state: State<'_, AppState>, mut 
             confirm(&window, &format!("Keylo: move '{original}' to '{target}'")).await?;
         }
     }
-    let saved = store.save(&draft, input.original_name.as_deref()).map_err(err)?;
+    let saved = keylo_core::two_factor::save_checked(&store, &draft, input.original_name.as_deref()).map_err(err)?;
     if let Some(token) = &input.value_file {
         crate::files::forget(token);
     }
@@ -1461,6 +1463,27 @@ pub async fn set_security_profile(
     Ok(profile_dto(&c))
 }
 
+/// Settings → Security profile → "Keep 2FA codes separate". Turning it off lets more in, so it
+/// always asks for the identity check; turning it on asks as a settings change does.
+#[tauri::command]
+pub async fn set_keep_codes_separate(window: WebviewWindow, state: State<'_, AppState>, on: bool) -> Res<ProfileDto> {
+    let mut c = KeyloConfig::load().map_err(err)?;
+    if keylo_core::two_factor::keep_separate(&c) == on {
+        return Ok(profile_dto(&c));
+    }
+    if on {
+        confirm(&window, "Keylo: keep 2FA codes separate").await?;
+    } else {
+        confirm_always(&window, "Keylo: allow 2FA codes next to passwords").await?;
+    }
+    keylo_core::two_factor::set_keep_separate(&mut c, on);
+    c.save().map_err(err)?;
+    let mut gate = AccessGate::new(&c);
+    gate.mark_verified().map_err(err)?;
+    *state.gate.lock().unwrap() = gate;
+    Ok(profile_dto(&c))
+}
+
 // ---------------------------------------------------------------------------- access keys
 
 #[derive(Serialize)]
@@ -1480,6 +1503,8 @@ pub struct KeyDto {
     changes: access::ChangePolicy,
     /// One run of an app Keylo launched (its id): revoked when the app exits.
     app: Option<String>,
+    /// Logins whose one-time code you allowed for this key by name (each use still asks).
+    codes: Vec<String>,
 }
 
 #[tauri::command]
@@ -1502,6 +1527,7 @@ pub async fn access_keys(state: State<'_, AppState>) -> Res<Vec<KeyDto>> {
             sandboxed: k.sandboxed,
             changes: k.changes,
             app: k.app.as_ref().map(|a| a.id.clone()),
+            codes: k.codes.clone(),
         })
         .collect())
 }
@@ -1516,6 +1542,9 @@ pub struct KeyInput {
     expires_days: Option<i64>,
     #[serde(default)]
     changes: access::ChangePolicy,
+    /// One-time codes it may ask for; None keeps them.
+    #[serde(default)]
+    codes: Option<Vec<String>>,
 }
 
 /// Returns the key's token: shown once, never stored.
@@ -1550,6 +1579,9 @@ pub async fn update_key(window: WebviewWindow, id: String, input: KeyInput) -> R
     key.categories = input.categories;
     key.secrets = input.secrets;
     key.changes = input.changes;
+    if let Some(codes) = input.codes {
+        key.codes = codes;
+    }
     c.save().map_err(err)
 }
 

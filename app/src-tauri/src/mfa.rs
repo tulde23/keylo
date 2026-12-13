@@ -88,13 +88,16 @@ pub async fn mfa_setup(window: WebviewWindow, state: State<'_, AppState>, provid
             .cloned()
             .ok_or_else(|| keylo_core::Error::msg(format!("{} secrets have no one-time code field.", t.name)))?;
 
+        // "Keep 2FA codes separate": say so before anything is created at the provider.
+        keylo_core::two_factor::check_add_code(&store, &found.name)?;
+
         // Create the device, store its key on the login, then activate it.
         let draft = provider.begin(&input)?;
         let secret = store.get(&found.name)?;
         let mut fields = types::read_fields(&t, &found, &secret.value, false);
         fields.insert(field.id.clone(), draft.setup_key.to_string());
         let typed = types::typed_draft(&t, &found.name, &fields, found.category.clone(), found.notes.clone(), found.icon.clone(), found.color.clone())?;
-        store.save(&typed, Some(&found.name))?;
+        keylo_core::two_factor::save_checked(&store, &typed, Some(&found.name))?;
 
         let codes = TwoCodes::from_key(&draft.setup_key)?;
         provider.activate(&input, &draft, &codes)?;

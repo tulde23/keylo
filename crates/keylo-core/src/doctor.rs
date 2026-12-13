@@ -164,6 +164,8 @@ pub struct Report {
     pub dismissed: usize,
     /// Logins and Passwords with no website, which autofill never offers ([`websites`]).
     pub no_website: Vec<NoWebsite>,
+    /// Important logins that keep their 2FA code next to their password ([`crate::two_factor`]).
+    pub codes_beside: Vec<crate::two_factor::CodeBeside>,
     pub checked_at: DateTime<Utc>,
 }
 
@@ -384,6 +386,7 @@ pub fn scan(store: &SecretStore, types: &SecretTypeCatalog, dir: &Path) -> Resul
         let infos: Vec<SecretInfo> = facts.iter().map(|f| f.info.clone()).collect();
         report.no_website = websites::no_website(&infos, &types.all()?);
     }
+    report.codes_beside = crate::two_factor::beside_passwords(store, types, dir)?;
     for (kind, ix) in raw {
         let id = group_id(ix.iter().map(|&i| facts[i].info.name.as_str()));
         if dismissed.contains(&id) {
@@ -811,6 +814,8 @@ pub fn merge(store: &SecretStore, types: &SecretTypeCatalog, dir: &Path, keeper:
     let mut commands = kept.info.commands.clone();
     let mut visibility = kept.info.visibility.clone();
     let mut changed = false;
+    // With "Keep 2FA codes separate" on, a code isn't copied into a login with a password.
+    let separate = crate::two_factor::keep_separate_in(dir);
     let copy = |label: &str, outcome: &mut MergeOutcome| {
         if !outcome.copied.iter().any(|c| c == label) {
             outcome.copied.push(label.to_string());
@@ -829,6 +834,12 @@ pub fn merge(store: &SecretStore, types: &SecretTypeCatalog, dir: &Path, keeper:
                     for f in &k.fields {
                         let Some(v) = theirs.get(&f.id).filter(|v| !v.is_empty()) else { continue };
                         match fields.get(&f.id).filter(|m| !m.is_empty()) {
+                            None if separate && f.kind == FieldKind::Totp && k.fields.iter().any(|p| p.kind == FieldKind::Password) => {
+                                outcome.warnings.push(format!(
+                                    "Left out the 2FA code of '{}': Keylo is set to keep 2FA codes separate.",
+                                    o.info.name
+                                ));
+                            }
                             None => {
                                 fields.insert(f.id.clone(), v.clone());
                                 copy(&f.label, &mut outcome);
@@ -919,7 +930,7 @@ pub fn merge(store: &SecretStore, types: &SecretTypeCatalog, dir: &Path, keeper:
     let pairs: Vec<(String, String)> = gone.iter().map(|o| (o.info.name.clone(), keeper.clone())).collect();
     let (refs, warnings) = crate::relocate::repoint(dir, &pairs);
     outcome.references = refs.grants + refs.headless + refs.sandbox_entries + refs.pins;
-    outcome.warnings = warnings;
+    outcome.warnings.extend(warnings);
     for o in &gone {
         store.delete(&o.info.name)?;
         outcome.removed.push(o.info.name.clone());

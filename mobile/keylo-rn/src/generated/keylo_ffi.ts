@@ -1070,6 +1070,71 @@ const FfiConverterTypeBackupResult = (() => {
 })();
 
 /**
+ * An important login (email, money, cloud admin, code hosting…) that keeps its 2FA code next to
+ * its password: anyone who gets into the vault has both. See keylo_core::two_factor.
+ */
+export type CodeBesidePassword = {
+    name: string,
+    title: string,
+    folder?: string,
+    /**
+     * Its website's host, when it has one.
+     */
+    site?: string,
+    /**
+     * Why it's important: "Email", "Money", "Cloud admin"…
+     */
+    why: string
+}
+
+/**
+ * Generated factory for {@link CodeBesidePassword} record objects.
+ */
+export const CodeBesidePassword = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<CodeBesidePassword, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<CodeBesidePassword>,
+    });
+})();
+
+const FfiConverterTypeCodeBesidePassword = (() => {
+    type TypeName = CodeBesidePassword;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                name: FfiConverterString.readFromCursor(c), 
+                title: FfiConverterString.readFromCursor(c), 
+                folder: FfiConverterOptionalString.readFromCursor(c), 
+                site: FfiConverterOptionalString.readFromCursor(c), 
+                why: FfiConverterString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.name, c);
+            FfiConverterString.writeIntoCursor(value.title, c);
+            FfiConverterOptionalString.writeIntoCursor(value.folder, c);
+            FfiConverterOptionalString.writeIntoCursor(value.site, c);
+            FfiConverterString.writeIntoCursor(value.why, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.name) +
+             FfiConverterString.allocationSize(value.title) +
+             FfiConverterOptionalString.allocationSize(value.folder) +
+             FfiConverterOptionalString.allocationSize(value.site) +
+             FfiConverterString.allocationSize(value.why);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
  * A sync conflict copy: the version that lost when two devices changed the same secret.
  */
 export type ConflictCopy = {
@@ -1933,7 +1998,12 @@ export type MobileSettings = {
      * Unlock with biometrics only (no passcode or screen lock fallback). The app's hardware key is
      * what enforces it: the app re-protects the key ([`Vault::reprotect_key`]) before saving this.
      */
-    requireBiometrics: boolean
+    requireBiometrics: boolean,
+    /**
+     * "Keep 2FA codes separate": a one-time code can't be saved in a login that has a password
+     * (see keylo_core::two_factor). The Paranoid profile turns it on.
+     */
+    keepCodesSeparate: boolean
 }
 
 /**
@@ -1961,7 +2031,8 @@ const FfiConverterTypeMobileSettings = (() => {
                 clipboardClearSeconds: FfiConverterUInt32.readFromCursor(c), 
                 theme: FfiConverterString.readFromCursor(c), 
                 mode: FfiConverterString.readFromCursor(c), 
-                requireBiometrics: FfiConverterBool.readFromCursor(c)
+                requireBiometrics: FfiConverterBool.readFromCursor(c), 
+                keepCodesSeparate: FfiConverterBool.readFromCursor(c)
             };
         }
         writeIntoCursor(value: TypeName, c: UniffiCursor): void {
@@ -1970,13 +2041,15 @@ const FfiConverterTypeMobileSettings = (() => {
             FfiConverterString.writeIntoCursor(value.theme, c);
             FfiConverterString.writeIntoCursor(value.mode, c);
             FfiConverterBool.writeIntoCursor(value.requireBiometrics, c);
+            FfiConverterBool.writeIntoCursor(value.keepCodesSeparate, c);
         }
         allocationSize(value: TypeName): number {
             return FfiConverterUInt32.allocationSize(value.lockAfterSeconds) +
              FfiConverterUInt32.allocationSize(value.clipboardClearSeconds) +
              FfiConverterString.allocationSize(value.theme) +
              FfiConverterString.allocationSize(value.mode) +
-             FfiConverterBool.allocationSize(value.requireBiometrics);
+             FfiConverterBool.allocationSize(value.requireBiometrics) +
+             FfiConverterBool.allocationSize(value.keepCodesSeparate);
             
         }
     };
@@ -5077,6 +5150,12 @@ export interface VaultLike {
  */
     backupRestore(path: string, password: string, replace: boolean) /*throws*/: RestoreReport;
 /**
+ * Important logins that keep their 2FA code next to their password (not ones with a passkey for
+ * their site, or marked "Not important"). Reads each candidate's value, so the app asks the person
+ * to authenticate first.
+ */
+    codesBesidePasswords() /*throws*/: Array<CodeBesidePassword>;
+/**
  * The sync conflict copies on this phone, by the secret they belong to.
  */
     conflicts() /*throws*/: Array<ConflictCopy>;
@@ -5242,6 +5321,11 @@ export interface VaultLike {
  * it stricter would cut every device off from it. The app confirms with the person first.
  */
     rejectHeldChange(id: string) /*throws*/: void;
+/**
+ * Removes a login's one-time code, keeping everything else: for after the person moved it to an
+ * authenticator app.
+ */
+    removeCode(name: string) /*throws*/: void;
 /**
  * Wraps the vault's keys again under a new hardware key, after the app made one with a different
  * guard (biometrics only, or not): [`PlatformKeys::wrap`] must use the new key and
@@ -5888,6 +5972,28 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     );
     try {
         return FfiConverterTypeRestoreReport.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Important logins that keep their 2FA code next to their password (not ones with a passkey for
+ * their site, or marked "Not important"). Reads each candidate's value, so the app asks the person
+ * to authenticate first.
+ */
+    codesBesidePasswords(): Array<CodeBesidePassword> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_codes_beside_passwords(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterSequenceTypeCodeBesidePassword.lift(__rb);
     } finally {
         nativeModule().rustbuffer_free(__rb);
     }
@@ -6600,6 +6706,21 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
             /*caller:*/ (callStatus) => { nativeModule().uniffi_keylo_ffi_fn_method_vault_reject_held_change(
                 uniffiTypeVaultObjectFactory.clonePointer(this),
         FfiConverterString.lower(id, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    }
+    
+/**
+ * Removes a login's one-time code, keeping everything else: for after the person moved it to an
+ * authenticator app.
+ */
+    removeCode(name: string): void /*throws*/ {uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => { nativeModule().uniffi_keylo_ffi_fn_method_vault_remove_code(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(name, nativeModule().rustbuffer_alloc),
                 callStatus);
             },
             /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
@@ -7581,6 +7702,9 @@ const FfiConverterSequenceTypeSecretSummary = new FfiConverterArray(FfiConverter
 // FfiConverter for Array<AutofillMatch>
 const FfiConverterSequenceTypeAutofillMatch = new FfiConverterArray(FfiConverterTypeAutofillMatch);
 
+// FfiConverter for Array<CodeBesidePassword>
+const FfiConverterSequenceTypeCodeBesidePassword = new FfiConverterArray(FfiConverterTypeCodeBesidePassword);
+
 // FfiConverter for Array<ConflictCopy>
 const FfiConverterSequenceTypeConflictCopy = new FfiConverterArray(FfiConverterTypeConflictCopy);
 
@@ -7726,6 +7850,9 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_backup_restore() !== 37053) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_backup_restore");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_codes_beside_passwords() !== 27336) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_codes_beside_passwords");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_conflicts() !== 15308) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_conflicts");
     }
@@ -7830,6 +7957,9 @@ function uniffiEnsureInitialized() {
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_reject_held_change() !== 49765) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_reject_held_change");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_remove_code() !== 37109) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_remove_code");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_reprotect_key() !== 46529) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_reprotect_key");
@@ -7979,6 +8109,7 @@ export default Object.freeze({
     FfiConverterTypeAutofillValues,
     FfiConverterTypeBackupPreview,
     FfiConverterTypeBackupResult,
+    FfiConverterTypeCodeBesidePassword,
     FfiConverterTypeConflictCopy,
     FfiConverterTypeExchangeExport,
     FfiConverterTypeFieldDef,

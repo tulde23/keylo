@@ -22,7 +22,7 @@ None of these tools returns a secret's value.
 |---|---|
 | `run_with_secrets` | Runs a command with secrets as environment variables (`env`) or temporary files (`files`). Returns the exit code and output, with values replaced by `[keylo:name]`. |
 | `call_with_secrets` | Makes a web request with a secret added (`auth`: bearer, basic, a header or a query parameter, or `{{PLACEHOLDER}}` tokens). Returns the status, headers and body, with the secret removed. |
-| `request_access` | Asks you to add secrets to the agent's key for good, with a reason. |
+| `request_access` | Asks you to add secrets to the agent's key for good, with a reason. A login's one-time code is asked for by name (`github:totp`), and each use still asks you. See [Agents and codes](/docs/one-time-codes/#agents-and-codes). |
 | `report_untrusted_input` | The agent says it read content someone else could have written (a web page, an email, a file). Afterwards Keylo asks you before changes, new sites or commands, and new secrets in this session. See [After untrusted input](/docs/security/agent-access/#after-untrusted-input-keylo-asks). |
 
 ### `run_with_secrets` options
