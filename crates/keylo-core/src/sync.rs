@@ -4913,7 +4913,9 @@ mod bad_actor {
             .iter()
             .map(|l| {
                 let k = secret_key(&path(l));
-                let mut t = tombstone(&k, now_ms(), &id_of(dev), &deletion_digest(&key, &k), None);
+                // A minute ahead (well inside the allowed skew), as an attacker would: a deletion
+                // stamped "now" can tie or lose to a secret written in the same instant.
+                let mut t = tombstone(&k, now_ms() + 60_000, &id_of(dev), &deletion_digest(&key, &k), None);
                 t.confirmed = confirmed;
                 t
             })
