@@ -1,9 +1,9 @@
 ---
 title: Browser extension
-description: Fill your Keylo logins and get strong new passwords in Chrome, Edge, Brave and Safari, only on the site each login is saved for, through the Keylo app on your computer.
+description: Fill your Keylo logins and get strong new passwords in Chrome, Edge, Brave, Firefox and Safari, only on the site each login is saved for, through the Keylo app on your computer.
 ---
 
-The Keylo extension fills your saved logins in Chrome, Edge and Brave, and in Safari on a Mac. It offers a login only on the
+The Keylo extension fills your saved logins in Chrome, Edge, Brave and Firefox, and in Safari on a Mac. It offers a login only on the
 site it's saved for, and fills only when you click. Your one-time code goes in too, if the login has
 one. On a sign-up form, it suggests a strong password and saves it in Keylo before you submit.
 
@@ -87,18 +87,43 @@ Then [link Safari](#link-your-browser) from the Keylo button in the toolbar. Saf
 
 ### Chrome, Edge and Brave
 
-The extension isn't in the browser stores yet. To try it now:
+Keylo is coming to the Chrome Web Store and Microsoft Edge Add-ons. Once it's there:
 
-1. Download `keylo-VERSION-browser-chrome.zip` from the
-   [latest release](https://github.com/tulde23/keylo/releases/latest) and unzip it into a folder that
-   can stay where it is.
+1. Open Keylo's page in the [Chrome Web Store](https://chromewebstore.google.com/) (Chrome and
+   Brave) or in [Edge Add-ons](https://microsoftedge.microsoft.com/addons/) (Edge), and choose
+   **Add**. The store keeps it up to date.
+2. Pin the Keylo button to the toolbar, so it's easy to reach.
+
+Until then, or to try a newer build, load it yourself:
+
+1. Download [`keylo-VERSION-browser-chrome.zip`](/download/browser-chrome) from the latest release
+   and unzip it into a folder that can stay where it is.
 2. Open the extensions page: `chrome://extensions`, `edge://extensions` or `brave://extensions`.
 3. Turn on **Developer mode**, choose **Load unpacked**, and pick the unzipped folder.
-4. Pin the Keylo button to the toolbar, so it's easy to reach.
+4. Pin the Keylo button to the toolbar.
+
+A copy you load yourself doesn't update itself. Load the new zip after each release, or switch to the
+store version when it's out. Each copy is linked on its own.
 
 Keylo sets up each browser it finds when the app starts, so the extension can reach it. If the
 extension says it can't reach Keylo, open the Keylo app once, or run `keylo browser connect`. Then
 restart the browser.
+
+### Firefox
+
+Keylo is coming to [Firefox Add-ons](https://addons.mozilla.org/firefox/). Once it's there, choose
+**Add to Firefox** on its page. Mozilla signs it, and Firefox keeps it up to date. It needs Firefox
+140 or later.
+
+Until then, you can try it until Firefox restarts:
+
+1. Download `keylo-VERSION-browser-firefox.zip` from the
+   [latest release](https://github.com/tulde23/keylo/releases/latest) and unzip it.
+2. Open `about:debugging#/runtime/this-firefox` and choose **Load Temporary Add-on…**.
+3. Pick `manifest.json` in the unzipped folder.
+
+If the Keylo mark doesn't show in sign-in fields, open `about:addons`, choose Keylo, and check that
+**Access your data for all websites** is on in its **Permissions** tab.
 
 ## Link your browser
 
@@ -364,7 +389,7 @@ click, like a click in the Keylo app. Agents and the `keylo` command still can't
 | Read and change sites (all `https` and `http` pages) | To find sign-in and sign-up fields and show the Keylo mark in them, and to offer Keylo when a site asks for a passkey. It reads no page content beyond the form fields, their labels and the form's buttons and heading, and, when you send a form with a password, its username and password, so Keylo can offer to save them. On plain `http` pages it fills only your own computer, or your network's devices after you approve it in Keylo. |
 | The active tab, and running a script in it (`activeTab`, `scripting`) | To fill the form on the page you're on, when you ask. |
 | Context menus (`contextMenus`) | For **Keylo: Suggest a password** and **Keylo: Fill a login** when you right-click a field. |
-| Storage (`storage`) | To keep this browser's link token. Nothing else is stored. |
+| Storage (`storage`) | To keep this browser's link token, and the sites where you chose **Never** for saving logins. While Keylo offers to save a login you just sent, it holds it in the browser's memory for up to two minutes; it's gone when you answer, close the tab or quit the browser. |
 
 The extension doesn't send anything anywhere else. It has no servers, no analytics and no network
 access of its own.
@@ -417,4 +442,5 @@ This is the first version. It doesn't yet:
 - save this site onto another login you pick;
 - fill logins that live in [another vault](/docs/linked-vaults/);
 - use passkeys inside frames from another origin than the page;
-- come from the Chrome, Edge or Firefox stores. A Firefox build is in the release for testing.
+- connect to Opera or Vivaldi. They can add the extension from the Chrome Web Store, but Keylo doesn't
+  set them up to reach the Keylo app.

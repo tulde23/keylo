@@ -30,8 +30,38 @@ use crate::{access, bail, paths, Error, Result};
 
 /// The native messaging host's name, as the extension calls it.
 pub const HOST_NAME: &str = "dev.keylo.browser";
-/// The extension's id in Chrome, Edge and Brave (fixed by the public key in its manifest).
+/// The extension's id when loaded unpacked (from the release's browser-chrome.zip) in Chrome, Edge,
+/// Brave and the other Chromium browsers: fixed by the public key in its manifest.
 pub const CHROME_EXTENSION_ID: &str = "dhkipcgiinpgfnokinhdppcnnpcajein";
+/// The extension's id in the Chrome Web Store (Chrome, Brave, Opera, Vivaldi install from there).
+/// The store assigns it on the first upload. Paste it here, e.g. `Some("abcdefghijklmnopabcdefghijklmnop")`.
+/// If that upload included the private key (browser/store/README.md), it's [`CHROME_EXTENSION_ID`].
+pub const CHROME_WEB_STORE_ID: Option<&str> = None;
+/// The extension's id in Microsoft Edge Add-ons, which assigns its own on the first upload. Paste it
+/// here the same way.
+pub const EDGE_ADDONS_ID: Option<&str> = None;
+
+/// Every id Keylo's extension has in Chromium browsers: the one place that lists them. The host's
+/// manifests allow these (`allowed_origins`), and the Keylo app takes requests only from them.
+pub fn chromium_extension_ids() -> Vec<&'static str> {
+    let mut ids = vec![CHROME_EXTENSION_ID];
+    for id in [CHROME_WEB_STORE_ID, EDGE_ADDONS_ID].into_iter().flatten() {
+        if valid_extension_id(id) && !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    ids
+}
+
+/// A Chromium extension id: 32 letters a to p.
+fn valid_extension_id(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|b| (b'a'..=b'p').contains(&b))
+}
+
+/// The origins Chromium browsers give Keylo's extension: "chrome-extension://ID/".
+pub fn chromium_origins() -> Vec<String> {
+    chromium_extension_ids().into_iter().map(|id| format!("chrome-extension://{id}/")).collect()
+}
 /// The extension's id in Firefox.
 pub const FIREFOX_EXTENSION_ID: &str = "browser@keylo.dev";
 /// The origin the Keylo app gives requests from Safari's Keylo extension. Safari's own origin for an
@@ -187,14 +217,15 @@ pub fn status(keylo: &Path) -> Vec<BrowserStatus> {
     Browser::ALL
         .into_iter()
         .map(|b| {
-            let registered = registered_path(b);
-            let connected = registered.as_deref().is_some_and(|p| same_path(p, keylo));
+            let registered = registered(b);
+            let ours = registered.as_ref().is_some_and(|(p, _)| same_path(p, keylo));
+            let connected = ours && registered.as_ref().is_some_and(|(_, current)| *current);
             BrowserStatus {
                 id: b.id().into(),
                 name: b.name().into(),
                 detected: b.detected(),
                 connected,
-                elsewhere: registered.filter(|_| !connected).map(|p| p.display().to_string()),
+                elsewhere: registered.filter(|_| !ours).map(|(p, _)| p.display().to_string()),
             }
         })
         .collect()
@@ -206,18 +237,7 @@ pub fn connect(browser: Browser, keylo: &Path) -> Result<()> {
         bail!("{} wasn't found; the browser needs the keylo command installed next to Keylo.", keylo.display());
     }
     let manifest = browser.manifest_path().ok_or_else(|| Error::msg("Your home folder wasn't found."))?;
-    let allowed = if browser.is_firefox() {
-        serde_json::json!({ "allowed_extensions": [FIREFOX_EXTENSION_ID] })
-    } else {
-        serde_json::json!({ "allowed_origins": [format!("chrome-extension://{CHROME_EXTENSION_ID}/")] })
-    };
-    let mut doc = serde_json::json!({
-        "name": HOST_NAME,
-        "description": "Keylo: fills your saved logins through the Keylo app",
-        "path": keylo.display().to_string(),
-        "type": "stdio",
-    });
-    doc.as_object_mut().unwrap().extend(allowed.as_object().unwrap().clone());
+    let doc = host_manifest(browser, keylo);
     if let Some(dir) = manifest.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -226,6 +246,29 @@ pub fn connect(browser: Browser, keylo: &Path) -> Result<()> {
     reg(&["add", &format!(r"HKCU\{}\{HOST_NAME}", browser.registry_key()), "/ve", "/t", "REG_SZ", "/d", &manifest.display().to_string(), "/f"])?;
     set_turned_off(browser, false);
     Ok(())
+}
+
+/// The host's manifest for `browser`: which `keylo` to start, and for which extensions.
+fn host_manifest(browser: Browser, keylo: &Path) -> serde_json::Value {
+    let mut doc = serde_json::json!({
+        "name": HOST_NAME,
+        "description": "Keylo: fills your saved logins through the Keylo app",
+        "path": keylo.display().to_string(),
+        "type": "stdio",
+    });
+    let (key, allowed) = allowed_for(browser);
+    doc.as_object_mut().unwrap().insert(key.into(), allowed);
+    doc
+}
+
+/// The manifest's list of the extensions that may start the host: Firefox's add-on id, or the
+/// Chromium browsers' extension origins.
+fn allowed_for(browser: Browser) -> (&'static str, serde_json::Value) {
+    if browser.is_firefox() {
+        ("allowed_extensions", serde_json::json!([FIREFOX_EXTENSION_ID]))
+    } else {
+        ("allowed_origins", serde_json::json!(chromium_origins()))
+    }
 }
 
 /// Browsers you turned off (Settings → Browser, `keylo browser disconnect`): the app doesn't set
@@ -271,6 +314,12 @@ pub fn disconnect(browser: Browser) -> Result<()> {
 
 /// The `keylo` a browser would start, if Keylo is registered with it.
 fn registered_path(browser: Browser) -> Option<PathBuf> {
+    registered(browser).map(|(path, _)| path)
+}
+
+/// The `keylo` a browser would start, and whether its manifest lists every current extension id (an
+/// older one, from before a store id was added, doesn't: the app writes it again).
+fn registered(browser: Browser) -> Option<(PathBuf, bool)> {
     #[cfg(windows)]
     let manifest = {
         let out = reg(&["query", &format!(r"HKCU\{}\{HOST_NAME}", browser.registry_key()), "/ve"]).ok()?;
@@ -281,7 +330,9 @@ fn registered_path(browser: Browser) -> Option<PathBuf> {
     #[cfg(not(windows))]
     let manifest = browser.manifest_path()?;
     let doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(manifest).ok()?).ok()?;
-    doc.get("path").and_then(|p| p.as_str()).map(PathBuf::from)
+    let path = doc.get("path").and_then(|p| p.as_str()).map(PathBuf::from)?;
+    let (key, allowed) = allowed_for(browser);
+    Some((path, doc.get(key) == Some(&allowed)))
 }
 
 fn same_path(a: &Path, b: &Path) -> bool {
@@ -351,7 +402,7 @@ pub fn origin_from_args(argv: &[String]) -> Option<String> {
 
 /// Whether `origin` is Keylo's own extension.
 pub fn is_keylo_extension(origin: &str) -> bool {
-    origin == format!("chrome-extension://{CHROME_EXTENSION_ID}/") || origin == FIREFOX_EXTENSION_ID || origin == SAFARI_ORIGIN
+    origin == FIREFOX_EXTENSION_ID || origin == SAFARI_ORIGIN || chromium_origins().iter().any(|o| o == origin)
 }
 
 /// A page's password rules, from the field the password is for: its `passwordrules` attribute
@@ -1028,6 +1079,39 @@ mod tests {
         assert!(HostRequest::parse(&line("chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/")).is_err());
         assert!(HostRequest::parse("{}").is_err());
         assert!(HostRequest::parse(r#"{"origin":"browser@keylo.dev","browser":"x","request":"status"}"#).is_err());
+    }
+
+    #[test]
+    fn the_extension_id_list_holds_only_real_ids() {
+        let ids = chromium_extension_ids();
+        assert_eq!(ids[0], CHROME_EXTENSION_ID);
+        // Every id is a real Chromium id (a pasted store id with a typo would never match), once.
+        for id in &ids {
+            assert!(valid_extension_id(id), "{id}");
+            assert!(is_keylo_extension(&format!("chrome-extension://{id}/")));
+        }
+        let mut unique = ids.clone();
+        unique.dedup();
+        assert_eq!(unique.len(), ids.len());
+        for id in [CHROME_WEB_STORE_ID, EDGE_ADDONS_ID].into_iter().flatten() {
+            assert!(valid_extension_id(id), "the store id {id:?} isn't 32 letters a to p");
+        }
+        assert!(!valid_extension_id(""));
+        assert!(!valid_extension_id("PASTE_THE_ID_HERE_PASTE_THE_ID_H"));
+        assert!(!valid_extension_id("qhkipcgiinpgfnokinhdppcnnpcajein"));
+        assert_eq!(chromium_origins().len(), ids.len());
+    }
+
+    #[test]
+    fn host_manifests_list_every_extension_id() {
+        let keylo = Path::new("/opt/keylo/keylo");
+        let doc = host_manifest(Browser::Chrome, keylo);
+        assert_eq!(doc["name"], HOST_NAME);
+        assert_eq!(doc["allowed_origins"], serde_json::json!(chromium_origins()));
+        assert!(doc.get("allowed_extensions").is_none());
+        let doc = host_manifest(Browser::Firefox, keylo);
+        assert_eq!(doc["allowed_extensions"], serde_json::json!([FIREFOX_EXTENSION_ID]));
+        assert!(doc.get("allowed_origins").is_none());
     }
 
     #[test]

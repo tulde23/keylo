@@ -3489,7 +3489,7 @@ fn browser_cmd(args: &Args) -> CliResult<i32> {
                 terminal::print_table(&["LINKED", "SINCE", "LAST USED"], &rows);
                 info("Unlink a browser in the Keylo app: Settings > Browser.");
             }
-            info(&format!("Extension id: {} (Chrome, Edge, Brave), {} (Firefox).", browser::CHROME_EXTENSION_ID, browser::FIREFOX_EXTENSION_ID));
+            info(&format!("Extension ids: {} (Chrome, Edge, Brave and other Chromium browsers), {} (Firefox).", browser::chromium_extension_ids().join(", "), browser::FIREFOX_EXTENSION_ID));
             Ok(0)
         }
         "connect" => {

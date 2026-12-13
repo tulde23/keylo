@@ -256,8 +256,10 @@ with a script injected into it.
 
 The Keylo extension itself is changed, or another program pretends to be it.
 
-- **What stops it:** the browser starts the `keylo` helper only for Keylo's extension ids (fixed by
-  the extension's signing key, and listed in the host's manifest). The helper forwards requests to
+- **What stops it:** the browser starts the `keylo` helper only for Keylo's extension ids, listed in
+  the host's manifest: the id of a copy you load yourself (fixed by the key in its manifest), the ids
+  the Chrome Web Store and Edge Add-ons gave Keylo, and its Firefox add-on id. The stores sign what
+  they publish, and only Keylo's developer account can publish under those ids. The helper forwards requests to
   the Keylo app over its local channel and checks the app's program first. The app answers only the
   `keylo` program installed beside it, and only for Keylo's extension ids. Safari starts no helper:
   it hands the extension's messages to the app extension inside Keylo.app (sandboxed), which reaches

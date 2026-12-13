@@ -5,7 +5,7 @@ tableOfContents: true
 editUrl: false
 ---
 
-_Last updated: December 12, 2026_
+_Last updated: December 13, 2026_
 
 This policy covers the Keylo desktop app, the `keylo` command line, the Keylo mobile app ("Keylo
 Vault"), the Keylo browser extension and this website. "We" means Admonis LLC, the company that makes Keylo. Using Keylo is also
@@ -40,10 +40,41 @@ activity log and your pins, still name the secrets they're about, but never hold
 Keylo also keeps an activity log on each device. It records which secret was used or changed, when,
 and by what. It never records values. It stays on the device and isn't synced.
 
-The browser extension keeps only a link token in your browser's extension storage, so the Keylo
-app knows the browser is one you linked. It reads the sign-in fields of the pages you visit to show
-the Keylo icon, and it sends the page's address to the Keylo app on your computer to find that site's
-logins. It sends nothing anywhere else. See [Browser extension](/docs/browser-extension/).
+The browser extension keeps almost nothing. See [The browser extension](#the-browser-extension)
+below.
+
+## The browser extension
+
+This covers the Keylo extension for Chrome, Edge, Brave, Firefox and Safari, wherever you got it
+(the Chrome Web Store, Microsoft Edge Add-ons, Firefox Add-ons, inside the Mac app, or from GitHub).
+It's a helper for the Keylo app on your computer. It has no server, no account, no analytics and no
+network access of its own. **It never sends anything to us or to anyone else.**
+
+**What it reads.** On the pages you visit, it looks at sign-in, sign-up and password-change forms:
+the fields, their labels, the form's buttons and heading, and where the form sends to. It does this
+only to show the Keylo icon in those fields and to fill them when you ask. When you send a form with a
+password, it reads the username and password you typed, so Keylo can offer to save or update that
+login. When a site asks for a passkey, it passes the request to Keylo. It doesn't read the rest of the
+page, your browsing history, or pages without a form.
+
+**Where that goes.** Only to the Keylo app on the same computer, through the browser's native
+messaging (in Safari, through a part of Keylo.app). That includes the page's address, so Keylo can
+find that site's logins. Nothing goes over the internet. The Keylo app decides what to send back,
+and only for the page you're on, when you click.
+
+**What it stores in your browser:**
+
+- a link token, so the Keylo app knows this browser is one you linked;
+- the sites where you chose **Never** when Keylo offered to save a login;
+- while Keylo offers to save a login you just sent, that login, in the browser's memory for up to
+  two minutes. It's gone when you answer, close the tab or quit the browser.
+
+Your passwords and other secrets aren't stored in the browser. A fill's values go into the page and
+aren't kept. Removing the extension removes everything it stored.
+
+We don't sell, share or transfer any data from the extension, and we don't use it for advertising,
+credit decisions or anything other than filling and saving your logins. See
+[Browser extension](/docs/browser-extension/) for how it works.
 
 ## When Keylo goes online
 

@@ -18,7 +18,10 @@
 #                                    Developer ID and notarized (the ticket is stapled)
 #   keylo-<v>-macos-arm64.app.tar.gz the same Keylo.app, for the in-app updater
 #   keylo-<v>-browser-chrome.zip     the browser extension (Chrome, Edge, Brave: load unpacked)
-#   keylo-<v>-browser-firefox.zip    the same with Firefox's manifest (for testing)
+#   keylo-<v>-browser-chrome-store.zip  the same without its manifest key: the upload for the Chrome
+#                                    Web Store and Edge Add-ons (browser/store/README.md)
+#   keylo-<v>-browser-firefox.zip    the same with Firefox's manifest: the upload for Firefox Add-ons
+#   keylo-<v>-browser-firefox.xpi    signed by Mozilla, when AMO_CHANNEL is "unlisted" (below)
 #   keylo-cli-<v>-windows-x64.zip    the keylo command alone (no app), for servers and CI
 #   keylo-cli-<v>-linux-<arch>.tar.gz, keylo-cli_<v>_<arch>.deb, keylo-cli-<v>-1.<arch>.rpm
 #                                    the same for Linux (packaging/linux/cli-packages.sh): no WebKit
@@ -47,6 +50,15 @@
 #                               on tulde23/homebrew-keylo only. After publishing, the release job sets
 #                               Casks/keylo.rb's version and sha256 there (brew install --cask
 #                               tulde23/keylo/keylo); packaging/homebrew/keylo.rb is its template.
+#
+# Firefox Add-ons secrets (optional: without them the release still publishes, with a notice). An
+# API key from addons.mozilla.org (Tools → Manage API Keys), added after the first upload by hand:
+#   AMO_JWT_ISSUER              the key's "JWT issuer"
+#   AMO_JWT_SECRET              the key's "JWT secret"
+# With them, each release whose extension changed is sent to Keylo's listing on addons.mozilla.org
+# for review. Set the repository variable AMO_CHANNEL to "unlisted" to have Mozilla sign each
+# release for download from GitHub instead (keylo-<v>-browser-firefox.xpi). The Chrome Web Store
+# and Edge Add-ons get a release by hand: .github/workflows/browser-stores.yml.
 #
 # Supply chain:
 #   - Every Rust build runs with --locked (tauri build passes it on to cargo after "--"), so a
@@ -421,6 +433,49 @@ jobs:
       - name: Browser extension
         run: bash browser/package.sh "$VERSION" out
 
+      # Firefox Add-ons (see AMO_JWT_ISSUER above). "listed" sends the version for review and doesn't
+      # wait for it, and is skipped when the extension hasn't changed since the latest release;
+      # "unlisted" waits for Mozilla's signature and adds the signed .xpi to the release. A failure
+      # here never stops the release.
+      - name: Firefox Add-ons
+        continue-on-error: true
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+          AMO_CHANNEL: ${{ vars.AMO_CHANNEL }}
+          GH_TOKEN: ${{ github.token }}
+          WEB_EXT_VERSION: 10.10.0
+          # Like npm ci here: no package's install script runs.
+          npm_config_ignore_scripts: 'true'
+        run: |
+          if [ -z "$WEB_EXT_API_KEY" ] || [ -z "$WEB_EXT_API_SECRET" ]; then
+            echo "::notice::Firefox Add-ons skipped: AMO_JWT_ISSUER and AMO_JWT_SECRET aren't set."
+            exit 0
+          fi
+          channel="${AMO_CHANNEL:-listed}"
+          case "$channel" in listed|unlisted) ;; *) echo "::error::AMO_CHANNEL must be listed or unlisted"; exit 1 ;; esac
+          if [ "$channel" = listed ] && [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+            latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName 2>/dev/null || true)
+            if [ -n "$latest" ]; then
+              # GitHub lists at most 300 files: more counts as changed.
+              changed=$(gh api "repos/$GITHUB_REPOSITORY/compare/$latest...$GITHUB_SHA"                 --jq 'if (.files | length) >= 300 then 1 else [.files[].filename | select(startswith("browser/extension/") or . == "browser/manifest.firefox.json")] | length end')
+              if [ "$changed" = 0 ]; then
+                echo "::notice::Firefox Add-ons skipped: the extension hasn't changed since $latest."
+                exit 0
+              fi
+            fi
+          fi
+          src="$RUNNER_TEMP/firefox"
+          mkdir -p "$src" "$RUNNER_TEMP/signed"
+          unzip -q "out/keylo-$VERSION-browser-firefox.zip" -d "$src"
+          if [ "$channel" = listed ]; then wait=0; else wait=900000; fi
+          npx --yes "web-ext@$WEB_EXT_VERSION" sign --channel "$channel" --approval-timeout "$wait" \
+            --source-dir "$src" --artifacts-dir "$RUNNER_TEMP/signed"
+          if [ "$channel" = unlisted ]; then
+            set -- "$RUNNER_TEMP"/signed/*.xpi
+            [ -f "$1" ] && cp "$1" "out/keylo-$VERSION-browser-firefox.xpi"
+          fi
+
       # What this release brings, in plain words: the "## What's new" sections (or titles) of every
       # pull request merged since the latest release, so a failed or skipped run loses nothing. Used
       # by the release notes and the app's update prompt. Kept outside out/, which is uploaded.
@@ -460,6 +515,8 @@ jobs:
           for a in amd64 arm64; do cp keylo-cli_*_"$a".deb "keylo-cli-linux-$a.deb"; done
           for a in x86_64 aarch64; do cp keylo-cli-*-1."$a".rpm "keylo-cli-linux-$a.rpm"; done
           for a in x64 arm64; do cp keylo-cli-[0-9]*-linux-"$a".tar.gz "keylo-cli-linux-$a.tar.gz"; done
+          # The browser extension, to load unpacked.
+          cp keylo-[0-9]*-browser-chrome.zip Keylo-browser-chrome.zip
           # The .rpm is new: if its name isn't the expected Keylo-<v>-1.<arch>.rpm, warn instead of
           # failing the release (its keylo.dev link then 404s until this is fixed).
           for a in x86_64 aarch64; do
@@ -535,7 +592,7 @@ jobs:
           - Servers and CI, the command alone: keylo-cli-linux-amd64.deb, keylo-cli-linux-x86_64.rpm (and arm64/aarch64), keylo-cli-windows-x64.zip, or brew install tulde23/keylo/keylo-cli. See https://keylo.dev/docs/install/#servers-and-ci.
           - macOS (Homebrew): brew install --cask tulde23/keylo/keylo
           - macOS (Apple silicon): signed with a Developer ID and notarized; unzip and move Keylo.app to Applications. It updates itself from the app.
-          - Browser extension (preview): keylo-$version-browser-chrome.zip for Chrome, Edge and Brave (load unpacked). See https://keylo.dev/docs/browser-extension/.
+          - Browser extension: keylo-$version-browser-chrome.zip for Chrome, Edge and Brave (load unpacked); keylo-$version-browser-chrome-store.zip and keylo-$version-browser-firefox.zip are the store uploads. See https://keylo.dev/docs/browser-extension/.
 
           ## Verify a download
 

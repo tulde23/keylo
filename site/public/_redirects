@@ -17,5 +17,6 @@
 /download/cli-linux-arm64-rpm https://github.com/tulde23/keylo/releases/latest/download/keylo-cli-linux-aarch64.rpm        302
 /download/cli-linux-tar    https://github.com/tulde23/keylo/releases/latest/download/keylo-cli-linux-x64.tar.gz         302
 /download/cli-linux-arm64-tar https://github.com/tulde23/keylo/releases/latest/download/keylo-cli-linux-arm64.tar.gz       302
+/download/browser-chrome     https://github.com/tulde23/keylo/releases/latest/download/Keylo-browser-chrome.zip     302
 /download/checksums        https://github.com/tulde23/keylo/releases/latest/download/SHA256SUMS.txt               302
 /download                  https://github.com/tulde23/keylo/releases/latest                                       302

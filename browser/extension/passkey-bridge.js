@@ -26,10 +26,12 @@
     const host = document.createElement("keylo-passkey");
     host.style.cssText = "all: initial; position: fixed; top: 12px; right: 12px; z-index: 2147483647;";
     const root = host.attachShadow({ mode: "closed" });
-    root.innerHTML = `<style>
+    const style = document.createElement("style");
+    style.textContent = `
       iframe { width: ${WIDTH}px; height: 260px; border: 0; border-radius: 14px; display: block; background: transparent; color-scheme: normal;
                box-shadow: 0 14px 34px rgba(29, 27, 38, 0.18), 0 2px 6px rgba(29, 27, 38, 0.08); }
-    </style>`;
+    `;
+    root.append(style);
     const frame = document.createElement("iframe");
     frame.setAttribute("title", "Keylo");
     frame.setAttribute("allowtransparency", "true");

@@ -31,10 +31,15 @@ const keyloView = (() => {
 
   const $ = (id) => document.getElementById(id);
 
+  /** Our own icon markup (ICONS) as nodes. Never anything from a page. */
+  function markup(html) {
+    return new DOMParser().parseFromString(`<body>${html}</body>`, "text/html").body.childNodes;
+  }
+
   function el(tag, props = {}, ...children) {
     const e = document.createElement(tag);
     for (const [k, v] of Object.entries(props)) {
-      if (k === "html") e.innerHTML = v; // only our own icon markup
+      if (k === "html") e.append(...markup(v)); // only our own icon markup
       else if (k === "dataset") Object.assign(e.dataset, v);
       else e[k] = v;
     }

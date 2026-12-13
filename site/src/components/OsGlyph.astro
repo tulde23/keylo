@@ -1,10 +1,11 @@
 ---
-// A platform's mark, in the text color: Windows, Apple (macOS and iOS), Linux (Tux) and Android.
+// A platform's mark, in the text color: Windows, Apple (macOS and iOS), Linux (Tux), Android, and a
+// globe for the browser extension.
 // The Apple, Linux and Android paths come from Simple Icons (CC0); Windows is its four panes.
 import { siAndroid, siApple, siLinux } from 'simple-icons';
 
 interface Props {
-  os: 'windows' | 'macos' | 'linux' | 'ios' | 'android';
+  os: 'windows' | 'macos' | 'linux' | 'ios' | 'android' | 'browser';
   size?: number;
 }
 const { os, size = 18 } = Astro.props;
@@ -18,6 +19,11 @@ const path = { macos: siApple.path, ios: siApple.path, linux: siLinux.path, andr
       <rect x="1" y="12.5" width="10.5" height="10.5" rx="0.6" />
       <rect x="12.5" y="12.5" width="10.5" height="10.5" rx="0.6" />
     </>
+  ) : os === 'browser' ? (
+    <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <circle cx="12" cy="12" r="10" />
+      <path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20" />
+    </g>
   ) : (
     <path d={path} />
   )}

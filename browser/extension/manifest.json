@@ -2,15 +2,20 @@
   "manifest_version": 3,
   "name": "Keylo",
   "version": "2.5.0",
-  "description": "Fill your Keylo logins, save and use passkeys, and suggest new passwords: only on the site each is saved for, through the Keylo app on your computer.",
+  "description": "Fill logins and passkeys from Keylo, only on the site each is saved for, and suggest strong passwords. Needs the Keylo desktop app.",
+  "homepage_url": "https://keylo.dev/docs/browser-extension/",
   "icons": {
+    "16": "icons/16.png",
     "32": "icons/32.png",
+    "48": "icons/48.png",
+    "96": "icons/96.png",
     "128": "icons/128.png"
   },
   "action": {
     "default_title": "Keylo",
     "default_popup": "popup.html",
     "default_icon": {
+      "16": "icons/16.png",
       "32": "icons/32.png"
     }
   },

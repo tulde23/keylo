@@ -417,7 +417,8 @@ async function saveAct(msg, tab) {
     case "save-never": {
       const never = (await chrome.storage.local.get(NEVER))[NEVER] || [];
       const site = sent ? siteOf(sent.url) : siteOf(tab.url);
-      if (site && !never.includes(site)) await chrome.storage.local.set({ [NEVER]: [...never, site].slice(-500) });
+      // Nothing from a private window is kept once it closes.
+      if (site && !never.includes(site) && !tab.incognito) await chrome.storage.local.set({ [NEVER]: [...never, site].slice(-500) });
       await done();
       return { ok: true };
     }

@@ -22,14 +22,21 @@
   const inFrame = window.top !== window;
 
   // The Keylo logo (icons/32.png), inline so the page never learns an extension URL.
-  const MARK = `<img src="data:image/png;base64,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" width="16" height="16" alt="" draggable="false">`;
+  const MARK = "data:image/png;base64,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";
+  /** Keylo's mark, for the button in a field. */
+  function mark() {
+    const img = document.createElement("img");
+    Object.assign(img, { src: MARK, width: 16, height: 16, alt: "", draggable: false });
+    return img;
+  }
   const WIDTH = 340;
 
   // One host element for everything Keylo draws; its closed shadow root keeps the page out.
   const host = document.createElement("keylo-inline");
   host.style.cssText = "all: initial; position: fixed; inset: 0 auto auto 0; width: 0; height: 0; z-index: 2147483647;";
   const root = host.attachShadow({ mode: "closed" });
-  root.innerHTML = `<style>
+  const style = document.createElement("style");
+  style.textContent = `
     .icon { position: fixed; width: 22px; height: 22px; padding: 0; border: 1px solid #e3e1ee; margin: 0; background: #fff;
             cursor: pointer; border-radius: 6px; display: none; place-items: center; line-height: 0; box-shadow: 0 1px 2px rgba(0,0,0,.12); box-sizing: border-box; }
     .icon:hover { background: #f1ebfd; border-color: #c4b5fd; }
@@ -38,7 +45,8 @@
     .icon.warn:hover { background: #fecaca; }
     .menu { position: fixed; width: ${WIDTH}px; height: 260px; border: 0; border-radius: 14px; display: none;
             box-shadow: 0 14px 34px rgba(29, 27, 38, 0.16), 0 2px 6px rgba(29, 27, 38, 0.08); color-scheme: normal; background: transparent; }
-  </style>`;
+  `;
+  root.append(style);
   const menu = document.createElement("iframe");
   menu.className = "menu";
   menu.setAttribute("title", "Keylo");
@@ -250,7 +258,7 @@
       icon.className = "icon";
       icon.type = "button";
       icon.setAttribute("aria-label", "Keylo");
-      icon.innerHTML = MARK;
+      icon.append(mark());
       icon.addEventListener("mousedown", (e) => e.preventDefault()); // keep focus in the field
       icon.addEventListener("click", (e) => {
         e.preventDefault();
