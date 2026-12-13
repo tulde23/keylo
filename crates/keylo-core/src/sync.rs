@@ -1511,7 +1511,7 @@ fn fs_store(config: &SyncConfig) -> FsStore {
 /// An older Keylo's device file (sealed with the vault key alone; tests make them).
 #[cfg(test)]
 fn seal(key: &[u8], device_id: &str, plain: &[u8]) -> Result<Vec<u8>> {
-    use rand::RngCore;
+    use rand::Rng;
     use std::io::Write;
     let mut packed = Vec::new();
     {
@@ -1520,7 +1520,7 @@ fn seal(key: &[u8], device_id: &str, plain: &[u8]) -> Result<Vec<u8>> {
         gz.finish()?;
     }
     let mut nonce = [0u8; 12];
-    rand::thread_rng().fill_bytes(&mut nonce);
+    rand::rng().fill_bytes(&mut nonce);
     let cipher = Aes256Gcm::new_from_slice(key).expect("32-byte key");
     let aad = device_aad(device_id);
     let sealed = cipher

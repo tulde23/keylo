@@ -564,7 +564,7 @@ impl SqliteVault {
         let new_keys = derive_keys(&new_key)?;
         let kdf = new_passphrase.map(|_| {
             let mut salt = [0u8; 16];
-            rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut salt);
+            rand::Rng::fill_bytes(&mut rand::rng(), &mut salt);
             Kdf::new(salt.to_vec())
         });
         let new_stored = match (&kdf, new_passphrase) {
@@ -1114,7 +1114,7 @@ fn put(
 
 fn uuid_v4() -> String {
     let mut b = [0u8; 16];
-    rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut b);
+    rand::Rng::fill_bytes(&mut rand::rng(), &mut b);
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;
     b.iter().map(|x| format!("{x:02x}")).collect()

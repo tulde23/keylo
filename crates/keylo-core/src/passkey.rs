@@ -28,7 +28,7 @@ use base64::Engine as _;
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{Signature, SigningKey, VerifyingKey};
 use p256::pkcs8::{DecodePrivateKey, EncodePrivateKey, EncodePublicKey};
-use rand::RngCore;
+use rand::Rng;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
@@ -92,14 +92,14 @@ impl Passkey {
         // case they're zero or not below the curve order.
         let signing = loop {
             let mut bytes = Zeroizing::new([0u8; 32]);
-            rand::rngs::OsRng.fill_bytes(&mut bytes[..]);
+            rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut bytes[..]);
             if let Ok(key) = SigningKey::from_slice(&bytes[..]) {
                 break key;
             }
         };
         let key = signing.to_pkcs8_der().map_err(|e| Error::msg(format!("Couldn't save the passkey's key: {e}")))?;
         let mut credential_id = vec![0u8; 16];
-        rand::rngs::OsRng.fill_bytes(&mut credential_id);
+        rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut credential_id);
         Ok(Passkey {
             rp_id: rp_id.to_string(),
             user_name: user_name.to_string(),

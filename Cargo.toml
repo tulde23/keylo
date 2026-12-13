@@ -16,7 +16,9 @@ serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "2"
 uuid = { version = "1", features = ["v4"] }
 sha2 = "0.11"
-rand = "0.10"
+# `unbiased`: uniform ranges (password characters, passphrase words) sample with no bias at all,
+# as rand 0.8 did, instead of 0.10's default near-unbiased method.
+rand = { version = "0.10", features = ["unbiased"] }
 base64 = "0.23"
 hex = "0.4"
 chrono = { version = "0.4", features = ["serde"] }

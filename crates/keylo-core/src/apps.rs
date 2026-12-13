@@ -17,7 +17,7 @@ use std::io::Read;
 use std::path::Path;
 
 use chrono::{DateTime, FixedOffset, Local};
-use rand::RngCore;
+use rand::Rng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -94,7 +94,7 @@ impl InstalledApp {
 impl ConnectedApp {
     pub fn new(name: &str, program: &str, fingerprint: String) -> Self {
         let mut id = [0u8; 4];
-        rand::thread_rng().fill_bytes(&mut id);
+        rand::rng().fill_bytes(&mut id);
         ConnectedApp {
             id: hex::encode(id),
             name: name.trim().to_string(),

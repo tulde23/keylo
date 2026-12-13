@@ -24,7 +24,7 @@ use aes_gcm::aead::{Aead, Payload as AeadPayload};
 use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
 use base64::Engine;
 use chrono::{DateTime, FixedOffset, Local};
-use rand::RngCore;
+use rand::Rng;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use zeroize::Zeroizing;
 
@@ -461,7 +461,7 @@ fn encrypt_with(plaintext: &[u8], password: &str, m: u32, t: u32, p: u32) -> Res
     header.extend_from_slice(&t.to_le_bytes());
     header.extend_from_slice(&p.to_le_bytes());
     let mut random = [0u8; SALT + NONCE];
-    rand::rngs::OsRng.fill_bytes(&mut random);
+    rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut random);
     header.extend_from_slice(&random);
 
     let key = derive_argon2(password, &random[..SALT], m, t, p)?;
@@ -587,7 +587,7 @@ mod tests {
         header.push(V_PBKDF2);
         header.extend_from_slice(&iterations.to_le_bytes());
         let mut random = [0u8; SALT + NONCE];
-        rand::rngs::OsRng.fill_bytes(&mut random);
+        rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut random);
         header.extend_from_slice(&random);
         let key = derive_pbkdf2("legacy pass phrase", &random[..SALT], iterations);
         let sealed = Aes256Gcm::new_from_slice(&key[..])
@@ -640,7 +640,7 @@ mod tests {
         header.push(V_PBKDF2);
         header.extend_from_slice(&iterations.to_le_bytes());
         let mut random = [0u8; SALT + NONCE];
-        rand::rngs::OsRng.fill_bytes(&mut random);
+        rand::rand_core::UnwrapErr(rand::rngs::SysRng).fill_bytes(&mut random);
         header.extend_from_slice(&random);
         let key = derive_pbkdf2(password, &random[..SALT], iterations);
         let sealed = Aes256Gcm::new_from_slice(&key[..])

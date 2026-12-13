@@ -43,7 +43,7 @@ use std::path::Path;
 use aes_gcm::aead::{Aead, Payload};
 use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
 use chrono::{DateTime, Duration, FixedOffset, Timelike, Utc};
-use rand::RngCore;
+use rand::Rng;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -207,7 +207,7 @@ fn seal_block(keys: &DeviceKeys, header: &BlockHeader, key: &[u8], entries: &[Va
         gz.finish()?;
     }
     let mut nonce = [0u8; 12];
-    rand::thread_rng().fill_bytes(&mut nonce);
+    rand::rng().fill_bytes(&mut nonce);
     let ct = Aes256Gcm::new_from_slice(key)
         .map_err(|_| Error::msg("The vault key is damaged."))?
         .encrypt(&Nonce::from(nonce), Payload { msg: &packed, aad: &aad(&header_bytes) })
