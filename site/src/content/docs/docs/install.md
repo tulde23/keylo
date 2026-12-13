@@ -160,8 +160,10 @@ the [GitHub CLI](https://cli.github.com):
 gh attestation verify Keylo-windows-x64-setup.exe --repo tulde23/keylo
 ```
 
-A file that was changed after the build, or built anywhere else, fails this check. Older releases, from before
-attestations were added, don't have one; use the checksums for those.
+A file that was changed after the build, or built anywhere else, fails this check. Each release also
+includes its attestations as a file, `keylo-<version>.intoto.jsonl`. Add
+`--bundle keylo-<version>.intoto.jsonl` to check a download without asking GitHub. Older releases,
+from before attestations were added, don't have one; use the checksums for those.
 
 **What's inside.** Each release lists its dependencies as
 [CycloneDX](https://cyclonedx.org) SBOMs (software bills of materials):

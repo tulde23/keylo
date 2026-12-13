@@ -92,8 +92,9 @@ download an icon from an address you paste, for sync on Android (Google Drive), 
 
 ## How the code is checked
 
-These checks run in public on GitHub. While a lot is changing, they're started by hand rather than
-on every change; each results page shows when it last ran.
+These checks run in public on GitHub, on every pull request, every change to `main` and once a
+week, so a newly published advisory shows up even when nothing here changes. Each results page shows
+when it last ran.
 
 - **Dependencies:** [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) checks every Rust
   library against the [RustSec](https://rustsec.org) advisory database, and only allows known open

@@ -5,15 +5,16 @@
 #              behind a cfg(target_os) is compiled and tested before it reaches main. macOS runs on
 #              the project's own Mac (runner label keylo-mac, set up by .github/runners/
 #              setup-mac-runner.sh); PRs from forks use a GitHub-hosted Mac instead, so code from
-#              outside the repo never runs on that machine.
+#              outside the repo never runs on that machine. The Mac is shared and limited, so a PR
+#              runs macOS only when it changes Rust code or the Mac packaging (see `scope`); a run by
+#              hand always includes it.
 #   phone      the phone crate (crates/keylo-ffi, its own workspace) on Linux
 #   app        the desktop app's front end: type check and production build
 #   docs       the keylo.dev site: build and internal link check
 name: tests
 
-# Paused while a lot is changing: runs only by hand (Actions tab, Run workflow). To turn it back on,
-# restore the triggers from git history (the commit that paused it).
 on:
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -24,21 +25,45 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Which systems the rust job runs on. Windows and Linux always; macOS on a run by hand, or when the
+  # pull request changes Rust code, the lockfile or the Mac packaging.
+  scope:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read # list the pull request's changed files
+    outputs:
+      matrix: ${{ steps.scope.outputs.matrix }}
+    steps:
+      - id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          mac=true
+          if [ "$EVENT" = pull_request ]; then
+            files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename')
+            if ! printf '%s\n' "$files" | grep -qE '^(crates/|app/src-tauri/|Cargo\.(toml|lock)$|build-version\.rs$|packaging/macos/|\.github/workflows/tests\.yml$)'; then
+              mac=false
+            fi
+          fi
+          include='[
+            {"os":"windows","runner":"windows-latest","crates":"-p keylo-core -p keylo-cli"},
+            {"os":"linux","runner":"ubuntu-24.04","crates":"-p keylo-core -p keylo-platform -p keylo-cli"}'
+          if [ "$mac" = true ]; then
+            include="$include"',
+            {"os":"macos","runner":"keylo-mac","crates":"-p keylo-core -p keylo-platform -p keylo-cli"}'
+          fi
+          echo "matrix=$(echo "{\"include\":$include]}" | jq -c .)" >> "$GITHUB_OUTPUT"
+          echo "macOS: $mac"
+
   rust:
     name: rust (${{ matrix.os }})
+    needs: scope
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: windows
-            runner: windows-latest
-            crates: -p keylo-core -p keylo-cli
-          - os: linux
-            runner: ubuntu-24.04
-            crates: -p keylo-core -p keylo-platform -p keylo-cli
-          - os: macos
-            runner: keylo-mac
-            crates: -p keylo-core -p keylo-platform -p keylo-cli
+      matrix: ${{ fromJSON(needs.scope.outputs.matrix) }}
     # A fork's PR never runs on the self-hosted Mac: it gets a GitHub-hosted one.
     runs-on: ${{ (matrix.runner == 'keylo-mac' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'macos-15' || matrix.runner }}
     timeout-minutes: 45
