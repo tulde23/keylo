@@ -409,11 +409,18 @@ fn phone_sync(vault: &Vault, dir: &std::path::Path) {
     let spot = TypeDraft { name: "Hotspot".into(), icon: Some("Wifi24".into()), color: None, fields: vec![field("Network", FieldKind::Text), field("Password", FieldKind::Password)] };
     vault.save_type(None, spot).unwrap();
     vault.set_app_only("work/db".into(), true).unwrap();
+    // Tags set on the phone: tidied, limits explained, counted, and synced with the secret.
+    let tagged = vault.set_tags("work/db".into(), vec!["prod".into(), " Prod ".into(), "db".into()]).unwrap();
+    assert_eq!(tagged.tags, ["prod", "db"]);
+    let long = vault.set_tags("work/db".into(), vec!["x".repeat(41)]).unwrap_err().to_string();
+    assert!(long.contains("up to 40"), "{long}");
+    assert!(vault.tags().unwrap().iter().any(|t| t.tag == "prod" && t.count == 1));
     vault.sync_now().unwrap();
     core::sync(&desktop).unwrap();
     let db = desktop.store.find("work/db").unwrap().unwrap();
     assert_eq!((db.icon.as_deref(), db.color.as_deref()), (Some("Database24"), Some("#0EA5E9")));
     assert!(!db.policy_tampered && db.visibility.as_deref() == Some("app"), "{db:?}");
+    assert_eq!(db.tags, ["prod", "db"]);
     assert_eq!(&desktop.store.get("work/db").unwrap().value[..], b"pg3");
     let work = CategoryCatalog::in_dir(&desktop.data_dir).style_of("work").cloned().unwrap();
     assert_eq!(work.icon.as_deref(), Some("Building24"));

@@ -39,6 +39,8 @@ straight to and from another password manager on the same phone: see
 - **Everything you import is tagged with where it came from**: `1password`, `bitwarden`, `lastpass`,
   `keepassxc`, `apple-passwords`, `firefox`, or `browser` for Chrome, Edge and Brave. The export's
   own tags come along too. Search for `tag:1password` to see everything that came from 1Password.
+  Once you've sorted an import, you can rename the tag or delete it from every secret at once: on
+  the tag's page in the app, or with `keylo tag delete 1password`. See [Tags](/docs/organize/#tags).
 - Chrome, Edge and Brave exports have no folders. Turn on **Organize into folders**, and logins
   with no folder go in one for their kind of site: Banking, Credit cards, Investing, Email,
   Password managers, Phone carriers, Government, Health, Work, Shopping, Social or Developer. It's on

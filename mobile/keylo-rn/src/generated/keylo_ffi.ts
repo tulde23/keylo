@@ -3325,6 +3325,55 @@ const FfiConverterTypeSyncStatus = (() => {
     return new FFIConverter();
 })();
 
+/**
+ * One tag and how many secrets have it.
+ */
+export type TagCount = {
+    /**
+     * As most of its secrets spell it.
+     */
+    tag: string,
+    count: number
+}
+
+/**
+ * Generated factory for {@link TagCount} record objects.
+ */
+export const TagCount = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<TagCount, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<TagCount>,
+    });
+})();
+
+const FfiConverterTypeTagCount = (() => {
+    type TypeName = TagCount;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                tag: FfiConverterString.readFromCursor(c), 
+                count: FfiConverterUInt32.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.tag, c);
+            FfiConverterUInt32.writeIntoCursor(value.count, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.tag) +
+             FfiConverterUInt32.allocationSize(value.count);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
 export type TotpCode = {
     code: string,
     secondsLeft: number,
@@ -5264,6 +5313,12 @@ export interface VaultLike {
     setSettings(settings: MobileSettings) /*throws*/: void;
     setSyncLocation(location: string | undefined) /*throws*/: void;
 /**
+ * Replaces a secret's tags (empty: none). Tidied (spaces trimmed, repeats dropped, case
+ * ignored); too long or too many is an error that says why. The value isn't read or changed.
+ * Returns it as the list shows it.
+ */
+    setTags(name: string, tags: Array<string>) /*throws*/: SecretSummary;
+/**
  * This phone's settings. The color theme is the one shared by all devices (synced), when one
  * was chosen; light or dark is this phone's own.
  */
@@ -5359,6 +5414,10 @@ export interface VaultLike {
  * Syncs through a folder on the phone (a path the app can read and write).
  */
     syncUsePath(path: string) /*throws*/: void;
+/**
+ * Every tag, by name, with how many secrets have it.
+ */
+    tags() /*throws*/: Array<TagCount>;
 /**
  * The current one-time code from a TOTP field, and how long it lasts.
  */
@@ -6840,6 +6899,30 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
+ * Replaces a secret's tags (empty: none). Tidied (spaces trimmed, repeats dropped, case
+ * ignored); too long or too many is an error that says why. The value isn't read or changed.
+ * Returns it as the list shows it.
+ */
+    setTags(name: string, tags: Array<string>): SecretSummary /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_set_tags(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(name, nativeModule().rustbuffer_alloc),
+        FfiConverterSequenceString.lower(tags, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeSecretSummary.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
  * This phone's settings. The color theme is the one shared by all devices (synced), when one
  * was chosen; light or dark is this phone's own.
  */
@@ -7214,6 +7297,26 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
+ * Every tag, by name, with how many secrets have it.
+ */
+    tags(): Array<TagCount> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_tags(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterSequenceTypeTagCount.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
  * The current one-time code from a TOTP field, and how long it lasts.
  */
     totp(name: string, fieldId: string): TotpCode /*throws*/ {
@@ -7502,6 +7605,9 @@ const FfiConverterOptionalTypeProfileOffer = new FfiConverterOptional(FfiConvert
 // FfiConverter for SyncStatus | undefined
 const FfiConverterOptionalTypeSyncStatus = new FfiConverterOptional(FfiConverterTypeSyncStatus);
 
+// FfiConverter for Array<TagCount>
+const FfiConverterSequenceTypeTagCount = new FfiConverterArray(FfiConverterTypeTagCount);
+
 
 /**
  * This should be called before anything else.
@@ -7770,6 +7876,9 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_set_sync_location() !== 32517) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_set_sync_location");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_set_tags() !== 29835) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_set_tags");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_settings() !== 34731) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_settings");
     }
@@ -7829,6 +7938,9 @@ function uniffiEnsureInitialized() {
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_sync_use_path() !== 25239) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_sync_use_path");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_tags() !== 61132) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_tags");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_totp() !== 63687) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_totp");
@@ -7908,6 +8020,7 @@ export default Object.freeze({
     FfiConverterTypeSyncPendingDeletions,
     FfiConverterTypeSyncReport,
     FfiConverterTypeSyncStatus,
+    FfiConverterTypeTagCount,
     FfiConverterTypeTotpCode,
     FfiConverterTypeTypeDraft,
     FfiConverterTypeTypeFieldDraft,

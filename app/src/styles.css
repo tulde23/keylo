@@ -2938,3 +2938,27 @@ th .pw-tag { margin-left: 6px; }
 .cp-tick { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: #1a9e5f; background: color-mix(in srgb, #1a9e5f 15%, transparent); }
 .cp-next { width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin-top: 6px; border: 1px solid var(--border); border-radius: 10px; }
 .cp-next > div { flex: 1; display: flex; flex-direction: column; }
+
+/* Tags: the chip editor on a secret, tags in list rows, the tag list in the folder rail. */
+.tag-editor { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.tag-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.tag-chip { display: inline-flex; align-items: center; border-radius: 999px; background: var(--accent-soft); color: var(--text); font-size: 12px; line-height: 1; }
+.tag-chip-label { display: inline-flex; align-items: center; gap: 2px; padding: 4px 4px 4px 8px; border: 0; background: transparent; color: inherit; font: inherit; cursor: default; }
+button.tag-chip-label { cursor: pointer; }
+button.tag-chip-label:hover { text-decoration: underline; }
+.tag-chip-label > svg { color: var(--accent); }
+.tag-chip-x { display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 3px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
+.tag-chip-x:hover { background: var(--row-hover); color: var(--text); }
+.tag-add { display: inline-flex; align-items: center; gap: 2px; }
+.tag-add input { width: 170px; padding: 3px 8px; font-size: 12px; border: 1px dashed var(--border); border-radius: 999px; background: transparent; color: var(--text); }
+.tag-add input:focus { border-style: solid; border-color: var(--accent); outline: none; }
+.tag-problem { margin: 0; font-size: 12px; color: var(--danger); overflow-wrap: anywhere; }
+.res-tags { margin-left: 6px; }
+.res-tag { margin-right: 5px; color: var(--accent); }
+.home-tag-title { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.home-folder-head.tag-head { flex-wrap: wrap; row-gap: 8px; }
+.home-folder-head.tag-head > .muted { white-space: nowrap; }
+.home-tag-title > svg { color: var(--accent); }
+.rail-tags { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.rail-subtitle { font-size: 11px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); font-weight: 600; padding: 2px 9px 6px; }
+.trow-chip { background: var(--accent-soft); color: var(--accent); }

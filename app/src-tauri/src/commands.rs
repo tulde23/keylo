@@ -884,6 +884,40 @@ pub async fn set_secret_style(window: WebviewWindow, state: State<'_, AppState>,
     store.save(&draft, Some(&name)).map_err(err)
 }
 
+/// Replaces a secret's tags (none: removes them). Checked strictly: a tag that's too long, or too
+/// many together, is an error that says why. Changes no value, and asks like any edit.
+#[tauri::command]
+pub async fn set_tags(window: WebviewWindow, state: State<'_, AppState>, name: String, tags: Vec<String>) -> Res<SecretInfo> {
+    ensure(&window, &state, "Unlock Keylo", false).await?;
+    SecretStore::default().set_tags(&name, &tags).map_err(err)
+}
+
+/// Adds and removes tags on several secrets at once (the list's Select). A secret that can't take a
+/// tag (it has too many) is skipped, with the reason.
+#[tauri::command]
+pub async fn edit_tags(window: WebviewWindow, state: State<'_, AppState>, names: Vec<String>, add: Vec<String>, remove: Vec<String>) -> Res<keylo_core::tags::Outcome> {
+    ensure(&window, &state, "Unlock Keylo", false).await?;
+    keylo_core::tags::add_and_remove(&SecretStore::default(), &names, &add, &remove).map_err(err)
+}
+
+/// Renames a tag on every secret that has it.
+#[tauri::command]
+pub async fn rename_tag(window: WebviewWindow, state: State<'_, AppState>, from: String, to: String) -> Res<keylo_core::tags::Outcome> {
+    ensure(&window, &state, "Unlock Keylo", false).await?;
+    let store = SecretStore::default();
+    let all = store.list().map_err(err)?;
+    keylo_core::tags::rename(&store, &all, &from, &to).map_err(err)
+}
+
+/// Removes a tag from every secret that has it (the secrets stay).
+#[tauri::command]
+pub async fn delete_tag(window: WebviewWindow, state: State<'_, AppState>, tag: String) -> Res<keylo_core::tags::Outcome> {
+    ensure(&window, &state, "Unlock Keylo", false).await?;
+    let store = SecretStore::default();
+    let all = store.list().map_err(err)?;
+    keylo_core::tags::delete(&store, &all, &tag).map_err(err)
+}
+
 /// Sets who may use a secret: "app" (only the Keylo app shows it), "agents", or "" (follow its type's
 /// default). Opening up an app-only secret asks for a fresh approval.
 #[tauri::command]

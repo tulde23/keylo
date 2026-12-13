@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, FileBox, Folder, FolderCog, FolderInput, Pin, Plus, Search, SquareCheck, Tag, X } from "lucide-react";
+import { ChevronRight, FileBox, Folder, FolderCog, FolderInput, Hash, Pencil, Pin, Plus, Search, SquareCheck, Tag, Trash2, X } from "lucide-react";
 import { api, dateLabel, type CategorySummary, type RecentUse, type SearchResult, type Secret, type SecretType } from "../api";
 import { isUnder, leaf } from "../categoryTree";
-import { IconView, IS_MAC, SecretIcon, shortcut } from "./ui";
+import { IconView, IS_MAC, SecretIcon, shortcut, useToast } from "./ui";
+import { TagManageDialog, TagPickDialog } from "./TagEditor";
+import { hasTag, outcomeText, sameTag, tagCounts } from "../tags";
 import { PAGE_PURPOSE, TAGLINE } from "./TopBar";
 import FolderEgress from "./FolderEgress";
 import type { Run } from "../App";
 import { folderDates, saveSort, savedSort, SORTS, sortSecrets, type SortKey } from "../dates";
 
 
-/** "home", "cat:PATH", "activity", "security", or "settings" — the top-level view. */
+/** "home", "cat:PATH", "tag:NAME", "activity", "security", or "settings" — the top-level view. */
 export type View = string;
 
 /** The drag type for secrets dragged onto a folder (a JSON list of their paths). */
@@ -66,16 +68,29 @@ export default function HomeView(props: {
   onMoveSecrets: (names: string[]) => void;
   /** Opens the Folders page at this folder. */
   onManageFolder: (path: string) => void;
+  /** Shows the secrets with a tag. */
+  onOpenTag: (tag: string) => void;
+  /** Tags changed (added, removed, renamed): reload the secrets. */
+  onTagsChanged: () => Promise<void>;
+  /** Start renaming or deleting the shown tag (asked for from the folder rail). */
+  tagRequest?: { action: "rename" | "delete"; nonce: number } | null;
 }) {
   const input = useRef<HTMLInputElement>(null);
-  // Select mode: tick several secrets, then move them together.
+  // Select mode: tick several secrets, then move or tag them together.
   const [selecting, setSelecting] = useState(false);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [sort, setSort] = useState<SortKey>(savedSort);
   const { query, secrets, categories } = props;
   const searching = !!query.trim();
   const folderView = props.view.startsWith("cat:") ? props.view.slice(4) : null;
-  const idle = !searching && !folderView;
+  const tagView = props.view.startsWith("tag:") ? props.view.slice(4) : null;
+  const idle = !searching && !folderView && !tagView;
+  const toast = useToast();
+  // Adding or removing a tag on the ticked secrets; renaming or deleting the shown tag.
+  const [picking, setPicking] = useState<"add" | "remove" | null>(null);
+  const [managing, setManaging] = useState<"rename" | "delete" | null>(null);
+  const allTags = useMemo(() => tagCounts(secrets).map((t) => t.tag), [secrets]);
+  useEffect(() => { if (props.tagRequest) setManaging(props.tagRequest.action); }, [props.tagRequest]);
 
   // Focus the search on ⌘K / Ctrl+K / "/".
   useEffect(() => {
@@ -124,9 +139,16 @@ export default function HomeView(props: {
     [folderView, secrets, sort],
   );
 
+  const tagKeys = useMemo(
+    () => (tagView ? sortSecrets(secrets.filter((s) => hasTag(s, tagView)), sort) : []),
+    [tagView, secrets, sort],
+  );
+  // The shown tag as most of its secrets spell it.
+  const tagName = tagView ? (tagCounts(tagKeys).find((t) => sameTag(t.tag, tagView))?.tag ?? tagView) : null;
+
   // Leaving a list (another folder, a new search) ends select mode.
   useEffect(() => { setSelecting(false); setChecked(new Set()); }, [props.view, query]);
-  const listed = searching ? matchKeys : folderKeys;
+  const listed = searching ? matchKeys : tagView ? tagKeys : folderKeys;
   const toggleChecked = (name: string) => setChecked((c) => {
     const next = new Set(c);
     if (next.has(name)) next.delete(name); else next.add(name);
@@ -134,18 +156,24 @@ export default function HomeView(props: {
   });
   const selectBar = selecting ? (
     <div className="select-bar" role="toolbar" aria-label="Selected secrets">
-      <span className="select-count">{checked.size === 0 ? "Select secrets to move" : `${checked.size} selected`}</span>
+      <span className="select-count">{checked.size === 0 ? "Select secrets to move or tag" : `${checked.size} selected`}</span>
       <button className="linklike" onClick={() => setChecked(checked.size === listed.length ? new Set() : new Set(listed.map((s) => s.name)))}>
         {checked.size === listed.length && listed.length > 0 ? "Select none" : "Select all"}
       </button>
       <button className="button small primary" disabled={checked.size === 0} onClick={() => props.onMoveSecrets([...checked])}>
         <FolderInput size={14} /> Move to folder…
       </button>
+      <button className="button small" disabled={checked.size === 0} onClick={() => setPicking("add")} title="Add a tag to the selected secrets">
+        <Hash size={14} /> Add tag…
+      </button>
+      <button className="button small" disabled={checked.size === 0} onClick={() => setPicking("remove")} title="Remove a tag from the selected secrets">
+        <X size={14} /> Remove tag…
+      </button>
       <button className="button small" onClick={() => { setSelecting(false); setChecked(new Set()); }}>Done</button>
     </div>
   ) : null;
   const selectButton = !selecting && listed.length > 0 ? (
-    <button className="button small" onClick={() => setSelecting(true)} title="Select several secrets to move them together">
+    <button className="button small" onClick={() => setSelecting(true)} title="Select several secrets to move or tag them together">
       <SquareCheck size={14} /> Select
     </button>
   ) : null;
@@ -200,6 +228,7 @@ export default function HomeView(props: {
         <span className="res-sub">
           {s.binary && <span className="res-binary" title={`A file's bytes (${s.binary}), not text`}><FileBox size={11} /> {s.binary === "Binary" ? "binary" : s.binary} · </span>}
           {[s.category, props.typeOf(s)?.name].filter(Boolean).join(" · ") || "Secret"}
+          {!!s.tags?.length && <span className="res-tags">{s.tags.slice(0, 4).map((t) => <span key={t} className="res-tag">#{t}</span>)}{s.tags.length > 4 && <span className="res-tag">+{s.tags.length - 4}</span>}</span>}
         </span>
       </span>
       <span className="res-trail">
@@ -315,6 +344,28 @@ export default function HomeView(props: {
               )}
             </div>
           )
+        ) : tagView ? (
+          <div className="home-folder">
+            <div className="home-folder-head tag-head">
+              <button className="button small" onClick={props.onClearFolder}><ChevronRight size={14} className="flip" /> All secrets</button>
+              <h2 className="home-tag-title"><Hash size={17} />{tagName}</h2>
+              <span className="muted">{tagKeys.length === 1 ? "1 key" : `${tagKeys.length} keys`}</span>
+              <span className="toolbar-gap" />
+              <select className="button small sort-select" value={sort} aria-label="Sort by"
+                onChange={(e) => { const k = e.target.value as SortKey; setSort(k); saveSort(k); }}>
+                {SORTS.map((o) => <option key={o.key} value={o.key}>Sort: {o.label}</option>)}
+              </select>
+              {selectButton}
+              {tagKeys.length > 0 && <>
+                <button className="button small" onClick={() => setManaging("rename")} title="Rename this tag on every secret that has it"><Pencil size={14} /> Rename tag</button>
+                <button className="button small" onClick={() => setManaging("delete")} title="Remove this tag from every secret that has it"><Trash2 size={14} /> Delete tag</button>
+              </>}
+            </div>
+            {selectBar}
+            {tagKeys.length === 0
+              ? <p className="home-empty muted">No secrets have this tag.</p>
+              : <div className="res-card">{tagKeys.map(keyRow)}</div>}
+          </div>
         ) : folderView ? (
           <div className="home-folder">
             <div className="home-folder-head">
@@ -381,6 +432,37 @@ export default function HomeView(props: {
           </>
         )}
       </div>
+      {picking && (
+        <TagPickDialog mode={picking} count={checked.size} onClose={() => setPicking(null)}
+          suggestions={picking === "add" ? allTags : tagCounts(secrets.filter((s) => checked.has(s.name))).map((t) => t.tag)}
+          onPick={async (tag) => {
+            const names = [...checked];
+            const out = await props.run(() => (picking === "add" ? api.editTags(names, [tag], []) : api.editTags(names, [], [tag])));
+            if (!out) return;
+            setPicking(null);
+            toast(outcomeText(out, picking === "add" ? `Tagged ${tag}:` : `Removed ${tag} from`), out.skipped.length > 0);
+            await props.onTagsChanged();
+          }} />
+      )}
+      {managing && tagName && (
+        <TagManageDialog tag={tagName} count={tagKeys.length} mode={managing} onClose={() => setManaging(null)}
+          onRename={async (to) => {
+            const out = await props.run(() => api.renameTag(tagName, to));
+            if (!out) return;
+            setManaging(null);
+            toast(outcomeText(out, `Renamed ${tagName} to ${to} on`), out.skipped.length > 0);
+            await props.onTagsChanged();
+            props.onOpenTag(to);
+          }}
+          onDelete={async () => {
+            const out = await props.run(() => api.deleteTag(tagName));
+            if (!out) return;
+            setManaging(null);
+            toast(outcomeText(out, `Removed ${tagName} from`), out.skipped.length > 0);
+            await props.onTagsChanged();
+            props.onClearFolder();
+          }} />
+      )}
     </div>
   );
 }

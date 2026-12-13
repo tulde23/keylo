@@ -9,6 +9,7 @@ import EgressSuggest from "./EgressSuggest";
 import InfoTip from "./InfoTip";
 import { openPolicyReview } from "./PolicyReview";
 import { PhotoView, photoRows } from "./PhotoCard";
+import { TagEditor } from "./TagEditor";
 
 /** File kinds the window can show (photos, PDFs). Keylo checks the bytes and name again before it
  *  sends any (see keylo_core::binary::preview_mime): keys and certificates are never shown. */
@@ -102,6 +103,10 @@ export default function SecretDetail(props: {
   autoRefreshCodes: boolean;
   /** How you use Keylo: the command line and agent rules show only when it includes them. */
   usage: string;
+  /** Every tag in the vault, offered when adding one. */
+  allTags?: string[];
+  /** Shows the secrets with a tag. */
+  onOpenTag?: (tag: string) => void;
 }) {
   const { secret, type, run } = props;
   const toast = useToast();
@@ -397,12 +402,17 @@ export default function SecretDetail(props: {
             <dd><span className="field-value multiline">{secret.notes}</span></dd>
           </div>
         )}
-        {!!secret.tags?.length && (
-          <div className="field-row">
-            <dt>Tags</dt>
-            <dd><span className="field-value">{secret.tags.join(", ")}</span></dd>
-          </div>
-        )}
+        <div className="field-row">
+          <dt>Tags</dt>
+          <dd>
+            <TagEditor tags={secret.tags ?? []} suggestions={props.allTags ?? []} onOpenTag={props.onOpenTag}
+              onSave={async (tags) => {
+                const saved = await run(() => api.setTags(secret.name, tags));
+                if (saved) await props.onChanged(saved.name);
+                return !!saved;
+              }} />
+          </dd>
+        </div>
       </dl>
 
       {photos.length > 0 && (

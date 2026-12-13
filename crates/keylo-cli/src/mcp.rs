@@ -337,6 +337,11 @@ impl Server {
                         r.insert("categoryDescription".into(), json!(d));
                     }
                 }
+                // Its tags (labels the user gave it, or the app it was imported from): plain metadata,
+                // like its folder.
+                if !s.tags.is_empty() {
+                    r.insert("tags".into(), json!(s.tags));
+                }
                 r.insert("fields".into(), schema(t.as_ref(), s));
                 if covered {
                     if let Some(d) = details(t.as_ref(), s) {
@@ -2033,11 +2038,11 @@ pub fn definitions() -> Value {
       {
         "name": "search_secrets",
         "title": "Search secrets",
-        "description": "Find the user's secrets by name, category, username, notes or non-secret field values (never secret values). Matching forgives case, spacing, small typos and common nicknames (\"bofa\" finds Bank of America), and results come best match first. Each result has its 'type' (login, api_key, database, credit_card… see list_types; a custom type; or plain), its 'fields' schema (which are secret; 'main' is the default value), and 'access': 'run' (usable with run_with_secrets) or 'needs approval' (using it asks the user). 'details' (non-secret field values such as host or url) and notes are only shown for secrets your access key covers.",
+        "description": "Find the user's secrets by name, category, username, notes or non-secret field values (never secret values). Matching forgives case, spacing, small typos and common nicknames (\"bofa\" finds Bank of America), and results come best match first. Each result has its 'tags' when it has any (labels such as 'work', or '1password' on what was imported from 1Password), its 'type' (login, api_key, database, credit_card… see list_types; a custom type; or plain), its 'fields' schema (which are secret; 'main' is the default value), and 'access': 'run' (usable with run_with_secrets) or 'needs approval' (using it asks the user). 'details' (non-secret field values such as host or url) and notes are only shown for secrets your access key covers.",
         "inputSchema": {
           "type": "object",
           "properties": {
-            "query": { "type": "string", "description": "Space-separated terms, all must match. 'cat:NAME' matches a category, 'type:ID' a type (e.g. type:database). Omit to list everything." },
+            "query": { "type": "string", "description": "Space-separated terms, all must match. 'cat:NAME' matches a category, 'type:ID' a type (e.g. type:database), 'tag:NAME' a tag (e.g. tag:work). Omit to list everything." },
             "category": { "type": "string", "description": "Only this category (exact name)." },
             "limit": { "type": "integer", "description": "Maximum results (default 50, max 200)." }
           }

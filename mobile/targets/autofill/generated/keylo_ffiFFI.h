@@ -756,6 +756,16 @@ void uniffi_keylo_ffi_fn_method_vault_sync_use_folder(uint64_t ptr, uint64_t fol
 void uniffi_keylo_ffi_fn_method_vault_sync_use_path(uint64_t ptr, RustBuffer path, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SET_TAGS
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SET_TAGS
+RustBuffer uniffi_keylo_ffi_fn_method_vault_set_tags(uint64_t ptr, RustBuffer name, RustBuffer tags, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_TAGS
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_TAGS
+RustBuffer uniffi_keylo_ffi_fn_method_vault_tags(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_ADD_WEBSITES
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_ADD_WEBSITES
 uint32_t uniffi_keylo_ffi_fn_method_vault_add_websites(uint64_t ptr, RustBuffer websites, RustCallStatus *_Nonnull out_status
@@ -1666,6 +1676,18 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_sync_use_folder(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SYNC_USE_PATH
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SYNC_USE_PATH
 uint16_t uniffi_keylo_ffi_checksum_method_vault_sync_use_path(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SET_TAGS
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SET_TAGS
+uint16_t uniffi_keylo_ffi_checksum_method_vault_set_tags(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_TAGS
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_TAGS
+uint16_t uniffi_keylo_ffi_checksum_method_vault_tags(void
     
 );
 #endif

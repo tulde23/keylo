@@ -143,6 +143,72 @@ keylo rm NAME [--yes]
 
 Delete a secret
 
+## Tags
+
+### `keylo tag list`
+
+```
+keylo tag list [--json]
+```
+
+Every tag with how many secrets have it (also: keylo tags). Find a tag's secrets with keylo list tag:NAME
+
+### `keylo tag show`
+
+```
+keylo tag show NAME
+```
+
+A secret's tags
+
+### `keylo tag add`
+
+```
+keylo tag add NAME TAG...
+```
+
+Add tags to a secret. Tags ignore case (Work and work are one tag; the first spelling is kept). A secret has up to 16 tags of up to 40 characters, 256 bytes in all: they're stored together in one Windows Credential Manager attribute
+
+### `keylo tag rm`
+
+```
+keylo tag rm NAME TAG...
+```
+
+Remove tags from a secret
+
+### `keylo tag add|rm`
+
+```
+keylo tag add|rm TAG... --secret NAME... --category C...
+```
+
+Add or remove tags on several secrets at once: each --secret, and every secret in each --category folder
+
+### `keylo tag set`
+
+```
+keylo tag set NAME [TAG...]
+```
+
+Replace a secret's tags (none: remove them all)
+
+### `keylo tag rename`
+
+```
+keylo tag rename OLD NEW
+```
+
+Rename a tag on every secret that has it (a secret that has both keeps one)
+
+### `keylo tag delete`
+
+```
+keylo tag delete TAG [--yes]
+```
+
+Remove a tag from every secret that has it. The secrets stay
+
 ## Run a command
 
 ### `keylo run`

@@ -717,6 +717,11 @@ const DEFINITIONS = {
       ret: FfiType.Void,
       hasRustCallStatus: true,
     },
+    "uniffi_keylo_ffi_fn_method_vault_set_tags": {
+      args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
     "uniffi_keylo_ffi_fn_method_vault_settings": {
       args: [FfiType.Handle],
       ret: FfiType.RustBuffer,
@@ -815,6 +820,11 @@ const DEFINITIONS = {
     "uniffi_keylo_ffi_fn_method_vault_sync_use_path": {
       args: [FfiType.Handle, FfiType.RustBuffer],
       ret: FfiType.Void,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_tags": {
+      args: [FfiType.Handle],
+      ret: FfiType.RustBuffer,
       hasRustCallStatus: true,
     },
     "uniffi_keylo_ffi_fn_method_vault_totp": {
@@ -1262,6 +1272,11 @@ const DEFINITIONS = {
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
     },
+    "uniffi_keylo_ffi_checksum_method_vault_set_tags": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
     "uniffi_keylo_ffi_checksum_method_vault_settings": {
       args: [],
       ret: FfiType.UInt16,
@@ -1358,6 +1373,11 @@ const DEFINITIONS = {
       hasRustCallStatus: false,
     },
     "uniffi_keylo_ffi_checksum_method_vault_sync_use_path": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_tags": {
       args: [],
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
@@ -1643,6 +1663,7 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_fn_method_vault_set_secret_style(uniffiSelf: bigint, name: Uint8Array, icon: Uint8Array, color: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_set_settings(uniffiSelf: bigint, settings: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_keylo_ffi_fn_method_vault_set_sync_location(uniffiSelf: bigint, location: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
+    uniffi_keylo_ffi_fn_method_vault_set_tags(uniffiSelf: bigint, name: Uint8Array, tags: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_settings(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_status(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_sync_approve(uniffiSelf: bigint, deviceId: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
@@ -1663,6 +1684,7 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_fn_method_vault_sync_status(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_sync_use_folder(uniffiSelf: bigint, folder: bigint, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_keylo_ffi_fn_method_vault_sync_use_path(uniffiSelf: bigint, path: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
+    uniffi_keylo_ffi_fn_method_vault_tags(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_totp(uniffiSelf: bigint, name: Uint8Array, fieldId: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_type_use_count(uniffiSelf: bigint, id: Uint8Array, uniffi_out_err: UniffiRustCallStatus): number;
     uniffi_keylo_ffi_fn_method_vault_types(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
@@ -1752,6 +1774,7 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_checksum_method_vault_set_secret_style(): number;
     uniffi_keylo_ffi_checksum_method_vault_set_settings(): number;
     uniffi_keylo_ffi_checksum_method_vault_set_sync_location(): number;
+    uniffi_keylo_ffi_checksum_method_vault_set_tags(): number;
     uniffi_keylo_ffi_checksum_method_vault_settings(): number;
     uniffi_keylo_ffi_checksum_method_vault_status(): number;
     uniffi_keylo_ffi_checksum_method_vault_sync_approve(): number;
@@ -1772,6 +1795,7 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_checksum_method_vault_sync_status(): number;
     uniffi_keylo_ffi_checksum_method_vault_sync_use_folder(): number;
     uniffi_keylo_ffi_checksum_method_vault_sync_use_path(): number;
+    uniffi_keylo_ffi_checksum_method_vault_tags(): number;
     uniffi_keylo_ffi_checksum_method_vault_totp(): number;
     uniffi_keylo_ffi_checksum_method_vault_type_use_count(): number;
     uniffi_keylo_ffi_checksum_method_vault_types(): number;

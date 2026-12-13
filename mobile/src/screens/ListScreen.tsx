@@ -1,6 +1,6 @@
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import type { ConflictCopy, ItemStyle, SecretSummary } from 'keylo-rn';
+import type { ConflictCopy, ItemStyle, SecretSummary, TagCount } from 'keylo-rn';
 import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -34,7 +34,8 @@ export default function ListScreen() {
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState('');
   // A search handed in by a link (an assistant, an app shortcut).
-  const asked = useRoute<RouteProp<Routes, 'List'>>().params?.query;
+  const params = useRoute<RouteProp<Routes, 'List'>>().params;
+  const asked = params?.query;
   useEffect(() => {
     if (asked !== undefined) {
       setQuery(asked);
@@ -42,8 +43,20 @@ export default function ListScreen() {
       setTypeId(undefined);
     }
   }, [asked]);
+  // A tag tapped on a secret's page: the secrets with it.
+  const askedTag = params?.tag;
+  useEffect(() => {
+    if (askedTag !== undefined) {
+      setTag(askedTag);
+      setQuery('');
+      setFolder(undefined);
+      setTypeId(undefined);
+    }
+  }, [askedTag]);
   const [folder, setFolder] = useState<string | undefined>();
   const [typeId, setTypeId] = useState<string | undefined>();
+  const [tag, setTag] = useState<string | undefined>();
+  const [tags, setTags] = useState<TagCount[]>([]);
   const [all, setAll] = useState<SecretSummary[]>([]);
   const [items, setItems] = useState<SecretSummary[]>([]);
   const [folderPaths, setFolderPaths] = useState<string[]>([]);
@@ -76,8 +89,10 @@ export default function ListScreen() {
       const v = getVault();
       const q = [query.trim(), typeId && `type:${typeId}`].filter(Boolean).join(' ');
       setAll(v.list());
-      const found = v.search(q || undefined, folder);
+      const wanted = tag?.toLowerCase();
+      const found = v.search(q || undefined, folder).filter((s) => !wanted || s.tags.some((x) => x.toLowerCase() === wanted));
       setItems(found);
+      setTags(v.tags());
       setSuggestion(found.length === 0 && query.trim() ? v.searchSuggestion(query.trim(), folder) ?? undefined : undefined);
       setFolderPaths(v.folders());
       setPinned(v.pinned());
@@ -91,7 +106,7 @@ export default function ListScreen() {
       if (isLockedError(e)) session.lock();
       else setError(errorText(e));
     }
-  }, [query, folder, typeId, session, session.revision]);
+  }, [query, folder, typeId, tag, session, session.revision]);
 
   const folders: FolderRow[] = useMemo(
     () => folderPaths.map((path) => ({ path, count: all.filter((s) => isUnder(s.folder, path)).length })),
@@ -110,7 +125,7 @@ export default function ListScreen() {
   }, [all]);
 
   const searching = !!query.trim();
-  const filtered = searching || !!folder || !!typeId;
+  const filtered = searching || !!folder || !!typeId || !!tag;
   const byName = useMemo(() => new Map(all.map((s) => [s.name.toLowerCase(), s])), [all]);
   const pick = (names: string[]) => names.map((n) => byName.get(n.toLowerCase())).filter((s): s is SecretSummary => !!s);
   const pinnedItems = filtered ? [] : pick(pinned);
@@ -201,6 +216,30 @@ export default function ListScreen() {
         {chip(folder ? folder.split('/').pop()! : 'Folders', !!folder, () => setBrowsing(true), 'folder', 'chevronDown', folder ? () => setFolder(undefined) : undefined)}
         {topTypes.map((ty) => chip(ty.name, ty.id === typeId, () => setTypeId(ty.id === typeId ? undefined : ty.id)))}
       </View>
+      {tags.length > 0 && (
+        // Filter by tag: every tag with its count, or the chosen one (tap it again for all).
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tagRow} keyboardShouldPersistTaps="handled">
+          {(tag ? tags.filter((x) => x.tag.toLowerCase() === tag.toLowerCase()) : tags).map((x) => {
+            const on = !!tag;
+            return (
+              <Pressable key={x.tag} accessibilityRole="button" accessibilityState={{ selected: on }} testID={`tag-${x.tag}`}
+                accessibilityLabel={on ? `Showing secrets tagged ${x.tag}. Show all` : `Show secrets tagged ${x.tag}, ${x.count}`}
+                onPress={() => setTag(on ? undefined : x.tag)}
+                style={({ pressed }) => [styles.tagChip, { backgroundColor: on ? t.accent : pressed ? t.border : t.accentSoft }]}>
+                <Text style={{ color: on ? t.onAccent : t.accent, fontSize: 13, fontWeight: '600' }} numberOfLines={1}>#{x.tag}</Text>
+                {on ? <Icon name="close" size={13} color={t.onAccent} /> : <Text style={{ color: t.muted, fontSize: 12 }}>{x.count}</Text>}
+              </Pressable>
+            );
+          })}
+          {tag && !tags.some((x) => x.tag.toLowerCase() === tag.toLowerCase()) && (
+            <Pressable accessibilityRole="button" accessibilityLabel={`Showing secrets tagged ${tag}. Show all`} onPress={() => setTag(undefined)}
+              style={[styles.tagChip, { backgroundColor: t.accent }]}>
+              <Text style={{ color: t.onAccent, fontSize: 13, fontWeight: '600' }}>#{tag}</Text>
+              <Icon name="close" size={13} color={t.onAccent} />
+            </Pressable>
+          )}
+        </ScrollView>
+      )}
       {conflicts.length > 0 && !filtered && (
         <Banner icon="merge" testID="conflicts-banner"
           title={conflicts.length === 1 ? '1 secret changed in two places' : `${conflicts.length} secrets changed in two places`}
@@ -309,7 +348,7 @@ export default function ListScreen() {
             <View style={styles.empty}>
               <Text style={[styles.emptyTitle, { color: t.text }]}>{error ? "Couldn't load" : filtered ? 'Nothing matches' : 'No secrets yet'}</Text>
               <Text style={[styles.emptyBody, { color: t.muted }]}>
-                {error ?? (filtered ? 'Try another search, type or folder.' : 'Tap + to add a login, an API key or a note.')}
+                {error ?? (filtered ? 'Try another search, type, folder or tag.' : 'Tap + to add a login, an API key or a note.')}
               </Text>
               {!error && suggestion && (
                 <Pressable accessibilityRole="button" onPress={() => setQuery(suggestion)} hitSlop={8}>
@@ -377,6 +416,8 @@ const styles = StyleSheet.create({
   search: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 16, paddingHorizontal: 14, height: 50, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
   searchInput: { flex: 1, fontSize: 17, paddingVertical: 0 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingTop: 12 },
+  tagRow: { gap: 6, paddingHorizontal: 16, paddingTop: 10 },
+  tagChip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, height: 28, borderRadius: 14, maxWidth: 200 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, height: 34, borderRadius: 17, borderWidth: StyleSheet.hairlineWidth, maxWidth: 220 },
   chipClear: { marginLeft: 2, paddingLeft: 6, borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: 'rgba(255,255,255,0.5)' },
   group: { fontSize: 12, fontWeight: '600', letterSpacing: 0.6, marginHorizontal: 18, marginTop: 20, marginBottom: 8 },

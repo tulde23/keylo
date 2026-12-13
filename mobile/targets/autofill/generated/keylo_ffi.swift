@@ -1735,6 +1735,18 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func syncUsePath(path: String) throws 
     
     /**
+     * Replaces a secret's tags (empty: none). Tidied (spaces trimmed, repeats dropped, case
+     * ignored); too long or too many is an error that says why. The value isn't read or changed.
+     * Returns it as the list shows it.
+     */
+    func setTags(name: String, tags: [String]) throws  -> SecretSummary
+    
+    /**
+     * Every tag, by name, with how many secrets have it.
+     */
+    func tags() throws  -> [TagCount]
+    
+    /**
      * Adds each website to its login (after any it has), in one pass. Returns how many were added.
      */
     func addWebsites(websites: [WebsiteToAdd]) throws  -> UInt32
@@ -2882,6 +2894,32 @@ open func syncUsePath(path: String)throws   {try rustCallWithError(FfiConverterT
         FfiConverterString.lower(path),$0
     )
 }
+}
+    
+    /**
+     * Replaces a secret's tags (empty: none). Tidied (spaces trimmed, repeats dropped, case
+     * ignored); too long or too many is an error that says why. The value isn't read or changed.
+     * Returns it as the list shows it.
+     */
+open func setTags(name: String, tags: [String])throws  -> SecretSummary  {
+    return try  FfiConverterTypeSecretSummary_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_set_tags(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(name),
+        FfiConverterSequenceString.lower(tags),$0
+    )
+})
+}
+    
+    /**
+     * Every tag, by name, with how many secrets have it.
+     */
+open func tags()throws  -> [TagCount]  {
+    return try  FfiConverterSequenceTypeTagCount.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_tags(
+            self.uniffiCloneHandle(),$0
+    )
+})
 }
     
     /**
@@ -7172,6 +7210,69 @@ public func FfiConverterTypeSyncStatus_lower(_ value: SyncStatus) -> RustBuffer 
 }
 
 
+/**
+ * One tag and how many secrets have it.
+ */
+public struct TagCount: Equatable, Hashable {
+    /**
+     * As most of its secrets spell it.
+     */
+    public var tag: String
+    public var count: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * As most of its secrets spell it.
+         */tag: String, count: UInt32) {
+        self.tag = tag
+        self.count = count
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TagCount: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTagCount: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TagCount {
+        return
+            try TagCount(
+                tag: FfiConverterString.read(from: &buf), 
+                count: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TagCount, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.tag, into: &buf)
+        FfiConverterUInt32.write(value.count, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTagCount_lift(_ buf: RustBuffer) throws -> TagCount {
+    return try FfiConverterTypeTagCount.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTagCount_lower(_ value: TagCount) -> RustBuffer {
+    return FfiConverterTypeTagCount.lower(value)
+}
+
+
 public struct TotpCode: Equatable, Hashable {
     public var code: String
     public var secondsLeft: UInt32
@@ -8771,6 +8872,31 @@ fileprivate struct FfiConverterSequenceTypeSyncMove: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeTagCount: FfiConverterRustBuffer {
+    typealias SwiftType = [TagCount]
+
+    public static func write(_ value: [TagCount], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeTagCount.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [TagCount] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [TagCount]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeTagCount.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeTypeFieldDraft: FfiConverterRustBuffer {
     typealias SwiftType = [TypeFieldDraft]
 
@@ -9173,6 +9299,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_sync_use_path() != 25239) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_set_tags() != 29835) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_tags() != 61132) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_add_websites() != 644) {

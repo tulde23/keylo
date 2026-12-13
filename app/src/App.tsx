@@ -37,6 +37,7 @@ import RekeyDialog from "./components/RekeyDialog";
 import BrowserLinkPrompt from "./components/BrowserLinkPrompt";
 import BrowserConsentPrompt from "./components/BrowserConsentPrompt";
 import { ToastProvider, useToast } from "./components/ui";
+import { tagCounts } from "./tags";
 
 export default function App() {
   return (
@@ -169,6 +170,9 @@ function Shell() {
   // Sync conflicts waiting to be resolved (secrets Keylo saved as "… (conflict …)"). The dialog
   // opens itself when new ones appear; a banner stays until they're all handled.
   const conflicts = useMemo(() => conflictPairs(secrets), [secrets]);
+  const tagList = useMemo(() => tagCounts(secrets), [secrets]);
+  // A rename or delete of a tag asked for from the folder rail's menu (the tag's page opens it).
+  const [tagRequest, setTagRequest] = useState<{ action: "rename" | "delete"; nonce: number } | null>(null);
   const [mergeOpen, setMergeOpen] = useState(false);
   const autoShown = useRef(false);
   useEffect(() => {
@@ -401,7 +405,7 @@ function Shell() {
     setQuery("");
     setSelected(null);
   };
-  const isSecretsView = view === "home" || view === "all" || view.startsWith("cat:") || view.startsWith("type:");
+  const isSecretsView = view === "home" || view === "all" || view.startsWith("cat:") || view.startsWith("type:") || view.startsWith("tag:");
   // On the Secrets page of a wide window, a secret shows beside the list; elsewhere, over it.
   const docked = dockable && isSecretsView;
   const detail = current && (
@@ -416,6 +420,8 @@ function Shell() {
       usage={usage}
       onEdit={(values) => setEditing({ secret: current, values })}
       onMove={() => setMoving({ kind: "secrets", names: [current.name] })}
+      allTags={tagList.map((t) => t.tag)}
+      onOpenTag={(tag) => openTag(tag)}
       onChanged={async (name) => {
         await run(refresh);
         setSelected(name === undefined ? current.name : name);
@@ -423,6 +429,13 @@ function Shell() {
     />
   );
   const railFolder = view.startsWith("cat:") ? view.slice(4) : null;
+  const railTag = view.startsWith("tag:") ? view.slice(4) : null;
+  const openTag = (tag: string, action?: "rename" | "delete") => {
+    setView(`tag:${tag}`);
+    setQuery("");
+    setSelected(null);
+    setTagRequest(action ? { action, nonce: Date.now() } : null);
+  };
   const newSecret = () => setEditing({ secret: null, values: null, folder: railFolder ?? undefined });
   const selectFolder = (path: string | null) => {
     setView(path ? `cat:${path}` : "home");
@@ -528,6 +541,9 @@ function Shell() {
             collapsed={railCollapsed}
             onToggleCollapse={toggleRail}
             onDropSecrets={(names, folder) => setMoving({ kind: "secrets", names, target: folder })}
+            tags={tagList}
+            selectedTag={railTag}
+            onSelectTag={openTag}
           />
         )}
         {isSecretsView ? (
@@ -551,6 +567,9 @@ function Shell() {
             onCategoriesChanged={setCategories}
             onMoveSecrets={(names) => setMoving({ kind: "secrets", names })}
             onManageFolder={(path) => openFolders(path)}
+            onOpenTag={(tag) => openTag(tag)}
+            onTagsChanged={async () => { await run(refresh); }}
+            tagRequest={tagRequest}
           />
         ) : view === "folders" ? (
           <FoldersView

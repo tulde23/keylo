@@ -194,7 +194,7 @@ Check the clock on your other devices.
 
 ## What syncs
 
-**Syncs:** every secret with its value and details, moves and renames, custom types, folders with
+**Syncs:** every secret with its value and details (its tags too), moves and renames, custom types, folders with
 their icons, colors, descriptions and rules, uploaded icons, and your color theme. Whether a secret
 or folder is [app only](/docs/app-only/) syncs too.
 
@@ -359,6 +359,11 @@ A device still on an older Keylo stops syncing and asks you to update it.
 
 Keep all your devices up to date. Some protections, like making sure a removed device stays removed
 on a device that was away, are strongest when every device runs the latest Keylo.
+
+**Tags** came in Keylo 2.5.119. A device on 2.5.118 or older doesn't know about them: when it syncs a
+tagged secret, it sends it back without its tags, and the tags are gone on every device. Update every
+device before you add tags or import. Newer versions of Keylo keep the details a later version adds
+to a secret when they save it, so what a later version adds won't be lost this way.
 
 When you approve, check that every device asking is one of yours. Only devices that already had the
 linking code can ask this way, but Keylo can't tell your device from someone else's that had the code.
