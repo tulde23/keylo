@@ -30,12 +30,17 @@ None of these tools returns a secret's value.
 - `command`: the command line. Refer to variables in the shell's own way: `$env:VAR` (PowerShell),
   `%VAR%` (cmd) or `$VAR` (bash, zsh, sh).
 - `env` and `files`: variable name → secret, for example `{"DATABASE_URL": "prod-db:connection_string"}`.
+  Use `files` for anything shaped like a file (a PEM or SSH key, a service-account JSON, a
+  kubeconfig): the variable gets the path of a private temporary file instead of the value. Passed
+  in `env`, such a secret still works, and the result adds a note suggesting `files`.
 - `shell`: on Windows `powershell` (the default), `cmd` or `bash` (Git Bash); on macOS `zsh` (the
   default), `bash` or `sh`; on Linux `bash` (the default), `zsh` or `sh`.
 - `working_directory`, `timeout_seconds` (120 by default, at most 600), and `reason`, which the
   approval window shows you.
 
-Output over 30,000 characters is shortened in the middle.
+Output over 30,000 characters is shortened in the middle. Values are redacted as they are and in
+common encodings (base64, hex, percent-encoded, JSON-escaped). See
+[what redaction catches](/docs/security/agent-access/#what-redaction-catches).
 
 ### `call_with_secrets` options
 

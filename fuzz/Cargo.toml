@@ -1,0 +1,89 @@
+# Fuzz targets for Keylo's parsers of untrusted input. Its own workspace (and its own, untracked
+# Cargo.lock), so it never changes the desktop lockfile. Needs nightly and cargo-fuzz (Linux/macOS):
+#
+#   cargo install cargo-fuzz
+#   cd fuzz && cargo +nightly fuzz run native_messaging -- -max_total_time=60
+#
+# See docs/security-tests.md.
+[package]
+name = "keylo-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+keylo-core = { path = "../crates/keylo-core" }
+keylo-platform = { path = "../crates/keylo-platform" }
+
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "native_messaging"
+path = "fuzz_targets/native_messaging.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "desktop_link"
+path = "fuzz_targets/desktop_link.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mcp_jsonrpc"
+path = "fuzz_targets/mcp_jsonrpc.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "import_csv"
+path = "fuzz_targets/import_csv.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "import_bitwarden_json"
+path = "fuzz_targets/import_bitwarden_json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "import_1pux"
+path = "fuzz_targets/import_1pux.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "import_1pux_data"
+path = "fuzz_targets/import_1pux_data.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "import_cxf"
+path = "fuzz_targets/import_cxf.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "redactor"
+path = "fuzz_targets/redactor.rs"
+test = false
+doc = false
+bench = false

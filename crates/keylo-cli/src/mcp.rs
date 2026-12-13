@@ -56,7 +56,7 @@ fn instructions() -> String {
   \"orders-db@uat\" or \"orders-db@prod:password\"; without it the default environment is used. Environments marked
   \"always ask\" (usually prod) open an approval window every time, whatever your key covers.
 - Prefer run_with_secrets: values reach the command as environment variables and are redacted from its output, so they never enter this conversation.
-- For a credential a program reads as a file (service-account/OAuth JSON, kubeconfig, PEM): use run_with_secrets' \"files\" map instead of \"env\". Keylo writes it to a private temp file, sets the variable to its path, and deletes the file when the command finishes. Don't ask for the value to write the file yourself. Binary secrets (a .p12 certificate, a keystore) can only be used this way, never as env.
+- For a credential shaped like a file (service-account/OAuth JSON, kubeconfig, PEM or SSH private key, certificate): use run_with_secrets' \"files\" map instead of \"env\", even when the program could take it as a variable: environment variables are inherited by every process the command starts and are what credential-stealing packages collect. Keylo writes it to a private temp file, sets the variable to its path, and deletes the file when the command finishes. Don't ask for the value to write the file yourself. Binary secrets (a .p12 certificate, a keystore) can only be used this way, never as env.
 - For a service reached over HTTP (an API) rather than a CLI, use call_with_secrets: Keylo makes the request with the secret injected (auth bearer/basic/header/query, or {{placeholder}} tokens), returns the response, and scrubs the secret from it. The URL must be https:// (plain http:// only to this machine) with no user@ part. Redirects aren't followed: you get the 3xx and its Location, and may call that address yourself. Prefer run_with_secrets when a CLI exists. If you omit auth.scheme for a secret Keylo recognises as a known service, Keylo uses that service's scheme (e.g. Anthropic's x-api-key header); otherwise it defaults to bearer.
 - Some secrets carry an \"egress\" allowlist in search_secrets: call_with_secrets will only send such a secret to a listed destination (host, optional path, optional methods) and denies any other — don't retry a denied call against a different URL; ask the user to widen the allowlist if needed.
 - Some secrets carry a \"commands\" allowlist in search_secrets: run_with_secrets will only hand such a secret to a listed program, and only as a single command (no pipes, ';', '&&', redirects or $(…)), which Keylo runs directly, not through a shell: name the program plainly (`aws`, not a path), reference variables as $VAR, ${{VAR}}, $env:VAR or %VAR%, and don't wrap or chain it. Anything else, such as \"$(…)\" inside quotes, is passed as plain text. Ask the user to widen the command allowlist if needed.
@@ -191,17 +191,9 @@ pub fn serve(_c: Context) -> CliResult<i32> {
         if line.trim().is_empty() {
             continue;
         }
-        let message: Value = match serde_json::from_str(&line) {
-            Ok(m) => m,
-            Err(_) => {
-                server.send(&error(Value::Null, -32700, "Parse error"));
-                continue;
-            }
-        };
-        let requests: Vec<Value> = match message {
-            Value::Array(batch) => batch.into_iter().filter(Value::is_object).collect(),
-            Value::Object(_) => vec![message],
-            _ => vec![],
+        let Some(requests) = keylo_core::jsonrpc::requests(&line) else {
+            server.send(&error(Value::Null, -32700, "Parse error"));
+            continue;
         };
         // Requests are handled concurrently, so a ping isn't stuck behind an approval prompt.
         for request in requests {
@@ -253,9 +245,8 @@ impl Server {
     }
 
     fn handle(&self, request: Value) {
-        let Some(id) = request.get("id").cloned() else { return }; // a notification
-        let method = request.get("method").and_then(Value::as_str).unwrap_or("");
-        let params = request.get("params").cloned().unwrap_or(Value::Null);
+        let (id, method, params) = keylo_core::jsonrpc::parts(&request);
+        let Some(id) = id else { return }; // a notification
         let result = match method {
             "initialize" => Ok(initialize(&params)),
             "ping" => Ok(json!({})),
@@ -723,6 +714,20 @@ impl Server {
                 zeroize::Zeroize::zeroize(v);
             }
         }
+        // A file's contents (a PEM key, a service-account JSON) passed as a variable: it works, but
+        // every process the command starts inherits it. Say how to hand it over as a file instead.
+        let env_notes: Vec<String> = mappings
+            .iter()
+            .filter(|(_, _, as_file)| !as_file)
+            .filter_map(|(var, u, _)| {
+                let kind = keylo_core::inference::file_shaped(environment.get(var)?)?;
+                Some(format!(
+                    "Note: {var} got {} ({kind}) as an environment variable. Next time map it in files instead ({{\"{var}\": \"{}\"}}): the command gets the path of a private temporary file, deleted when it finishes, and the value stays out of the environment every program it starts inherits, which is what credential-stealing packages read.",
+                    u.label(),
+                    u.label()
+                ))
+            })
+            .collect();
         // A command-locked secret is NEVER run through a shell: a shell executes code even inside
         // double quotes ("$(…)", a backtick) and cmd.exe doesn't treat ' as a quote, so a command that
         // passed the single-invocation check could still start another program with the value in its
@@ -757,6 +762,9 @@ impl Server {
         let redactor = self.redactor.lock().unwrap();
         append_stream(&mut output, "stdout", &r.stdout, r.stdout_cut, &redactor);
         append_stream(&mut output, "stderr", &r.stderr, r.stderr_cut, &redactor);
+        for note in env_notes {
+            output.push_str(&format!("{note}\n"));
+        }
         Ok(output.trim_end().to_string())
     }
 
@@ -1409,8 +1417,8 @@ impl Server {
     }
 
     /// A secret's value or field as raw bytes, for delivery as a file. Unlike the text path, a plain
-    /// secret's binary main value is allowed. The value is registered for output redaction when it is
-    /// valid text (binary can't meaningfully be matched in the command's text output).
+    /// secret's binary main value is allowed. The value is registered for output redaction: text as it
+    /// is and encoded, binary by its base64 and hex forms (as it is, it can't show up in text output).
     fn read_bytes(&self, u: &SecretUse) -> Result<Zeroizing<Vec<u8>>, ToolError> {
         let info = &u.info;
         let lower = u.field.as_deref().map(str::to_lowercase);
@@ -1422,8 +1430,10 @@ impl Server {
                 tool_fail!("'{}' is a plain secret; it only has value and username.", info.name);
             }
             let secret = self.store.get(&info.name)?;
-            if let Some(text) = types::decode_text(&secret.value) {
-                self.redactor.lock().unwrap().add(&info.name, &text);
+            match types::decode_text(&secret.value) {
+                Some(text) => self.redactor.lock().unwrap().add(&info.name, &text),
+                // A binary file can't show up in text output as it is, but its base64 or hex can.
+                None => self.redactor.lock().unwrap().add_binary(&info.name, &secret.value),
             }
             return Ok(secret.value.clone());
         }
@@ -2101,12 +2111,12 @@ pub fn definitions() -> Value {
           "properties": {
             "env": {
               "type": "object",
-              "description": "Environment variable -> secret name (a secret's name is its folder path, e.g. 'aws/api-key', or a unique leaf), which maps its main value, or 'name:field' for one field (see the fields from search_secrets), or 'name@env' / 'name@env:field' for an environment of a per-environment link, e.g. {\"AWS_KEY\": \"aws/api-key\", \"GITHUB_TOKEN\": \"github-token\", \"DB_URL\": \"prod-db:connection_string\"}. A binary secret can't be an environment variable — put it in files instead.",
+              "description": "Environment variable -> secret name (a secret's name is its folder path, e.g. 'aws/api-key', or a unique leaf), which maps its main value, or 'name:field' for one field (see the fields from search_secrets), or 'name@env' / 'name@env:field' for an environment of a per-environment link, e.g. {\"AWS_KEY\": \"aws/api-key\", \"GITHUB_TOKEN\": \"github-token\", \"DB_URL\": \"prod-db:connection_string\"}. For short values (tokens, keys, passwords). A file's contents (a PEM or SSH key, a service-account JSON, a kubeconfig) go in files instead, and a binary secret can only go there.",
               "additionalProperties": { "type": "string" }
             },
             "files": {
               "type": "object",
-              "description": "For secrets a program reads as a FILE rather than a variable (a service-account or OAuth JSON, a kubeconfig, a PEM key or certificate), and the only way to use a binary secret (a .p12/PFX certificate, a keystore, a DER key): environment variable -> secret name. Keylo writes each value to a private temporary file only you can read, deleted when the command finishes, and sets the variable to that file's path. Same name grammar as env ('name', 'name:field', 'name@env:field'). Example: {\"GOOGLE_APPLICATION_CREDENTIALS\": \"google-oauth\"}.",
+              "description": "Prefer this for any secret shaped like a file — a service-account or OAuth JSON, a kubeconfig, a PEM or SSH private key, a certificate — even when a program could also take it as a variable: environment variables are inherited by every process the command starts, and they're what credential-stealing packages collect. Also the only way to use a binary secret (a .p12/PFX certificate, a keystore, a DER key): environment variable -> secret name. Keylo writes each value to a private temporary file only you can read, deleted when the command finishes, and sets the variable to that file's path. Same name grammar as env ('name', 'name:field', 'name@env:field'). Example: {\"GOOGLE_APPLICATION_CREDENTIALS\": \"google-oauth\"}.",
               "additionalProperties": { "type": "string" }
             },
             "command": { "type": "string", "description": "The command line. Reference variables in the shell's syntax: $env:VAR (powershell), %VAR% (cmd), $VAR (bash, zsh, sh). A files entry's variable holds the path to the written file. Note: a secret may be limited to specific commands; if so it only runs as a single approved command (no pipes, ';', '&&', redirects or $(…)), run directly rather than through the shell (variables $VAR, ${VAR}, $env:VAR and %VAR% are expanded by Keylo; the program must be a plain name on PATH), and any other command is refused before the value is read." },

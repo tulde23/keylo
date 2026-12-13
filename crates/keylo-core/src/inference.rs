@@ -82,6 +82,32 @@ pub fn infer(file_name: &str, content: &[u8]) -> Option<InferredType> {
     None
 }
 
+/// What `value` is when it's a file a program reads by its path (a PEM key, a service-account JSON,
+/// a kubeconfig), from its content; None for a value that fits an environment variable. Such values
+/// belong in run_with_secrets' `files` (or `keylo run --file`): environment variables are inherited
+/// by every process the command starts, and they're what credential-stealing packages collect.
+pub fn file_shaped(value: &str) -> Option<&'static str> {
+    let v = value.trim();
+    if v.starts_with("-----BEGIN ") {
+        return Some(if is_private_key(v) { "a private key (PEM)" } else { "a PEM file" });
+    }
+    if v.starts_with('{') {
+        if v.contains("\"private_key\"") {
+            return Some("a service-account key (JSON)");
+        }
+        if v.contains("\"client_secret\"") || v.contains("\"refresh_token\"") {
+            return Some("an OAuth credentials file (JSON)");
+        }
+    }
+    if v.contains("apiVersion:") && v.contains("clusters:") {
+        return Some("a kubeconfig");
+    }
+    if v.lines().count() >= 5 {
+        return Some("a multi-line file");
+    }
+    None
+}
+
 /// "-----BEGIN PRIVATE KEY-----", "-----BEGIN OPENSSH PRIVATE KEY-----"…
 fn is_private_key(value: &str) -> bool {
     let Some(rest) = value.strip_prefix("-----BEGIN ") else { return false };
@@ -238,5 +264,16 @@ mod tests {
         assert_eq!(split_file_name("dir/.env"), (String::new(), ".env".into()));
         assert_eq!(split_file_name("a.b.txt"), ("a.b".into(), ".txt".into()));
         assert_eq!(split_file_name("token"), ("token".into(), String::new()));
+    }
+
+    #[test]
+    fn file_shaped_values_are_recognized() {
+        assert_eq!(file_shaped("-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----\n"), Some("a private key (PEM)"));
+        assert_eq!(file_shaped("-----BEGIN CERTIFICATE-----\nabc\n"), Some("a PEM file"));
+        assert_eq!(file_shaped("{\"type\": \"service_account\", \"private_key\": \"...\"}"), Some("a service-account key (JSON)"));
+        assert_eq!(file_shaped("apiVersion: v1\nkind: Config\nclusters:\n- cluster: {}\n"), Some("a kubeconfig"));
+        for plain in ["ghp_abcdef0123456789", "postgres://u:p@h/db", "{\"a\":1}", "two\nlines"] {
+            assert_eq!(file_shaped(plain), None, "{plain}");
+        }
     }
 }

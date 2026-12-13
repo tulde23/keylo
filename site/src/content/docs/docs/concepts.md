@@ -127,3 +127,9 @@ on the app's **Security → Activity** tab or with `keylo audit --log`. Entries 
 (`keylo config audit-days`).
 
 The log stays on each device and isn't synced.
+
+Each entry is sealed: it carries a code computed from the entry and the one before it, with a key
+only Keylo on this device can read. So an entry that's changed, removed, reordered or slipped in
+breaks the chain, and `keylo log verify` (or `keylo audit --verify`) says where. Entries from before
+the seals started, and entries removed by the retention setting, are reported as such. It's
+tamper-evident, not tamper-proof: see the [known limits](/docs/security/attack-vectors/#known-limits).

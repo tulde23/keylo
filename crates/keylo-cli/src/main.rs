@@ -43,7 +43,7 @@ const FLAGS: &[&str] = &[
     "clip", "yes", "overwrite", "delete-originals", "flat", "plain", "all", "json", "force", "dry-run",
     "password-stdin", "both", "add-to-claude", "help", "stdio", "ask", "no-ask", "check", "set",
     "sync", "off", "verbose", "allow-clear", "clear", "allow-command-clear", "no-scrub-env", "no-shield-fs", "isolate-fs", "isolate-net", "no-isolate-fs", "no-isolate-net", "reveal",
-    "follow", "path", "delete-missing", "restore-missing", "local", "allow-commands", "shortcuts", "rewrite", "restore", "devices", "readers", "alerts",
+    "follow", "path", "delete-missing", "restore-missing", "local", "allow-commands", "shortcuts", "rewrite", "restore", "devices", "readers", "alerts", "verify",
 ];
 
 /// De-duplicates rules case-insensitively, keeping first-seen order.
@@ -2017,6 +2017,8 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             let sock = dir.join("egress.sock");
             match start_unix_proxy(rules.clone(), sock.clone()) {
                 Ok(p) => {
+                    // The in-sandbox forwarder puts the run's token in the proxy address it gives the agent.
+                    proxy_env.push((proxy::TOKEN_VAR.to_string(), p.token().to_string()));
                     _proxy = Some(p);
                     kernel_net = Some((sock.to_string_lossy().into_owned(), "127.0.0.1:3128".to_string()));
                     net_shim_dir = Some(dir);
@@ -2034,13 +2036,15 @@ fn shell_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             let mac_kernel = cfg!(target_os = "macos") && keylo_core::links::process::which("sandbox-exec").is_some();
             match proxy::EgressProxy::start(rules.clone()) {
                 Ok(p) => {
-                    let ep = format!("http://{}", p.endpoint());
+                    let ep = p.proxy_url();
                     for v in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"] {
                         proxy_env.push((v.to_string(), ep.clone()));
                     }
                     for v in ["NO_PROXY", "no_proxy"] {
                         proxy_env.push((v.to_string(), "localhost,127.0.0.1,::1".to_string()));
                     }
+                    // Node's own fetch and http use the proxy only when asked (Node 22.21+, 24.5+).
+                    proxy_env.push(("NODE_USE_ENV_PROXY".to_string(), "1".to_string()));
                     let port = p.endpoint().rsplit(':').next().and_then(|s| s.parse::<u16>().ok());
                     let landlock_net = landlock_abi.and_then(|abi| keylo_core::sandbox_landlock::connect_port(abi, true, port));
                     if landlock_net.is_some() {
@@ -2312,7 +2316,8 @@ fn net_bridge_cmd(args: &Args) -> CliResult<i32> {
     std::thread::spawn(move || {
         let _ = proxy::serve_bridge(listener, &sock_c);
     });
-    let ep = format!("http://{listen}");
+    let token = std::env::var(proxy::TOKEN_VAR).unwrap_or_default();
+    let ep = keylo_core::egress::proxy_url(&listen, &token);
     let mut env: Vec<(&str, &str)> = Vec::new();
     for v in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"] {
         env.push((v, ep.as_str()));
@@ -2320,7 +2325,8 @@ fn net_bridge_cmd(args: &Args) -> CliResult<i32> {
     for v in ["NO_PROXY", "no_proxy"] {
         env.push((v, "localhost,127.0.0.1,::1"));
     }
-    runner::run_with_env_pre(&args.rest, &env, &[], None)
+    env.push(("NODE_USE_ENV_PROXY", "1"));
+    runner::run_with_env_pre(&args.rest, &env, &[proxy::TOKEN_VAR.to_string()], None)
 }
 
 #[cfg(not(unix))]
@@ -3008,7 +3014,11 @@ fn audit(c: &mut Context, args: &Args) -> CliResult<i32> {
     let secret = args.option("secret");
     let days = args.option("days");
     let limit = args.option("limit");
+    let verify = args.flag("verify");
     args.throw_on_unknown(Some(0))?;
+    if verify {
+        return log_cmd::verify(json);
+    }
     if readers {
         let days = match days {
             Some(n) => n.parse::<i64>().ok().filter(|d| (1..=366).contains(d)).ok_or_else(|| CliError::Usage(format!("--days needs a number from 1 to 366, not '{n}'.")))?,

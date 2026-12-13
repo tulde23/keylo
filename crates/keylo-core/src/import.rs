@@ -66,16 +66,38 @@ fn absolute(path: &str) -> PathBuf {
     std::path::absolute(path).unwrap_or_else(|_| PathBuf::from(path))
 }
 
-fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
+/// Why a path isn't imported: a link is never followed (a folder you import could hold one to a file
+/// outside it, such as your cloud credentials).
+const LINK: &str = "A link (shortcut); links aren't followed. Import the file it points to instead.";
+
+fn is_link(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
+}
+
+/// The files under `dir`, and the links found there (not followed).
+fn walk(dir: &Path, out: &mut Vec<PathBuf>, links: &mut Vec<PathBuf>) -> std::io::Result<()> {
     for entry in fs::read_dir(dir)? {
-        let path = entry?.path();
-        if path.is_dir() {
-            walk(&path, out)?;
-        } else if path.is_file() {
+        let entry = entry?;
+        let path = entry.path();
+        // The entry's own type: a link isn't followed to what it points to.
+        let kind = entry.file_type()?;
+        if kind.is_symlink() {
+            links.push(path);
+        } else if kind.is_dir() {
+            walk(&path, out, links)?;
+        } else if kind.is_file() {
             out.push(path);
         }
     }
     Ok(())
+}
+
+/// A file's contents, refusing a link (the path may have been swapped for one since the plan).
+fn read_file(path: &Path) -> std::io::Result<Zeroizing<Vec<u8>>> {
+    if is_link(path) {
+        return Err(std::io::Error::other(LINK));
+    }
+    fs::read(path).map(Zeroizing::new)
 }
 
 /// What an import would do, without touching the store: names and categories from the paths, plus
@@ -87,10 +109,15 @@ pub fn plan(paths: &[String], category: Option<&str>, subfolder_categories: bool
 
     for input in paths {
         let full = absolute(input);
-        if full.is_dir() {
+        if is_link(&full) {
+            skipped.push(SkippedFile { source_path: input.clone(), reason: LINK.into() });
+        } else if full.is_dir() {
             let mut found = Vec::new();
-            walk(&full, &mut found)?;
+            let mut links = Vec::new();
+            walk(&full, &mut found, &mut links)?;
             found.sort();
+            links.sort();
+            skipped.extend(links.into_iter().map(|l| SkippedFile { source_path: l.display().to_string(), reason: LINK.into() }));
             for file in found {
                 let relative = file.strip_prefix(&full).unwrap_or(&file);
                 let parts: Vec<_> = relative.components().collect();
@@ -124,7 +151,7 @@ pub fn plan(paths: &[String], category: Option<&str>, subfolder_categories: bool
             continue;
         }
         let stem = stem_of(&path);
-        let name = if stem.is_empty() || stems[&stem.to_lowercase()] > 1 {
+        let name = if stem.is_empty() || stem == "." || stem == ".." || stems[&stem.to_lowercase()] > 1 {
             path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
         } else {
             stem
@@ -135,7 +162,7 @@ pub fn plan(paths: &[String], category: Option<&str>, subfolder_categories: bool
         }
         let name = normalize_name(&name)?;
         let type_id = (len as usize <= 64 * 1024)
-            .then(|| fs::read(&path).ok().map(Zeroizing::new))
+            .then(|| read_file(&path).ok())
             .flatten()
             .and_then(|content| infer(&shown, &content))
             .map(|t| t.type_id);
@@ -179,7 +206,7 @@ pub fn import(store: &SecretStore, types: &SecretTypeCatalog, paths: &[String], 
 /// Another secret (not the one this file would replace) that holds the file's value, as it is or
 /// trimmed.
 fn same_value_elsewhere(vault: &crate::doctor::Matcher, item: &ImportItem) -> Option<String> {
-    let value = Zeroizing::new(fs::read(&item.source_path).ok()?);
+    let value = read_file(Path::new(&item.source_path)).ok()?;
     let text = std::str::from_utf8(&value).ok().map(str::trim);
     let mut found = vault.value(&value, "").to_vec();
     if let Some(t) = text {
@@ -191,7 +218,7 @@ fn same_value_elsewhere(vault: &crate::doctor::Matcher, item: &ImportItem) -> Op
 
 /// Imports one file. None: skipped (exists); Some(type): imported, with that type (or plain).
 fn import_one(store: &SecretStore, types: &SecretTypeCatalog, item: &ImportItem, options: &ImportOptions) -> Result<Option<Option<String>>> {
-    let value = Zeroizing::new(fs::read(&item.source_path)?);
+    let value = read_file(Path::new(&item.source_path))?;
     let existing = store.find(&item.name)?;
     if existing.is_some() && !options.overwrite {
         return Ok(None);
@@ -382,8 +409,8 @@ mod bad_actor {
         }
     }
 
-    // Attack: a folder holding a symbolic link to itself (an endless tree). Defense: the walk ends
-    // (the OS refuses paths with too many links), with no stack overflow.
+    // Attack: a folder holding a symbolic link to itself (an endless tree). Defense: links aren't
+    // followed, so the walk ends; the link is listed as skipped.
     #[cfg(unix)]
     #[test]
     fn a_symlink_loop_in_the_folder_ends() {
@@ -392,9 +419,58 @@ mod bad_actor {
         fs::create_dir_all(&src).unwrap();
         fs::write(src.join("a"), "v").unwrap();
         std::os::unix::fs::symlink(&src, src.join("again")).unwrap();
-        let r = plan(&[src.display().to_string()], None, true, Some(&store));
-        if let Ok(p) = r {
-            assert!(p.imported.iter().any(|i| i.name == "a"));
+        let p = plan(&[src.display().to_string()], None, true, Some(&store)).unwrap();
+        assert_eq!(p.imported.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["a"]);
+        assert!(p.skipped.iter().any(|s| s.source_path.ends_with("again") && s.reason.contains("link")), "{:?}", p.skipped);
+    }
+
+    // Attack: a downloaded folder holding links to files outside it (your cloud credentials, an SSH
+    // key), hoping the import copies them into the vault. Defense: links are never followed: they're
+    // listed as skipped, and a file swapped for a link after the review isn't read either.
+    #[test]
+    fn links_to_files_outside_the_folder_are_not_imported() {
+        let (dir, store, types) = setup();
+        let outside = dir.join("outside-secret");
+        fs::write(&outside, "credentials").unwrap();
+        let src = dir.join("dl");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("token"), "t").unwrap();
+        #[cfg(unix)]
+        let made = std::os::unix::fs::symlink(&outside, src.join("creds")).is_ok();
+        // Windows needs Developer Mode (or an admin) to make a link; without, there's nothing to test.
+        #[cfg(windows)]
+        let made = std::os::windows::fs::symlink_file(&outside, src.join("creds")).is_ok();
+        if !made {
+            return;
         }
+        let r = import(&store, &types, &[src.display().to_string()], &ImportOptions::new()).unwrap();
+        assert_eq!(r.imported.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["token"]);
+        assert!(r.skipped.iter().any(|s| s.reason.contains("link")), "{:?}", r.skipped);
+        assert!(store.find("creds").unwrap().is_none());
+        // The link itself, chosen directly, is refused too.
+        let r = import(&store, &types, &[src.join("creds").display().to_string()], &ImportOptions::new()).unwrap();
+        assert!(r.imported.is_empty() && r.skipped[0].reason.contains("link"), "{:?}", r.skipped);
+        // A planned file swapped for a link before it's read.
+        let item = ImportItem { name: "swapped".into(), source_path: src.join("creds").display().to_string(), category: None, type_id: None, exists: false };
+        assert!(import_one(&store, &types, &item, &ImportOptions::new()).is_err());
+    }
+
+    // Attack: a name override (or a subfolder) of "..", to make a folder that reads as "the one
+    // above". Defense: "." and ".." aren't folder names.
+    #[test]
+    fn dot_dot_is_not_a_folder() {
+        let (dir, store, types) = setup();
+        let src = dir.join("dots");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("tok"), "v").unwrap();
+        let mut o = ImportOptions::new();
+        o.category = Some("..".into());
+        let r = import(&store, &types, &[src.join("tok").display().to_string()], &o).unwrap();
+        assert!(r.imported.is_empty(), "{:?}", r.imported);
+        o.category = None;
+        o.names.insert(src.join("tok").display().to_string(), "../tok".into());
+        let r = import(&store, &types, &[src.join("tok").display().to_string()], &o).unwrap();
+        assert!(r.imported.is_empty(), "{:?}", r.imported);
+        assert!(store.list().unwrap().is_empty());
     }
 }

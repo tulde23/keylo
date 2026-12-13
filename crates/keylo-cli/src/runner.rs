@@ -124,6 +124,9 @@ pub fn run_locked(launch: &LockedLaunch, env: &BTreeMap<String, String>, secrets
 }
 
 fn run_command(mut cmd: Command, env: &BTreeMap<String, String>, secrets: &[(String, String)]) -> CliResult<i32> {
+    for note in file_shaped_env(env) {
+        crate::terminal::info(&crate::color::yellow(&note));
+    }
     ignore_ctrl_c();
     let redactor = StreamRedactor::new(secrets);
     if redactor.is_empty() {
@@ -146,6 +149,20 @@ fn run_command(mut cmd: Command, env: &BTreeMap<String, String>, secrets: &[(Str
     let _ = out_h.join();
     let _ = err_h.join();
     Ok(status.code().unwrap_or(1))
+}
+
+/// A warning for each variable that holds a file's contents (a PEM key, a service-account JSON…):
+/// `--file VAR=NAME` hands it over as a private temporary file instead, out of the environment every
+/// process the command starts inherits.
+fn file_shaped_env(env: &BTreeMap<String, String>) -> Vec<String> {
+    env.iter()
+        .filter_map(|(var, value)| {
+            let kind = keylo_core::inference::file_shaped(value)?;
+            Some(format!(
+                "Note: {var} holds {kind}. Use --file {var}=NAME instead of --env: the command gets the path of a private temporary file, and the value stays out of the environment every program it starts inherits (which is what credential-stealing packages read)."
+            ))
+        })
+        .collect()
 }
 
 /// Copies `from` to `to` through `r`, flushing after every chunk so output streams live.
@@ -172,115 +189,10 @@ fn pump(mut from: impl std::io::Read, to: impl std::io::Write, mut r: StreamReda
     let _ = to.flush();
 }
 
-/// A byte-level streaming redactor: replaces each secret value with `[keylo:name]` in a stream that
-/// arrives in arbitrary chunks. A value split across chunks is still caught — the redactor holds back
-/// only the tail that is a prefix of some secret (so at most `longest - 1` bytes), and releases
-/// everything else immediately. Overlapping matches are merged and replaced as one span, so no
-/// fragment of either value survives. Same matching rules as `keylo_core::redactor::OutputRedactor`:
-/// each value and its trimmed form, longest first, values under `MIN_LENGTH` characters ignored. It
-/// works on raw bytes, so non-UTF-8 output is redacted too.
-#[derive(Clone)]
-pub struct StreamRedactor {
-    /// (value bytes, label), longest value first.
-    patterns: Vec<(Vec<u8>, Vec<u8>)>,
-    /// Bytes received but not yet released (a possible secret prefix).
-    pending: Vec<u8>,
-}
-
-enum At {
-    /// A secret of this length starts here.
-    Match(usize, usize),
-    /// No secret starts here.
-    No,
-    /// Can't tell until more bytes arrive.
-    Wait,
-}
-
-impl StreamRedactor {
-    pub fn new(secrets: &[(String, String)]) -> Self {
-        let mut patterns: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
-        for (name, value) in secrets {
-            for variant in [value.as_str(), value.trim()] {
-                if variant.chars().count() < keylo_core::redactor::MIN_LENGTH || patterns.iter().any(|(v, _)| v == variant.as_bytes()) {
-                    continue;
-                }
-                patterns.push((variant.as_bytes().to_vec(), format!("[keylo:{name}]").into_bytes()));
-            }
-        }
-        patterns.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
-        StreamRedactor { patterns, pending: Vec::new() }
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.patterns.is_empty()
-    }
-
-    /// Adds `chunk` and returns what can safely be released now.
-    pub fn feed(&mut self, chunk: &[u8]) -> Vec<u8> {
-        self.pending.extend_from_slice(chunk);
-        self.drain(false)
-    }
-
-    /// End of stream: releases everything still held, redacted.
-    pub fn finish(&mut self) -> Vec<u8> {
-        self.drain(true)
-    }
-
-    fn at(&self, i: usize, eof: bool) -> At {
-        let rest = &self.pending[i..];
-        for (idx, (p, _)) in self.patterns.iter().enumerate() {
-            if rest.starts_with(p) {
-                return At::Match(idx, p.len());
-            }
-            // Longest first: a longer value that might still complete here takes precedence.
-            if !eof && rest.len() < p.len() && p.starts_with(rest) {
-                return At::Wait;
-            }
-        }
-        At::No
-    }
-
-    fn drain(&mut self, eof: bool) -> Vec<u8> {
-        let mut out = Vec::with_capacity(self.pending.len());
-        let mut i = 0;
-        'scan: while i < self.pending.len() {
-            match self.at(i, eof) {
-                At::No => {
-                    out.push(self.pending[i]);
-                    i += 1;
-                }
-                At::Wait => break,
-                At::Match(idx, len) => {
-                    // Extend through any value overlapping this one, so the merged span goes whole.
-                    let mut end = i + len;
-                    let mut j = i + 1;
-                    while j < end {
-                        match self.at(j, eof) {
-                            At::Match(_, l) => end = end.max(j + l),
-                            At::Wait => break 'scan,
-                            At::No => {}
-                        }
-                        j += 1;
-                    }
-                    out.extend_from_slice(&self.patterns[idx].1);
-                    i = end;
-                }
-            }
-        }
-        // Wipe the released bytes as they leave the buffer.
-        drop(zeroize::Zeroizing::new(self.pending.drain(..i).collect::<Vec<u8>>()));
-        out
-    }
-}
-
-impl Drop for StreamRedactor {
-    fn drop(&mut self) {
-        for (v, _) in self.patterns.iter_mut() {
-            zeroize::Zeroize::zeroize(v);
-        }
-        zeroize::Zeroize::zeroize(&mut self.pending);
-    }
-}
+/// The byte-level streaming redactor `keylo run` pipes output through (see
+/// keylo_core::redactor: each value, its trimmed form and its encodings; a value split across
+/// chunks is still caught).
+pub use keylo_core::redactor::StreamRedactor;
 
 /// Code run in the child between `fork` and `exec` (Unix): it must be async-signal-safe.
 pub type PreExec = Box<dyn FnMut() -> std::io::Result<()> + Send + Sync>;
@@ -754,6 +666,16 @@ mod tests {
         assert_eq!(c.parent().unwrap(), files.dir);
         let fname = c.file_name().unwrap().to_string_lossy();
         assert!(!fname.contains('/') && !fname.contains('\\') && !fname.starts_with('.'), "unsafe name: {fname}");
+    }
+
+    #[test]
+    fn a_file_shaped_variable_gets_a_note() {
+        let mut env = BTreeMap::new();
+        env.insert("KEY".to_string(), "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n".to_string());
+        env.insert("TOKEN".to_string(), "ghp_abcdef0123456789".to_string());
+        let notes = file_shaped_env(&env);
+        assert_eq!(notes.len(), 1);
+        assert!(notes[0].contains("--file KEY=NAME") && !notes[0].contains("abc"), "{}", notes[0]);
     }
 
     #[test]

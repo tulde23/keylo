@@ -537,6 +537,34 @@ pub fn valid_link_code(code: &str) -> bool {
     b.len() == 7 && b[3] == b'-' && b.iter().enumerate().all(|(i, c)| i == 3 || c.is_ascii_uppercase() || c.is_ascii_digit())
 }
 
+// ---------------------------------------------------------------------------- native messaging
+
+/// The longest native message `keylo` accepts from the browser.
+pub const MAX_NATIVE_MESSAGE: usize = 1024 * 1024;
+
+/// Reads one native message: its length (4 bytes, native byte order), then that much JSON. None at
+/// the end of input or on a truncated or oversized message (over `max`, refused before reading
+/// it); a body that isn't JSON reads as `null` (a bad request, answered as such).
+pub fn read_native_message(r: &mut impl std::io::Read, max: usize) -> Option<serde_json::Value> {
+    let mut len = [0u8; 4];
+    r.read_exact(&mut len).ok()?;
+    let len = u32::from_ne_bytes(len) as usize;
+    if len > max {
+        return None;
+    }
+    let mut body = vec![0u8; len];
+    r.read_exact(&mut body).ok()?;
+    Some(serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null))
+}
+
+/// Writes one native message.
+pub fn write_native_message(w: &mut impl std::io::Write, message: &serde_json::Value) -> std::io::Result<()> {
+    let out = serde_json::to_vec(message).unwrap();
+    w.write_all(&(out.len() as u32).to_ne_bytes())?;
+    w.write_all(&out)?;
+    w.flush()
+}
+
 // ---------------------------------------------------------------------------- host ⇄ Keylo app
 
 /// A browser request, as `keylo` (the host) forwards it to the Keylo app: this prefix, then the

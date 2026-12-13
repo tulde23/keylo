@@ -421,6 +421,50 @@ pub fn describe(rules: &[String]) -> String {
     rules.join(", ")
 }
 
+// ---------------------------------------------------------------------------- the sandbox's proxy
+
+/// The user name in the sandbox egress proxy's address (the password is the run's token).
+pub const PROXY_USER: &str = "keylo";
+
+/// A new token for one run of the sandbox's egress proxy: only a program given the proxy's address
+/// (with the token in it) can use the proxy, not any other program on this computer.
+pub fn new_proxy_token() -> String {
+    use rand::RngCore;
+    let mut bytes = [0u8; 24];
+    rand::thread_rng().fill_bytes(&mut bytes);
+    hex::encode(bytes)
+}
+
+/// The proxy address to give the sandbox: `http://keylo:TOKEN@host:port`. HTTP clients (curl, git,
+/// npm, Python requests, the AWS CLI, Go) send the user and password from it as a
+/// `Proxy-Authorization: Basic` header.
+pub fn proxy_url(endpoint: &str, token: &str) -> String {
+    format!("http://{PROXY_USER}:{token}@{endpoint}")
+}
+
+/// Whether a proxy request's head carries the run's token in `Proxy-Authorization: Basic` (any user
+/// name, the token as the password). Compared in constant time.
+pub fn proxy_auth_ok(head: &str, token: &str) -> bool {
+    use base64::Engine;
+    let Some(value) = head
+        .split("\r\n")
+        .skip(1)
+        .filter_map(|l| l.split_once(':'))
+        .find(|(k, _)| k.trim().eq_ignore_ascii_case("proxy-authorization"))
+        .map(|(_, v)| v.trim())
+    else {
+        return false;
+    };
+    let Some((scheme, cred)) = value.split_once(' ') else { return false };
+    if !scheme.eq_ignore_ascii_case("basic") {
+        return false;
+    }
+    let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(cred.trim()) else { return false };
+    let Some(at) = decoded.iter().position(|&b| b == b':') else { return false };
+    let password = &decoded[at + 1..];
+    !token.is_empty() && crate::access::constant_time_eq(password, token.as_bytes())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -641,5 +685,26 @@ mod tests {
         assert!(valid("*.github.com"));
         assert!(!valid(""));
         assert!(!valid("   "));
+    }
+}
+
+#[cfg(test)]
+mod proxy_auth_tests {
+    use super::*;
+    use base64::Engine;
+
+    #[test]
+    fn only_the_runs_token_passes() {
+        let b = |s: &str| base64::engine::general_purpose::STANDARD.encode(s);
+        let token = new_proxy_token();
+        assert_eq!(token.len(), 48);
+        let head = |h: &str| format!("CONNECT a.example:443 HTTP/1.1\r\nHost: a.example:443\r\n{h}\r\n");
+        assert!(proxy_auth_ok(&head(&format!("Proxy-Authorization: Basic {}\r\n", b(&format!("keylo:{token}")))), &token));
+        assert!(proxy_auth_ok(&head(&format!("proxy-authorization:basic  {}\r\n", b(&format!("x:{token}")))), &token));
+        for bad in [String::new(), format!("Proxy-Authorization: Basic {}\r\n", b("keylo:nope")), format!("Proxy-Authorization: Basic {}\r\n", b(&token)), format!("Proxy-Authorization: Digest {token}\r\n"), "Proxy-Authorization: Basic !!!\r\n".into()] {
+            assert!(!proxy_auth_ok(&head(&bad), &token), "{bad:?}");
+        }
+        assert!(!proxy_auth_ok(&head(&format!("Proxy-Authorization: Basic {}\r\n", b("keylo:"))), ""));
+        assert_eq!(proxy_url("127.0.0.1:3128", "abc"), "http://keylo:abc@127.0.0.1:3128");
     }
 }

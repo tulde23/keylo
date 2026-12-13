@@ -63,7 +63,10 @@ fn hex16(bytes: &[u8]) -> String {
     bytes.iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
-fn read_line(r: impl std::io::Read) -> Option<String> {
+/// Reads one request or answer line: at most `MAX_LINE` bytes, trimmed; None when empty or not
+/// UTF-8. Public for the fuzz targets in fuzz/.
+#[doc(hidden)]
+pub fn read_line(r: impl std::io::Read) -> Option<String> {
     let mut line = String::new();
     BufReader::new(r.take(MAX_LINE)).read_line(&mut line).ok()?;
     let line = line.trim().to_string();

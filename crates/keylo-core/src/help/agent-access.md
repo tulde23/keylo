@@ -6,7 +6,7 @@ Keylo lets tools and AI agents (Claude Code via the MCP server, or `keylo run` i
 
 An **access key** (presented in the `KEYLO_ACCESS_KEY` environment variable) lets a tool *use* secrets in an action Keylo performs for it: run a command with the value injected as an environment variable or file (`run_with_secrets`), or send an HTTP request with the value injected into a header or parameter (`call_with_secrets`). It can **never read a value back** — printing, copying, or exporting always needs you in person. Keylo stores only the key's SHA‑256 hash; the token itself is shown once and never saved.
 
-So even a fully compromised agent with a broad key can run commands or make requests that *use* a secret, but can't exfiltrate the raw value through Keylo. The command's output and the request's response are both passed through a redactor that replaces any secret value with `[keylo:name]`.
+So even a fully compromised agent with a broad key can run commands or make requests that *use* a secret, but can't exfiltrate the raw value through Keylo. The command's output and the request's response are both passed through a redactor that replaces any secret value with `[keylo:name]`, as it is or in a common encoding (base64, hex, percent-encoded, JSON-escaped). A value transformed some other way (reversed, hashed, compressed, split up) gets past it.
 
 One limit worth stating: an action the key covers (or that you approve) receives the real value, so a command or API call aimed at an attacker's destination would carry it. Scope, approvals, and the audit log — not redaction — are what bound that. Keylo adds two optional **destination gates** on top, each enforced **before the value is read**:
 

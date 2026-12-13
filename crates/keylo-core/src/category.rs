@@ -61,12 +61,27 @@ pub fn normalize(raw: &str) -> Result<String> {
     if segs.iter().any(|s| s.is_empty()) {
         bail!("A category path can't have empty parts — check for a leading, trailing or doubled '{SEPARATOR}'.");
     }
+    // "." and ".." read as "this folder" and "the folder above" wherever a path is shown or used as
+    // one; as names they'd only mislead.
+    if segs.iter().any(|s| *s == "." || *s == "..") {
+        bail!("A folder can't be named '.' or '..'.");
+    }
     Ok(segs.join(&SEPARATOR.to_string()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dot_folders_are_refused() {
+        for bad in ["..", ".", "a/../b", "a/..", "./a", "a/ .. /b"] {
+            assert!(normalize(bad).is_err(), "{bad}");
+        }
+        for ok in ["..a", "a..", "a/...", ".config", "a.b/c"] {
+            assert!(normalize(ok).is_ok(), "{ok}");
+        }
+    }
 
     #[test]
     fn splits_and_reads_paths() {

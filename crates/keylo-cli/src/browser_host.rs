@@ -44,33 +44,22 @@ use keylo_core::browser::{self, HostRequest};
 use serde_json::{json, Map, Value};
 
 /// The longest message accepted from the browser.
-const MAX_MESSAGE: usize = 1024 * 1024;
+const MAX_MESSAGE: usize = browser::MAX_NATIVE_MESSAGE;
 
 /// Whether `keylo` was started by a browser for an extension: its origin.
 pub fn caller(argv: &[String]) -> Option<String> {
     browser::origin_from_args(argv)
 }
 
-/// Reads one message: its length (4 bytes, native byte order), then that much JSON. None at the
-/// end of input or on a malformed or oversized message.
+/// Reads one message (see keylo_core::browser::read_native_message). None at the end of input or on
+/// a malformed or oversized message.
 pub fn read_message(r: &mut impl Read) -> Option<Value> {
-    let mut len = [0u8; 4];
-    r.read_exact(&mut len).ok()?;
-    let len = u32::from_ne_bytes(len) as usize;
-    if len > MAX_MESSAGE {
-        return None;
-    }
-    let mut body = vec![0u8; len];
-    r.read_exact(&mut body).ok()?;
-    Some(serde_json::from_slice(&body).unwrap_or(Value::Null))
+    browser::read_native_message(r, MAX_MESSAGE)
 }
 
 /// Writes one message.
 pub fn write_message(w: &mut impl Write, message: &Value) -> std::io::Result<()> {
-    let out = serde_json::to_vec(message).unwrap();
-    w.write_all(&(out.len() as u32).to_ne_bytes())?;
-    w.write_all(&out)?;
-    w.flush()
+    browser::write_native_message(w, message)
 }
 
 pub fn serve(argv: &[String]) -> i32 {
