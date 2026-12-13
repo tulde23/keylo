@@ -37,7 +37,7 @@ ignore = [
 ]
 
 [licenses]
-# Licenses allowed for third-party crates. Keylo's own crates are BUSL-1.1 and skipped below.
+# Licenses allowed for third-party crates. Keylo's own crates are MIT and skipped below.
 allow = [
     "0BSD",
     "Apache-2.0",

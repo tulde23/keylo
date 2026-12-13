@@ -318,7 +318,7 @@ export default function SettingsScreen() {
           <Text style={{ flex: 1, textAlign: 'right', color: t.muted, fontSize: 15 }}>{PROTECTION[status.protection] ?? status.protection}</Text>
         </View>
       </Group>
-      <Group title="ABOUT" footer={`© ${new Date().getFullYear()} Admonis LLC. Keylo is free to use and source available.`}>
+      <Group title="ABOUT" footer={`© ${new Date().getFullYear()} Admonis LLC. Keylo is free and open source (MIT).`}>
         {LEGAL.map((l, i) => (
           <Pressable
             key={l.page}

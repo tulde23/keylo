@@ -2,7 +2,7 @@
 name = "keylo-ffi-bindgen"
 version = "0.1.0"
 edition = "2021"
-license = "BUSL-1.1"
+license = "MIT"
 description = "UniFFI's binding generator, for the Swift bindings the iPhone AutoFill extension uses (mobile/scripts/build-rust.mjs runs it)."
 publish = false
 

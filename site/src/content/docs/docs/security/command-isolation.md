@@ -312,7 +312,8 @@ it. Landlock adds UDP and DNS. Tests that didn't apply (no Docker socket on the 
 bubblewrap on macOS, attaching a debugger on macOS) aren't counted. A local Windows 11 run
 (build 26300) through the test harness gave the same results for every test but the four that print
 the secret, which need it in the vault. Run it yourself with
-`tests/adversarial/sandbox/run-linux.sh`, `run-macos.sh` or `run-windows.ps1`.
+`tests/adversarial/sandbox/run-linux.sh`, `run-macos.sh` or `run-windows.ps1`. The other security
+tests are on [Security testing](/docs/security/testing/).
 
 File and network isolation are on by default (on Windows, only with `--isolate-fs`). Where a backend is missing, the sandbox says what isn't
 enforced; `--isolate-fs` / `--isolate-net` make that an error. Turning a protection off

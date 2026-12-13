@@ -5,15 +5,12 @@ description: Common questions about Keylo, its price, its license, and how it co
 
 ## Is Keylo free?
 
-Yes. You can use Keylo free of charge, at home or at work, including inside a company. The one thing
-the license doesn't allow without a separate agreement is offering Keylo to others as a hosted
-service, or selling it as a competing product. See [License](/license/).
+Yes. Keylo is free, at home or at work, including inside a company. See [License](/license/).
 
 ## Is Keylo open source?
 
-It's **source available**: the code is public under the Business Source License 1.1, so anyone can
-read and check it. Each version becomes open source (Apache 2.0) on November 25, 2029, or four years
-after its release if that's sooner.
+Yes. Keylo is open source under the [MIT License](/license/). Anyone can read, check, change and share
+the code.
 
 ## Do I need an account?
 

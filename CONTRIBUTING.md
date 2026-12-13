@@ -100,8 +100,6 @@ publishes a release through `.github/workflows/release.yml`, so `main` should al
 
 ## License
 
-Keylo is owned by Admonis LLC, the Licensor named in the [LICENSE](LICENSE). By contributing, you
-agree that your contributions are licensed under the project's
-[Business Source License 1.1](LICENSE), and that Admonis LLC may also make your contributions
-available under the Change License (Apache 2.0) and under separate commercial license terms. You
-also confirm that you have the right to contribute them.
+Keylo is open source under the [MIT License](LICENSE), and Admonis LLC holds its copyright. By
+contributing, you agree that your contributions are licensed under the MIT License, and you confirm
+that you have the right to contribute them.

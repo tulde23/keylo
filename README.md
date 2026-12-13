@@ -3,7 +3,7 @@
 *Secrets for you. Access for your agents.*
 
 [![Latest release](https://img.shields.io/github/v/release/tulde23/keylo?label=release)](https://github.com/tulde23/keylo/releases/latest)
-[![License: BUSL-1.1](https://img.shields.io/badge/license-BUSL--1.1-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-6D28D9)
 [![Docs](https://img.shields.io/badge/docs-keylo.dev-6D28D9)](https://keylo.dev/docs/)
 [![Build](https://img.shields.io/github/actions/workflow/status/tulde23/keylo/release.yml?branch=main&label=build)](https://github.com/tulde23/keylo/actions/workflows/release.yml)
@@ -69,6 +69,5 @@ apps connect from the app's **Agents** page.
 
 ## License
 
-Free to use, including at work, under the [Business Source License 1.1](LICENSE). You may not offer
-Keylo as a hosted service or sell it as a competing product. Each version becomes Apache 2.0 by
-2029-11-25. Plain-language summary: [keylo.dev/license](https://keylo.dev/license/).
+Free and open source under the [MIT License](LICENSE). Use it, change it and share it, at home or at
+work. Plain-language summary: [keylo.dev/license](https://keylo.dev/license/).

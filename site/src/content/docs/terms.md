@@ -13,8 +13,8 @@ Keylo, you agree to these terms. If you don't agree, don't use Keylo.
 
 ## Your license
 
-Keylo is free to use. Your right to use, copy and share it comes from the
-[Business Source License 1.1](/license/). These terms add to that license; they don't take away
+Keylo is free and open source. Your right to use, copy, change and share it comes from the
+[MIT License](/license/). These terms add to that license; they don't take away
 anything it gives you. If you got the mobile app from the App Store or Google Play, that store's
 terms also apply, and Apple's standard license agreement covers the iPhone app.
 

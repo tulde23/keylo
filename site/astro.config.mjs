@@ -57,6 +57,7 @@ export default defineConfig({
             'docs/security/unlocking',
             'docs/security/encryption',
             'docs/security/attack-vectors',
+            'docs/security/testing',
             'docs/security/post-quantum',
           ],
         },

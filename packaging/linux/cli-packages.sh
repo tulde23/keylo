@@ -65,7 +65,7 @@ Name: keylo-cli
 Version: $version
 Release: 1
 Summary: $summary
-License: BUSL-1.1
+License: MIT
 URL: https://keylo.dev
 Conflicts: Keylo
 Source0: keylo

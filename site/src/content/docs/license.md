@@ -1,43 +1,31 @@
 ---
 title: License
-description: Keylo is free to use and source available under the Business Source License 1.1.
+description: Keylo is free and open source under the MIT License.
 editUrl: false
 ---
 
-Keylo is made and owned by **Admonis LLC**. Its source code is public, under the
-[Business Source License 1.1](https://github.com/tulde23/keylo/blob/main/LICENSE) (BUSL-1.1). We
-publish it so anyone can read and check the code that protects their secrets.
+Keylo is made by **Admonis LLC**. It's free and open source, under the
+[MIT License](https://github.com/tulde23/keylo/blob/main/LICENSE), a standard open-source license.
+The code is public so anyone can read and check the code that protects their secrets.
 
 ## What you can do
 
-You can use Keylo **free of charge, in production, as much as you like**, for your own purposes:
+You can use, copy, change, share and sell Keylo, or build on it, for any purpose, at home or at
+work. The one condition: keep the copyright notice and the license text with any copy you share.
 
-- personal use;
-- inside a business, including a for-profit company;
-- research, education and nonprofit work.
+## No warranty
 
-You can also share the unchanged app with others, free of charge, with its license included.
+Keylo comes as it is, with no warranty. See the [LICENSE file](https://github.com/tulde23/keylo/blob/main/LICENSE)
+and our [Terms of use](/terms/).
 
-## What needs a separate license
+## Earlier versions
 
-Without a separate commercial license, you may **not**:
-
-- offer Keylo (as it is, or changed) to other people as a hosted, managed or embedded service;
-- resell or sublicense it, or offer it as a commercial product or service that competes with
-  Keylo.
-
-To ask about a commercial license, [open an issue on GitHub](https://github.com/tulde23/keylo/issues).
-
-## It becomes open source
-
-On **November 25, 2029** (or four years after a version's release, if that's sooner), each version
-of Keylo switches to the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0), a
-standard open-source license.
+Keylo versions released between November 25 and December 13, 2026 came under the Business Source
+License 1.1. Admonis LLC now also offers them under the MIT License.
 
 ## Contributions
 
-If you contribute code, you agree that it's licensed under the same terms, and that Admonis LLC
-may also offer it under the Apache License and under commercial licenses. See
+If you contribute code, you agree that it's licensed under the MIT License. See
 [CONTRIBUTING.md](https://github.com/tulde23/keylo/blob/main/CONTRIBUTING.md).
 
 This page is a plain-language summary. The [LICENSE file](https://github.com/tulde23/keylo/blob/main/LICENSE)

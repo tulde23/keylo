@@ -111,6 +111,10 @@ reason it doesn't affect Keylo, in
 [`osv-scanner.toml`](https://github.com/tulde23/keylo/blob/main/osv-scanner.toml). The results are
 on the [security checks](https://github.com/tulde23/keylo/actions/workflows/security.yml) page.
 
+Keylo is also attacked in its own tests: 181 attack tests, sandbox escape tests on every system, and
+fuzzing of every parser that reads untrusted input. [Security testing](/docs/security/testing/) has
+what they cover, the latest results, and how to run them yourself.
+
 ## How releases are built
 
 Releases are built and published by a public GitHub workflow, from a commit on `main`:
