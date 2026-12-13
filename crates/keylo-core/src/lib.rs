@@ -52,6 +52,7 @@ pub mod policy;
 pub mod sandbox_landlock;
 pub mod sandbox_lock;
 pub mod sandbox_profiles;
+pub mod sandbox_sweep;
 pub mod cxf;
 pub mod onepux;
 pub mod pm_import;

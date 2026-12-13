@@ -112,6 +112,12 @@ An agent you gave a key is prompt-injected, or buggy, and tries to use or leak y
   at all, using a value needs a fresh check.
 - **Its settings file.** Connected agents get a reference to their key, not the key itself; the key
   stays sealed by your OS.
+- **Its own powers.** Inside [`keylo shell`](/docs/keylo-shell/#files-the-agent-cant-change), on
+  Linux and macOS, an agent can't edit its settings, hooks or MCP server lists, your shell startup
+  files, git hooks or the programs on your `PATH`, so it can't give itself new tools or plant
+  something that runs later. That's the kind of attack behind the 2026 Cursor and Claude Code
+  settings bugs (CVE-2026-50548, CVE-2026-50549, CVE-2026-33068). Changes it could still make are
+  undone when the sandbox ends.
 - **After untrusted input.** Once an agent's session has read an API response, downloaded something,
   or reported outside content, a change, a new site or command, or a new secret asks you, even
   within its key. See [After untrusted input](/docs/security/agent-access/#after-untrusted-input-keylo-asks).
@@ -369,8 +375,11 @@ Everything Keylo doesn't stop today, in one place:
 - **The Windows installer isn't code-signed yet.** Check it with its
   [checksum or attestation](/docs/install/#verify-a-download). The macOS app and all in-app updates
   are signed.
-- **`keylo shell` on Windows** has no file isolation, a cooperative network limit, and doesn't
-  contain programs started through Task Scheduler, WMI or COM.
+- **`keylo shell` on Windows** has no file isolation or write protection, a cooperative network
+  limit, and doesn't contain programs started through Task Scheduler, WMI or COM.
+- **`keylo shell` on Linux without bubblewrap** (Landlock only) lets UDP and DNS out, can't block a
+  Docker socket, and only undoes changes to git hooks and agent settings in the working folder after
+  the run.
 - **Inside `keylo shell`, site rules are whole sites.** The proxy can't see inside HTTPS, so path
   and method rules don't apply there, and any site the sandbox can reach is a place it could send
   data. Sites that front many others (some CDNs) may also carry traffic meant for another site.

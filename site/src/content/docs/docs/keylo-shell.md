@@ -104,13 +104,13 @@ The sandbox removes the credentials the agent would otherwise inherit from you:
   model sign-in stay. `--keep-env VAR` keeps one; `--no-scrub-env` keeps them all.
 - **Cloud logins.** Common cloud command-line tools see an empty settings folder instead of your real
   `~/.aws`, `~/.config/gcloud` and so on. `--no-shield-fs` turns this off.
-- **Files.** Your credential folders (`~/.ssh`, `~/.aws` and others) are hidden. Keylo's settings,
-  your shell startup files and the repository's git hooks are read-only, so the agent can't grant
-  itself a key or leave something you'll run later. `--share PATH` shows one hidden path;
-  `--no-isolate-fs` turns this off.
+- **Files.** Your credential folders (`~/.ssh`, `~/.aws` and others) are hidden. Files that could
+  give the agent more power, now or the next time something starts, are read-only: see
+  [Files the agent can't change](#files-the-agent-cant-change). `--share PATH` shows one hidden path
+  or lets the agent write one; `--no-isolate-fs` stops hiding folders.
 
 <figure class="diagram">
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 300" role="img" aria-label="Your home folder mapped to what the agent sees: ~/.ssh, ~/.aws and ~/.config/gcloud are hidden; ~/.bashrc, Keylo's settings and .git/hooks are read-only; the project folder stays read and write.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 300" role="img" aria-label="Your home folder mapped to what the agent sees: ~/.ssh, ~/.aws and ~/.config/gcloud are hidden; ~/.bashrc, the agent's settings and hooks, Keylo's settings and .git/hooks are read-only; the project folder stays read and write.">
 <defs><marker id="fa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8C869B"></path></marker></defs>
 <text x="20" y="22" fill="#F4F2FA" font-family="Inter" font-size="14" font-weight="600">Your files</text>
 <text x="470" y="22" fill="#F4F2FA" font-family="Inter" font-size="14" font-weight="600">Inside the sandbox</text>
@@ -118,7 +118,7 @@ The sandbox removes the credentials the agent would otherwise inherit from you:
 <rect x="20" y="38" width="290" height="32" rx="8" fill="#1D1A27" stroke="#3A3548"></rect><text x="34" y="59" fill="#E9E5F5">~/.ssh</text>
 <rect x="20" y="78" width="290" height="32" rx="8" fill="#1D1A27" stroke="#3A3548"></rect><text x="34" y="99" fill="#E9E5F5">~/.aws</text>
 <rect x="20" y="118" width="290" height="32" rx="8" fill="#1D1A27" stroke="#3A3548"></rect><text x="34" y="139" fill="#E9E5F5">~/.config/gcloud</text>
-<rect x="20" y="158" width="290" height="32" rx="8" fill="#1D1A27" stroke="#3A3548"></rect><text x="34" y="179" fill="#E9E5F5">~/.bashrc, ~/.zshrc</text>
+<rect x="20" y="158" width="290" height="32" rx="8" fill="#1D1A27" stroke="#3A3548"></rect><text x="34" y="179" fill="#E9E5F5">~/.bashrc, ~/.claude/settings.json</text>
 <rect x="20" y="198" width="290" height="32" rx="8" fill="#1D1A27" stroke="#3A3548"></rect><text x="34" y="219" fill="#E9E5F5">Keylo settings and rules</text>
 <rect x="20" y="238" width="290" height="32" rx="8" fill="#1D1A27" stroke="#3A3548"></rect><text x="34" y="259" fill="#E9E5F5">~/projects/app, .git/hooks</text>
 </g>
@@ -136,6 +136,56 @@ The sandbox removes the credentials the agent would otherwise inherit from you:
 </svg>
 <figcaption>The working folder stays writable, so the agent can still do its job.</figcaption>
 </figure>
+
+## Files the agent can't change
+
+An agent that can edit its own settings can give itself new powers: a hook that runs a command, an
+MCP server that runs a program, a permission to skip your approval. An agent that can edit your
+shell startup files or a git hook can run code the next time **you** open a terminal or commit.
+Inside `keylo shell`, on Linux and macOS, these are read-only by default:
+
+- **Agent settings, hooks and tool lists**, in your home folder and in projects: Claude Code
+  (`.claude/settings.json`, `hooks`, `commands`, `agents`, `skills`, `plugins`), Codex
+  (`.codex/config.toml`), Gemini CLI (`.gemini/settings.json`, `trustedFolders.json`, `extensions`),
+  Cursor (`.cursor/mcp.json`, `hooks.json`), project `.mcp.json` files, and the settings, tasks and
+  MCP files of VS Code, Cursor, Windsurf and VSCodium.
+- **Shell and login startup files**: `.bashrc`, `.zshrc`, `.profile` and the rest, including ones
+  that don't exist yet, autostart entries, systemd user units and macOS launch agents.
+- **Git**: the hooks and config of the repository you're in and of the other repositories Keylo finds
+  in your home folder, so `core.hooksPath` can't be pointed somewhere new.
+- **Programs you run**: the folders on your `PATH` inside your home folder, and Keylo itself.
+- **Keylo's own files**: settings, rules, sandbox records and keys.
+
+Some protections can't be enforced up front (for example, files inside the working folder when
+Landlock is the only backend). Keylo checks these when the sandbox ends and undoes any change,
+keeping the sandbox's version in Keylo's `quarantine` folder and telling you what it found. The
+change is recorded in the activity log.
+
+### Each agent's defaults
+
+Agents still need to save their own state, so only the files that grant power are locked.
+
+| Agent | Read-only | Still writable |
+|---|---|---|
+| Claude Code | `~/.claude/settings.json`, hooks, commands, agents, skills, plugins; project `.claude/settings*.json` and `.mcp.json` | `~/.claude.json` (sign-in state, history, tips), sessions and history under `~/.claude` |
+| Codex | `~/.codex/config.toml`, `AGENTS.md` | sessions, logs, sign-in |
+| Gemini CLI | `~/.gemini/settings.json`, `trustedFolders.json`, extensions, commands | history, sign-in |
+| Cursor | `~/.cursor/mcp.json`, `hooks.json`, `cli-config.json`, extensions | chats and other state |
+
+Claude Code writes `~/.claude.json` all the time, so it stays writable for Claude Code. When the
+sandbox ends, Keylo puts back the parts that grant power (such as MCP servers, allowed tools and
+"trust this folder" answers) and keeps the rest. For any other agent, `~/.claude.json` is read-only.
+
+### Let the agent change one of them
+
+Share the path, and the agent can write it:
+
+```bash
+keylo shell --secret github-token --share ~/.claude/settings.json -- claude
+```
+
+A shared path is left out of every check, including the one when the sandbox ends. Share as little
+as you can, and only for an agent you trust with it.
 
 ## Where the agent can connect
 
@@ -186,7 +236,8 @@ every site a sandbox can reach as a place it could send data, and allow as few a
 |---|---|---|---|
 | Own key, clean environment, cloud logins hidden | Yes | Yes | Yes |
 | Sealed Keylo, for everything the agent starts | Yes, enforced by the kernel | Yes, enforced by the kernel | Yes, except programs started for it by Windows itself (Task Scheduler, for example) |
-| Hidden and read-only files | Yes (bubblewrap, or Landlock without it) | Yes (`sandbox-exec`) | Not yet |
+| Hidden credential folders | Yes (bubblewrap, or Landlock without it) | Yes (`sandbox-exec`) | Not yet |
+| Read-only settings, hooks and startup files | Yes, on by default | Yes, on by default | Not yet |
 | Network limited to allowed sites | Enforced by the kernel | Enforced by the kernel | A proxy that a program can get around |
 
 Where a protection can't be enforced, the sandbox still starts with everything else and says plainly
@@ -224,7 +275,9 @@ keylo shell --secret deploy-key --share ~/.kube/dev-config -- ./deploy.sh
 ## Turning a protection off
 
 `--no-isolate-fs`, `--no-isolate-net`, `--no-scrub-env` and `--no-shield-fs` each turn one off.
-Keylo prints a red warning and records it in the activity log.
+Keylo prints a red warning and records it in the activity log. `--no-isolate-fs` stops hiding your
+credential folders, but the [files the agent can't change](#files-the-agent-cant-change) stay
+read-only. To let the agent write one, share it.
 
 The technical details, including how the seal and the sandbox key lock work, are in
 [Command isolation](/docs/security/command-isolation/).
