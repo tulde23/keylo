@@ -23,7 +23,10 @@
 //! one-time code (an invite, good for a day) and waits until you approve it on a device that's
 //! already trusted; the approval sends it the vault key, encrypted to its own keys. Removing a
 //! device takes it off the roster and makes a new vault key, which goes to the remaining devices
-//! the same way, so the removed device can't read anything written after.
+//! the same way, so the removed device can't read anything written after. A removal is for good on
+//! every branch of the roster chain ([`trust::advance`]): each device remembers the devices removed
+//! along it and never trusts them again. Roster versions that disagree about removals in a way the
+//! chain can't settle stop sync on the device that finds them, until it joins again.
 //!
 //! **Upgrading.** A folder an older Keylo made has no roster. The first device to sync after
 //! updating starts one with itself on it (and marks the folder so an older Keylo refuses it and
@@ -80,7 +83,6 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use aes_gcm::aead::{Aead, Payload as AeadPayload};
@@ -430,12 +432,15 @@ fn status_of(dev: &Device, config: SyncConfig, store: Option<&dyn SyncStore>) ->
         }
     };
     let me = config.device_id.as_str();
-    if let Some(cur) = trust.roster_signed().cloned() {
-        for r in trust::advance(&cur, &config.vault, &all_rosters(&scanned)) {
-            trust.adopt(r);
-        }
-    }
-    let roster = trust.roster();
+    // (A conflict stops sync, and the last sync's summary says so.)
+    advance_roster(&mut trust, &config, &scanned);
+    let roster = trust.roster().map(|mut r| {
+        // Devices removed elsewhere in the chain count as removed, even while a version lists them.
+        let gone: Vec<String> = r.devices.iter().filter(|d| trust.is_revoked(&d.id)).map(|d| d.id.clone()).collect();
+        r.devices.retain(|d| !gone.contains(&d.id));
+        r.removed.extend(gone);
+        r
+    });
     let header_of = |id: &str| scanned.iter().find(|s| s.id == id).map(|s| &s.file.header);
     let stale = |at: DateTime<Utc>| Utc::now() - at > chrono::Duration::days(STALE_DAYS);
     if let Some(r) = &roster {
@@ -622,6 +627,7 @@ pub fn join_code_in(dev: &Device, store: &dyn SyncStore) -> Result<String> {
     let keys = device_keys(&t)?;
     let scanned = scan(store, &config)?;
     advance_roster(&mut t, &config, &scanned);
+    stop_on_conflict(dev, &t)?;
     if t.roster().is_none_or(|r| r.device(&config.device_id).is_none()) {
         bail!("This device isn't approved yet, so it can't add others. Show the code on a device that already syncs.");
     }
@@ -717,13 +723,14 @@ pub fn approve_in(dev: &Device, store: &dyn SyncStore, device_id: &str) -> Resul
         let keys = device_keys(&t)?;
         let scanned = scan(store, &config)?;
         advance_roster(&mut t, &config, &scanned);
-        let mut r = t.roster().filter(|r| r.device(&config.device_id).is_some()).ok_or_else(|| {
+        stop_on_conflict(dev, &t)?;
+        let r = t.roster().filter(|r| r.device(&config.device_id).is_some()).ok_or_else(|| {
             Error::msg("This device isn't approved itself yet, so it can't approve others.")
         })?;
         if r.device(device_id).is_some() {
             bail!("That device is already approved.");
         }
-        if r.removed.iter().any(|d| d == device_id) {
+        if r.removed.iter().any(|d| d == device_id) || t.is_revoked(device_id) {
             bail!("That device was removed. To sync it again, stop syncing there and join with a new code.");
         }
         let s = scanned.iter().find(|s| s.id == device_id && s.file.header.join.is_some()).ok_or_else(|| {
@@ -739,8 +746,8 @@ pub fn approve_in(dev: &Device, store: &dyn SyncStore, device_id: &str) -> Resul
             kx: s.file.header.keys.kx_digest(),
             added: Utc::now(),
         };
+        let mut r = t.next_version(r);
         r.devices.push(entry.clone());
-        r.epoch += 1;
         t.adopt(SignedRoster::sign(&keys, &config.device_id, &r));
         t.welcomes.insert(s.id.clone(), trust::encode(&secret));
         t.intents.approve.push(entry);
@@ -783,6 +790,7 @@ pub fn remove_device_in(dev: &Device, store: &dyn SyncStore, device_id: &str) ->
         let keys = device_keys(&t)?;
         let scanned = scan(store, &config)?;
         advance_roster(&mut t, &config, &scanned);
+        stop_on_conflict(dev, &t)?;
         let r = t.roster().filter(|r| r.device(&config.device_id).is_some()).ok_or_else(|| {
             Error::msg("This device isn't approved itself yet, so it can't remove others.")
         })?;
@@ -822,6 +830,10 @@ pub fn leave_in(dev: &Device, store: Option<&dyn SyncStore>) -> Result<()> {
             let keys = device_keys(&t)?;
             let scanned = scan(store, &config)?;
             advance_roster(&mut t, &config, &scanned);
+            if t.conflict {
+                // The roster can't be trusted here: sign nothing, just go.
+                return Ok(false);
+            }
             let Some(r) = t.roster().filter(|r| r.device(&config.device_id).is_some() && r.devices.len() > 1) else { return Ok(false) };
             // A file with no content, carrying the roster without this device: the others take it
             // up, and the first to do so removes the file.
@@ -1036,13 +1048,38 @@ fn all_rosters(scanned: &[Scanned]) -> Vec<SignedRoster> {
     scanned.iter().flat_map(|s| s.file.header.rosters.iter().cloned()).collect()
 }
 
-/// Follows the roster chain from the one this device holds through the versions in the folder.
+/// Follows the roster chain from the one this device holds through the versions in the folder, and
+/// remembers the devices removed along it. When the versions conflict ([`trust::Advanced::conflict`])
+/// it adopts nothing and marks the conflict, which stays until this device joins again.
 fn advance_roster(t: &mut Trust, config: &SyncConfig, scanned: &[Scanned]) {
+    if t.conflict {
+        return;
+    }
     if let Some(cur) = t.roster_signed().cloned() {
-        for r in trust::advance(&cur, &config.vault, &all_rosters(scanned)) {
+        let found = trust::advance(&cur, &config.vault, &all_rosters(scanned), &t.revoked);
+        if found.conflict {
+            t.conflict = true;
+            return;
+        }
+        for r in found.accepted {
             t.adopt(r);
         }
+        t.note_removed(&found.removed);
     }
+}
+
+/// What a device whose roster versions conflict says (and its sync stops with).
+const TRUST_CONFLICT: &str = "Sync stopped on this device: your devices disagree about which devices this vault trusts. \
+On a device you trust, open Settings → Sync and remove any device you don't recognize. \
+Then stop syncing here and join again with a new code from that device.";
+
+/// Stops (saving the conflict, so it stays) when the roster versions conflict.
+fn stop_on_conflict(dev: &Device, t: &Trust) -> Result<()> {
+    if t.conflict {
+        save_trust(dev, t)?;
+        bail!("{TRUST_CONFLICT}");
+    }
+    Ok(())
 }
 
 /// The secret that checks `s`'s request to join, if this device has it: the code it showed (an
@@ -1072,6 +1109,7 @@ fn genesis(t: &mut Trust, keys: &DeviceKeys, config: &SyncConfig, key_epoch: u64
             added: Utc::now(),
         }],
         removed: Vec::new(),
+        parent: None,
     };
     t.chain.clear();
     t.adopt(SignedRoster::sign(keys, &config.device_id, &r));
@@ -1079,14 +1117,14 @@ fn genesis(t: &mut Trust, keys: &DeviceKeys, config: &SyncConfig, key_epoch: u64
 
 /// A new roster version without `ids` (added to the removed list), signed here; with `rotate`, with
 /// a new vault key too. Returns it.
-fn without_devices(t: &mut Trust, keys: &DeviceKeys, config: &SyncConfig, mut r: Roster, ids: &[String], rotate: bool) -> Roster {
+fn without_devices(t: &mut Trust, keys: &DeviceKeys, config: &SyncConfig, r: Roster, ids: &[String], rotate: bool) -> Roster {
+    let mut r = t.next_version(r);
     r.devices.retain(|d| !ids.contains(&d.id));
     for id in ids {
         if !r.removed.contains(id) {
             r.removed.push(id.clone());
         }
     }
-    r.epoch += 1;
     if rotate {
         let key = trust::random_key();
         let epoch = t.keys.keys().max().copied().unwrap_or(0).max(r.key_epoch) + 1;
@@ -1112,6 +1150,9 @@ fn settle_trust(store: &dyn SyncStore, config: &SyncConfig, t: &mut Trust, keys:
     let me = config.device_id.as_str();
     let rosters = all_rosters(scanned);
     advance_roster(t, config, scanned);
+    if t.conflict {
+        bail!("{TRUST_CONFLICT}");
+    }
 
     // Synced before devices were approved (it holds the vault key, and has no roster).
     if t.roster().is_none() && t.waiting.is_none() {
@@ -1165,6 +1206,7 @@ fn settle_trust(store: &dyn SyncStore, config: &SyncConfig, t: &mut Trust, keys:
                 let Ok(set) = trust::open_envelope(me, keys, &env.data) else { continue };
                 if t.take_keys(&set, &r) {
                     t.chain = vec![r_signed.clone()];
+                    t.note_removed(&r.removed);
                     t.waiting = None;
                     break 'files;
                 }
@@ -1174,25 +1216,38 @@ fn settle_trust(store: &dyn SyncStore, config: &SyncConfig, t: &mut Trust, keys:
             return Ok(None);
         }
         advance_roster(t, config, scanned);
+        if t.conflict {
+            bail!("{TRUST_CONFLICT}");
+        }
     }
 
     let Some(mut r) = t.roster() else { return Ok(None) };
-    if r.removed.iter().any(|d| d == me) {
+    if r.removed.iter().any(|d| d == me) || t.is_revoked(me) {
         bail!("This device was removed from sync on another device. Stop syncing here; to sync it again, join with a new code.");
     }
     if r.device(me).is_none_or(|d| d.sign != keys.public.sign) {
         return Ok(None);
     }
 
-    // Roster changes made here that a concurrent change on another device lost.
-    t.intents.approve.retain(|d| r.device(&d.id).is_none() && !r.removed.contains(&d.id));
+    // Devices removed elsewhere in the chain that this version still lists (it was made before the
+    // removal reached its author): taken off again, with a new key.
+    for d in &r.devices {
+        if t.is_revoked(&d.id) && !t.intents.remove.contains(&d.id) {
+            t.intents.remove.push(d.id.clone());
+        }
+    }
+
+    // Roster changes made here that a concurrent change on another device lost. An approval is kept
+    // until the approved device has its key: a version without it may still win after this one.
+    t.intents.approve.retain(|d| (r.device(&d.id).is_none() || t.welcomes.contains_key(&d.id)) && !r.removed.contains(&d.id) && !t.revoked.contains(&d.id));
     t.intents.remove.retain(|id| r.device(id).is_some() || !r.removed.contains(id));
-    if !t.intents.approve.is_empty() || !t.intents.remove.is_empty() {
+    let lost: Vec<RosterDevice> = t.intents.approve.iter().filter(|d| r.device(&d.id).is_none()).cloned().collect();
+    if !lost.is_empty() || !t.intents.remove.is_empty() {
         let mut next = r.clone();
-        next.devices.extend(t.intents.approve.iter().cloned());
+        next.devices.extend(lost);
         let remove = t.intents.remove.clone();
         r = if remove.is_empty() {
-            next.epoch += 1;
+            let next = t.next_version(next);
             t.adopt(SignedRoster::sign(keys, me, &next));
             next
         } else {
@@ -1204,6 +1259,10 @@ fn settle_trust(store: &dyn SyncStore, config: &SyncConfig, t: &mut Trust, keys:
         };
     }
 
+    // Anything a removed device still on this version wrote counts for nothing.
+    let gone: Vec<String> = r.devices.iter().filter(|d| t.is_revoked(&d.id)).map(|d| d.id.clone()).collect();
+    r.devices.retain(|d| !gone.contains(&d.id));
+    r.removed.extend(gone);
     // Keys sent to this device by a trusted device (after one was removed, the new key arrives so).
     if t.key(r.key_epoch).is_none() {
         for s in scanned.iter().filter(|s| r.device(&s.id).is_some_and(|d| d.sign == s.file.header.keys.sign)) {
@@ -1228,7 +1287,7 @@ fn trusted_files(config: &SyncConfig, t: &Trust, r: &Roster, scanned: &[Scanned]
         if s.id == config.device_id && !include_own {
             continue;
         }
-        let Some(d) = r.device(&s.id) else { continue };
+        let Some(d) = r.device(&s.id).filter(|d| !t.is_revoked(&d.id)) else { continue };
         let h = &s.file.header;
         if h.keys.sign != d.sign || h.keys.kx_digest() != d.kx {
             continue;
@@ -1266,7 +1325,7 @@ fn write_own(store: &dyn SyncStore, config: &SyncConfig, t: &mut Trust, keys: &D
     let roster = t.roster().filter(|r| r.device(me).is_some());
     if let (Some(r), Some(r_signed)) = (&roster, t.roster_signed().cloned()) {
         let set = t.key_set();
-        for d in r.devices.iter().filter(|d| d.id != me) {
+        for d in r.devices.iter().filter(|d| d.id != me && !t.revoked.contains(&d.id)) {
             let Some(s) = scanned.iter().find(|s| s.id == d.id && s.file.header.keys.sign == d.sign && s.file.header.keys.kx_digest() == d.kx) else { continue };
             if s.file.header.key_epoch == Some(r.key_epoch) {
                 t.welcomes.remove(&d.id);
@@ -1482,9 +1541,7 @@ fn open_v1(key: &[u8], device_id: &str, data: &[u8]) -> Result<Zeroizing<Vec<u8>
             .decrypt(&Nonce::try_from(&data[5..17]).expect("12-byte nonce"), AeadPayload { msg: &data[17..], aad: &aad })
             .map_err(|_| Error::msg("it doesn't decrypt with this vault's key (damaged, or from another vault)"))?,
     );
-    let mut plain = Zeroizing::new(Vec::new());
-    flate2::read::GzDecoder::new(&packed[..]).read_to_end(&mut plain)?;
-    Ok(plain)
+    trust::gunzip(&packed, trust::MAX_PLAIN_BYTES)
 }
 
 fn device_aad(device_id: &str) -> Vec<u8> {
@@ -1660,6 +1717,7 @@ fn view(dev: &Device, store: &dyn SyncStore, config: &SyncConfig) -> Result<View
     let content = t.content_key().ok_or_else(|| Error::msg("This device isn't approved yet, so it has nothing synced."))?;
     let scanned = scan(store, config).unwrap_or_default();
     advance_roster(&mut t, config, &scanned);
+    stop_on_conflict(dev, &t)?;
     let files = match t.roster() {
         Some(r) => trusted_files(config, &t, &r, &scanned, true, &mut Vec::new()),
         None => Vec::new(),
@@ -1708,7 +1766,11 @@ fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &
     let mut t = load_trust(dev)?;
     let keys = device_keys(&t)?;
     let scanned = scan(store, config)?;
-    let Some(roster) = settle_trust(store, config, &mut t, &keys, &scanned)? else {
+    let settled = settle_trust(store, config, &mut t, &keys, &scanned);
+    if t.conflict {
+        save_trust(dev, &t)?;
+    }
+    let Some(roster) = settled? else {
         write_own(store, config, &mut t, &keys, &scanned, None)?;
         save_trust(dev, &t)?;
         report.waiting = true;
@@ -4101,6 +4163,146 @@ mod tests {
         // A code made of the old key doesn't join any more.
         let d = device();
         assert!(join(&d, &f, "Again", &old_code).is_err());
+    }
+
+    /// Signs a roster version on `dev` with its own keys: its current one, changed by `f`, at a
+    /// higher epoch. Returns nothing; `dev`'s next file carries it.
+    fn sign_version(dev: &Device, f: impl FnOnce(&mut Roster)) {
+        let config = load_config(dev).unwrap().unwrap();
+        let mut t = load_trust(dev).unwrap();
+        let keys = device_keys(&t).unwrap();
+        let mut r = t.roster().unwrap();
+        r.epoch += 50;
+        f(&mut r);
+        t.adopt(SignedRoster::sign(&keys, &config.device_id, &r));
+        save_trust(dev, &t).unwrap();
+    }
+
+    /// Three devices; the third is removed on the first while the second is away.
+    fn trio_with_removal() -> (Device, Device, Device, PathBuf) {
+        let (a, b, f) = pair();
+        let c = device();
+        admit(&a, &c, &f, "Old phone");
+        sync(&b).unwrap();
+        remove_device_in(&a, &FsStore::new(&f), &id_of(&c)).unwrap();
+        put(&a, "after", "new");
+        sync(&a).unwrap();
+        (a, b, c, f)
+    }
+
+    #[test]
+    fn roster_removal_is_permanent_for_a_device_that_missed_it() {
+        let (a, b, c, f) = trio_with_removal();
+        // A roster version and a record from the removed device.
+        sign_version(&c, |_| {});
+        let key = vault_key(&c);
+        publish_as(&c, &f, vec![forged_secret(&c, &key, "late-record", now_ms())]);
+        // The device that was away follows the removal.
+        let r = sync(&b).unwrap();
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert_eq!(value(&b, "late-record"), None);
+        assert_eq!(value(&b, "after").as_deref(), Some("new"));
+        let t = load_trust(&b).unwrap();
+        let roster = t.roster().unwrap();
+        assert!(roster.device(&id_of(&c)).is_none() && roster.device(&id_of(&a)).is_some());
+        assert!(t.is_revoked(&id_of(&c)), "remembered for later");
+        assert!(!status(&b).unwrap().unwrap().devices.iter().any(|d| d.id == id_of(&c) && d.standing == Standing::Trusted));
+        // And it keeps syncing with the first device.
+        put(&b, "from-laptop", "l");
+        sync(&b).unwrap();
+        sync(&a).unwrap();
+        assert_eq!(value(&a, "from-laptop").as_deref(), Some("l"));
+        assert_eq!(value(&a, "late-record"), None);
+    }
+
+    #[test]
+    fn conflicting_rosters_stop_sync_until_the_device_joins_again() {
+        let (a, b, c, f) = trio_with_removal();
+        // A roster version from the removed device that disagrees about removals.
+        let a_id = id_of(&a);
+        sign_version(&c, |r| {
+            r.devices.retain(|d| d.id != a_id);
+            r.removed.push(a_id.clone());
+        });
+        let key = vault_key(&c);
+        publish_as(&c, &f, vec![forged_secret(&c, &key, "late-record", now_ms())]);
+        // The device that was away stops, and says so.
+        let e = sync(&b).unwrap_err().to_string();
+        assert!(e.contains("disagree"), "{e}");
+        assert_eq!(value(&b, "late-record"), None);
+        assert_eq!(value(&b, "after"), None);
+        let roster = load_trust(&b).unwrap().roster().unwrap();
+        assert!(roster.device(&a_id).is_some(), "it adopted neither version");
+        let last = status(&b).unwrap().unwrap().last.unwrap();
+        assert!(!last.ok && last.summary.contains("disagree"));
+        // It stays stopped, and changes nothing.
+        sync(&a).unwrap();
+        assert!(!device_path(&f, &id_of(&c)).exists());
+        assert!(sync(&b).unwrap_err().to_string().contains("disagree"));
+        assert!(join_code(&b).is_err());
+        assert!(approve(&b, &id_of(&c)).is_err());
+        // The way back: stop syncing there and join again from the first device.
+        leave(&b).unwrap();
+        admit(&a, &b, &f, "Laptop");
+        assert_eq!(value(&b, "after").as_deref(), Some("new"));
+        assert_eq!(value(&b, "late-record"), None);
+        let ra = load_trust(&a).unwrap().roster().unwrap();
+        let rb = load_trust(&b).unwrap().roster().unwrap();
+        assert_eq!(ra, rb);
+        assert!(rb.device(&id_of(&c)).is_none());
+        put(&a, "later", "x");
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        assert_eq!(value(&b, "later").as_deref(), Some("x"));
+    }
+
+    #[test]
+    fn a_late_device_follows_a_device_that_replaced_its_approver() {
+        let (a, b, f) = pair();
+        // The laptop is away while the desktop approves a new one, which then removes the desktop.
+        let z = device();
+        admit(&a, &z, &f, "New desktop");
+        remove_device_in(&z, &FsStore::new(&f), &id_of(&a)).unwrap();
+        put(&z, "from-new", "n");
+        sync(&z).unwrap();
+        let r = sync(&b).unwrap();
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        sync(&b).unwrap();
+        assert_eq!(value(&b, "from-new").as_deref(), Some("n"));
+        let roster = load_trust(&b).unwrap().roster().unwrap();
+        assert!(roster.device(&id_of(&z)).is_some() && roster.device(&id_of(&a)).is_none());
+    }
+
+    #[test]
+    fn concurrent_roster_changes_still_converge() {
+        let (a, b, f) = pair();
+        let c = device();
+        admit(&a, &c, &f, "Old phone");
+        sync(&b).unwrap();
+        let d = device();
+        assert!(join(&d, &f, "Tablet", &join_code(&a).unwrap()).unwrap().waiting);
+        // The laptop removes the phone while the desktop, not seeing that yet, approves the tablet.
+        remove_device_in(&b, &FsStore::new(&f), &id_of(&c)).unwrap();
+        let b_file = device_path(&f, &id_of(&b));
+        let aside = f.join("aside");
+        fs::rename(&b_file, &aside).unwrap();
+        approve(&a, &id_of(&d)).unwrap();
+        fs::rename(&aside, &b_file).unwrap();
+        for _ in 0..3 {
+            for dev in [&a, &b, &d] {
+                sync(dev).unwrap();
+            }
+        }
+        let rosters: Vec<Roster> = [&a, &b, &d].iter().map(|dev| load_trust(dev).unwrap().roster().unwrap()).collect();
+        for r in &rosters {
+            assert!(r.device(&id_of(&d)).is_some(), "the approval holds");
+            assert!(r.device(&id_of(&c)).is_none() && r.removed.contains(&id_of(&c)), "the removal holds");
+            assert_eq!(r, &rosters[0]);
+        }
+        put(&d, "from-tablet", "t");
+        sync(&d).unwrap();
+        sync(&b).unwrap();
+        assert_eq!(value(&b, "from-tablet").as_deref(), Some("t"));
     }
 
     #[test]

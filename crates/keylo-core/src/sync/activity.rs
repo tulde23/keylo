@@ -37,7 +37,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::Path;
 
 use aes_gcm::aead::{Aead, Payload};
@@ -73,6 +73,8 @@ const MAX_DAYS: i64 = 366;
 const MAX_PER_BLOCK: usize = 5000;
 /// A file bigger than this isn't read (a month of activity is far smaller).
 const MAX_FILE_BYTES: usize = 16 << 20;
+/// The most one block's entries may unpack to.
+const MAX_BLOCK_PLAIN_BYTES: usize = 64 << 20;
 /// An entry dated more than this far ahead isn't taken: it would sort first and never age out.
 const MAX_AHEAD_HOURS: i64 = 24;
 
@@ -297,8 +299,7 @@ fn open_block(b: &Block, key: &[u8]) -> Result<Vec<Value>> {
             .decrypt(&Nonce::try_from(nonce).expect("12-byte nonce"), Payload { msg: ct, aad: &aad(&b.header_bytes) })
             .map_err(|_| Error::msg("it doesn't decrypt with this vault's key"))?,
     );
-    let mut plain = Zeroizing::new(Vec::new());
-    flate2::read::GzDecoder::new(&packed[..]).read_to_end(&mut plain)?;
+    let plain = super::trust::gunzip(&packed, MAX_BLOCK_PLAIN_BYTES)?;
     serde_json::from_slice(&plain).map_err(|_| Error::msg("its entries are damaged"))
 }
 
