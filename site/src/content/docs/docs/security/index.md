@@ -103,6 +103,13 @@ when it last ran.
   the desktop and phone apps against [OSV](https://osv.dev).
 - **Secrets:** [gitleaks](https://github.com/gitleaks/gitleaks) scans the whole git history for
   committed keys and passwords.
+- **Build workflows:** [zizmor](https://docs.zizmor.sh) checks the GitHub workflows that build and
+  sign releases for script injection, leaked tokens and risky settings.
+- **Code:** [CodeQL](https://codeql.github.com) scans the Rust, TypeScript and other code for common
+  security bugs.
+- **Website:** keylo.dev sends strict security headers, including a Content Security Policy that
+  only runs the site's own scripts. Check its grade on
+  [Mozilla Observatory](https://developer.mozilla.org/en-US/observatory/analyze?host=keylo.dev).
 - **Practices:** [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/tulde23/keylo)
   rates the project's security practices and publishes the score.
 

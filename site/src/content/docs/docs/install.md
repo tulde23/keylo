@@ -153,7 +153,8 @@ shasum -a 256 Keylo-linux-amd64.deb
 
 **Where it was built.** Every release file has a signed
 [build provenance attestation](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations).
-It proves the file came from Keylo's release workflow, and names the commit it was built from. With
+It proves the file came from Keylo's release workflow, and names the commit it was built from. This
+meets [SLSA Build Level 2](https://slsa.dev/spec/v1.0/levels#build-l2). With
 the [GitHub CLI](https://cli.github.com):
 
 ```bash

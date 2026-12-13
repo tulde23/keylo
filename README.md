@@ -9,6 +9,11 @@
 [![Build](https://img.shields.io/github/actions/workflow/status/tulde23/keylo/release.yml?branch=main&label=build)](https://github.com/tulde23/keylo/actions/workflows/release.yml)
 [![Security checks](https://img.shields.io/github/actions/workflow/status/tulde23/keylo/security.yml?branch=main&label=security%20checks)](https://keylo.dev/docs/security/#how-the-code-is-checked)
 [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/tulde23/keylo?label=openssf%20scorecard)](https://scorecard.dev/viewer/?uri=github.com/tulde23/keylo)
+[![Tests](https://img.shields.io/github/actions/workflow/status/tulde23/keylo/tests.yml?branch=main&label=tests)](https://github.com/tulde23/keylo/actions/workflows/tests.yml)
+[![CodeQL](https://img.shields.io/github/actions/workflow/status/tulde23/keylo/codeql.yml?branch=main&label=codeql)](https://github.com/tulde23/keylo/actions/workflows/codeql.yml)
+[![Sandbox escape tests](https://img.shields.io/github/actions/workflow/status/tulde23/keylo/sandbox-escape.yml?label=sandbox%20escape%20tests)](https://keylo.dev/docs/security/testing/#sandbox-escape-tests)
+[![SLSA 2](https://slsa.dev/images/gh-badge-level2.svg)](https://keylo.dev/docs/install/#verify-a-download)
+[![Mozilla Observatory](https://img.shields.io/mozilla-observatory/grade/keylo.dev?label=keylo.dev%20headers)](https://developer.mozilla.org/en-US/observatory/analyze?host=keylo.dev)
 
 Keylo keeps your passwords, API keys and one-time codes in an encrypted vault on your computer and
 your phone. And it lets AI agents such as Claude Code use those secrets to run commands and call

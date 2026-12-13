@@ -120,7 +120,8 @@ cargo +nightly fuzz run import_csv -- -max_total_time=60
 [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) and
 [OSV-Scanner](https://google.github.io/osv-scanner/) check every library against known
 vulnerabilities, [gitleaks](https://github.com/gitleaks/gitleaks) scans the history for committed
-keys, and [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/tulde23/keylo) rates the
+keys, [zizmor](https://docs.zizmor.sh) checks the release workflows, [CodeQL](https://codeql.github.com)
+scans the code, and [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/tulde23/keylo) rates the
 project's practices. See [How the code is checked](/docs/security/#how-the-code-is-checked).
 
 ## Found a problem?
