@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine;
 use chrono::{DateTime, FixedOffset, Local};
-use rand::RngCore;
+use rand::Rng;
 use serde::{Deserialize, Serialize};
 
 use crate::access::{self, AccessKey, AppLaunch};
@@ -92,10 +92,10 @@ pub fn set_shortcuts_start_without_asking(config: &mut KeyloConfig, on: bool) {
 /// A new run's token and key id. The token goes into the app's environment only.
 pub fn new_token() -> (String, String) {
     let mut bytes = [0u8; 32];
-    rand::thread_rng().fill_bytes(&mut bytes);
+    rand::rng().fill_bytes(&mut bytes);
     let token = format!("{TOKEN_PREFIX}{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes));
     let mut id = [0u8; 4];
-    rand::thread_rng().fill_bytes(&mut id);
+    rand::rng().fill_bytes(&mut id);
     (token, hex::encode(id))
 }
 

@@ -153,15 +153,18 @@ shasum -a 256 Keylo-linux-amd64.deb
 
 **Where it was built.** Every release file has a signed
 [build provenance attestation](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations).
-It proves the file came from Keylo's release workflow, and names the commit it was built from. With
+It proves the file came from Keylo's release workflow, and names the commit it was built from. This
+meets [SLSA Build Level 2](https://slsa.dev/spec/v1.0/levels#build-l2). With
 the [GitHub CLI](https://cli.github.com):
 
 ```bash
 gh attestation verify Keylo-windows-x64-setup.exe --repo tulde23/keylo
 ```
 
-A file that was changed after the build, or built anywhere else, fails this check. Older releases, from before
-attestations were added, don't have one; use the checksums for those.
+A file that was changed after the build, or built anywhere else, fails this check. Each release also
+includes its attestations as a file, `keylo-<version>.intoto.jsonl`. Add
+`--bundle keylo-<version>.intoto.jsonl` to check a download without asking GitHub. Older releases,
+from before attestations were added, don't have one; use the checksums for those.
 
 **What's inside.** Each release lists its dependencies as
 [CycloneDX](https://cyclonedx.org) SBOMs (software bills of materials):

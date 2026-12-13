@@ -4,7 +4,7 @@
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
 use keylo_core::{Error, Result};
-use rand::RngCore;
+use rand::Rng;
 use zeroize::Zeroizing;
 
 const NONCE: usize = 12;
@@ -14,7 +14,7 @@ const TAG: usize = 16;
 pub fn seal(key: &[u8], plain: &[u8], aad: &[u8]) -> Result<Vec<u8>> {
     let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| Error::msg("Bad key length."))?;
     let mut nonce = [0u8; NONCE];
-    rand::thread_rng().fill_bytes(&mut nonce);
+    rand::rng().fill_bytes(&mut nonce);
     let body = cipher
         .encrypt(&Nonce::from(nonce), Payload { msg: plain, aad })
         .map_err(|_| Error::msg("Couldn't encrypt."))?;
@@ -38,6 +38,6 @@ pub fn open(key: &[u8], sealed: &[u8], aad: &[u8]) -> Option<Zeroizing<Vec<u8>>>
 
 pub fn random_key() -> Zeroizing<Vec<u8>> {
     let mut key = Zeroizing::new(vec![0u8; 32]);
-    rand::thread_rng().fill_bytes(&mut key);
+    rand::rng().fill_bytes(&mut key);
     key
 }

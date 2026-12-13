@@ -247,7 +247,7 @@ impl FileVault {
         }
         let made = (|| -> Result<()> {
             let mut salt = [0u8; 16];
-            rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut salt);
+            rand::Rng::fill_bytes(&mut rand::rng(), &mut salt);
             let kdf = Kdf::new(salt.to_vec());
             {
                 let conn = Connection::open(&self.path).map_err(|e| Error::msg(format!("Couldn't create Keylo's vault ({}): {e}", self.path.display())))?;

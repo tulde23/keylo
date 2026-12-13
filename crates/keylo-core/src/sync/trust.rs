@@ -29,7 +29,7 @@ use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use chrono::{DateTime, Utc};
 use hmac::{Hmac, Mac};
-use rand::RngCore;
+use rand::Rng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
@@ -139,7 +139,7 @@ impl StoredKeys {
         let rng = SystemRandom::new();
         let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).map_err(|_| Error::msg("Couldn't make a device key."))?;
         let mut x = Zeroizing::new(vec![0u8; 32]);
-        rand::thread_rng().fill_bytes(&mut x);
+        rand::rng().fill_bytes(&mut x);
         let dk = DecapsulationKey::generate(&ML_KEM_768).map_err(|_| Error::msg("Couldn't make a device key."))?;
         let dk_bytes = dk.key_bytes().map_err(|_| Error::msg("Couldn't make a device key."))?;
         let ek = dk.encapsulation_key().and_then(|e| e.key_bytes()).map_err(|_| Error::msg("Couldn't make a device key."))?;
@@ -497,7 +497,7 @@ pub(crate) fn seal_envelope(to: &str, keys: &PublicKeys, set: &KeySet) -> Result
     let (ct, m_ss) = EncapsulationKey::new(&ML_KEM_768, &ek).map_err(|_| fail())?.encapsulate().map_err(|_| fail())?;
     let k = envelope_key(&x_ss, m_ss.as_ref(), to, eph_pub.as_ref(), ct.as_ref());
     let mut nonce = [0u8; 12];
-    rand::thread_rng().fill_bytes(&mut nonce);
+    rand::rng().fill_bytes(&mut nonce);
     let plain = Zeroizing::new(serde_json::to_vec(set).unwrap());
     let aad = [ENVELOPE_TAG, to.as_bytes()].concat();
     let sealed = Aes256Gcm::new_from_slice(&k)
@@ -597,7 +597,7 @@ pub(crate) fn pack(keys: &DeviceKeys, header: &Header, body: Option<(&[u8], &[u8
             gz.finish()?;
         }
         let mut nonce = [0u8; 12];
-        rand::thread_rng().fill_bytes(&mut nonce);
+        rand::rng().fill_bytes(&mut nonce);
         let aad = aad(&header.device.id, &header_bytes);
         let ct = Aes256Gcm::new_from_slice(key)
             .map_err(|_| Error::msg("The vault key is damaged."))?
@@ -857,7 +857,7 @@ impl Trust {
 
     pub fn new_invite(&mut self) -> Zeroizing<Vec<u8>> {
         let mut s = Zeroizing::new(vec![0u8; 32]);
-        rand::thread_rng().fill_bytes(&mut s);
+        rand::rng().fill_bytes(&mut s);
         self.live_invites();
         self.invites.push(Invite { id: invite_id(&s), secret: b64(&s), expires: Utc::now() + chrono::Duration::hours(INVITE_HOURS) });
         s
@@ -866,7 +866,7 @@ impl Trust {
 
 pub(crate) fn random_key() -> Zeroizing<Vec<u8>> {
     let mut k = Zeroizing::new(vec![0u8; 32]);
-    rand::thread_rng().fill_bytes(&mut k);
+    rand::rng().fill_bytes(&mut k);
     k
 }
 

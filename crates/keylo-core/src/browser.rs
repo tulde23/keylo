@@ -22,7 +22,7 @@
 use std::path::{Path, PathBuf};
 
 use base64::Engine;
-use rand::RngCore;
+use rand::Rng;
 use serde::{Deserialize, Serialize};
 
 use crate::config::KeyloConfig;
@@ -415,10 +415,10 @@ fn set_links(config: &mut KeyloConfig, links: &[BrowserLink]) {
 /// the config (signed, so it needs the approval it just got).
 pub fn add_link(config: &mut KeyloConfig, browser: &str) -> (String, BrowserLink) {
     let mut bytes = [0u8; 32];
-    rand::thread_rng().fill_bytes(&mut bytes);
+    rand::rng().fill_bytes(&mut bytes);
     let token = format!("{TOKEN_PREFIX}{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes));
     let mut id = [0u8; 4];
-    rand::thread_rng().fill_bytes(&mut id);
+    rand::rng().fill_bytes(&mut id);
     let link = BrowserLink {
         id: hex::encode(id),
         browser: browser.chars().filter(|c| !c.is_control()).take(60).collect(),
@@ -896,7 +896,7 @@ impl Consents {
     /// Records a consent; returns its id, which the extension sends with the action.
     pub fn grant(&mut self, link: &str, name: &str, url: &str, action: &str, now: std::time::Instant) -> String {
         let mut bytes = [0u8; 24];
-        rand::thread_rng().fill_bytes(&mut bytes);
+        rand::rng().fill_bytes(&mut bytes);
         let id = format!("kyc_{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes));
         self.0.retain(|c| now.duration_since(c.made) < CONSENT_FOR);
         self.0.push(Consent { id: id.clone(), link: link.into(), name: name.into(), url: url.into(), action: action.into(), made: now });

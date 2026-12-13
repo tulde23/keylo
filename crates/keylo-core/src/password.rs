@@ -3,7 +3,13 @@
 //! word-passphrase generator ([`generate_passphrase`]) for secrets a person has to type and remember.
 
 use rand::seq::SliceRandom;
-use rand::Rng;
+use rand::rand_core::UnwrapErr;
+use rand::rngs::SysRng;
+use rand::RngExt;
+
+/// Every character and word comes straight from the operating system's random source. `UnwrapErr`
+/// panics if the OS source fails, as `OsRng` did in rand 0.8, rather than ever falling back.
+type OsRng = UnwrapErr<SysRng>;
 
 /// The EFF "large" diceware wordlist, 7776 words, one per line (hyphens removed so the '-' separator
 /// is unambiguous). Source: the Electronic Frontier Foundation (https://www.eff.org/dice), used under
@@ -19,8 +25,8 @@ pub fn generate(length: usize, symbols: bool) -> String {
     let length = length.clamp(8, 128);
     let sets: Vec<&str> = if symbols { vec![LOWER, UPPER, DIGITS, SYMBOLS] } else { vec![LOWER, UPPER, DIGITS] };
     let all: Vec<char> = sets.concat().chars().collect();
-    let mut rng = rand::rngs::OsRng;
-    let pick = |set: &[char], rng: &mut rand::rngs::OsRng| set[rng.gen_range(0..set.len())];
+    let mut rng: OsRng = UnwrapErr(SysRng);
+    let pick = |set: &[char], rng: &mut OsRng| set[rng.random_range(0..set.len())];
 
     let mut chars: Vec<char> = sets.iter().map(|s| pick(&s.chars().collect::<Vec<_>>(), &mut rng)).collect();
     while chars.len() < length {
@@ -133,8 +139,8 @@ pub fn generate_with(length: usize, symbols: bool, rules: &Rules) -> (String, u3
     let min = rules.min_length.unwrap_or(8).clamp(floor, max);
     let length = length.clamp(min, max);
 
-    let mut rng = rand::rngs::OsRng;
-    let pick = |set: &[char], rng: &mut rand::rngs::OsRng| set[rng.gen_range(0..set.len())];
+    let mut rng: OsRng = UnwrapErr(SysRng);
+    let pick = |set: &[char], rng: &mut OsRng| set[rng.random_range(0..set.len())];
     let mut best = String::new();
     for _ in 0..50 {
         let mut chars: Vec<char> = required.iter().map(|s| pick(s, &mut rng)).collect();
@@ -167,8 +173,8 @@ fn longest_run(s: &str) -> usize {
 pub fn generate_passphrase(words: usize) -> String {
     let words = words.clamp(4, 12);
     let list: Vec<&str> = WORDLIST_TXT.lines().filter(|l| !l.is_empty()).collect();
-    let mut rng = rand::rngs::OsRng;
-    (0..words).map(|_| list[rng.gen_range(0..list.len())]).collect::<Vec<_>>().join("-")
+    let mut rng: OsRng = UnwrapErr(SysRng);
+    (0..words).map(|_| list[rng.random_range(0..list.len())]).collect::<Vec<_>>().join("-")
 }
 
 #[cfg(test)]

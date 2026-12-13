@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use base64::Engine;
 use chrono::{DateTime, Duration, FixedOffset, Local, Utc};
-use rand::RngCore;
+use rand::Rng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -183,10 +183,10 @@ fn now() -> DateTime<FixedOffset> {
 /// Creates a key; the returned token is shown once and never stored.
 pub fn create(name: &str, expires_days: Option<i64>) -> (AccessKey, String) {
     let mut bytes = [0u8; 32];
-    rand::thread_rng().fill_bytes(&mut bytes);
+    rand::rng().fill_bytes(&mut bytes);
     let token = format!("{TOKEN_PREFIX}{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes));
     let mut id = [0u8; 4];
-    rand::thread_rng().fill_bytes(&mut id);
+    rand::rng().fill_bytes(&mut id);
     let created = now();
     let key = AccessKey {
         id: hex::encode(id),

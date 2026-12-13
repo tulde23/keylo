@@ -86,7 +86,7 @@ pub(crate) fn has_hello() -> Result<bool> {
 /// no usable TPM; the Hello wrap then uses the signature alone, as before.
 fn new_tpm_secret() -> Option<(zeroize::Zeroizing<[u8; 32]>, Vec<u8>)> {
     let mut secret = zeroize::Zeroizing::new([0u8; 32]);
-    rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut secret[..]);
+    rand::Rng::fill_bytes(&mut rand::rand_core::UnwrapErr(rand::rngs::SysRng), &mut secret[..]);
     let sealed = crate::tpm_secret::seal(&secret[..]).ok()?;
     Some((secret, sealed))
 }

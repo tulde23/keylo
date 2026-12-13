@@ -111,7 +111,7 @@ pub fn redactor(data: &[u8]) {
 
 #[cfg(test)]
 mod tests {
-    use rand::{Rng, SeedableRng};
+    use rand::{RngExt, SeedableRng};
 
     /// Random inputs for each entry point (a cheap stand-in for the fuzzers, run with the tests).
     fn inputs(seed: u64, n: usize) -> Vec<Vec<u8>> {
@@ -119,8 +119,8 @@ mod tests {
         let alphabet = b"ab{}[]\",:\\/\n\r\t =+-@%01AQ==\x01\x00\xff";
         (0..n)
             .map(|_| {
-                let len = rng.gen_range(0..200);
-                (0..len).map(|_| if rng.gen_bool(0.8) { alphabet[rng.gen_range(0..alphabet.len())] } else { rng.gen() }).collect()
+                let len = rng.random_range(0..200);
+                (0..len).map(|_| if rng.random_bool(0.8) { alphabet[rng.random_range(0..alphabet.len())] } else { rng.random() }).collect()
             })
             .collect()
     }
@@ -147,13 +147,13 @@ mod tests {
         let mut rng = rand::rngs::StdRng::seed_from_u64(3);
         for _ in 0..100 {
             let mut csv = b"folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n".to_vec();
-            for _ in 0..rng.gen_range(1..5) {
+            for _ in 0..rng.random_range(1..5) {
                 for col in 0..11 {
                     if col > 0 {
                         csv.push(b',');
                     }
-                    let len = rng.gen_range(0..12);
-                    csv.extend((0..len).map(|_| b"a/.\"\\\n=*\x00\xe9"[rng.gen_range(0..10)]));
+                    let len = rng.random_range(0..12);
+                    csv.extend((0..len).map(|_| b"a/.\"\\\n=*\x00\xe9"[rng.random_range(0..10)]));
                 }
                 csv.push(b'\n');
             }
@@ -166,9 +166,9 @@ mod tests {
         let mut rng = rand::rngs::StdRng::seed_from_u64(4);
         for _ in 0..300 {
             // Short alphabets, so values overlap and repeat in the output.
-            let word = |rng: &mut rand::rngs::StdRng, n: usize| (0..n).map(|_| ['a', 'b', 'c', 'Y', 'W', 'J', '='][rng.gen_range(0..7)]).collect::<String>();
-            let secrets: Vec<String> = (0..rng.gen_range(1..4)).map(|_| { let n = rng.gen_range(3..9); word(&mut rng, n) }).collect();
-            let n = rng.gen_range(0..80);
+            let word = |rng: &mut rand::rngs::StdRng, n: usize| (0..n).map(|_| ['a', 'b', 'c', 'Y', 'W', 'J', '='][rng.random_range(0..7)]).collect::<String>();
+            let secrets: Vec<String> = (0..rng.random_range(1..4)).map(|_| { let n = rng.random_range(3..9); word(&mut rng, n) }).collect();
+            let n = rng.random_range(0..80);
             let output = word(&mut rng, n);
             let mut data = vec![0u8];
             let joined = secrets.join("\u{1}");

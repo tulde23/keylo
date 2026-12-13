@@ -429,9 +429,9 @@ pub const PROXY_USER: &str = "keylo";
 /// A new token for one run of the sandbox's egress proxy: only a program given the proxy's address
 /// (with the token in it) can use the proxy, not any other program on this computer.
 pub fn new_proxy_token() -> String {
-    use rand::RngCore;
+    use rand::Rng;
     let mut bytes = [0u8; 24];
-    rand::thread_rng().fill_bytes(&mut bytes);
+    rand::rng().fill_bytes(&mut bytes);
     hex::encode(bytes)
 }
 
