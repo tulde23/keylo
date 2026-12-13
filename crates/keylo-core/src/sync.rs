@@ -4612,6 +4612,7 @@ mod bad_actor {
             commands: Vec::new(),
             visibility: visibility.map(str::to_string),
             tags: Vec::new(),
+            unknown: BTreeMap::new(),
         }
     }
 
