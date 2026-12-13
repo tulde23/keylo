@@ -554,8 +554,31 @@ fn windows_dir() -> Option<String> {
 /// the shape of a planted copy (a folder put ahead of the real one), so it's refused rather than run.
 fn resolve_locked(command: &str) -> Result<PathBuf, String> {
     let path = std::env::var("PATH").unwrap_or_default();
-    let found = candidates(command, &path);
-    choose(command, &found, &is_system_dir)
+    choose(command, &considered(command, &path), &is_system_dir)
+}
+
+/// [`candidates`] for `command`, then (on Windows, when the name gives an executable extension, as in
+/// `aws.cmd`) the same program under its other extensions: the first is what runs, and the rest show
+/// whether it shadows a system copy. Without them, naming the extension would hide a planted
+/// `aws.cmd` ahead of the real `aws.exe` from [`choose`].
+fn considered(command: &str, path: &str) -> Vec<PathBuf> {
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut found = candidates(command, path);
+    #[cfg(windows)]
+    {
+        let p = Path::new(command);
+        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        if !found.is_empty() && matches!(ext.as_str(), "exe" | "com" | "cmd" | "bat") {
+            if let Some(stem) = p.file_stem().and_then(|s| s.to_str()) {
+                for other in candidates(stem, path) {
+                    if !found.iter().any(|f| same_path(f, &other)) {
+                        found.push(other);
+                    }
+                }
+            }
+        }
+    }
+    found
 }
 
 fn choose(command: &str, found: &[PathBuf], system: &dyn Fn(&Path) -> bool) -> Result<PathBuf, String> {
@@ -869,5 +892,39 @@ mod tests {
         assert!(is_system_dir(Path::new(&windows_dir().unwrap()).join("System32").as_path()));
         assert!(!is_system_dir(&base));
         let _ = std::fs::remove_dir_all(&base);
+    }
+}
+
+/// Bad-actor tests: a planted program taking over a command-limited secret's program.
+#[cfg(all(test, windows))]
+mod bad_actor {
+    use super::*;
+
+    // Attack: plant `aws.cmd` in a folder you can write that comes first on PATH, and name it with its
+    // extension (`aws.cmd s3 ls`), so only that exact name is looked up and the real `aws.exe` in a
+    // system folder further down isn't seen. Defense: the other extensions are considered too, and
+    // the planted copy is refused.
+    #[test]
+    fn naming_the_extension_does_not_hide_a_planted_copy() {
+        let root = std::env::temp_dir().join(format!("keylo-bad-actor-path-{}", uuid_like()));
+        let user = root.join("user-bin");
+        let system = root.join("system-bin");
+        std::fs::create_dir_all(&user).unwrap();
+        std::fs::create_dir_all(&system).unwrap();
+        std::fs::write(user.join("aws.cmd"), "@echo planted").unwrap();
+        std::fs::write(system.join("aws.exe"), "MZ").unwrap();
+        let path = std::env::join_paths([&user, &system]).unwrap().to_string_lossy().into_owned();
+        let is_system = |d: &Path| same_path(d, &system);
+        for name in ["aws", "aws.cmd", "AWS.CMD"] {
+            let found = considered(name, &path);
+            let chosen = choose(name, &found, &is_system);
+            // Plain `aws` picks the real program first; any name that would run the planted one is refused.
+            match chosen {
+                Ok(p) => assert!(same_path(&p, &system.join("aws.exe")), "{name}: ran {}", p.display()),
+                Err(why) => assert!(why.contains("planted"), "{name}: {why}"),
+            }
+        }
+        assert!(choose("aws.cmd", &considered("aws.cmd", &path), &is_system).is_err());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

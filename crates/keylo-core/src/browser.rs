@@ -1262,3 +1262,230 @@ mod tests {
     }
 
 }
+
+/// Adversarial tests: a program posing as Keylo's extension, forged or replayed link tokens and
+/// consents, and pages that try to borrow another site's passkeys (see the threat model's "A
+/// compromised browser extension" and "A web page in your browser").
+#[cfg(test)]
+mod bad_actor {
+    use super::*;
+
+    fn argv(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn keylo_origin() -> String {
+        format!("chrome-extension://{CHROME_EXTENSION_ID}/")
+    }
+
+    // ------------------------------------------------------------ who is asking
+
+    // Attack: the host started for another extension, or for an origin that only contains Keylo's id
+    // (a suffix, a path, a subdomain-style ".evil", other case, padding). Defense: only the exact
+    // origin counts as Keylo's.
+    #[test]
+    fn a_forged_extension_origin_is_not_keylos() {
+        let id = CHROME_EXTENSION_ID;
+        for origin in [
+            "chrome-extension://abcdefghijklmnopabcdefghijklmnop/".to_string(),
+            format!("chrome-extension://{id}.evil/"),
+            format!("chrome-extension://{id}evil/"),
+            format!("chrome-extension://{id}/evil"),
+            format!("chrome-extension://{id}//"),
+            format!("chrome-extension://{id}"),
+            format!("chrome-extension://{}/", id.to_uppercase()),
+            format!("CHROME-EXTENSION://{id}/"),
+            format!(" chrome-extension://{id}/"),
+            format!("chrome-extension://{id}/ "),
+            format!("chrome-extension://{id}/\0"),
+            format!("moz-extension://{id}/"),
+            format!("https://{id}/"),
+            "browser@keylo.dev.evil".to_string(),
+            "evil@keylo.dev".to_string(),
+            "BROWSER@KEYLO.DEV".to_string(),
+            " browser@keylo.dev".to_string(),
+            "safari:io.github.tulde23.keylo.safari.evil".to_string(),
+            String::new(),
+        ] {
+            assert!(!is_keylo_extension(&origin), "{origin:?}");
+            let line = serde_json::json!({ "origin": origin, "browser": "x", "request": { "type": "status" } }).to_string();
+            assert!(HostRequest::parse(&line).is_err(), "{origin:?}");
+        }
+    }
+
+    // Attack: arguments built so the host picks up a forged origin: another extension first, case
+    // tricks, Keylo's origin glued to other text. Defense: the host takes the first
+    // chrome-extension:// argument as is, and only Keylo's exact origin is let in.
+    #[test]
+    fn forged_arguments_never_yield_keylos_origin() {
+        let ours = keylo_origin();
+        let evil = "chrome-extension://abcdefghijklmnopabcdefghijklmnop/";
+        for args in [
+            argv(&[evil, &ours]),
+            argv(&[&format!("{ours}x")]),
+            argv(&[&format!("--origin={ours}")]),
+            argv(&[&ours.to_uppercase()]),
+            argv(&["evil.json", "evil@keylo.dev"]),
+            argv(&["evil.json", "-browser@keylo.dev"]),
+            argv(&["manifest.txt", FIREFOX_EXTENSION_ID]),
+            argv(&["x.json", SAFARI_ORIGIN]),
+            argv(&[SAFARI_ORIGIN]),
+            argv(&["get", "github", "x.json", FIREFOX_EXTENSION_ID]),
+        ] {
+            let origin = origin_from_args(&args);
+            assert!(!origin.as_deref().is_some_and(is_keylo_extension), "{args:?} gave {origin:?}");
+        }
+        // Extra arguments after the real one (Chrome adds --parent-window on Windows) are fine.
+        assert_eq!(origin_from_args(&argv(&[&ours, "--parent-window=0", "--evil"])), Some(ours));
+    }
+
+    // Attack: a forwarded request that's malformed, names two origins, or nests deeply. Defense:
+    // parse refuses it (a duplicate origin can't override the first), without crashing.
+    #[test]
+    fn malformed_forwarded_requests_are_refused() {
+        let ours = keylo_origin();
+        let evil = "chrome-extension://abcdefghijklmnopabcdefghijklmnop/";
+        let dup = format!(r#"{{"origin":"{evil}","origin":"{ours}","browser":"x","request":{{"type":"status"}}}}"#);
+        assert!(HostRequest::parse(&dup).is_err(), "a second origin is refused, not taken");
+        let deep = format!(r#"{{"origin":"{ours}","browser":"x","request":{}{}}}"#, "[".repeat(100_000), "]".repeat(100_000));
+        assert!(HostRequest::parse(&deep).is_err());
+        for bad in ["", "null", "[]", "{", "\u{0}", r#"{"origin":1,"browser":"x","request":{}}"#] {
+            assert!(HostRequest::parse(bad).is_err(), "{bad:?}");
+        }
+        for request in [r#""fill""#, "[]", "null", "1"] {
+            let line = format!(r#"{{"origin":"{ours}","browser":"x","request":{request}}}"#);
+            assert!(HostRequest::parse(&line).is_err(), "{request}");
+        }
+        // A type that isn't a string reads as no type; a flag that isn't JSON true is false.
+        let line = format!(r#"{{"origin":"{ours}","browser":"x","request":{{"type":["fill"],"consent":"true"}}}}"#);
+        let r = HostRequest::parse(&line).unwrap();
+        assert_eq!(r.kind(), "");
+        assert!(!r.flag("consent"));
+    }
+
+    // ------------------------------------------------------------ link tokens
+
+    // Attack: guessing or deriving a link token: another prefix, other case, the stored hash with or
+    // without the prefix, an oversized token, a token with padding. Defense: only the exact token
+    // whose hash is kept matches.
+    #[test]
+    fn forged_link_tokens_find_no_link() {
+        let mut config = KeyloConfig::default();
+        let (token, link) = add_link(&mut config, "Google Chrome");
+        let body = token.strip_prefix(TOKEN_PREFIX).unwrap();
+        for forged in [
+            body.to_string(),
+            format!("KYB_{body}"),
+            format!("kyb_{}", body.to_uppercase()),
+            format!("{TOKEN_PREFIX}{}", link.hash),
+            format!(" {token}"),
+            format!("{token} "),
+            format!("{token}\n"),
+            token[..token.len() - 1].to_string(),
+            format!("{token}{}", "A".repeat(300)),
+            format!("{TOKEN_PREFIX}{}", "A".repeat(10_000)),
+            TOKEN_PREFIX.to_string(),
+        ] {
+            assert_eq!(find_link(&config, &forged), None, "{forged:?}");
+        }
+        assert!(find_link(&config, &token).is_some());
+    }
+
+    // Attack: replaying a token after the browser was unlinked, or after linking again replaced it.
+    // Defense: the token stops at once.
+    #[test]
+    fn a_replayed_token_stops_after_unlinking_or_relinking() {
+        let mut config = KeyloConfig::default();
+        let (old, old_link) = add_link(&mut config, "Google Chrome");
+        let (new, new_link) = add_link(&mut config, "Google Chrome");
+        assert_eq!(remove_earlier_links(&mut config, "Google Chrome", &new_link.id), 1);
+        assert_eq!(find_link(&config, &old), None);
+        assert!(find_link(&config, &new).is_some());
+        assert!(remove_link(&mut config, &new_link.id));
+        assert_eq!(find_link(&config, &new), None);
+        assert!(!remove_link(&mut config, &old_link.id));
+        assert!(links(&config).is_empty());
+    }
+
+    // Attack: a browser name with control characters or a huge label (shown in Keylo's window and in
+    // Activity). Defense: control characters dropped, 60 characters at most.
+    #[test]
+    fn a_hostile_browser_name_is_tamed() {
+        let mut config = KeyloConfig::default();
+        let (_, link) = add_link(&mut config, &format!("Chrome\u{1b}[2J\r\nApproved\u{7}{}", "x".repeat(1000)));
+        assert!(!link.browser.chars().any(char::is_control));
+        assert!(link.browser.chars().count() <= 60);
+    }
+
+    // Attack: a link code built to look like another (lowercase, extra characters, Unicode digits).
+    // Defense: exactly three letters or digits, a hyphen, three more, ASCII uppercase only.
+    #[test]
+    fn odd_link_codes_are_refused() {
+        for code in ["abc-123", "ABC-1234", "ABC123", "ABC_123", "ABC-12", "AB\u{0}-123", "ABC-١٢٣", "ÀBC-123", " ABC-123", ""] {
+            assert!(!valid_link_code(code), "{code:?}");
+        }
+        assert!(valid_link_code("ABC-123"));
+    }
+
+    // ------------------------------------------------------------ consents
+
+    // Attack: reusing a consent on a near-identical address, or racing it after it expired.
+    // Defense: a consent is for the exact address, once, for a minute.
+    #[test]
+    fn a_consent_never_stretches_to_a_similar_address() {
+        let now = std::time::Instant::now();
+        let mut c = Consents::default();
+        let page = "https://x.google@hacker.com/login";
+        for other in ["https://x.google@hacker.com/login?", "https://x.google@hacker.com/login#", "https://X.GOOGLE@HACKER.COM/login", "https://x.google@hacker.com/login/", " https://x.google@hacker.com/login"] {
+            let id = c.grant("l", "Mail/google", page, "fill", now);
+            assert!(!c.take(&id, "l", "Mail/google", other, "fill", now), "{other}");
+        }
+        let id = c.grant("l", "Mail/google", page, "fill", now);
+        assert!(!c.take(&id, "l", "Mail/google", page, "fill", now + CONSENT_FOR));
+    }
+
+    // ------------------------------------------------------------ passkeys
+
+    // Attack: a page asking for a passkey of a site it isn't on: a parent's sibling, a public suffix,
+    // a look-alike, a hidden address, an http page, a scheme dressed as a host. Defense: the relying
+    // party must be the page's own site or under it, on https.
+    #[test]
+    fn a_page_gets_no_passkey_origin_for_another_site() {
+        for (rp, page) in [
+            ("example.com", "https://example.com.evil.net/"),
+            ("example.com", "https://evil-example.com/"),
+            ("example.com", "https://example.com@evil.net/"),
+            ("example.com", "https://xn--exmple-4nf.com/"),
+            ("evil.net", "https://example.com/"),
+            ("victim.github.io", "https://evil.github.io/"),
+            ("github.io", "https://evil.github.io/"),
+            ("co.uk", "https://bank.co.uk/"),
+            ("example.com", "http://example.com/"),
+            ("example.com", "http://127.0.0.1.example.com/"),
+            ("localhost", "http://localhost.evil.com/"),
+            ("example.com", "javascript:x.example.com:443"),
+            ("example.com", "data:,x.example.com:443"),
+            ("example.com", "data:text/html,https://example.com/"),
+            ("example.com", "blob:https://example.com/uuid"),
+            ("", "https://example.com/"),
+            ("203.0.113.9", "https://203.0.113.9/"),
+            ("[::1]", "https://[::1]/"),
+        ] {
+            assert_eq!(passkey_origin(rp, page), None, "{rp} on {page}");
+        }
+        assert_eq!(passkey_origin("EXAMPLE.COM", "https://login.example.com/").as_deref(), Some("https://login.example.com"));
+    }
+
+    // Attack: a draft saved from a page that isn't a real https page (plain http on the internet,
+    // data:, a scheme dressed as a host). Defense: refused before anything is written.
+    #[test]
+    fn no_draft_from_a_non_https_page() {
+        let dir = crate::testing::setup();
+        let store = crate::store::SecretStore::new(Some(&dir), Some(&crate::testing::prefix()));
+        for page in ["http://example.com/", "http://127.0.0.1.example.com/", "javascript:x.example.com:443", "data:,x.example.com:443", "file:///c:/x.html"] {
+            assert!(save_draft(&store, page, "pw-123456", None, "x", "now").is_err(), "{page}");
+        }
+        assert!(store.list().unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

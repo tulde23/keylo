@@ -1622,3 +1622,133 @@ mod tests {
         assert_eq!(password_of(&s, "Netflix (old)"), "second");
     }
 }
+
+
+/// Adversarial tests: a password-manager export is untrusted input (a file someone sent you, or one
+/// a malicious tool wrote). See site/src/content/docs/docs/import-export-backup.md ("The review").
+#[cfg(test)]
+mod bad_actor {
+    use super::*;
+    use crate::testing;
+
+    fn store() -> SecretStore {
+        let dir = testing::setup();
+        SecretStore::new(Some(&dir), Some(&testing::prefix()))
+    }
+
+    fn file(ext: &str, content: &str) -> std::path::PathBuf {
+        let p = std::env::temp_dir().join(format!("keylo-pm-bad-{}.{ext}", uuid::Uuid::new_v4().simple()));
+        std::fs::write(&p, content).unwrap();
+        p
+    }
+
+    fn names(s: &SecretStore) -> Vec<String> {
+        s.list().unwrap().into_iter().map(|i| i.name).collect()
+    }
+
+    // Attack: rows named like paths ("../x", "..\x", "/etc/x", "C:\x", "\\server\share"), hoping the
+    // import writes files there. Defense: a name is only a name in the vault: nothing is written to
+    // the filesystem, and an absolute Unix path (an empty first folder) is refused.
+    #[test]
+    fn path_like_names_never_touch_the_filesystem() {
+        let s = store();
+        let m = format!("keylo-escape-{}", uuid::Uuid::new_v4().simple());
+        let csv = format!(
+            "name,url,username,password,note\n../{m},https://a.example,u1,p1,\n..\\{m},https://b.example,u2,p2,\n/etc/{m},https://c.example,u3,p3,\nC:\\{m},https://d.example,u4,p4,\n\\\\server\\share\\{m},https://e.example,u5,p5,\n"
+        );
+        let f = file("csv", &csv);
+        let r = import(&f, Some("Imported"), false, &s).unwrap();
+        assert_eq!(r.imported, 4, "{:?}", r.skipped);
+        assert_eq!(r.skipped.len(), 1, "the absolute Unix path");
+        let tmp = std::env::temp_dir();
+        for place in [tmp.join(&m), tmp.parent().unwrap_or(&tmp).join(&m), s.data_dir().join(&m), s.data_dir().parent().unwrap().join(&m)] {
+            assert!(!place.exists(), "{}", place.display());
+        }
+        assert!(!std::path::Path::new(&format!("/etc/{m}")).exists());
+        // Backslashes aren't folder separators: those stay in the folder chosen for the import.
+        for n in names(&s).iter().filter(|n| n.contains('\\')) {
+            assert!(n.starts_with("Imported/"), "{n}");
+        }
+    }
+
+    // Attack: NUL, newlines, escape sequences and '*' (Credential Manager's wildcard) in names and
+    // folders. Defense: they're replaced or dropped, so every stored name is clean.
+    #[test]
+    fn control_characters_in_names_and_folders_are_cleaned() {
+        let s = store();
+        let csv = "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n\
+                   \"Wo\x07rk/\x1b[31mRed\",,login,\"nul\0name\",,,0,https://a.example,u1,p1,\n\
+                   ,,login,\"two\nlines\",,,0,https://b.example,u2,p2,\n\
+                   ,,login,\"esc\x1b[2Jclear\",,,0,https://c.example,u3,p3,\n\
+                   ,,login,\"st*r\",,,0,https://d.example,u4,p4,\n";
+        let f = file("csv", csv);
+        let r = import(&f, None, false, &s).unwrap();
+        assert_eq!(r.format, "Bitwarden");
+        assert_eq!(r.imported, 4, "{:?}", r.skipped);
+        for n in names(&s) {
+            assert!(!n.chars().any(|c| c.is_control() || c == '*'), "{n:?}");
+        }
+        assert!(names(&s).iter().any(|n| n.starts_with("Work/[31mRed/")), "{:?}", names(&s));
+    }
+
+    // Attack: an export row with the name of a login you have, for another account, or for the same
+    // account with another password. Defense (documented): nothing of yours is written over without
+    // a choice; the other account is added under a clearer name, and a newer password is kept out
+    // unless you chose to update.
+    #[test]
+    fn rows_named_like_your_logins_never_replace_them_silently() {
+        let s = store();
+        let mine = file("csv", "name,url,username,password,note\ngithub.com,https://github.com/login,me,mine,\n");
+        import(&mine, Some("Imported"), false, &s).unwrap();
+        let theirs = file("csv", "name,url,username,password,note\ngithub.com,https://github.com/login,attacker,evil,\ngithub.com,https://github.com/login,me,changed,\n");
+        let r = import(&theirs, Some("Imported"), false, &s).unwrap();
+        let statuses: Vec<Status> = r.items.iter().map(|i| i.status).collect();
+        assert_eq!(statuses, [Status::Other, Status::Newer]);
+        assert_eq!(r.items[1].choice, Choice::Keep);
+        let kept = s.get("Imported/github.com").unwrap();
+        assert_eq!(kept.info.username.as_deref(), Some("me"));
+        assert!(String::from_utf8_lossy(&kept.value).contains("mine"));
+        assert!(!String::from_utf8_lossy(&kept.value).contains("changed"));
+        assert!(names(&s).contains(&"Imported/github.com (attacker)".to_string()), "{:?}", names(&s));
+    }
+
+    // Attack: a Bitwarden JSON export nested tens of thousands of levels deep (a stack overflow).
+    // Defense: the JSON reader's depth limit refuses it with a clean error.
+    #[test]
+    fn deeply_nested_json_fails_cleanly() {
+        let s = store();
+        let depth = 100_000;
+        let json = format!("{{\"encrypted\":false,\"items\":[{}{}]}}", "[".repeat(depth), "]".repeat(depth));
+        let f = file("json", &json);
+        let e = plan(&f, None, &s).expect_err("refused").to_string();
+        assert!(e.contains("isn't an export Keylo can read"), "{e}");
+        let nested_obj = format!("{{\"items\":[{{\"type\":1,\"name\":\"x\",\"login\":{}1{}}}]}}", "{\"a\":".repeat(depth), "}".repeat(depth));
+        assert!(plan(&file("json", &nested_obj), None, &s).is_err());
+    }
+
+    // Attack: an import file with a huge field (a multi-megabyte name, folder and note). Defense: the
+    // name and folder are cut to the store's limits; the row never fails the whole import.
+    #[test]
+    fn huge_fields_are_cut_or_refused_per_row() {
+        let s = store();
+        let long = "x".repeat(2 * 1024 * 1024);
+        let csv = format!("folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n{long},,login,{long},{long},,0,https://a.example,u,p,\n,,login,ok,,,0,https://b.example,u,p,\n");
+        let r = import(&file("csv", &csv), None, false, &s).unwrap();
+        assert!(r.imported >= 1, "{:?}", r.skipped);
+        for i in s.list().unwrap() {
+            assert!(i.name.chars().count() <= crate::store::MAX_NAME_LENGTH + MAX_CATEGORY_LENGTH + 1, "{}", i.name.len());
+        }
+        assert!(s.exists("ok").unwrap());
+    }
+
+    // Attack: a CXF export whose collections nest far deeper than any app makes. Defense: the JSON
+    // depth limit refuses it cleanly (no stack overflow in the collection walk).
+    #[test]
+    fn deeply_nested_cxf_collections_fail_cleanly() {
+        let s = store();
+        let depth = 20_000;
+        let coll = format!("{}{{\"title\":\"leaf\"}}{}", "{\"title\":\"c\",\"subCollections\":[".repeat(depth), "]}".repeat(depth));
+        let json = format!("{{\"version\":{{\"major\":1}},\"accounts\":[{{\"collections\":[{coll}],\"items\":[]}}]}}");
+        assert!(plan_cxf(&json, None, &s).is_err());
+    }
+}

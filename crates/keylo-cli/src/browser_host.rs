@@ -192,3 +192,176 @@ mod tests {
         assert!(r["bits"].as_u64().unwrap() > 30);
     }
 }
+
+/// Adversarial tests: what a program posing as the browser, or as Keylo's extension, can feed the
+/// host on its arguments and stdin (see the threat model's "A compromised browser extension").
+#[cfg(test)]
+mod bad_actor {
+    use super::*;
+
+    fn frame(body: &[u8]) -> Vec<u8> {
+        let mut out = (body.len() as u32).to_ne_bytes().to_vec();
+        out.extend_from_slice(body);
+        out
+    }
+
+    fn ours() -> String {
+        format!("chrome-extension://{}/", browser::CHROME_EXTENSION_ID)
+    }
+
+    /// A reader that, after its header, would go on forever: reading the body it claims would hang.
+    struct Endless {
+        header: [u8; 4],
+        at: usize,
+        read: usize,
+    }
+
+    impl Read for Endless {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let n = if self.at < 4 {
+                let n = (4 - self.at).min(buf.len());
+                buf[..n].copy_from_slice(&self.header[self.at..self.at + n]);
+                self.at += n;
+                n
+            } else {
+                buf.fill(b' ');
+                buf.len()
+            };
+            self.read += n;
+            Ok(n)
+        }
+    }
+
+    // Attack: a length prefix of 0xFFFFFFFF (or just over the limit). Defense: refused before any
+    // allocation or read of the body, so no gigabytes and no hang.
+    #[test]
+    fn an_oversized_length_prefix_is_refused_without_reading() {
+        for len in [u32::MAX, (MAX_MESSAGE + 1) as u32, 0x8000_0000] {
+            let mut r = Endless { header: len.to_ne_bytes(), at: 0, read: 0 };
+            let started = std::time::Instant::now();
+            assert!(read_message(&mut r).is_none(), "{len:#x}");
+            assert_eq!(r.read, 4, "only the header is read");
+            assert!(started.elapsed() < std::time::Duration::from_secs(1));
+        }
+    }
+
+    // Attack: a frame that claims more than it sends, or a header cut short. Defense: the host ends
+    // (None), never reads past the input or waits on a partial body as a message.
+    #[test]
+    fn truncated_frames_end_the_host() {
+        let mut short_header: &[u8] = &[5, 0];
+        assert!(read_message(&mut short_header).is_none());
+        let mut body_short = 100u32.to_ne_bytes().to_vec();
+        body_short.extend_from_slice(b"{\"type\":\"hello\"}");
+        assert!(read_message(&mut body_short.as_slice()).is_none());
+        let mut at_limit = (MAX_MESSAGE as u32).to_ne_bytes().to_vec();
+        at_limit.extend_from_slice(&[b' '; 1000]);
+        assert!(read_message(&mut at_limit.as_slice()).is_none());
+    }
+
+    // Attack: empty, non-UTF-8, malformed and deeply nested bodies. Defense: each reads as a bad
+    // request (null) without crashing, and the framing stays in step for the next message.
+    #[test]
+    fn junk_bodies_are_bad_requests_and_framing_holds() {
+        let deep = format!("{}{}", "[".repeat(200_000), "]".repeat(200_000));
+        let mut stream = Vec::new();
+        for body in [&b""[..], &[0xff, 0xfe, 0x00, 0x80], b"{\"type\":", b"\xef\xbb\xbf{}", deep.as_bytes(), b"{\"type\":\"hello\"}"] {
+            stream.extend(frame(body));
+        }
+        let mut r = stream.as_slice();
+        for _ in 0..5 {
+            assert_eq!(read_message(&mut r), Some(Value::Null));
+        }
+        assert_eq!(read_message(&mut r).unwrap()["type"], "hello", "the next message is read whole");
+        assert!(read_message(&mut r).is_none());
+        // A bad request is answered as one, even with Keylo's own origin.
+        assert_eq!(handle(&ours(), "x", Value::Null)["ok"], false);
+    }
+
+    // Attack: a huge line inside an accepted message (a big string field). Defense: the message is
+    // read once, up to the 1 MiB limit, and a request the host answers itself stays bounded.
+    #[test]
+    fn a_huge_field_within_the_limit_is_handled() {
+        let big = "a".repeat(MAX_MESSAGE - 64);
+        let body = serde_json::to_vec(&json!({ "type": "generate", "rules": big })).unwrap();
+        assert!(body.len() <= MAX_MESSAGE);
+        let msg = read_message(&mut frame(&body).as_slice()).unwrap();
+        let r = handle(&ours(), "x", msg);
+        assert!(r["password"].as_str().is_some_and(|p| (8..=128).contains(&p.len())));
+    }
+
+    // Attack: absurd generator settings (lengths in the billions, negative or fractional). Defense:
+    // clamped, so the host answers fast with a bounded password.
+    #[test]
+    fn absurd_generator_settings_are_clamped() {
+        for req in [
+            json!({ "type": "generate", "length": u64::MAX }),
+            json!({ "type": "generate", "length": -5 }),
+            json!({ "type": "generate", "length": 1.5e300 }),
+            json!({ "type": "generate", "length": "999999999" }),
+            json!({ "type": "generate", "minLength": u64::MAX, "maxLength": 1 }),
+            json!({ "type": "generate", "minLength": 4_000_000_000u64 }),
+            json!({ "type": "generate", "rules": "minlength: 99999999; maxlength: 99999999; required: [-]" }),
+        ] {
+            let r = handle(&ours(), "x", req.clone());
+            let p = r["password"].as_str().unwrap_or_else(|| panic!("{req}"));
+            assert!(!p.is_empty() && p.len() <= 1024, "{req}: {}", p.len());
+        }
+    }
+
+    // Attack: a program that starts the host for another extension, or with a forged origin, and
+    // sends every request type. Defense: every one is refused here, before anything is forwarded to
+    // the Keylo app (the refusal is the host's own, not "Keylo isn't open").
+    #[test]
+    fn a_forged_origin_gets_nothing_for_any_request() {
+        let id = browser::CHROME_EXTENSION_ID;
+        let forged = [
+            "chrome-extension://abcdefghijklmnopabcdefghijklmnop/".to_string(),
+            format!("chrome-extension://{id}.evil/"),
+            format!("chrome-extension://{}/", id.to_uppercase()),
+            format!("chrome-extension://{id}/x"),
+            browser::SAFARI_ORIGIN.to_string() + " ",
+            "evil@keylo.dev".to_string(),
+            String::new(),
+        ];
+        for origin in &forged {
+            for kind in ["hello", "generate", "open", "status", "link", "link-poll", "unlock", "logins", "fill", "search", "copy", "draft", "consent", "passkey-get", "nope"] {
+                let r = handle(origin, "Google Chrome", json!({ "type": kind, "token": "kyb_x", "url": "https://example.com/" }));
+                assert_eq!(r["ok"], false, "{origin} {kind}");
+                assert!(r.get("password").is_none() && r.get("version").is_none(), "{origin} {kind}");
+                assert_eq!(r["error"], "Keylo talks only to its own extension.", "{origin} {kind}");
+            }
+        }
+        // And from arguments: a forged origin never becomes the caller.
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        for a in [args(&["chrome-extension://abcdefghijklmnopabcdefghijklmnop/"]), args(&["x.json", "evil@example.com"])] {
+            assert!(!caller(&a).is_some_and(|o| browser::is_keylo_extension(&o)), "{a:?}");
+        }
+    }
+
+    // Attack: a request that tries to name its own origin or browser inside the message. Defense:
+    // the forwarded line carries the host's origin; a field in the request can't replace it.
+    #[test]
+    fn a_request_cannot_rename_its_origin() {
+        let request = json!({ "type": "fill", "origin": "chrome-extension://abcdefghijklmnopabcdefghijklmnop/", "browser": "Keylo" });
+        let line = HostRequest { origin: ours(), browser: "Google Chrome".into(), request }.line();
+        let parsed = HostRequest::parse(line.strip_prefix(browser::HOST_PREFIX).unwrap()).unwrap();
+        assert_eq!(parsed.origin, ours());
+        assert_eq!(parsed.browser, "Google Chrome");
+        // And the other way: a request from another extension stays refused even if it names Keylo's.
+        let request = json!({ "type": "fill", "origin": ours() });
+        let line = HostRequest { origin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop/".into(), browser: "x".into(), request }.line();
+        assert!(HostRequest::parse(line.strip_prefix(browser::HOST_PREFIX).unwrap()).is_err());
+    }
+
+    // Attack: a reply carrying a forged length or extra bytes on stdout. Defense: each reply is one
+    // frame whose length is exactly its body.
+    #[test]
+    fn replies_are_exact_frames() {
+        let mut out = Vec::new();
+        write_message(&mut out, &json!({ "text": "\u{0}\n\r\u{ffff}".repeat(1000) })).unwrap();
+        let len = u32::from_ne_bytes(out[..4].try_into().unwrap()) as usize;
+        assert_eq!(len, out.len() - 4);
+        assert!(serde_json::from_slice::<Value>(&out[4..]).is_ok());
+    }
+}

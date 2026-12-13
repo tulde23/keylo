@@ -336,10 +336,10 @@ impl CategoryCatalog {
         let mut found = None;
         let mut node = Some(category.to_string());
         while let Some(n) = node {
-            if let Some(k) = self.key(&n) {
-                if self.entries[&k].app_only {
-                    found = Some(Ok(k));
-                }
+            // Every entry spelled like this folder counts: a second spelling (`Bank` beside `bank`)
+            // can't hide the first one's setting.
+            if let Some(k) = self.entries.iter().find(|(k, m)| eq_ic(k, &n) && m.app_only).map(|(k, _)| k.clone()) {
+                found = Some(Ok(k));
             }
             node = crate::category::parent(&n).map(str::to_string);
         }
@@ -421,7 +421,9 @@ impl CategoryCatalog {
         let mut eff: Vec<String> = Vec::new();
         let mut node = Some(category.to_string());
         while let Some(n) = node {
-            if let Some(meta) = self.meta_of(&n) {
+            // Every entry spelled like this folder (`PROD` beside `prod`, which a hand edit can add
+            // without touching what's signed) contributes its rules: an empty twin can't hide them.
+            for meta in self.entries.iter().filter(|(k, _)| eq_ic(k, &n)).map(|(_, m)| m) {
                 for r in pick(meta) {
                     if !eff.iter().any(|e| eq_ic(e, r)) {
                         eff.push(r.clone());

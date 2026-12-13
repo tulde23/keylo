@@ -29,7 +29,8 @@ You've saved your database login in Keylo as `prod-db`. You ask Claude Code to r
 3. **Keylo checks the agent's access key.** If `prod-db` isn't covered, Keylo asks you first.
 4. **Keylo runs the command** with the value in `DATABASE_URL`. If the value shows up in the output,
    Keylo replaces it with `[keylo:prod-db]` before the agent sees it.
-5. **Keylo records the use** in the activity log.
+5. **Keylo records the use** in the activity log. A request Keylo refuses (you said no, or a rule
+   doesn't allow it) is recorded too.
 
 <figure class="diagram" data-diagram="agents-flow">
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 384" role="img" aria-label="The agent finds prod-db by name, asks Keylo to run npm run migrate with DATABASE_URL set from it; Keylo checks the key, starts the command with the value, and returns the output with the value replaced by [keylo:prod-db]. The use is logged.">

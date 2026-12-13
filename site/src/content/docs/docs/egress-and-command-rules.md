@@ -72,7 +72,8 @@ How a request is matched:
   name in it (`https://user@host/`) is refused.
 - **Paths are whole segments.** `api.github.com/repos` covers `/repos` and `/repos/my-org`, not
   `/reposX`. `/./` and `/../` are resolved first, so `/repos/../admin` is `/admin`. A path rule
-  refuses an encoded slash (`%2F`), which a server could read as a different path.
+  refuses what a server could read as a different path: an encoded slash (`%2F`), a dot segment
+  with a `;` after it (`..;`), and a double-encoded character (`%252e`).
 - **HTTPS only.** A secret is sent over `https://`. Plain `http://` works only to this computer
   (`localhost`, `127.0.0.1`, `::1`), with or without rules.
 - **Ports 443 and 80.** A rule without a port allows only the usual web ports. Add the port for
@@ -115,7 +116,7 @@ Keylo also makes sure it's the real program:
   and an agent's request is refused until you do.
 - **No planted copies.** A copy in a folder you can write that comes before the real one on your
   PATH is refused. On Windows, a real program (`.exe`) wins over a script with the same name (`.cmd`,
-  `.bat`) unless the command names the script.
+  `.bat`) unless the command names the script, and naming it doesn't hide a planted copy.
 - **No options that run something else.** Some options make a program run another program, which
   would get the secret too. Keylo refuses them: git's `-c`, `--upload-pack` and aliases, ssh's
   `-o ProxyCommand`, npm's `--script-shell`, and others. git runs without hooks, and npm without

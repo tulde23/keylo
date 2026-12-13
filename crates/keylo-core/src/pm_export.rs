@@ -365,3 +365,42 @@ mod tests {
         assert_eq!(ExportFormat::parse("xml"), None);
     }
 }
+
+/// Adversarial tests: what's in the vault may have come from someone else (an import, a sync), and
+/// the export is opened by other apps.
+#[cfg(test)]
+mod bad_actor {
+    use super::*;
+    use crate::secrets::SecretDraft;
+    use crate::testing;
+
+    // Attack: names, usernames and values holding quotes, commas and CR/LF, to add rows or columns to
+    // the export (CSV structure injection). Defense: every field is quoted as needed, so the file
+    // reads back with one row per secret and every value exactly as stored.
+    #[test]
+    fn quotes_commas_and_newlines_cant_add_rows_or_columns() {
+        let dir = testing::setup();
+        let store = SecretStore::new(Some(&dir), Some(&testing::prefix()));
+        let tricky = [("a\",\"b", "pw\",injected,\"x"), ("line", "one\r\ntwo,\"three\""), ("comma, name", "p,w")];
+        for (name, value) in tricky {
+            let draft = SecretDraft { name: name.into(), value: Zeroizing::new(value.as_bytes().to_vec()), username: Some("u\",x".into()), ..Default::default() };
+            store.save(&draft, None).unwrap();
+        }
+        let types = SecretTypeCatalog::in_dir(&dir);
+        for format in [ExportFormat::Bitwarden, ExportFormat::Browser] {
+            let path = dir.join("out.csv");
+            let r = export(&path, format, None, &store, &types).unwrap();
+            let mut reader = csv::ReaderBuilder::new().from_path(&path).unwrap();
+            let width = reader.headers().unwrap().len();
+            let rows: Vec<csv::StringRecord> = reader.records().map(|r| r.unwrap()).collect();
+            assert_eq!(rows.len(), r.exported, "{format:?}");
+            assert!(rows.iter().all(|row| row.len() == width), "{format:?}");
+            let name_col = if format == ExportFormat::Bitwarden { 3 } else { 0 };
+            for (name, _) in tricky.iter().filter(|(_, v)| format == ExportFormat::Bitwarden || !v.contains('\n')) {
+                assert!(rows.iter().any(|row| &row[name_col] == *name), "{format:?} {name}");
+            }
+            let all: Vec<&str> = rows.iter().flat_map(|row| row.iter()).collect();
+            assert!(all.contains(&"pw\",injected,\"x"), "{format:?}: the value comes back whole");
+        }
+    }
+}

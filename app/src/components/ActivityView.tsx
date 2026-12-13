@@ -39,6 +39,7 @@ interface Entry {
 
 const VERBS: Record<string, string> = {
   get: "Used", fill: "Filled in your browser", run: "Ran a command with", call: "Called an API with",
+  "refused run": "Refused a command with", "refused call": "Refused an API call with",
   add: "Added", update: "Edited", delete: "Deleted", move: "Moved", import: "Imported", restore: "Restored",
   "sync-apply": "Synced", "policy-update": "Changed the rules of", "policy-accept": "Accepted the rules of",
   "policy-discard": "Discarded an outside change to", "policy-sandbox": "Changed sandbox profiles",
@@ -464,7 +465,7 @@ function Row({ e, actions, onSecret, onActor, showDate }: { e: Entry; actions: A
         <dl className="activity-detail small-text">
           <dt>When</dt><dd>{d.toLocaleString([], { dateStyle: "full", timeStyle: "medium" })}</dd>
           <dt>Device</dt><dd>{e.row.device ? `${e.row.device.name}${e.row.device.removed ? " (removed from sync; its entries stay)" : ""}` : "This device"}</dd>
-          <dt>{e.change ? "By" : "Allowed by"}</dt><dd>{e.row.via}{e.row.key ? ` (key '${e.row.key}')` : ""}</dd>
+          <dt>{e.change ? "By" : e.row.operation.startsWith("refused") ? "Why" : "Allowed by"}</dt><dd>{e.row.via}{e.row.key ? ` (key '${e.row.key}')` : ""}</dd>
           {e.change && e.row.count != null && (
             <><dt>How many</dt><dd>{e.row.count}{Object.keys(e.row.counts).length > 0 && ` (${Object.entries(e.row.counts).map(([o, n]) => `${n} ${VERBS[o]?.toLowerCase() ?? o}`).join(", ")})`}{e.row.topFolders.length > 0 && ` in ${e.row.topFolders.join(", ")}`}</dd></>
           )}

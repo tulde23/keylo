@@ -137,6 +137,22 @@ impl AccessGate {
         }
     }
 
+    /// A gate keeping its session files in `dir`, for tests (`sealed`: a sandboxed process's gate).
+    #[cfg(test)]
+    pub(crate) fn in_dir(config: &KeyloConfig, dir: &std::path::Path, sealed: bool) -> Self {
+        AccessGate {
+            mode: config.hello,
+            session_minutes: config.session_minutes,
+            session_path: dir.join("session.bin"),
+            window_minutes: config.change_window_minutes,
+            window_path: dir.join("change-window.bin"),
+            approve: crate::policy::authorize,
+            browse_unlocked: false,
+            sealed,
+            agent: None,
+        }
+    }
+
     /// Whether this process is a sealed (sandboxed) context.
     pub fn is_sealed(&self) -> bool {
         self.sealed

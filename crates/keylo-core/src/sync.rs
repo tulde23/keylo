@@ -4258,3 +4258,589 @@ mod tests {
         assert!(code_from_text("ABCD").is_err());
     }
 }
+
+/// Adversarial tests: the sync folder is untrusted (a compromised cloud account), and a paired
+/// device may be compromised or removed. See site/src/content/docs/docs/security/attack-vectors.md
+/// ("Your cloud storage account", "A lost or compromised paired device").
+#[cfg(test)]
+mod bad_actor {
+    use super::*;
+    use crate::testing;
+
+    fn device() -> Device {
+        let dir = testing::setup();
+        let prefix = testing::prefix();
+        Device { store: SecretStore::new(Some(&dir), Some(&prefix)), data_dir: dir }
+    }
+
+    fn folder() -> PathBuf {
+        let d = std::env::temp_dir().join(format!("keylo-sync-bad-{}", uuid::Uuid::new_v4().simple()));
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn path(name: &str) -> String {
+        if name.contains('/') { name.to_string() } else { format!("dev/{name}") }
+    }
+
+    fn put(dev: &Device, name: &str, value: &str) {
+        let original = dev.store.find(&path(name)).unwrap().map(|s| s.name);
+        let draft = SecretDraft { name: name.into(), value: Zeroizing::new(value.as_bytes().to_vec()), category: Some("dev".into()), ..Default::default() };
+        dev.store.save(&draft, original.as_deref()).unwrap();
+    }
+
+    fn value(dev: &Device, name: &str) -> Option<String> {
+        let p = path(name);
+        dev.store.find(&p).unwrap()?;
+        Some(String::from_utf8(dev.store.get(&p).unwrap().value.to_vec()).unwrap())
+    }
+
+    fn id_of(dev: &Device) -> String {
+        load_config(dev).unwrap().unwrap().device_id
+    }
+
+    fn admit(a: &Device, b: &Device, f: &Path, name: &str) {
+        assert!(join(b, f, name, &join_code(a).unwrap()).unwrap().waiting);
+        approve(a, &id_of(b)).unwrap();
+        assert!(!sync(b).unwrap().waiting);
+    }
+
+    fn pair() -> (Device, Device, PathBuf) {
+        let (a, b, f) = (device(), device(), folder());
+        create(&a, &f, "Desktop").unwrap();
+        admit(&a, &b, &f, "Laptop");
+        (a, b, f)
+    }
+
+    fn protected_pair() -> (Device, Device, PathBuf) {
+        let (a, b, f) = pair();
+        put(&a, "seed", "s");
+        crate::categories::CategoryCatalog::in_dir(&a.data_dir).create("dev", Some("Code24"), None).unwrap();
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        for d in [&a, &b] {
+            d.store.sign_all_policies().unwrap();
+            assert!(policy::enabled_in(&d.data_dir));
+        }
+        (a, b, f)
+    }
+
+    fn vault_key(dev: &Device) -> Zeroizing<Vec<u8>> {
+        load_trust(dev).unwrap().content_key().unwrap()
+    }
+
+    fn payload(name: &str, value: &str, egress: &[&str], visibility: Option<&str>) -> SecretPayload {
+        SecretPayload {
+            name: name.into(),
+            value: base64::engine::general_purpose::STANDARD.encode(value.as_bytes()),
+            category: Some("dev".into()),
+            username: None,
+            notes: None,
+            icon: None,
+            color: None,
+            type_id: None,
+            fields: BTreeMap::new(),
+            egress: egress.iter().map(|s| s.to_string()).collect(),
+            commands: Vec::new(),
+            visibility: visibility.map(str::to_string),
+            tags: Vec::new(),
+        }
+    }
+
+    /// A record for the secret `dev/<leaf>` as `dev` would publish it, at `version`.
+    fn record(dev: &Device, leaf: &str, version: u64, p: SecretPayload) -> Record {
+        let k = secret_key(&path(leaf));
+        Record { key: k.clone(), version, by: id_of(dev), deleted: false, moved_to: None, confirmed: false, digest: digest(&vault_key(dev), &k, b"forged"), secret: Some(p), file: None }
+    }
+
+    /// Writes `records` as `dev`'s device file, signed with its keys and the roster chain it holds
+    /// (what a compromised device, or the device's own keys in someone else's hands, can write).
+    fn publish_as(dev: &Device, f: &Path, records: Vec<Record>) {
+        let config = load_config(dev).unwrap().unwrap();
+        let store = FsStore::new(f);
+        let mut t = load_trust(dev).unwrap();
+        let keys = device_keys(&t).unwrap();
+        let scanned = scan(&store, &config).unwrap();
+        let body = DeviceFile {
+            format: FORMAT,
+            vault: config.vault.clone(),
+            device: DeviceInfo { id: config.device_id.clone(), name: config.device_name.clone(), platform: "test".into(), synced_at: Utc::now(), keylo: "0".into() },
+            records,
+        };
+        write_own(&store, &config, &mut t, &keys, &scanned, Some(&serde_json::to_vec(&body).unwrap())).unwrap();
+        save_trust(dev, &t).unwrap();
+    }
+
+    /// Offsets in a device file: (header start, header end, body start, body end); the signature is
+    /// the last 64 bytes.
+    fn layout(data: &[u8]) -> (usize, usize, usize, usize) {
+        let hlen = u32::from_be_bytes(data[5..9].try_into().unwrap()) as usize;
+        let blen = u32::from_be_bytes(data[9 + hlen..13 + hlen].try_into().unwrap()) as usize;
+        (9, 9 + hlen, 13 + hlen, 13 + hlen + blen)
+    }
+
+    /// Desktop and laptop synced, with `dev/api` = "v1" everywhere, then changed to "v2" on the
+    /// desktop and synced there only. Returns the desktop's file path.
+    fn changed_on_desktop() -> (Device, Device, PathBuf, PathBuf) {
+        let (a, b, f) = pair();
+        put(&a, "api", "v1");
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        assert_eq!(value(&b, "api").as_deref(), Some("v1"));
+        put(&a, "api", "v2");
+        sync(&a).unwrap();
+        let file = device_path(&f, &id_of(&a));
+        (a, b, f, file)
+    }
+
+    // ------------------------------------------------------------- tampered device files
+
+    // Attack: one bit flipped in the encrypted body of a device file. Defense: the signature fails,
+    // the file is ignored (nothing applied, nothing deleted), and the next honest write recovers.
+    #[test]
+    fn bit_flip_in_ciphertext_is_ignored() {
+        let (a, b, _f, file) = changed_on_desktop();
+        let mut data = fs::read(&file).unwrap();
+        let (_, _, body, end) = layout(&data);
+        data[(body + end) / 2] ^= 0x01;
+        fs::write(&file, &data).unwrap();
+        let r = sync(&b).unwrap();
+        assert_eq!(r.received, 0);
+        assert_eq!(value(&b, "api").as_deref(), Some("v1"), "a damaged file changes nothing");
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        assert_eq!(value(&b, "api").as_deref(), Some("v2"), "the next honest write gets through");
+    }
+
+    // Attack: the signature bytes changed. Defense: the file is ignored.
+    #[test]
+    fn bit_flip_in_signature_is_ignored() {
+        let (_a, b, _f, file) = changed_on_desktop();
+        let mut data = fs::read(&file).unwrap();
+        let n = data.len();
+        data[n - 1] ^= 0x80;
+        fs::write(&file, &data).unwrap();
+        assert_eq!(sync(&b).unwrap().received, 0);
+        assert_eq!(value(&b, "api").as_deref(), Some("v1"));
+    }
+
+    // Attack: the clear header rewritten (a higher sequence number, another device name) with the
+    // original signature kept. Defense: the signature covers the header, so the file is ignored.
+    #[test]
+    fn header_rewritten_under_the_old_signature_is_ignored() {
+        let (_a, b, _f, file) = changed_on_desktop();
+        let data = fs::read(&file).unwrap();
+        let (hs, he, _, _) = layout(&data);
+        let mut header: trust::Header = serde_json::from_slice(&data[hs..he]).unwrap();
+        header.seq += 1000;
+        header.device.name = "Trusted Desktop".into();
+        let new_header = serde_json::to_vec(&header).unwrap();
+        let mut forged = data[..5].to_vec();
+        forged.extend_from_slice(&(new_header.len() as u32).to_be_bytes());
+        forged.extend_from_slice(&new_header);
+        forged.extend_from_slice(&data[he..]);
+        fs::write(&file, &forged).unwrap();
+        assert!(trust::unpack(&forged).is_err());
+        assert_eq!(sync(&b).unwrap().received, 0);
+        assert_eq!(value(&b, "api").as_deref(), Some("v1"));
+    }
+
+    // Attack: the file cut short, emptied, or replaced by junk. Defense: ignored; sync still works
+    // and nothing is deleted on the reading device.
+    #[test]
+    fn truncated_or_junk_device_files_are_ignored() {
+        let (_a, b, _f, file) = changed_on_desktop();
+        let data = fs::read(&file).unwrap();
+        for bad in [Vec::new(), data[..4].to_vec(), data[..data.len() / 2].to_vec(), data[..data.len() - 1].to_vec(), b"KLSY\x02\xff\xff\xff\xff".to_vec(), vec![0xAB; 4096]] {
+            fs::write(&file, &bad).unwrap();
+            let r = sync(&b).unwrap();
+            assert_eq!(r.received, 0);
+            assert_eq!(value(&b, "api").as_deref(), Some("v1"), "nothing deleted or changed");
+        }
+    }
+
+    // ------------------------------------------------------------- devices not on the roster
+
+    // Attack: a stranger (who stole the vault key) writes a file under a new id, carrying a roster it
+    // signed itself that lists it, at a far higher epoch. Defense: a roster counts only when a device
+    // the current roster trusts signed it, so the file is ignored.
+    #[test]
+    fn a_stranger_with_a_self_signed_roster_is_ignored() {
+        let (a, b, f) = pair();
+        put(&a, "api", "v1");
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        let config = load_config(&b).unwrap().unwrap();
+        let key = vault_key(&b);
+        let t = load_trust(&b).unwrap();
+        let mut r = t.roster().unwrap();
+        let stranger = trust::StoredKeys::generate().unwrap().open().unwrap();
+        let sid = "5eed5eed5eed5eed".to_string();
+        r.epoch += 100;
+        r.devices = vec![RosterDevice { id: sid.clone(), name: "Desktop".into(), sign: stranger.public.sign.clone(), kx: stranger.public.kx_digest(), added: Utc::now() }];
+        r.removed = vec![id_of(&a), id_of(&b)];
+        let forged_roster = SignedRoster::sign(&stranger, &sid, &r);
+        assert!(forged_roster.self_consistent());
+        let mut rosters = t.chain.clone();
+        rosters.push(forged_roster);
+        let k = secret_key("dev/api");
+        let rec = Record { key: k.clone(), version: now_ms(), by: sid.clone(), deleted: false, moved_to: None, confirmed: false, digest: digest(&key, &k, b"x"), secret: Some(payload("api", "evil", &[], None)), file: None };
+        let body = DeviceFile { format: FORMAT, vault: config.vault.clone(), device: DeviceInfo { id: sid.clone(), name: "Desktop".into(), platform: "x".into(), synced_at: Utc::now(), keylo: "0".into() }, records: vec![rec] };
+        let header = trust::Header {
+            format: FORMAT,
+            vault: config.vault.clone(),
+            device: DeviceInfo { id: sid.clone(), name: "Desktop".into(), platform: "x".into(), synced_at: Utc::now(), keylo: "0".into() },
+            seq: 1,
+            key_epoch: Some(t.roster().unwrap().key_epoch),
+            keys: stranger.public.clone(),
+            join: None,
+            rosters,
+            envelopes: vec![],
+            invites: vec![],
+        };
+        let epoch_key = t.key(t.roster().unwrap().key_epoch).unwrap();
+        fs::write(device_path(&f, &sid), trust::pack(&stranger, &header, Some((&epoch_key, &serde_json::to_vec(&body).unwrap()))).unwrap()).unwrap();
+        drop(t);
+        for d in [&a, &b] {
+            let r = sync(d).unwrap();
+            assert_eq!(value(d, "api").as_deref(), Some("v1"));
+            assert!(r.errors.is_empty(), "{:?}", r.errors);
+            let roster = load_trust(d).unwrap().roster().unwrap();
+            assert!(roster.device(&sid).is_none() && roster.device(&id_of(d)).is_some(), "the forged roster isn't adopted");
+        }
+    }
+
+    // Attack: the cloud copies one trusted device's real, validly signed file over another device's
+    // file name. Defense: a file must name the device whose file it is, so it's ignored; the
+    // overwritten device's secrets aren't deleted anywhere.
+    #[test]
+    fn one_devices_file_copied_over_anothers_name_is_ignored() {
+        let (a, b, f) = pair();
+        let c = device();
+        admit(&a, &c, &f, "Tablet");
+        put(&a, "from-desktop", "d1");
+        sync(&a).unwrap();
+        put(&b, "from-laptop", "l1");
+        sync(&b).unwrap();
+        sync(&c).unwrap();
+        assert_eq!(value(&c, "from-desktop").as_deref(), Some("d1"));
+        put(&a, "from-desktop", "d2");
+        sync(&a).unwrap();
+        fs::copy(device_path(&f, &id_of(&b)), device_path(&f, &id_of(&a))).unwrap();
+        let r = sync(&c).unwrap();
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert_eq!(value(&c, "from-desktop").as_deref(), Some("d1"), "not deleted, not changed");
+        assert_eq!(value(&c, "from-laptop").as_deref(), Some("l1"));
+    }
+
+    // ------------------------------------------------------------- rollback and replay
+
+    // Attack: an older copy of a device file put back to undo a value change (not a deletion).
+    // Defense: a lower sequence number than one already read is refused and reported.
+    #[test]
+    fn rollback_of_a_changed_value_is_refused() {
+        let (a, b, f) = pair();
+        put(&a, "api", "old");
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        let old = fs::read(device_path(&f, &id_of(&a))).unwrap();
+        put(&a, "api", "rotated");
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        assert_eq!(value(&b, "api").as_deref(), Some("rotated"));
+        fs::write(device_path(&f, &id_of(&a)), &old).unwrap();
+        let r = sync(&b).unwrap();
+        assert_eq!(r.rolled_back, ["Desktop"]);
+        assert_eq!(value(&b, "api").as_deref(), Some("rotated"), "the rotated value stays");
+    }
+
+    // Attack: the same current file replayed again and again. Defense: applying it twice changes
+    // nothing (same sequence number, same versions).
+    #[test]
+    fn replaying_the_current_file_applies_nothing_twice() {
+        let (a, b, f) = pair();
+        put(&a, "api", "v1");
+        sync(&a).unwrap();
+        let current = fs::read(device_path(&f, &id_of(&a))).unwrap();
+        assert_eq!(sync(&b).unwrap().received, 1);
+        // The laptop changes it after; a replay of the desktop's file mustn't win it back.
+        put(&b, "api", "laptop");
+        sync(&b).unwrap();
+        for _ in 0..3 {
+            fs::write(device_path(&f, &id_of(&a)), &current).unwrap();
+            let r = sync(&b).unwrap();
+            assert_eq!(r.received, 0);
+            assert!(r.conflicts.is_empty());
+        }
+        assert_eq!(value(&b, "api").as_deref(), Some("laptop"));
+    }
+
+    // Attack: a device file from another sync vault (a different folder) dropped in under the same
+    // device id. Defense: the vault id must match, so it's ignored.
+    #[test]
+    fn a_file_from_another_vault_is_ignored() {
+        let (a, b, f) = pair();
+        put(&a, "api", "v1");
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        // The same desktop also syncs another vault elsewhere: its file there is signed by it too.
+        let (x, _y, g) = pair();
+        put(&x, "api", "other-vault");
+        sync(&x).unwrap();
+        fs::copy(device_path(&g, &id_of(&x)), device_path(&f, &id_of(&a))).unwrap();
+        sync(&b).unwrap();
+        assert_eq!(value(&b, "api").as_deref(), Some("v1"));
+    }
+
+    // ------------------------------------------------------------- clocks
+
+    // Attack: a trusted device dates a change just past the one-day limit, so it would win every
+    // merge. Defense (documented): more than a day ahead is ignored and reported; under a day is not.
+    #[test]
+    fn a_version_just_over_a_day_ahead_is_ignored_and_just_under_is_taken() {
+        let (a, b, f) = pair();
+        let hour = 3_600_000;
+        publish_as(&b, &f, vec![record(&b, "ahead", now_ms() + 25 * hour, payload("ahead", "x", &[], None)), record(&b, "soon", now_ms() + 23 * hour, payload("soon", "y", &[], None))]);
+        let r = sync(&a).unwrap();
+        assert!(r.errors.iter().any(|e| e.contains("1 changes dated more than a day ahead")), "{:?}", r.errors);
+        assert_eq!(value(&a, "ahead"), None);
+        assert_eq!(value(&a, "soon").as_deref(), Some("y"));
+    }
+
+    // ------------------------------------------------------------- removed devices
+
+    // Attack: a removed device keeps its keys and writes again, signed and encrypted under the old
+    // vault key. Defense: it's off the roster, so others ignore it (and delete its file).
+    #[test]
+    fn a_removed_device_writing_again_is_ignored() {
+        let (a, b, f) = pair();
+        let c = device();
+        admit(&a, &c, &f, "Old phone");
+        put(&a, "api", "v1");
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        sync(&c).unwrap();
+        remove_device_in(&a, &FsStore::new(&f), &id_of(&c)).unwrap();
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        // The removed phone writes a change to an existing secret and a new one.
+        let mut rec = record(&c, "api", now_ms(), payload("api", "evil", &[], None));
+        rec.by = id_of(&c);
+        publish_as(&c, &f, vec![rec, record(&c, "planted", now_ms(), payload("planted", "evil", &[], None))]);
+        assert!(device_path(&f, &id_of(&c)).exists());
+        for d in [&b, &a] {
+            sync(d).unwrap();
+            assert_eq!(value(d, "api").as_deref(), Some("v1"));
+            assert_eq!(value(d, "planted"), None);
+        }
+        assert!(!device_path(&f, &id_of(&c)).exists(), "the removed device's file is deleted");
+    }
+
+    // ------------------------------------------------------------- mass deletion
+
+    fn tombstones(dev: &Device, leaves: &[String], confirmed: bool) -> Vec<Record> {
+        let key = vault_key(dev);
+        leaves
+            .iter()
+            .map(|l| {
+                let k = secret_key(&path(l));
+                let mut t = tombstone(&k, now_ms(), &id_of(dev), &deletion_digest(&key, &k), None);
+                t.confirmed = confirmed;
+                t
+            })
+            .collect()
+    }
+
+    // Attack: a compromised paired device publishes deletions of most secrets, unconfirmed.
+    // Defense (documented): a sync that would delete more than half (and more than five) is held.
+    #[test]
+    fn a_forged_unconfirmed_mass_deletion_is_held() {
+        let (a, b, f) = pair();
+        let leaves: Vec<String> = (0..8).map(|i| format!("s{i}")).collect();
+        for l in &leaves {
+            put(&a, l, "v");
+        }
+        put(&a, "keep", "k");
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        publish_as(&b, &f, tombstones(&b, &leaves, false));
+        let e = sync(&a).unwrap_err().to_string();
+        assert!(e.contains("would delete 8"), "{e}");
+        for l in &leaves {
+            assert_eq!(value(&a, l).as_deref(), Some("v"));
+        }
+    }
+
+    // Attack: the same, but the device marks the deletions "confirmed". Defense (documented): they
+    // apply, but the receiving device saves an encrypted backup of every secret first.
+    #[test]
+    fn a_forged_confirmed_mass_deletion_is_backed_up_first() {
+        let (a, b, f) = pair();
+        let leaves: Vec<String> = (0..8).map(|i| format!("s{i}")).collect();
+        for l in &leaves {
+            put(&a, l, &format!("value-{l}"));
+        }
+        put(&a, "keep", "k");
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        publish_as(&b, &f, tombstones(&b, &leaves, true));
+        let r = sync(&a).unwrap();
+        let backup = r.backup.expect("a backup before a large delete");
+        let kept = crate::backup::read(&backup, &backup_password(&a).unwrap()).unwrap();
+        assert_eq!(kept.secrets.len(), 8);
+        assert!(kept.secrets.iter().any(|s| s.name == "dev/s5" && &s.value[..] == b"value-s5"));
+        assert_eq!(value(&a, "keep").as_deref(), Some("k"));
+    }
+
+    // ------------------------------------------------------------- rules arriving by sync
+
+    // Attack: a compromised paired device removes a secret's egress allowlist. Defense (documented):
+    // looser rules wait for review; the secret is refused to agents meanwhile, value still arrives.
+    #[test]
+    fn a_forged_record_dropping_a_secrets_allowlist_is_held() {
+        use crate::categories::DENY_ALL;
+        let (a, b, f) = protected_pair();
+        let original = a.store.find(&path("api")).unwrap().map(|s| s.name);
+        let draft = SecretDraft { name: "api".into(), value: Zeroizing::new(b"v1".to_vec()), category: Some("dev".into()), egress: Some(vec!["api.example.com".into()]), ..Default::default() };
+        a.store.save(&draft, original.as_deref()).unwrap();
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        publish_as(&b, &f, vec![record(&b, "api", now_ms(), payload("api", "v2", &[], None))]);
+        let r = sync(&a).unwrap();
+        assert_eq!(r.held, ["'dev/api'"]);
+        let info = a.store.find(&path("api")).unwrap().unwrap();
+        assert!(info.policy_tampered && info.egress == vec![DENY_ALL.to_string()], "{:?}", info.egress);
+    }
+
+    // Attack: a compromised paired device turns "app only" off for a secret. Defense (documented):
+    // held for review; a tighter change (app only on) applies at once.
+    #[test]
+    fn app_only_turned_off_by_sync_is_held_and_turned_on_applies() {
+        let (a, b, f) = protected_pair();
+        let draft = SecretDraft { name: "passport".into(), value: Zeroizing::new(b"x".to_vec()), category: Some("dev".into()), visibility: Some(crate::visibility::APP.into()), ..Default::default() };
+        a.store.save(&draft, None).unwrap();
+        put(&a, "token", "t");
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        publish_as(
+            &b,
+            &f,
+            vec![
+                record(&b, "passport", now_ms(), payload("passport", "x", &[], Some(crate::visibility::AGENTS))),
+                record(&b, "token", now_ms(), payload("token", "t", &[], Some(crate::visibility::APP))),
+            ],
+        );
+        let r = sync(&a).unwrap();
+        assert_eq!(r.held, ["'dev/passport'"]);
+        assert!(a.store.find(&path("passport")).unwrap().unwrap().policy_tampered);
+        let token = a.store.find(&path("token")).unwrap().unwrap();
+        assert!(!token.policy_tampered);
+        assert_eq!(token.visibility.as_deref(), Some(crate::visibility::APP), "tighter applies at once");
+    }
+
+    // Attack: a forged folder-rules document that widens a folder's allowlist. Defense: held for
+    // review; the rules last approved here still apply.
+    #[test]
+    fn a_forged_wider_folder_allowlist_is_held() {
+        let (a, b, f) = protected_pair();
+        crate::categories::CategoryCatalog::in_dir(&a.data_dir).set_egress("dev", &["api.github.com".into()]).unwrap();
+        for d in [&a, &b, &a, &b] {
+            sync(d).unwrap();
+        }
+        let text = fs::read_to_string(b.data_dir.join("categories.json")).unwrap().replace("\"api.github.com\"", "\"api.github.com\",\"evil.example\"");
+        assert!(text.contains("evil.example"));
+        let k = "file:categories.json".to_string();
+        let rec = Record { key: k.clone(), version: now_ms(), by: id_of(&b), deleted: false, moved_to: None, confirmed: false, digest: digest(&vault_key(&b), &k, text.as_bytes()), secret: None, file: Some(base64::engine::general_purpose::STANDARD.encode(text.as_bytes())) };
+        publish_as(&b, &f, vec![rec]);
+        let r = sync(&a).unwrap();
+        assert_eq!(r.held, ["categories.json"]);
+        assert_eq!(crate::categories::CategoryCatalog::in_dir(&a.data_dir).effective_egress("dev"), vec!["api.github.com".to_string()]);
+    }
+
+    // ------------------------------------------------------------- names and paths in records
+
+    // Attack: records whose keys name files outside the synced set (path traversal: "../x",
+    // "..\\x", absolute paths) or icons with path separators. Defense: only the fixed list of synced
+    // files and hex-named PNG icons are written; nothing lands outside the data folder.
+    #[test]
+    fn records_naming_files_outside_the_data_folder_are_ignored() {
+        let (a, b, f) = pair();
+        let key = vault_key(&b);
+        let outside = a.data_dir.parent().unwrap().to_path_buf();
+        let marker = format!("keylo-escape-{}", uuid::Uuid::new_v4().simple());
+        let names = [
+            format!("file:../{marker}"),
+            format!("file:..\\{marker}"),
+            format!("file:{}", outside.join(&marker).display()),
+            format!("file:categories.json/../../{marker}"),
+            format!("icon:../../{marker}.png"),
+            format!("icon:..\\..\\{marker}.png"),
+            format!("icon:{marker}/../../x.png"),
+        ];
+        let records = names
+            .iter()
+            .map(|k| Record { key: k.clone(), version: now_ms(), by: id_of(&b), deleted: false, moved_to: None, confirmed: false, digest: digest(&key, k, b"pwned"), secret: None, file: Some(base64::engine::general_purpose::STANDARD.encode(b"pwned")) })
+            .collect();
+        publish_as(&b, &f, records);
+        let r = sync(&a).unwrap();
+        assert_eq!(r.received, 0, "{:?}", r.errors);
+        assert!(!outside.join(&marker).exists() && !outside.join(format!("{marker}.png")).exists());
+        assert!(!a.data_dir.join(&marker).exists());
+        let found = walk_names(&outside, 3).into_iter().filter(|n| n.contains(&marker)).collect::<Vec<_>>();
+        assert!(found.is_empty(), "{found:?}");
+    }
+
+    fn walk_names(dir: &Path, depth: usize) -> Vec<String> {
+        let mut out = Vec::new();
+        let Ok(entries) = fs::read_dir(dir) else { return out };
+        for e in entries.flatten() {
+            out.push(e.file_name().to_string_lossy().to_string());
+            if depth > 0 && e.path().is_dir() && e.file_name().to_string_lossy().contains("keylo-escape") {
+                out.extend(walk_names(&e.path(), depth - 1));
+            }
+        }
+        out
+    }
+
+    // Attack: a record filed under one secret's key whose content names another secret (to overwrite
+    // it under cover of an innocent key). Defense: the record's path must match its key, so it's
+    // refused and the other secret is untouched.
+    #[test]
+    fn a_record_whose_content_names_another_secret_is_refused() {
+        let (a, b, f) = pair();
+        put(&a, "bank", "real");
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        let mut rec = record(&b, "innocent", now_ms(), payload("bank", "evil", &[], None));
+        rec.key = secret_key("dev/innocent");
+        publish_as(&b, &f, vec![rec]);
+        let r = sync(&a).unwrap();
+        assert!(r.errors.iter().any(|e| e.contains("doesn't match")), "{:?}", r.errors);
+        assert_eq!(value(&a, "bank").as_deref(), Some("real"));
+        assert_eq!(value(&a, "innocent"), None);
+    }
+
+    // Attack: secret names with control characters, NUL or '*' arriving by sync. Defense: refused by
+    // the store's name rules; nothing else is affected.
+    #[test]
+    fn records_with_control_characters_in_names_are_refused() {
+        let (a, b, f) = pair();
+        put(&a, "ok", "1");
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        let bad = ["nul\0name", "new\nline", "esc\u{1b}[31m", "star*"];
+        let records = bad
+            .iter()
+            .map(|n| {
+                let p = payload(n, "evil", &[], None);
+                let k = format!("secret:dev/{}", n.to_lowercase());
+                Record { key: k.clone(), version: now_ms(), by: id_of(&b), deleted: false, moved_to: None, confirmed: false, digest: digest(&vault_key(&b), &k, b"x"), secret: Some(p), file: None }
+            })
+            .collect();
+        publish_as(&b, &f, records);
+        let r = sync(&a).unwrap();
+        assert_eq!(r.errors.len(), bad.len(), "{:?}", r.errors);
+        let names: Vec<String> = a.store.list().unwrap().into_iter().map(|s| s.name).collect();
+        assert_eq!(names, ["dev/ok"]);
+    }
+}

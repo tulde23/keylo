@@ -90,6 +90,11 @@ pub fn target(url: &str) -> Result<Target, String> {
     if uri.host().map(str::to_ascii_lowercase).as_deref() != Some(host.as_str()) || uri.path() != path {
         return Err("The URL isn't valid.".into());
     }
+    // A port that doesn't fit (`:65536`) parses but has no number: refuse it rather than guess.
+    let names_port = authority.as_str().rsplit_once(']').map_or(authority.as_str(), |(_, rest)| rest).contains(':');
+    if names_port && uri.port_u16().is_none_or(|p| p == 0) {
+        return Err("The URL's port isn't valid.".into());
+    }
     let port = uri.port_u16().unwrap_or(if scheme == "https" { 443 } else { 80 });
     Ok(Target { uri, scheme, host, path, port })
 }
@@ -147,6 +152,19 @@ fn normalize_path(raw: &str) -> Option<String> {
 fn has_encoded_separator(path: &str) -> bool {
     let p = path.to_ascii_uppercase();
     p.contains("%2F") || p.contains("%5C")
+}
+
+/// What a server could still read as a different path than the one checked, refused for path-limited
+/// rules like an encoded separator: a dot segment carrying a matrix parameter (`..;x`, which Java
+/// servers read as `..`), and an encoded `%` (`%252e`, which a server that decodes twice reads as `.`).
+fn has_ambiguous_segment(path: &str) -> bool {
+    let p = path.to_ascii_uppercase();
+    p.contains("%25")
+        || p.split('/').any(|seg| {
+            let head = seg.split(';').next().unwrap_or("");
+            let head = head.split("%3B").next().unwrap_or("");
+            head.len() < seg.len() && matches!(head, "." | "..")
+        })
 }
 
 struct Rule {
@@ -229,7 +247,7 @@ impl Rule {
         if self.path.is_empty() || self.path == "/" {
             return true;
         }
-        if has_encoded_separator(path) {
+        if has_encoded_separator(path) || has_ambiguous_segment(path) {
             return false;
         }
         if self.path.ends_with('/') {
@@ -327,6 +345,12 @@ pub fn reach(ip: std::net::IpAddr) -> Reach {
             }
             if s[0] == 0x2002 {
                 return v4(embedded(s[1], s[2]));
+            }
+            // IPv4-compatible (::a.b.c.d, deprecated but still parsed) and IPv4-translated
+            // (::ffff:0:a.b.c.d) addresses carry an IPv4 address too; :: and ::1 fall in here as
+            // 0.0.0.0 and 0.0.0.1, both local.
+            if s[..6] == [0, 0, 0, 0, 0, 0] || s[..6] == [0, 0, 0, 0, 0xffff, 0] {
+                return v4(embedded(s[6], s[7]));
             }
             // AWS's IPv6 metadata service sits in the unique-local range.
             if a == std::net::Ipv6Addr::new(0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254) {

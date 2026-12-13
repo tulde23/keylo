@@ -1353,3 +1353,147 @@ mod tests {
         assert!(!is_read(&serde_json::json!({ "kind": "change", "operation": "update", "secrets": ["a"] })));
     }
 }
+
+/// Adversarial tests: activity files sit in the untrusted sync folder. Blocks are signed, chained
+/// and bound to their device and month, so they can't be reordered, moved or replayed.
+#[cfg(test)]
+mod bad_actor {
+    use super::super::{approve, create, join, join_code, sync};
+    use super::*;
+    use crate::store::SecretStore;
+    use crate::testing;
+    use std::path::PathBuf;
+
+    fn device() -> Device {
+        let dir = testing::setup();
+        Device { store: SecretStore::new(Some(&dir), Some(&testing::prefix())), data_dir: dir }
+    }
+
+    fn id_of(dev: &Device) -> String {
+        super::super::load_config(dev).unwrap().unwrap().device_id
+    }
+
+    fn pair() -> (Device, Device, PathBuf) {
+        let (a, b, f) = (device(), device(), std::env::temp_dir().join(format!("keylo-activity-bad-{}", uuid::Uuid::new_v4().simple())));
+        fs::create_dir_all(&f).unwrap();
+        create(&a, &f, "Desktop").unwrap();
+        join(&b, &f, "Laptop", &join_code(&a).unwrap()).unwrap();
+        approve(&a, &id_of(&b)).unwrap();
+        sync(&b).unwrap();
+        sync(&a).unwrap();
+        (a, b, f)
+    }
+
+    fn read(dev: &Device, secret: &str) {
+        crate::access::audit_in(&dev.data_dir, "get", &[secret.to_string()], None, "you (app)").unwrap();
+    }
+
+    fn reads_of(dev: &Device, secret: &str) -> usize {
+        shared_entries(&dev.data_dir, usize::MAX).into_iter().filter(|e| is_read(&e.entry) && secrets_of(&e.entry).any(|s| s == secret)).count()
+    }
+
+    fn file_of(f: &Path, dev: &Device, month: &str) -> PathBuf {
+        f.join(DEVICES_DIR).join(format!("{}.{month}.{EXT}", id_of(dev)))
+    }
+
+    /// The desktop's file, ending with two blocks (reads of dev/one, then dev/two) the laptop hasn't
+    /// read yet. Returns the file and the byte spans of those last two blocks.
+    fn two_blocks() -> (Device, Device, PathBuf, Vec<u8>, [(usize, usize); 2]) {
+        let (a, b, f) = pair();
+        read(&a, "dev/one");
+        sync(&a).unwrap();
+        read(&a, "dev/two");
+        sync(&a).unwrap();
+        let data = fs::read(file_of(&f, &a, &month_of(Utc::now()))).unwrap();
+        let (raw, problem) = split_blocks(&data);
+        assert!(problem.is_none() && raw.len() >= 2);
+        let mut at = 5;
+        let spans: Vec<(usize, usize)> = raw
+            .iter()
+            .map(|r| {
+                let len = r.signed.len() + r.sig.len();
+                at += len;
+                (at - len, at)
+            })
+            .collect();
+        assert_eq!(at, data.len());
+        let n = spans.len();
+        (a, b, f, data, [spans[n - 2], spans[n - 1]])
+    }
+
+    // Attack: the folder swaps the order of a device's blocks. Defense: each block names its place
+    // and the hash of the one before, so the reordered file isn't read past the first bad block.
+    #[test]
+    fn reordered_blocks_are_left_out() {
+        let (a, b, f, data, spans) = two_blocks();
+        let (s0, s1) = (spans[0], spans[1]);
+        let mut swapped = data[..s0.0].to_vec();
+        swapped.extend_from_slice(&data[s1.0..s1.1]);
+        swapped.extend_from_slice(&data[s0.0..s0.1]);
+        fs::write(file_of(&f, &a, &month_of(Utc::now())), &swapped).unwrap();
+        let r = sync(&b).unwrap();
+        assert!(r.activity_problems.iter().any(|p| p.contains("out of order")), "{:?}", r.activity_problems);
+        assert_eq!(reads_of(&b, "dev/one") + reads_of(&b, "dev/two"), 0);
+    }
+
+    // Attack: a block dropped from the middle (hiding one read). Defense: the next block's chain link
+    // no longer matches, so blocks after the gap are left out and the gap is reported. (A device can
+    // still leave entries out of its own log: documented as a limit; this is the folder doing it.)
+    #[test]
+    fn a_block_removed_from_the_middle_is_reported() {
+        let (a, b, f, data, spans) = two_blocks();
+        let mut cut = data[..spans[0].0].to_vec();
+        cut.extend_from_slice(&data[spans[1].0..]);
+        fs::write(file_of(&f, &a, &month_of(Utc::now())), &cut).unwrap();
+        let r = sync(&b).unwrap();
+        assert!(r.activity_problems.iter().any(|p| p.contains("out of order")), "{:?}", r.activity_problems);
+        assert_eq!(reads_of(&b, "dev/two"), 0);
+    }
+
+    // Attack: a device's genuine blocks copied into another device's file (to blame the other device
+    // for the reads). Defense: blocks are signed by their device and name it, so they're left out.
+    #[test]
+    fn genuine_blocks_in_another_devices_file_are_left_out() {
+        let (a, b, f, data, _) = two_blocks();
+        // The desktop's blocks, under the laptop's name, read by the desktop.
+        fs::write(file_of(&f, &b, &month_of(Utc::now())), &data).unwrap();
+        let r = sync(&a).unwrap();
+        assert!(r.activity_problems.iter().any(|p| p.contains("isn't signed")), "{:?}", r.activity_problems);
+        assert_eq!(reads_of(&a, "dev/one"), 0);
+    }
+
+    // Attack: a month's file replayed under another month's name (so old reads look recent, or count
+    // twice). Defense: each block names its month, so the copy is left out.
+    #[test]
+    fn a_file_replayed_under_another_month_is_left_out() {
+        let (a, b, f, data, _) = two_blocks();
+        sync(&b).unwrap();
+        assert_eq!(reads_of(&b, "dev/one"), 1);
+        let other = month_of(Utc::now() - Duration::days(31));
+        fs::write(file_of(&f, &a, &other), &data).unwrap();
+        let r = sync(&b).unwrap();
+        assert!(r.activity_problems.iter().any(|p| p.contains("belongs to another file")), "{:?}", r.activity_problems);
+        assert_eq!(reads_of(&b, "dev/one"), 1, "not counted twice");
+    }
+
+    // Attack: a file cut short in its last block, or with junk lengths. Defense: the whole blocks
+    // before it are read, the rest is reported, nothing panics.
+    #[test]
+    fn a_cut_or_junk_file_reads_its_whole_blocks_only() {
+        let (a, b, f, data, spans) = two_blocks();
+        let path = file_of(&f, &a, &month_of(Utc::now()));
+        fs::write(&path, &data[..spans[1].1 - 10]).unwrap();
+        let r = sync(&b).unwrap();
+        assert!(r.activity_problems.iter().any(|p| p.contains("cut short")), "{:?}", r.activity_problems);
+        assert_eq!(reads_of(&b, "dev/one"), 1);
+        assert_eq!(reads_of(&b, "dev/two"), 0);
+        let mut junk = data[..spans[1].0].to_vec();
+        junk.extend_from_slice(&u32::MAX.to_be_bytes());
+        fs::write(&path, &junk).unwrap();
+        let r = sync(&b).unwrap();
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        for bad in [Vec::new(), b"KLAC".to_vec(), b"KLAC\x09".to_vec(), vec![0u8; 100]] {
+            assert!(verify_blocks(&bad, "x", "v", "d", "m").0.is_empty());
+        }
+    }
+}

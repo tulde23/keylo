@@ -110,16 +110,20 @@ those options for the programs it knows, before the value is read:
 
 | Program | Refused |
 |---|---|
-| git | `-c`, `--config`, `--config-env`, `--exec-path`, `--upload-pack`, `--receive-pack`, `--exec`, `--template`, `clone -u`, `-C`, `--git-dir`, `--work-tree`, and any subcommand that isn't git's own (an alias can be a shell command) |
-| ssh, scp, sftp | `-o ProxyCommand`, `LocalCommand`, `PermitLocalCommand`, `KnownHostsCommand`, `Match`, `Include`; `-F`; `scp`/`sftp -S`; `sftp -D` |
-| rsync | `-e`, `--rsh`, `--rsync-path` |
+| git | `-c`, `--config`, `--config-env`, `--exec-path`, `--upload-pack`, `--receive-pack`, `--exec`, `--template`, `clone -u`, `-C`, `--git-dir`, `--work-tree`, `submodule foreach`, `bisect run`, `rebase -x`/`--exec`, `grep -O`/`--open-files-in-pager`, and any subcommand that isn't git's own (an alias can be a shell command) |
+| ssh, scp, sftp | `-o ProxyCommand`, `LocalCommand`, `PermitLocalCommand`, `KnownHostsCommand`, `Match`, `Include`, `PKCS11Provider`, `SecurityKeyProvider`, `XAuthLocation` (however the keyword is spaced or quoted); `-F`; `ssh -I`; `scp`/`sftp -S`; `sftp -D` |
+| rsync | `-e` (also inside a bundle like `-avze`), `--rsh`, `--rsync-path` |
 | npm, npx, pnpm, yarn | `--script-shell`, `--node-options`, `--userconfig`, `--globalconfig`, `--ignore-scripts=false` |
+
+git and npm accept any unambiguous abbreviation of a long option (`--upload-pa` for
+`--upload-pack`), so an abbreviation of a refused option is refused too.
 
 And it changes how they start:
 
 - **Every command-limited program** loses variables that load extra code: `LD_PRELOAD`, `DYLD_*`,
   `NODE_OPTIONS`, `PYTHONPATH`, `PYTHONSTARTUP`, `PERL5OPT`, `RUBYOPT`, `BASH_ENV`,
   `JAVA_TOOL_OPTIONS`, `DOTNET_STARTUP_HOOKS`, `SSH_ASKPASS` and similar.
+- **rsync** loses `RSYNC_RSH` and `RSYNC_CONNECT_PROG`, which name a program for it to run.
 - **git** loses every `GIT_*` variable and runs with `-c core.hooksPath=<a folder that doesn't
   exist>`, `core.fsmonitor=false` and the `ext::` and `fd::` transports off. A repository whose own
   `.git/config` sets something that runs a program (an alias, `core.sshCommand`, a credential helper,

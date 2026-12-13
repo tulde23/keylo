@@ -24,7 +24,12 @@ signature for one file can't be replayed on another) and a counter, and a last a
 `<file>.good`.
 Two files are unsigned by design: `revocations.json`, which can only **remove** access (the worst an
 attacker can do with it is revoke your keys, which is audited), and `state.json`, for housekeeping
-that changes without you.
+that changes without you. While protection is on, each revocation is also kept in the vault's record
+next to the counters, so deleting `revocations.json` doesn't bring a revoked key back (after a panic
+cutoff, say).
+
+A folder's rules are found under every spelling of its name: an extra `PROD` entry with no rules,
+next to the signed `prod`, can't hide `prod`'s egress, command or app-only rules.
 
 ## The signing key
 

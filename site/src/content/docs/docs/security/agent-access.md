@@ -129,7 +129,8 @@ Keylo bounds this with two **destination gates**, both checked **before the valu
   parsed once, with the same parser (`http::Uri`) the HTTP client uses, and that exact URI is sent,
   so the host that's checked is the host that's connected to. Userinfo (`user@host`) is refused;
   paths are normalized (unreserved percent-escapes decoded, dot segments resolved) and rule paths
-  match on segment boundaries; an encoded `/` or `\` is refused under a path rule. The check runs
+  match on segment boundaries; an encoded `/` or `\`, a dot segment with a `;` parameter (`..;`) and
+  an encoded `%` are refused under a path rule, and so is a port that isn't a number from 1 to 65535. The check runs
   again on the final URI after placeholders, query and `auth` are filled in. Redirects are never
   followed, so neither the secret nor a custom header like `x-api-key` can be carried to an
   unchecked host. Secrets go only over HTTPS; plain HTTP only to loopback.

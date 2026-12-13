@@ -426,8 +426,12 @@ pub(crate) fn append_lines(dir: &Path, lines: &[String]) -> Result<()> {
         Err(e) if e.kind() == std::io::ErrorKind::Unsupported => {}
         r => r?,
     }
-    let mut file = OpenOptions::new().create(true).append(true).open(&path)?;
+    let mut file = OpenOptions::new().create(true).append(true).read(true).open(&path)?;
     let mut body = String::new();
+    // A log left ending in half a line (a crash, or a program that cut it) mustn't swallow this entry.
+    if ends_mid_line(&mut file) {
+        body.push('\n');
+    }
     for line in lines {
         body.push_str(line);
         body.push('\n');
@@ -443,6 +447,12 @@ pub(crate) fn append_lines(dir: &Path, lines: &[String]) -> Result<()> {
 
 /// Drops entries older than `days` (0: keep all). Only rewrites the file when its first entry has
 /// expired. Unreadable lines are kept.
+fn ends_mid_line(file: &mut fs::File) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut last = [0u8; 1];
+    file.metadata().is_ok_and(|m| m.len() > 0) && file.seek(SeekFrom::End(-1)).is_ok() && file.read_exact(&mut last).is_ok() && last[0] != b'\n'
+}
+
 pub fn prune(path: &Path, days: i64, now: DateTime<FixedOffset>) -> Result<usize> {
     if days <= 0 || !path.exists() {
         return Ok(0);

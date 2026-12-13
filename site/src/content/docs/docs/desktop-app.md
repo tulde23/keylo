@@ -157,7 +157,8 @@ The **Security** page has six sections, listed down the left side. Score, Setup,
   reach. See [The Passwords page](#the-passwords-page).
 - **Doctor**: finds secrets saved more than once, out-of-date copies, and look-alikes that are
   different accounts, and helps you combine or rename them. See [Doctor](/docs/doctor/).
-- **Activity**: every use of a secret and every change to your vault. Filter it by **All**,
+- **Activity**: every use of a secret and every change to your vault, and every agent request Keylo
+  refused (shown as **Refused a command with** or **Refused an API call with**, with why). Filter it by **All**,
   **Uses** or **Changes**; by who (**Everyone**, **You**, **Agents** or **Approved**); by app or key,
   action and time range. Group it by day, secret, who or program. It updates by itself every few
   seconds while it's open. The refresh button next to the title updates it now.

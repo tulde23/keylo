@@ -242,11 +242,12 @@ pub const CODE_LOADING_ENV: &[&str] = &[
 
 /// Variable-name prefixes removed for a program family: each one can point the program at another
 /// program to run (git's `GIT_SSH_COMMAND`, `GIT_EXEC_PATH`, `GIT_CONFIG_*`; npm's
-/// `npm_config_script_shell`, `npm_config_userconfig`…).
+/// `npm_config_script_shell`, `npm_config_userconfig`…; rsync's `RSYNC_RSH`).
 fn env_prefixes(program: &str) -> &'static [&'static str] {
     match program {
         "git" => &["GIT_"],
         "npm" | "npx" | "pnpm" | "pnpx" | "yarn" => &["NPM_CONFIG_", "YARN_", "PNPM_"],
+        "rsync" => &["RSYNC_RSH", "RSYNC_CONNECT_PROG"],
         _ => &[],
     }
 }
@@ -316,38 +317,98 @@ fn option_name(arg: &str) -> Option<&str> {
     None
 }
 
-/// ssh `-o` settings that run a program on this computer.
-const SSH_RUNS_A_PROGRAM: &[&str] = &["proxycommand", "localcommand", "permitlocalcommand", "knownhostscommand", "match", "include"];
+/// Whether `arg` is the long option `option` (`--upload-pack`) or an abbreviation of it
+/// (`--upload-pa=x`): git's and npm's option parsers accept any unambiguous prefix of a long option,
+/// so an exact-name check alone would miss it. A one-letter prefix (`--u`) counts too: refusing it
+/// costs nothing, since it would be ambiguous to the program anyway.
+fn names_long(arg: &str, option: &str) -> bool {
+    option_name(arg).is_some_and(|name| name.len() > 2 && name.starts_with("--") && option.starts_with(name))
+}
+
+/// The short options in `arg` (`-avze` is `-a -v -z -e`) up to the first that takes a value, with
+/// that value: the rest of `arg`, or else `next` (then the second result is true: `next` is used up).
+/// `takes_value` lists the option letters that take one. Empty for anything but a single-dash bundle.
+fn short_options<'a>(arg: &'a str, next: Option<&'a str>, takes_value: &str) -> (Vec<(char, Option<&'a str>)>, bool) {
+    let Some(letters) = arg.strip_prefix('-').filter(|l| !l.is_empty() && !l.starts_with('-')) else { return (Vec::new(), false) };
+    let mut out = Vec::new();
+    for (i, c) in letters.char_indices() {
+        if !c.is_ascii_alphanumeric() && c != '@' {
+            break;
+        }
+        if takes_value.contains(c) {
+            let rest = &letters[i + c.len_utf8()..];
+            out.push((c, if rest.is_empty() { next } else { Some(rest) }));
+            return (out, rest.is_empty() && next.is_some());
+        }
+        out.push((c, None));
+    }
+    (out, false)
+}
+
+/// ssh `-o` settings that run a program, or load a library, on this computer.
+const SSH_RUNS_A_PROGRAM: &[&str] =
+    &["proxycommand", "localcommand", "permitlocalcommand", "knownhostscommand", "match", "include", "pkcs11provider", "securitykeyprovider", "xauthlocation"];
+
+/// The ssh-family option letters that take a value.
+fn ssh_value_letters(program: &str) -> &'static str {
+    match program {
+        "ssh" => "BbcDEeFIiJLlmOoPpQRSWw",
+        "scp" => "cDFiJloPSX",
+        _ => "BbcDFiJloPRSX",
+    }
+}
+
+/// The keyword of an ssh `-o` setting, as ssh reads it: leading blanks skipped, quotes dropped,
+/// ending at `=` or a blank.
+fn ssh_keyword(value: &str) -> String {
+    let v = value.trim_start_matches([' ', '\t', '"', '\'']);
+    v.split(['=', ' ', '\t', '"', '\'']).next().unwrap_or("").to_ascii_lowercase()
+}
 
 /// Why running `argv` with a command-locked secret is refused because of an option that would make a
-/// known program run another program with the secret (git's `-c core.sshCommand=…`, `--upload-pack`;
-/// ssh's `-o ProxyCommand=…`; npm's `--script-shell`), if it is. A small table per program; other
-/// programs pass. Options after `--` are operands and aren't checked.
+/// known program run another program with the secret (git's `-c core.sshCommand=…`, `--upload-pack`,
+/// `submodule foreach`; ssh's `-o ProxyCommand=…`; npm's `--script-shell`), if it is. A small table
+/// per program; other programs pass. Options after `--` are operands and aren't checked. Long options
+/// are matched with their abbreviations, and short options inside a bundle (`-avze`).
 pub fn option_refusal(argv: &[String]) -> Option<String> {
     let program = program_of(argv);
     let args: Vec<&str> = argv.iter().skip(1).map(String::as_str).take_while(|a| *a != "--").collect();
     let refuse = |what: &str, why: &str| Some(format!("'{program} {what}' {why}, so a command-limited secret isn't handed to it."));
     match program.as_str() {
         "git" => {
-            // The subcommand: the first argument that isn't an option (or an option's value).
+            // The subcommand: the first argument that isn't an option (or an option's value); and the
+            // one after it (`submodule foreach`, `bisect run`).
             let mut sub: Option<&str> = None;
-            let mut i = 0;
-            while i < args.len() {
-                let a = args[i];
+            let mut subsub: Option<&str> = None;
+            for a in args.iter().copied() {
+                let long = |opts: &[&str]| opts.iter().any(|o| names_long(a, o));
                 if let Some(name) = option_name(a) {
-                    match name {
-                        "-c" | "--config" | "--config-env" => return refuse(a, "sets git configuration, which can name a program to run"),
-                        "--exec-path" => return refuse(a, "chooses where git's own programs come from"),
-                        "--upload-pack" | "--receive-pack" | "--exec" => return refuse(a, "names a program for git to run"),
-                        "--template" => return refuse(a, "copies hooks from another folder"),
-                        "-C" | "--git-dir" | "--work-tree" => return refuse(a, "points git at another repository; run it from the repository's folder instead"),
-                        "-u" if sub == Some("clone") => return refuse(a, "names a program for git to run"),
-                        _ => {}
+                    if name == "-c" || long(&["--config", "--config-env"]) {
+                        return refuse(a, "sets git configuration, which can name a program to run");
+                    }
+                    if long(&["--exec-path"]) {
+                        return refuse(a, "chooses where git's own programs come from");
+                    }
+                    if long(&["--upload-pack", "--receive-pack", "--exec"]) || (name == "-u" && sub == Some("clone")) {
+                        return refuse(a, "names a program for git to run");
+                    }
+                    if long(&["--template"]) {
+                        return refuse(a, "copies hooks from another folder");
+                    }
+                    if name == "-C" || long(&["--git-dir", "--work-tree"]) {
+                        return refuse(a, "points git at another repository; run it from the repository's folder instead");
+                    }
+                    if (name == "-x" && sub == Some("rebase")) || (sub == Some("grep") && (name == "-O" || long(&["--open-files-in-pager"]))) {
+                        return refuse(a, "runs a command");
                     }
                 } else if sub.is_none() {
                     sub = Some(a);
+                } else if subsub.is_none() {
+                    subsub = Some(a);
+                    if matches!((sub, a), (Some("submodule"), "foreach") | (Some("bisect"), "run")) {
+                        return refuse(&format!("{} {a}", sub.unwrap_or_default()), "runs a command");
+                    }
                 }
-                i += 1;
             }
             match sub {
                 Some(s) if !GIT_BUILTINS.contains(&s) => {
@@ -357,43 +418,62 @@ pub fn option_refusal(argv: &[String]) -> Option<String> {
             }
         }
         "ssh" | "scp" | "sftp" => {
+            let letters = ssh_value_letters(&program);
             let mut i = 0;
             while i < args.len() {
-                let a = args[i];
-                if let Some(name) = option_name(a) {
-                    match name {
-                        "-o" => {
-                            let value = if a.len() > 2 { &a[2..] } else { args.get(i + 1).copied().unwrap_or("") };
-                            let key = value.split(['=', ' ', '\t']).next().unwrap_or("").to_ascii_lowercase();
-                            if SSH_RUNS_A_PROGRAM.contains(&key.as_str()) {
-                                return refuse(&format!("-o {value}"), "runs a program on this computer");
-                            }
-                            if a.len() == 2 {
-                                i += 1;
-                            }
+                let (opts, used_next) = short_options(args[i], args.get(i + 1).copied(), letters);
+                for (c, value) in &opts {
+                    let value = value.unwrap_or("");
+                    match c {
+                        'o' if SSH_RUNS_A_PROGRAM.contains(&ssh_keyword(value).as_str()) => {
+                            return refuse(&format!("-o {}", value.trim()), "runs a program on this computer");
                         }
-                        "-F" => return refuse(a, "reads another config file, which can name a program to run"),
-                        "-S" if program != "ssh" => return refuse(a, "names a program to run instead of ssh"),
-                        "-D" if program == "sftp" => return refuse(a, "runs a local program"),
+                        'F' => return refuse(args[i], "reads another config file, which can name a program to run"),
+                        'S' if program != "ssh" => return refuse(args[i], "names a program to run instead of ssh"),
+                        'D' if program == "sftp" => return refuse(args[i], "runs a local program"),
+                        'I' if program == "ssh" => return refuse(args[i], "loads a library into ssh"),
                         _ => {}
                     }
                 }
-                i += 1;
+                // An option whose value is the next argument skips it.
+                i += if used_next { 2 } else { 1 };
             }
             None
         }
-        "rsync" => args
-            .iter()
-            .find(|a| matches!(option_name(a), Some("-e" | "--rsh" | "--rsync-path")))
-            .and_then(|a| refuse(a, "names a program to run")),
-        "npm" | "npx" | "pnpm" | "pnpx" | "yarn" => args
-            .iter()
-            .find(|a| {
-                matches!(option_name(a), Some("--script-shell" | "--node-options" | "--userconfig" | "--globalconfig"))
-                    || a.eq_ignore_ascii_case("--ignore-scripts=false")
-                    || a.eq_ignore_ascii_case("--no-ignore-scripts")
-            })
-            .and_then(|a| refuse(a, "changes which program runs scripts or turns lifecycle scripts back on")),
+        "rsync" => {
+            for (i, a) in args.iter().copied().enumerate() {
+                let bundled_e = short_options(a, args.get(i + 1).copied(), "BefMT@").0.iter().any(|(c, _)| *c == 'e');
+                if bundled_e || names_long(a, "--rsh") || names_long(a, "--rsync-path") {
+                    return refuse(a, "names a program to run");
+                }
+            }
+            None
+        }
+        "npm" | "npx" | "pnpm" | "pnpx" | "yarn" => {
+            for (i, a) in args.iter().copied().enumerate() {
+                let lower = a.to_ascii_lowercase();
+                // `--global` is an option of its own, not an abbreviation of `--globalconfig`.
+                let exact_safe = option_name(&lower) == Some("--global");
+                let runs = !exact_safe && ["--script-shell", "--node-options", "--userconfig", "--globalconfig"].iter().any(|o| names_long(&lower, o));
+                // Lifecycle scripts back on: `--ignore-scripts=false`, `--ignore-scripts false`,
+                // `--no-ignore-scripts`, or an abbreviation of any of them.
+                let scripts_on = option_name(&lower).is_some_and(|name| {
+                    let bare = name.strip_prefix("--").unwrap_or("");
+                    let (negated, bare) = match bare.strip_prefix("no-") {
+                        Some(b) => (true, b),
+                        None => (false, bare),
+                    };
+                    let names_it = !bare.is_empty() && "ignore-scripts".starts_with(bare);
+                    let value = lower.split_once('=').map(|(_, v)| v).or_else(|| args.get(i + 1).map(|n| n.trim()).filter(|n| matches!(n.to_ascii_lowercase().as_str(), "false" | "true" | "0" | "1")));
+                    names_it && (negated || bare != "ignore-scripts" || matches!(value.map(str::to_ascii_lowercase).as_deref(), Some("false" | "0")))
+                });
+                // pnpm sets any setting with `--config.<name>`.
+                if runs || scripts_on || lower.starts_with("--config.") {
+                    return refuse(a, "changes which program runs scripts or turns lifecycle scripts back on");
+                }
+            }
+            None
+        }
         _ => None,
     }
 }

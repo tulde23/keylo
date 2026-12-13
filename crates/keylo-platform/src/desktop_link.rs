@@ -165,7 +165,21 @@ mod imp {
     }
 
     pub fn request(data_dir: &Path, expected: &Path, line: &str) -> Option<String> {
-        let mut pipe = OpenOptions::new().read(true).write(true).open(pipe_name(data_dir)).ok()?;
+        // Every instance can be briefly taken (the server makes the next one just after a client
+        // connects, and other clients may be holding theirs open): on "pipe busy", try again for a
+        // moment instead of reporting that Keylo isn't open.
+        let name = pipe_name(data_dir);
+        let mut tries = 0;
+        let mut pipe = loop {
+            match OpenOptions::new().read(true).write(true).open(&name) {
+                Ok(p) => break p,
+                Err(e) if e.raw_os_error() == Some(231) && tries < 40 => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                }
+                Err(_) => return None,
+            }
+        };
         let mut pid = 0u32;
         unsafe { GetNamedPipeServerProcessId(HANDLE(pipe.as_raw_handle()), &mut pid) }.ok()?;
         if !same_file(&image_of(pid)?, expected) {
@@ -384,6 +398,183 @@ mod tests {
         // This test program isn't `keylo`, and no process 0 is.
         assert!(!client_is_keylo(std::process::id()));
         assert!(!client_is_keylo(0));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Adversarial tests for the local channel: an impostor answering the client, and junk, oversized
+/// or idle connections at the server (see the threat model's "A compromised browser extension" and
+/// the agent-access page's "a run of an app Keylo starts").
+#[cfg(all(test, any(windows, target_os = "linux", target_os = "macos")))]
+mod bad_actor {
+    use super::*;
+    use std::io::Read;
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    #[cfg(windows)]
+    type Conn = std::fs::File;
+    #[cfg(unix)]
+    type Conn = std::os::unix::net::UnixStream;
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("kl-ba-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Serves `dir` with a handler that records every request line and answers `answer`; returns the
+    /// record once a request from this test program gets through (then clears it).
+    fn serve_recording(dir: &Path, answer: String) -> Arc<Mutex<Vec<String>>> {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let record = seen.clone();
+        let served = dir.to_path_buf();
+        std::thread::spawn(move || {
+            imp::serve(
+                &served,
+                Arc::new(move |line: &str, _| {
+                    record.lock().unwrap().push(line.to_string());
+                    answer.clone()
+                }),
+            )
+        });
+        let me = std::env::current_exe().unwrap();
+        let started = Instant::now();
+        while imp::request(dir, &me, "ready").is_none() {
+            assert!(started.elapsed() < Duration::from_secs(10), "the server didn't start");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        seen.lock().unwrap().clear();
+        seen
+    }
+
+    /// A raw connection to the server, with no identity check: what any program could open.
+    fn connect(dir: &Path) -> Conn {
+        let started = Instant::now();
+        loop {
+            #[cfg(windows)]
+            let c = std::fs::OpenOptions::new().read(true).write(true).open(format!(r"\\.\pipe\keylo-desktop-{}", channel_id(dir)));
+            #[cfg(unix)]
+            let c = std::os::unix::net::UnixStream::connect(dir.join("desktop.sock"));
+            match c {
+                Ok(c) => return c,
+                Err(e) => {
+                    assert!(started.elapsed() < Duration::from_secs(10), "{e}");
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+        }
+    }
+
+    fn settle(seen: &Mutex<Vec<String>>, want: usize) -> Vec<String> {
+        let started = Instant::now();
+        while seen.lock().unwrap().len() < want && started.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // A moment more, for anything that shouldn't have come.
+        std::thread::sleep(Duration::from_millis(200));
+        seen.lock().unwrap().clone()
+    }
+
+    // Attack: a program answering on the channel that isn't the Keylo app beside `keylo` (it took
+    // the name first, or added an instance of its own). Defense: the client checks who answers before
+    // writing, so the impostor receives not one byte of the request (or its token).
+    #[test]
+    fn an_impostor_server_receives_nothing() {
+        let dir = folder("impostor");
+        let seen = serve_recording(&dir, "ok".into());
+        let keylow = dir.join(if cfg!(windows) { "keylow.exe" } else { "keylow" });
+        std::fs::write(&keylow, b"not this program").unwrap();
+        let token = r#"{"token":"kyb_secret-token"}"#;
+        assert_eq!(imp::request(&dir, &keylow, token), None);
+        // An expected program that isn't there at all: nothing either.
+        assert_eq!(imp::request(&dir, &dir.join("missing"), token), None);
+        assert!(settle(&seen, 1).is_empty(), "the impostor got a request");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Attack: empty, blank and non-UTF-8 lines. Defense: dropped before the handler sees them; the
+    // connection just closes.
+    #[test]
+    fn empty_and_non_utf8_lines_never_reach_the_handler() {
+        let dir = folder("junk");
+        let seen = serve_recording(&dir, "answered".into());
+        for junk in [&b"\n"[..], b"   \r\n", b"\xff\xfe\xfd\n", b"\xc0\x80\n", b""] {
+            let mut c = connect(&dir);
+            c.write_all(junk).unwrap();
+            c.flush().unwrap();
+            #[cfg(unix)]
+            c.shutdown(std::net::Shutdown::Write).unwrap();
+            #[cfg(windows)]
+            if junk.is_empty() {
+                drop(c);
+                continue;
+            }
+            let mut reply = Vec::new();
+            let _ = c.read_to_end(&mut reply);
+            assert!(reply.is_empty(), "{junk:?} got {reply:?}");
+        }
+        assert!(settle(&seen, 1).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Attack: a request line far over the limit (megabytes, no newline). Defense: the server reads
+    // at most 64 KiB of it, so memory stays bounded; a cut line is only ever a cut line.
+    #[test]
+    fn an_oversized_request_is_read_only_up_to_the_limit() {
+        let dir = folder("huge");
+        let seen = serve_recording(&dir, "answered".into());
+        let mut c = connect(&dir);
+        let writer = std::thread::spawn(move || {
+            let chunk = vec![b'a'; 64 * 1024];
+            for _ in 0..64 {
+                if c.write_all(&chunk).is_err() {
+                    break;
+                }
+            }
+        });
+        let got = settle(&seen, 1);
+        assert!(got.iter().all(|l| l.len() as u64 <= MAX_LINE), "{:?}", got.iter().map(String::len).collect::<Vec<_>>());
+        drop(writer);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Attack: a connection that opens and never sends (a slow-loris). Defense: each connection has a
+    // thread of its own, so the next request is still answered.
+    #[test]
+    fn an_idle_connection_does_not_block_others() {
+        let dir = folder("idle");
+        let seen = serve_recording(&dir, "answered".into());
+        let idle: Vec<Conn> = (0..4).map(|_| connect(&dir)).collect();
+        let me = std::env::current_exe().unwrap();
+        assert_eq!(imp::request(&dir, &me, "next").as_deref(), Some("answered"));
+        assert_eq!(settle(&seen, 1), vec!["next".to_string()]);
+        drop(idle);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Attack: an answer far over the limit. Defense: the client reads at most 64 KiB of it and
+    // returns; it doesn't buffer the rest or wait for it.
+    #[test]
+    fn an_oversized_answer_is_read_only_up_to_the_limit() {
+        let dir = folder("bigreply");
+        let _seen = serve_recording(&dir, "b".repeat(4 * 1024 * 1024));
+        let me = std::env::current_exe().unwrap();
+        let answer = imp::request(&dir, &me, "x").unwrap();
+        assert!(answer.len() as u64 <= MAX_LINE, "{}", answer.len());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Attack: another user on the machine opening the socket. Defense: the socket is the owner's
+    // only (0600), and the server answers only its own user.
+    #[cfg(unix)]
+    #[test]
+    fn the_socket_is_private_to_its_owner() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = folder("perm");
+        let _seen = serve_recording(&dir, "ok".into());
+        let mode = std::fs::metadata(dir.join("desktop.sock")).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "{mode:o}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
