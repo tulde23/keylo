@@ -326,6 +326,9 @@ adds the other devices' entries, `keylo audit --readers` lists which devices rea
 - **Removed devices.** A device you remove isn't read any more, and its files are deleted from the
   folder. What was already read from it stays, marked as from a removed device. It can't read
   activity written after it was removed.
+- **Program paths stay on the device.** Each entry names the programs that asked and the agent among
+  them. Their full paths can include your user name, so they aren't shared: other devices see the
+  names only.
 - **Clocks.** Entries dated more than a day ahead of this device's clock are left out, so a device
   with a wrong clock can't push its entries to the top.
 - **How long.** As long as **Activity kept** in Settings → Security profile, up to a year. Each

@@ -95,9 +95,27 @@ impl SecureClipboard for Yes {
         true
     }
 }
+/// A process id the test platform knows the chain of (for [`ProcessAncestry::of`]): Claude Code's
+/// node, under Windows Terminal, ran a `keylo`.
+pub const REQUESTER_PID: u32 = 4242;
+
 impl ProcessAncestry for Yes {
     fn current(&self, _: usize) -> Vec<AncestorProcess> {
         vec![]
+    }
+    fn of(&self, pid: u32, max_depth: usize) -> Vec<AncestorProcess> {
+        if pid != REQUESTER_PID {
+            return vec![];
+        }
+        let p = |id: u32, name: &str, path: &str| AncestorProcess { process_id: id, executable_name: name.into(), path: Some(path.into()), script: None };
+        let mut chain = vec![
+            p(pid, "keylo.exe", r"C:\Program Files\Keylo\keylo.exe"),
+            AncestorProcess { script: Some(r"C:\x\node_modules\some-tool\index.js".into()), ..p(31, "node.exe", r"C:\Program Files\nodejs\node.exe") },
+            p(30, "claude.exe", r"C:\Users\me\.local\bin\claude.exe"),
+            p(20, "WindowsTerminal.exe", r"C:\Program Files\WindowsApps\WindowsTerminal.exe"),
+        ];
+        chain.truncate(max_depth);
+        chain
     }
 }
 

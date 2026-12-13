@@ -401,6 +401,17 @@ pub fn stop_where(table: &dyn ProcessTable, self_pid: u32, which: impl Fn(&Role)
 }
 
 /// This computer's process table.
+/// One process in a caller's chain, for the audit log: its id and name, its executable's path, and
+/// for an interpreter (node, python…) the script it runs. The command line is read only for an
+/// interpreter, and only the script is kept, never the arguments after it. A process that ended, or
+/// that this one may not inspect, keeps its name without a path.
+pub fn ancestor(pid: u32, name: String) -> keylo_core::platform::AncestorProcess {
+    let path = os::image(pid);
+    let interpreter = keylo_core::caller::is_interpreter(&name) || path.as_deref().is_some_and(keylo_core::caller::is_interpreter);
+    let script = if interpreter { keylo_core::caller::script_of(&os::args(pid)) } else { None };
+    keylo_core::platform::AncestorProcess { process_id: pid, executable_name: name, path, script }
+}
+
 pub fn system() -> &'static dyn ProcessTable {
     &os::Table
 }
@@ -475,6 +486,22 @@ mod os {
         fn terminate(&self) -> Result<(), String> {
             unsafe { TerminateProcess(self.0, 1) }.map_err(|e| e.message())
         }
+    }
+
+    /// Process `pid`'s executable path.
+    pub fn image(pid: u32) -> Option<String> {
+        let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()? };
+        let image = image_path(h);
+        let _ = unsafe { CloseHandle(h) };
+        image
+    }
+
+    /// Process `pid`'s command line, the program first (empty when it can't be read).
+    pub fn args(pid: u32) -> Vec<String> {
+        let Ok(h) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }) else { return vec![] };
+        let line = command_line(h);
+        let _ = unsafe { CloseHandle(h) };
+        line.map(|l| split_command_line(&l)).unwrap_or_default()
     }
 
     fn image_path(h: HANDLE) -> Option<String> {
@@ -601,6 +628,18 @@ mod os {
         fd: Option<OwnedFd>,
     }
 
+    /// Process `pid`'s executable path.
+    pub fn image(pid: u32) -> Option<String> {
+        std::fs::read_link(format!("/proc/{pid}/exe")).ok().map(|p| p.to_string_lossy().into_owned())
+    }
+
+    /// Process `pid`'s command line, the program first (empty when it can't be read).
+    pub fn args(pid: u32) -> Vec<String> {
+        std::fs::read(format!("/proc/{pid}/cmdline"))
+            .map(|b| b.split(|&c| c == 0).filter(|a| !a.is_empty()).map(|a| String::from_utf8_lossy(a).into_owned()).collect())
+            .unwrap_or_default()
+    }
+
     impl LiveProcess for Proc {
         fn details(&self) -> Option<Details> {
             let (_, comm, ticks) = stat(self.pid)?;
@@ -650,6 +689,16 @@ mod os {
         let mut buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
         let n = unsafe { libc::proc_pidpath(pid as libc::c_int, buf.as_mut_ptr().cast(), buf.len() as u32) };
         (n > 0).then(|| String::from_utf8_lossy(&buf[..n as usize]).into_owned())
+    }
+
+    /// Process `pid`'s executable path.
+    pub fn image(pid: u32) -> Option<String> {
+        path_of(pid)
+    }
+
+    /// Process `pid`'s command line, the program first (empty when it can't be read).
+    pub fn args(pid: u32) -> Vec<String> {
+        args_of(pid)
     }
 
     /// The process's arguments, from sysctl KERN_PROCARGS2: argc, the executable path, padding, then
@@ -734,6 +783,14 @@ mod os {
 
     pub struct Table;
 
+    pub fn image(_pid: u32) -> Option<String> {
+        None
+    }
+
+    pub fn args(_pid: u32) -> Vec<String> {
+        vec![]
+    }
+
     impl ProcessTable for Table {
         fn entries(&self) -> Vec<Entry> {
             vec![]
@@ -753,6 +810,18 @@ mod tests {
 
     fn a(s: &[&str]) -> Vec<String> {
         s.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn an_ancestor_is_described_with_its_path_and_a_gone_one_keeps_its_name() {
+        let me = super::ancestor(std::process::id(), "me".into());
+        let exe = std::env::current_exe().unwrap().to_string_lossy().to_lowercase();
+        assert_eq!(me.path.map(|p| p.to_lowercase()), Some(exe));
+        // Not an interpreter: its command line isn't read.
+        assert!(me.script.is_none());
+        let gone = super::ancestor(u32::MAX - 3, "gone".into());
+        assert_eq!((gone.executable_name.as_str(), gone.path, gone.script), ("gone", None, None));
     }
 
     #[test]

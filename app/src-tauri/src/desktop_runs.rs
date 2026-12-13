@@ -50,6 +50,10 @@ pub fn start() {
 }
 
 fn answer(line: &str, client: u32) -> String {
+    // Whatever this request leads to is logged as the program that sent it (the extension's `keylo`
+    // and the browser above it, say), as the OS names it by the connection's process id: never as
+    // this app, and never from what the request says about itself.
+    let _who = keylo_core::access::on_behalf_of_process(client);
     // The browser extension, through `keylo` (see browser.rs).
     if let Some(request) = line.strip_prefix(keylo_core::browser::HOST_PREFIX) {
         return crate::browser::answer(request, client);

@@ -1430,6 +1430,9 @@ select {
 .activity-secret svg { flex: none; color: var(--muted); }
 .activity-program { display: flex; justify-content: flex-end; align-items: center; gap: 6px; min-width: 0; }
 .activity-program .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.activity-agent { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: 5px; background: var(--accent-soft); color: var(--accent); }
+.activity-processes { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.activity-process-path { font-size: 11.5px; overflow-wrap: anywhere; }
 .activity-revoked { flex: none; padding: 0 6px; border-radius: 5px; color: var(--danger); border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent); }
 .activity-detail { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 6px 14px; margin: 0; padding: 8px 16px 14px 102px; background: var(--row-hover); }
 .activity-detail dt { color: var(--muted); }

@@ -525,7 +525,8 @@ copied, filled or signed in with, each one you added, edited or deleted, and eac
 names only, never values.
 
 If you [sync](/docs/sync/), you can choose **This phone** or **All devices**. All devices adds what
-your other devices shared, marked with each device's name. Pull down to refresh after a sync. On top,
+your other devices shared, marked with each device's name. An entry from an AI agent on another
+device names it, such as **Claude Code**. Pull down to refresh after a sync. On top,
 Keylo warns you when another device read many secrets at once, or read them at an hour it usually
 doesn't.
 

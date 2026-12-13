@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Activity, AlertTriangle, Ban, Bot, ChevronDown, ChevronRight, KeyRound, Laptop, MinusCircle, RefreshCw, Search, ShieldCheck, Terminal, User, X } from "lucide-react";
 import InfoTip from "./InfoTip";
-import { api, type AccessKey, type ActivityAlert, type AuditRow, type McpClient } from "../api";
+import { api, type AccessKey, type ActivityAlert, type AuditProcess, type AuditRow, type McpClient } from "../api";
 import type { Run } from "../App";
 import UsesChart from "./UsesChart";
 import { useToast } from "./ui";
@@ -30,8 +30,10 @@ interface Entry {
   kind: "you" | "agent" | "approved" | "other";
   /** A change to the vault rather than a use of a secret. */
   change: boolean;
-  /** Who, for people: "You · Keylo app", the key's name, "A tool". */
+  /** Who, for people: "You · Keylo app", the key's name, the agent ("Claude Code"), "A tool". */
   actor: string;
+  /** The AI agent among the programs that asked, when it adds to the actor (a key's name, you). */
+  agent: string | null;
   /** The program that asked: the first process in the chain, without its pid. */
   program: string;
   verb: string;
@@ -70,12 +72,14 @@ function toEntry(row: AuditRow, i: number): Entry {
   const browser = /^you \(browser: (.+)\)$/i.exec(row.via)?.[1];
   const actor = kind === "you" ? (browser ? `You · ${browser}` : via.includes("app") ? "You · Keylo app" : via.includes("cli") ? "You · command line" : "You")
     : kind === "other" ? (via === "phone" ? "Phone" : row.via || "Keylo")
-    : row.key ?? "A tool";
-  const program = (row.chain[0] ?? "").replace(/\(\d+\)$/, "").trim();
+    : row.key || row.agent || "A tool";
+  // The agent beside the actor, unless the actor already says it (a key named after its agent).
+  const agent = row.agent && !actor.toLowerCase().includes(row.agent.toLowerCase()) ? row.agent : null;
+  const program = row.processes?.[0]?.name ?? (row.chain[0] ?? "").replace(/\(\d+\)$/, "").trim();
   // "refused: agents off (passwords)": a try that "How will you use Keylo?" leaves out.
   const refused = /^refused: (.+) off \((\w+)\)$/.exec(row.operation);
   const verb = refused ? `Refused, since ${refused[1]} ${refused[1].startsWith("the ") ? "is" : "are"} turned off:` : VERBS[row.operation] ?? row.operation;
-  return { i, row, t: new Date(row.time).getTime(), kind, change, actor, program, verb };
+  return { i, row, t: new Date(row.time).getTime(), kind, change, actor, agent, program, verb };
 }
 
 /** Loads the other synced devices' activity (as the last sync read it) and any alerts about it. */
@@ -205,7 +209,7 @@ export default function ActivityView({ run, version, search }: { run: Run; versi
       && (who === "all" || (who === "you" ? e.kind === "you" : who === "agents" ? e.kind === "agent" || e.kind === "approved" : e.kind === "approved"))
       && (!actor || e.actor === actor)
       && (!op || e.row.operation === op)
-      && (!needle || [e.actor, e.program, e.verb, e.row.operation, e.row.via, e.row.key ?? "", ...subjectsOf(e.row), ...e.row.fields, ...e.row.chain].some((s) => s.toLowerCase().includes(needle))));
+      && (!needle || [e.actor, e.program, e.verb, e.row.operation, e.row.via, e.row.key ?? "", ...subjectsOf(e.row), ...e.row.fields, ...e.row.chain, e.agent ?? "", ...(e.row.processes ?? []).flatMap((p) => [p.name, p.path ?? "", p.script ?? ""])].some((s) => s.toLowerCase().includes(needle))));
   }, [entries, q, what, who, actor, op, range]);
 
   const filtered = q.trim() !== "" || what !== "all" || who !== "all" || !!actor || !!op || range !== "all";
@@ -442,6 +446,7 @@ function Row({ e, actions, onSecret, onActor, showDate }: { e: Entry; actions: A
           {icon}<span>{e.actor}</span>
         </span>
         <span className="activity-what">
+          {e.agent && <span className="activity-agent small-text" title="The AI agent among the programs that asked. A strong hint, not proof."><Bot size={12} />{e.agent}</span>}
           {e.row.device && (
             <span className={`activity-device small-text${e.row.device.removed ? " removed" : ""}`} title={e.row.device.removed ? `${e.row.device.name} was removed from sync` : `On ${e.row.device.name}`}>
               <Laptop size={12} />{e.row.device.name}{e.row.device.removed ? " (removed)" : ""}
@@ -455,7 +460,7 @@ function Row({ e, actions, onSecret, onActor, showDate }: { e: Entry; actions: A
           {more > 0 && <span className="muted small-text">+{more} more</span>}
           {e.change && e.row.fields.length > 0 && <span className="muted small-text">({e.row.fields.slice(0, 4).join(", ")}{e.row.fields.length > 4 ? "…" : ""})</span>}
         </span>
-        <span className="activity-program muted small-text" title={e.row.chain.join(" ← ")}>
+        <span className="activity-program muted small-text" title={(e.row.processes?.length ? e.row.processes.map((p) => p.name) : e.row.chain).join(" ← ")}>
           {key === "revoked" && <span className="activity-revoked" title="This key has since been revoked">revoked</span>}
           <span className="mono">{e.program}</span>
         </span>
@@ -471,7 +476,8 @@ function Row({ e, actions, onSecret, onActor, showDate }: { e: Entry; actions: A
           )}
           {e.change && e.row.fields.length > 0 && <><dt>Fields</dt><dd className="mono">{e.row.fields.join(", ")}</dd></>}
           {subjects.length > 0 && <><dt>{e.change ? "What" : "Secrets"}</dt><dd className="mono">{subjects.join(", ")}{e.row.truncated ? ` and ${e.row.truncated} more` : ""}</dd></>}
-          <dt>Started from</dt><dd className="mono">{e.row.chain.length ? e.row.chain.join("  ←  ") : "Not recorded"}</dd>
+          {(e.row.agent || e.kind !== "you") && <><dt>Agent</dt><dd>{e.row.agent ? <>{e.row.agent} <span className="muted">(from the programs below: a strong hint, not proof)</span></> : <span className="muted">None Keylo knows</span>}</dd></>}
+          <dt>Started from</dt><dd><ProcessList row={e.row} /></dd>
           {key && (
             <>
               <dt>Access now</dt>
@@ -492,6 +498,28 @@ function Row({ e, actions, onSecret, onActor, showDate }: { e: Entry; actions: A
         </dl>
       )}
     </div>
+  );
+}
+
+/** The programs that asked, nearest first: each one's name, process id and path (older entries and
+ *  other devices' entries have no paths). */
+function ProcessList({ row }: { row: AuditRow }) {
+  const list = row.processes?.length ? row.processes : row.chain.map((c) => {
+    const m = /^(.*)\((\d+)\)$/.exec(c);
+    return { name: m ? m[1] : c, pid: m ? Number(m[2]) : 0 } as AuditProcess;
+  });
+  if (list.length === 0) return <span className="muted">Not recorded</span>;
+  return (
+    <ol className="activity-processes">
+      {list.map((p, i) => (
+        <li key={`${p.pid}-${i}`}>
+          <span className="mono">{p.name}</span>
+          {p.pid > 0 && <span className="muted"> · pid {p.pid}</span>}
+          {p.path && <div className="mono muted activity-process-path" title={p.path}>{p.path}</div>}
+          {p.script && <div className="mono muted activity-process-path" title={p.script}>running {p.script}</div>}
+        </li>
+      ))}
+    </ol>
   );
 }
 

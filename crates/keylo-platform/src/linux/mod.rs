@@ -421,19 +421,27 @@ fn start_time(pid: u32) -> Option<String> {
 
 struct ProcAncestry;
 
+/// The chain from `next` up (pid 1, init, ends it), each with its path (and an interpreter's
+/// script; see [`crate::processes::ancestor`]).
+fn walk(mut next: Option<u32>, max_depth: usize) -> Vec<AncestorProcess> {
+    let mut chain = Vec::new();
+    while let Some(pid) = next.filter(|p| *p > 1) {
+        if chain.len() >= max_depth {
+            break;
+        }
+        let Some((parent, name, _)) = stat(pid) else { break };
+        chain.push(crate::processes::ancestor(pid, name));
+        next = Some(parent);
+    }
+    chain
+}
+
 impl ProcessAncestry for ProcAncestry {
     fn current(&self, max_depth: usize) -> Vec<AncestorProcess> {
-        let mut chain = Vec::new();
-        let mut next = stat(std::process::id()).map(|s| s.0);
-        while let Some(pid) = next.filter(|p| *p > 1) {
-            if chain.len() >= max_depth {
-                break;
-            }
-            let Some((parent, name, _)) = stat(pid) else { break };
-            chain.push(AncestorProcess { process_id: pid, executable_name: name });
-            next = Some(parent);
-        }
-        chain
+        walk(stat(std::process::id()).map(|s| s.0), max_depth)
+    }
+    fn of(&self, pid: u32, max_depth: usize) -> Vec<AncestorProcess> {
+        walk(Some(pid), max_depth)
     }
     fn is_running(&self, pid: u32) -> Option<bool> {
         Some(std::path::Path::new(&format!("/proc/{pid}")).exists())
@@ -543,4 +551,23 @@ pub(crate) fn approval_dialog(title: &str, message: &str, allow_always: bool) ->
         });
     }
     bail!("Approving access needs zenity or kdialog. Install one, e.g. 'sudo apt install zenity'.")
+}
+
+#[cfg(test)]
+mod ancestry_tests {
+    use super::*;
+
+    #[test]
+    fn a_requesters_chain_starts_with_it_and_names_paths() {
+        let me = std::process::id();
+        let chain = ProcAncestry.of(me, 16);
+        assert_eq!(chain[0].process_id, me);
+        let exe = std::env::current_exe().unwrap();
+        assert_eq!(chain[0].path.as_deref(), Some(exe.to_string_lossy().as_ref()));
+        let parents = ProcAncestry.current(15);
+        assert!(!parents.is_empty() && parents[0].path.is_some(), "{parents:?}");
+        let ids = |l: &[AncestorProcess]| l.iter().map(|p| p.process_id).collect::<Vec<_>>();
+        assert_eq!(ids(&chain[1..]), ids(&parents));
+        assert!(ProcAncestry.of(me, 0).is_empty());
+    }
 }

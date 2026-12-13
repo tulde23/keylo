@@ -31,6 +31,9 @@
 //! **Keeping it local.** The `activityLocalOnly` setting stops this device publishing its activity
 //! and deletes what it published. It still reads the other devices'.
 //!
+//! **Paths stay home.** An entry goes out as the audit log has it, except that the programs' paths
+//! and scripts are left out (they can name your user folder): names, process ids and the agent go.
+//!
 //! **Limits.** A device can leave entries out of its own log (a compromised device can hide what it
 //! did); signatures only stop it forging or changing another device's entries. And the logs show
 //! how and when you use your secrets to anyone with the vault key: every device you sync.
@@ -497,6 +500,8 @@ pub(super) fn publish(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, 
         count: entries.len(),
         written: now,
     };
+    // Program paths can name your user folder: they stay on this device (see caller::for_sharing).
+    entries.iter_mut().for_each(crate::caller::for_sharing);
     let block = seal_block(keys, &header, &key, &entries)?;
     let hash = hex::encode(Sha256::digest(&block));
     data.extend_from_slice(&block);
@@ -1026,6 +1031,30 @@ mod tests {
         assert_eq!((desktop.device_name.as_str(), desktop.reads, desktop.secrets), ("Desktop", 2, 1));
         assert!(who.iter().any(|w| w.this_device && w.reads == 1 && w.device_name == "Laptop"));
         assert!(readers(&b, Some("dev/other"), 30, Utc::now()).is_empty());
+    }
+
+    #[test]
+    fn shared_entries_name_the_programs_and_agent_but_not_their_paths() {
+        let (a, b, _f) = pair();
+        {
+            let procs = vec![
+                crate::caller::ProcessInfo { name: "node".into(), pid: 41, path: Some("/home/jane/.nvm/bin/node".into()), script: Some("/home/jane/.npm/@anthropic-ai/claude-code/cli.js".into()) },
+                crate::caller::ProcessInfo { name: "zsh".into(), pid: 40, path: Some("/bin/zsh".into()), script: None },
+            ];
+            let _who = crate::access::on_behalf_of(procs);
+            crate::access::audit_in(&a.data_dir, "run", &["dev/shared".to_string()], None, "access key").unwrap();
+        }
+        // This device keeps the paths.
+        let own = fs::read_to_string(crate::access::audit_path_in(&a.data_dir)).unwrap();
+        assert!(own.contains("/home/jane/.nvm/bin/node"));
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        let got = reads_of(&b, "dev/shared");
+        assert_eq!(got.len(), 1);
+        let e = &got[0].entry;
+        assert_eq!(e["agent"], "Claude Code");
+        assert_eq!(e["processes"][0], serde_json::json!({ "name": "node", "pid": 41 }));
+        assert!(!e.to_string().contains("jane"));
     }
 
     #[test]

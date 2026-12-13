@@ -351,7 +351,8 @@ struct Entry {
     operation: String,
     secrets: Vec<String>,
     via: String,
-    chain: Vec<String>,
+    #[serde(flatten)]
+    caller: crate::access::Caller,
     kind: &'static str,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     folders: Vec<String>,
@@ -378,7 +379,7 @@ impl Entry {
             operation: operation.to_string(),
             secrets: Vec::new(),
             via,
-            chain: crate::access::chain(),
+            caller: crate::access::Caller::now(),
             kind: KIND,
             folders: Vec::new(),
             target: None,
@@ -472,6 +473,10 @@ pub fn describe(v: &serde_json::Value) -> String {
     let via = s("via");
     let key = s("key");
     out.push_str(&format!(" — {}", if key.is_empty() { via } else { format!("{via} ({key})") }));
+    // The agent among the programs that asked ("· Claude Code"), unless the key already says it.
+    if let Some(agent) = crate::caller::agent_of_entry(v).filter(|a| !key.to_lowercase().contains(&a.to_lowercase())) {
+        out.push_str(&format!(" · {agent}"));
+    }
     // One line, shown in a terminal: a name with a line break or an escape sequence (from another
     // device's shared activity, say) can't forge another line or restyle the screen.
     out.chars().map(|c| if c.is_control() { '\u{fffd}' } else { c }).collect()

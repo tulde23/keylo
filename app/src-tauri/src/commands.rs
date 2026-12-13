@@ -1628,6 +1628,11 @@ pub struct AuditRow {
     key_id: Option<String>,
     via: String,
     chain: Vec<String>,
+    /// The programs that asked, nearest first, with their paths where recorded (an older entry has
+    /// only its chain's names).
+    processes: Vec<keylo_core::caller::ProcessInfo>,
+    /// The AI agent among them ("Claude Code"), if a known one.
+    agent: Option<String>,
     /// "change" for a change to the vault; "use" for a use of a secret.
     kind: String,
     /// A change's details (empty or absent for uses): changed field names, folders, other things
@@ -1667,6 +1672,8 @@ fn audit_row(v: &serde_json::Value, device: Option<DeviceTag>) -> AuditRow {
         key_id: v["keyId"].as_str().map(str::to_string),
         via: v["via"].as_str().unwrap_or("").into(),
         chain: strs(&v["chain"]),
+        processes: keylo_core::caller::processes_of(v),
+        agent: keylo_core::caller::agent_of_entry(v),
         kind: if keylo_core::changes::is_change(v) { "change" } else { "use" }.into(),
         fields: strs(&v["fields"]),
         folders: strs(&v["folders"]),

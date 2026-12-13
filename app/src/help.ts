@@ -73,7 +73,7 @@ export const HELP = {
   },
   "security.activity": {
     title: "Activity",
-    text: "Every time a secret was used or changed, and by whom: you, the command line, an AI app or an app Keylo started. If you sync, All devices adds what your other devices shared, each marked with its device.",
+    text: "Every time a secret was used or changed, and by whom: you, the command line, an AI app or an app Keylo started. Each entry names the agent, such as Claude Code, and the programs that asked. That's a strong hint, not proof. If you sync, All devices adds what your other devices shared, each marked with its device.",
     doc: "access-keys",
   },
   "security.tools": {

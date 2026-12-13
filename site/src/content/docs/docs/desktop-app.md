@@ -164,6 +164,10 @@ The **Security** page has six sections, listed down the left side. Score, Setup,
   **Uses** or **Changes**; by who (**Everyone**, **You**, **Agents** or **Approved**); by app or key,
   action and time range. Group it by day, secret, who or program. It updates by itself every few
   seconds while it's open. The refresh button next to the title updates it now.
+  - Each row names the agent that asked, such as **Claude Code**, when Keylo knows it, and the
+    program that called Keylo. Click a row to see **Started from**: every program in the chain,
+    nearest first, with its process ID and where it runs from. Older entries show names only.
+    The agent is worked out from those programs, so it's a strong hint, not proof.
   - If you [sync](/docs/sync/#shared-activity), choose **This device** or **All devices**. All devices
     adds what your other devices shared, each entry marked with the device it came from. Entries
     from a device you removed stay, marked **(removed)**. Your other devices' activity arrives when

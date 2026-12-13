@@ -675,29 +675,49 @@ fn snapshot() -> HashMap<u32, (u32, String)> {
     map
 }
 
+/// The chain from `start` (itself first when `include_start`), each with its path (and an
+/// interpreter's script; see [`crate::processes::ancestor`]).
+fn walk(start: u32, include_start: bool, max_depth: usize) -> Vec<AncestorProcess> {
+    let snap = snapshot();
+    let mut chain = Vec::new();
+    if max_depth == 0 {
+        return chain;
+    }
+    if include_start {
+        let Some((_, name)) = snap.get(&start) else { return chain };
+        chain.push(crate::processes::ancestor(start, name.clone()));
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut pid = start;
+    let mut child_started = start_time(pid);
+    while chain.len() < max_depth {
+        let Some(&(parent, _)) = snap.get(&pid) else { break };
+        if !seen.insert(pid) || parent == 0 {
+            break;
+        }
+        let Some((_, name)) = snap.get(&parent) else { break };
+        let parent_started = start_time(parent);
+        match (parent_started, child_started) {
+            (Some(p), Some(c)) if p <= c => {}
+            _ => break,
+        }
+        chain.push(crate::processes::ancestor(parent, name.clone()));
+        pid = parent;
+        child_started = parent_started;
+    }
+    chain
+}
+
 impl ProcessAncestry for Toolhelp {
     fn current(&self, max_depth: usize) -> Vec<AncestorProcess> {
-        let snap = snapshot();
-        let mut chain = Vec::new();
-        let mut seen = std::collections::HashSet::new();
-        let mut pid = std::process::id();
-        let mut child_started = start_time(pid);
-        for _ in 0..max_depth {
-            let Some(&(parent, _)) = snap.get(&pid) else { break };
-            if !seen.insert(pid) || parent == 0 {
-                break;
-            }
-            let Some((_, name)) = snap.get(&parent) else { break };
-            let parent_started = start_time(parent);
-            match (parent_started, child_started) {
-                (Some(p), Some(c)) if p <= c => {}
-                _ => break,
-            }
-            chain.push(AncestorProcess { process_id: parent, executable_name: name.clone() });
-            pid = parent;
-            child_started = parent_started;
+        walk(std::process::id(), false, max_depth)
+    }
+
+    fn of(&self, pid: u32, max_depth: usize) -> Vec<AncestorProcess> {
+        if pid == 0 {
+            return vec![];
         }
-        chain
+        walk(pid, true, max_depth)
     }
 
     fn is_running(&self, pid: u32) -> Option<bool> {
@@ -807,6 +827,24 @@ pub fn is_screen_locked() -> bool {
 mod tests {
     use super::*;
     use std::sync::Mutex;
+
+    #[test]
+    fn a_requesters_chain_starts_with_it_and_names_paths() {
+        let me = std::process::id();
+        let chain = Toolhelp.of(me, 16);
+        assert_eq!(chain[0].process_id, me);
+        let exe = std::env::current_exe().unwrap();
+        assert!(chain[0].path.as_deref().unwrap().eq_ignore_ascii_case(&exe.to_string_lossy()), "{:?}", chain[0]);
+        // Then the same parents this process sees for itself (cargo, its shell…), with paths.
+        let parents = Toolhelp.current(15);
+        assert!(!parents.is_empty() && parents[0].path.is_some(), "{parents:?}");
+        let ids = |l: &[AncestorProcess]| l.iter().map(|p| p.process_id).collect::<Vec<_>>();
+        assert_eq!(ids(&chain[1..]), ids(&parents));
+        assert!(chain.len() <= 16);
+        assert!(Toolhelp.of(0, 16).is_empty() && Toolhelp.of(me, 0).is_empty());
+        // A process that's gone has no chain.
+        assert!(Toolhelp.of(u32::MAX - 3, 16).is_empty());
+    }
 
     /// Credential Manager stand-in: an in-memory list.
     #[derive(Default)]

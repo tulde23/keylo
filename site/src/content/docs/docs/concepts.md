@@ -126,6 +126,13 @@ command line, the mobile app, or an agent's key), what, and when. It records nam
 on the app's **Security → Activity** tab or with `keylo audit --log`. Entries are kept for 90 days by default
 (`keylo config audit-days`).
 
+Each entry also names the programs that asked, nearest first: each one's name, process ID and
+full path (for example `python.exe`, started by `pwsh.exe`, started by `claude.exe`). When one of
+them is an AI agent Keylo knows, such as Claude Code, Codex, Gemini CLI, Cursor or VS Code, the entry
+names the agent too. Agents that run on Node.js are named by the script they run, never by its
+arguments. Treat this as a strong hint, not proof: a program running as you can rename itself or run
+from a renamed copy.
+
 The log stays on each device and isn't synced.
 
 Each entry is sealed: it carries a code computed from the entry and the one before it, with a key

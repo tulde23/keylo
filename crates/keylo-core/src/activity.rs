@@ -19,7 +19,8 @@ const AUDIT_LINES_SCANNED: usize = 1000;
 pub struct RecentUse {
     pub name: String,
     pub time: DateTime<FixedOffset>,
-    /// "You", or the access key's name.
+    /// "You", the access key's name (with the agent that used it: "ci (Claude Code)"), the agent
+    /// ("Claude Code"), or "A tool".
     pub who: String,
     /// viewed, copied, exported, run, get.
     pub action: String,
@@ -113,11 +114,9 @@ impl Activity {
             let Some(time) = v.get("time").and_then(|t| t.as_str()).and_then(|t| DateTime::parse_from_rfc3339(t).ok()) else {
                 continue;
             };
-            // The actor: the access key's name, else "You" for your own direct access (via "you …"),
-            // else a tool/approval.
-            let key = v.get("key").and_then(|k| k.as_str()).filter(|k| !k.is_empty());
-            let via = v.get("via").and_then(|x| x.as_str()).unwrap_or("");
-            let who = key.unwrap_or(if via.starts_with("you") { "You" } else { "A tool" });
+            // The actor: the access key's name (with the agent that used it), else "You" for your own
+            // direct access (via "you …"), else the agent among the programs that asked, else a tool.
+            let who = crate::caller::actor_of(&v);
             let action = v.get("operation").and_then(|o| o.as_str()).unwrap_or("used");
             // Changes (an edit, a move, a sync…) are in the log too, but aren't uses of the secret.
             if crate::changes::is_change(&v) {
@@ -125,7 +124,7 @@ impl Activity {
             }
             for name in v.get("secrets").and_then(|s| s.as_array()).into_iter().flatten().filter_map(|s| s.as_str()) {
                 if !name.is_empty() {
-                    uses.push(RecentUse { name: name.into(), time, who: who.into(), action: action.into() });
+                    uses.push(RecentUse { name: name.into(), time, who: who.clone(), action: action.into() });
                 }
             }
         }

@@ -486,6 +486,16 @@ export interface KeyInput {
   changes: ChangePolicy;
 }
 
+/** One program in an activity entry's chain. */
+export interface AuditProcess {
+  name: string;
+  pid: number;
+  /** Its executable's full path (absent for older entries, other devices' entries, or a process Keylo couldn't inspect). */
+  path?: string;
+  /** For node, python and the like: the script it ran (never its arguments). */
+  script?: string;
+}
+
 export interface AuditRow {
   time: string;
   operation: string;
@@ -493,7 +503,12 @@ export interface AuditRow {
   key: string | null;
   keyId: string | null;
   via: string;
+  /** "name(pid)", nearest first (at most six): what older versions record. */
   chain: string[];
+  /** Every program that asked, nearest first, with its path where recorded. */
+  processes: AuditProcess[];
+  /** The AI agent among them ("Claude Code"), when it's a known one. A strong hint, not proof. */
+  agent: string | null;
   /** "change": a change to the vault (an edit, a deletion, a sync…); "use": a use of a secret. */
   kind: "change" | "use";
   /** A change's details: field names (never values), folders, another thing changed, moves. */

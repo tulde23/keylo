@@ -879,19 +879,27 @@ fn ps_row(pid: u32) -> Option<(u32, String)> {
     Some((ppid.trim().parse().ok()?, name.trim().to_string()))
 }
 
+/// The chain from `next` up (pid 1, launchd, ends it), each with its path from proc_pidpath (and
+/// an interpreter's script; see [`crate::processes::ancestor`]).
+fn walk(mut next: Option<u32>, max_depth: usize) -> Vec<AncestorProcess> {
+    let mut chain = Vec::new();
+    while let Some(pid) = next.filter(|p| *p > 1) {
+        if chain.len() >= max_depth {
+            break;
+        }
+        let Some((parent, name)) = ps_row(pid) else { break };
+        chain.push(crate::processes::ancestor(pid, name));
+        next = Some(parent);
+    }
+    chain
+}
+
 impl ProcessAncestry for PsAncestry {
     fn current(&self, max_depth: usize) -> Vec<AncestorProcess> {
-        let mut chain = Vec::new();
-        let mut next = ps_row(std::process::id()).map(|r| r.0);
-        while let Some(pid) = next.filter(|p| *p > 1) {
-            if chain.len() >= max_depth {
-                break;
-            }
-            let Some((parent, name)) = ps_row(pid) else { break };
-            chain.push(AncestorProcess { process_id: pid, executable_name: name });
-            next = Some(parent);
-        }
-        chain
+        walk(ps_row(std::process::id()).map(|r| r.0), max_depth)
+    }
+    fn of(&self, pid: u32, max_depth: usize) -> Vec<AncestorProcess> {
+        walk(Some(pid), max_depth)
     }
     fn is_running(&self, pid: u32) -> Option<bool> {
         // kill(pid, 0): 0 = running; EPERM = running as someone else; ESRCH = gone.

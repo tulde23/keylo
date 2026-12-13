@@ -14,6 +14,7 @@ pub mod audit_chain;
 pub mod backup;
 pub mod binary;
 pub mod browser;
+pub mod caller;
 pub mod categories;
 pub mod changes;
 pub mod category;

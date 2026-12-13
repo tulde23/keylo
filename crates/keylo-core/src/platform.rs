@@ -175,15 +175,33 @@ pub trait SecureClipboard: Send + Sync {
     fn clear_if_unchanged(&self, token: u32) -> bool;
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct AncestorProcess {
     pub process_id: u32,
     pub executable_name: String,
+    /// The executable's full path, where the OS would say (None for a process that ended or that
+    /// this one may not inspect).
+    pub path: Option<String>,
+    /// For an interpreter (node, python…), the script it runs: never its other arguments (see
+    /// [`crate::caller::script_of`]).
+    pub script: Option<String>,
+}
+
+impl AncestorProcess {
+    /// A process known only by its id and name.
+    pub fn named(process_id: u32, executable_name: String) -> Self {
+        AncestorProcess { process_id, executable_name, path: None, script: None }
+    }
 }
 
 /// The chain of processes that started this one (parent first), for the audit log.
 pub trait ProcessAncestry: Send + Sync {
     fn current(&self, max_depth: usize) -> Vec<AncestorProcess>;
+    /// Process `pid` itself, then the chain that started it (parent first): the program on the
+    /// other end of a local channel, as the OS has it. Empty where it can't be read.
+    fn of(&self, _pid: u32, _max_depth: usize) -> Vec<AncestorProcess> {
+        Vec::new()
+    }
     /// Whether process `pid` is running (None: can't tell here).
     fn is_running(&self, _pid: u32) -> Option<bool> {
         None

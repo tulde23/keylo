@@ -25,7 +25,34 @@ hands it the value. The action itself does get the value; see
 3. **Scoped, revocable delegation.** Access keys bound the set of secrets an agent may use. They can
    expire and be revoked.
 4. **Everything is logged.** Each use records the key, the secrets (with environments), how it was
-   allowed, and the chain of processes that asked.
+   allowed, and the chain of processes that asked. See [Who asked](#who-asked).
+
+## Who asked
+
+Every activity entry records the programs that called Keylo, nearest first, up to 16 of them: each
+one's executable name, process ID and full path. Windows reads the path with
+`QueryFullProcessImageNameW`, Linux from `/proc/<pid>/exe`, and macOS with `proc_pidpath`. A process
+that has ended, or that Keylo isn't allowed to inspect, keeps its name without a path. The older
+`chain` field (six `name(pid)` strings) is still written, so older versions read new entries.
+
+From that chain Keylo names the agent, if it knows it: Claude Code, Codex, Gemini CLI, Cursor,
+VS Code, Windsurf, GitHub Copilot CLI, opencode, Goose, Aider and others. A coding agent closer in the
+chain wins over the editor it runs in. Agents that run under an interpreter (`node`, `python`, `bun`,
+`deno`) are named by the script it runs (`…/@anthropic-ai/claude-code/cli.js`, `python -m aider`).
+Keylo reads an interpreter's command line only to find that script, and keeps nothing after it, so
+arguments that could hold a secret never reach the log.
+
+**Requests the app answers.** When the Keylo app answers another program on its local channel (the
+browser extension's `keylo`, for example), the entry names that program and the ones that started
+it, not the app. The app reads them from the OS by the connecting process's ID, and ignores anything
+the request says about itself. Agents' requests through `keylo mcp` and the `keylo` command are
+logged by that process, so their entries already carry the agent's chain, including when you
+approve them in the app's approval window.
+
+**Limits.** The chain is a strong hint, not proof. A program running as you can choose its own name,
+run from a renamed copy, or get started by another program, and the chain then shows what it chose.
+Paths can include your user name. They stay in this device's log; [shared activity](/docs/sync/#shared-activity)
+sends names only.
 
 ## Access keys
 

@@ -257,6 +257,9 @@ struct PendingConsent {
     warning: SiteWarning,
     made: Instant,
     state: ConsentState,
+    /// The programs that asked (the extension's `keylo` and the browser above it), read from the
+    /// OS when the request came in: the entry written after you answer names them.
+    callers: Vec<keylo_core::caller::ProcessInfo>,
 }
 
 static CONSENT_ASKS: LazyLock<Mutex<Vec<PendingConsent>>> = LazyLock::new(|| Mutex::new(Vec::new()));
@@ -311,6 +314,7 @@ pub async fn browser_consent_answer(window: WebviewWindow, id: String, approve: 
         };
         if !approve {
             a.state = ConsentState::Denied;
+            let _who = keylo_core::access::on_behalf_of(a.callers.clone());
             record_flagged(&a.name, &a.warning, &a.browser, "refused");
             return Ok(());
         }
@@ -328,6 +332,7 @@ pub async fn browser_consent_answer(window: WebviewWindow, id: String, approve: 
         }
         Err(e) => {
             a.state = ConsentState::Denied;
+            let _who = keylo_core::access::on_behalf_of(a.callers.clone());
             record_flagged(&a.name, &a.warning, &a.browser, "refused");
             Err(e)
         }
@@ -379,6 +384,9 @@ fn unlinked() -> Value {
 /// Safari starts no `keylo`, so the few requests `keylo` answers itself are answered here.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn answer_safari(json: &str, client: u32) -> String {
+    // What this request leads to is logged as Safari's app extension (and what started it), by its
+    // process id.
+    let _who = keylo_core::access::on_behalf_of_process(client);
     #[cfg(target_os = "macos")]
     let ours = keylo_platform::desktop_link::safari::client_is_extension(client);
     #[cfg(not(target_os = "macos"))]
@@ -912,6 +920,7 @@ fn consent(app: &AppHandle, r: &HostRequest, link: &browser::BrowserLink) -> Val
             warning: w,
             made: Instant::now(),
             state: ConsentState::Waiting,
+            callers: keylo_core::access::caller_processes(),
         });
     }
     show_window(app);

@@ -364,7 +364,100 @@ struct AuditEntry<'a> {
     #[serde(rename = "keyId", skip_serializing_if = "Option::is_none")]
     key_id: Option<&'a str>,
     via: &'a str,
+    #[serde(flatten)]
+    caller: Caller,
+}
+
+/// Who asked, for an audit entry: the chain of programs (nearest first) and the agent among them.
+/// `chain` ("name(pid)", six at most) is what older versions read; `processes` adds paths and goes
+/// further back. See [`crate::caller`].
+#[derive(Serialize)]
+pub(crate) struct Caller {
     chain: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    processes: Vec<crate::caller::ProcessInfo>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agent: Option<&'static str>,
+}
+
+impl Caller {
+    /// This process's callers, or the requester's while this thread answers one (see [`on_behalf_of`]).
+    pub(crate) fn now() -> Caller {
+        let processes = caller_processes();
+        Caller { chain: crate::caller::legacy_chain(&processes), agent: crate::caller::agent_of(&processes), processes }
+    }
+}
+
+/// Whose request this thread is answering: a process id (its chain is read when an entry needs it)
+/// or a chain already read.
+enum Requester {
+    Pid(u32),
+    Read(Vec<crate::caller::ProcessInfo>),
+}
+
+thread_local! {
+    static REQUESTER: std::cell::RefCell<Option<Requester>> = const { std::cell::RefCell::new(None) };
+}
+
+/// While this lives, audit entries this thread writes name the requester's programs instead of this
+/// process's own: the Keylo app answering a request from another program on its local channel
+/// records that program, as the OS names it by the connection's process id (never what the request
+/// says about itself). Dropping it puts back what was there before.
+#[must_use]
+pub struct OnBehalf(Option<Requester>);
+
+impl Drop for OnBehalf {
+    fn drop(&mut self) {
+        let previous = self.0.take();
+        REQUESTER.with(|r| *r.borrow_mut() = previous);
+    }
+}
+
+fn set_requester(r: Requester) -> OnBehalf {
+    OnBehalf(REQUESTER.with(|cell| cell.borrow_mut().replace(r)))
+}
+
+/// Entries written on this thread name process `pid` (the other end of a local channel) and the
+/// programs that started it. Its chain is read from the OS only if an entry is written.
+pub fn on_behalf_of_process(pid: u32) -> OnBehalf {
+    set_requester(Requester::Pid(pid))
+}
+
+/// Entries written on this thread name these programs (read earlier with [`requester_processes`],
+/// for an answer given later, after you decide).
+pub fn on_behalf_of(processes: Vec<crate::caller::ProcessInfo>) -> OnBehalf {
+    set_requester(Requester::Read(processes))
+}
+
+/// Process `pid` and the programs that started it, nearest first, as the OS has them.
+pub fn requester_processes(pid: u32) -> Vec<crate::caller::ProcessInfo> {
+    if pid == 0 || !platform::is_installed() {
+        return vec![];
+    }
+    crate::caller::bounded(&platform::current().processes().of(pid, crate::caller::MAX_PROCESSES))
+}
+
+/// The programs an entry written now names: the requester's (see [`on_behalf_of`]), else the ones
+/// that started this process.
+pub fn caller_processes() -> Vec<crate::caller::ProcessInfo> {
+    let requested = REQUESTER.with(|cell| {
+        let mut r = cell.borrow_mut();
+        match r.as_mut()? {
+            Requester::Read(list) => Some(list.clone()),
+            Requester::Pid(pid) => {
+                let list = requester_processes(*pid);
+                *r = Some(Requester::Read(list.clone()));
+                Some(list)
+            }
+        }
+    });
+    if let Some(list) = requested {
+        return list;
+    }
+    if !platform::is_installed() {
+        return vec![];
+    }
+    crate::caller::bounded(&platform::current().processes().current(crate::caller::MAX_PROCESSES))
 }
 
 /// Appends one line to audit.log (one JSON object per line) and prunes old entries.
@@ -383,7 +476,7 @@ pub fn audit_in(dir: &Path, operation: &str, secrets: &[String], key: Option<&Ac
         key: key.map(|k| k.name.as_str()),
         key_id: key.map(|k| k.id.as_str()),
         via,
-        chain: chain(),
+        caller: Caller::now(),
     };
     append_lines(dir, &[serde_json::to_string(&entry).unwrap()])?;
     if crate::sync::activity::is_read_operation(operation) {
@@ -391,20 +484,6 @@ pub fn audit_in(dir: &Path, operation: &str, secrets: &[String], key: Option<&Ac
         let _ = crate::last_used::note(dir, secrets.iter().map(|n| (n.as_str(), at)));
     }
     Ok(())
-}
-
-/// The chain of processes that started this one, for an audit entry ("name(pid)", parent first).
-pub(crate) fn chain() -> Vec<String> {
-    if !platform::is_installed() {
-        return vec![];
-    }
-    platform::current()
-        .processes()
-        .current(12)
-        .into_iter()
-        .take(6)
-        .map(|p| format!("{}({})", p.executable_name, p.process_id))
-        .collect()
 }
 
 /// Appends whole lines (JSON objects) to audit.log in `dir`, then prunes old entries. The one writer
@@ -556,5 +635,62 @@ mod change_tests {
         assert_eq!(ChangePolicy::parse("Ask"), Some(ChangePolicy::Ask));
         assert_eq!(ChangePolicy::parse("read-only"), Some(ChangePolicy::Block));
         assert_eq!(ChangePolicy::parse("maybe"), None);
+    }
+}
+
+#[cfg(test)]
+mod requester_tests {
+    use super::*;
+    use crate::caller::ProcessInfo;
+
+    fn last_entry(dir: &Path) -> serde_json::Value {
+        let text = fs::read_to_string(audit_path_in(dir)).unwrap();
+        serde_json::from_str(text.lines().last().unwrap()).unwrap()
+    }
+
+    // The Keylo app answers another program's request (the browser extension's `keylo`, an agent's
+    // command) on its local channel: the entry names that program, as the OS has it by the
+    // connection's process id, not the app's own chain.
+    #[test]
+    fn an_entry_written_for_a_requester_names_the_requesters_programs() {
+        let dir = crate::testing::setup();
+        {
+            let _who = on_behalf_of_process(crate::testing::REQUESTER_PID);
+            audit_in(&dir, "fill", &["web/login".into()], None, "you (browser: Google Chrome)").unwrap();
+        }
+        let v = last_entry(&dir);
+        let names: Vec<&str> = v["processes"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["keylo.exe", "node.exe", "claude.exe", "WindowsTerminal.exe"]);
+        assert_eq!(v["processes"][0]["pid"], crate::testing::REQUESTER_PID);
+        assert_eq!(v["processes"][2]["path"], r"C:\Users\me\.local\bin\claude.exe");
+        assert_eq!(v["chain"][0], format!("keylo.exe({})", crate::testing::REQUESTER_PID));
+        assert_eq!(v["agent"], "Claude Code");
+
+        // Once the answer is given, entries are this process's own again (none in tests).
+        audit_in(&dir, "get", &["web/login".into()], None, "you (app)").unwrap();
+        let v = last_entry(&dir);
+        assert!(v.get("processes").is_none() && v.get("agent").is_none());
+        assert_eq!(v["chain"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn a_chain_read_earlier_is_used_for_an_answer_given_later_and_guards_nest() {
+        let dir = crate::testing::setup();
+        let read = requester_processes(crate::testing::REQUESTER_PID);
+        assert_eq!(read.len(), 4);
+        let other = vec![ProcessInfo { name: "codex".into(), pid: 9, path: None, script: None }];
+        {
+            let _outer = on_behalf_of(read);
+            {
+                let _inner = on_behalf_of(other);
+                audit_in(&dir, "run", &["a".into()], None, "approved for the session").unwrap();
+                assert_eq!(last_entry(&dir)["agent"], "Codex");
+            }
+            audit_in(&dir, "run", &["a".into()], None, "approved for the session").unwrap();
+            assert_eq!(last_entry(&dir)["agent"], "Claude Code");
+        }
+        assert!(caller_processes().is_empty());
+        // No process, no chain.
+        assert!(requester_processes(0).is_empty());
     }
 }
