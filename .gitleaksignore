@@ -3,6 +3,8 @@
 
 # browser extension public key (public by design)
 34e69642f2c295c030c379eec6db66d21b91a24c:browser/extension/manifest.json:generic-api-key:31
+# browser extension public key (public by design), after it moved to line 40
+d7925502c2ad24ab2e4b84e771f381dfe26cb61d:browser/extension/manifest.json:generic-api-key:40
 # placeholder PEM in a PEM-repair test
 b235e09295c0335f513b0844111093a8f989c8c0:crates/keylo-core/src/pem.rs:private-key:123
 # placeholder PEM in a PEM-repair test
