@@ -62,6 +62,8 @@ apps connect from the app's **Agents** page.
 - [Browser extension](https://keylo.dev/docs/browser-extension/): fill your logins in Chrome, Edge
   and Brave (early preview).
 - [Security](https://keylo.dev/docs/security/): how Keylo protects your secrets, and what it can't do.
+- [Security testing](https://keylo.dev/docs/security/testing/): the attack tests, sandbox escape tests
+  and fuzzing behind those claims, with the latest results and how to run them yourself.
 - [Privacy](https://keylo.dev/privacy/) · [Support](https://keylo.dev/support/) ·
   [Report a vulnerability](SECURITY.md)
 - Contributing: [CONTRIBUTING.md](CONTRIBUTING.md) (building from source) and
