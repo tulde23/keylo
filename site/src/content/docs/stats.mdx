@@ -10,7 +10,8 @@ import InstallStats from '../../components/InstallStats.astro';
 How many people download Keylo, and what they download. The numbers come from two places:
 
 - **GitHub** counts every download of every release file, wherever it starts: this site, the
-  releases page, Homebrew or a script.
+  releases page, Homebrew or a script. Something outside the project also downloads every new file
+  once, including files nobody installs, so we take one download off each file's count.
 - **keylo.dev** counts the downloads started from its own buttons, with the country and the state
   or region Cloudflare places each one in. It keeps no IP address, no cookie and nothing else that
   tells two people apart, so no one can be followed from one download to the next. See the

@@ -132,6 +132,18 @@ export function classify(name) {
   return null;
 }
 
+/**
+ * Downloads GitHub counts for every release file that no person started: something outside the
+ * project fetches each new file once (signatures, SHA256SUMS.txt and latest.json included), so a
+ * file nobody installed still shows 1. Taken off each file's count.
+ */
+export const AUTOMATED_PER_FILE = 1;
+
+/** A file's GitHub download count, less the automated fetch. */
+export function realDownloads(count) {
+  return Math.max(0, (count ?? 0) - AUTOMATED_PER_FILE);
+}
+
 async function githubStats(env) {
   const headers = { 'User-Agent': 'keylo.dev-stats', Accept: 'application/vnd.github+json' };
   if (env.GITHUB_TOKEN) {
@@ -163,11 +175,11 @@ async function githubStats(env) {
     const signed = new Set((release.assets ?? []).filter((a) => a.name.endsWith('.sig')).map((a) => a.name.slice(0, -4)));
     for (const asset of release.assets ?? []) {
       if (asset.name === 'latest.json') {
-        updateChecks += asset.download_count;
+        updateChecks += realDownloads(asset.download_count);
         continue;
       }
       if (signed.has(asset.name)) {
-        updates += asset.download_count;
+        updates += realDownloads(asset.download_count);
         continue;
       }
       const kind = classify(asset.name);
@@ -175,7 +187,7 @@ async function githubStats(env) {
         continue;
       }
       const label = `${kind.product}|${kind.os}`;
-      downloads[label] = (downloads[label] ?? 0) + asset.download_count;
+      downloads[label] = (downloads[label] ?? 0) + realDownloads(asset.download_count);
     }
     out.push({
       version: String(release.tag_name).replace(/^v/, ''),
