@@ -11,6 +11,8 @@
 #
 # Merging a PR that changes Cargo.lock or app/package-lock.json starts a desktop release
 # (release.yml), so merge the month's Rust and app PRs together when you can.
+# Each update waits 7 days after its release (cooldown), so a hijacked release is usually caught and
+# pulled before Dependabot proposes it. Security updates don't wait.
 version: 2
 
 updates:
@@ -20,6 +22,8 @@ updates:
     directories: ["/", "/crates/keylo-ffi"]
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
     ignore:
       # UniFFI moves in step with uniffi-bindgen-react-native in the phone app; upgrade them
       # together by hand.
@@ -36,6 +40,8 @@ updates:
     directory: /crates/keylo-ffi/bindgen
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
     ignore:
       - dependency-name: "uniffi"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
@@ -49,6 +55,8 @@ updates:
     directory: /app
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
     groups:
       app:
         patterns: ["*"]
@@ -61,6 +69,8 @@ updates:
     directory: /mobile
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
     ignore:
       - dependency-name: "expo"
       - dependency-name: "expo-*"
@@ -81,6 +91,8 @@ updates:
     directory: /site
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
     groups:
       site:
         patterns: ["*"]
@@ -91,6 +103,8 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ["*"]
