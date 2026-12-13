@@ -168,7 +168,7 @@ pub async fn sandbox_defaults() -> SandboxDefaults {
     } else {
         (
             false,
-            Some("Windows has no per-process file sandbox yet. Your cloud logins are still shielded and credential variables removed; for a hard boundary, run the agent in WSL.".to_string()),
+            Some("On Windows, file protection is a command-line preview ('keylo shell --isolate-fs') that AI agents and PowerShell can't run in yet. Your cloud logins are still shielded and credential variables removed; for a hard boundary, run the agent in WSL.".to_string()),
             "proxy",
         )
     };
@@ -262,7 +262,7 @@ pub async fn sandbox_start(window: WebviewWindow, app: AppHandle, state: State<'
         return Err("Pick at least one secret or folder for the sandbox to use.".into());
     }
     if input.isolate_fs && cfg!(windows) {
-        return Err("Protecting your files needs Linux or macOS.".into());
+        return Err("On Windows, protecting your files is a command-line preview for now: 'keylo shell --isolate-fs'.".into());
     }
     let folder = input.folder.trim().to_string();
     if folder.is_empty() || !std::path::Path::new(&folder).is_dir() {

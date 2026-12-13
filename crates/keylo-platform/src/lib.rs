@@ -21,6 +21,12 @@ mod hello_key;
 #[cfg(windows)]
 mod tpm_secret;
 
+// keylo shell's Windows sandbox engine (AppContainer).
+#[cfg(windows)]
+pub mod appcontainer;
+#[cfg(windows)]
+pub mod afunix;
+
 #[cfg(windows)]
 mod windows_platform;
 #[cfg(windows)]

@@ -21,7 +21,7 @@
 //! address (`http://keylo:TOKEN@127.0.0.1:PORT`, which HTTP clients send as a
 //! `Proxy-Authorization: Basic` header), and a request without it gets `407` — so another program on
 //! this computer can't borrow the proxy (or the sandbox's allowlist) by finding its port. The UNIX
-//! socket (Linux) is also made private to you.
+//! socket (Linux) is also made private to you; on Windows it sits in the sandbox's own temp folder.
 //!
 //! No new dependencies: a small blocking `CONNECT`/HTTP proxy on the standard library, serving only
 //! loopback / a private UNIX socket for the shell's lifetime.
@@ -33,7 +33,7 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-/// The variable that hands the run's token to the in-sandbox forwarder (`keylo __net-bridge`, Linux),
+/// The variable that hands the run's token to the in-sandbox forwarder (`keylo __net-bridge`),
 /// which puts it in the proxy address it gives the agent.
 pub const TOKEN_VAR: &str = "KEYLO_PROXY_TOKEN";
 
@@ -64,6 +64,16 @@ impl Duplex for std::os::unix::net::UnixStream {
     }
 }
 
+#[cfg(windows)]
+impl Duplex for keylo_platform::afunix::UnixStream {
+    fn clone_box(&self) -> std::io::Result<Box<dyn Duplex>> {
+        Ok(Box::new(self.clone()))
+    }
+    fn shutdown_write(&self) {
+        keylo_platform::afunix::UnixStream::shutdown_write(self);
+    }
+}
+
 /// Connections the proxy refused: a count, and an optional hook told each refused host (the shell's
 /// `--events` log, so the app can show blocked attempts live).
 #[derive(Default)]
@@ -89,6 +99,9 @@ pub struct EgressProxy {
     endpoint: String,
     token: String,
     unix_path: Option<std::path::PathBuf>,
+    /// Windows: ends the UNIX listener's blocking accept when the proxy stops.
+    #[cfg(windows)]
+    closer: Option<keylo_platform::afunix::ListenerCloser>,
     stop: Arc<AtomicBool>,
     denied: Arc<Denials>,
     handle: Option<JoinHandle<()>>,
@@ -106,7 +119,16 @@ impl EgressProxy {
         let serve = Arc::new(Serve { rules, token: token.clone(), denied: denied.clone() });
         let s2 = stop.clone();
         let handle = std::thread::spawn(move || loop_accept_tcp(listener, s2, serve));
-        Ok(EgressProxy { endpoint: addr.to_string(), token, unix_path: None, stop, denied, handle: Some(handle) })
+        Ok(EgressProxy {
+            endpoint: addr.to_string(),
+            token,
+            unix_path: None,
+            #[cfg(windows)]
+            closer: None,
+            stop,
+            denied,
+            handle: Some(handle),
+        })
     }
 
     /// Binds a private UNIX socket at `path` and starts serving (Linux kernel-enforced mode). The
@@ -132,6 +154,41 @@ impl EgressProxy {
             endpoint: path.to_string_lossy().into_owned(),
             token,
             unix_path: Some(path),
+            #[cfg(windows)]
+            closer: None,
+            stop,
+            denied,
+            handle: Some(handle),
+        })
+    }
+
+    /// Binds a private UNIX socket at `path` and starts serving (Windows AppContainer mode). The
+    /// sandbox has no network, but may connect to a UNIX socket in a folder it's granted; the
+    /// in-container `keylo __net-bridge` forwards loopback TCP to it.
+    #[cfg(windows)]
+    pub fn start_unix(rules: Vec<String>, path: std::path::PathBuf) -> std::io::Result<Self> {
+        let listener = keylo_platform::afunix::UnixListener::bind(&path)?;
+        let closer = listener.closer();
+        let (stop, denied) = (Arc::new(AtomicBool::new(false)), Arc::new(Denials::default()));
+        let token = keylo_core::egress::new_proxy_token();
+        let serve = Arc::new(Serve { rules, token: token.clone(), denied: denied.clone() });
+        let s2 = stop.clone();
+        let handle = std::thread::spawn(move || {
+            while !s2.load(Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok(client) => {
+                        let serve = serve.clone();
+                        std::thread::spawn(move || handle_client(Box::new(client), &serve));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+        Ok(EgressProxy {
+            endpoint: path.to_string_lossy().into_owned(),
+            token,
+            unix_path: Some(path),
+            closer: Some(closer),
             stop,
             denied,
             handle: Some(handle),
@@ -168,6 +225,10 @@ impl EgressProxy {
     /// Stops the accept loop (idempotent).
     pub fn stop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+        #[cfg(windows)]
+        if let Some(c) = self.closer.take() {
+            c.close();
+        }
         if let Some(h) = self.handle.take() {
             let _ = h.join();
         }
@@ -403,6 +464,24 @@ pub fn serve_bridge(listener: TcpListener, unix_path: &str) -> std::io::Result<(
     Ok(())
 }
 
+/// The in-container forwarder (Windows AppContainer mode): serves `listener` (loopback TCP inside the
+/// container) and forwards each connection to the proxy's UNIX socket at `unix_path`, in a folder the
+/// container was granted. The container has no network capability, so this is its only way out.
+#[cfg(windows)]
+pub fn serve_bridge(listener: TcpListener, unix_path: &str) -> std::io::Result<()> {
+    let unix_path = std::path::PathBuf::from(unix_path);
+    for client in listener.incoming() {
+        let Ok(client) = client else { continue };
+        let unix_path = unix_path.clone();
+        std::thread::spawn(move || {
+            if let Ok(up) = keylo_platform::afunix::UnixStream::connect(&unix_path) {
+                pump(Box::new(client), Box::new(up));
+            }
+        });
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -547,8 +626,7 @@ mod tests {
         assert_eq!(&pong, b"pong");
     }
 
-    // The UNIX-socket proxy + the in-netns forwarder, end to end (Linux/Unix only).
-    #[cfg(unix)]
+    // The UNIX-socket proxy + the in-sandbox forwarder, end to end.
     #[test]
     fn unix_proxy_through_the_loopback_bridge() {
         let upstream = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -565,8 +643,11 @@ mod tests {
         });
         let sock = std::env::temp_dir().join(format!("keylo-proxy-test-{}.sock", std::process::id()));
         let proxy = EgressProxy::start_unix(vec!["127.0.0.1".into()], sock.clone()).unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(std::fs::metadata(&sock).unwrap().permissions().mode() & 0o777, 0o600, "the socket is private");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&sock).unwrap().permissions().mode() & 0o777, 0o600, "the socket is private");
+        }
         // The forwarder the sandbox would run: loopback TCP → the proxy's UNIX socket.
         let bridge = TcpListener::bind("127.0.0.1:0").unwrap();
         let bridge_addr = bridge.local_addr().unwrap();

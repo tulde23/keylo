@@ -152,8 +152,9 @@ you started**. That's a ceiling for every local secrets manager, and Keylo is bu
   On Windows, it runs in a job it can't leave, and its lock records can't be deleted while it runs.
 - **What's left:** the agent checks are signals; a program that hides them looks like you. A secret
   with no command rule can be used by any program while the vault is unlocked. On Windows,
-  `keylo shell` has no file isolation, its network limit relies on the program honoring the proxy,
-  and a program started through Task Scheduler, WMI or COM runs outside it. On a computer with sync,
+  `keylo shell` has file isolation and a kernel network limit only with `--isolate-fs`, a preview
+  AI agents can't run in yet. Without it, its network limit relies on the program honoring the
+  proxy, and a program started through Task Scheduler, WMI or COM runs outside it. On a computer with sync,
   malware could use this device's keys to approve or remove a device. With **basic** policy signing,
   malware aimed at Keylo could re-sign policy.
 - **Harden:** `hello = always` or a short session; command rules on every secret an agent can reach;
@@ -379,8 +380,10 @@ Everything Keylo doesn't stop today, in one place:
 - **The Windows installer isn't code-signed yet.** Check it with its
   [checksum or attestation](/docs/install/#verify-a-download). The macOS app and all in-app updates
   are signed.
-- **`keylo shell` on Windows** has no file isolation or write protection, a cooperative network
-  limit, and doesn't contain programs started through Task Scheduler, WMI or COM.
+- **`keylo shell` on Windows** has file isolation, write protection and a kernel network limit only
+  with `--isolate-fs` (an AppContainer preview that AI agents, PowerShell and Git Bash can't run in
+  yet). Without it: no file isolation or write protection, a cooperative network limit, and programs
+  started through Task Scheduler, WMI or COM aren't contained.
 - **`keylo shell` on Linux without bubblewrap** (Landlock only) lets UDP and DNS out, can't block a
   Docker socket, and only undoes changes to git hooks and agent settings in the working folder after
   the run.

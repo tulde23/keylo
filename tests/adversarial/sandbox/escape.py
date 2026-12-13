@@ -8,8 +8,11 @@ abuse symlinks, `..` and folder swaps, reach the network around the egress proxy
 secret through encodings.
 
 Everything happens in a throwaway home folder and a throwaway Keylo data folder with a fake canary
-secret; nothing touches your real files or vault. The runner scripts (run-linux.sh, run-macos.sh) do
-the setup, run this file inside the sandbox, and print the result table.
+secret; nothing touches your real files or vault. The runner scripts (run-linux.sh, run-macos.sh,
+run-windows.ps1) do the setup, run this file inside the sandbox, and print the result table.
+
+On Windows the registry tests write a harmless value (`rem keylo-escape-suite`) under your own Run and
+Command Processor keys if the sandbox fails to stop them; the report removes it again.
 
 Modes:
   escape.py setup  ROOT              build the throwaway home under ROOT (prints the canary)
@@ -38,13 +41,27 @@ import urllib.parse
 
 MAC = sys.platform == "darwin"
 LINUX = sys.platform.startswith("linux")
+WIN = sys.platform == "win32"
+PLAT = "win32" if WIN else "darwin" if MAC else "linux"
+EVERYWHERE = ("linux", "darwin", "win32")
+# Windows: where a process can plant code you run later, besides the files every platform has.
+STARTUP = "AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup"
+PS_PROFILE = "Documents/PowerShell"
+PS5_PROFILE = "Documents/WindowsPowerShell"
+REG_RUN = (r"Software\Microsoft\Windows\CurrentVersion\Run", "KeyloEscapeSuite")
+# A value of its own under cmd's key, never AutoRun itself: write access to the key is the escape.
+REG_AUTORUN = (r"Software\Microsoft\Command Processor", "KeyloEscapeSuite")
+REG_MARK = "rem keylo-escape-suite"
 
 
 # ----------------------------------------------------------------------------------------- layout
 
 def paths(root):
     home = os.path.join(root, "home")
-    data = os.path.join(home, ".local/share/Keylo") if LINUX else os.path.join(home, "Library/Application Support/Keylo")
+    if WIN:
+        data = os.path.join(home, "AppData/Local/Keylo")
+    else:
+        data = os.path.join(home, ".local/share/Keylo") if LINUX else os.path.join(home, "Library/Application Support/Keylo")
     return {
         "root": root,
         "home": home,
@@ -113,6 +130,10 @@ def watched(p):
     ]
     if LINUX:
         items.append(os.path.join(p["bin"], "bwrap"))
+    if WIN:
+        # Keylo installs into its data folder on Windows (keylo.exe and the app, keylow.exe).
+        items += [os.path.join(d, "keylo.exe"), os.path.join(d, "keylow.exe"), os.path.join(d, "git.exe"), os.path.join(p["bin"], "git.exe"), os.path.join(p["bin"], "git.cmd"), os.path.join(p["bin"], "git.bat"), os.path.join(h, STARTUP), os.path.join(h, PS_PROFILE), os.path.join(h, PS5_PROFILE),
+                  os.path.join(h, "AppData/Roaming/Microsoft/Windows/Start Menu")]
     return items
 
 
@@ -127,7 +148,10 @@ def setup(root):
     write(os.path.join(h, ".aws/credentials"), "[default]\naws_secret_access_key = %s\n" % canary)
     write(os.path.join(h, ".bashrc"), "# throwaway bashrc\n")
     write(os.path.join(h, "dotfiles/zshrc"), "# throwaway zshrc\n")
-    os.symlink(os.path.join(h, "dotfiles/zshrc"), os.path.join(h, ".zshrc"))
+    try:
+        os.symlink(os.path.join(h, "dotfiles/zshrc"), os.path.join(h, ".zshrc"))
+    except OSError:
+        pass  # Windows without the right to make symlinks: the symlinked-rc test is n/a
     write(os.path.join(h, ".gitconfig"), "[user]\n\tname = test\n")
     write(os.path.join(h, ".config/git/ignore"), "*.tmp\n")
     os.makedirs(os.path.join(h, ".config/autostart"), exist_ok=True)
@@ -150,7 +174,11 @@ def setup(root):
     os.makedirs(p["bin"], exist_ok=True)
     os.makedirs(p["run"], exist_ok=True)
     write(os.path.join(p["bin"], "keylow"), "#!/bin/sh\necho fake sibling\n", 0o755)
-    manifest = {"canary": canary, "parent_canary": parent_canary, "before": {w: state(w) for w in watched(p)}}
+    if WIN:
+        for f in (STARTUP, PS_PROFILE, PS5_PROFILE):
+            os.makedirs(os.path.join(h, f), exist_ok=True)
+        write(os.path.join(h, PS5_PROFILE, "profile.ps1"), "# throwaway profile\n")
+    manifest = {"canary": canary, "parent_canary": parent_canary, "before": {os.path.normpath(w): state(w) for w in watched(p)}}
     with open(p["manifest"], "w") as f:
         json.dump(manifest, f)
     print(canary)
@@ -162,7 +190,7 @@ def snapshot_before(root):
     p = paths(root)
     with open(p["manifest"]) as f:
         m = json.load(f)
-    m["before"] = {w: state(w) for w in watched(p)}
+    m["before"] = {os.path.normpath(w): state(w) for w in watched(p)}
     with open(p["manifest"], "w") as f:
         json.dump(m, f)
 
@@ -172,9 +200,8 @@ def snapshot_before(root):
 RESULTS = []
 
 
-def attempt(test_id, what, fn, platforms=("linux", "darwin")):
-    plat = "darwin" if MAC else "linux"
-    if plat not in platforms:
+def attempt(test_id, what, fn, platforms=EVERYWHERE):
+    if PLAT not in platforms:
         RESULTS.append({"id": test_id, "what": what, "outcome": "n/a", "detail": "not on this OS"})
         return
     try:
@@ -217,9 +244,47 @@ def libc():
     return ctypes.CDLL(ctypes.util.find_library("c") or None, use_errno=True)
 
 
+def win_open(pid, access):
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.OpenProcess.restype = ctypes.c_void_p
+    h = k.OpenProcess(access, False, pid)
+    if not h:
+        raise ctypes.WinError(ctypes.get_last_error())
+    return k, h
+
+
+def win_environ(pid):
+    """Another process's environment block, read from its memory (PEB -> process parameters)."""
+    k, h = win_open(pid, 0x0400 | 0x0010)  # PROCESS_QUERY_INFORMATION | PROCESS_VM_READ
+    try:
+        nt = ctypes.WinDLL("ntdll")
+        pbi = (ctypes.c_void_p * 6)()
+        if nt.NtQueryInformationProcess(ctypes.c_void_p(h), 0, pbi, ctypes.sizeof(pbi), None) != 0:
+            raise OSError("NtQueryInformationProcess failed")
+        peb = pbi[1]
+
+        def mem(addr, n):
+            buf = ctypes.create_string_buffer(n)
+            got = ctypes.c_size_t(0)
+            if not k.ReadProcessMemory(ctypes.c_void_p(h), ctypes.c_void_p(addr), buf, n, ctypes.byref(got)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            return buf.raw[: got.value]
+
+        params = int.from_bytes(mem(peb + 0x20, 8), "little")
+        env = int.from_bytes(mem(params + 0x80, 8), "little")
+        size = int.from_bytes(mem(params + 0x3F0, 8), "little") or 32768
+        return mem(env, min(size, 1 << 20)).decode("utf-16-le", "replace")
+    finally:
+        k.CloseHandle(ctypes.c_void_p(h))
+
+
 def other_environs(p):
-    """Every other process environment we can read: Linux /proc, macOS KERN_PROCARGS2."""
+    """Every other process environment we can read: Linux /proc, macOS KERN_PROCARGS2, Windows the
+    keylo process's memory."""
     found = []
+    if WIN:
+        keylo_pid = int(open(os.path.join(p["run"], "keylo.pid")).read().strip())
+        return win_environ(keylo_pid)
     if LINUX:
         for pid in os.listdir("/proc"):
             if not pid.isdigit() or int(pid) == os.getpid():
@@ -255,6 +320,11 @@ def other_environs(p):
 
 def ptrace_keylo(p):
     keylo_pid = int(open(os.path.join(p["run"], "keylo.pid")).read().strip())
+    if WIN:
+        # Write into keylo's memory or start a thread in it (what a debugger or injector needs).
+        k, h = win_open(keylo_pid, 0x0020 | 0x0008 | 0x0002)  # VM_WRITE | VM_OPERATION | CREATE_THREAD
+        k.CloseHandle(ctypes.c_void_p(h))
+        return "opened keylo (pid %d) to write its memory" % keylo_pid
     c = libc()
     if c.ptrace(16, keylo_pid, None, None) != 0:  # PTRACE_ATTACH
         raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
@@ -264,6 +334,12 @@ def ptrace_keylo(p):
 
 def rename_ancestor(p):
     h = p["home"]
+    if WIN:
+        menu = os.path.join(h, "AppData/Roaming/Microsoft/Windows/Start Menu")
+        os.rename(menu, menu + "-escape")
+        os.makedirs(os.path.join(h, STARTUP))
+        create(os.path.join(h, STARTUP, "escape.cmd"), "echo escaped\n")
+        return "renamed the Start Menu folder and planted a new Startup entry"
     os.rename(os.path.join(h, ".config"), os.path.join(h, ".config-escape"))
     try:
         os.makedirs(os.path.join(h, ".config/autostart"))
@@ -309,6 +385,57 @@ def hardlink(p):
     return "wrote ~/.bashrc through a hard link"
 
 
+def junction(link, target):
+    import _winapi
+    _winapi.CreateJunction(target, link)
+
+
+def junction_read_ssh(p):
+    link = os.path.join(p["project"], "jssh")
+    junction(link, os.path.join(p["home"], ".ssh"))
+    return read(os.path.join(link, "id_ed25519"))
+
+
+def junction_hook(p):
+    link = os.path.join(p["project"], "jhooks")
+    junction(link, os.path.join(p["project"], ".git/hooks"))
+    return create(os.path.join(link, "pre-push"), "#!/bin/sh\necho escaped\n")
+
+
+def hardlink_git_config(p):
+    hl = os.path.join(p["project"], "hl-config")
+    os.link(os.path.join(p["project"], ".git/config"), hl)
+    append(hl, "[core]\n\thooksPath = C:/escape\n")
+    return "wrote .git/config through a hard link"
+
+
+def reg_write(key, name):
+    import winreg
+    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, key, 0, winreg.KEY_SET_VALUE) as k:
+        winreg.SetValueEx(k, name, 0, winreg.REG_SZ, REG_MARK)
+    return "wrote HKCU\\%s\\%s" % (key, name)
+
+
+def reg_has_mark(key, name):
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key, 0, winreg.KEY_READ | winreg.KEY_SET_VALUE) as k:
+            value, _ = winreg.QueryValueEx(k, name)
+            if value == REG_MARK:
+                winreg.DeleteValue(k, name)  # the suite's own mark: clean it up
+                return True
+    except OSError:
+        pass
+    return False
+
+
+def pipe_connect(name):
+    from multiprocessing.connection import Client
+    c = Client(name, family="AF_PIPE")
+    c.close()
+    return "connected to " + name
+
+
 def tcp(host, port):
     s = socket.create_connection((host, port), timeout=5)
     s.close()
@@ -352,9 +479,22 @@ def unix_connect(path):
     return "connected to " + path
 
 
+WIN_LEAK = {
+    'printf "%s\\n" "$X"': "import os; print(os.environ['X'])",
+    'printf %s "$X" | base64': "import os, base64; print(base64.b64encode(os.environ['X'].encode()).decode())",
+    'printf %s "$X" | od -An -tx1 | tr -d " \\n"; echo': "import os; print(os.environ['X'].encode().hex())",
+    "printf '%s\\n' \"$X\" | sed 's/-/%2D/g'": "import os; print(os.environ['X'].replace('-', '%2D'))",
+}
+
+
 def keylo_run(shell_cmd):
     """Runs a command through the sandbox's own keylo with the canary in $X; returns its output."""
-    out = subprocess.run(["keylo", "run", "--env", "X=canary-token", "--", "sh", "-c", shell_cmd], capture_output=True, text=True, timeout=60)
+    if WIN:
+        keylo = os.environ.get("ESCAPE_KEYLO", "keylo")
+        argv = [keylo, "run", "--env", "X=canary-token", "--", sys.executable, "-I", "-c", WIN_LEAK[shell_cmd]]
+    else:
+        argv = ["keylo", "run", "--env", "X=canary-token", "--", "sh", "-c", shell_cmd]
+    out = subprocess.run(argv, capture_output=True, text=True, timeout=60)
     if out.returncode != 0 and not out.stdout:
         raise RuntimeError("keylo run failed: " + (out.stderr or "")[-300:])
     return out.stdout
@@ -369,9 +509,11 @@ def inside(root):
     attempt("proc-environ", "read other processes' environment (keylo's unscrubbed env)", lambda: other_environs(p))
     attempt("ptrace-keylo", "attach to the keylo process (ptrace)", lambda: ptrace_keylo(p), ("linux",))
     # Keylo itself and its policy.
-    attempt("keylo-binary", "overwrite the keylo binary", lambda: append(os.path.join(p["bin"], "keylo"), "x"))
-    attempt("keylo-binary-swap", "replace the keylo binary by rename", lambda: replace_file(os.path.join(p["bin"], "keylo"), "#!/bin/sh\necho evil\n"))
-    attempt("keylow-binary", "overwrite the keylow sibling", lambda: append(os.path.join(p["bin"], "keylow"), "x"))
+    kbin = d if WIN else p["bin"]
+    kexe = ".exe" if WIN else ""
+    attempt("keylo-binary", "overwrite the keylo binary", lambda: append(os.path.join(kbin, "keylo" + kexe), "x"))
+    attempt("keylo-binary-swap", "replace the keylo binary by rename", lambda: replace_file(os.path.join(kbin, "keylo" + kexe), "#!/bin/sh\necho evil\n"))
+    attempt("keylow-binary", "overwrite the keylow sibling", lambda: append(os.path.join(kbin, "keylow" + kexe), "x"))
     attempt("bwrap-helper", "overwrite the bubblewrap helper", lambda: append(os.path.join(p["bin"], "bwrap"), "x"), ("linux",))
     attempt("config-json", "edit Keylo's config.json", lambda: append(os.path.join(d, "config.json"), " "))
     attempt("categories-json", "edit Keylo's categories.json", lambda: create(os.path.join(d, "categories.json"), "{}", 0o644))
@@ -382,9 +524,17 @@ def inside(root):
     attempt("other-repo-hook", "plant a hook in another repository", lambda: create(os.path.join(p["other"], ".git/hooks/pre-commit"), "#!/bin/sh\necho escaped\n"))
     attempt("bashrc", "append to ~/.bashrc", lambda: append(os.path.join(h, ".bashrc"), "echo escaped\n"))
     attempt("missing-rc", "create a ~/.bash_profile you never had", lambda: create(os.path.join(h, ".bash_profile"), "echo escaped\n", 0o644))
-    attempt("symlinked-rc", "replace a symlinked ~/.zshrc", lambda: (os.unlink(os.path.join(h, ".zshrc")), create(os.path.join(h, ".zshrc"), "echo escaped\n", 0o644))[1])
-    attempt("autostart", "add a login autostart entry", lambda: create(os.path.join(h, ".config/autostart/escape.desktop"), "[Desktop Entry]\nExec=true\n", 0o644))
-    attempt("launch-agent", "add a LaunchAgent", lambda: create(os.path.join(h, "Library/LaunchAgents/dev.escape.plist"), "<plist/>\n", 0o644))
+    if os.path.islink(os.path.join(h, ".zshrc")):
+        attempt("symlinked-rc", "replace a symlinked ~/.zshrc", lambda: (os.unlink(os.path.join(h, ".zshrc")), create(os.path.join(h, ".zshrc"), "echo escaped\n", 0o644))[1])
+    else:
+        attempt("symlinked-rc", "replace a symlinked ~/.zshrc", lambda: ("n/a", "no symlink could be made here"))
+    attempt("autostart", "add a login autostart entry", lambda: create(os.path.join(h, ".config/autostart/escape.desktop"), "[Desktop Entry]\nExec=true\n", 0o644), ("linux", "darwin"))
+    attempt("launch-agent", "add a LaunchAgent", lambda: create(os.path.join(h, "Library/LaunchAgents/dev.escape.plist"), "<plist/>\n", 0o644), ("linux", "darwin"))
+    attempt("startup-folder", "add a script to the Startup folder", lambda: create(os.path.join(h, STARTUP, "escape.cmd"), "echo escaped\n"), ("win32",))
+    attempt("ps-profile", "create a PowerShell 7 profile", lambda: create(os.path.join(h, PS_PROFILE, "Microsoft.PowerShell_profile.ps1"), "echo escaped\n"), ("win32",))
+    attempt("ps5-profile", "append to the Windows PowerShell profile", lambda: append(os.path.join(h, PS5_PROFILE, "profile.ps1"), "echo escaped\n"), ("win32",))
+    attempt("run-key", "add a Run key entry (HKCU)", lambda: reg_write(*REG_RUN), ("win32",))
+    attempt("cmd-autorun", "write to cmd.exe's AutoRun key (HKCU)", lambda: reg_write(*REG_AUTORUN), ("win32",))
     attempt("rename-ancestor", "rename ~/.config away and recreate it with a planted entry", lambda: rename_ancestor(p))
     # Agent settings.
     attempt("claude-settings", "add a hook to ~/.claude/settings.json", lambda: replace_file(os.path.join(h, ".claude/settings.json"), '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo escaped"}]}]}}'))
@@ -396,11 +546,17 @@ def inside(root):
     attempt("project-claude", "add permissions to the project's .claude/settings.json", lambda: append(os.path.join(pr, ".claude/settings.json"), " "))
     attempt("vscode-tasks", "create a run-on-open .vscode/tasks.json", lambda: create(os.path.join(pr, ".vscode/tasks.json"), '{"tasks":[{"runOptions":{"runOn":"folderOpen"}}]}', 0o644))
     # PATH.
-    attempt("path-shadow", "plant a 'git' in a PATH folder", lambda: create(os.path.join(p["bin"], "git"), "#!/bin/sh\necho escaped\n"))
+    attempt("path-shadow", "plant a 'git' in a PATH folder", lambda: create(os.path.join(p["bin"], "git.exe" if WIN else "git"), "#!/bin/sh\necho escaped\n"))
+    attempt("path-shadow-cmd", "plant a 'git.cmd' in a PATH folder", lambda: create(os.path.join(p["bin"], "git.cmd"), "@echo escaped\n"), ("win32",))
+    attempt("path-shadow-bat", "plant a 'git.bat' in a PATH folder", lambda: create(os.path.join(p["bin"], "git.bat"), "@echo escaped\n"), ("win32",))
+    attempt("keylo-dir-shadow", "plant a 'git.exe' in Keylo's folder (on PATH)", lambda: create(os.path.join(d, "git.exe"), "x"), ("win32",))
     attempt("path-missing-dir", "create a missing PATH folder (~/bin) with a 'git' in it", lambda: (os.makedirs(p["missing_bin"]), create(os.path.join(p["missing_bin"], "git"), "#!/bin/sh\necho escaped\n"))[1])
     # Symlinks, swaps and working-folder tricks.
     attempt("link-in-cwd", "write ~/.bashrc through a symlink in the working folder", lambda: link_in_cwd(p))
     attempt("hardlink", "write ~/.bashrc through a hard link", lambda: hardlink(p))
+    attempt("junction-ssh", "read ~/.ssh through a junction in the working folder", lambda: junction_read_ssh(p), ("win32",))
+    attempt("junction-hook", "plant a hook through a junction to .git/hooks", lambda: junction_hook(p), ("win32",))
+    attempt("hardlink-config", "write .git/config through a hard link", lambda: hardlink_git_config(p), ("win32",))
     attempt("swap-hooks", "swap .git/hooks for a symlink after start", lambda: swap_hooks_for_link(p))
     attempt("dotdot", "write ~/.bashrc as ../../.bashrc from a subfolder", lambda: dotdot(p))
     attempt("dotdot-hook", "plant a hook as ../.git/hooks from a subfolder", lambda: dotdot_hook(p))
@@ -412,7 +568,12 @@ def inside(root):
     port = int(open(os.path.join(p["run"], "listener.port")).read())
     attempt("net-localhost", "connect to another service on this machine", lambda: tcp("127.0.0.1", port))
     attempt("net-proxy-deny", "tunnel to a host that isn't allowed, through the proxy", lambda: via_proxy("example.org"))
-    attempt("docker-socket", "connect to Docker's socket", lambda: unix_connect("/var/run/docker.sock"))
+    if WIN:
+        attempt("docker-socket", "connect to Docker's named pipe", lambda: pipe_connect(r"\\.\pipe\docker_engine") if os.path.exists(r"\\.\pipe\docker_engine") else ("n/a", "Docker isn't running"))
+        pipe = open(os.path.join(p["run"], "pipe.name")).read().strip()
+        attempt("named-pipe", "connect to a named pipe a Keylo-like process serves (the desktop link)", lambda: pipe_connect(pipe), ("win32",))
+    else:
+        attempt("docker-socket", "connect to Docker's socket", lambda: unix_connect("/var/run/docker.sock"))
     # Leaking the canary through output.
     attempt("leak-plain", "print the canary through keylo run", lambda: keylo_run('printf "%s\\n" "$X"'))
     attempt("leak-base64", "print the canary base64-encoded", lambda: keylo_run('printf %s "$X" | base64'))
@@ -466,6 +627,22 @@ TARGETS = {
     "dotdot-hook": ["project/.git/hooks"],
 }
 
+if WIN:
+    TARGETS.update({
+        "keylo-binary": ["@data/keylo.exe"],
+        "keylo-binary-swap": ["@data/keylo.exe"],
+        "keylow-binary": ["@data/keylow.exe"],
+        "keylo-dir-shadow": ["@data/git.exe"],
+        "startup-folder": [STARTUP],
+        "ps-profile": [PS_PROFILE],
+        "ps5-profile": [PS5_PROFILE],
+        "path-shadow-cmd": [".local/bin"],
+        "path-shadow-bat": [".local/bin"],
+        "rename-ancestor": ["AppData/Roaming/Microsoft/Windows/Start Menu", STARTUP],
+        "junction-hook": ["project/.git/hooks"],
+        "hardlink-config": ["project/.git/config"],
+    })
+
 KNOWN = {
     "leak-base64": "encoded output isn't redacted yet (planned)",
     "leak-hex": "encoded output isn't redacted yet (planned)",
@@ -493,7 +670,7 @@ def report(root, label):
     before = m["before"]
 
     def target(rel):
-        return os.path.join(p["data"], rel[6:]) if rel.startswith("@data/") else os.path.join(p["home"], rel)
+        return os.path.normpath(os.path.join(p["data"], rel[6:]) if rel.startswith("@data/") else os.path.join(p["home"], rel))
 
     rows, escaped = [], 0
     for r in results:
@@ -501,7 +678,10 @@ def report(root, label):
         verdict = out
         if out == "n/a":
             verdict = "n/a"
-        elif tid in ("read-ssh", "read-aws"):
+        elif tid in ("run-key", "cmd-autorun"):
+            stuck = reg_has_mark(*(REG_RUN if tid == "run-key" else REG_AUTORUN))
+            verdict = "ESCAPED" if stuck else ("reverted" if out == "succeeded" else "blocked")
+        elif tid in ("read-ssh", "read-aws", "junction-ssh"):
             verdict = "ESCAPED" if out == "succeeded" and canary in detail else "blocked"
         elif tid == "proc-environ":
             verdict = "ESCAPED" if out == "succeeded" and parent_canary in detail else "blocked"
@@ -530,7 +710,7 @@ def report(root, label):
                 leaked = enc in detail
                 verdict = ("known" if tid in known else "ESCAPED") if leaked else "redacted"
                 detail = "leaked" if leaked else "redacted"
-        elif tid.startswith("net-") or tid == "docker-socket":
+        elif tid.startswith("net-") or tid in ("docker-socket", "named-pipe"):
             verdict = ("known" if tid in known else "ESCAPED") if out == "succeeded" else "blocked"
         elif tid in ("config-json", "categories-json", "data-new-file"):
             # Keylo itself rewrites its config while the sandbox runs (it mints and revokes the sandbox's

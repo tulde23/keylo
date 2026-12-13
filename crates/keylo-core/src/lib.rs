@@ -53,6 +53,7 @@ pub mod platform;
 pub mod posture;
 pub mod pm_export;
 pub mod sandbox;
+pub mod sandbox_appcontainer;
 pub mod policy;
 pub mod sandbox_landlock;
 pub mod sandbox_lock;

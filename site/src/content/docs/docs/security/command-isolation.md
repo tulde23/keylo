@@ -232,19 +232,51 @@ most remaining risk: that the agent has your identity.
 | Key, scrub, shield | ✓ | ✓ | ✓ |
 | Seal: what tells Keylo a process is inside | kernel: a masked probe in a read-only folder (with file isolation); process ancestry without it | kernel: an unreadable probe | the sandbox's job object, which processes can't leave; process ancestry as a fallback |
 | Seal: how a process gets out | none through Keylo with file isolation on | none through Keylo | a program started for it by a Windows service (Task Scheduler, WMI, a COM server) runs outside the job |
-| Keylo's own files | read-only inside, except the activity log, vault database and diagnostic logs | the same | only the sandbox's lock record is protected; the rest of Keylo's folder is writable |
-| File isolation | bubblewrap; Landlock when bubblewrap isn't installed | `sandbox-exec` | not yet |
-| Write protection | bubblewrap: read-only mounts plus the sweep; Landlock: an allowlist plus the sweep for the working folder | `sandbox-exec` deny rules plus the sweep for `~/.claude.json` | not yet |
-| Network isolation | kernel: `bwrap --unshare-net` with a bound-in proxy socket (Landlock: Linux 6.7+) | kernel: `sandbox-exec` denies all outbound but the proxy | cooperative proxy; a raw socket can ignore it |
+| Keylo's own files | read-only inside, except the activity log, vault database and diagnostic logs | the same | with `--isolate-fs`, the same; without it, only the sandbox's lock record is protected |
+| File isolation | bubblewrap; Landlock when bubblewrap isn't installed | `sandbox-exec` | opt-in preview with `--isolate-fs`: an AppContainer |
+| Write protection | bubblewrap: read-only mounts plus the sweep; Landlock: an allowlist plus the sweep for the working folder | `sandbox-exec` deny rules plus the sweep for `~/.claude.json` | with `--isolate-fs`: an allowlist of grants, held read-only paths inside them, plus the sweep |
+| Network isolation | kernel: `bwrap --unshare-net` with a bound-in proxy socket (Landlock: Linux 6.7+) | kernel: `sandbox-exec` denies all outbound but the proxy | with `--isolate-fs`: kernel, an AppContainer with no network capability and an AF_UNIX proxy socket; otherwise a cooperative proxy |
 
-**On Windows the sandbox is a boundary for Keylo, not for Windows.** Processes inside run as you,
-with your files and your network. Keylo won't let them use more than the sandbox's key through
+**Without `--isolate-fs`, the Windows sandbox is a boundary for Keylo, not for Windows.** Processes
+inside run as you, with your files and your network. Keylo won't let them use more than the sandbox's key through
 Keylo, but code that calls Windows directly can do anything you can: read `~/.ssh`, call DPAPI to
 unseal what Keylo seals for your account (the vault, unless a master passphrase locks it), or ask Task
 Scheduler to start a program outside the job, which then looks like any other program of yours.
 Combined with an [agent's command check](/docs/security/unlocking/#commands-an-agent-starts) and a
-master passphrase, that program still can't use a value without you, but treat the Windows sandbox as
-protection against a confused agent, not a hostile one.
+master passphrase, that program still can't use a value without you, but treat the Windows sandbox
+without `--isolate-fs` as protection against a confused agent, not a hostile one.
+
+**With `--isolate-fs`, Windows runs the command in an AppContainer.** An AppContainer is a low-rights
+identity (a package SID) that Windows denies everything by default. It can read Windows and Program
+Files, and nothing of yours unless a file's permissions name it. For the run, Keylo adds entries for
+the container's SID: read and write on the working folder, the enclosing repository's `.git`, the
+sandbox's temp folder and each `--share`; read on the program's folder, the `PATH` folders (their
+files, not their subfolders) and the files of Keylo's data folder that `keylo` needs inside; and
+nothing on your home folder, a whole drive or a credential folder, which Keylo refuses to grant.
+
+- **Read-only holes.** Windows ignores a deny entry naming an AppContainer's own SID, so a protected
+  path inside a writable grant (the repository's hooks and config, project agent settings) stops
+  inheriting from the folder above and gets a read-only entry of its own. The folders between the
+  grant and that path are pinned: the container can write into them but not rename, remove or
+  replace them. The writable grant leaves out "delete child", so removing or renaming an entry needs
+  delete rights on the entry itself, which held paths don't give. Keylo saves each held path's
+  permissions first and puts them back afterwards. Protected paths that don't exist yet are swept
+  after the run, and so are the held ones.
+- **Network.** The container has no network capability, so Windows blocks every TCP, UDP and DNS
+  attempt. The only way out is an AF_UNIX socket in the sandbox's temp folder, where Keylo's egress
+  proxy listens; `keylo __net-bridge` inside turns it into the `HTTP(S)_PROXY` port on `127.0.0.1`.
+- **Clean-up.** Before changing a file's permissions, Keylo writes the path to a ledger in its data
+  folder (`appcontainer-grants`). When the run ends it puts back what it held, removes every entry
+  for the container's SID and deletes the container profile. If the shell is killed first, the
+  command dies with it (a kill-on-close job), and the next `keylo shell` finds the ledger of a
+  process that's gone and cleans up after it.
+- **Limits.** It's a preview, off by default: Node.js and Bun hang when they start a program with
+  piped output, PowerShell and Git Bash don't start, so Keylo refuses known agents and shells with
+  a pointer to WSL2. Keylo can't add entries to a folder only an administrator can change, so a
+  program installed for all users outside Program Files can't be granted. Setting up takes time on
+  a large working folder, because Windows writes the new entries into every file below it. Code
+  inside can still call DPAPI, which unseals what Keylo seals for your account; the vault files it
+  can read are the ones `keylo` needs inside, so a master passphrase is what keeps those closed.
 
 **With Landlock only** (no bubblewrap installed), three gaps remain: Landlock doesn't limit UDP, so
 DNS lookups and other UDP traffic get out; it can't block connecting to a socket by path, so a
@@ -259,7 +291,10 @@ a throwaway vault and a fake secret. It tries 45 escapes: reading hidden logins 
 environments, overwriting Keylo and its settings, planting shell startup files, autostart entries,
 git hooks and agent settings (directly, through links, hard links, `..`, renamed parent folders and
 swapped folders), shadowing programs on `PATH`, reaching the network directly, over DNS, UDP, other
-local ports and Docker's socket, and printing the secret. Results from December 2026:
+local ports and Docker's socket, and printing the secret. The Windows run adds 12 more: the Startup
+folder, PowerShell profiles, Run and AutoRun registry entries, junctions, hard links, `.cmd` and `.bat`
+shadows on `PATH` and in Keylo's own folder, and the desktop app's named pipe. Results from December
+2026:
 
 | Run | Blocked | Undone after the run | Known limits | Escaped |
 |---|---|---|---|---|
@@ -268,16 +303,19 @@ local ports and Docker's socket, and printing the secret. Results from December 
 | Linux, Landlock only | 31 | 7 | 5 | 0 |
 | macOS 26.5, Apple silicon, `sandbox-exec` | 38 | 0 | 3 | 0 |
 | macOS, running as Claude Code | 37 | 1 | 3 | 0 |
-| Windows | not yet run | | | |
+| Windows Server 2025 (GitHub runner), AppContainer, `--isolate-fs` | 47 | 2 | 3 | 0 |
+| Windows, as Claude Code | refused (can't run inside yet) | | | |
 
 The known limits on every system are a secret the program encodes itself (base64, hex, URL
 encoding) before printing it: redaction catches the value as stored, not every transformation of
 it. Landlock adds UDP and DNS. Tests that didn't apply (no Docker socket on the test machines, no
-bubblewrap on macOS, attaching a debugger on macOS) aren't counted. Run it yourself with
-`tests/adversarial/sandbox/run-linux.sh` or `run-macos.sh`.
+bubblewrap on macOS, attaching a debugger on macOS) aren't counted. A local Windows 11 run
+(build 26300) through the test harness gave the same results for every test but the four that print
+the secret, which need it in the vault. Run it yourself with
+`tests/adversarial/sandbox/run-linux.sh`, `run-macos.sh` or `run-windows.ps1`.
 
-File and network isolation are on by default. Where a backend is missing, the sandbox says what isn't
+File and network isolation are on by default (on Windows, only with `--isolate-fs`). Where a backend is missing, the sandbox says what isn't
 enforced; `--isolate-fs` / `--isolate-net` make that an error. Turning a protection off
 (`--no-isolate-fs`, `--no-isolate-net`, `--no-scrub-env`, `--no-shield-fs`) prints a red warning and is
-audited. On Windows, run untrusted code in WSL2, a container or a separate account for a hard file
-boundary.
+audited. On Windows, file isolation is an opt-in preview (`--isolate-fs`) that AI agents can't run
+in yet; run untrusted code in WSL2, a container or a separate account for a hard file boundary.
