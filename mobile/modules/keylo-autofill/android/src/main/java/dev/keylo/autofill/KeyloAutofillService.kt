@@ -58,8 +58,9 @@ class KeyloAutofillService : AutofillService() {
       response.addDataset(locked(ids, presentation(this, "Fill a card from Keylo"), AutofillActivity.cardIntent(this, form)))
     }
     val profiles = addProfiles(form, response, browser || AutofillIndex.isConfirmedApp(this, form.packageName, cert))
+    if (form.hasOtp) addCodes(form, response, cert)
     if (!form.hasLogin) {
-      if (profiles == 0 && !form.hasCard) callback.onSuccess(null) else callback.onSuccess(response.build())
+      if (profiles == 0 && !form.hasCard && !form.hasOtp) callback.onSuccess(null) else callback.onSuccess(response.build())
       return
     }
     // The logins that fit, by name (from the index the app keeps; no passwords in it), then "Fill
@@ -142,6 +143,20 @@ class KeyloAutofillService : AutofillService() {
       })
     }
     return added
+  }
+
+  /**
+   * A one-time code field: the site's logins that have a code, by name, then "One-time code from
+   * Keylo" to choose another. Each is locked: the code is made only after the person picks one and
+   * confirms it's them in the fill screen, never put in a suggestion.
+   */
+  private fun addCodes(form: SignInForm, response: FillResponse.Builder, cert: String?) {
+    val otp = form.otp ?: return
+    val withCodes = AutofillIndex.matches(this, form.webDomain, form.packageName, cert, limit = 6).filter { it.login.hasCode && !it.possible }.take(3)
+    for (m in withCodes) {
+      response.addDataset(locked(listOf(otp), presentation(this, "Code for ${m.login.title}"), AutofillActivity.codeIntent(this, form, m.login.name, cert)))
+    }
+    response.addDataset(locked(listOf(otp), presentation(this, if (withCodes.isEmpty()) "One-time code from Keylo" else "Another code from Keylo"), AutofillActivity.codeIntent(this, form, null, cert)))
   }
 
   /** Android 16+: the finished session's history, in place of the deprecated fillEventHistory. */

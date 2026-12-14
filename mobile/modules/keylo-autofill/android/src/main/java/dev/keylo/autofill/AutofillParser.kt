@@ -1,6 +1,7 @@
 package dev.keylo.autofill
 
 import android.app.assist.AssistStructure
+import android.os.Build
 import android.text.InputType
 import android.view.View
 import android.view.autofill.AutofillId
@@ -20,11 +21,16 @@ data class SignInForm(
   val shape: List<String> = emptyList(),
   /** A payment form's card fields (none unless there's a card number field). */
   val card: List<CardField> = emptyList(),
+  /** A field for a one-time code (a sign-in's second step). */
+  val otp: AutofillId? = null,
+  /** The page's scheme ("http", "https"), as the browser reported it (Android 9+); null when unknown. */
+  val webScheme: String? = null,
 ) {
   val ids: Array<AutofillId> get() = listOfNotNull(username, password).toTypedArray()
-  val isEmpty: Boolean get() = password == null && username == null && profile.isEmpty() && card.isEmpty()
+  val isEmpty: Boolean get() = password == null && username == null && profile.isEmpty() && card.isEmpty() && otp == null
   val hasLogin: Boolean get() = password != null || username != null
   val hasCard: Boolean get() = card.isNotEmpty()
+  val hasOtp: Boolean get() = otp != null
 }
 
 /** What a payment form field holds. */
@@ -57,12 +63,17 @@ object AutofillParser {
     var lastText: AssistStructure.ViewNode? = null
     var beforePassword: AssistStructure.ViewNode? = null
     var webDomain: String? = null
+    var webScheme: String? = null
+    var otp: AssistStructure.ViewNode? = null
     val candidates = mutableListOf<Pair<AssistStructure.ViewNode, Pair<ProfileKind, Boolean>>>()
     val shape = mutableListOf<String>()
     val card = mutableListOf<CardField>()
 
     fun visit(node: AssistStructure.ViewNode) {
-      if (webDomain == null && !node.webDomain.isNullOrBlank()) webDomain = node.webDomain
+      if (webDomain == null && !node.webDomain.isNullOrBlank()) {
+        webDomain = node.webDomain
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) webScheme = node.webScheme
+      }
       // A card field first: a security code is often a password-style field, but it's not a login.
       val cardKind = if (isTextField(node) || isListField(node)) cardKind(node) else null
       if (cardKind != null) {
@@ -70,6 +81,9 @@ object AutofillParser {
           val options = if (isListField(node)) node.autofillOptions?.map { it.toString() } else null
           card += CardField(node.autofillId!!, cardKind, node.maxTextLength.coerceAtLeast(0), options)
         }
+      } else if (isTextField(node) && isOneTimeCode(node)) {
+        // A code field is never the username or a profile's field.
+        if (otp == null) otp = node
       } else if (isTextField(node)) {
         shape += describe(node)
         if (kind(node) != Kind.Password) profileKind(node)?.let { candidates += node to it }
@@ -110,7 +124,16 @@ object AutofillParser {
       shape = shape,
       // Only a form with a card number is a payment form.
       card = if (card.any { it.kind == CardKind.Number }) card else emptyList(),
+      otp = otp?.autofillId,
+      webScheme = webScheme,
     )
+  }
+
+  /** Whether a field takes a one-time code ([FieldRules.isOneTimeCode]). */
+  private fun isOneTimeCode(node: AssistStructure.ViewNode): Boolean {
+    val html = node.htmlInfo?.takeIf { it.tag.equals("input", ignoreCase = true) }
+      ?.attributes?.associate { (it.first ?: "").lowercase() to (it.second ?: "") }
+    return FieldRules.isOneTimeCode(node.autofillHints?.toList().orEmpty(), html, listOfNotNull(node.idEntry, node.hint?.toString()), node.maxTextLength)
   }
 
   /** The card field a node holds, by hint, then autocomplete, then its name, id and label. */

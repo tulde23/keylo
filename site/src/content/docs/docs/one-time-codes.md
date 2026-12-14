@@ -17,7 +17,9 @@ like an authenticator app.
 ## Get a code
 
 - **App:** open the login and choose **Show code**, or copy it.
-- **Mobile:** open the login. The current code shows with a countdown.
+- **Mobile:** open the login. The current code shows with a countdown. On Android, Keylo also fills
+  a site's code field: tap **Code for** the login under the field and confirm it's you. See
+  [Fill passwords in other apps](/docs/mobile-app/#on-android).
 - **Terminal:** `keylo otp github`, or `keylo otp github --clip` to copy it.
 - **In a command:** `github:totp` means the current code. For example,
   `keylo run --env GITHUB_OTP=github:totp -- ./deploy.sh`.
@@ -74,7 +76,8 @@ to their password. A login that already has a passkey for its site isn't listed.
 - **Terminal:** `keylo otp github --remove`.
 
 The password, website and everything else stay. Earlier copies of the code in the login's history go
-too.
+too. The password check then stops listing the login as having no one-time code: its code is in your
+authenticator app.
 
 ### Keep 2FA codes separate
 

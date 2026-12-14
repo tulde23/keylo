@@ -17,6 +17,18 @@ pub struct AutofillMatch {
     pub reason: String,
 }
 
+/// What the save screen offers after a sign-in (see [`Vault::autofill_save_offer`]).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AutofillSaveOffer {
+    /// "save": a new login; "update": put the new password into one of `logins`; "same": `same`
+    /// already has this password.
+    pub kind: String,
+    /// "update": the logins for this site or app with this username and another password, best first.
+    pub logins: Vec<SecretSummary>,
+    /// "same": the login that already has this password.
+    pub same: Option<SecretSummary>,
+}
+
 /// What to fill. Either can be missing (a secret with only a password).
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct AutofillValues {
@@ -41,6 +53,8 @@ pub struct AutofillIndexLogin {
     /// Other sites that share a login with `sites` (keylo_core::related: "live.com" for a
     /// microsoft.com login). Offered there below logins saved for the site itself; iOS registers each.
     pub related: Vec<String>,
+    /// It has a one-time code, so the phone can offer it for a site's code field (never the code).
+    pub has_code: bool,
 }
 
 /// An Android app whose package doesn't read as its website ("com.infonow.bofa" →
@@ -169,6 +183,26 @@ pub(crate) fn host_of(url: &str) -> Option<String> {
     (!host.is_empty() && (host.contains('.') || host == "localhost")).then_some(host)
 }
 
+/// The address to save for the website a login was used on: its scheme (http or https; https when
+/// it's unknown or anything else), host and port. `domain` is a host ("github.com") or an origin
+/// ("http://192.168.1.1:8080", "http://localhost"). Android's autofill gives the page's scheme and
+/// host only, never its port.
+pub(crate) fn site_url(domain: &str) -> Option<String> {
+    let d = domain.trim();
+    let host = host_of(d)?;
+    let (scheme, rest) = match d.split_once("://") {
+        Some((s, r)) if s.eq_ignore_ascii_case("http") => ("http", r),
+        Some((_, r)) => ("https", r),
+        None => ("https", d),
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("").rsplit('@').next().unwrap_or("");
+    let port = authority.rsplit_once(':').map(|(_, p)| p).filter(|p| !p.is_empty() && p.len() <= 5 && p.chars().all(|c| c.is_ascii_digit()));
+    Some(match port {
+        Some(p) => format!("{scheme}://{host}:{p}"),
+        None => format!("{scheme}://{host}"),
+    })
+}
+
 /// An app's likely website from its package: a known app's site ("com.infonow.bofa" →
 /// "bankofamerica.com", keylo_core::related::APP_SITES), else read from the package
 /// ("com.github.android" → "github.com"). Only a guess, and any app can take any package name it
@@ -204,62 +238,7 @@ impl Vault {
     /// guess from the app's name (a possible match to check). Only Logins and Passwords
     /// ([`FILLABLE_TYPES`]).
     pub fn autofill_matches(&self, domain: Option<String>, app_id: Option<String>, app_cert: Option<String>) -> Result<Vec<AutofillMatch>> {
-        ensure_unlocked()?;
-        let types = self.catalog().all()?;
-        let secrets = self.store.list()?;
-        let host = domain.as_deref().and_then(host_of);
-        // `app_id`, not `package`: that's a reserved word in the generated JavaScript.
-        let package = app_id.filter(|p| !p.trim().is_empty()).map(|p| p.trim().to_lowercase());
-        let guess = if host.is_none() { package.as_deref().and_then(site_from_package) } else { None };
-        let chosen: Vec<String> = key(domain.as_deref(), package.as_deref(), app_cert.as_deref()).and_then(|k| self.lists().autofill.get(&k).cloned()).unwrap_or_default();
-
-        let mut found: Vec<(Fit, usize, String, SecretSummary)> = Vec::new();
-        for s in &secrets {
-            if !fillable(s.type_id.as_deref()) {
-                continue;
-            }
-            let Some(t) = find_type(&types, s.type_id.as_deref()) else { continue };
-            let urls: Vec<&str> = t.fields.iter().filter(|f| f.kind == CoreKind::Url).filter_map(|f| s.fields.get(&f.id)).flat_map(|v| keylo_core::types::addresses(v)).collect();
-            let picked = chosen.iter().position(|c| keylo_core::eq_ic(c, &s.name));
-            let fit = if picked.is_some() {
-                Some((Fit::Chosen, "You chose it here before".to_string()))
-            } else {
-                // The best fit among its websites: an exact address on any of them beats a site match.
-                urls.iter().filter_map(|u| {
-                    if let (Some(p), Some(app)) = (&package, u.strip_prefix("androidapp://")) {
-                        if keylo_core::eq_ic(app.trim_end_matches('/'), p) {
-                            return Some((Fit::Exact, "This app".to_string()));
-                        }
-                    }
-                    let h = host_of(u)?;
-                    if let Some(want) = &host {
-                        if &h == want {
-                            return Some((Fit::Exact, h));
-                        }
-                        if site_of(&h) == site_of(want) {
-                            return Some((Fit::Site, site_of(&h)));
-                        }
-                        // Only an https address shares its login with a related site.
-                        if !u.trim().to_ascii_lowercase().starts_with("http://") && keylo_core::related::are_related(&h, want) {
-                            return Some((Fit::Related, format!("Shares a login with {}", site_of(&h))));
-                        }
-                    }
-                    if let Some(g) = &guess {
-                        if site_of(&h) == *g || keylo_core::related::are_related(&h, g) {
-                            return Some((Fit::Guess, format!("Possible match for {g}: check it's the real app")));
-                        }
-                    }
-                    None
-                })
-                .min_by_key(|(fit, _)| *fit)
-            };
-            if let Some((fit, reason)) = fit {
-                found.push((fit, picked.unwrap_or(0), reason, self.summary(s, &types)));
-            }
-        }
-        // The person's own picks in the order they made them (newest first), the rest by name.
-        found.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then_with(|| a.3.title.to_lowercase().cmp(&b.3.title.to_lowercase())));
-        Ok(found.into_iter().map(|(_, _, reason, summary)| AutofillMatch { summary, reason }).collect())
+        Ok(self.fitting(domain, app_id, app_cert)?.into_iter().map(|(_, m)| m).collect())
     }
 
     /// What the phone's autofill service needs to offer logins by name under a form while Keylo is
@@ -324,7 +303,8 @@ impl Vault {
             if summary.app_only.is_some() {
                 continue;
             }
-            logins.push(AutofillIndexLogin { name: summary.name, title: summary.title, username: summary.username, hosts, apps, sites, related });
+            let has_code = summary.has_totp;
+            logins.push(AutofillIndexLogin { name: summary.name, title: summary.title, username: summary.username, hosts, apps, sites, related, has_code });
         }
         let known_apps = keylo_core::related::APP_SITES.iter().map(|(package, site)| AutofillKnownApp { package: package.to_string(), site: site.to_string() }).collect();
         Ok(AutofillIndex { logins, picks, profiles, known_apps })
@@ -497,7 +477,7 @@ impl Vault {
         if password.is_empty() {
             return Err(KeyloError::Failed { message: "There's no password to save.".into() });
         }
-        let url = domain.as_deref().and_then(host_of).map(|h| format!("https://{h}")).or_else(|| app_id.as_ref().map(|p| format!("androidapp://{p}")));
+        let url = domain.as_deref().and_then(site_url).or_else(|| app_id.as_ref().map(|p| format!("androidapp://{p}")));
         let mut fields = std::collections::HashMap::from([("password".to_string(), password)]);
         if let Some(u) = username.filter(|u| !u.is_empty()) {
             fields.insert("username".into(), u);
@@ -524,6 +504,181 @@ impl Vault {
         let summary = self.add(crate::SecretInput { name, folder, type_id: Some("login".into()), fields, notes: None })?;
         let _ = self.autofill_remember(summary.name.clone(), domain, app_id, app_cert);
         Ok(summary)
+    }
+
+    /// What the save screen offers after a sign-in with `username` and `password` on this site or app
+    /// (as [`Vault::autofill_matches`] finds its logins; never a guess from an app's package name):
+    /// "same" when a login for it already has this password; "update" when logins for it have this
+    /// username (any login, when no username was sent) with another password; else "save". The
+    /// passwords are compared here and never leave.
+    pub fn autofill_save_offer(
+        &self,
+        username: Option<String>,
+        password: String,
+        domain: Option<String>,
+        app_id: Option<String>,
+        app_cert: Option<String>,
+    ) -> Result<AutofillSaveOffer> {
+        ensure_unlocked()?;
+        let user = username.as_deref().unwrap_or("").trim().to_string();
+        let types = self.catalog().all()?;
+        let mut same = None;
+        let mut logins = Vec::new();
+        for (fit, m) in self.fitting(domain, app_id, app_cert)? {
+            if fit == Fit::Guess {
+                continue;
+            }
+            let Ok(secret) = self.store.get(&m.summary.name) else { continue };
+            let Some(t) = find_type(&types, secret.info.type_id.as_deref()) else { continue };
+            let values = types::read_fields(&t, &secret.info, &secret.value, false);
+            let first = |kind: CoreKind| t.fields.iter().filter(|f| f.kind == kind).find_map(|f| values.get(&f.id).filter(|v| !v.is_empty()).cloned());
+            let saved_user = first(CoreKind::Username).or_else(|| secret.info.username.clone()).unwrap_or_default();
+            let saved_password = Zeroizing::new(first(CoreKind::Password).unwrap_or_default());
+            let same_user = user.is_empty() || saved_user.trim().eq_ignore_ascii_case(&user);
+            if *saved_password == password && (same_user || saved_user.trim().is_empty()) {
+                same.get_or_insert(m.summary);
+            } else if same_user && t.fields.iter().any(|f| f.kind == CoreKind::Password) {
+                logins.push(m.summary);
+            }
+        }
+        let kind = if same.is_some() { "same" } else if logins.is_empty() { "save" } else { "update" };
+        Ok(AutofillSaveOffer { kind: kind.into(), logins: if same.is_some() { vec![] } else { logins }, same })
+    }
+
+    /// Puts the password the person just signed in with into the login `name` (a Login or Password),
+    /// as the desktop does after a sign-in in the browser: its old password goes to its password
+    /// history, and the username is added if it had none. Nothing else changes. The same password
+    /// changes nothing. The login is remembered for this site or app.
+    pub fn autofill_update(
+        &self,
+        name: String,
+        username: Option<String>,
+        password: String,
+        domain: Option<String>,
+        app_id: Option<String>,
+        app_cert: Option<String>,
+    ) -> Result<SecretSummary> {
+        ensure_unlocked()?;
+        if password.is_empty() || password.chars().count() > 512 {
+            return Err(KeyloError::Failed { message: "That isn't a password Keylo can save.".into() });
+        }
+        let secret = self.store.get(&name)?;
+        let info = &secret.info;
+        if !fillable(info.type_id.as_deref()) {
+            return Err(KeyloError::Failed { message: format!("'{name}' isn't a login, so Keylo can't put a password in it.") });
+        }
+        let types = self.catalog().all()?;
+        let t = find_type(&types, info.type_id.as_deref()).ok_or_else(|| KeyloError::NotFound { message: format!("'{name}' has no type.") })?;
+        let pw = t.fields.iter().find(|f| f.kind == CoreKind::Password).ok_or_else(|| KeyloError::Failed { message: format!("'{name}' has no password field.") })?;
+        let mut fields = types::read_fields(&t, info, &secret.value, false);
+        let old = fields.insert(pw.id.clone(), password.clone());
+        if old.as_deref() == Some(password.as_str()) {
+            return Ok(self.summary(info, &types));
+        }
+        let user = username.as_deref().unwrap_or("").trim();
+        if let Some(uf) = t.fields.iter().find(|f| f.kind == CoreKind::Username) {
+            if !user.is_empty() && fields.get(&uf.id).is_none_or(|u| u.trim().is_empty()) {
+                fields.insert(uf.id.clone(), user.to_string());
+            }
+        }
+        let mut draft = types::typed_draft(&t, keylo_core::category::leaf(&info.name), &fields, info.category.clone(), info.notes.clone(), info.icon.clone(), info.color.clone())?;
+        // The password it replaces goes into its history (the earlier ones stay after it).
+        if let Some(old) = old.filter(|o| !o.is_empty()) {
+            let mut older = vec![keylo_core::history::Entry { field: pw.id.clone(), value: old, saved: info.updated_at, from: None }];
+            older.extend(keylo_core::history::read(&secret.value));
+            if let Some(v) = keylo_core::history::push(&draft.value, older) {
+                draft.value = v;
+            }
+        }
+        let saved = keylo_core::two_factor::save_checked(&self.store, &draft, Some(&info.name)).map_err(crate::in_app)?;
+        let _ = self.autofill_remember(saved.name.clone(), domain, app_id, app_cert);
+        Ok(self.summary(&saved, &types))
+    }
+
+    /// The current one-time code of a Login (its first one-time code field), to fill a code field
+    /// on the site. Only Logins and Passwords. The app asks the person to confirm it's them first;
+    /// the setup key never leaves.
+    pub fn autofill_code(&self, name: String) -> Result<crate::TotpCode> {
+        ensure_unlocked()?;
+        let secret = self.store.get(&name)?;
+        if !fillable(secret.info.type_id.as_deref()) {
+            return Err(KeyloError::Failed { message: format!("Only a login's code can be filled, and '{name}' isn't a login.") });
+        }
+        let types = self.catalog().all()?;
+        let t = find_type(&types, secret.info.type_id.as_deref()).ok_or_else(|| KeyloError::NotFound { message: format!("'{name}' has no type.") })?;
+        let values = types::read_fields(&t, &secret.info, &secret.value, false);
+        let key = Zeroizing::new(
+            t.fields
+                .iter()
+                .filter(|f| f.kind == CoreKind::Totp)
+                .find_map(|f| values.get(&f.id).filter(|v| !v.trim().is_empty()).cloned())
+                .ok_or_else(|| KeyloError::NotFound { message: format!("'{name}' has no one-time code.") })?,
+        );
+        let code = keylo_core::totp::Totp::parse(&key)?.now();
+        self.note_read("fill", &name);
+        Ok(crate::TotpCode { code: code.code, seconds_left: code.seconds_left as u32, period: code.period as u32 })
+    }
+}
+
+impl Vault {
+    /// [`Vault::autofill_matches`], with how well each fits.
+    fn fitting(&self, domain: Option<String>, app_id: Option<String>, app_cert: Option<String>) -> Result<Vec<(Fit, AutofillMatch)>> {
+        ensure_unlocked()?;
+        let types = self.catalog().all()?;
+        let secrets = self.store.list()?;
+        let host = domain.as_deref().and_then(host_of);
+        // `app_id`, not `package`: that's a reserved word in the generated JavaScript.
+        let package = app_id.filter(|p| !p.trim().is_empty()).map(|p| p.trim().to_lowercase());
+        let guess = if host.is_none() { package.as_deref().and_then(site_from_package) } else { None };
+        let chosen: Vec<String> = key(domain.as_deref(), package.as_deref(), app_cert.as_deref()).and_then(|k| self.lists().autofill.get(&k).cloned()).unwrap_or_default();
+
+        let mut found: Vec<(Fit, usize, String, SecretSummary)> = Vec::new();
+        for s in &secrets {
+            if !fillable(s.type_id.as_deref()) {
+                continue;
+            }
+            let Some(t) = find_type(&types, s.type_id.as_deref()) else { continue };
+            let urls: Vec<&str> = t.fields.iter().filter(|f| f.kind == CoreKind::Url).filter_map(|f| s.fields.get(&f.id)).flat_map(|v| keylo_core::types::addresses(v)).collect();
+            let picked = chosen.iter().position(|c| keylo_core::eq_ic(c, &s.name));
+            let fit = if picked.is_some() {
+                Some((Fit::Chosen, "You chose it here before".to_string()))
+            } else {
+                // The best fit among its websites: an exact address on any of them beats a site match.
+                urls.iter().filter_map(|u| {
+                    if let (Some(p), Some(app)) = (&package, u.strip_prefix("androidapp://")) {
+                        if keylo_core::eq_ic(app.trim_end_matches('/'), p) {
+                            return Some((Fit::Exact, "This app".to_string()));
+                        }
+                    }
+                    let h = host_of(u)?;
+                    if let Some(want) = &host {
+                        if &h == want {
+                            return Some((Fit::Exact, h));
+                        }
+                        if site_of(&h) == site_of(want) {
+                            return Some((Fit::Site, site_of(&h)));
+                        }
+                        // Only an https address shares its login with a related site.
+                        if !u.trim().to_ascii_lowercase().starts_with("http://") && keylo_core::related::are_related(&h, want) {
+                            return Some((Fit::Related, format!("Shares a login with {}", site_of(&h))));
+                        }
+                    }
+                    if let Some(g) = &guess {
+                        if site_of(&h) == *g || keylo_core::related::are_related(&h, g) {
+                            return Some((Fit::Guess, format!("Possible match for {g}: check it's the real app")));
+                        }
+                    }
+                    None
+                })
+                .min_by_key(|(fit, _)| *fit)
+            };
+            if let Some((fit, reason)) = fit {
+                found.push((fit, picked.unwrap_or(0), reason, self.summary(s, &types)));
+            }
+        }
+        // The person's own picks in the order they made them (newest first), the rest by name.
+        found.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then_with(|| a.3.title.to_lowercase().cmp(&b.3.title.to_lowercase())));
+        Ok(found.into_iter().map(|(fit, _, reason, summary)| (fit, AutofillMatch { summary, reason })).collect())
     }
 }
 
@@ -580,6 +735,17 @@ mod tests {
         }
         assert_ne!(site_of("evil.github.io"), site_of("victim.github.io"));
         assert_ne!(site_of("a.herokuapp.com"), site_of("b.herokuapp.com"));
+    }
+
+    #[test]
+    fn saved_sites_keep_their_scheme_and_port() {
+        assert_eq!(site_url("github.com").as_deref(), Some("https://github.com"));
+        assert_eq!(site_url("http://localhost").as_deref(), Some("http://localhost"));
+        assert_eq!(site_url("http://localhost:8766/login.html").as_deref(), Some("http://localhost:8766"));
+        assert_eq!(site_url("HTTP://192.168.1.1:8080").as_deref(), Some("http://192.168.1.1:8080"));
+        assert_eq!(site_url("ftp://example.com").as_deref(), Some("https://example.com"), "only http stays http");
+        assert_eq!(site_url("https://www.example.com:443/x").as_deref(), Some("https://example.com:443"));
+        assert_eq!(site_url("notes"), None);
     }
 
     #[test]

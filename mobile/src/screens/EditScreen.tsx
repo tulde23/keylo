@@ -1,7 +1,7 @@
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { FieldKind, type FieldDef } from 'keylo-rn';
-import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Generator } from '../Generator';
@@ -14,6 +14,7 @@ import FolderField from '../FolderField';
 import { PLAIN, TypeField, TypePicker } from '../TypePicker';
 import { Icon } from '../ui';
 import { showAlert } from '../Dialog';
+import { paint } from './BackupScreen';
 
 export default function EditScreen() {
   const t = useTheme();
@@ -61,7 +62,10 @@ export default function EditScreen() {
 
   const type = (typeId && types.find((x) => x.id === typeId)) || PLAIN;
 
-  const save = () => {
+  // One save at a time: the button is disabled and shows a spinner from the first tap.
+  const saving = useRef(false);
+  const save = async () => {
+    if (saving.current) return;
     const fields = new Map<string, string>();
     for (const f of type.fields) {
       const v = values[f.id];
@@ -78,41 +82,51 @@ export default function EditScreen() {
       showAlert('Keylo', 'Give it a name.');
       return;
     }
+    saving.current = true;
     setBusy(true);
+    // Let the spinner show before the save (it can take a moment), so the tap is seen to work.
+    await paint();
+    let saved;
     try {
-      const saved = editing ? getVault().update(editing, input) : getVault().add(input);
-      session.changed();
-      if (editing && saved.name !== editing) {
-        nav.popToTop();
-        nav.navigate('Detail', { name: saved.name });
-      } else if (editing) {
-        nav.goBack();
-      } else {
-        nav.replace('Detail', { name: saved.name });
-      }
+      saved = editing ? getVault().update(editing, input) : getVault().add(input);
     } catch (e) {
+      saving.current = false;
+      setBusy(false);
       if (isLockedError(e)) session.lock();
       else showAlert("Couldn't save", errorText(e));
-    } finally {
-      setBusy(false);
+      return;
     }
+    // Leave the editor once, for the secret's details: never another editor on top. The button
+    // stays disabled while the screen goes.
+    if (editing && saved.name === editing) {
+      nav.goBack();
+    } else if (editing) {
+      nav.popToTop();
+      nav.navigate('Detail', { name: saved.name });
+    } else {
+      nav.replace('Detail', { name: saved.name });
+    }
+    session.changed();
   };
+  const saveRef = useRef(save);
+  saveRef.current = save;
 
   useLayoutEffect(() => {
     nav.setOptions({
       title: editing ? 'Edit' : 'New secret',
       headerLeft: () => (
-        <Pressable accessibilityRole="button" onPress={() => nav.goBack()} hitSlop={10} style={{ marginRight: Platform.OS === 'android' ? 20 : 0 }}>
+        <Pressable accessibilityRole="button" disabled={busy} onPress={() => nav.goBack()} hitSlop={10} style={{ marginRight: Platform.OS === 'android' ? 20 : 0 }}>
           <Text style={{ color: t.accent, fontSize: 17 }}>Cancel</Text>
         </Pressable>
       ),
       headerRight: () => (
-        <Pressable testID="save" accessibilityRole="button" disabled={busy} onPress={save} hitSlop={10}>
-          <Text style={{ color: t.accent, fontSize: 17, fontWeight: '600' }}>Save</Text>
+        <Pressable testID="save" accessibilityRole="button" accessibilityLabel="Save" accessibilityState={{ disabled: busy, busy }} disabled={busy}
+          onPress={() => void saveRef.current()} hitSlop={10} style={{ minWidth: 44, alignItems: 'flex-end' }}>
+          {busy ? <ActivityIndicator color={t.accent} /> : <Text style={{ color: t.accent, fontSize: 17, fontWeight: '600' }}>Save</Text>}
         </Pressable>
       ),
     });
-  });
+  }, [nav, editing, busy, t.accent]);
 
   const input = [styles.input, { color: t.text, backgroundColor: t.surface, borderColor: t.border }];
 
@@ -200,6 +214,7 @@ function Field({ def, value, wasSet, onChange, onGenerate }: { def: FieldDef; va
               placeholderTextColor={t.muted}
               autoCapitalize="none"
               autoCorrect={false}
+              spellCheck={false}
               autoFocus={i > 0 && i === rows.length - 1 && r === ''}
               keyboardType="url"
               textContentType="none"
@@ -251,9 +266,11 @@ function Field({ def, value, wasSet, onChange, onGenerate }: { def: FieldDef; va
           multiline={def.kind === FieldKind.SecretText}
           autoCapitalize="none"
           autoCorrect={false}
-          keyboardType={def.kind === FieldKind.Url ? 'url' : def.kind === FieldKind.Number ? 'number-pad' : 'default'}
+          spellCheck={false}
+          keyboardType={keyboardFor(def)}
           textContentType="none"
           importantForAutofill="no"
+          accessibilityLabel={def.label}
         />
       )}
       {onGenerate && (
@@ -272,6 +289,23 @@ function Field({ def, value, wasSet, onChange, onGenerate }: { def: FieldDef; va
       )}
     </View>
   );
+}
+
+/** Words in a field's id or label that mean it holds a name a machine reads: never autocorrected. */
+const IDENTIFIER = /user|login|account|email|e-mail|host|server|domain|ip_address|mac_address|endpoint|url|key|token|id$|_id|ssid|port|database|schema|region|bucket|tenant|client|iban|routing|number/i;
+
+/**
+ * The keyboard for a field. Usernames, hosts, keys and IDs get one that never autocorrects:
+ * Android's keyboards ignore "no suggestions" on a plain text field ("tomsmith" became "to Smith"),
+ * so there it's the visible-password keyboard, which they never correct.
+ */
+function keyboardFor(def: FieldDef): 'default' | 'url' | 'number-pad' | 'email-address' | 'visible-password' {
+  if (def.kind === FieldKind.Url) return 'url';
+  if (def.kind === FieldKind.Number) return 'number-pad';
+  if (def.kind !== FieldKind.Username && def.kind !== FieldKind.Text) return 'default';
+  if (/e-?mail/i.test(`${def.id} ${def.label}`)) return 'email-address';
+  if (def.kind === FieldKind.Username || IDENTIFIER.test(`${def.id} ${def.label}`)) return Platform.OS === 'android' ? 'visible-password' : 'default';
+  return 'default';
 }
 
 /**

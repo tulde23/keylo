@@ -1,6 +1,6 @@
 /** Small shared pieces: icons, buttons, secret icons, the one-time code ring. */
 import React from 'react';
-import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Image, Pressable, StyleSheet, Switch, Text, View, type ViewStyle } from 'react-native';
 import {
   Activity, ArrowDown, ArrowUp, Archive, BookOpen, Building2, Camera, Check, ChevronDown, ChevronRight, Clock, Cloud, Copy, CreditCard, Database, Dices, Eye, EyeOff, FileDown, FileText, FileUp,
   Fingerprint, Folder, GitMerge, Pencil, Globe, IdCard, Info, Image as ImageGlyph, KeyRound, LayoutGrid, Link2, Lock, Mail, Palette, Pin, PinOff, Plus, QrCode,
@@ -220,15 +220,18 @@ export function Group({ title, footer, children }: { title?: string; footer?: st
 
 /** A row in a Group: an optional icon, a label (and a second line), a value or a chevron when it opens something. */
 export function Row({
-  label, sub, value, icon, iconColor, first, onPress, danger, testID, right,
+  label, sub, value, icon, iconColor, first, onPress, danger, testID, right, checked,
 }: {
   label: string; sub?: string; value?: string; icon?: IconName; iconColor?: string; first?: boolean; onPress?: () => void; danger?: boolean; testID?: string; right?: React.ReactNode;
+  /** An on/off setting the row's tap turns on and off: read out as a switch, on or off. */
+  checked?: boolean;
 }) {
   const t = useTheme();
   return (
     <Pressable
       testID={testID}
-      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityRole={checked !== undefined ? 'switch' : onPress ? 'button' : undefined}
+      accessibilityState={checked !== undefined ? { checked, disabled: !onPress } : undefined}
       disabled={!onPress}
       onPress={onPress}
       style={({ pressed }) => [styles.row, !first && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border }, pressed && { backgroundColor: t.accentSoft }]}
@@ -241,6 +244,39 @@ export function Row({
       {!!value && <Text style={{ color: t.muted, fontSize: 15, maxWidth: '45%', textAlign: 'right' }} numberOfLines={2}>{value}</Text>}
       {right}
       {onPress && !right && <Icon name="chevronRight" size={18} color={t.muted} />}
+    </Pressable>
+  );
+}
+
+/**
+ * A row with a switch: a tap anywhere on it (its label too) turns it on or off, and it reads out as
+ * one switch with its label and state.
+ */
+export function SwitchRow({
+  label, sub, icon, value, onValueChange, disabled, first, testID,
+}: {
+  label: string; sub?: string; icon?: IconName; value: boolean; onValueChange: (on: boolean) => void; disabled?: boolean; first?: boolean; testID?: string;
+}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityHint={sub}
+      accessibilityState={{ checked: value, disabled: !!disabled }}
+      disabled={disabled}
+      onPress={() => onValueChange(!value)}
+      style={({ pressed }) => [styles.row, !first && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border }, pressed && { backgroundColor: t.accentSoft }]}
+    >
+      {icon && <Icon name={icon} size={20} color={t.accent} />}
+      <View style={{ flex: 1, paddingVertical: sub ? 10 : 0 }}>
+        <Text style={{ color: t.text, fontSize: 16 }} numberOfLines={2}>{label}</Text>
+        {!!sub && <Text style={{ color: t.muted, fontSize: 13, marginTop: 2 }} numberOfLines={3}>{sub}</Text>}
+      </View>
+      {/* The row is the control for screen readers; the switch still takes a tap of its own. */}
+      <Switch value={value} disabled={disabled} onValueChange={onValueChange} trackColor={{ true: t.accent }}
+        accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
     </Pressable>
   );
 }

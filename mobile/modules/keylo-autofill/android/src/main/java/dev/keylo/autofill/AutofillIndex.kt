@@ -19,7 +19,7 @@ import javax.crypto.spec.GCMParameterSpec
  * Suffix List; `related`: other sites that share its login (keylo-core's related list: "live.com" for
  * a microsoft.com login).
  */
-data class IndexedLogin(val name: String, val title: String, val username: String?, val hosts: List<String>, val apps: List<String>, val sites: List<String>, val related: List<String> = emptyList())
+data class IndexedLogin(val name: String, val title: String, val username: String?, val hosts: List<String>, val apps: List<String>, val sites: List<String>, val related: List<String> = emptyList(), val hasCode: Boolean = false)
 
 /** A login that fits a form. `possible`: only guessed from the app's package name, which any app can take. */
 data class IndexedMatch(val login: IndexedLogin, val possible: Boolean)
@@ -113,6 +113,8 @@ object AutofillIndex {
           // Written by the Rust core; an index from before it had sites works them out here.
           sites = it.optJSONArray("sites").strings().ifEmpty { hosts.map(::siteOf).distinct() },
           related = it.optJSONArray("related").strings(),
+          // It has a one-time code (never the code itself): offered for a site's code field.
+          hasCode = it.optBoolean("hasCode", it.optBoolean("has_code", false)),
         )
       }
       val picks = json.optJSONArray("picks").objects().associate { it.getString("key") to it.optJSONArray("names").strings() }

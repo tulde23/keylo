@@ -32,6 +32,7 @@ import { useTheme } from './src/theme';
 import { refreshAutofillIndex } from './src/autofill/autofillIndex';
 import KeyloAutofill from './modules/keylo-autofill';
 import { iosExchange, registerExport } from './src/exchange';
+import { getVault, onVaultChangedElsewhere } from './src/keylo';
 
 // The native splash stays up until the intro's first frame, which matches it, is on screen. Then it
 // goes at once: a fade (Android's default) would ghost the still mark over the moving key.
@@ -82,6 +83,17 @@ function Main() {
     const sub = AppState.addEventListener('change', (state) => state === 'active' && refreshAutofillIndex());
     return () => sub.remove();
   }, [unlocked, revision]);
+  // Lists reload when Keylo comes back to the screen (the fill screen may have saved a login while it
+  // was away), and when the fill screen saves one while Keylo's screens are open.
+  useEffect(() => {
+    if (!unlocked) return;
+    const sub = AppState.addEventListener('change', (state) => state === 'active' && getVault().status().unlocked && changed());
+    const off = onVaultChangedElsewhere(changed);
+    return () => {
+      sub.remove();
+      off();
+    };
+  }, [unlocked, changed]);
   // Moving between password managers. Android: list Keylo as an app others can bring logins in from.
   useEffect(() => {
     if (unlocked) registerExport();

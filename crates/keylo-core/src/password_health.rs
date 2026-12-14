@@ -144,7 +144,8 @@ pub fn check(
         let password_fields: Vec<_> = t.fields.iter().filter(|f| f.kind == FieldKind::Password).collect();
         // With "Keep 2FA codes separate" on, codes belong in an authenticator app: none here is fine.
         if let Some(totp) = t.fields.iter().find(|f| f.kind == FieldKind::Totp).filter(|_| !separate) {
-            if !password_fields.is_empty() && info.fields.get(&totp.id).map(String::as_str) != Some(types::TOTP_MARKER) {
+            // Nor for one whose code the person moved to an authenticator app.
+            if !password_fields.is_empty() && info.fields.get(&totp.id).map(String::as_str) != Some(types::TOTP_MARKER) && !settings.is_code_elsewhere(&info.name) {
                 report.no_codes.push(info.name.clone());
             }
         }

@@ -1464,6 +1464,13 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func autofillClosest(domain: String?, appId: String?, appLabel: String?) throws  -> [SecretSummary]
     
     /**
+     * The current one-time code of a Login (its first one-time code field), to fill a code field
+     * on the site. Only Logins and Passwords. The app asks the person to confirm it's them first;
+     * the setup key never leaves.
+     */
+    func autofillCode(name: String) throws  -> TotpCode
+    
+    /**
      * What the phone's autofill service needs to offer logins by name under a form while Keylo is
      * locked: each login with a web or app address (or one picked before), and the picks. No
      * passwords, and no app-only secrets (the suggestions are drawn by the other app; they still
@@ -1494,10 +1501,27 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func autofillSave(title: String, username: String?, password: String, domain: String?, appId: String?, appCert: String?, folder: String?) throws  -> SecretSummary
     
     /**
+     * What the save screen offers after a sign-in with `username` and `password` on this site or app
+     * (as [`Vault::autofill_matches`] finds its logins; never a guess from an app's package name):
+     * "same" when a login for it already has this password; "update" when logins for it have this
+     * username (any login, when no username was sent) with another password; else "save". The
+     * passwords are compared here and never leave.
+     */
+    func autofillSaveOffer(username: String?, password: String, domain: String?, appId: String?, appCert: String?) throws  -> AutofillSaveOffer
+    
+    /**
      * Logins and Passwords matching every word of `query`, for the fill screen's search: the same
      * search as the app's list, limited to [`FILLABLE_TYPES`].
      */
     func autofillSearch(query: String) throws  -> [SecretSummary]
+    
+    /**
+     * Puts the password the person just signed in with into the login `name` (a Login or Password),
+     * as the desktop does after a sign-in in the browser: its old password goes to its password
+     * history, and the username is added if it had none. Nothing else changes. The same password
+     * changes nothing. The login is remembered for this site or app.
+     */
+    func autofillUpdate(name: String, username: String?, password: String, domain: String?, appId: String?, appCert: String?) throws  -> SecretSummary
     
     /**
      * The username and password to fill from a Login or Password: its first username and password
@@ -1788,13 +1812,23 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func conflicts() throws  -> [ConflictCopy]
     
     /**
+     * One earlier value (`index` as [`Vault::earlier_values`] numbers them): the explicit reveal or copy.
+     */
+    func earlierValue(name: String, index: UInt32) throws  -> String
+    
+    /**
+     * A secret's earlier values (its password history), newest first, without the values.
+     */
+    func earlierValues(name: String) throws  -> [EarlierValue]
+    
+    /**
      * Every login, passkey and secure note, as CXF JSON for the phone to hand another app. Never
      * written to a file: the phone's credential transfer carries it.
      */
     func exchangeExport() throws  -> ExchangeExport
     
     /**
-     * Imports them. Secrets with the same name are skipped unless `replace`.
+     * Imports them, as [`Vault::import_run`] does (`replace`: update your logins' changed passwords).
      */
     func exchangeImport(json: String, folder: String?, replace: Bool) throws  -> ImportPlan
     
@@ -1813,7 +1847,8 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func importPlan(path: String, folder: String?) throws  -> ImportPlan
     
     /**
-     * Imports it. Secrets with the same name are skipped unless `replace`.
+     * Imports it: adds the new ones and leaves the ones you have alone. With `replace`, a login you
+     * have with another password ("newer") gets the export's; yours goes to its password history.
      */
     func importRun(path: String, folder: String?, replace: Bool) throws  -> ImportPlan
     
@@ -2321,6 +2356,20 @@ open func autofillClosest(domain: String?, appId: String?, appLabel: String?)thr
 }
     
     /**
+     * The current one-time code of a Login (its first one-time code field), to fill a code field
+     * on the site. Only Logins and Passwords. The app asks the person to confirm it's them first;
+     * the setup key never leaves.
+     */
+open func autofillCode(name: String)throws  -> TotpCode  {
+    return try  FfiConverterTypeTotpCode_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_autofill_code(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(name),$0
+    )
+})
+}
+    
+    /**
      * What the phone's autofill service needs to offer logins by name under a form while Keylo is
      * locked: each login with a web or app address (or one picked before), and the picks. No
      * passwords, and no app-only secrets (the suggestions are drawn by the other app; they still
@@ -2388,6 +2437,26 @@ open func autofillSave(title: String, username: String?, password: String, domai
 }
     
     /**
+     * What the save screen offers after a sign-in with `username` and `password` on this site or app
+     * (as [`Vault::autofill_matches`] finds its logins; never a guess from an app's package name):
+     * "same" when a login for it already has this password; "update" when logins for it have this
+     * username (any login, when no username was sent) with another password; else "save". The
+     * passwords are compared here and never leave.
+     */
+open func autofillSaveOffer(username: String?, password: String, domain: String?, appId: String?, appCert: String?)throws  -> AutofillSaveOffer  {
+    return try  FfiConverterTypeAutofillSaveOffer_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_autofill_save_offer(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionString.lower(username),
+        FfiConverterString.lower(password),
+        FfiConverterOptionString.lower(domain),
+        FfiConverterOptionString.lower(appId),
+        FfiConverterOptionString.lower(appCert),$0
+    )
+})
+}
+    
+    /**
      * Logins and Passwords matching every word of `query`, for the fill screen's search: the same
      * search as the app's list, limited to [`FILLABLE_TYPES`].
      */
@@ -2396,6 +2465,26 @@ open func autofillSearch(query: String)throws  -> [SecretSummary]  {
     uniffi_keylo_ffi_fn_method_vault_autofill_search(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(query),$0
+    )
+})
+}
+    
+    /**
+     * Puts the password the person just signed in with into the login `name` (a Login or Password),
+     * as the desktop does after a sign-in in the browser: its old password goes to its password
+     * history, and the username is added if it had none. Nothing else changes. The same password
+     * changes nothing. The login is remembered for this site or app.
+     */
+open func autofillUpdate(name: String, username: String?, password: String, domain: String?, appId: String?, appCert: String?)throws  -> SecretSummary  {
+    return try  FfiConverterTypeSecretSummary_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_autofill_update(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(name),
+        FfiConverterOptionString.lower(username),
+        FfiConverterString.lower(password),
+        FfiConverterOptionString.lower(domain),
+        FfiConverterOptionString.lower(appId),
+        FfiConverterOptionString.lower(appCert),$0
     )
 })
 }
@@ -3035,6 +3124,31 @@ open func conflicts()throws  -> [ConflictCopy]  {
 }
     
     /**
+     * One earlier value (`index` as [`Vault::earlier_values`] numbers them): the explicit reveal or copy.
+     */
+open func earlierValue(name: String, index: UInt32)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_earlier_value(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(name),
+        FfiConverterUInt32.lower(index),$0
+    )
+})
+}
+    
+    /**
+     * A secret's earlier values (its password history), newest first, without the values.
+     */
+open func earlierValues(name: String)throws  -> [EarlierValue]  {
+    return try  FfiConverterSequenceTypeEarlierValue.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_earlier_values(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(name),$0
+    )
+})
+}
+    
+    /**
      * Every login, passkey and secure note, as CXF JSON for the phone to hand another app. Never
      * written to a file: the phone's credential transfer carries it.
      */
@@ -3047,7 +3161,7 @@ open func exchangeExport()throws  -> ExchangeExport  {
 }
     
     /**
-     * Imports them. Secrets with the same name are skipped unless `replace`.
+     * Imports them, as [`Vault::import_run`] does (`replace`: update your logins' changed passwords).
      */
 open func exchangeImport(json: String, folder: String?, replace: Bool)throws  -> ImportPlan  {
     return try  FfiConverterTypeImportPlan_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
@@ -3091,7 +3205,8 @@ open func importPlan(path: String, folder: String?)throws  -> ImportPlan  {
 }
     
     /**
-     * Imports it. Secrets with the same name are skipped unless `replace`.
+     * Imports it: adds the new ones and leaves the ones you have alone. With `replace`, a login you
+     * have with another password ("newer") gets the export's; yours goes to its password history.
      */
 open func importRun(path: String, folder: String?, replace: Bool)throws  -> ImportPlan  {
     return try  FfiConverterTypeImportPlan_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
@@ -3670,6 +3785,10 @@ public struct AutofillIndexLogin: Equatable, Hashable {
      * microsoft.com login). Offered there below logins saved for the site itself; iOS registers each.
      */
     public var related: [String]
+    /**
+     * It has a one-time code, so the phone can offer it for a site's code field (never the code).
+     */
+    public var hasCode: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -3687,7 +3806,10 @@ public struct AutofillIndexLogin: Equatable, Hashable {
         /**
          * Other sites that share a login with `sites` (keylo_core::related: "live.com" for a
          * microsoft.com login). Offered there below logins saved for the site itself; iOS registers each.
-         */related: [String]) {
+         */related: [String], 
+        /**
+         * It has a one-time code, so the phone can offer it for a site's code field (never the code).
+         */hasCode: Bool) {
         self.name = name
         self.title = title
         self.username = username
@@ -3695,6 +3817,7 @@ public struct AutofillIndexLogin: Equatable, Hashable {
         self.apps = apps
         self.sites = sites
         self.related = related
+        self.hasCode = hasCode
     }
 
     
@@ -3719,7 +3842,8 @@ public struct FfiConverterTypeAutofillIndexLogin: FfiConverterRustBuffer {
                 hosts: FfiConverterSequenceString.read(from: &buf), 
                 apps: FfiConverterSequenceString.read(from: &buf), 
                 sites: FfiConverterSequenceString.read(from: &buf), 
-                related: FfiConverterSequenceString.read(from: &buf)
+                related: FfiConverterSequenceString.read(from: &buf), 
+                hasCode: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -3731,6 +3855,7 @@ public struct FfiConverterTypeAutofillIndexLogin: FfiConverterRustBuffer {
         FfiConverterSequenceString.write(value.apps, into: &buf)
         FfiConverterSequenceString.write(value.sites, into: &buf)
         FfiConverterSequenceString.write(value.related, into: &buf)
+        FfiConverterBool.write(value.hasCode, into: &buf)
     }
 }
 
@@ -4046,6 +4171,87 @@ public func FfiConverterTypeAutofillProfileValue_lift(_ buf: RustBuffer) throws 
 #endif
 public func FfiConverterTypeAutofillProfileValue_lower(_ value: AutofillProfileValue) -> RustBuffer {
     return FfiConverterTypeAutofillProfileValue.lower(value)
+}
+
+
+/**
+ * What the save screen offers after a sign-in (see [`Vault::autofill_save_offer`]).
+ */
+public struct AutofillSaveOffer: Equatable, Hashable {
+    /**
+     * "save": a new login; "update": put the new password into one of `logins`; "same": `same`
+     * already has this password.
+     */
+    public var kind: String
+    /**
+     * "update": the logins for this site or app with this username and another password, best first.
+     */
+    public var logins: [SecretSummary]
+    /**
+     * "same": the login that already has this password.
+     */
+    public var same: SecretSummary?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * "save": a new login; "update": put the new password into one of `logins`; "same": `same`
+         * already has this password.
+         */kind: String, 
+        /**
+         * "update": the logins for this site or app with this username and another password, best first.
+         */logins: [SecretSummary], 
+        /**
+         * "same": the login that already has this password.
+         */same: SecretSummary?) {
+        self.kind = kind
+        self.logins = logins
+        self.same = same
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AutofillSaveOffer: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAutofillSaveOffer: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AutofillSaveOffer {
+        return
+            try AutofillSaveOffer(
+                kind: FfiConverterString.read(from: &buf), 
+                logins: FfiConverterSequenceTypeSecretSummary.read(from: &buf), 
+                same: FfiConverterOptionTypeSecretSummary.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AutofillSaveOffer, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterSequenceTypeSecretSummary.write(value.logins, into: &buf)
+        FfiConverterOptionTypeSecretSummary.write(value.same, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAutofillSaveOffer_lift(_ buf: RustBuffer) throws -> AutofillSaveOffer {
+    return try FfiConverterTypeAutofillSaveOffer.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAutofillSaveOffer_lower(_ value: AutofillSaveOffer) -> RustBuffer {
+    return FfiConverterTypeAutofillSaveOffer.lower(value)
 }
 
 
@@ -4419,6 +4625,99 @@ public func FfiConverterTypeConflictCopy_lift(_ buf: RustBuffer) throws -> Confl
 #endif
 public func FfiConverterTypeConflictCopy_lower(_ value: ConflictCopy) -> RustBuffer {
     return FfiConverterTypeConflictCopy.lower(value)
+}
+
+
+/**
+ * One of a secret's earlier values, without the value.
+ */
+public struct EarlierValue: Equatable, Hashable {
+    /**
+     * Its place in the list, for [`Vault::earlier_value`].
+     */
+    public var index: UInt32
+    /**
+     * The field it was the value of ("password"), and that field's label ("Password").
+     */
+    public var field: String
+    public var label: String
+    /**
+     * When it stopped being the current value. Milliseconds since 1970.
+     */
+    public var savedMs: Int64
+    /**
+     * Where it came from: "import", or the secret it was combined from.
+     */
+    public var from: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Its place in the list, for [`Vault::earlier_value`].
+         */index: UInt32, 
+        /**
+         * The field it was the value of ("password"), and that field's label ("Password").
+         */field: String, label: String, 
+        /**
+         * When it stopped being the current value. Milliseconds since 1970.
+         */savedMs: Int64, 
+        /**
+         * Where it came from: "import", or the secret it was combined from.
+         */from: String?) {
+        self.index = index
+        self.field = field
+        self.label = label
+        self.savedMs = savedMs
+        self.from = from
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension EarlierValue: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEarlierValue: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EarlierValue {
+        return
+            try EarlierValue(
+                index: FfiConverterUInt32.read(from: &buf), 
+                field: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                savedMs: FfiConverterInt64.read(from: &buf), 
+                from: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: EarlierValue, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.index, into: &buf)
+        FfiConverterString.write(value.field, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterInt64.write(value.savedMs, into: &buf)
+        FfiConverterOptionString.write(value.from, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEarlierValue_lift(_ buf: RustBuffer) throws -> EarlierValue {
+    return try FfiConverterTypeEarlierValue.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEarlierValue_lower(_ value: EarlierValue) -> RustBuffer {
+    return FfiConverterTypeEarlierValue.lower(value)
 }
 
 
@@ -5028,9 +5327,24 @@ public struct ImportItem: Equatable, Hashable {
     public var url: String?
     public var hasOneTimeCode: Bool
     /**
-     * A secret with this name exists already (skipped unless replacing).
+     * You have it already: the same login ("same"), or the same login with another password ("newer").
      */
     public var exists: Bool
+    /**
+     * How it compares with your secrets: "new"; "same" (you have it: left alone); "newer" (the same
+     * site and username with another password: updates yours when asked, your old password going
+     * to its history); "other" (another account under a name you use: added under a clearer name);
+     * "dup" (another row of this export for the same login: combined into the first).
+     */
+    public var status: String
+    /**
+     * The secret it matches: yours ("same", "newer", "other") or the export's first row ("dup").
+     */
+    public var matches: String?
+    /**
+     * One plain sentence about the match.
+     */
+    public var note: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -5049,8 +5363,20 @@ public struct ImportItem: Equatable, Hashable {
          * The tags it gets: where it came from ("1password"), then the export's own.
          */tags: [String], username: String?, url: String?, hasOneTimeCode: Bool, 
         /**
-         * A secret with this name exists already (skipped unless replacing).
-         */exists: Bool) {
+         * You have it already: the same login ("same"), or the same login with another password ("newer").
+         */exists: Bool, 
+        /**
+         * How it compares with your secrets: "new"; "same" (you have it: left alone); "newer" (the same
+         * site and username with another password: updates yours when asked, your old password going
+         * to its history); "other" (another account under a name you use: added under a clearer name);
+         * "dup" (another row of this export for the same login: combined into the first).
+         */status: String, 
+        /**
+         * The secret it matches: yours ("same", "newer", "other") or the export's first row ("dup").
+         */matches: String?, 
+        /**
+         * One plain sentence about the match.
+         */note: String) {
         self.name = name
         self.folder = folder
         self.typeId = typeId
@@ -5059,6 +5385,9 @@ public struct ImportItem: Equatable, Hashable {
         self.url = url
         self.hasOneTimeCode = hasOneTimeCode
         self.exists = exists
+        self.status = status
+        self.matches = matches
+        self.note = note
     }
 
     
@@ -5084,7 +5413,10 @@ public struct FfiConverterTypeImportItem: FfiConverterRustBuffer {
                 username: FfiConverterOptionString.read(from: &buf), 
                 url: FfiConverterOptionString.read(from: &buf), 
                 hasOneTimeCode: FfiConverterBool.read(from: &buf), 
-                exists: FfiConverterBool.read(from: &buf)
+                exists: FfiConverterBool.read(from: &buf), 
+                status: FfiConverterString.read(from: &buf), 
+                matches: FfiConverterOptionString.read(from: &buf), 
+                note: FfiConverterString.read(from: &buf)
         )
     }
 
@@ -5097,6 +5429,9 @@ public struct FfiConverterTypeImportItem: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.url, into: &buf)
         FfiConverterBool.write(value.hasOneTimeCode, into: &buf)
         FfiConverterBool.write(value.exists, into: &buf)
+        FfiConverterString.write(value.status, into: &buf)
+        FfiConverterOptionString.write(value.matches, into: &buf)
+        FfiConverterString.write(value.note, into: &buf)
     }
 }
 
@@ -5126,18 +5461,32 @@ public struct ImportPlan: Equatable, Hashable {
     public var format: String
     public var items: [ImportItem]
     public var skipped: [ImportSkipped]
+    /**
+     * After an import: how many secrets were written (added or updated).
+     */
     public var imported: UInt32
+    /**
+     * Of those, your logins that got the export's newer password.
+     */
+    public var updated: UInt32
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
     public init(
         /**
          * The app the file came from ("Bitwarden", "Chrome, Edge or Brave"…).
-         */format: String, items: [ImportItem], skipped: [ImportSkipped], imported: UInt32) {
+         */format: String, items: [ImportItem], skipped: [ImportSkipped], 
+        /**
+         * After an import: how many secrets were written (added or updated).
+         */imported: UInt32, 
+        /**
+         * Of those, your logins that got the export's newer password.
+         */updated: UInt32) {
         self.format = format
         self.items = items
         self.skipped = skipped
         self.imported = imported
+        self.updated = updated
     }
 
     
@@ -5159,7 +5508,8 @@ public struct FfiConverterTypeImportPlan: FfiConverterRustBuffer {
                 format: FfiConverterString.read(from: &buf), 
                 items: FfiConverterSequenceTypeImportItem.read(from: &buf), 
                 skipped: FfiConverterSequenceTypeImportSkipped.read(from: &buf), 
-                imported: FfiConverterUInt32.read(from: &buf)
+                imported: FfiConverterUInt32.read(from: &buf), 
+                updated: FfiConverterUInt32.read(from: &buf)
         )
     }
 
@@ -5168,6 +5518,7 @@ public struct FfiConverterTypeImportPlan: FfiConverterRustBuffer {
         FfiConverterSequenceTypeImportItem.write(value.items, into: &buf)
         FfiConverterSequenceTypeImportSkipped.write(value.skipped, into: &buf)
         FfiConverterUInt32.write(value.imported, into: &buf)
+        FfiConverterUInt32.write(value.updated, into: &buf)
     }
 }
 
@@ -8433,6 +8784,30 @@ fileprivate struct FfiConverterOptionTypeProfileOffer: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeSecretSummary: FfiConverterRustBuffer {
+    typealias SwiftType = SecretSummary?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSecretSummary.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSecretSummary.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeSyncLast: FfiConverterRustBuffer {
     typealias SwiftType = SyncLast?
 
@@ -8822,6 +9197,31 @@ fileprivate struct FfiConverterSequenceTypeConflictCopy: FfiConverterRustBuffer 
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeConflictCopy.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeEarlierValue: FfiConverterRustBuffer {
+    typealias SwiftType = [EarlierValue]
+
+    public static func write(_ value: [EarlierValue], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeEarlierValue.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [EarlierValue] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [EarlierValue]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeEarlierValue.read(from: &buf))
         }
         return seq
     }
@@ -9499,6 +9899,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_autofill_closest() != 10499) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_keylo_ffi_checksum_method_vault_autofill_code() != 26764) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_keylo_ffi_checksum_method_vault_autofill_index() != 41833) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -9511,7 +9914,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_autofill_save() != 51364) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_keylo_ffi_checksum_method_vault_autofill_save_offer() != 30201) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_keylo_ffi_checksum_method_vault_autofill_search() != 2571) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_autofill_update() != 46109) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_autofill_values() != 18716) {
@@ -9661,10 +10070,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_conflicts() != 15308) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_keylo_ffi_checksum_method_vault_earlier_value() != 40723) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_earlier_values() != 10916) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_keylo_ffi_checksum_method_vault_exchange_export() != 64354) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_keylo_ffi_checksum_method_vault_exchange_import() != 54279) {
+    if (uniffi_keylo_ffi_checksum_method_vault_exchange_import() != 4908) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_exchange_import_plan() != 31224) {
@@ -9673,7 +10088,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_import_plan() != 34739) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_keylo_ffi_checksum_method_vault_import_run() != 63624) {
+    if (uniffi_keylo_ffi_checksum_method_vault_import_run() != 22174) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_last_backup_ms() != 20432) {

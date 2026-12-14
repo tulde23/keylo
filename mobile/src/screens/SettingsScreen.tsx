@@ -230,7 +230,7 @@ export default function SettingsScreen() {
                 ? 'Open the Settings app, go to Passwords → Password Options, and turn on Keylo.'
                 : "This device doesn't let apps fill passwords.");
             }} />
-          <Row icon="eye" label="Suggest before unlocking" value={showMatches ? 'On' : 'Off'} testID="settings-autofill-matches"
+          <Row icon="eye" label="Suggest before unlocking" value={showMatches ? 'On' : 'Off'} checked={showMatches} testID="settings-autofill-matches"
             onPress={() => {
               const next = !showMatches;
               KeyloAutofill?.setShowsMatches(next);
@@ -288,14 +288,14 @@ export default function SettingsScreen() {
           onChange={(v) => session.saveSettings({ ...s, clipboardClearSeconds: v })} />
         <Row icon="fingerprint" label="Require biometrics" testID="require-biometrics"
           sub={strict ? `Only your ${Platform.OS === 'ios' ? 'Face ID or Touch ID' : 'fingerprint or face'} opens Keylo` : `Your ${Platform.OS === 'ios' ? 'passcode' : 'screen lock'} opens Keylo too`}
-          value={changingKey ? '…' : strict ? 'On' : 'Off'}
+          value={changingKey ? '…' : strict ? 'On' : 'Off'} checked={strict}
           onPress={changingKey ? undefined : () => void toggleBiometrics()} />
       </Group>
       <Group title="2FA CODES" footer={s.keepCodesSeparate
         ? 'Keylo won’t save a one-time code in a login that has a password. Codes you already saved stay: Check passwords lists the important ones.'
         : 'Keeping a code with its password is handy, but anyone who gets into Keylo then has both. For email, banking and other key accounts, a passkey or a separate authenticator app is safer.'}>
         <Row first icon="shieldCheck" label="Keep 2FA codes separate" testID="keep-codes-separate"
-          value={s.keepCodesSeparate ? 'On' : 'Off'}
+          value={s.keepCodesSeparate ? 'On' : 'Off'} checked={!!s.keepCodesSeparate}
           onPress={() => void toggleCodesSeparate()} />
       </Group>
       <Group title="THEME" footer="The same themes as Keylo on your computer. With sync, the theme you pick applies on all your devices. Light or dark is set on each device.">

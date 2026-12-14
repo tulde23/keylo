@@ -600,7 +600,7 @@ impl Vault {
         ensure_unlocked()?;
         let types = self.catalog().all()?;
         let draft = draft(&input, &types, None, (None, None))?;
-        let info = keylo_core::two_factor::save_checked(&self.store, &draft, None)?;
+        let info = keylo_core::two_factor::save_checked(&self.store, &draft, None).map_err(in_app)?;
         Ok(self.summary(&info, &types))
     }
 
@@ -619,7 +619,7 @@ impl Vault {
         }
         let merged = SecretInput { fields: current, ..input };
         let draft = draft(&merged, &types, Some(&existing.info), (existing.info.icon.clone(), existing.info.color.clone()))?;
-        let info = keylo_core::two_factor::save_checked(&self.store, &draft, Some(&original_name))?;
+        let info = keylo_core::two_factor::save_checked(&self.store, &draft, Some(&original_name)).map_err(in_app)?;
         Ok(self.summary(&info, &types))
     }
 
@@ -732,6 +732,12 @@ impl Vault {
 
 fn installed() -> &'static Installed {
     INSTALLED.get().expect("Vault::new runs first")
+}
+
+/// A refusal from "Keep 2FA codes separate", worded for inside the app: the phone's switch is in
+/// Settings → 2FA codes.
+pub(crate) fn in_app(e: CoreError) -> KeyloError {
+    keylo_core::two_factor::in_app(e, "Settings → 2FA codes").into()
 }
 
 fn ensure_unlocked() -> Result<()> {

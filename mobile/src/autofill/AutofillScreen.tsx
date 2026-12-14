@@ -7,13 +7,13 @@
  * Keylo if it's locked; Keylo then stays unlocked for the usual lock time (locks at once if that's
  * "immediately").
  */
-import type { AutofillCardChoice, AutofillMatch, PasskeyCaller, PasskeyRequestInfo, SecretSummary } from 'keylo-rn';
+import type { AutofillCardChoice, AutofillMatch, AutofillSaveOffer, PasskeyCaller, PasskeyRequestInfo, SecretSummary } from 'keylo-rn';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import KeyloAutofill, { type AutofillRequest } from '../../modules/keylo-autofill';
-import { authenticate, errorText, getVault, lockVault, unlockVault } from '../keylo';
+import { authenticate, errorText, getVault, lockVault, unlockVault, vaultChangedElsewhere } from '../keylo';
 import { SessionProvider } from '../session';
 import FolderField from '../FolderField';
 import { refreshAutofillIndex } from './autofillIndex';
@@ -157,6 +157,8 @@ function heading(r: AutofillRequest, site?: string): string {
       return `Send your logins to ${r.appLabel}`;
     case 'profile':
       return 'Fill a profile';
+    case 'code':
+      return 'Fill a one-time code';
     default:
       return 'Fill with Keylo';
   }
@@ -267,6 +269,8 @@ function AutofillScreen() {
         <CreatePasskey request={request} onDone={() => close('done')} />
       ) : request.mode === 'passkey-get' ? (
         <UsePasskey request={request} onDone={() => close('done')} />
+      ) : request.mode === 'code' ? (
+        <PickCode request={request} onFilled={() => close('done')} />
       ) : request.mode === 'save' ? (
         <SaveLogin request={request} onDone={() => close('done')} />
       ) : (
@@ -340,6 +344,7 @@ function PickLogin({ request, onFilled }: { request: AutofillRequest; onFilled: 
       }
       getVault().autofillRemember(s.name, request.webDomain ?? undefined, request.packageName, request.appCert ?? undefined);
       refreshAutofillIndex();
+      if (saveSite) vaultChangedElsewhere();
       KeyloAutofill?.fill(s.title, v.username ?? null, v.password ?? null);
       onFilled();
     } catch (e) {
@@ -560,6 +565,7 @@ function CreatePasskey({ request, onDone }: { request: AutofillRequest; onDone: 
     try {
       const made = getVault().passkeyCreate(request.passkeyRequest ?? '', trust.caller(), folder.trim() || undefined);
       refreshAutofillIndex();
+      vaultChangedElsewhere();
       answer(onDone, () => KeyloAutofill?.passkeyCreated(made.responseJson));
     } catch (e) {
       setBusy(false);
@@ -685,48 +691,224 @@ function Failed({ message, onDone }: { message: string; onDone: () => void }) {
   );
 }
 
+/** Names for people: “GitHub” or “GitHub and Work GitHub”, or “3 logins”. */
+function loginNames(list: SecretSummary[]): string {
+  if (list.length === 1) return `“${list[0].title}”`;
+  if (list.length === 2) return `“${list[0].title}” and “${list[1].title}”`;
+  return `${list.length} logins`;
+}
+
+/**
+ * After a sign-in: keep the login. When Keylo already has a login for this site and username with
+ * another password, the password goes into it (the old one to its password history), as the desktop
+ * and the browser extension do; a new login is the other choice. The same password: nothing to do.
+ */
 function SaveLogin({ request, onDone }: { request: AutofillRequest; onDone: () => void }) {
   const t = useTheme();
   const [title, setTitle] = useState(asking(request));
   const [username, setUsername] = useState(request.username ?? '');
   const [folder, setFolder] = useState('');
   const [error, setError] = useState<string>();
-  const existing = useMemo(() => {
+  const [busy, setBusy] = useState(false);
+  // The site's address, with http kept for a page on your own network (a router).
+  const site = request.pageAddress ?? request.webDomain ?? undefined;
+  const offer = useMemo<AutofillSaveOffer | undefined>(() => {
     try {
-      return getVault().autofillMatches(request.webDomain ?? undefined, request.packageName, request.appCert ?? undefined).filter((m) => m.summary.username === (request.username ?? undefined));
+      return getVault().autofillSaveOffer(request.username ?? undefined, request.password ?? '', site, request.packageName, request.appCert ?? undefined);
     } catch {
+      return undefined;
+    }
+  }, [request, site]);
+  const [newLogin, setNewLogin] = useState(false);
+  const [target, setTarget] = useState<string | undefined>(() => offer?.logins[0]?.name);
+
+  const finish = () => {
+    refreshAutofillIndex();
+    vaultChangedElsewhere();
+    onDone();
+  };
+
+  const save = () => {
+    if (busy) return;
+    setError(undefined);
+    setBusy(true);
+    try {
+      getVault().autofillSave(title, username || undefined, request.password ?? '', site, request.packageName, request.appCert ?? undefined, folder || undefined);
+      finish();
+    } catch (e) {
+      setBusy(false);
+      setError(errorText(e));
+    }
+  };
+
+  const update = () => {
+    if (busy || !target) return;
+    setError(undefined);
+    setBusy(true);
+    try {
+      getVault().autofillUpdate(target, request.username ?? undefined, request.password ?? '', site, request.packageName, request.appCert ?? undefined);
+      finish();
+    } catch (e) {
+      setBusy(false);
+      setError(errorText(e));
+    }
+  };
+
+  if (offer?.kind === 'same' && offer.same) {
+    return (
+      <View style={{ padding: 16, gap: 12 }}>
+        <Text style={[styles.body, { color: t.text, textAlign: 'left' }]}>
+          This password is already saved in “{offer.same.title}”. Nothing to change.
+        </Text>
+        <Button title="Done" onPress={onDone} />
+      </View>
+    );
+  }
+
+  if (offer?.kind === 'update' && offer.logins.length > 0 && !newLogin) {
+    const several = offer.logins.length > 1;
+    const chosen = offer.logins.find((l) => l.name === target) ?? offer.logins[0];
+    return (
+      <View style={{ flex: 1, padding: 16, gap: 10 }}>
+        <Text style={[styles.body, { color: t.text, textAlign: 'left' }]}>
+          {several
+            ? `You have ${loginNames(offer.logins)} for ${request.username ? request.username : 'this site'} here, with another password. Choose the one to update.`
+            : `You have “${chosen.title}” for ${request.username ? request.username : 'this site'} here, with another password.`}
+        </Text>
+        {several && offer.logins.map((l) => {
+          const on = l.name === chosen.name;
+          return (
+            <Pressable key={l.name} accessibilityRole="radio" accessibilityState={{ checked: on }} onPress={() => setTarget(l.name)}
+              style={({ pressed }) => [styles.choice, { borderColor: on ? t.accent : t.border, backgroundColor: pressed ? t.accentSoft : t.surface }]}>
+              <SecretIcon icon={l.icon} color={l.color} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.rowTitle, { color: t.text }]} numberOfLines={1}>{l.title}</Text>
+                <Text style={{ color: t.muted, fontSize: 13 }} numberOfLines={1}>{[l.username, l.folder].filter(Boolean).join('  ·  ')}</Text>
+              </View>
+              {on && <Icon name="check" size={20} color={t.accent} />}
+            </Pressable>
+          );
+        })}
+        <Text style={[styles.body, { color: t.muted, textAlign: 'left' }]}>
+          The new password goes into {several ? 'it' : `“${chosen.title}”`}. The old one stays in its password history.
+        </Text>
+        {error && <Text style={[styles.body, { color: t.danger }]}>{error}</Text>}
+        <Button title="Update password" icon="check" busy={busy} onPress={update} style={{ marginTop: 8 }} testID="autofill-update" />
+        <Button title="Save as a new login" kind="secondary" onPress={() => setNewLogin(true)} testID="autofill-save-new" />
+      </View>
+    );
+  }
+
+  const input = [styles.input, { color: t.text, backgroundColor: t.surface, borderColor: t.border }];
+  return (
+    <View style={{ padding: 16, gap: 8 }}>
+      <Text style={[styles.label, { color: t.muted }]}>Name</Text>
+      <TextInput style={input} value={title} onChangeText={setTitle} importantForAutofill="no" autoCorrect={false} />
+      <Text style={[styles.label, { color: t.muted }]}>Username</Text>
+      <TextInput style={input} value={username} onChangeText={setUsername} autoCapitalize="none" autoCorrect={false} spellCheck={false}
+        keyboardType={Platform.OS === 'android' ? 'visible-password' : 'default'} importantForAutofill="no" />
+      <Text style={[styles.label, { color: t.muted }]}>Folder</Text>
+      <FolderField value={folder} onChange={setFolder} />
+      <Text style={[styles.body, { color: t.muted }]}>The password you just used is saved too. It stays on this device, and syncs if you sync.</Text>
+      {error && <Text style={[styles.body, { color: t.danger }]}>{error}</Text>}
+      <Button title={newLogin ? 'Save as a new login' : 'Save'} busy={busy} onPress={save} style={{ marginTop: 8 }} />
+      {newLogin && <Button title="Back" kind="secondary" onPress={() => setNewLogin(false)} />}
+    </View>
+  );
+}
+
+/**
+ * A one-time code field (a sign-in's second step): the logins for this site that have a code. The
+ * code is made only once the person picks one and has confirmed it's them.
+ */
+function PickCode({ request, onFilled }: { request: AutofillRequest; onFilled: () => void }) {
+  const t = useTheme();
+  const [query, setQuery] = useState('');
+  const [error, setError] = useState<string>();
+  const matches = useMemo<SecretSummary[]>(() => {
+    try {
+      return getVault().autofillMatches(request.webDomain ?? undefined, request.packageName, request.appCert ?? undefined)
+        .filter((m) => !isPossible(m) && m.summary.hasTotp).map((m) => m.summary);
+    } catch (e) {
+      setError(errorText(e));
       return [];
     }
   }, [request]);
-
-  const save = () => {
-    setError(undefined);
+  const results = useMemo<SecretSummary[]>(() => {
+    if (!query.trim()) return [];
     try {
-      getVault().autofillSave(title, username || undefined, request.password ?? '', request.webDomain ?? undefined, request.packageName, request.appCert ?? undefined, folder || undefined);
-      refreshAutofillIndex();
-      onDone();
+      return getVault().autofillSearch(query.trim()).filter((s) => s.hasTotp).slice(0, 40);
+    } catch {
+      return [];
+    }
+  }, [query]);
+
+  const pick = async (s: SecretSummary) => {
+    setError(undefined);
+    if (!confirmedRecently()) {
+      const auth = await authenticate(`Fill a code in ${asking(request)}`);
+      if (!auth.ok) {
+        if (!auth.canceled) setError(auth.message);
+        return;
+      }
+      confirmedAt = Date.now();
+    }
+    try {
+      const code = getVault().autofillCode(s.name);
+      KeyloAutofill?.fillCode?.(s.title, code.code);
+      onFilled();
     } catch (e) {
       setError(errorText(e));
     }
   };
 
-  const input = [styles.input, { color: t.text, backgroundColor: t.surface, borderColor: t.border }];
+  // The person tapped a login's code under the field: fill it straight away.
+  const direct = useRef(request.name ?? undefined);
+  useEffect(() => {
+    const name = direct.current;
+    direct.current = undefined;
+    if (!name) return;
+    const target = matches.find((m) => m.name.toLowerCase() === name.toLowerCase());
+    if (target) void pick(target);
+    else setError('That login isn’t here any more, or has no code. Choose another.');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const searching = !!query.trim();
+  const list = searching ? results : matches;
   return (
-    <View style={{ padding: 16, gap: 8 }}>
-      {existing.length > 0 && (
-        <Text style={[styles.body, { color: t.muted }]}>
-          You already have {existing[0].summary.title} for this. Saving adds a new login; to change a password, edit it in Keylo.
-        </Text>
-      )}
-      <Text style={[styles.label, { color: t.muted }]}>Name</Text>
-      <TextInput style={input} value={title} onChangeText={setTitle} importantForAutofill="no" />
-      <Text style={[styles.label, { color: t.muted }]}>Username</Text>
-      <TextInput style={input} value={username} onChangeText={setUsername} autoCapitalize="none" autoCorrect={false} importantForAutofill="no" />
-      <Text style={[styles.label, { color: t.muted }]}>Folder</Text>
-      <FolderField value={folder} onChange={setFolder} />
-      <Text style={[styles.body, { color: t.muted }]}>The password you just used is saved too. It stays on this device, and syncs if you sync.</Text>
-      {error && <Text style={[styles.body, { color: t.danger }]}>{error}</Text>}
-      <Button title="Save" onPress={save} style={{ marginTop: 8 }} />
+    <View style={{ flex: 1 }}>
+      <View style={[styles.search, { backgroundColor: t.surface, borderColor: t.border }]}>
+        <Icon name="search" size={18} color={t.muted} />
+        <TextInput value={query} onChangeText={setQuery} placeholder="Search logins with a code" placeholderTextColor={t.muted}
+          autoCapitalize="none" autoCorrect={false} style={{ flex: 1, color: t.text, fontSize: 16, paddingVertical: 0 }}
+          importantForAutofill="no" accessibilityLabel="Search logins with a code" />
+      </View>
+      {error && <Text style={[styles.body, { color: t.danger, marginHorizontal: 16 }]}>{error}</Text>}
+      <Text style={[styles.group, { color: t.muted }]}>
+        {searching ? 'RESULTS' : matches.length ? `CODES FOR ${asking(request).toUpperCase()}` : 'NO LOGIN WITH A CODE FOR THIS'}
+      </Text>
+      <FlatList
+        data={list}
+        keyExtractor={(s) => s.name}
+        keyboardShouldPersistTaps="handled"
+        ItemSeparatorComponent={() => <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: t.border, marginLeft: 70 }} />}
+        renderItem={({ item: s }) => (
+          <Pressable accessibilityRole="button" accessibilityLabel={`Fill the code for ${s.title}`} onPress={() => void pick(s)}
+            style={({ pressed }) => [styles.row, { backgroundColor: pressed ? t.accentSoft : t.surface }]}>
+            <SecretIcon icon={s.icon} color={s.color} />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.rowTitle, { color: t.text }]} numberOfLines={1}>{s.title}</Text>
+              <Text style={{ color: t.muted, fontSize: 13 }} numberOfLines={1}>{[s.username, s.folder].filter(Boolean).join('  ·  ')}</Text>
+            </View>
+          </Pressable>
+        )}
+        ListEmptyComponent={
+          <Text style={[styles.body, { color: t.muted, marginHorizontal: 16 }]}>
+            {searching ? 'No login with a code matches.' : 'Search for the login whose code to fill.'}
+          </Text>
+        }
+      />
     </View>
   );
 }
@@ -741,5 +923,6 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, paddingVertical: 12 },
   rowTitle: { fontSize: 16, fontWeight: '600' },
   label: { fontSize: 13, marginTop: 8 },
+  choice: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 12, borderWidth: 1 },
   input: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 12, fontSize: 16 },
 });

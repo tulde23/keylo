@@ -630,6 +630,23 @@ fn phone_tools(vault: &Vault, dir: &std::path::Path) {
     assert_eq!(done.imported, 1);
     assert_eq!(vault.search(None, Some("imported".into())).unwrap().len(), 1);
 
+    // Importing it again with one password changed: the row says so, and the switch updates it.
+    std::fs::write(&csv, "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n,,login,Example,,,,https://example.com,me@example.com,n3wer-Passw0rd!,\n,,login,Other,,,,https://other.example,me,0ther-Passw0rd!,\n").unwrap();
+    let again = vault.import_plan(csv.to_string_lossy().into(), Some("imported".into())).unwrap();
+    let statuses: Vec<&str> = again.items.iter().map(|i| i.status.as_str()).collect();
+    assert_eq!(statuses, ["newer", "new"]);
+    assert_eq!(again.items[0].matches.as_deref(), Some("imported/Example"));
+    let kept = vault.import_run(csv.to_string_lossy().into(), Some("imported".into()), false).unwrap();
+    assert_eq!((kept.imported, kept.updated), (1, 0), "without the switch only the new one comes in");
+    vault.delete("imported/Other".into()).unwrap();
+    let done = vault.import_run(csv.to_string_lossy().into(), Some("imported".into()), true).unwrap();
+    assert_eq!((done.imported, done.updated), (2, 1));
+    assert_eq!(vault.field_value("imported/Example".into(), "password".into()).unwrap(), "n3wer-Passw0rd!");
+    assert_eq!(vault.earlier_value("imported/Example".into(), 0).unwrap(), "s3cret-Passw0rd!");
+    let same = vault.import_plan(csv.to_string_lossy().into(), Some("imported".into())).unwrap();
+    assert!(same.items.iter().all(|i| i.status == "same"), "{:?}", same.items.iter().map(|i| &i.status).collect::<Vec<_>>());
+    vault.delete("imported/Other".into()).unwrap();
+
     // Sync conflicts: the name's shape, keeping the current version, and taking the copy's.
     assert_eq!(tools::conflict_of("a/b (conflict Work Laptop 2026-12-06 1420)"), Some(("a/b".into(), "Work Laptop".into(), "2026-12-06 1420".into())));
     assert_eq!(tools::conflict_of("a/b (conflict 2026-12-06 1420)"), None);
@@ -733,6 +750,41 @@ fn autofill(vault: &Vault) {
     assert_eq!(again.name, "af/example.com 2");
     assert_eq!(names(vault.autofill_matches(Some("example.com".into()), None, None).unwrap())[0], "af/example.com 2", "the newest choice first");
     assert!(vault.autofill_save("x".into(), None, String::new(), None, None, None, None).is_err());
+
+    // A site on your own network keeps its scheme: http://localhost, not https://localhost.
+    let local = vault.autofill_save("localhost".into(), Some("tomsmith".into()), "first-Pass-1".into(), Some("http://localhost".into()), None, None, Some("af".into())).unwrap();
+    assert_eq!(vault.secret(local.name.clone()).unwrap().fields.iter().find(|f| f.def.id == "url").and_then(|f| f.value.clone()).as_deref(), Some("http://localhost"));
+    assert_eq!(names(vault.autofill_matches(Some("localhost".into()), None, None).unwrap()), vec![local.name.clone()], "matched by site, as before");
+
+    // Signing in again: the same password is already saved; another one updates the login.
+    let offer = |user: &str, pw: &str| vault.autofill_save_offer(Some(user.into()), pw.into(), Some("http://localhost".into()), Some("com.android.chrome".into()), None).unwrap();
+    let same = offer("tomsmith", "first-Pass-1");
+    assert_eq!((same.kind.as_str(), same.same.map(|s| s.name)), ("same", Some(local.name.clone())));
+    let changed = offer("TomSmith", "second-Pass-2");
+    assert_eq!(changed.kind, "update");
+    assert_eq!(names(changed.logins.into_iter().map(|summary| AutofillMatch { summary, reason: String::new() }).collect()), vec![local.name.clone()]);
+    assert_eq!(offer("someone-else", "second-Pass-2").kind, "save", "another account is a new login");
+    let updated = vault.autofill_update(local.name.clone(), Some("tomsmith".into()), "second-Pass-2".into(), Some("http://localhost".into()), Some("com.android.chrome".into()), None).unwrap();
+    assert_eq!(updated.name, local.name, "no new login");
+    assert_eq!(vault.autofill_values(local.name.clone()).unwrap().password.as_deref(), Some("second-Pass-2"));
+    let history = vault.earlier_values(local.name.clone()).unwrap();
+    assert_eq!(history.len(), 1);
+    assert_eq!((history[0].field.as_str(), history[0].label.as_str()), ("password", "Password"));
+    assert_eq!(vault.earlier_value(local.name.clone(), 0).unwrap(), "first-Pass-1", "the old password is kept");
+    assert!(vault.earlier_value(local.name.clone(), 1).is_err());
+    assert_eq!(offer("tomsmith", "second-Pass-2").kind, "same");
+    // Updating with the same password again changes nothing.
+    vault.autofill_update(local.name.clone(), None, "second-Pass-2".into(), None, None, None).unwrap();
+    assert_eq!(vault.earlier_values(local.name.clone()).unwrap().len(), 1);
+    // Two logins for the site and username: both are offered, to pick from.
+    let twin = vault.add(input("localhost twin", Some("af"), Some("login"), &[("username", "tomsmith"), ("password", "twin-Pass-3"), ("url", "http://localhost:9000")])).unwrap();
+    assert_eq!(offer("tomsmith", "third-Pass-3").logins.len(), 2);
+    vault.delete(twin.name).unwrap();
+    // Only logins: an API key can't take a password this way.
+    vault.add(input("Local key", Some("af"), Some("api_key"), &[("key_id", "k"), ("secret", "s-123456"), ("endpoint", "http://localhost")])).unwrap();
+    assert!(vault.autofill_update("af/Local key".into(), None, "x".into(), None, None, None).is_err());
+    vault.delete("af/Local key".into()).unwrap();
+    vault.delete(local.name).unwrap();
 
     // Related sites: a Google login is offered on youtube.com, with why; the index lists the sites.
     let m = vault.autofill_matches(Some("www.youtube.com".into()), None, None).unwrap();
@@ -935,9 +987,17 @@ fn codes_kept_apart(vault: &Vault) {
     vault.update("Mail/Gmail".into(), input("Gmail", Some("Mail"), Some("login"), &[("password", "pw-654321")])).unwrap();
     assert!(vault.secret("Mail/Gmail".into()).unwrap().summary.has_totp);
 
+    // The refusal points to the phone's own switch, not "open Keylo".
+    assert!(e.to_string().contains("go to Settings → 2FA codes") && !e.to_string().contains("open Keylo"), "{e}");
     vault.remove_code("Mail/Gmail".into()).unwrap();
     assert!(!vault.secret("Mail/Gmail".into()).unwrap().summary.has_totp);
     assert!(!vault.codes_beside_passwords().unwrap().iter().any(|c| c.name == "Mail/Gmail"));
+    // Its code lives in an authenticator now: the check doesn't ask for one here.
+    let off = MobileSettings { keep_codes_separate: false, ..vault.settings() };
+    vault.set_settings(off).unwrap();
+    assert!(!vault.password_check().unwrap().no_codes.iter().any(|n| n == "Mail/Gmail"));
+    let on = MobileSettings { keep_codes_separate: true, ..vault.settings() };
+    vault.set_settings(on).unwrap();
     vault.delete("Mail/Gmail".into()).unwrap();
     let off = MobileSettings { keep_codes_separate: false, ..vault.settings() };
     vault.set_settings(off).unwrap();

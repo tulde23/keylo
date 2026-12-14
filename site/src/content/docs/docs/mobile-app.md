@@ -76,6 +76,10 @@ Then a short setup asks four things. Skip any of them; they're all in **Settings
 - **Copy** a field. A copied password or code is removed from the clipboard after 30 seconds, if
   it's still there, and never goes to your other devices.
 - **One-time codes**: a login with a one-time code shows the current code and a countdown.
+- **Password history**: when a login's password changes (you update it after signing in, or an
+  import brings a newer one), the old one is kept. Open the login and look under **Password
+  history**: each earlier password with when it was replaced. They stay hidden until you tap
+  **Reveal**, and you can copy one like any password.
 - **ID photos**: an Identity shows its photos (a driver's license front and back, a passport, a Social
   Security card) as cards. Tap **Show** to see them. To add one, edit the secret and tap a photo card:
   take a photo with the camera or choose one from your photos. Tap **Change** to replace or remove it.
@@ -162,7 +166,19 @@ saved for one is offered on the others too, below logins saved for that site.
   leaves out [app-only](/docs/app-only/) secrets: those show only after you unlock.
   To turn this off, open **Settings → Suggest before unlocking**. Then only **Fill with Keylo** shows.
 - After you sign in somewhere new, Android may offer to **save** the login to Keylo (Android 9 and
-  later). You can name it and choose a folder.
+  later). You can name it and choose a folder. A login from an `http://` page, like your router's,
+  is saved with `http://`, so it's offered there again. Android doesn't tell apps the page's port,
+  so add it yourself if the address needs one (edit the login's website).
+- If you signed in with a new password and Keylo already has a login for that site and username,
+  the save screen offers **Update password**: the new password goes into that login, and the old one
+  stays in its [password history](#what-you-can-do). If you have more than one such login, pick the
+  one to update. **Save as a new login** keeps both. If the password is already saved, Keylo says so
+  and changes nothing.
+- **One-time codes**: when a site asks for a code from your authenticator, the logins for that site
+  that have a code show under the field, like **Code for GitHub**. Tap one and confirm it's you:
+  Keylo fills the current code. Keylo makes the code only then; it's never in the suggestion. Tap
+  **One-time code from Keylo** to search for another login. Keylo recognizes fields that ask for a
+  one-time code, or are named like one and take 6 to 8 characters.
 - When nothing is saved for the site or app, Keylo's list shows the logins closest to it by name
   instead of an empty list. Pick one on a website and Keylo offers to save that website to the login,
   so it shows up right under the form next time.
@@ -362,9 +378,16 @@ import.
   on its page, where you can change them. Tap a tag, or search for `tag:1password`, to find them all.
 
 Keylo checks each item against your vault by site, username and
-value, not just the name. What you already have is skipped, even under another name. A login for
-another account is added under a clearer name, never over yours. If a login has a different password,
-yours stays unless you choose to replace it; then your old password is kept in its earlier passwords. See [Import from another password manager](/docs/import-export-backup/#import-from-another-password-manager)
+value, not just the name, and the list says what happens to each one:
+
+- **Already here**: you have it (it shows under your own name for it). It's left alone.
+- **Password changed**: you have this login, with another password. Yours stays, unless you turn on
+  **Update N changed passwords**. Then the export's password goes into your login, and your old one
+  stays in its [password history](#what-you-can-do).
+- A login for another account is added under a clearer name, never over yours.
+
+The button says what you'll get, like **Add 3 secrets, update 1 password**, and when it's done Keylo
+tells you how many it added and updated. See [Import from another password manager](/docs/import-export-backup/#import-from-another-password-manager)
 for where each app keeps its export.
 
 :::caution

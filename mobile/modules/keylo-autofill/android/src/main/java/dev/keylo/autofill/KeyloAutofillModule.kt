@@ -113,6 +113,9 @@ class KeyloAutofillModule : Module() {
         "origin" to r.origin,
         "clientDataHash" to r.clientDataHash,
         "appCert" to r.appCert,
+        "webScheme" to r.webScheme,
+        // The address to save a login under: "http://host" for an http page, else the host.
+        "pageAddress" to FieldRules.pageAddress(r.webScheme, r.webDomain),
       )
     }
 
@@ -135,6 +138,13 @@ class KeyloAutofillModule : Module() {
     Function("fill") { title: String, username: String?, password: String? ->
       val s = screen ?: return@Function false
       s.runOnUiThread { s.fill(title, username, password) }
+      true
+    }
+
+    /** Fills the one-time code field and closes the fill screen. */
+    Function("fillCode") { title: String, code: String ->
+      val s = screen ?: return@Function false
+      s.runOnUiThread { s.fillCode(title, code) }
       true
     }
 

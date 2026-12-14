@@ -818,7 +818,7 @@ pub async fn save_secret(window: WebviewWindow, state: State<'_, AppState>, mut 
     draft.commands = input.commands.clone();
     draft.visibility = input.visibility.clone();
     // "Keep 2FA codes separate": say so before any approval is asked for.
-    keylo_core::two_factor::check_draft(&store, &draft, input.original_name.as_deref()).map_err(err)?;
+    keylo_core::two_factor::check_draft(&store, &draft, input.original_name.as_deref()).map_err(|e| err(keylo_core::two_factor::in_app(e, "Settings → Security profile")))?;
     if let Some(original) = &input.original_name {
         let before = store.find(original).map_err(err)?;
         if let Some(b) = &before {
@@ -843,7 +843,7 @@ pub async fn save_secret(window: WebviewWindow, state: State<'_, AppState>, mut 
             confirm(&window, &format!("Keylo: move '{original}' to '{target}'")).await?;
         }
     }
-    let saved = keylo_core::two_factor::save_checked(&store, &draft, input.original_name.as_deref()).map_err(err)?;
+    let saved = keylo_core::two_factor::save_checked(&store, &draft, input.original_name.as_deref()).map_err(|e| err(keylo_core::two_factor::in_app(e, "Settings → Security profile")))?;
     if let Some(token) = &input.value_file {
         crate::files::forget(token);
     }
