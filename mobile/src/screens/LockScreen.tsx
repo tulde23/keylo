@@ -42,7 +42,7 @@ const PROBLEM: Record<VaultProblem, { title: string; body: string }> = {
   },
 };
 
-const TROUBLESHOOTING = 'https://keylo.dev/docs/troubleshooting/';
+const TROUBLESHOOTING = 'https://keylo.dev/docs/reference/troubleshooting/#when-the-vault-cant-open';
 
 type Recovery = 'sync' | 'backup' | 'new';
 

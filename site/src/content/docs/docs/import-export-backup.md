@@ -150,7 +150,7 @@ A backup is your recovery kit if you forget your master passphrase or lose a com
 
 If your vault is missing, damaged, or you can't unlock it, Keylo's recovery screen does this for
 you. Choose **Restore from a backup file**, pick the file and type its password. Keylo checks the
-password first. Then it keeps the old vault file aside (as `keylo.db.damaged-<time>`), starts a new
+password first. Then it keeps the old vault file aside (as `keylo.db.damaged-<time>`, or `vault.db.damaged-<time>` on Linux), starts a new
 vault and restores the backup into it. On the desktop unlock screen, **Forgot your passphrase?**
 leads to the same choice. On a phone, the lock screen offers it.
 

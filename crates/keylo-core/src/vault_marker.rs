@@ -33,7 +33,7 @@ pub const MISSING: &str = "Keylo's vault is missing";
 /// The first words of the error when the vault exists but the operating system no longer has its key.
 pub const KEY_MISSING: &str = "Keylo's vault key is missing";
 /// Where the recovery steps are explained.
-pub const HELP_URL: &str = "https://keylo.dev/docs/troubleshooting/";
+pub const HELP_URL: &str = "https://keylo.dev/docs/reference/troubleshooting/#when-the-vault-cant-open";
 /// The file that marks a vault started over, so its next sync restores rather than deletes.
 pub const REJOIN_FILE: &str = "sync-rejoin.json";
 
@@ -128,8 +128,8 @@ pub fn key_missing_error(db: &Path, what: &str) -> crate::Error {
 
 /// Moves the vault at `db` (and its SQLite side files) aside as `<name>.damaged-<time>`, and
 /// removes its marker, so a new vault can be made in its place. Never deletes anything. Returns the
-/// path the vault file was moved to (None when there was no file, or only an empty one, which is
-/// removed).
+/// path the vault file was moved to (None when there was no file). An empty file is kept aside too:
+/// Keylo promises never to delete the old file, and it's simpler to say so without an exception.
 pub fn set_aside(db: &Path) -> Result<Option<PathBuf>> {
     let stamp = Utc::now().format("%Y%m%d-%H%M%S").to_string();
     let name = db.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "keylo.db".into());
@@ -143,10 +143,6 @@ pub fn set_aside(db: &Path) -> Result<Option<PathBuf>> {
         })
     };
     match fs::metadata(db) {
-        // An empty file holds nothing: it's removed rather than kept.
-        Ok(m) if m.len() == 0 => {
-            fs::remove_file(db)?;
-        }
         Ok(_) => {
             let mut to = db.with_file_name(format!("{name}.damaged-{stamp}"));
             let mut n = 1;
@@ -297,10 +293,12 @@ mod tests {
         let again = set_aside(&db).unwrap().unwrap();
         assert_ne!(again, moved);
         assert_eq!(fs::read(&moved).unwrap(), b"old vault");
-        // An empty file isn't worth keeping.
+        // An empty file is kept aside too, never deleted.
         fs::write(&db, b"").unwrap();
+        let empty = set_aside(&db).unwrap().expect("kept");
+        assert!(!db.exists() && empty.exists());
+        // No file at all: nothing to keep.
         assert_eq!(set_aside(&db).unwrap(), None);
-        assert!(!db.exists());
         let _ = fs::remove_dir_all(dir);
     }
 

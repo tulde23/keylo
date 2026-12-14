@@ -96,7 +96,8 @@ protected and when it was first seen, with an HMAC under a key derived from the 
 in it is secret. If the marker says a vault existed and the file is missing or empty, Keylo reports
 the vault as missing and makes no new one. If the OS key is missing while a vault sealed under it
 exists, Keylo reports the key as missing and makes no new key. A new vault starts only when you
-choose it, and the old file is renamed `keylo.db.damaged-<time>`, never deleted. Any marker counts,
+choose it, and the old file is renamed `keylo.db.damaged-<time>` (`vault.db.damaged-<time>` on Linux), never deleted, even
+when it's empty. Any marker counts,
 even one that doesn't verify, so changing it can only make Keylo ask first, and deleting it brings
 back the first-run behavior. Neither loses data.
 

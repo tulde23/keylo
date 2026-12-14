@@ -39,7 +39,7 @@ Start with these two commands:
 ## When the vault can't open
 
 Keylo remembers that you had a vault. The first time a vault opens, Keylo writes a small file next
-to it, `keylo.db.marker`. It holds no secrets, only the fact that a vault existed, how its key is
+to it, `keylo.db.marker` (`vault.db.marker` on Linux). It holds no secrets, only the fact that a vault existed, how its key is
 kept, and when. So if the vault file disappears or gets damaged, Keylo never quietly starts a new,
 empty one. It tells you what happened and offers a way back. Nothing is deleted on your other
 devices.
@@ -53,7 +53,7 @@ The desktop app and the mobile app show a recovery screen with these choices:
 - **Restore from a backup file.** Pick a `.keylo` backup and type its password. Keylo checks the
   password first, then starts a new vault and restores the backup into it.
 - **Start a new vault.** An empty vault. The old file is kept as `keylo.db.damaged-<date and time>`
-  in the same folder. Keylo never deletes it.
+  (`vault.db.damaged-…` on Linux) in the same folder, even when it's empty. Keylo never deletes it.
 - **Show the vault folder** (desktop) opens Keylo's data folder, so you can see or copy the old file.
 
 From a terminal, or on a server:
@@ -79,7 +79,8 @@ moved `keylo.db` yourself, put it back. Otherwise, choose a way back above.
 
 The file is there, but Keylo can't read it. It might not be a vault anymore (a disk error, or a file
 written over it), or its key inside is missing. "Couldn't open Keylo's vault" is often the same
-problem. Keylo never replaces a damaged file. Restore from sync or a backup, or start a new vault.
+problem. In a terminal, `keylo` adds "Keylo's vault file looks damaged. Run 'keylo recover'" under
+the error. Keylo never replaces a damaged file. Restore from sync or a backup, or start a new vault.
 The damaged file is kept, in case a support person can help.
 
 ### The vault was changed outside Keylo

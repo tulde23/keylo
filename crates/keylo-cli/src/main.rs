@@ -186,9 +186,29 @@ fn main_inner() -> u8 {
         Err(CliError::Keylo(e)) => {
             keylo_core::diag::log_error(if command.is_empty() { "keylo" } else { &command }, &e);
             info(&format!("{} {e}", color::red("keylo:")));
+            if let Some(hint) = vault_problem_hint(&e.to_string(), &command) {
+                info(&format!("{}  {hint}", color::dim("      ")));
+            }
             1
         }
     }
+}
+
+/// A plain next step under an error that means the vault itself can't be used (damaged, changed
+/// outside Keylo, its key gone), so `keylo list` on a broken vault points somewhere instead of
+/// ending at SQLite's words. Not for a missing vault (its message already names 'keylo recover'),
+/// nor under `keylo recover` itself.
+fn vault_problem_hint(message: &str, command: &str) -> Option<&'static str> {
+    use keylo_core::vault_marker::{classify, Problem};
+    if command == "recover" {
+        return None;
+    }
+    Some(match classify(message)? {
+        Problem::Missing => return None,
+        Problem::Damaged => "Keylo's vault file looks damaged. Run 'keylo recover' to see the ways back.",
+        Problem::Untrusted => "Keylo's vault was changed outside Keylo. Run 'keylo recover' to see the ways back.",
+        Problem::KeyMissing => "The key that opens Keylo's vault is gone. Run 'keylo recover' to see the ways back.",
+    })
 }
 
 fn run(argv: &[String]) -> CliResult<i32> {
@@ -3241,7 +3261,7 @@ fn recover_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
             info("  - Restore from sync: 'keylo recover --new-vault', then 'keylo sync'. The new vault gets everything back from your other devices, and nothing is deleted anywhere.");
         }
         info("  - Restore from a backup: 'keylo recover --new-vault', then 'keylo restore FILE'.");
-        info("  - Start over: 'keylo recover --new-vault'. The old file is kept aside as keylo.db.damaged-<time>, never deleted.");
+        info("  - Start over: 'keylo recover --new-vault'. The old file is kept aside under a new name ending in .damaged-<time>, never deleted.");
         info("  - Or open the Keylo app, which walks you through these.");
         info(&format!("More help: {}", keylo_core::vault_marker::HELP_URL));
         return Ok(match kind {

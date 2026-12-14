@@ -126,7 +126,7 @@ export default function VaultRecovery({ info, reason, onDone, onBack }: {
               <button className="link-button" onClick={() => api.showVaultFolder().catch((e) => setError(message(e)))}>
                 <FolderOpen size={14} /> Show the vault folder
               </button>
-              <button className="link-button" onClick={() => api.openDocs("troubleshooting").catch(() => {})}>
+              <button className="link-button" onClick={() => api.openDocs("reference/troubleshooting").catch(() => {})}>
                 <LifeBuoy size={14} /> Troubleshooting help
               </button>
               {onBack && (

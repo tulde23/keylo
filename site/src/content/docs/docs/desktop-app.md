@@ -28,7 +28,7 @@ recovery screen instead of an empty list. It says what happened in plain words a
 - **Start a new vault**: an empty vault, with a clear warning first.
 - **Show the vault folder**, and a link to the help.
 
-Each choice that replaces the vault keeps the old file as `keylo.db.damaged-<time>` and asks for
+Each choice that replaces the vault keeps the old file as `keylo.db.damaged-<time>` (`vault.db.damaged-<time>` on Linux) and asks for
 your identity check first. See [When the vault can't open](/docs/reference/troubleshooting/#when-the-vault-cant-open).
 
 ## The top bar
