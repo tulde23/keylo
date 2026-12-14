@@ -498,11 +498,15 @@ pub struct AccountSetting {
     /// The person marked it "Not important" in the password check: its findings are set aside.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub not_important: bool,
+    /// The person moved its one-time code to an authenticator app (Doctor's "Remove the code"): the
+    /// password check doesn't ask for a code here again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub code_elsewhere: bool,
 }
 
 impl AccountSetting {
     fn is_empty(&self) -> bool {
-        self.kind.is_none() && self.change_url.is_none() && !self.not_important
+        self.kind.is_none() && self.change_url.is_none() && !self.not_important && !self.code_elsewhere
     }
 }
 
@@ -586,6 +590,16 @@ impl AccountSettings {
         self.update(name, |e| e.not_important = not_important)
     }
 
+    /// Notes that the secret's one-time code lives in an authenticator app now, or undoes it.
+    pub fn set_code_elsewhere(&mut self, name: &str, elsewhere: bool) -> Result<()> {
+        self.update(name, |e| e.code_elsewhere = elsewhere)
+    }
+
+    /// Whether the secret's one-time code was moved to an authenticator app.
+    pub fn is_code_elsewhere(&self, name: &str) -> bool {
+        self.get(name).is_some_and(|s| s.code_elsewhere)
+    }
+
     /// Whether the person marked the secret "Not important".
     pub fn is_not_important(&self, name: &str) -> bool {
         self.get(name).is_some_and(|s| s.not_important)
@@ -662,6 +676,7 @@ impl AccountSettings {
                 kind: setting.kind,
                 change_url: setting.change_url.as_deref().and_then(|u| check_change_url(u).ok()),
                 not_important: setting.not_important,
+                code_elsewhere: setting.code_elsewhere,
             };
             if setting.is_empty() {
                 continue;

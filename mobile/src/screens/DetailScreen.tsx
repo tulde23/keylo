@@ -1,14 +1,14 @@
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { FieldKind, type FieldInfo, type ItemStyle, type SecretDetail, type SecretVisibility, type TotpCode } from 'keylo-rn';
+import { FieldKind, type EarlierValue, type FieldInfo, type ItemStyle, type SecretDetail, type SecretVisibility, type TotpCode } from 'keylo-rn';
 import React, { useCallback, useEffect, useLayoutEffect, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { authenticate, copySecret, errorText, getVault, isLockedError } from '../keylo';
 import type { Routes } from '../navigation';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
-import { Button, Group, IconButton, Row, SecretIcon, TotpRing } from '../ui';
+import { Button, Group, IconButton, Row, SecretIcon, SwitchRow, TotpRing } from '../ui';
 import { showAlert } from '../Dialog';
 import StylePicker from '../StylePicker';
 import TagEditor from '../TagEditor';
@@ -29,6 +29,9 @@ export default function DetailScreen() {
   const [style, setStyle] = useState<ItemStyle>();
   const [styling, setStyling] = useState(false);
   const [changingAccess, setChangingAccess] = useState(false);
+  /** Its earlier passwords (no values), and the ones revealed, by index. */
+  const [earlier, setEarlier] = useState<EarlierValue[]>([]);
+  const [shownEarlier, setShownEarlier] = useState<Record<number, string>>({});
 
   const fail = useCallback(
     (e: unknown) => {
@@ -45,6 +48,8 @@ export default function DetailScreen() {
       setAccess(v.secretVisibility(name));
       setStyle(v.secretStyle(name));
       setPinned(v.pinned().some((n) => n.toLowerCase() === name.toLowerCase()));
+      setEarlier(v.earlierValues(name));
+      setShownEarlier({});
     } catch (e) {
       fail(e);
     }
@@ -111,6 +116,28 @@ export default function DetailScreen() {
       setRevealed({ ...revealed, [f.def.id]: value(f) });
     } catch (e) {
       fail(e);
+    }
+  };
+
+  // Earlier passwords: shown and copied the same way as the current one.
+  const toggleEarlier = (e: EarlierValue) => {
+    if (shownEarlier[e.index] !== undefined) {
+      const { [e.index]: _, ...rest } = shownEarlier;
+      setShownEarlier(rest);
+      return;
+    }
+    try {
+      setShownEarlier({ ...shownEarlier, [e.index]: getVault().earlierValue(name, e.index) });
+    } catch (err) {
+      fail(err);
+    }
+  };
+  const copyEarlier = (e: EarlierValue) => {
+    try {
+      copySecret(getVault().earlierValue(name, e.index), session.settings.clipboardClearSeconds);
+      setToast(`Earlier ${e.label.toLowerCase()} copied · clears in ${session.settings.clipboardClearSeconds}s`);
+    } catch (err) {
+      fail(err);
     }
   };
 
@@ -250,6 +277,30 @@ export default function DetailScreen() {
           </View>
         ))}
 
+        {earlier.length > 0 && (
+          <View style={{ gap: 6 }}>
+            <Text style={[styles.label, { color: t.muted, marginLeft: 4 }]}>Password history</Text>
+            <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border }]} testID="detail-history">
+              {earlier.map((e, i) => {
+                const value = shownEarlier[e.index];
+                const multi = new Set(earlier.map((x) => x.field)).size > 1;
+                return (
+                  <View key={e.index} style={[styles.field, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border }]}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.label, { color: t.muted }]}>
+                        {[multi ? e.label : undefined, `Replaced ${dateLabel(Number(e.savedMs)).replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase())}`, e.from === 'import' ? 'from an import' : e.from ? `from ${e.from}` : undefined].filter(Boolean).join('  ·  ')}
+                      </Text>
+                      <Text style={[styles.value, { color: t.text }, value === undefined && styles.masked]}>{value ?? MASK}</Text>
+                    </View>
+                    <IconButton name={value !== undefined ? 'eyeOff' : 'eye'} label={value !== undefined ? 'Hide earlier password' : 'Reveal earlier password'} onPress={() => toggleEarlier(e)} color={t.muted} />
+                    <IconButton name="copy" label="Copy earlier password" onPress={() => copyEarlier(e)} color={t.accent} />
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+        )}
+
         {!!detail.notes && (
           <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border, padding: 16 }]}>
             <Text style={[styles.label, { color: t.muted }]}>Notes</Text>
@@ -273,9 +324,8 @@ export default function DetailScreen() {
             footer={access.locked ?? (access.appOnly
               ? `${access.reason ?? ''} Only the Keylo app shows it: on your computer and here. AI agents, the command line and servers can't use it.`.trim()
               : 'AI agents and the command line can use it too, within their access and the rules you set on your computer.')}>
-            <Row first icon="shield" label="Keylo app only" testID="detail-app-only"
-              right={<Switch value={access.appOnly} disabled={!!access.locked || changingAccess} onValueChange={(on) => void changeAccess(on)}
-                trackColor={{ true: t.accent }} accessibilityLabel="Keylo app only" />} />
+            <SwitchRow first icon="shield" label="Keylo app only" testID="detail-app-only"
+              value={access.appOnly} disabled={!!access.locked || changingAccess} onValueChange={(on) => void changeAccess(on)} />
           </Group>
         )}
 

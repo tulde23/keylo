@@ -8,7 +8,7 @@
 import { type RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import type { ImportPlan } from 'keylo-rn';
 import React, { useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import KeyloAutofill from '../../modules/keylo-autofill';
 import FolderField from '../FolderField';
@@ -17,12 +17,26 @@ import { forget, pickFile } from '../files';
 import { errorText, getVault, isLockedError } from '../keylo';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
-import { Button, Group, Para, Row } from '../ui';
+import { Button, Group, Para, Row, SwitchRow } from '../ui';
 import { showAlert } from '../Dialog';
 import type { Routes } from '../navigation';
 import { paint } from './BackupScreen';
 
 const SHOWN = 30;
+
+/** What a row of the export does, in a word or two: nothing for a new one. */
+function statusLabel(status: string, update: boolean): string | undefined {
+  switch (status) {
+    case 'same':
+      return 'Already here';
+    case 'newer':
+      return update ? 'Updates password' : 'Password changed';
+    case 'dup':
+      return 'Combined';
+    default:
+      return undefined;
+  }
+}
 
 export default function ImportScreen() {
   const t = useTheme();
@@ -113,13 +127,20 @@ export default function ImportScreen() {
       const into = folder.trim() || undefined;
       const json = fromApp.current;
       const done = json ? getVault().exchangeImport(json, into, replace) : getVault().importRun(file!.path, into, replace);
+      const added = done.imported - done.updated;
+      const parts = [`Added ${added === 1 ? '1 secret' : `${added} secrets`}`, done.updated > 0 && `updated ${done.updated === 1 ? '1 password' : `${done.updated} passwords`}`].filter(Boolean).join(', ');
       session.changed();
       if (file) forget(file.uri);
       picked.current = undefined;
       fromApp.current = undefined;
+      const notes = [
+        `${parts}.`,
+        added > 0 && `New ones are tagged “${tag}” so you can find them (search for tag:${tag}).`,
+        done.updated > 0 && 'The old passwords stay in each login’s history.',
+      ].filter(Boolean).join(' ');
       showAlert(
         'Imported',
-        `Added ${done.imported === 1 ? '1 secret' : `${done.imported} secrets`}, tagged “${tag}” so you can find them (search for tag:${tag}).${json ? '' : '\n\nNow delete the file you exported: it has your passwords in plain text.'}`,
+        `${notes}${json ? '' : '\n\nNow delete the file you exported: it has your passwords in plain text.'}`,
         [{ text: 'OK', onPress: () => nav.goBack() }],
       );
     } catch (e) {
@@ -129,10 +150,18 @@ export default function ImportScreen() {
     }
   };
 
-  const existing = plan?.items.filter((i) => i.exists).length ?? 0;
   const tag = plan?.items[0]?.tags[0] ?? 'imported';
   const folders = new Set(plan?.items.map((i) => i.folder ?? '').filter(Boolean)).size;
-  const count = plan ? (replace ? plan.items.length : plan.items.length - existing) : 0;
+  // What the import does with each row: new ones (and other accounts under a clearer name) are added;
+  // ones you have are left alone; a changed password updates yours only with the switch on.
+  const adds = plan?.items.filter((i) => i.status === 'new' || i.status === 'other').length ?? 0;
+  const changed = plan?.items.filter((i) => i.status === 'newer').length ?? 0;
+  const updates = replace ? changed : 0;
+  const count = adds + updates;
+  const buttonTitle = count === 0
+    ? 'Nothing new to import'
+    : [adds > 0 && `Add ${adds === 1 ? '1 secret' : `${adds} secrets`}`, updates > 0 && `update ${updates === 1 ? '1 password' : `${updates} passwords`}`]
+      .filter(Boolean).join(', ').replace(/^u/, 'U');
 
   return (
     <ScrollView style={{ backgroundColor: t.bg }} contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
@@ -168,11 +197,16 @@ export default function ImportScreen() {
         <>
           <Group title={`FOUND ${plan.items.length}`}
             footer={`From ${plan.format}${folders ? `, in ${folders === 1 ? '1 folder' : `${folders} folders`}` : ''}. Each is tagged “${tag}”.`}>
-            {plan.items.slice(0, SHOWN).map((item, i) => (
-              <Row key={`${item.name}:${i}`} first={i === 0} label={item.name.split('/').pop() ?? item.name}
-                sub={[item.folder, item.username, item.url, item.hasOneTimeCode && 'one-time code'].filter(Boolean).join('  ·  ') || undefined}
-                value={item.exists ? (replace ? 'Replaces' : 'Already here') : undefined} />
-            ))}
+            {plan.items.slice(0, SHOWN).map((item, i) => {
+              // A login you have shows under its own name, not the one a new copy would get.
+              const yours = (item.status === 'same' || item.status === 'newer') && item.matches ? item.matches : item.name;
+              const folder = yours.includes('/') ? yours.slice(0, yours.lastIndexOf('/')) : item.folder;
+              return (
+                <Row key={`${item.name}:${i}`} first={i === 0} label={yours.split('/').pop() ?? yours}
+                  sub={[folder, item.username, item.url, item.hasOneTimeCode && 'one-time code'].filter(Boolean).join('  ·  ') || undefined}
+                  value={statusLabel(item.status, replace)} />
+              );
+            })}
             {plan.items.length > SHOWN && <Row label={`And ${plan.items.length - SHOWN} more`} />}
           </Group>
           {plan.skipped.length > 0 && (
@@ -182,12 +216,12 @@ export default function ImportScreen() {
               ))}
             </Group>
           )}
-          {existing > 0 && (
-            <Group footer={replace ? 'Secrets with the same name are overwritten.' : 'Secrets you already have are left alone.'}>
-              <Row first label={`Replace the ${existing} already here`} right={<Switch value={replace} onValueChange={setReplace} trackColor={{ true: t.accent }} />} />
+          {changed > 0 && (
+            <Group footer={replace ? 'The old passwords stay in each login’s history.' : 'Your logins keep their passwords. Turn this on to use the passwords from the export.'}>
+              <SwitchRow first label={`Update ${changed === 1 ? '1 changed password' : `${changed} changed passwords`}`} value={replace} onValueChange={setReplace} testID="import-update" />
             </Group>
           )}
-          <Button title={count === 0 ? 'Nothing new to import' : `Import ${count === 1 ? '1 secret' : `${count} secrets`}`} testID="import-run" busy={busy}
+          <Button title={buttonTitle} testID="import-run" busy={busy}
             onPress={() => count > 0 && void run()} style={count === 0 ? { opacity: 0.5 } : undefined} />
         </>
       )}

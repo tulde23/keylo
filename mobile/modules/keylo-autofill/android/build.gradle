@@ -29,4 +29,6 @@ dependencies {
   // The Public Suffix List (HttpUrl.topPrivateDomain): React Native ships OkHttp already; this makes
   // it a compile dependency here, and Gradle picks the app's newer version when there is one.
   implementation 'com.squareup.okhttp3:okhttp:4.9.2'
+  // Unit tests for the form rules that need nothing from Android (FieldRules).
+  testImplementation 'junit:junit:4.13.2'
 }

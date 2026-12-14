@@ -526,6 +526,11 @@ RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_cards(uint64_t ptr, RustBuf
 RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_closest(uint64_t ptr, RustBuffer domain, RustBuffer app_id, RustBuffer app_label, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_CODE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_CODE
+RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_code(uint64_t ptr, RustBuffer name, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_INDEX
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_INDEX
 RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_index(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -546,9 +551,19 @@ void uniffi_keylo_ffi_fn_method_vault_autofill_remember(uint64_t ptr, RustBuffer
 RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_save(uint64_t ptr, RustBuffer title, RustBuffer username, RustBuffer password, RustBuffer domain, RustBuffer app_id, RustBuffer app_cert, RustBuffer folder, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_SAVE_OFFER
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_SAVE_OFFER
+RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_save_offer(uint64_t ptr, RustBuffer username, RustBuffer password, RustBuffer domain, RustBuffer app_id, RustBuffer app_cert, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_SEARCH
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_SEARCH
 RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_search(uint64_t ptr, RustBuffer query, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_UPDATE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_UPDATE
+RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_update(uint64_t ptr, RustBuffer name, RustBuffer username, RustBuffer password, RustBuffer domain, RustBuffer app_id, RustBuffer app_cert, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_AUTOFILL_VALUES
@@ -794,6 +809,16 @@ RustBuffer uniffi_keylo_ffi_fn_method_vault_codes_beside_passwords(uint64_t ptr,
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_CONFLICTS
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_CONFLICTS
 RustBuffer uniffi_keylo_ffi_fn_method_vault_conflicts(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_EARLIER_VALUE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_EARLIER_VALUE
+RustBuffer uniffi_keylo_ffi_fn_method_vault_earlier_value(uint64_t ptr, RustBuffer name, uint32_t index, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_EARLIER_VALUES
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_EARLIER_VALUES
+RustBuffer uniffi_keylo_ffi_fn_method_vault_earlier_values(uint64_t ptr, RustBuffer name, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_EXCHANGE_EXPORT
@@ -1413,6 +1438,12 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_autofill_closest(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_CODE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_CODE
+uint16_t uniffi_keylo_ffi_checksum_method_vault_autofill_code(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_INDEX
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_INDEX
 uint16_t uniffi_keylo_ffi_checksum_method_vault_autofill_index(void
@@ -1437,9 +1468,21 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_autofill_save(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_SAVE_OFFER
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_SAVE_OFFER
+uint16_t uniffi_keylo_ffi_checksum_method_vault_autofill_save_offer(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_SEARCH
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_SEARCH
 uint16_t uniffi_keylo_ffi_checksum_method_vault_autofill_search(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_UPDATE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_AUTOFILL_UPDATE
+uint16_t uniffi_keylo_ffi_checksum_method_vault_autofill_update(void
     
 );
 #endif
@@ -1734,6 +1777,18 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_codes_beside_passwords(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_CONFLICTS
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_CONFLICTS
 uint16_t uniffi_keylo_ffi_checksum_method_vault_conflicts(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_EARLIER_VALUE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_EARLIER_VALUE
+uint16_t uniffi_keylo_ffi_checksum_method_vault_earlier_value(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_EARLIER_VALUES
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_EARLIER_VALUES
+uint16_t uniffi_keylo_ffi_checksum_method_vault_earlier_values(void
     
 );
 #endif

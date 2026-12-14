@@ -61,12 +61,25 @@ pub fn keep_separate_in(dir: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// Where the setting is, as said from outside the app (the command line, an agent).
+const WHERE_OUTSIDE: &str = "open Keylo → Settings → Security profile";
+
 /// The message when a save is refused.
 pub fn refusal(name: &str) -> String {
     format!(
         "Keylo is set to keep 2FA codes separate, so it won't save a one-time code in '{name}', which has a password. \
-Keep this code in your authenticator app instead. To change that, open Keylo → Settings → Security profile."
+Keep this code in your authenticator app instead. To change that, {WHERE_OUTSIDE}."
     )
+}
+
+/// The refusal as said inside a Keylo app, where the person is already in Keylo: "go to `place`"
+/// ("Settings → Security profile" on the desktop) instead of "open Keylo → …". Any other error is
+/// returned as it is.
+pub fn in_app(e: Error, place: &str) -> Error {
+    match e {
+        Error::Keylo(m) if m.contains(WHERE_OUTSIDE) => Error::Keylo(m.replace(WHERE_OUTSIDE, &format!("go to {place}"))),
+        other => other,
+    }
 }
 
 /// The note an import adds to a login whose code it left out.
@@ -336,7 +349,10 @@ pub fn remove_code(store: &SecretStore, types: &SecretTypeCatalog, name: &str) -
         map.insert(crate::history::KEY.into(), serde_json::to_string(&kept).unwrap_or_else(|_| "[]".into()));
         draft.value = zeroize::Zeroizing::new(serde_json::to_vec(&map).map_err(|e| Error::msg(e.to_string()))?);
     }
-    store.save(&draft, Some(&info.name))
+    let saved = store.save(&draft, Some(&info.name))?;
+    // The code lives in an authenticator app now: the password check stops asking for one here.
+    let _ = AccountSettings::load(store.data_dir()).set_code_elsewhere(&saved.name, true);
+    Ok(saved)
 }
 
 // ---------------------------------------------------------------------------- agents

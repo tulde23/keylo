@@ -59,6 +59,10 @@ data class AutofillRequest(
   val appCert: String? = null,
   /** "profile": the contact or address form's fields. */
   val profile: List<ProfileField> = emptyList(),
+  /** "code": the one-time code field. */
+  val otpId: AutofillId? = null,
+  /** The page's scheme ("http", "https") from a verified browser; null when unknown. */
+  val webScheme: String? = null,
 )
 
 /**
@@ -125,6 +129,9 @@ class AutofillActivity : ReactActivity() {
       card = readCard(intent),
       appCert = intent.getStringExtra(EXTRA_APP_CERT),
       profile = readProfile(intent),
+      otpId = parcel(intent, EXTRA_OTP_ID),
+      // Only with a site (from a verified browser), and only http or https.
+      webScheme = intent.getStringExtra(EXTRA_SCHEME)?.lowercase()?.takeIf { domain != null && (it == "http" || it == "https") },
     )
   }
 
@@ -319,6 +326,17 @@ class AutofillActivity : ReactActivity() {
     finishWith(Activity.RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, builder.build()))
   }
 
+  /** Hands Android the one-time code for the code field, and closes. */
+  fun fillCode(title: String, code: String) {
+    if (answered) return
+    val r = request ?: return cancel()
+    val id = r.otpId ?: return cancel()
+    if (code.isEmpty()) return cancel()
+    val builder = Datasets.builder(KeyloAutofillService.presentation(this, title))
+    Datasets.set(builder, id, AutofillValue.forText(code))
+    finishWith(Activity.RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, builder.build()))
+  }
+
   /** Fills the contact or address form with the Web profile `name` (from the autofill index), and closes. */
   fun fillProfile(name: String) {
     if (answered) return
@@ -359,6 +377,7 @@ class AutofillActivity : ReactActivity() {
     const val MODE_PASSKEY_GET = "passkey-get"
     const val MODE_EXPORT = "export"
     const val MODE_PROFILE = "profile"
+    const val MODE_CODE = "code"
     /** Android's credential transfer: another app importing from Keylo (activity-alias in the manifest). */
     const val ACTION_IMPORT_CREDENTIALS = "androidx.identitycredentials.action.IMPORT_CREDENTIALS"
     /** The exported alias for credential transfer: the only way in for other apps. */
@@ -374,6 +393,8 @@ class AutofillActivity : ReactActivity() {
     private const val EXTRA_CARD = "dev.keylo.autofill.CARD"
     private const val EXTRA_PROFILE = "dev.keylo.autofill.PROFILE"
     private const val EXTRA_APP_CERT = "dev.keylo.autofill.APP_CERT"
+    private const val EXTRA_OTP_ID = "dev.keylo.autofill.OTP_ID"
+    private const val EXTRA_SCHEME = "dev.keylo.autofill.SCHEME"
     private const val EXTRA_TOKEN = "dev.keylo.autofill.TOKEN"
     private const val EXTRA_ISSUED = "dev.keylo.autofill.ISSUED"
 
@@ -394,6 +415,12 @@ class AutofillActivity : ReactActivity() {
         putExtra(EXTRA_ISSUED, issued)
         putExtra(EXTRA_TOKEN, RequestTokens.sign(context, mode, pkg, domain, name, issued))
       }
+    }
+
+    /** `form.webDomain` must already be one Keylo trusts (from a verified browser), or null. */
+    fun codeIntent(context: Context, form: SignInForm, name: String?, appCert: String?): Intent = intent(context, MODE_CODE, form.packageName, form.webDomain, name).apply {
+      putExtra(EXTRA_APP_CERT, appCert)
+      putExtra(EXTRA_OTP_ID, form.otp)
     }
 
     /** `form.webDomain` must already be one Keylo trusts (from a verified browser), or null. */
@@ -430,6 +457,7 @@ class AutofillActivity : ReactActivity() {
 
     fun saveIntent(context: Context, form: SignInForm, appCert: String?): Intent = intent(context, MODE_SAVE, form.packageName, form.webDomain, null).apply {
       putExtra(EXTRA_APP_CERT, appCert)
+      if (form.webDomain != null) putExtra(EXTRA_SCHEME, form.webScheme)
       putExtra(EXTRA_USERNAME, form.usernameValue)
       putExtra(EXTRA_PASSWORD, form.passwordValue)
     }

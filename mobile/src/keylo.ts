@@ -345,3 +345,20 @@ export function clearClipboardIfDue(): void {
     clearDueAt = 0;
   }
 }
+
+const vaultListeners = new Set<() => void>();
+
+/**
+ * Something outside the app's screens changed the vault: the fill screen saved or updated a login.
+ * It shares this JS runtime with the app, so the app's lists hear it and reload.
+ */
+export function vaultChangedElsewhere(): void {
+  for (const l of vaultListeners) l();
+}
+
+export function onVaultChangedElsewhere(listener: () => void): () => void {
+  vaultListeners.add(listener);
+  return () => {
+    vaultListeners.delete(listener);
+  };
+}

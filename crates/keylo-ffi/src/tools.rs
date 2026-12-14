@@ -102,8 +102,31 @@ pub struct ImportItem {
     pub username: Option<String>,
     pub url: Option<String>,
     pub has_one_time_code: bool,
-    /// A secret with this name exists already (skipped unless replacing).
+    /// You have it already: the same login ("same"), or the same login with another password ("newer").
     pub exists: bool,
+    /// How it compares with your secrets: "new"; "same" (you have it: left alone); "newer" (the same
+    /// site and username with another password: updates yours when asked, your old password going
+    /// to its history); "other" (another account under a name you use: added under a clearer name);
+    /// "dup" (another row of this export for the same login: combined into the first).
+    pub status: String,
+    /// The secret it matches: yours ("same", "newer", "other") or the export's first row ("dup").
+    pub matches: Option<String>,
+    /// One plain sentence about the match.
+    pub note: String,
+}
+
+/// One of a secret's earlier values, without the value.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct EarlierValue {
+    /// Its place in the list, for [`Vault::earlier_value`].
+    pub index: u32,
+    /// The field it was the value of ("password"), and that field's label ("Password").
+    pub field: String,
+    pub label: String,
+    /// When it stopped being the current value. Milliseconds since 1970.
+    pub saved_ms: i64,
+    /// Where it came from: "import", or the secret it was combined from.
+    pub from: Option<String>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -120,7 +143,10 @@ pub struct ImportPlan {
     pub format: String,
     pub items: Vec<ImportItem>,
     pub skipped: Vec<ImportSkipped>,
+    /// After an import: how many secrets were written (added or updated).
     pub imported: u32,
+    /// Of those, your logins that got the export's newer password.
+    pub updated: u32,
 }
 
 /// A sync conflict copy: the version that lost when two devices changed the same secret.
@@ -257,6 +283,34 @@ impl Vault {
         Ok(())
     }
 
+    // -- password history -------------------------------------------------------------------
+
+    /// A secret's earlier values (its password history), newest first, without the values.
+    pub fn earlier_values(&self, name: String) -> Result<Vec<EarlierValue>> {
+        ensure_unlocked()?;
+        let info = self.store.find(&name)?.ok_or_else(|| KeyloError::NotFound { message: format!("No secret named '{name}'.") })?;
+        let t = SecretTypeCatalog::in_dir(&self.dir).find(info.type_id.as_deref())?;
+        Ok(keylo_core::history::list(&self.store, &name)?
+            .into_iter()
+            .enumerate()
+            .map(|(i, e)| EarlierValue {
+                index: i as u32,
+                label: t.as_ref().and_then(|t| t.field(&e.field)).map(|f| f.label.clone()).unwrap_or_else(|| e.field.clone()),
+                field: e.field,
+                saved_ms: e.saved.timestamp_millis(),
+                from: e.from,
+            })
+            .collect())
+    }
+
+    /// One earlier value (`index` as [`Vault::earlier_values`] numbers them): the explicit reveal or copy.
+    pub fn earlier_value(&self, name: String, index: u32) -> Result<String> {
+        ensure_unlocked()?;
+        let v = keylo_core::history::value(&self.store, &name, index as usize)?;
+        self.note_read("get", &name);
+        Ok(v.to_string())
+    }
+
     // -- pinned and recent ------------------------------------------------------------------
 
     /// Pinned secrets, in the order they were pinned. Names that no longer exist are left out.
@@ -367,7 +421,8 @@ impl Vault {
         Ok(plan_record(pm_import::plan_with(Path::new(&path), clean(folder.as_deref()), &import_choices(false), &self.store)?))
     }
 
-    /// Imports it. Secrets with the same name are skipped unless `replace`.
+    /// Imports it: adds the new ones and leaves the ones you have alone. With `replace`, a login you
+    /// have with another password ("newer") gets the export's; yours goes to its password history.
     pub fn import_run(&self, path: String, folder: Option<String>, replace: bool) -> Result<ImportPlan> {
         ensure_unlocked()?;
         Ok(plan_record(pm_import::import_with(Path::new(&path), clean(folder.as_deref()), &import_choices(replace), &self.store)?))
@@ -382,7 +437,7 @@ impl Vault {
         Ok(plan_record(pm_import::plan_cxf_with(&json, clean(folder.as_deref()), &import_choices(false), &self.store)?))
     }
 
-    /// Imports them. Secrets with the same name are skipped unless `replace`.
+    /// Imports them, as [`Vault::import_run`] does (`replace`: update your logins' changed passwords).
     pub fn exchange_import(&self, json: String, folder: Option<String>, replace: bool) -> Result<ImportPlan> {
         ensure_unlocked()?;
         Ok(plan_record(pm_import::import_cxf_with(&json, clean(folder.as_deref()), &import_choices(replace), &self.store)?))
@@ -517,9 +572,20 @@ fn plan_record(p: pm_import::PasswordImport) -> ImportPlan {
                 url: i.url,
                 has_one_time_code: i.has_one_time_code,
                 exists: i.exists,
+                status: match i.status {
+                    pm_import::Status::New => "new",
+                    pm_import::Status::Same => "same",
+                    pm_import::Status::Newer => "newer",
+                    pm_import::Status::Other => "other",
+                    pm_import::Status::Dup => "dup",
+                }
+                .into(),
+                matches: i.matches,
+                note: i.note,
             })
             .collect(),
         skipped: p.skipped.into_iter().map(|s| ImportSkipped { row: s.row as u32, title: s.title, reason: s.reason }).collect(),
         imported: p.imported as u32,
+        updated: p.updated as u32,
     }
 }

@@ -62,10 +62,11 @@ export function Generator({ visible, onUse, onClose }: { visible: boolean; onUse
           </Pressable>
         </View>
         {kind === 'password' && (
-          <View style={[styles.option, { borderColor: t.border }]}>
+          <Pressable accessibilityRole="switch" accessibilityLabel="Use symbols" accessibilityState={{ checked: symbols }} onPress={() => setSymbols(!symbols)}
+            style={[styles.option, { borderColor: t.border }]}>
             <Text style={{ flex: 1, color: t.text, fontSize: 16 }}>Symbols (!@#…)</Text>
-            <Switch value={symbols} onValueChange={setSymbols} trackColor={{ true: t.accent }} accessibilityLabel="Use symbols" />
-          </View>
+            <Switch value={symbols} onValueChange={setSymbols} trackColor={{ true: t.accent }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+          </Pressable>
         )}
 
         <Button title="Use this password" testID="generator-use" onPress={() => onUse(value)} />

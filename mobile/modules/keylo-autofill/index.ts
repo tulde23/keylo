@@ -7,13 +7,21 @@ export interface AutofillRequest {
    * card for a payment form. Passkeys (Android
    * 14+): "passkey-create" makes one for a sign-up, "passkey-get" signs in with `name`. "export":
    * another password manager (`appLabel`) asks to bring in Keylo's logins. "profile": pick a Web
-   * profile for a contact or address form in an app Keylo can't vouch for.
+   * profile for a contact or address form in an app Keylo can't vouch for. "code": fill a one-time
+   * code field (a sign-in's second step) with a login's current code.
    */
-  mode: 'fill' | 'save' | 'card' | 'passkey-create' | 'passkey-get' | 'export' | 'profile';
+  mode: 'fill' | 'save' | 'card' | 'passkey-create' | 'passkey-get' | 'export' | 'profile' | 'code';
   /** The app asking (a browser, for a website). */
   packageName: string;
   /** The website: only from a browser Keylo verified (on Android's trusted list, with its certificate). */
   webDomain?: string | null;
+  /** The page's scheme ("http" or "https") as the browser reported it; null when unknown. */
+  webScheme?: string | null;
+  /**
+   * "save": the address to save the login under: "http://host" for an http page (a router on your
+   * network), else the host (saved as https). Android never gives the page's port.
+   */
+  pageAddress?: string | null;
   /** An app (not a verified browser): the SHA-256 of its signing certificate, base64url. */
   appCert?: string | null;
   /** The app's name, for people. */
@@ -23,7 +31,7 @@ export interface AutofillRequest {
   /** "save": what the person typed. */
   username?: string | null;
   password?: string | null;
-  /** "fill": the login the person tapped in the suggestions under the form, to fill without a list. */
+  /** "fill" and "code": the login the person tapped in the suggestions under the form, to fill without a list. */
   name?: string | null;
   /** Passkeys: the website's request, WebAuthn options as JSON. */
   passkeyRequest?: string | null;
@@ -58,6 +66,8 @@ interface KeyloAutofillNative {
   showsMatches(): boolean;
   setShowsMatches(show: boolean): boolean;
   fill(title: string, username: string | null, password: string | null): boolean;
+  /** "code": fills the one-time code field with `code` and closes. */
+  fillCode?(title: string, code: string): boolean;
   /** "profile": the Web profiles to choose from (from the autofill index; names, not values). */
   profiles?(): { name: string; title: string; detail: string }[];
   /** "profile": fills the form with the profile `name` and closes. */

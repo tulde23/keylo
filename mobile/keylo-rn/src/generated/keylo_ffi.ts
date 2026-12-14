@@ -565,7 +565,11 @@ export type AutofillIndexLogin = {
      * Other sites that share a login with `sites` (keylo_core::related: "live.com" for a
      * microsoft.com login). Offered there below logins saved for the site itself; iOS registers each.
      */
-    related: Array<string>
+    related: Array<string>,
+    /**
+     * It has a one-time code, so the phone can offer it for a site's code field (never the code).
+     */
+    hasCode: boolean
 }
 
 /**
@@ -595,7 +599,8 @@ const FfiConverterTypeAutofillIndexLogin = (() => {
                 hosts: FfiConverterSequenceString.readFromCursor(c), 
                 apps: FfiConverterSequenceString.readFromCursor(c), 
                 sites: FfiConverterSequenceString.readFromCursor(c), 
-                related: FfiConverterSequenceString.readFromCursor(c)
+                related: FfiConverterSequenceString.readFromCursor(c), 
+                hasCode: FfiConverterBool.readFromCursor(c)
             };
         }
         writeIntoCursor(value: TypeName, c: UniffiCursor): void {
@@ -606,6 +611,7 @@ const FfiConverterTypeAutofillIndexLogin = (() => {
             FfiConverterSequenceString.writeIntoCursor(value.apps, c);
             FfiConverterSequenceString.writeIntoCursor(value.sites, c);
             FfiConverterSequenceString.writeIntoCursor(value.related, c);
+            FfiConverterBool.writeIntoCursor(value.hasCode, c);
         }
         allocationSize(value: TypeName): number {
             return FfiConverterString.allocationSize(value.name) +
@@ -614,7 +620,8 @@ const FfiConverterTypeAutofillIndexLogin = (() => {
              FfiConverterSequenceString.allocationSize(value.hosts) +
              FfiConverterSequenceString.allocationSize(value.apps) +
              FfiConverterSequenceString.allocationSize(value.sites) +
-             FfiConverterSequenceString.allocationSize(value.related);
+             FfiConverterSequenceString.allocationSize(value.related) +
+             FfiConverterBool.allocationSize(value.hasCode);
             
         }
     };
@@ -917,6 +924,66 @@ const FfiConverterTypeAutofillMatch = (() => {
 })();
 
 /**
+ * What the save screen offers after a sign-in (see [`Vault::autofill_save_offer`]).
+ */
+export type AutofillSaveOffer = {
+    /**
+     * "save": a new login; "update": put the new password into one of `logins`; "same": `same`
+     * already has this password.
+     */
+    kind: string,
+    /**
+     * "update": the logins for this site or app with this username and another password, best first.
+     */
+    logins: Array<SecretSummary>,
+    /**
+     * "same": the login that already has this password.
+     */
+    same?: SecretSummary
+}
+
+/**
+ * Generated factory for {@link AutofillSaveOffer} record objects.
+ */
+export const AutofillSaveOffer = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<AutofillSaveOffer, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<AutofillSaveOffer>,
+    });
+})();
+
+const FfiConverterTypeAutofillSaveOffer = (() => {
+    type TypeName = AutofillSaveOffer;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                kind: FfiConverterString.readFromCursor(c), 
+                logins: FfiConverterSequenceTypeSecretSummary.readFromCursor(c), 
+                same: FfiConverterOptionalTypeSecretSummary.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.kind, c);
+            FfiConverterSequenceTypeSecretSummary.writeIntoCursor(value.logins, c);
+            FfiConverterOptionalTypeSecretSummary.writeIntoCursor(value.same, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.kind) +
+             FfiConverterSequenceTypeSecretSummary.allocationSize(value.logins) +
+             FfiConverterOptionalTypeSecretSummary.allocationSize(value.same);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
  * What to fill. Either can be missing (a secret with only a password).
  */
 export type AutofillValues = {
@@ -1201,6 +1268,76 @@ const FfiConverterTypeConflictCopy = (() => {
              FfiConverterString.allocationSize(value.device) +
              FfiConverterString.allocationSize(value.when) +
              FfiConverterBool.allocationSize(value.baseExists);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * One of a secret's earlier values, without the value.
+ */
+export type EarlierValue = {
+    /**
+     * Its place in the list, for [`Vault::earlier_value`].
+     */
+    index: number,
+    /**
+     * The field it was the value of ("password"), and that field's label ("Password").
+     */
+    field: string,
+    label: string,
+    /**
+     * When it stopped being the current value. Milliseconds since 1970.
+     */
+    savedMs: bigint,
+    /**
+     * Where it came from: "import", or the secret it was combined from.
+     */
+    from?: string
+}
+
+/**
+ * Generated factory for {@link EarlierValue} record objects.
+ */
+export const EarlierValue = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<EarlierValue, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<EarlierValue>,
+    });
+})();
+
+const FfiConverterTypeEarlierValue = (() => {
+    type TypeName = EarlierValue;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                index: FfiConverterUInt32.readFromCursor(c), 
+                field: FfiConverterString.readFromCursor(c), 
+                label: FfiConverterString.readFromCursor(c), 
+                savedMs: FfiConverterInt64.readFromCursor(c), 
+                from: FfiConverterOptionalString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterUInt32.writeIntoCursor(value.index, c);
+            FfiConverterString.writeIntoCursor(value.field, c);
+            FfiConverterString.writeIntoCursor(value.label, c);
+            FfiConverterInt64.writeIntoCursor(value.savedMs, c);
+            FfiConverterOptionalString.writeIntoCursor(value.from, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterUInt32.allocationSize(value.index) +
+             FfiConverterString.allocationSize(value.field) +
+             FfiConverterString.allocationSize(value.label) +
+             FfiConverterInt64.allocationSize(value.savedMs) +
+             FfiConverterOptionalString.allocationSize(value.from);
             
         }
     };
@@ -1742,9 +1879,24 @@ export type ImportItem = {
     url?: string,
     hasOneTimeCode: boolean,
     /**
-     * A secret with this name exists already (skipped unless replacing).
+     * You have it already: the same login ("same"), or the same login with another password ("newer").
      */
-    exists: boolean
+    exists: boolean,
+    /**
+     * How it compares with your secrets: "new"; "same" (you have it: left alone); "newer" (the same
+     * site and username with another password: updates yours when asked, your old password going
+     * to its history); "other" (another account under a name you use: added under a clearer name);
+     * "dup" (another row of this export for the same login: combined into the first).
+     */
+    status: string,
+    /**
+     * The secret it matches: yours ("same", "newer", "other") or the export's first row ("dup").
+     */
+    matches?: string,
+    /**
+     * One plain sentence about the match.
+     */
+    note: string
 }
 
 /**
@@ -1775,7 +1927,10 @@ const FfiConverterTypeImportItem = (() => {
                 username: FfiConverterOptionalString.readFromCursor(c), 
                 url: FfiConverterOptionalString.readFromCursor(c), 
                 hasOneTimeCode: FfiConverterBool.readFromCursor(c), 
-                exists: FfiConverterBool.readFromCursor(c)
+                exists: FfiConverterBool.readFromCursor(c), 
+                status: FfiConverterString.readFromCursor(c), 
+                matches: FfiConverterOptionalString.readFromCursor(c), 
+                note: FfiConverterString.readFromCursor(c)
             };
         }
         writeIntoCursor(value: TypeName, c: UniffiCursor): void {
@@ -1787,6 +1942,9 @@ const FfiConverterTypeImportItem = (() => {
             FfiConverterOptionalString.writeIntoCursor(value.url, c);
             FfiConverterBool.writeIntoCursor(value.hasOneTimeCode, c);
             FfiConverterBool.writeIntoCursor(value.exists, c);
+            FfiConverterString.writeIntoCursor(value.status, c);
+            FfiConverterOptionalString.writeIntoCursor(value.matches, c);
+            FfiConverterString.writeIntoCursor(value.note, c);
         }
         allocationSize(value: TypeName): number {
             return FfiConverterString.allocationSize(value.name) +
@@ -1796,7 +1954,10 @@ const FfiConverterTypeImportItem = (() => {
              FfiConverterOptionalString.allocationSize(value.username) +
              FfiConverterOptionalString.allocationSize(value.url) +
              FfiConverterBool.allocationSize(value.hasOneTimeCode) +
-             FfiConverterBool.allocationSize(value.exists);
+             FfiConverterBool.allocationSize(value.exists) +
+             FfiConverterString.allocationSize(value.status) +
+             FfiConverterOptionalString.allocationSize(value.matches) +
+             FfiConverterString.allocationSize(value.note);
             
         }
     };
@@ -1860,7 +2021,14 @@ export type ImportPlan = {
     format: string,
     items: Array<ImportItem>,
     skipped: Array<ImportSkipped>,
-    imported: number
+    /**
+     * After an import: how many secrets were written (added or updated).
+     */
+    imported: number,
+    /**
+     * Of those, your logins that got the export's newer password.
+     */
+    updated: number
 }
 
 /**
@@ -1887,7 +2055,8 @@ const FfiConverterTypeImportPlan = (() => {
                 format: FfiConverterString.readFromCursor(c), 
                 items: FfiConverterSequenceTypeImportItem.readFromCursor(c), 
                 skipped: FfiConverterSequenceTypeImportSkipped.readFromCursor(c), 
-                imported: FfiConverterUInt32.readFromCursor(c)
+                imported: FfiConverterUInt32.readFromCursor(c), 
+                updated: FfiConverterUInt32.readFromCursor(c)
             };
         }
         writeIntoCursor(value: TypeName, c: UniffiCursor): void {
@@ -1895,12 +2064,14 @@ const FfiConverterTypeImportPlan = (() => {
             FfiConverterSequenceTypeImportItem.writeIntoCursor(value.items, c);
             FfiConverterSequenceTypeImportSkipped.writeIntoCursor(value.skipped, c);
             FfiConverterUInt32.writeIntoCursor(value.imported, c);
+            FfiConverterUInt32.writeIntoCursor(value.updated, c);
         }
         allocationSize(value: TypeName): number {
             return FfiConverterString.allocationSize(value.format) +
              FfiConverterSequenceTypeImportItem.allocationSize(value.items) +
              FfiConverterSequenceTypeImportSkipped.allocationSize(value.skipped) +
-             FfiConverterUInt32.allocationSize(value.imported);
+             FfiConverterUInt32.allocationSize(value.imported) +
+             FfiConverterUInt32.allocationSize(value.updated);
             
         }
     };
@@ -5101,6 +5272,12 @@ export interface VaultLike {
  */
     autofillClosest(domain: string | undefined, appId: string | undefined, appLabel: string | undefined) /*throws*/: Array<SecretSummary>;
 /**
+ * The current one-time code of a Login (its first one-time code field), to fill a code field
+ * on the site. Only Logins and Passwords. The app asks the person to confirm it's them first;
+ * the setup key never leaves.
+ */
+    autofillCode(name: string) /*throws*/: TotpCode;
+/**
  * What the phone's autofill service needs to offer logins by name under a form while Keylo is
  * locked: each login with a web or app address (or one picked before), and the picks. No
  * passwords, and no app-only secrets (the suggestions are drawn by the other app; they still
@@ -5127,10 +5304,25 @@ export interface VaultLike {
  */
     autofillSave(title: string, username: string | undefined, password: string, domain: string | undefined, appId: string | undefined, appCert: string | undefined, folder: string | undefined) /*throws*/: SecretSummary;
 /**
+ * What the save screen offers after a sign-in with `username` and `password` on this site or app
+ * (as [`Vault::autofill_matches`] finds its logins; never a guess from an app's package name):
+ * "same" when a login for it already has this password; "update" when logins for it have this
+ * username (any login, when no username was sent) with another password; else "save". The
+ * passwords are compared here and never leave.
+ */
+    autofillSaveOffer(username: string | undefined, password: string, domain: string | undefined, appId: string | undefined, appCert: string | undefined) /*throws*/: AutofillSaveOffer;
+/**
  * Logins and Passwords matching every word of `query`, for the fill screen's search: the same
  * search as the app's list, limited to [`FILLABLE_TYPES`].
  */
     autofillSearch(query: string) /*throws*/: Array<SecretSummary>;
+/**
+ * Puts the password the person just signed in with into the login `name` (a Login or Password),
+ * as the desktop does after a sign-in in the browser: its old password goes to its password
+ * history, and the username is added if it had none. Nothing else changes. The same password
+ * changes nothing. The login is remembered for this site or app.
+ */
+    autofillUpdate(name: string, username: string | undefined, password: string, domain: string | undefined, appId: string | undefined, appCert: string | undefined) /*throws*/: SecretSummary;
 /**
  * The username and password to fill from a Login or Password: its first username and password
  * fields. Any other type is refused. The app asks the person to confirm it's them first.
@@ -5172,12 +5364,20 @@ export interface VaultLike {
  */
     dismissProfileOffer() /*throws*/: void;
 /**
+ * One earlier value (`index` as [`Vault::earlier_values`] numbers them): the explicit reveal or copy.
+ */
+    earlierValue(name: string, index: number) /*throws*/: string;
+/**
+ * A secret's earlier values (its password history), newest first, without the values.
+ */
+    earlierValues(name: string) /*throws*/: Array<EarlierValue>;
+/**
  * Every login, passkey and secure note, as CXF JSON for the phone to hand another app. Never
  * written to a file: the phone's credential transfer carries it.
  */
     exchangeExport() /*throws*/: ExchangeExport;
 /**
- * Imports them. Secrets with the same name are skipped unless `replace`.
+ * Imports them, as [`Vault::import_run`] does (`replace`: update your logins' changed passwords).
  */
     exchangeImport(json: string, folder: string | undefined, replace: boolean) /*throws*/: ImportPlan;
 /**
@@ -5221,7 +5421,8 @@ export interface VaultLike {
  */
     importPlan(path: string, folder: string | undefined) /*throws*/: ImportPlan;
 /**
- * Imports it. Secrets with the same name are skipped unless `replace`.
+ * Imports it: adds the new ones and leaves the ones you have alone. With `replace`, a login you
+ * have with another password ("newer") gets the export's; yours goes to its password history.
  */
     importRun(path: string, folder: string | undefined, replace: boolean) /*throws*/: ImportPlan;
 /**
@@ -5769,6 +5970,29 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
+ * The current one-time code of a Login (its first one-time code field), to fill a code field
+ * on the site. Only Logins and Passwords. The app asks the person to confirm it's them first;
+ * the setup key never leaves.
+ */
+    autofillCode(name: string): TotpCode /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_autofill_code(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(name, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeTotpCode.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
  * What the phone's autofill service needs to offer logins by name under a form while Keylo is
  * locked: each login with a web or app address (or one picked before), and the picks. No
  * passwords, and no app-only secrets (the suggestions are drawn by the other app; they still
@@ -5866,6 +6090,35 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
+ * What the save screen offers after a sign-in with `username` and `password` on this site or app
+ * (as [`Vault::autofill_matches`] finds its logins; never a guess from an app's package name):
+ * "same" when a login for it already has this password; "update" when logins for it have this
+ * username (any login, when no username was sent) with another password; else "save". The
+ * passwords are compared here and never leave.
+ */
+    autofillSaveOffer(username: string | undefined, password: string, domain: string | undefined, appId: string | undefined, appCert: string | undefined): AutofillSaveOffer /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_autofill_save_offer(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterOptionalString.lower(username, nativeModule().rustbuffer_alloc),
+        FfiConverterString.lower(password, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(domain, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(appId, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(appCert, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeAutofillSaveOffer.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
  * Logins and Passwords matching every word of `query`, for the fill screen's search: the same
  * search as the app's list, limited to [`FILLABLE_TYPES`].
  */
@@ -5882,6 +6135,35 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     );
     try {
         return FfiConverterSequenceTypeSecretSummary.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Puts the password the person just signed in with into the login `name` (a Login or Password),
+ * as the desktop does after a sign-in in the browser: its old password goes to its password
+ * history, and the username is added if it had none. Nothing else changes. The same password
+ * changes nothing. The login is remembered for this site or app.
+ */
+    autofillUpdate(name: string, username: string | undefined, password: string, domain: string | undefined, appId: string | undefined, appCert: string | undefined): SecretSummary /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_autofill_update(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(name, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(username, nativeModule().rustbuffer_alloc),
+        FfiConverterString.lower(password, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(domain, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(appId, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(appCert, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeSecretSummary.lift(__rb);
     } finally {
         nativeModule().rustbuffer_free(__rb);
     }
@@ -6070,6 +6352,49 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
+ * One earlier value (`index` as [`Vault::earlier_values`] numbers them): the explicit reveal or copy.
+ */
+    earlierValue(name: string, index: number): string /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_earlier_value(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(name, nativeModule().rustbuffer_alloc),
+        FfiConverterUInt32.lower(index, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterString.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * A secret's earlier values (its password history), newest first, without the values.
+ */
+    earlierValues(name: string): Array<EarlierValue> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_earlier_values(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(name, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterSequenceTypeEarlierValue.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
  * Every login, passkey and secure note, as CXF JSON for the phone to hand another app. Never
  * written to a file: the phone's credential transfer carries it.
  */
@@ -6091,7 +6416,7 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
- * Imports them. Secrets with the same name are skipped unless `replace`.
+ * Imports them, as [`Vault::import_run`] does (`replace`: update your logins' changed passwords).
  */
     exchangeImport(json: string, folder: string | undefined, replace: boolean): ImportPlan /*throws*/ {
     const __rb: Uint8Array = uniffiCaller.rustCallWithError(
@@ -6283,7 +6608,8 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
- * Imports it. Secrets with the same name are skipped unless `replace`.
+ * Imports it: adds the new ones and leaves the ones you have alone. With `replace`, a login you
+ * have with another password ("newer") gets the export's; yours goes to its password history.
  */
     importRun(path: string, folder: string | undefined, replace: boolean): ImportPlan /*throws*/ {
     const __rb: Uint8Array = uniffiCaller.rustCallWithError(
@@ -7636,6 +7962,12 @@ const FfiConverterSequenceTypeAutofillIndexProfile = new FfiConverterArray(FfiCo
 // FfiConverter for Array<AutofillKnownApp>
 const FfiConverterSequenceTypeAutofillKnownApp = new FfiConverterArray(FfiConverterTypeAutofillKnownApp);
 
+// FfiConverter for Array<SecretSummary>
+const FfiConverterSequenceTypeSecretSummary = new FfiConverterArray(FfiConverterTypeSecretSummary);
+
+// FfiConverter for SecretSummary | undefined
+const FfiConverterOptionalTypeSecretSummary = new FfiConverterOptional(FfiConverterTypeSecretSummary);
+
 // FfiConverter for Array<HealthFinding>
 const FfiConverterSequenceTypeHealthFinding = new FfiConverterArray(FfiConverterTypeHealthFinding);
 
@@ -7696,9 +8028,6 @@ const FfiConverterSequenceTypeWebsiteToAdd = new FfiConverterArray(FfiConverterT
 // FfiConverter for Array<AutofillCardChoice>
 const FfiConverterSequenceTypeAutofillCardChoice = new FfiConverterArray(FfiConverterTypeAutofillCardChoice);
 
-// FfiConverter for Array<SecretSummary>
-const FfiConverterSequenceTypeSecretSummary = new FfiConverterArray(FfiConverterTypeSecretSummary);
-
 // FfiConverter for Array<AutofillMatch>
 const FfiConverterSequenceTypeAutofillMatch = new FfiConverterArray(FfiConverterTypeAutofillMatch);
 
@@ -7710,6 +8039,9 @@ const FfiConverterSequenceTypeConflictCopy = new FfiConverterArray(FfiConverterT
 
 // FfiConverter for Array<SecretType>
 const FfiConverterSequenceTypeSecretType = new FfiConverterArray(FfiConverterTypeSecretType);
+
+// FfiConverter for Array<EarlierValue>
+const FfiConverterSequenceTypeEarlierValue = new FfiConverterArray(FfiConverterTypeEarlierValue);
 
 // FfiConverter for Array<HeldChange>
 const FfiConverterSequenceTypeHeldChange = new FfiConverterArray(FfiConverterTypeHeldChange);
@@ -7823,6 +8155,9 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_closest() !== 10499) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_autofill_closest");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_code() !== 26764) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_autofill_code");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_index() !== 41833) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_autofill_index");
     }
@@ -7835,8 +8170,14 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_save() !== 51364) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_autofill_save");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_save_offer() !== 30201) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_autofill_save_offer");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_search() !== 2571) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_autofill_search");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_update() !== 46109) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_autofill_update");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_autofill_values() !== 18716) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_autofill_values");
@@ -7865,10 +8206,16 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_dismiss_profile_offer() !== 2972) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_dismiss_profile_offer");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_earlier_value() !== 40723) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_earlier_value");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_earlier_values() !== 10916) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_earlier_values");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_exchange_export() !== 64354) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_exchange_export");
     }
-    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_exchange_import() !== 54279) {
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_exchange_import() !== 4908) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_exchange_import");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_exchange_import_plan() !== 31224) {
@@ -7895,7 +8242,7 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_import_plan() !== 34739) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_import_plan");
     }
-    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_import_run() !== 63624) {
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_import_run() !== 22174) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_import_run");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_last_backup_ms() !== 20432) {
@@ -8106,11 +8453,13 @@ export default Object.freeze({
     FfiConverterTypeAutofillKnownApp,
     FfiConverterTypeAutofillMatch,
     FfiConverterTypeAutofillProfileValue,
+    FfiConverterTypeAutofillSaveOffer,
     FfiConverterTypeAutofillValues,
     FfiConverterTypeBackupPreview,
     FfiConverterTypeBackupResult,
     FfiConverterTypeCodeBesidePassword,
     FfiConverterTypeConflictCopy,
+    FfiConverterTypeEarlierValue,
     FfiConverterTypeExchangeExport,
     FfiConverterTypeFieldDef,
     FfiConverterTypeFieldInfo,
