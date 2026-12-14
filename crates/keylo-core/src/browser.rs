@@ -36,7 +36,7 @@ pub const CHROME_EXTENSION_ID: &str = "dhkipcgiinpgfnokinhdppcnnpcajein";
 /// The extension's id in the Chrome Web Store (Chrome, Brave, Opera, Vivaldi install from there).
 /// The store assigns it on the first upload. Paste it here, e.g. `Some("abcdefghijklmnopabcdefghijklmnop")`.
 /// If that upload included the private key (browser/store/README.md), it's [`CHROME_EXTENSION_ID`].
-pub const CHROME_WEB_STORE_ID: Option<&str> = None;
+pub const CHROME_WEB_STORE_ID: Option<&str> = Some("fnfmechocffgfcokphippppedfeajcfa");
 /// The extension's id in Microsoft Edge Add-ons, which assigns its own on the first upload. Paste it
 /// here the same way.
 pub const EDGE_ADDONS_ID: Option<&str> = None;
