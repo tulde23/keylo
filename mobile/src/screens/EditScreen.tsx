@@ -13,7 +13,7 @@ import { useTheme } from '../theme';
 import FolderField from '../FolderField';
 import { PLAIN, TypeField, TypePicker } from '../TypePicker';
 import { Icon } from '../ui';
-import { showAlert } from '../Dialog';
+import { DialogHost, showAlert } from '../Dialog';
 import { paint } from './BackupScreen';
 
 export default function EditScreen() {
@@ -196,6 +196,8 @@ export default function EditScreen() {
           setGenerating(undefined);
         }}
       />
+      {/* Shown as a sheet: on iPhone, dialogs from the app's root can't show over it. */}
+      <DialogHost />
     </KeyboardAvoidingView>
   );
 }

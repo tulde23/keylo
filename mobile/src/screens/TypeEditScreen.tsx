@@ -15,7 +15,7 @@ import { useTheme } from '../theme';
 import SelectRow from '../SelectRow';
 import StylePicker from '../StylePicker';
 import { Button, Group, Icon, IconButton, Para, SecretIcon } from '../ui';
-import { showAlert } from '../Dialog';
+import { DialogHost, showAlert } from '../Dialog';
 
 const KINDS: { value: FieldKind; label: string; help: string }[] = [
   { value: FieldKind.Text, label: 'Text', help: 'Shows without unlocking and can be searched.' },
@@ -207,6 +207,8 @@ export default function TypeEditScreen() {
         }}
         onClose={() => setStyling(false)}
       />
+      {/* Shown as a sheet: on iPhone, dialogs from the app's root can't show over it. */}
+      <DialogHost />
     </KeyboardAvoidingView>
   );
 }
