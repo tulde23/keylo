@@ -67,8 +67,9 @@ export default function BackupScreen() {
     const keep = "Don't lose the password: without it, the backup can't be opened.";
     try {
       if (to === 'phone') {
-        if (!(await saveFile(b.uri, b.name))) return;
-        showAlert('Backup saved', `${what}, saved as ${b.name}. If you lose this phone, you lose that copy too: share one somewhere else as well. ${keep}`);
+        const saved = await saveFile(b.uri, b.name);
+        if (!saved) return;
+        showAlert('Backup saved', `${what}, saved as ${saved}. If you lose this phone, you lose that copy too: share one somewhere else as well. ${keep}`);
       } else {
         await shareFile(b.uri, 'Save your Keylo backup');
         showAlert('Backup made', `${what}. Keep it somewhere other than this device. ${keep}`);

@@ -43,19 +43,33 @@ export const SAVE_TO_PHONE = Platform.OS === 'ios' ? 'Save to Files' : 'Save to 
 
 /**
  * Saves a copy of a file Keylo made into a folder the person picks on the phone (Android's folder
- * picker; on iOS, a folder in Files). The bytes are copied as they are. False if they cancel.
+ * picker; on iOS, a folder in Files). The bytes are copied as they are. Returns the name it was saved
+ * under: when the folder already has a file by that name, the copy gets a number, like
+ * "keylo-backup-2026-12-14 (2).keylo". Undefined if they cancel.
  */
-export async function saveFile(uri: string, name: string, mimeType = 'application/octet-stream'): Promise<boolean> {
+export async function saveFile(uri: string, name: string, mimeType = 'application/octet-stream'): Promise<string | undefined> {
   let folder: Directory;
   try {
     folder = await Directory.pickDirectoryAsync();
   } catch (e) {
-    if (/cancel/i.test(String((e as Error)?.message ?? e))) return false;
+    if (/cancel/i.test(String((e as Error)?.message ?? e))) return undefined;
     throw e;
   }
-  const out = folder.createFile(name, mimeType);
+  // Android numbers a taken name itself; iOS refuses it.
+  const out = folder.createFile(Platform.OS === 'ios' ? freeName(folder, name) : name, mimeType);
   out.write(new File(uri).bytesSync());
-  return true;
+  return out.name;
+}
+
+/** `name`, or the first "name (2).ext", "name (3).ext"… that `folder` doesn't have yet. */
+function freeName(folder: Directory, name: string): string {
+  const dot = name.lastIndexOf('.');
+  const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+  if (!new File(folder, name).exists) return name;
+  for (let n = 2; ; n++) {
+    const candidate = `${stem} (${n})${ext}`;
+    if (!new File(folder, candidate).exists) return candidate;
+  }
 }
 
 /** Opens the share sheet for a file: save it to Files, Drive, a USB stick or another app. */
