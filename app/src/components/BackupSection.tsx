@@ -101,7 +101,7 @@ export function BackupDialog({ path, run, onClose }: { path: string; run: Run; o
     const summary = await run(() => api.createBackup(path, password));
     setBusy(false);
     if (summary) {
-      toast(`Backed up ${summary.secrets} secrets to ${fileName(summary.path)}.`);
+      toast(`Backed up ${plural(summary.secrets, "secret")} to ${fileName(summary.path)}.`);
       onClose();
     }
   };

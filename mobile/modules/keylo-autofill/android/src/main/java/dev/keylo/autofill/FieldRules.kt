@@ -5,6 +5,12 @@ package dev.keylo.autofill
  * (src/test): which field takes a one-time code, and the address a login saved from a page gets.
  */
 object FieldRules {
+  /**
+   * The filter every Keylo suggestion carries: it matches any text, so typing (or a browser
+   * reporting another view's text, such as its address bar) never hides Keylo's suggestions.
+   */
+  val SHOW_ALWAYS: java.util.regex.Pattern = java.util.regex.Pattern.compile("(?s).*")
+
   /** Autofill hints that mean a one-time code (Android's and androidx's HintConstants, lowercase). */
   private val otpHints = setOf("smsotpcode", "otp", "2faappotpcode", "emailotpcode", "onetimecode", "one-time-code")
 

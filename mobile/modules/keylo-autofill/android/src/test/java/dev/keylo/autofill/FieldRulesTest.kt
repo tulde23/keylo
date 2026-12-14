@@ -7,6 +7,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FieldRulesTest {
+  @Test
+  fun suggestionsMatchAnyFilterText() {
+    // Android shows a dataset while its filter matches the text (Matcher.matches on the whole text).
+    for (text in listOf("", "a", "localhost:8766", "123456", "two\nlines", "  spaced  ")) {
+      assertTrue("filter text \"$text\"", FieldRules.SHOW_ALWAYS.matcher(text).matches())
+    }
+  }
+
   private fun otp(hints: List<String> = emptyList(), html: Map<String, String>? = null, words: List<String> = emptyList(), max: Int = 0) =
     FieldRules.isOneTimeCode(hints, html, words, max)
 

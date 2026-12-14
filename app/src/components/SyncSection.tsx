@@ -351,7 +351,7 @@ export default function SyncSection({ run, verifierName }: { run: Run; verifierN
               }
             }}><RotateCcw size={16} /> Restore them</button>
           </>}>
-          <p>Keylo brings back the {pending ?? ""} secrets deleted on this device from their last synced copies in the sync folder,
+          <p>Keylo brings back the {pending === 1 ? "secret" : `${pending ?? ""} secrets`} deleted on this device from their last synced copies in the sync folder,
             then syncs again. Nothing is deleted on any device.</p>
           <p className="muted">It's what stopping syncing here and joining again would do, without needing the code. Use it if
             this device's store was reset, or the secrets were deleted by mistake.</p>

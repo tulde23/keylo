@@ -630,8 +630,12 @@ fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category: Option<&st
             (&note, HashMap::from([("note".to_string(), e.notes.to_string())]))
         } else {
             if e.password.is_empty() && e.totp.trim().is_empty() {
-                skipped.push(SkippedRow { row: e.row, title: base.clone(), reason: "No password".into() });
-                continue;
+                // A username or address with no password: still a login, missing only its password.
+                if e.username.is_empty() && fit_url(&e.url).is_none() {
+                    skipped.push(SkippedRow { row: e.row, title: base.clone(), reason: "Nothing to import: no password, username, web address or notes".into() });
+                    continue;
+                }
+                warnings.push("It has no password. Add one in Keylo when you have it.".into());
             }
             let mut f = HashMap::new();
             if !e.username.is_empty() {
@@ -674,7 +678,11 @@ fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category: Option<&st
         } else {
             let known = if e.password.is_empty() { &[][..] } else { vault.login(&e.url, &e.username) };
             let digest = crate::doctor::digest(e.password.as_bytes());
-            if let Some(k) = known.iter().find(|k| k.hash == Some(digest)) {
+            // No password to compare: the same site and username is the same login.
+            let bare = if e.password.is_empty() && crate::doctor::site_key(&e.url).is_some() { vault.login(&e.url, &e.username).first() } else { None };
+            if let Some(k) = bare {
+                (Status::Same, Some(k.name.clone()), format!("You have \u{201c}{}\u{201d} for this site and username. Nothing new to add.", k.name))
+            } else if let Some(k) = known.iter().find(|k| k.hash == Some(digest)) {
                 (Status::Same, Some(k.name.clone()), format!("Same as your \u{201c}{}\u{201d} (same site, username and password). Nothing new to add.", k.name))
             } else if let Some(k) = known.first() {
                 let mut text = format!("Matches your \u{201c}{}\u{201d} (same site and username), with a different password. Yours was last changed {}.", k.name, k.changed.format("%b %-d, %Y"));
@@ -916,6 +924,11 @@ pub(crate) fn read(path: &Path) -> Result<(String, Vec<Entry>, Vec<SkippedRow>)>
         if e.url.eq_ignore_ascii_case("http://sn") {
             e.note_only = true;
             e.url.clear();
+        }
+        // A row with only notes (1Password's "Secure note", a note in any CSV): no password, no
+        // username, no address, no code. It's a note, not a login missing its password.
+        if !e.note_only && e.password.is_empty() && e.totp.trim().is_empty() && e.username.is_empty() && e.url.is_empty() && !e.notes.trim().is_empty() {
+            e.note_only = true;
         }
         if c.format == "1Password" {
             // 1Password's CSV has no vaults, only tags ("Work, Work/Cloud"; "/" nests them): every tag
@@ -1243,12 +1256,13 @@ mod tests {
         let f = csv_file("name,url,username,password,note\ngithub.com,https://github.com/login,octocat,pw1,\n,https://accounts.example.com/x,me@example.com,pw2,\"two\nlines\"\nnopass.com,https://nopass.com,u,,\n");
         let p = plan(&f, Some("imported"), &s).unwrap();
         assert_eq!(p.format, "Chrome, Edge or Brave");
-        assert_eq!(p.items.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["github.com", "accounts.example.com"]);
-        assert_eq!(p.skipped.len(), 1);
+        // A row with no password still has a site and username: a login, missing its password.
+        assert_eq!(p.items.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["github.com", "accounts.example.com", "nopass.com"]);
+        assert!(p.skipped.is_empty());
         assert!(s.list().unwrap().is_empty(), "a plan writes nothing");
 
         let r = import(&f, Some("imported"), false, &s).unwrap();
-        assert_eq!(r.imported, 2);
+        assert_eq!(r.imported, 3);
         let secret = s.get("imported/github.com").unwrap();
         assert_eq!(secret.info.username.as_deref(), Some("octocat"));
         assert_eq!(secret.info.category.as_deref(), Some("imported"));
@@ -1536,6 +1550,28 @@ mod tests {
         let r = import(&f, None, false, &s).unwrap();
         assert_eq!(r.imported, 1);
         assert_eq!(s.find("Personal/My note").unwrap().unwrap().type_id.as_deref(), Some("note"));
+    }
+
+    #[test]
+    fn rows_without_a_password_import_as_notes_or_logins() {
+        let s = store();
+        let f = csv_file(concat!(
+            "Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes\n",
+            "Secure note only,,,,,false,false,Personal,A note with no password\n",
+            "Forum,https://forum.example,me,,,false,false,,\n",
+            "Nothing,,,,,false,false,,\n",
+        ));
+        let r = import(&f, None, false, &s).unwrap();
+        assert_eq!(r.imported, 2, "{:?}", r.skipped);
+        let note = s.find("Personal/Secure note only").unwrap().unwrap();
+        assert_eq!(note.type_id.as_deref(), Some("note"));
+        let forum = s.find("Forum").unwrap().unwrap();
+        assert_eq!(forum.type_id.as_deref(), Some("login"));
+        assert_eq!(forum.username.as_deref(), Some("me"));
+        assert!(!forum.fields.contains_key("password"));
+        assert!(r.items.iter().any(|i| i.warnings.iter().any(|w| w.contains("no password"))));
+        assert_eq!(r.skipped.len(), 1);
+        assert!(r.skipped[0].reason.contains("Nothing to import"), "{}", r.skipped[0].reason);
     }
 
     #[test]

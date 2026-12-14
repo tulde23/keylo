@@ -1878,9 +1878,8 @@ fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &
             if guarded {
                 *blocked = Some(gone_here);
             }
-            bail!(
-                "{gone_here} secrets are deleted on this device now, not the {confirmed} you confirmed, so nothing was synced. Review them again."
-            );
+            let now = if gone_here == 1 { "1 secret is".to_string() } else { format!("{gone_here} secrets are") };
+            bail!("{now} deleted on this device now, not the {confirmed} you confirmed, so nothing was synced. Review them again.");
         }
         Some(_) => {}
         None if guarded => {
@@ -1950,8 +1949,9 @@ fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &
     let unconfirmed = incoming.iter().filter(|k| !theirs[**k].confirmed).count();
     let here = local.keys().filter(|k| k.starts_with("secret:")).count();
     if too_many(unconfirmed, here) {
+        let here = if here == 1 { "1 secret".to_string() } else { format!("{here} secrets") };
         bail!(
-            "Another device would delete {unconfirmed} of this device's {here} secrets, so nothing was synced. If that device's store was reset, stop syncing there and join again. To accept the deletions, stop syncing here, delete them here, and join again."
+            "Another device would delete {unconfirmed} of this device's {here}, so nothing was synced. If that device's store was reset, stop syncing there and join again. To accept the deletions, stop syncing here, delete them here, and join again."
         );
     }
     // Confirmed on the device that made them: they apply, but this device keeps its own backup

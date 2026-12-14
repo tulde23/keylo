@@ -23,7 +23,7 @@ import ImportScreen from './src/screens/ImportScreen';
 import ListScreen from './src/screens/ListScreen';
 import LockScreen from './src/screens/LockScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
-import SetupScreen from './src/screens/SetupScreen';
+import SetupScreen, { setupInProgress } from './src/screens/SetupScreen';
 import SyncScreen from './src/screens/SyncScreen';
 import { DialogHost } from './src/Dialog';
 import { SessionProvider, useSession } from './src/session';
@@ -143,7 +143,7 @@ function Main() {
       <StatusBar style={t.dark ? 'light' : 'dark'} />
       {unlocked ? (
         <NavigationContainer ref={nav} theme={navTheme} onReady={() => setNavReady(true)}>
-          <Stack.Navigator initialRouteName={justCreated ? 'Setup' : 'List'} screenOptions={{ headerTintColor: t.accent, headerTitleStyle: { color: t.text }, headerShadowVisible: false }} screenLayout={readableWidth}>
+          <Stack.Navigator initialRouteName={justCreated || setupInProgress() ? 'Setup' : 'List'} screenOptions={{ headerTintColor: t.accent, headerTitleStyle: { color: t.text }, headerShadowVisible: false }} screenLayout={readableWidth}>
             <Stack.Screen name="List" component={ListScreen} options={{ title: 'Keylo', headerLargeTitle: true }} />
             <Stack.Screen name="Detail" component={DetailScreen} options={{ title: '' }} />
             <Stack.Screen name="Edit" component={EditScreen} options={{ presentation: 'modal' }} />

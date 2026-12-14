@@ -272,7 +272,7 @@ export function AppDetail({ a, uses, secrets, verifier, onLaunch, onChange, onRe
           {a.scope === "all" ? <p className="small-text">Every secret in your vault ({secrets.length}).</p>
             : a.categories.length + a.secrets.length === 0 ? <p className="muted small-text">Nothing. It can't use any secrets.</p> : (
               <ul className="agent-reach">
-                {a.categories.map((c) => <li key={`c:${c}`}><Folder size={14} /><span className="mono" title={c}>{c}/</span><span className="muted small-text">{inFolder(c)} secrets</span></li>)}
+                {a.categories.map((c) => <li key={`c:${c}`}><Folder size={14} /><span className="mono" title={c}>{c}/</span><span className="muted small-text">{inFolder(c) === 1 ? "1 secret" : `${inFolder(c)} secrets`}</span></li>)}
                 {a.secrets.map((n) => <li key={`s:${n}`}><KeyRound size={14} /><span className="mono" title={n}>{n}</span></li>)}
               </ul>
             )}

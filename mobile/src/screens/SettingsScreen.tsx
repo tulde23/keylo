@@ -356,7 +356,7 @@ export default function SettingsScreen() {
             const { seedSampleVault } = require('../devSeed') as typeof import('../devSeed');
             const { added, error } = seedSampleVault();
             session.changed();
-            showAlert('Sample secrets', [added ? `Added ${added} sample secrets.` : 'No samples were added.', error && `Skipped: ${error}`].filter(Boolean).join('\n\n'));
+            showAlert('Sample secrets', [added ? `Added ${added === 1 ? '1 sample secret' : `${added} sample secrets`}.` : 'No samples were added.', error && `Skipped: ${error}`].filter(Boolean).join('\n\n'));
           }}>
             <Text style={{ color: t.accent, fontSize: 16 }}>Add 25 sample secrets</Text>
           </Pressable>

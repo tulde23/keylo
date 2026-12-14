@@ -619,10 +619,10 @@ function Synced({ state, reload, changed }: { state: engine.PhoneSyncState; relo
       )}
 
       {blocked != null && (
-        <Card title="NOT SYNCED: MANY SECRETS MISSING">
+        <Card title="NOT SYNCED: SECRETS MISSING">
           <View style={{ padding: 14, gap: 10 }}>
             <Para t={t}>
-              {blocked} secrets that were synced are missing on this device, so Keylo didn't sync (that would delete them on every device). If you deleted them, review and
+              {blocked === 1 ? '1 secret that was synced is' : `${blocked} secrets that were synced are`} missing on this device, so Keylo didn't sync (that would delete them on every device). If you deleted them, review and
               confirm. If they went missing by mistake, bring them back.
             </Para>
             {review ? (

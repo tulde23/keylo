@@ -92,7 +92,13 @@ export default function ListScreen() {
       const wanted = tag?.toLowerCase();
       const found = v.search(q || undefined, folder).filter((s) => !wanted || s.tags.some((x) => x.toLowerCase() === wanted));
       setItems(found);
-      setTags(v.tags());
+      // Its own try: a failed count mustn't leave the list filtered by a tag with no chip to clear.
+      try {
+        setTags(v.tags());
+      } catch (e) {
+        if (isLockedError(e)) throw e;
+        setTags([]);
+      }
       setSuggestion(found.length === 0 && query.trim() ? v.searchSuggestion(query.trim(), folder) ?? undefined : undefined);
       setFolderPaths(v.folders());
       setPinned(v.pinned());
@@ -216,8 +222,9 @@ export default function ListScreen() {
         {chip(folder ? folder.split('/').pop()! : 'Folders', !!folder, () => setBrowsing(true), 'folder', 'chevronDown', folder ? () => setFolder(undefined) : undefined)}
         {topTypes.map((ty) => chip(ty.name, ty.id === typeId, () => setTypeId(ty.id === typeId ? undefined : ty.id)))}
       </View>
-      {tags.length > 0 && (
-        // Filter by tag: every tag with its count, or the chosen one (tap it again for all).
+      {(tags.length > 0 || !!tag) && (
+        // Filter by tag: every tag with its count, or the chosen one (tap it again for all). The
+        // chosen tag always shows, so it can always be cleared, whatever the tag list holds.
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tagRow} keyboardShouldPersistTaps="handled">
           {(tag ? tags.filter((x) => x.tag.toLowerCase() === tag.toLowerCase()) : tags).map((x) => {
             const on = !!tag;

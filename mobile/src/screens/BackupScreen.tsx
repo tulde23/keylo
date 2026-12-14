@@ -214,7 +214,7 @@ export default function BackupScreen() {
               onPress={() => preview.existing < preview.secrets && void restore(false)} style={preview.existing === preview.secrets ? { opacity: 0.5 } : undefined} />
             {preview.existing > 0 && (
               <Button title={`Replace ${preview.existing} with the backup's`} kind="secondary" onPress={() =>
-                showAlert('Replace with the backup?', `${preview.existing} secrets on this device will be overwritten with the backup's versions.`, [
+                showAlert('Replace with the backup?', `${preview.existing === 1 ? '1 secret' : `${preview.existing} secrets`} on this device will be overwritten with the backup's versions.`, [
                   { text: 'Cancel', style: 'cancel' },
                   { text: 'Replace', style: 'destructive', onPress: () => void restore(true) },
                 ])} />

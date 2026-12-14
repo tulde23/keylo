@@ -36,6 +36,18 @@ type Bio = { hardware: boolean; enrolled: boolean; face: boolean };
 
 const IOS = Platform.OS === 'ios';
 
+/**
+ * Setup left for the system's settings (to choose Keylo for AutoFill, or add a fingerprint), at this
+ * step. Keylo may lock while it's away, and unlocking starts its screens afresh: then setup opens
+ * again at that step instead of the list. Kept in memory only, so it ends with the app.
+ */
+let resume: { again: boolean; index: number } | undefined;
+
+/** Whether setup was left part-way for the system's settings and should open again after unlocking. */
+export function setupInProgress(): boolean {
+  return resume !== undefined;
+}
+
 async function readBio(): Promise<Bio> {
   try {
     const [hardware, enrolled, types] = await Promise.all([
@@ -69,12 +81,16 @@ export default function SetupScreen() {
   const t = useTheme();
   const session = useSession();
   const navigation = useNavigation<NativeStackNavigationProp<Routes>>();
-  const again = useRoute<RouteProp<Routes, 'Setup'>>().params?.again ?? false;
+  const again = useRoute<RouteProp<Routes, 'Setup'>>().params?.again ?? resume?.again ?? false;
 
   const [bio, setBio] = useState<Bio | null>(null);
   const autofillSupported = KeyloAutofill?.isSupported() ?? false;
   const [autofill, setAutofill] = useState(() => KeyloAutofill?.isEnabled() ?? false);
-  const [index, setIndex] = useState(0);
+  const [index, setIndex] = useState(() => resume?.index ?? 0);
+  /** About to open the system's settings: come back to this step even if Keylo locks meanwhile. */
+  const leaving = () => {
+    resume = { again, index };
+  };
 
   // Look again whenever the person comes back from the system's settings.
   useEffect(() => {
@@ -100,8 +116,10 @@ export default function SetupScreen() {
 
   /** Leaves setup: back where it came from, or to the list (then `to`, if given). */
   const finish = useCallback((to?: 'Sync' | 'Import' | 'Edit') => {
+    resume = undefined;
     session.setupDone();
-    if (again) {
+    // Opened again after unlocking, setup is the first screen: there's nothing to go back to.
+    if (again && navigation.canGoBack()) {
       navigation.goBack();
       if (to) navigation.navigate(to);
       return;
@@ -211,11 +229,12 @@ export default function SetupScreen() {
       <View style={styles.bottom}>
         {step === 'unlock' && !bio.enrolled && !IOS && (
           <Button title={`Set up ${bio.face ? 'face unlock' : 'a fingerprint'}`} icon="fingerprint" testID="setup-bio"
-            onPress={async () => { if (!(await openBiometricSetup())) showAlert('Fingerprint', 'Open Android’s Settings → Security to add one.'); }} />
+            onPress={async () => { leaving(); if (!(await openBiometricSetup())) showAlert('Fingerprint', 'Open Android’s Settings → Security to add one.'); }} />
         )}
         {step === 'autofill' && !autofill && (
           <Button title={IOS ? 'Open AutoFill settings' : 'Choose Keylo'} icon="key" testID="setup-autofill"
             onPress={() => {
+              leaving();
               if (KeyloAutofill?.openSettings()) return;
               showAlert('AutoFill', 'Open the Settings app, go to Passwords → Password Options, and turn on Keylo.');
             }} />

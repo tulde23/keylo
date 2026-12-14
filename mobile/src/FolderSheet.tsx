@@ -67,7 +67,7 @@ export default function FolderSheet({
           <Pressable
             accessibilityRole="button"
             accessibilityState={{ selected: on }}
-            accessibilityLabel={isNew ? name : item ? `${item.path}, ${item.count} secrets` : choosing ? none : `All secrets, ${total}`}
+            accessibilityLabel={isNew ? name : item ? `${item.path}, ${item.count === 1 ? '1 secret' : `${item.count} secrets`}` : choosing ? none : `All secrets, ${total === 1 ? '1 secret' : `${total} secrets`}`}
             onPress={() => onPick(item?.path)}
             style={({ pressed }) => [styles.row, { paddingLeft: 20 + depth * 22, backgroundColor: on ? t.accentSoft : pressed ? t.surface : 'transparent' }]}
           >

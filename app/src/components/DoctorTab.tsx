@@ -184,7 +184,7 @@ export default function DoctorTab({ run, report, scanning, onScan, onReport, onO
         <>
           <section className="card doctor-summary" aria-label="Summary">
             <div className="doctor-summary-text">
-              <small className="muted">Doctor · checked {ago(report.checkedAt, now)} · {report.checked} secrets</small>
+              <small className="muted">Doctor · checked {ago(report.checkedAt, now)} · {report.checked === 1 ? "1 secret" : `${report.checked} secrets`}</small>
               <h2>{headline}</h2>
               <p className="muted small-text">
                 Combining keeps the older passwords in the one you keep, and moves the agent, app and sync rules over.

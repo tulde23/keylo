@@ -38,6 +38,8 @@ export default function EditScreen() {
   const [busy, setBusy] = useState(false);
   /** The password field the generator is filling, while it's open. */
   const [generating, setGenerating] = useState<string>();
+  /** The form as it opened, to tell whether leaving would lose changes (set once it's loaded). */
+  const opened = useRef<string | undefined>(editing ? undefined : snapshot('', '', params.folder ?? '', '', {}));
 
   useEffect(() => {
     if (!editing) return;
@@ -55,6 +57,7 @@ export default function EditScreen() {
       }
       setValues(v);
       setIsSet(set);
+      opened.current = snapshot(d.summary.typeId ?? '', d.summary.title, d.summary.folder ?? '', d.notes ?? '', v);
     } catch (e) {
       showAlert('Keylo', errorText(e));
     }
@@ -110,6 +113,18 @@ export default function EditScreen() {
   };
   const saveRef = useRef(save);
   saveRef.current = save;
+
+  // Leaving with unsaved changes (Cancel, Android's back, a swipe) asks first. Saving leaves freely.
+  const changed = useRef(false);
+  changed.current = opened.current !== undefined && opened.current !== snapshot(typeId, name, folder, notes, values);
+  useEffect(() => nav.addListener('beforeRemove', (e) => {
+    if (!changed.current || saving.current) return;
+    e.preventDefault();
+    showAlert('Discard changes?', 'Your changes to this secret aren\u2019t saved.', [
+      { text: 'Keep editing', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: () => nav.dispatch(e.data.action) },
+    ]);
+  }), [nav]);
 
   useLayoutEffect(() => {
     nav.setOptions({
@@ -397,3 +412,9 @@ const styles = StyleSheet.create({
   photo: { aspectRatio: 85.6 / 54, borderRadius: 10, borderWidth: 1, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   chip: { paddingHorizontal: 14, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth },
 });
+
+/** A form's contents, compared to tell whether anything changed. Empty values count as unset. */
+function snapshot(typeId: string, name: string, folder: string, notes: string, values: Record<string, string>): string {
+  const kept = Object.entries(values).filter(([, v]) => v !== '').sort(([a], [b]) => a.localeCompare(b));
+  return JSON.stringify([typeId, name.trim(), folder.trim(), notes.trim(), kept]);
+}

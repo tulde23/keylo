@@ -124,8 +124,10 @@ Keylo can fill sign-in forms in other apps and in your browser.
 
 ### On Android
 
-1. Open **Settings → Fill passwords in other apps**. Android's autofill settings open.
-2. Choose **Keylo**.
+1. Open **Settings → Fill passwords in other apps** (or tap **Choose Keylo** during setup). Android
+   asks which autofill service to use.
+2. Choose **Keylo**. If Android opens its Settings app instead, find **Autofill service** (under
+   **Passwords** or **System**, depending on your phone) and choose Keylo there.
 
 Then, when you tap a username or password field, the logins saved for that website or app show
 under it by name, like **GitHub · octo**. Tap one and confirm with your fingerprint, face or screen
@@ -133,6 +135,7 @@ lock: Keylo fills it. To use another login, tap **Fill with Keylo** (or **Anothe
 and search. Keylo remembers your choice for that site or app next time. A login saved for
 `github.com` also shows on the site's other addresses, like `gist.github.com`. On shared hosts,
 each owner's pages are their own site: a login for `you.github.io` never shows on `someone.github.io`.
+Keylo's suggestions stay up while you type, so you can still pick one after you start typing.
 
 Keylo checks who's asking before it offers anything:
 
@@ -374,6 +377,9 @@ import.
   and cards, notes and other items keep their kind.
 - If the export has no folders, logins go in a folder for their kind of site, like Banking or Email.
   To put everything without a folder in one place instead, choose a folder before you pick the file.
+- A row with only notes, like a 1Password secure note in a CSV export, comes in as a note. A row
+  with a website or username but no password comes in as a login without a password, so you can
+  add the password later.
 - Everything you import is tagged with where it came from, like `1password`. A secret's tags show
   on its page, where you can change them. Tap a tag, or search for `tag:1password`, to find them all.
 

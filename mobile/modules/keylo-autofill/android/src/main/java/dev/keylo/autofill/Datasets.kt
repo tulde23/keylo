@@ -24,10 +24,21 @@ internal object Datasets {
       Dataset.Builder(presentation)
     }
 
-  /** Fills `id` with `value`; a null value marks a field whose value comes after authentication. */
+  /**
+   * Fills `id` with `value`; a null value marks a field whose value comes after authentication.
+   *
+   * Every Keylo suggestion matches any filter text ([FieldRules.SHOW_ALWAYS]). Without a filter
+   * Android matches the typed text against the value, and a locked suggestion has no value, so it
+   * was hidden as soon as there was any text. Some browsers report another view's text (Chrome's
+   * address bar) as the filter, which hid Keylo's suggestions right after they showed. A null filter
+   * is worse: it means "hide once anything is typed".
+   */
   fun set(builder: Dataset.Builder, id: AutofillId, value: AutofillValue?): Dataset.Builder =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-      builder.setField(id, Field.Builder().apply { if (value != null) setValue(value) }.build())
+      builder.setField(id, Field.Builder().apply { if (value != null) setValue(value) }.setFilter(FieldRules.SHOW_ALWAYS).build())
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      @Suppress("DEPRECATION")
+      builder.setValue(id, value, FieldRules.SHOW_ALWAYS)
     } else {
       @Suppress("DEPRECATION")
       builder.setValue(id, value)

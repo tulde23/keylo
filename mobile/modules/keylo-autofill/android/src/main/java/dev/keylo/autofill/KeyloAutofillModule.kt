@@ -24,6 +24,17 @@ class KeyloAutofillModule : Module() {
   private val manager: AutofillManager?
     get() = appContext.reactContext?.getSystemService(AutofillManager::class.java)
 
+  private var pickerOpenedAt = 0L
+
+  /** Android's Settings app, where Autofill lives (under Passwords or System, by maker). */
+  private fun openSettingsApp(activity: android.app.Activity): Boolean =
+    try {
+      activity.startActivity(Intent(Settings.ACTION_SETTINGS))
+      true
+    } catch (_: Exception) {
+      false
+    }
+
   private val screen: AutofillActivity?
     get() = appContext.currentActivity as? AutofillActivity
 
@@ -36,22 +47,35 @@ class KeyloAutofillModule : Module() {
     /** Whether Keylo is the chosen autofill service. */
     Function("isEnabled") { manager?.hasEnabledAutofillServices() == true }
 
-    /** Opens Android's screen to choose Keylo as the autofill service. False if the phone has none. */
+    /**
+     * Opens Android's screen to choose Keylo as the autofill service. False if the phone has none.
+     *
+     * The picker must be started for a result: it checks the calling package against the one in
+     * its data, and a plain startActivity has no calling package, so it closed at once and nothing
+     * was chosen. If it still closes right away (some makers' Settings), the Settings app opens so
+     * the person can find Autofill there.
+     */
     Function("openSettings") {
       val activity = appContext.currentActivity ?: return@Function false
-      val pkg = activity.packageName
-      for (intent in listOf(
-        Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).setData(Uri.parse("package:$pkg")),
-        Intent(Settings.ACTION_SETTINGS),
-      )) {
-        try {
-          activity.startActivity(intent)
-          return@Function true
-        } catch (_: Exception) {
-          // Not on this phone: try the next.
-        }
+      val picker = Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).setData(Uri.parse("package:${activity.packageName}"))
+      try {
+        activity.startActivityForResult(picker, PICKER_REQUEST)
+        pickerOpenedAt = System.currentTimeMillis()
+        return@Function true
+      } catch (_: Exception) {
+        // No picker on this phone.
       }
-      false
+      openSettingsApp(activity)
+    }
+
+    OnActivityResult { activity, payload ->
+      if (payload.requestCode != PICKER_REQUEST) return@OnActivityResult
+      val quick = System.currentTimeMillis() - pickerOpenedAt < QUICK_CLOSE_MS
+      pickerOpenedAt = 0
+      // Closed by itself before anyone could choose: open Settings instead.
+      if (payload.resultCode != android.app.Activity.RESULT_OK && quick && manager?.hasEnabledAutofillServices() != true) {
+        openSettingsApp(activity)
+      }
     }
 
     /**
@@ -233,6 +257,9 @@ class KeyloAutofillModule : Module() {
   }
 
   companion object {
+    private const val PICKER_REQUEST = 0x4b41
+    /** A picker that closes sooner than this closed by itself: nobody chose in that time. */
+    private const val QUICK_CLOSE_MS = 700L
     private const val EXPORT_ID = "keylo"
     /** What Keylo sends and takes: logins, passkeys, one-time codes, notes. */
     private val EXPORT_TYPES = setOf(
