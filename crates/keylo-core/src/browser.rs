@@ -39,7 +39,7 @@ pub const CHROME_EXTENSION_ID: &str = "dhkipcgiinpgfnokinhdppcnnpcajein";
 pub const CHROME_WEB_STORE_ID: Option<&str> = Some("fnfmechocffgfcokphippppedfeajcfa");
 /// The extension's id in Microsoft Edge Add-ons, which assigns its own on the first upload. Paste it
 /// here the same way.
-pub const EDGE_ADDONS_ID: Option<&str> = None;
+pub const EDGE_ADDONS_ID: Option<&str> = Some("knkphfnnkjpmhlhbhnbdafmlhhfjgdjd");
 
 /// Every id Keylo's extension has in Chromium browsers: the one place that lists them. The host's
 /// manifests allow these (`allowed_origins`), and the Keylo app takes requests only from them.
