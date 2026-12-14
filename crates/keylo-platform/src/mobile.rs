@@ -206,11 +206,15 @@ impl MobileVault {
     /// aside as `keylo.db.damaged-<time>` and the files key as `files-key.bin.damaged-<time>`, never
     /// deleting them, and marks a syncing phone so its next sync restores rather than deletes. The
     /// next [`MobileVault::unlock`] makes the new vault. Returns where the old vault file went.
-    pub fn start_over(&self) -> Result<Option<PathBuf>> {
+    ///
+    /// `new_files_key`: the phone's key is gone too, so the files key (wrapped by it) is set aside
+    /// as well and a new one made. Otherwise it's kept: it still opens Keylo's other sealed files
+    /// (settings signatures, the sync keys).
+    pub fn start_over(&self, new_files_key: bool) -> Result<Option<PathBuf>> {
         self.lock();
         let moved = self.0.vault.start_over()?;
         let files = self.0.dir.join(FILES_KEY_FILE);
-        if files.exists() {
+        if new_files_key && files.exists() {
             let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
             std::fs::rename(&files, self.0.dir.join(format!("{FILES_KEY_FILE}.damaged-{stamp}")))?;
         }

@@ -1227,7 +1227,16 @@ fn report(label: &str) {
         crate::diag::warn("policy", format!("{label} was changed outside Keylo; the change has no effect until it's approved (keylo policy review {label})"));
         // Tests check tampering in their own folders; the audit log is the real one.
         #[cfg(not(test))]
-        let _ = crate::access::audit(&format!("policy tampered: {label}"), &[], None, "keylo");
+        {
+            // Writing the audit entry reads config.json while holding the audit log's lock. If that
+            // read finds config.json untrusted too, its own report must not audit again from inside
+            // (the lock isn't re-entrant: it would wait on itself). It's still logged above.
+            thread_local!(static AUDITING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+            if !AUDITING.with(|a| a.replace(true)) {
+                let _ = crate::access::audit(&format!("policy tampered: {label}"), &[], None, "keylo");
+                AUDITING.with(|a| a.set(false));
+            }
+        }
     }
 }
 

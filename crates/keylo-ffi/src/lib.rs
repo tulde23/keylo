@@ -446,7 +446,9 @@ impl Vault {
         let _g = GATE.lock().unwrap();
         let i = installed();
         UNLOCKED.store(false, Ordering::SeqCst);
-        let kept = i.vault.start_over()?;
+        // The phone's key gone: the files key it wrapped can't open either, so it starts fresh too.
+        let key_gone = LAST_PROBLEM.lock().unwrap().as_ref().is_some_and(|(p, _)| *p == VaultProblem::KeyMissing);
+        let kept = i.vault.start_over(key_gone)?;
         *LAST_PROBLEM.lock().unwrap() = None;
         Ok(kept.map(|p| p.display().to_string()))
     }
