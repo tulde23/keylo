@@ -39,4 +39,7 @@ apps:
 
 versions:
   marketing: mobile/app.json#expo.version
-  numbers: file
+  # Before each Play or TestFlight build, Fluxon asks the store for the highest version code (build
+  # number) it holds and sets the app's one past that, never lower, so an upload is never refused
+  # for a code Play or Apple has already seen.
+  numbers: store
