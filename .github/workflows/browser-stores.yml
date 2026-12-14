@@ -4,6 +4,10 @@
 # The stores' APIs only update an extension that's already listed: the first upload to each store
 # is by hand (browser/store/README.md). Then add these, and this workflow does the rest.
 #
+# Chrome: the listing has verified uploads turned on, so the store takes only a CRX signed with a
+# key that lives in Keylo, never in GitHub (browser/store/sign-crx.sh). The Chrome job below would
+# be refused; it stays for a listing without verified uploads, and is off unless ticked.
+#
 # Chrome Web Store (API v2):
 #   secrets   CWS_CLIENT_ID, CWS_CLIENT_SECRET, CWS_REFRESH_TOKEN   an OAuth client and a refresh token
 #                                                                    for the chromewebstore scope
@@ -23,9 +27,9 @@ on:
         description: Version already released on GitHub, e.g. 2.5.140
         required: true
       chrome:
-        description: Upload to the Chrome Web Store and submit for review
+        description: Upload to the Chrome Web Store and submit for review (refused while verified uploads are on)
         type: boolean
-        default: true
+        default: false
       edge:
         description: Upload to Microsoft Edge Add-ons and submit for review
         type: boolean

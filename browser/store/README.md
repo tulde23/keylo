@@ -84,6 +84,28 @@ store takes the extension's private key as a file named `key.pem` at the zip's r
 Brave, Opera and Vivaldi install from the Chrome Web Store with no extra step. (Keylo sets up Chrome,
 Edge, Brave and Chromium to reach the app; Opera and Vivaldi aren't set up yet.)
 
+### Verified uploads (turned on)
+
+The Chrome Web Store takes only uploads signed with Keylo's own key, so a stolen Google account
+alone can't publish a version of Keylo. The private key is only in Keylo, as
+`keylo/chrome-web-store-signing-key` (keep an offline backup too: without it, updates are blocked
+until Google support helps). Its public half, the one the store was given, is
+`chrome-store-public-key.pem`.
+
+Upload a signed `.crx` instead of the zip:
+
+```sh
+browser/store/sign-crx.sh path/to/keylo-<v>-browser-chrome-store.zip
+```
+
+Keylo asks you to approve, writes the key to a private temporary file for Chrome's packer, and
+deletes it when the packer exits. The script checks the result is signed by that public key, with a
+signature that verifies, and prints where `keylo-<v>-browser-chrome-store.crx` is. Without a zip it
+packages this checkout first.
+
+The key never goes into GitHub, so `browser-stores.yml` can't upload to Chrome any more (its zip
+would be refused). Chrome uploads are by hand; Edge and Firefox are unaffected.
+
 ## Microsoft Edge Add-ons
 
 1. **Account.** Register at https://partner.microsoft.com/dashboard/microsoftedge/public/login
