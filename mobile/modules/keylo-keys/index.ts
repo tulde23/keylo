@@ -33,6 +33,12 @@ interface KeyloKeysNative {
   commitKey?(): boolean;
   /** The change failed: delete the new key, keep the old one. */
   abortKey?(): boolean;
+  /**
+   * Deletes the key in use (and any pending one) so the next wrap makes a fresh key: only when a new
+   * vault replaces one whose key is gone (an invalidated Android key otherwise blocks it). Optional:
+   * an older native build lacks it.
+   */
+  resetKey?(): boolean;
   /** Copies a secret: sensitive / local-only, cleared after `seconds` if unchanged. */
   copySecret(text: string, seconds: number): boolean;
   /** Clears the clipboard if it still holds Keylo's last copy. */

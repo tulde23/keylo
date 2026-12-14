@@ -99,6 +99,9 @@ pub struct SqliteVault {
     /// a rollback journal instead of WAL, so the one file is always complete to copy, and no shared
     /// session file (its key source isn't the OS, so there's nothing to seal one with).
     single_file: bool,
+    /// Keeps a marker beside the file ([`keylo_core::vault_marker`]): once this vault has opened, a
+    /// missing or empty file is reported as missing instead of being replaced by a new, empty vault.
+    marker: bool,
 }
 
 fn db_err(e: rusqlite::Error) -> Error {
@@ -154,7 +157,7 @@ struct Sealed {
 
 impl SqliteVault {
     pub fn new(path: PathBuf, os_key: Box<dyn OsKey>) -> Self {
-        let vault = SqliteVault { path, os_key, opened: Mutex::new(None), single_file: false };
+        let vault = SqliteVault { path, os_key, opened: Mutex::new(None), single_file: false, marker: true };
         // Every Keylo process that starts clears a shared session that has run out (or can't be read),
         // so an expired unlock doesn't sit on disk until the next lock.
         vault.sweep_session();
@@ -163,7 +166,112 @@ impl SqliteVault {
 
     /// A vault kept in one self-contained file (see `single_file`).
     pub fn single_file(path: PathBuf, os_key: Box<dyn OsKey>) -> Self {
-        SqliteVault { path, os_key, opened: Mutex::new(None), single_file: true }
+        SqliteVault { path, os_key, opened: Mutex::new(None), single_file: true, marker: false }
+    }
+
+    /// Keeps a vault marker for this file too (a single-file vault that's this machine's own, not a
+    /// published copy).
+    pub fn with_marker(mut self) -> Self {
+        self.marker = true;
+        self
+    }
+
+    /// The vault file.
+    pub fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+
+    /// What's wrong with the vault, if anything, for the recovery screens: missing (its marker says
+    /// it existed), damaged, changed outside Keylo, or its key gone. None when it's fine, new, or
+    /// locked behind a passphrase (unlocking reports a problem then). May open the vault (no secret
+    /// is read) to find out.
+    pub fn health(&self) -> Option<(keylo_core::vault_marker::Problem, String)> {
+        if let Some(p) = self.health_quietly() {
+            return Some(p);
+        }
+        if !self.path.is_file() || self.is_open() || !has_meta_table_at(&self.path) {
+            return None;
+        }
+        if self.guard_kind().is_ok_and(|g| g == "passphrase") && self.session_path().exists().then(|| self.session_key().ok().flatten()).flatten().is_none() {
+            return None;
+        }
+        match self.try_unlock_quietly() {
+            Ok(_) => None,
+            Err(e) => {
+                let m = e.to_string();
+                keylo_core::vault_marker::classify(&m).map(|p| (p, m))
+            }
+        }
+    }
+
+    /// [`SqliteVault::health`] without opening the vault (no key is used): missing, or a file that
+    /// isn't a vault or lost its key. On a phone, where opening needs the person, this is all there is
+    /// before unlocking.
+    pub fn health_quietly(&self) -> Option<(keylo_core::vault_marker::Problem, String)> {
+        use keylo_core::vault_marker::{self as vm, Problem};
+        if self.marker && vm::vault_missing(&self.path) {
+            return Some((Problem::Missing, vm::missing_error(&self.path).to_string()));
+        }
+        if !self.path.is_file() {
+            return None;
+        }
+        let damaged = |m: String| Some((vm::classify(&m).unwrap_or(Problem::Damaged), m));
+        let conn = match Connection::open_with_flags(&self.path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX) {
+            Ok(c) => c,
+            Err(e) => return damaged(format!("Couldn't open Keylo's vault ({}): {e}", self.path.display())),
+        };
+        match has_meta_table(&conn) {
+            Err(e) => return damaged(format!("Couldn't open Keylo's vault ({}): {e}", self.path.display())),
+            // Never set up: a first open that didn't finish, unless the marker says it had been.
+            Ok(false) if self.marker && vm::exists(&self.path) => {
+                return damaged(format!("Keylo's vault ({}) is damaged: it has no key.", self.path.display()))
+            }
+            Ok(false) => return None,
+            Ok(true) => {}
+        }
+        // Set up, but its key is gone (a damaged or hand-edited file): it can't open.
+        let key = conn.query_row("SELECT count(*) FROM meta WHERE key = 'key'", [], |r| r.get::<_, i64>(0)).unwrap_or(0);
+        if key == 0 && self.marker && vm::exists(&self.path) {
+            return damaged(format!("Keylo's vault ({}) is damaged: it has no key.", self.path.display()));
+        }
+        None
+    }
+
+    /// Starts over: forgets the open vault and moves its file aside (`keylo.db.damaged-<time>`, with
+    /// its journal), removing its marker, so the next open makes a new, empty vault. Never deletes a
+    /// vault. Returns where the old file went.
+    pub fn start_over(&self) -> Result<Option<PathBuf>> {
+        self.lock();
+        keylo_core::vault_marker::set_aside(&self.path)
+    }
+
+    /// Writes the marker after a successful open, when there's none or it isn't this vault's.
+    /// Best effort: a vault that can't write it (a read-only sandbox) still works.
+    fn note_marker(&self, vault_key: &[u8], fresh: bool) {
+        use keylo_core::vault_marker::{self as vm, Marker};
+        if !self.marker {
+            return;
+        }
+        let Ok(mac_key) = derive(vault_key, b"keylo:vault:marker:v1") else { return };
+        let sign = |m: &Marker| {
+            let mut h = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(&mac_key).expect("any key length");
+            h.update(&m.signed_bytes());
+            // (By hand: the hex crate isn't a dependency on phones.)
+            h.finalize().into_bytes().iter().map(|b| format!("{b:02x}")).collect::<String>()
+        };
+        let file = self.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        if !fresh {
+            if let Some(m) = vm::read(&self.path) {
+                if m.file == file && m.protection == self.os_key.kind() && constant_eq(m.mac.as_bytes(), sign(&m).as_bytes()) {
+                    return;
+                }
+            }
+        }
+        let mut m = Marker::new(&file, self.os_key.kind(), Utc::now());
+        m.mac = sign(&m);
+        if let Err(e) = vm::write(&self.path, &m) {
+            keylo_core::diag::warn("vault", format!("couldn't write the vault marker: {e}"));
+        }
     }
 
     /// Whether the vault is open (its key unlocked) in this process.
@@ -215,6 +323,12 @@ impl SqliteVault {
     }
 
     fn open(&self, passphrase: Option<&str>) -> Result<Opened> {
+        // A vault that existed here and is gone (or empty) now is reported, never silently replaced.
+        if self.marker && keylo_core::vault_marker::vault_missing(&self.path) {
+            return Err(keylo_core::vault_marker::missing_error(&self.path));
+        }
+        let had_marker = self.marker && keylo_core::vault_marker::exists(&self.path);
+        let mut fresh = false;
         let mut conn = self.connect()?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_err)?;
         tx.execute_batch(
@@ -291,6 +405,11 @@ impl SqliteVault {
                 if count > 0 {
                     bail!("Keylo's vault ({}) is damaged: it has secrets but no key.", self.path.display());
                 }
+                // It had been set up (its marker says so): its key is gone, so don't make a new one.
+                if had_marker {
+                    bail!("Keylo's vault ({}) is damaged: it has no key.", self.path.display());
+                }
+                fresh = true;
                 let key = self.os_key.new_key();
                 if key.len() != 32 {
                     bail!("Keylo's vault ({}) couldn't be created: its key isn't valid.", self.path.display());
@@ -351,6 +470,7 @@ impl SqliteVault {
             conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())).map_err(db_err)?;
         }
         let stored = meta_value(&conn, "key")?;
+        self.note_marker(&vault_key, fresh);
         Ok(Opened { conn, keys, stored })
     }
 
@@ -806,13 +926,16 @@ impl SqliteVault {
     }
 }
 
+/// A 32-byte key derived from the vault key with HKDF-SHA256 for `info`.
+fn derive(vault_key: &[u8], info: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+    let mut k = Zeroizing::new(vec![0u8; 32]);
+    Hkdf::<Sha256>::new(None, vault_key).expand(info, &mut k).map_err(|_| Error::msg("HKDF failed."))?;
+    Ok(k)
+}
+
 /// The value, details, MAC and index keys, derived from the vault key with HKDF-SHA256.
 fn derive_keys(vault_key: &[u8]) -> Result<Keys> {
-    let derive = |info: &[u8]| -> Result<Zeroizing<Vec<u8>>> {
-        let mut k = Zeroizing::new(vec![0u8; 32]);
-        Hkdf::<Sha256>::new(None, vault_key).expand(info, &mut k).map_err(|_| Error::msg("HKDF failed."))?;
-        Ok(k)
-    };
+    let derive = |info: &[u8]| derive(vault_key, info);
     Ok(Keys {
         value: derive(b"keylo:vault:value-key:v1")?,
         mac: derive(b"keylo:vault:mac-key:v1")?,
@@ -1001,6 +1124,13 @@ fn constant_eq(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
+/// Whether the file at `path` opens as SQLite and has the meta table.
+fn has_meta_table_at(path: &std::path::Path) -> bool {
+    Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
+        .ok()
+        .is_some_and(|c| matches!(has_meta_table(&c), Ok(true)))
+}
+
 pub(crate) fn has_meta_table(conn: &Connection) -> Result<bool> {
     conn.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'meta'", [], |r| r.get::<_, i64>(0))
         .map(|n| n > 0)
@@ -1018,6 +1148,17 @@ pub(crate) fn is_set_up(path: &std::path::Path) -> bool {
     };
     matches!(has_meta_table(&conn), Ok(true))
         && conn.query_row("SELECT count(*) FROM meta WHERE key = 'key'", [], |r| r.get::<_, i64>(0)).map(|n| n > 0).unwrap_or(false)
+}
+
+/// Whether a new OS master key may be made (macOS Keychain, Linux keyring): not while a vault that
+/// was sealed under the old one is still there, since a new key would never open it. Then the key
+/// is reported missing, and only starting a new vault (which moves the old file aside) makes one.
+#[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
+pub(crate) fn may_make_master_key(db: &std::path::Path, what: &str) -> Result<()> {
+    if is_set_up(db) {
+        return Err(keylo_core::vault_marker::key_missing_error(db, what));
+    }
+    Ok(())
 }
 
 pub(crate) fn meta_value(conn: &Connection, key: &str) -> Result<Vec<u8>> {
@@ -2032,6 +2173,154 @@ mod tests {
         raw.execute("UPDATE meta SET value = CAST('other' AS BLOB) WHERE key = 'protection'", []).unwrap();
         assert!(SqliteVault::new(dir.join("keylo.db"), Box::new(TestKey)).read("Keylo:a").is_err());
         drop(raw);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ---- a lost or damaged vault is never silently replaced ----
+
+    use keylo_core::vault_marker::{self as vm, Problem};
+
+    fn remove_db(dir: &std::path::Path) {
+        for f in ["keylo.db", "keylo.db-wal", "keylo.db-shm"] {
+            let _ = std::fs::remove_file(dir.join(f));
+        }
+    }
+
+    #[test]
+    fn a_first_run_makes_a_vault_and_its_marker() {
+        let (dir, v) = temp("first-run");
+        assert!(v.health().is_none(), "nothing there yet: a first run, not a problem");
+        v.write("Keylo:a", &inline(b"one"), None, None, &BTreeMap::new()).unwrap();
+        let m = vm::read(&dir.join("keylo.db")).expect("a marker");
+        assert_eq!((m.file.as_str(), m.protection.as_str()), ("keylo.db", "test"));
+        assert!(!m.mac.is_empty());
+        assert!(v.health().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_existing_vault_gets_its_marker_on_the_next_open() {
+        let (dir, v) = temp("marker-upgrade");
+        v.write("Keylo:a", &inline(b"one"), None, None, &BTreeMap::new()).unwrap();
+        drop(v);
+        // As a vault from before markers: none beside it.
+        vm::remove(&dir.join("keylo.db"));
+        let again = SqliteVault::new(dir.join("keylo.db"), Box::new(TestKey));
+        assert_eq!(again.read("Keylo:a").unwrap().unwrap().blob.as_slice(), inline(b"one").as_slice());
+        assert!(vm::exists(&dir.join("keylo.db")), "written on the first open after the update");
+        // A marker that isn't this vault's (edited, or copied from elsewhere) is written again.
+        let mut forged = vm::read(&dir.join("keylo.db")).unwrap();
+        forged.protection = "something-else".into();
+        vm::write(&dir.join("keylo.db"), &forged).unwrap();
+        drop(again);
+        let third = SqliteVault::new(dir.join("keylo.db"), Box::new(TestKey));
+        third.read("Keylo:a").unwrap();
+        assert_eq!(vm::read(&dir.join("keylo.db")).unwrap().protection, "test");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_deleted_vault_is_missing_not_new() {
+        let (dir, v) = temp("deleted");
+        v.write("Keylo:a", &inline(b"one"), None, None, &BTreeMap::new()).unwrap();
+        drop(v);
+        remove_db(&dir);
+        let again = SqliteVault::new(dir.join("keylo.db"), Box::new(TestKey));
+        let (p, m) = again.health().expect("a problem");
+        assert_eq!(p, Problem::Missing);
+        assert!(m.starts_with(vm::MISSING), "{m}");
+        let e = again.read("Keylo:a").err().expect("refused").to_string();
+        assert!(e.starts_with(vm::MISSING), "{e}");
+        assert!(again.write("Keylo:b", &inline(b"two"), None, None, &BTreeMap::new()).is_err());
+        assert!(!dir.join("keylo.db").exists(), "no new vault was made");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_emptied_vault_is_missing_too() {
+        let (dir, v) = temp("emptied");
+        v.write("Keylo:a", &inline(b"one"), None, None, &BTreeMap::new()).unwrap();
+        drop(v);
+        remove_db(&dir);
+        std::fs::write(dir.join("keylo.db"), b"").unwrap();
+        let again = SqliteVault::new(dir.join("keylo.db"), Box::new(TestKey));
+        assert_eq!(again.health().unwrap().0, Problem::Missing);
+        assert!(again.read("Keylo:a").is_err());
+        assert_eq!(std::fs::metadata(dir.join("keylo.db")).unwrap().len(), 0, "the empty file wasn't filled in");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_garbage_file_is_damaged_and_never_replaced() {
+        let (dir, v) = temp("garbage");
+        v.write("Keylo:a", &inline(b"one"), None, None, &BTreeMap::new()).unwrap();
+        drop(v);
+        remove_db(&dir);
+        let junk = b"definitely not an SQLite database, but it was keylo.db once".repeat(20);
+        std::fs::write(dir.join("keylo.db"), &junk).unwrap();
+        for with_marker in [true, false] {
+            if !with_marker {
+                vm::remove(&dir.join("keylo.db"));
+            }
+            let again = SqliteVault::new(dir.join("keylo.db"), Box::new(TestKey));
+            assert_eq!(again.health().unwrap().0, Problem::Damaged, "marker: {with_marker}");
+            assert!(again.read("Keylo:a").is_err());
+            assert!(again.write("Keylo:b", &inline(b"two"), None, None, &BTreeMap::new()).is_err());
+            assert_eq!(std::fs::read(dir.join("keylo.db")).unwrap(), junk, "never replaced");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_vault_that_lost_its_key_isnt_given_a_new_one() {
+        let (dir, v) = temp("no-key");
+        v.write("Keylo:a", &inline(b"one"), None, None, &BTreeMap::new()).unwrap();
+        v.delete("Keylo:a").unwrap();
+        drop(v);
+        // Its key rows removed by hand (no secrets left, so the old check alone wouldn't catch it).
+        let raw = Connection::open(dir.join("keylo.db")).unwrap();
+        raw.execute("DELETE FROM meta WHERE key IN ('key', 'protection')", []).unwrap();
+        drop(raw);
+        let again = SqliteVault::new(dir.join("keylo.db"), Box::new(TestKey));
+        assert_eq!(again.health().unwrap().0, Problem::Damaged);
+        let e = again.read("Keylo:a").err().expect("refused").to_string();
+        assert!(e.contains("is damaged: it has no key"), "{e}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn starting_over_keeps_the_old_file_aside() {
+        let (dir, v) = temp("start-over");
+        v.write("Keylo:a", &inline(b"one"), None, None, &BTreeMap::new()).unwrap();
+        // Damage it: garbage over the file (the WAL goes too, as a real loss would take it).
+        v.lock();
+        drop(v);
+        remove_db(&dir);
+        std::fs::write(dir.join("keylo.db"), b"garbage garbage garbage garbage garbage garbage".repeat(10)).unwrap();
+        let again = SqliteVault::new(dir.join("keylo.db"), Box::new(TestKey));
+        assert!(again.health().is_some());
+        let kept = again.start_over().unwrap().expect("kept");
+        assert!(std::fs::read(&kept).unwrap().starts_with(b"garbage"));
+        assert!(kept.file_name().unwrap().to_string_lossy().starts_with("keylo.db.damaged-"));
+        // The next use makes a new, empty vault (and its marker).
+        assert!(again.health().is_none());
+        assert!(again.read("Keylo:a").unwrap().is_none());
+        again.write("Keylo:b", &inline(b"two"), None, None, &BTreeMap::new()).unwrap();
+        assert!(vm::exists(&dir.join("keylo.db")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_new_master_key_isnt_made_while_a_vault_needs_the_old_one() {
+        let (dir, v) = temp("master-key");
+        let db = dir.join("keylo.db");
+        assert!(may_make_master_key(&db, "the Keychain item").is_ok(), "a first run makes one");
+        v.write("Keylo:a", &inline(b"one"), None, None, &BTreeMap::new()).unwrap();
+        let e = may_make_master_key(&db, "the Keychain item").unwrap_err().to_string();
+        assert_eq!(vm::classify(&e), Some(Problem::KeyMissing), "{e}");
+        // After starting over (the old file aside), a new key may be made.
+        v.start_over().unwrap();
+        assert!(may_make_master_key(&db, "the Keychain item").is_ok());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

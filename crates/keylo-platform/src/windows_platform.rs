@@ -57,6 +57,21 @@ pub(crate) fn sweep_session() {
     }
 }
 
+/// What's wrong with the vault, if anything (missing, damaged, changed outside Keylo, key gone).
+pub(crate) fn health() -> Option<(keylo_core::vault_marker::Problem, String)> {
+    VAULT.get()?.health()
+}
+
+/// Moves the vault aside so a new one starts (see [`SqliteVault::start_over`]).
+pub(crate) fn start_over() -> Result<Option<std::path::PathBuf>> {
+    let &v = VAULT.get().ok_or_else(|| Error::msg("Keylo's vault isn't ready."))?;
+    v.start_over()
+}
+
+pub(crate) fn vault_path() -> Option<std::path::PathBuf> {
+    VAULT.get().map(|v| v.path().to_path_buf())
+}
+
 pub(crate) fn has_passphrase() -> Result<bool> {
     match VAULT.get() {
         Some(v) => v.has_passphrase(),

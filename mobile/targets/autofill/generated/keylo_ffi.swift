@@ -1376,6 +1376,14 @@ public protocol VaultProtocol: AnyObject, Sendable {
      */
     func settings()  -> MobileSettings
     
+    /**
+     * Starts a new vault in place of a missing or damaged one: the old file is kept aside as
+     * keylo.db.damaged-<time> (with the files key), never deleted, and a phone that syncs is marked
+     * so its next sync brings its secrets back instead of deleting them anywhere. The next
+     * [`Vault::unlock`] makes the new vault. Returns where the old file went.
+     */
+    func startNewVault() throws  -> String?
+    
     func status()  -> VaultStatus
     
     /**
@@ -2117,6 +2125,20 @@ open func setSettings(settings: MobileSettings)throws   {try rustCallWithError(F
 open func settings() -> MobileSettings  {
     return try!  FfiConverterTypeMobileSettings_lift(try! rustCall() {
     uniffi_keylo_ffi_fn_method_vault_settings(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * Starts a new vault in place of a missing or damaged one: the old file is kept aside as
+     * keylo.db.damaged-<time> (with the files key), never deleted, and a phone that syncs is marked
+     * so its next sync brings its secrets back instead of deleting them anywhere. The next
+     * [`Vault::unlock`] makes the new vault. Returns where the old file went.
+     */
+open func startNewVault()throws  -> String?  {
+    return try  FfiConverterOptionString.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_start_new_vault(
             self.uniffiCloneHandle(),$0
     )
 })
@@ -7617,6 +7639,20 @@ public struct VaultStatus: Equatable, Hashable {
      * How its key is held ("android-keystore", "ios-secure-enclave", "ios-keychain").
      */
     public var protection: String
+    /**
+     * What's wrong with the vault, when something is: the lock screen shows the ways back instead
+     * of "Unlock" or "Create my vault". Found before unlocking (missing, damaged) or by the last
+     * unlock (changed outside Keylo, the phone's key gone).
+     */
+    public var problem: VaultProblem?
+    /**
+     * Keylo's words for the problem.
+     */
+    public var problemMessage: String?
+    /**
+     * This phone was set up to sync: "Restore from sync" can bring its secrets back on the next sync.
+     */
+    public var syncs: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -7626,10 +7662,24 @@ public struct VaultStatus: Equatable, Hashable {
          */exists: Bool, unlocked: Bool, 
         /**
          * How its key is held ("android-keystore", "ios-secure-enclave", "ios-keychain").
-         */protection: String) {
+         */protection: String, 
+        /**
+         * What's wrong with the vault, when something is: the lock screen shows the ways back instead
+         * of "Unlock" or "Create my vault". Found before unlocking (missing, damaged) or by the last
+         * unlock (changed outside Keylo, the phone's key gone).
+         */problem: VaultProblem?, 
+        /**
+         * Keylo's words for the problem.
+         */problemMessage: String?, 
+        /**
+         * This phone was set up to sync: "Restore from sync" can bring its secrets back on the next sync.
+         */syncs: Bool) {
         self.exists = exists
         self.unlocked = unlocked
         self.protection = protection
+        self.problem = problem
+        self.problemMessage = problemMessage
+        self.syncs = syncs
     }
 
     
@@ -7650,7 +7700,10 @@ public struct FfiConverterTypeVaultStatus: FfiConverterRustBuffer {
             try VaultStatus(
                 exists: FfiConverterBool.read(from: &buf), 
                 unlocked: FfiConverterBool.read(from: &buf), 
-                protection: FfiConverterString.read(from: &buf)
+                protection: FfiConverterString.read(from: &buf), 
+                problem: FfiConverterOptionTypeVaultProblem.read(from: &buf), 
+                problemMessage: FfiConverterOptionString.read(from: &buf), 
+                syncs: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -7658,6 +7711,9 @@ public struct FfiConverterTypeVaultStatus: FfiConverterRustBuffer {
         FfiConverterBool.write(value.exists, into: &buf)
         FfiConverterBool.write(value.unlocked, into: &buf)
         FfiConverterString.write(value.protection, into: &buf)
+        FfiConverterOptionTypeVaultProblem.write(value.problem, into: &buf)
+        FfiConverterOptionString.write(value.problemMessage, into: &buf)
+        FfiConverterBool.write(value.syncs, into: &buf)
     }
 }
 
@@ -8158,6 +8214,102 @@ public func FfiConverterTypeSyncFolderError_lower(_ value: SyncFolderError) -> R
     return FfiConverterTypeSyncFolderError.lower(value)
 }
 
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+/**
+ * What's wrong with the vault (see keylo_core::vault_marker).
+ */
+
+public enum VaultProblem: Equatable, Hashable {
+    
+    /**
+     * A vault was made here (its marker says so), but its file is gone or empty.
+     */
+    case missing
+    /**
+     * The file isn't a vault Keylo can open, or lost its key.
+     */
+    case damaged
+    /**
+     * It was changed outside Keylo, so it isn't trusted.
+     */
+    case untrusted
+    /**
+     * The phone's key that opens it is gone or was invalidated (the screen lock was removed, say).
+     */
+    case keyMissing
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension VaultProblem: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeVaultProblem: FfiConverterRustBuffer {
+    typealias SwiftType = VaultProblem
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VaultProblem {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .missing
+        
+        case 2: return .damaged
+        
+        case 3: return .untrusted
+        
+        case 4: return .keyMissing
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: VaultProblem, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .missing:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .damaged:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .untrusted:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .keyMissing:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVaultProblem_lift(_ buf: RustBuffer) throws -> VaultProblem {
+    return try FfiConverterTypeVaultProblem.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVaultProblem_lower(_ value: VaultProblem) -> RustBuffer {
+    return FfiConverterTypeVaultProblem.lower(value)
+}
+
+
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
@@ -8321,6 +8473,30 @@ fileprivate struct FfiConverterOptionTypeSyncStatus: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeSyncStatus.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeVaultProblem: FfiConverterRustBuffer {
+    typealias SwiftType = VaultProblem?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeVaultProblem.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeVaultProblem.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -9276,6 +9452,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_settings() != 34731) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_start_new_vault() != 22326) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_status() != 24797) {

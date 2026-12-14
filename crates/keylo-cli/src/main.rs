@@ -46,6 +46,7 @@ const FLAGS: &[&str] = &[
     "password-stdin", "both", "add-to-claude", "help", "stdio", "ask", "no-ask", "check", "set",
     "sync", "off", "verbose", "allow-clear", "clear", "allow-command-clear", "no-scrub-env", "no-shield-fs", "isolate-fs", "isolate-net", "no-isolate-fs", "no-isolate-net", "reveal",
     "follow", "path", "delete-missing", "restore-missing", "local", "allow-commands", "shortcuts", "rewrite", "restore", "devices", "readers", "alerts", "verify",
+    "new-vault",
 ];
 
 /// De-duplicates rules case-insensitively, keeping first-seen order.
@@ -292,6 +293,7 @@ fn run(argv: &[String]) -> CliResult<i32> {
         "import" => import_cmd(&mut c, &args),
         "backup" | "export" => backup_cmd(&mut c, &args),
         "restore" => restore_cmd(&mut c, &args),
+        "recover" => recover_cmd(&mut c, &args),
         "export-passwords" => export_passwords_cmd(&mut c, &args),
         "link" => vaults::link(&mut c, &args),
         "push" => vaults::push(&mut c, &args),
@@ -3210,6 +3212,57 @@ fn status(c: &Context, args: &Args) -> CliResult<i32> {
     println!("{}  {}", color::dim("Data: "), paths::data_dir().display());
     if let Some(store) = keylo_platform::store_status() {
         println!("{} {store}", color::dim("Store:"));
+    }
+    if let Some((_, problem)) = keylo_platform::vault_health() {
+        println!("{} {problem}", color::red("Vault:"));
+        println!("{}  Run 'keylo recover' to see the ways back.", color::dim("      "));
+    }
+    Ok(0)
+}
+
+/// `keylo recover`: what's wrong with the vault (missing, damaged, changed outside Keylo, its key
+/// gone) and the ways back. `--new-vault` starts a new, empty vault in its place, keeping the old
+/// file aside (never deleting it); a syncing device then restores its secrets on the next sync
+/// instead of deleting them anywhere. Keylo never does that by itself.
+fn recover_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
+    let new_vault = args.flag("new-vault");
+    let yes = args.flag("yes");
+    args.throw_on_unknown(None)?;
+    let Some((kind, message)) = keylo_platform::vault_health() else {
+        info("Keylo's vault opens fine: there's nothing to recover.");
+        return Ok(0);
+    };
+    let syncs = keylo_core::sync::can_restore(&keylo_core::sync::Device::local());
+    if !new_vault {
+        info(&message);
+        info("");
+        info("Ways back:");
+        if syncs {
+            info("  - Restore from sync: 'keylo recover --new-vault', then 'keylo sync'. The new vault gets everything back from your other devices, and nothing is deleted anywhere.");
+        }
+        info("  - Restore from a backup: 'keylo recover --new-vault', then 'keylo restore FILE'.");
+        info("  - Start over: 'keylo recover --new-vault'. The old file is kept aside as keylo.db.damaged-<time>, never deleted.");
+        info("  - Or open the Keylo app, which walks you through these.");
+        info(&format!("More help: {}", keylo_core::vault_marker::HELP_URL));
+        return Ok(match kind {
+            keylo_core::vault_marker::Problem::Missing => 3,
+            _ => 4,
+        });
+    }
+    if !yes && !terminal::confirm("Start a new, empty vault? The old file is kept aside, not deleted.") {
+        info("Nothing was changed.");
+        return Ok(1);
+    }
+    c.mutate_guard("start a new vault (the old one is kept aside)")?;
+    let kept = keylo_platform::start_new_vault()?;
+    match kept {
+        Some(p) => info(&format!("The old vault was kept as {}.", p.display())),
+        None => info("There was no old vault file to keep."),
+    }
+    if syncs {
+        info("Run 'keylo sync' to bring your secrets back from your other devices.");
+    } else {
+        info("Run 'keylo restore FILE' to bring back a backup.");
     }
     Ok(0)
 }

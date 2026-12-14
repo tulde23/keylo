@@ -17,6 +17,7 @@ mod mfa;
 mod panic;
 mod policy;
 mod processes;
+mod recovery;
 mod sandboxes;
 mod security;
 mod sync;
@@ -96,6 +97,11 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
             commands::status,
+            recovery::vault_problem,
+            recovery::start_new_vault,
+            recovery::recover_from_sync,
+            recovery::recover_from_backup,
+            recovery::show_vault_folder,
             commands::unlock,
             commands::lock,
             commands::vault_has_passphrase,

@@ -219,13 +219,17 @@ pub struct Status {
     session_expires: Option<String>,
     /// The vault has a master passphrase and isn't unlocked yet, so nothing can be read.
     vault_locked: bool,
+    /// The vault is missing, damaged, changed outside Keylo, or its key is gone: the recovery screen.
+    vault_problem: Option<crate::recovery::VaultProblem>,
 }
 
 #[tauri::command]
 pub async fn status(state: State<'_, AppState>) -> Res<Status> {
+    // Before the gate: finding out may open the vault (no secret is read), which mustn't hold it.
+    let vault_problem = crate::recovery::problem();
     let g = state.gate.lock().unwrap();
-    let vault_locked = keylo_platform::vault_has_passphrase().unwrap_or(false) && !keylo_platform::unlock_vault(None).unwrap_or(true);
-    Ok(Status { unlocked: g.is_unlocked(), mode: g.mode(), session_expires: g.session_expires_at().map(|t| t.to_rfc3339()), vault_locked })
+    let vault_locked = vault_problem.is_none() && keylo_platform::vault_has_passphrase().unwrap_or(false) && !keylo_platform::unlock_vault(None).unwrap_or(true);
+    Ok(Status { unlocked: g.is_unlocked(), mode: g.mode(), session_expires: g.session_expires_at().map(|t| t.to_rfc3339()), vault_locked, vault_problem })
 }
 
 #[tauri::command]

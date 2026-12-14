@@ -13,6 +13,7 @@ import LinkPanel from "./components/LinkPanel";
 import LockScreen from "./components/LockScreen";
 import MoveDialog, { type MoveSubject } from "./components/MoveDialog";
 import VaultUnlock from "./components/VaultUnlock";
+import VaultRecovery from "./components/VaultRecovery";
 import VaultLoading from "./components/VaultLoading";
 import HomeView, { type View } from "./components/HomeView";
 import SecretDetail from "./components/SecretDetail";
@@ -101,17 +102,28 @@ function Shell() {
   // Just after the first load: the splash stays on top of the app for a moment, fading out.
   const [introLeaving, setIntroLeaving] = useState(false);
 
-  /** Runs a backend call; a "locked" error shows the lock screen, others a toast. */
+  /** A backend error that means the vault itself is in trouble (missing, damaged, its key gone):
+   * the recovery screen instead of a toast over an empty list. True when it was one. */
+  const vaultTrouble = useCallback(async (text: string) => {
+    if (!/Keylo['’]s vault|vault key/i.test(text)) return false;
+    const problem = await api.vaultProblem(text).catch(() => null);
+    if (!problem) return false;
+    setStatus((s) => (s ? { ...s, vaultProblem: problem } : s));
+    return true;
+  }, []);
+
+  /** Runs a backend call; a "locked" error shows the lock screen, a broken vault the recovery
+   * screen, others a toast. */
   const run = useCallback(async <T,>(call: () => Promise<T>): Promise<T | undefined> => {
     try {
       return await call();
     } catch (e) {
       const text = message(e);
       if (text === LOCKED) setStatus((s) => (s ? { ...s, unlocked: false } : s));
-      else toast(text, true);
+      else if (!(await vaultTrouble(text))) toast(text, true);
       return undefined;
     }
-  }, [toast]);
+  }, [toast, vaultTrouble]);
 
   const refresh = useCallback(async () => {
     const [list, uses, cats, audit] = await Promise.all([api.secrets(), api.recent(), api.categories(), api.audit(2000)]);
@@ -249,9 +261,10 @@ function Shell() {
       setDataVersion((v) => v + 1);
       toast("Refreshed.");
     } catch (e) {
-      toast(message(e), true);
+      const text = message(e);
+      if (!(await vaultTrouble(text))) toast(text, true);
     }
-  }, [refresh, toast]);
+  }, [refresh, toast, vaultTrouble]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const mac = /mac/i.test(navigator.platform || navigator.userAgent);
@@ -367,6 +380,9 @@ function Shell() {
   }, [unlockedNow]);
 
   if (!info || !status) return <div className="splash" />;
+  if (status.vaultProblem) {
+    return <VaultRecovery info={info} reason={status.vaultProblem} onDone={async () => setStatus(await api.status())} />;
+  }
   if (status.vaultLocked) {
     return <VaultUnlock info={info} onUnlocked={async () => setStatus(await api.status())} />;
   }

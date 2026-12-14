@@ -13,6 +13,24 @@ time.
 Keylo opens locked. Choose **Unlock** (or press Enter) for your identity check. Keylo locks again
 when your screen locks, and when your session ends.
 
+With a master passphrase, the unlock screen has a **Forgot your passphrase?** link. Nobody can
+recover a forgotten passphrase, but the link shows your ways back: restore from sync or from a
+backup file onto a new vault, or start a new vault. The old vault file is always kept.
+
+### When the vault can't open
+
+If the vault is missing, damaged, was changed outside Keylo, or its key is gone, Keylo shows a
+recovery screen instead of an empty list. It says what happened in plain words and offers:
+
+- **Restore from sync**, when this computer syncs: a new vault that gets everything back from your
+  other devices.
+- **Restore from a backup file**: pick a `.keylo` file and type its password.
+- **Start a new vault**: an empty vault, with a clear warning first.
+- **Show the vault folder**, and a link to the help.
+
+Each choice that replaces the vault keeps the old file as `keylo.db.damaged-<time>` and asks for
+your identity check first. See [When the vault can't open](/docs/reference/troubleshooting/#when-the-vault-cant-open).
+
 ## The top bar
 
 Each tab has an icon. Point at a tab to see what it's for. The same line shows under the page's

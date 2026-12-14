@@ -413,6 +413,14 @@ keylo restore FILE [--overwrite] [--dry-run] [--password-stdin]
 
 Restore a backup (existing secrets skipped unless --overwrite)
 
+### `keylo recover`
+
+```
+keylo recover [--new-vault [--yes]]
+```
+
+When the vault is missing, damaged or its key is gone: what happened and the ways back. --new-vault starts a new, empty vault and keeps the old file aside (never deleted); then 'keylo sync' or 'keylo restore FILE' brings your secrets back
+
 Bulk import and plain-text export live in the Keylo app (behind its identity check), not the CLI.
 
 ## Sync

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { KeyRound, ScanFace } from "lucide-react";
 import { api, message, type AppInfo } from "../api";
+import VaultRecovery, { type RecoveryReason } from "./VaultRecovery";
 
 /** Shown when the vault has a master passphrase and isn't open yet: nothing can be read until it is. */
 export default function VaultUnlock({ info, onUnlocked }: { info: AppInfo; onUnlocked: () => Promise<void> }) {
@@ -8,11 +9,23 @@ export default function VaultUnlock({ info, onUnlocked }: { info: AppInfo; onUnl
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hello, setHello] = useState(false);
+  // "Forgot your passphrase?", or an unlock that found the vault itself in trouble: the ways back.
+  const [recovery, setRecovery] = useState<RecoveryReason | null>(null);
+  const [canSync, setCanSync] = useState(false);
 
   // Offer the biometric unlock (Windows Hello / Touch ID) only when it's set up for this vault.
   useEffect(() => {
     api.vaultHasHello().then(setHello).catch(() => setHello(false));
+    api.syncStatus().then((s) => setCanSync(!!s)).catch(() => setCanSync(false));
   }, []);
+
+  /** An unlock error that means the vault is missing, damaged or its key is gone opens the recovery screen. */
+  const failed = async (err: unknown) => {
+    const text = message(err);
+    const problem = await api.vaultProblem(text).catch(() => null);
+    if (problem) setRecovery(problem);
+    else setError(text);
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -24,7 +37,7 @@ export default function VaultUnlock({ info, onUnlocked }: { info: AppInfo; onUnl
       setPassphrase("");
       await onUnlocked();
     } catch (err) {
-      setError(message(err));
+      await failed(err);
     } finally {
       setBusy(false);
     }
@@ -38,11 +51,16 @@ export default function VaultUnlock({ info, onUnlocked }: { info: AppInfo; onUnl
       await api.vaultUnlockHello();
       await onUnlocked();
     } catch (err) {
-      setError(message(err));
+      await failed(err);
     } finally {
       setBusy(false);
     }
   };
+
+  if (recovery) {
+    return <VaultRecovery info={info} reason={recovery} onDone={onUnlocked}
+      onBack={recovery.kind === "forgot" ? () => setRecovery(null) : undefined} />;
+  }
 
   return (
     <main className="lock-screen">
@@ -63,6 +81,10 @@ export default function VaultUnlock({ info, onUnlocked }: { info: AppInfo; onUnl
           </button>
         )}
         {error && <p className="error-text">{error}</p>}
+        <button className="link-button" type="button" style={{ marginTop: 12 }}
+          onClick={() => setRecovery({ kind: "forgot", canRestoreFromSync: canSync })}>
+          Forgot your passphrase?
+        </button>
         <p className="lock-footer">Encrypted on your devices. Only you see your secrets.<br />Keylo {info.version}</p>
       </div>
     </main>

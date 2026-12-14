@@ -237,6 +237,9 @@ pub struct Report {
     pub activity_received: usize,
     /// Other devices' activity left out because it didn't verify, by device.
     pub activity_problems: Vec<String>,
+    /// Secrets brought back from the sync folder because this device's vault was started over.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub restored: usize,
 }
 
 /// Options for [`sync_with`].
@@ -289,6 +292,11 @@ impl Report {
             1 => "1 change received".to_string(),
             n => format!("{n} changes received"),
         });
+        match self.restored {
+            0 => {}
+            1 => parts.push("1 secret restored".into()),
+            n => parts.push(format!("{n} secrets restored")),
+        }
         match self.sent {
             0 => {}
             1 => parts.push("1 change sent".into()),
@@ -1702,10 +1710,11 @@ pub fn pending_deletions_in(dev: &Device, store: &dyn SyncStore) -> Result<Pendi
     let gone = deleted_here(&mine);
     let synced = synced_count(&state);
     let copies = last_copies(&v.files, &gone);
+    let empty_here = synced > 0 && !gone.is_empty() && !local.keys().any(|k| k.starts_with("secret:"));
     Ok(PendingDeletions {
         count: gone.len(),
         synced,
-        blocked: too_many(gone.len(), synced),
+        blocked: too_many(gone.len(), synced) || empty_here,
         folders: by_folder(&gone, &copies),
         recoverable: copies.len(),
     })
@@ -1743,6 +1752,27 @@ pub fn restore_missing(dev: &Device) -> Result<usize> {
 pub fn restore_missing_in(dev: &Device, store: &dyn SyncStore) -> Result<usize> {
     let config = load_config(dev)?.ok_or_else(not_set_up)?;
     let _lock = SyncLock::take(&dev.data_dir)?;
+    restore_missing_locked(dev, store, &config)
+}
+
+/// Whether this device's sync can bring its secrets back (for the recovery screens): it's set up,
+/// approved, and its sync keys still open.
+pub fn can_restore(dev: &Device) -> bool {
+    matches!(load_config(dev), Ok(Some(_))) && load_trust(dev).ok().and_then(|t| t.content_key()).is_some()
+}
+
+/// Notes that this device's vault was started over (a new, empty vault in place of a lost one): if
+/// it syncs, its next sync brings back what it had from the sync folder, as a joining device does,
+/// and publishes no deletions for what it lost. See [`crate::vault_marker`].
+pub fn note_started_over(dev: &Device) -> Result<()> {
+    if matches!(load_config(dev), Ok(Some(_))) {
+        crate::vault_marker::mark_rejoin(&dev.data_dir)?;
+    }
+    Ok(())
+}
+
+fn restore_missing_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig) -> Result<usize> {
+    let config = config.clone();
     let v = view(dev, store, &config)?;
     let mut state = State::load(dev)?;
     set_links_aside(&mut state, &local_links(dev)?, &config.device_id);
@@ -1788,6 +1818,12 @@ fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &
         .iter()
         .filter(|s| roster.device(&s.id).is_none() && !roster.removed.contains(&s.id) && request_secret(&t, &config.vault, s).is_some())
         .count();
+    // A vault started over here (a lost one replaced by a new, empty one): first bring back what this
+    // device had, from the last synced copies, as a joining device gets everything.
+    let rejoin = crate::vault_marker::rejoin_pending(&dev.data_dir);
+    if rejoin {
+        report.restored = restore_missing_locked(dev, store, config)?;
+    }
     let mut state = State::load(dev)?;
 
     // 1. This device, now, and the moves made here since the last sync. Its links stay out of it:
@@ -1818,6 +1854,11 @@ fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &
     // This device's file as the last sync wrote it: the content each key had then (the merge base).
     let previous = own_previous(store, config, &t, &keys, &scanned);
     keep_unknown_fields(&mut local, &previous, &key);
+    if rejoin {
+        // What couldn't be brought back stays with the other devices: a vault that started over
+        // never deletes anything elsewhere. It's as if this device never had it.
+        state.base.retain(|k, m| !(k.starts_with("secret:") && !m.deleted && !local.contains_key(k)));
+    }
 
     // 2. This device's records: unchanged since the last sync keep their version; changes get a new one.
     let mut mine = local_records(config, &key, &mut state, &local, &notes, &previous);
@@ -1829,7 +1870,9 @@ fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &
     let synced = synced_count(&state);
     let gone = deleted_here(&mine);
     let gone_here = gone.len();
-    let guarded = too_many(gone_here, synced);
+    // An empty vault here while the last sync had secrets: held too, whatever the counts say.
+    let empty_here = synced > 0 && gone_here > 0 && !local.keys().any(|k| k.starts_with("secret:"));
+    let guarded = too_many(gone_here, synced) || empty_here;
     match opts.allow_deletions {
         Some(confirmed) if confirmed != gone_here => {
             if guarded {
@@ -2135,6 +2178,9 @@ fn sync_locked(dev: &Device, store: &dyn SyncStore, config: &SyncConfig, opts: &
         report.errors.extend(crate::relocate::follow_synced_moves(&dev.data_dir, &arrived));
         report.moved = arrived;
     }
+    if rejoin {
+        crate::vault_marker::clear_rejoin(&dev.data_dir);
+    }
     Ok(report)
 }
 
@@ -2153,9 +2199,11 @@ fn digest_matches(key: &[u8], r: &Record) -> bool {
     }
 }
 
-/// More deletions at once than a person makes: more than 5, and more than half.
+/// Deletions that need your confirmation before they reach (or apply from) other devices: more than
+/// a person makes at once (more than 5, and more than half), or every secret there is, however few.
+/// A device whose vault was lost or emptied looks exactly like that, so it's held, never spread.
 fn too_many(deleted: usize, total: usize) -> bool {
-    deleted > 5 && deleted * 2 > total
+    (deleted > 5 && deleted * 2 > total) || (deleted >= 1 && deleted >= total)
 }
 
 /// This device's records for every key it has now or had at the last sync: unchanged ones keep
@@ -3331,6 +3379,114 @@ mod tests {
         assert_eq!(pending_deletions(&a).unwrap().count, 0);
     }
 
+    /// A device whose vault was lost (its secrets gone at once) with only a few synced secrets.
+    fn lose_vault(a: &Device, b: &Device, n: usize) -> Vec<String> {
+        let leaves: Vec<String> = (0..n).map(|i| format!("few{i}")).collect();
+        for l in &leaves {
+            put(a, l, &format!("v-{l}"));
+        }
+        sync(a).unwrap();
+        sync(b).unwrap();
+        for l in &leaves {
+            a.store.delete(&path(l)).unwrap();
+        }
+        leaves
+    }
+
+    #[test]
+    fn a_small_vault_that_was_lost_is_held_not_deleted_everywhere() {
+        for n in 1..=5 {
+            let (a, b, _) = pair();
+            let leaves = lose_vault(&a, &b, n);
+            let e = sync(&a).unwrap_err().to_string();
+            assert!(e.contains("missing on this device") && e.contains("Restore them"), "{n}: {e}");
+            assert_eq!(status(&a).unwrap().unwrap().last.unwrap().pending_deletions, Some(n), "the held-sync banner shows");
+            let p = pending_deletions(&a).unwrap();
+            assert!(p.blocked && p.count == n && p.recoverable == n, "{n}");
+            sync(&b).unwrap();
+            for l in &leaves {
+                assert_eq!(value(&b, l).as_deref(), Some(format!("v-{l}").as_str()), "{n}: not deleted on the other device");
+            }
+            // "Restore them" brings them back, small vault or not.
+            assert_eq!(restore_missing(&a).unwrap(), n);
+            assert_eq!(sync(&a).unwrap().sent, 0);
+            assert_eq!(value(&a, &leaves[0]).as_deref(), Some(format!("v-{}", leaves[0]).as_str()));
+        }
+    }
+
+    #[test]
+    fn deleting_some_of_a_small_vault_still_syncs() {
+        let (a, b, _) = pair();
+        for l in ["x", "y", "z"] {
+            put(&a, l, l);
+        }
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        a.store.delete(&path("x")).unwrap();
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        assert_eq!(value(&b, "x"), None);
+        assert_eq!(value(&b, "y").as_deref(), Some("y"));
+        // Deleting the last ones is every synced secret: that asks first, then goes through.
+        a.store.delete(&path("y")).unwrap();
+        a.store.delete(&path("z")).unwrap();
+        assert!(sync(&a).is_err());
+        let r = sync_with(&a, &SyncOptions { allow_deletions: Some(2), via: Some("test".into()) }).unwrap();
+        assert_eq!(r.deleted_everywhere, 2);
+        sync(&b).unwrap();
+        assert_eq!(value(&b, "z"), None);
+    }
+
+    #[test]
+    fn a_vault_started_over_restores_from_sync_and_deletes_nothing() {
+        let (a, b, _) = pair();
+        let leaves = lose_vault(&a, &b, 3);
+        // Something only the other device has now, too.
+        put(&b, "from-laptop", "l");
+        sync(&b).unwrap();
+        note_started_over(&a).unwrap();
+        assert!(crate::vault_marker::rejoin_pending(&a.data_dir));
+        let r = sync(&a).unwrap();
+        assert_eq!(r.restored, 3);
+        assert!(r.summary().contains("3 secrets restored"), "{}", r.summary());
+        assert!(!crate::vault_marker::rejoin_pending(&a.data_dir), "cleared once it synced");
+        for l in &leaves {
+            assert_eq!(value(&a, l).as_deref(), Some(format!("v-{l}").as_str()));
+        }
+        assert_eq!(value(&a, "from-laptop").as_deref(), Some("l"));
+        sync(&b).unwrap();
+        for l in &leaves {
+            assert!(value(&b, l).is_some(), "nothing was deleted on the other device");
+        }
+    }
+
+    #[test]
+    fn a_vault_started_over_without_its_own_file_still_deletes_nothing() {
+        let (a, b, f) = pair();
+        let leaves = lose_vault(&a, &b, 2);
+        // The sync folder lost this device's own file too: the copies come from the other device's.
+        fs::remove_file(device_path(&f, &id_of(&a))).unwrap();
+        note_started_over(&a).unwrap();
+        let r = sync(&a).unwrap();
+        assert!(r.deleted_everywhere == 0);
+        sync(&b).unwrap();
+        for l in &leaves {
+            assert!(value(&b, l).is_some(), "the other device keeps {l}");
+        }
+        // And they arrive here from the other device.
+        sync(&a).unwrap();
+        for l in &leaves {
+            assert!(value(&a, l).is_some(), "{l} came back from the other device");
+        }
+    }
+
+    #[test]
+    fn note_started_over_only_marks_a_syncing_device() {
+        let a = device();
+        note_started_over(&a).unwrap();
+        assert!(!crate::vault_marker::rejoin_pending(&a.data_dir));
+    }
+
     #[test]
     fn missing_secrets_can_be_restored_from_the_sync_folder() {
         let (a, b, _) = pair();
@@ -4070,6 +4226,8 @@ mod tests {
     fn an_older_copy_of_a_device_file_put_back_is_refused() {
         let (a, b, f) = pair();
         put(&a, "api", "v1");
+        // Another secret stays, so deleting "api" isn't every synced secret (that would ask first).
+        put(&a, "keep", "k");
         sync(&a).unwrap();
         sync(&b).unwrap();
         let old = fs::read(device_path(&f, &id_of(&a))).unwrap();
@@ -4937,6 +5095,25 @@ mod bad_actor {
         publish_as(&b, &f, tombstones(&b, &leaves, false));
         let e = sync(&a).unwrap_err().to_string();
         assert!(e.contains("would delete 8"), "{e}");
+        for l in &leaves {
+            assert_eq!(value(&a, l).as_deref(), Some("v"));
+        }
+    }
+
+    // A device that lost a small vault (an older Keylo, or a forged file) publishes deletions of
+    // every secret: held on the receiving device too, however few they are.
+    #[test]
+    fn deletions_of_every_secret_here_are_held_however_few() {
+        let (a, b, f) = pair();
+        let leaves: Vec<String> = (0..3).map(|i| format!("s{i}")).collect();
+        for l in &leaves {
+            put(&a, l, "v");
+        }
+        sync(&a).unwrap();
+        sync(&b).unwrap();
+        publish_as(&b, &f, tombstones(&b, &leaves, false));
+        let e = sync(&a).unwrap_err().to_string();
+        assert!(e.contains("would delete 3"), "{e}");
         for l in &leaves {
             assert_eq!(value(&a, l).as_deref(), Some("v"));
         }

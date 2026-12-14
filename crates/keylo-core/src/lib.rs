@@ -79,6 +79,7 @@ pub mod totp;
 pub mod two_factor;
 pub mod types;
 pub mod updates;
+pub mod vault_marker;
 pub mod version;
 pub mod visibility;
 

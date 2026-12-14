@@ -737,6 +737,11 @@ const DEFINITIONS = {
       ret: FfiType.RustBuffer,
       hasRustCallStatus: true,
     },
+    "uniffi_keylo_ffi_fn_method_vault_start_new_vault": {
+      args: [FfiType.Handle],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
     "uniffi_keylo_ffi_fn_method_vault_status": {
       args: [FfiType.Handle],
       ret: FfiType.RustBuffer,
@@ -1302,6 +1307,11 @@ const DEFINITIONS = {
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
     },
+    "uniffi_keylo_ffi_checksum_method_vault_start_new_vault": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
     "uniffi_keylo_ffi_checksum_method_vault_status": {
       args: [],
       ret: FfiType.UInt16,
@@ -1687,6 +1697,7 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_fn_method_vault_set_sync_location(uniffiSelf: bigint, location: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_keylo_ffi_fn_method_vault_set_tags(uniffiSelf: bigint, name: Uint8Array, tags: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_settings(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_start_new_vault(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_status(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_sync_approve(uniffiSelf: bigint, deviceId: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_sync_backup_password(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
@@ -1800,6 +1811,7 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_checksum_method_vault_set_sync_location(): number;
     uniffi_keylo_ffi_checksum_method_vault_set_tags(): number;
     uniffi_keylo_ffi_checksum_method_vault_settings(): number;
+    uniffi_keylo_ffi_checksum_method_vault_start_new_vault(): number;
     uniffi_keylo_ffi_checksum_method_vault_status(): number;
     uniffi_keylo_ffi_checksum_method_vault_sync_approve(): number;
     uniffi_keylo_ffi_checksum_method_vault_sync_backup_password(): number;

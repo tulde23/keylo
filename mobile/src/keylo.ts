@@ -4,7 +4,7 @@
  */
 import * as LocalAuthentication from 'expo-local-authentication';
 import { AppState, Linking, Platform } from 'react-native';
-import { KeyError, KeyloError, KeyloError_Tags, Vault, type PlatformKeys } from 'keylo-rn';
+import { KeyError, KeyloError, KeyloError_Tags, Vault, VaultProblem, type PlatformKeys } from 'keylo-rn';
 
 import KeyloKeys from '../modules/keylo-keys';
 
@@ -284,6 +284,17 @@ export async function unlockVault(reason: string): Promise<AuthResult> {
   } finally {
     KeyloKeys.endSession?.();
   }
+}
+
+/**
+ * Starts a new vault in place of a missing or damaged one. The old file is kept aside (never
+ * deleted), and a phone that synced is marked so its next sync brings everything back. When the
+ * phone's key is gone or invalidated, that key is deleted first, so the new vault gets a fresh one.
+ * Returns where the old file was kept. The next unlock makes the new vault.
+ */
+export function startNewVault(problem: VaultProblem | undefined): string | undefined {
+  if (problem === VaultProblem.KeyMissing) KeyloKeys.resetKey?.();
+  return getVault().startNewVault() ?? undefined;
 }
 
 export function lockVault(): void {

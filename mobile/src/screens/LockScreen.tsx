@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Platform, StyleSheet, Text, View } from 'react-native';
+import { AppState, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { VaultProblem, type VaultStatus } from 'keylo-rn';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { KeyloMark, SPLASH_MARK_SIZE } from '../brand/KeyloMark';
 import { useIntro } from '../brand/Intro';
-import { biometricsOnly, getVault, hasScreenLock, openScreenLockSettings, SCREEN_LOCK_HELP, unlockVault, whenActive } from '../keylo';
+import { showAlert } from '../Dialog';
+import { biometricsOnly, errorText, getVault, hasScreenLock, openScreenLockSettings, SCREEN_LOCK_HELP, startNewVault, unlockVault, whenActive } from '../keylo';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
 import { Button } from '../ui';
@@ -18,10 +20,36 @@ const PROTECTION: Record<string, string> = {
   'ios-keychain': "Its key is held in this device's Keychain, behind your passcode.",
 };
 
+/** What happened, in plain words, for each way a vault can be lost. */
+const PROBLEM: Record<VaultProblem, { title: string; body: string }> = {
+  [VaultProblem.Missing]: {
+    title: 'Your vault is missing',
+    body: "Keylo's vault on this device is gone. It was here before, so Keylo won't quietly start an empty one in its place.",
+  },
+  [VaultProblem.Damaged]: {
+    title: 'Your vault is damaged',
+    body: "Keylo's vault on this device is damaged and can't be opened. Keylo won't replace it on its own.",
+  },
+  [VaultProblem.Untrusted]: {
+    title: "Your vault isn't trusted",
+    body: "Keylo's vault on this device was changed outside Keylo, so Keylo won't open it.",
+  },
+  [VaultProblem.KeyMissing]: {
+    title: "This device's key is gone",
+    body: Platform.OS === 'ios'
+      ? "The key that opens Keylo's vault is gone from this device. This happens when the passcode is turned off, or with Require biometrics on, when Face ID or Touch ID changes."
+      : "The key that opens Keylo's vault no longer works. This happens when the screen lock is removed, or with Require biometrics on, when a fingerprint or face is added.",
+  },
+};
+
+const TROUBLESHOOTING = 'https://keylo.dev/docs/troubleshooting/';
+
+type Recovery = 'sync' | 'backup' | 'new';
+
 export default function LockScreen() {
   const t = useTheme();
   const session = useSession();
-  const [status] = useState(() => getVault().status());
+  const [status, setStatus] = useState<VaultStatus>(() => getVault().status());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   // No screen lock: say so up front, with the way to set one, and look again on coming back.
@@ -63,18 +91,59 @@ export default function LockScreen() {
     }
     if (mine !== attempt.current) return;
     setBusy(false);
+    // A vault that couldn't open (changed outside Keylo, the key gone) shows the ways back.
+    const now = getVault().status();
+    if (now.problem !== undefined) {
+      setStatus(now);
+      return;
+    }
     if (r.needsScreenLock) setLocked(false);
     else if (!r.canceled) setError(r.message);
   }, [session, status.exists]);
 
+  // A new vault in place of the lost one, then where the secrets come back from.
+  const [recovering, setRecovering] = useState<Recovery>();
+  const recover = useCallback(async (how: Recovery) => {
+    setError(undefined);
+    setRecovering(how);
+    try {
+      startNewVault(status.problem);
+    } catch (e) {
+      setRecovering(undefined);
+      setError(errorText(e));
+      return;
+    }
+    setStatus(getVault().status());
+    await whenActive();
+    const r = await unlockVault('Set up Keylo on this device');
+    setRecovering(undefined);
+    if (r.ok) {
+      session.markUnlocked(how === 'new', how === 'sync' ? 'Sync' : how === 'backup' ? 'Backup' : undefined);
+      return;
+    }
+    if (r.needsScreenLock) setLocked(false);
+    else if (!r.canceled) setError(r.message);
+  }, [session, status.problem]);
+  const confirmRecover = useCallback((how: Recovery) => {
+    const what = how === 'sync'
+      ? 'Keylo starts a new vault on this device and brings your secrets back with sync.'
+      : how === 'backup'
+        ? 'Keylo starts a new vault on this device, then you choose the backup file to restore.'
+        : 'Keylo starts a new, empty vault on this device.';
+    showAlert('Start a new vault?', `${what} The old vault file is kept aside, not deleted.`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Continue', style: how === 'new' ? 'destructive' : 'default', onPress: () => void recover(how) },
+    ]);
+  }, [recover]);
+
   // An existing vault asks at once, as a password manager should: as soon as the cold-start intro
   // has finished or been skipped, never during it, and only once Keylo is in front.
   useEffect(() => {
-    if (status.exists && locked && intro.done && active && !tried.current) {
+    if (status.exists && status.problem === undefined && locked && intro.done && active && !tried.current) {
       tried.current = true;
       void unlock();
     }
-  }, [status.exists, locked, intro.done, active, unlock]);
+  }, [status.exists, status.problem, locked, intro.done, active, unlock]);
 
   // Tell the intro where this mark is, so its lift lands on it.
   const { setLandingMark } = intro;
@@ -82,6 +151,43 @@ export default function LockScreen() {
     mark.current?.measureInWindow((x, y, width, height) => setLandingMark({ x, y, width, height }));
   }, [setLandingMark]);
   useEffect(() => () => setLandingMark(undefined), [setLandingMark]);
+
+  const problem = status.problem !== undefined ? PROBLEM[status.problem] : undefined;
+  if (problem) {
+    return (
+      <SafeAreaView style={[styles.root, { backgroundColor: t.bg }]}>
+        <ScrollView contentContainerStyle={styles.recovery}>
+          <View ref={mark} style={styles.logo} onLayout={onMarkLayout} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <KeyloMark size={MARK_SIZE} />
+          </View>
+          <Text style={[styles.heading, { color: t.text }]} accessibilityRole="header">{problem.title}</Text>
+          <Text style={[styles.body, { color: t.muted }]}>{problem.body}</Text>
+          <Text style={[styles.body, { color: t.muted }]}>
+            If you sync or kept a backup, you can get your secrets back. Whatever you choose, the old file is kept aside, never deleted.
+          </Text>
+          {!locked && (
+            <Text style={[styles.error, { color: t.danger }]} accessibilityLiveRegion="polite">{SCREEN_LOCK_HELP}</Text>
+          )}
+          {!!error && (
+            <Text style={[styles.error, { color: t.danger }]} accessibilityLiveRegion="polite">{error}</Text>
+          )}
+          <View style={styles.choices}>
+            <Button testID="recover-sync" title="Restore from sync" icon="sync" busy={recovering === 'sync'} onPress={() => confirmRecover('sync')} />
+            <Text style={[styles.note, { color: t.muted }]}>
+              {status.syncs
+                ? 'This device synced before: its next sync brings everything back from your other devices.'
+                : 'Join sync again with a code from Keylo on your computer.'}
+            </Text>
+            <Button testID="recover-backup" kind="secondary" title="Restore from a backup file" icon="backup" busy={recovering === 'backup'} onPress={() => confirmRecover('backup')} />
+            <Button testID="recover-new" kind="danger" title="Start a new vault" icon="add" busy={recovering === 'new'} onPress={() => confirmRecover('new')} />
+            <Pressable accessibilityRole="link" hitSlop={8} onPress={() => void Linking.openURL(TROUBLESHOOTING)}>
+              <Text style={[styles.link, { color: t.accent }]}>What happened, and what to do</Text>
+            </Pressable>
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
 
   const how = biometricsOnly()
     ? Platform.OS === 'ios' ? 'Face ID or Touch ID' : 'your fingerprint or face'
@@ -131,4 +237,8 @@ const styles = StyleSheet.create({
   // On an iPad, the button keeps a phone-like width instead of stretching across the screen.
   bottom: { paddingBottom: 16, gap: 12, width: '100%', maxWidth: 480, alignSelf: 'center' },
   note: { fontSize: 13, textAlign: 'center' },
+  recovery: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: 12, paddingVertical: 24 },
+  heading: { fontSize: 24, fontWeight: '700', textAlign: 'center' },
+  choices: { gap: 12, width: '100%', maxWidth: 480, marginTop: 12 },
+  link: { fontSize: 15, textAlign: 'center', marginTop: 4 },
 });

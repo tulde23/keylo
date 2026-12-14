@@ -154,6 +154,58 @@ pub fn store_status() -> Option<String> {
     None
 }
 
+/// What's wrong with this computer's vault, if anything, for the recovery screens and the CLI:
+/// missing (it existed, its file is gone), damaged, changed outside Keylo, or its key gone. None when
+/// it's fine, brand new, or locked behind a passphrase. See [`keylo_core::vault_marker`].
+pub fn vault_health() -> Option<(keylo_core::vault_marker::Problem, String)> {
+    #[cfg(windows)]
+    return windows_platform::health();
+    #[cfg(target_os = "macos")]
+    return macos::health();
+    #[cfg(target_os = "linux")]
+    return linux::health();
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    None
+}
+
+/// The vault file in use (for "Show the vault folder").
+pub fn vault_path() -> Option<std::path::PathBuf> {
+    #[cfg(windows)]
+    return windows_platform::vault_path();
+    #[cfg(target_os = "macos")]
+    return macos::vault_path();
+    #[cfg(target_os = "linux")]
+    return linux::vault_path();
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    None
+}
+
+/// Starts a new vault in place of a lost or damaged one: locks, moves the old file aside as
+/// `keylo.db.damaged-<time>` (never deleting it), and, when this device syncs, marks it so the next
+/// sync restores its secrets instead of deleting them anywhere. The next use makes the new vault.
+/// Returns where the old file went.
+pub fn start_new_vault() -> keylo_core::Result<Option<std::path::PathBuf>> {
+    lock_store();
+    let moved = start_over_here()?;
+    keylo_core::sync::note_started_over(&keylo_core::sync::Device::local())?;
+    let kept = moved.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "(nothing to keep)".into());
+    keylo_core::diag::warn("vault", format!("started a new vault; the old one was kept as {kept}"));
+    Ok(moved)
+}
+
+/// Moves this OS's vault aside (see [`start_new_vault`]). On a phone the app uses
+/// [`mobile::MobileVault::start_over`] instead.
+fn start_over_here() -> keylo_core::Result<Option<std::path::PathBuf>> {
+    #[cfg(windows)]
+    return windows_platform::start_over();
+    #[cfg(target_os = "macos")]
+    return macos::start_over();
+    #[cfg(target_os = "linux")]
+    return linux::start_over();
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    keylo_core::bail!("Starting a new vault isn't available here.")
+}
+
 /// Whether the vault is unlocked with a master passphrase (Windows/macOS). False where there's none.
 pub fn vault_has_passphrase() -> keylo_core::Result<bool> {
     #[cfg(windows)]

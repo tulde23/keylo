@@ -97,7 +97,7 @@ fn choose_store(data_dir: &Path, file: &FileVault) -> std::result::Result<StoreK
     if file.exists() && !has_graphic_access() {
         return Ok(StoreKind::File);
     }
-    if data_dir.join("keylo.db").exists() {
+    if data_dir.join("keylo.db").exists() || keylo_core::vault_marker::exists(&data_dir.join("keylo.db")) {
         return Ok(StoreKind::Keychain);
     }
     // Fresh: the Keychain in a desktop session, else the passphrase vault.
@@ -228,6 +228,8 @@ fn master_key(store: &KeychainStore) -> Result<Zeroizing<Vec<u8>>> {
     if let Some(existing) = store.read(ITEM)?.filter(|c| c.blob.len() == 32) {
         return Ok(existing.blob);
     }
+    // Gone while a vault sealed under it is still here: a new key would never open that vault.
+    crate::sqlite_vault::may_make_master_key(&paths::data_dir().join("keylo.db"), "the Keychain item (keylo-master-key)")?;
     let key = unix::random_key();
     store.write(ITEM, &key, None, Some("Keylo's key for its encrypted local files. Deleting it makes those files unreadable."), &BTreeMap::new())?;
     Ok(key)
@@ -450,6 +452,30 @@ pub(crate) fn set_passphrase(current: Option<&str>, new: Option<&str>) -> Result
         );
     }
     vault().set_passphrase(current, new)
+}
+
+/// What's wrong with the vault in use, if anything.
+pub(crate) fn health() -> Option<(keylo_core::vault_marker::Problem, String)> {
+    match file_vault() {
+        Some(v) => v.health(),
+        None if kind().is_some() => vault().health(),
+        None => None,
+    }
+}
+
+/// Moves the vault in use aside so a new one starts.
+pub(crate) fn start_over() -> Result<Option<std::path::PathBuf>> {
+    match file_vault() {
+        Some(v) => v.start_over(),
+        None => vault().start_over(),
+    }
+}
+
+pub(crate) fn vault_path() -> Option<std::path::PathBuf> {
+    match file_vault() {
+        Some(v) => Some(v.path().to_path_buf()),
+        None => Some(vault().path().to_path_buf()),
+    }
 }
 
 /// Where secrets are kept, with its state, for `keylo status`.

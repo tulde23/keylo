@@ -3609,6 +3609,55 @@ const FfiConverterTypeTypeDraft = (() => {
     return new FFIConverter();
 })();
 
+/**
+ * What's wrong with the vault (see keylo_core::vault_marker).
+ */
+export enum VaultProblem {
+    /**
+     * A vault was made here (its marker says so), but its file is gone or empty.
+     */
+    Missing,
+    /**
+     * The file isn't a vault Keylo can open, or lost its key.
+     */
+    Damaged,
+    /**
+     * It was changed outside Keylo, so it isn't trusted.
+     */
+    Untrusted,
+    /**
+     * The phone's key that opens it is gone or was invalidated (the screen lock was removed, say).
+     */
+    KeyMissing
+}
+
+const FfiConverterTypeVaultProblem = (() => {
+    type TypeName = VaultProblem;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            switch (c.readI32()) {
+                case 1: return VaultProblem.Missing;
+                case 2: return VaultProblem.Damaged;
+                case 3: return VaultProblem.Untrusted;
+                case 4: return VaultProblem.KeyMissing;
+                default: throw new UniffiInternalError.UnexpectedEnumCase();
+            }
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            switch (value) {
+                case VaultProblem.Missing: return c.writeI32(1);
+                case VaultProblem.Damaged: return c.writeI32(2);
+                case VaultProblem.Untrusted: return c.writeI32(3);
+                case VaultProblem.KeyMissing: return c.writeI32(4);
+            }
+        }
+        allocationSize(value: TypeName): number {
+            return 4;
+        }
+    }
+    return new FFIConverter();
+})();
+
 export type VaultStatus = {
     /**
      * A vault has been made on this phone.
@@ -3618,7 +3667,21 @@ export type VaultStatus = {
     /**
      * How its key is held ("android-keystore", "ios-secure-enclave", "ios-keychain").
      */
-    protection: string
+    protection: string,
+    /**
+     * What's wrong with the vault, when something is: the lock screen shows the ways back instead
+     * of "Unlock" or "Create my vault". Found before unlocking (missing, damaged) or by the last
+     * unlock (changed outside Keylo, the phone's key gone).
+     */
+    problem?: VaultProblem,
+    /**
+     * Keylo's words for the problem.
+     */
+    problemMessage?: string,
+    /**
+     * This phone was set up to sync: "Restore from sync" can bring its secrets back on the next sync.
+     */
+    syncs: boolean
 }
 
 /**
@@ -3644,18 +3707,27 @@ const FfiConverterTypeVaultStatus = (() => {
             return {
                 exists: FfiConverterBool.readFromCursor(c), 
                 unlocked: FfiConverterBool.readFromCursor(c), 
-                protection: FfiConverterString.readFromCursor(c)
+                protection: FfiConverterString.readFromCursor(c), 
+                problem: FfiConverterOptionalTypeVaultProblem.readFromCursor(c), 
+                problemMessage: FfiConverterOptionalString.readFromCursor(c), 
+                syncs: FfiConverterBool.readFromCursor(c)
             };
         }
         writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             FfiConverterBool.writeIntoCursor(value.exists, c);
             FfiConverterBool.writeIntoCursor(value.unlocked, c);
             FfiConverterString.writeIntoCursor(value.protection, c);
+            FfiConverterOptionalTypeVaultProblem.writeIntoCursor(value.problem, c);
+            FfiConverterOptionalString.writeIntoCursor(value.problemMessage, c);
+            FfiConverterBool.writeIntoCursor(value.syncs, c);
         }
         allocationSize(value: TypeName): number {
             return FfiConverterBool.allocationSize(value.exists) +
              FfiConverterBool.allocationSize(value.unlocked) +
-             FfiConverterString.allocationSize(value.protection);
+             FfiConverterString.allocationSize(value.protection) +
+             FfiConverterOptionalTypeVaultProblem.allocationSize(value.problem) +
+             FfiConverterOptionalString.allocationSize(value.problemMessage) +
+             FfiConverterBool.allocationSize(value.syncs);
             
         }
     };
@@ -5407,6 +5479,13 @@ export interface VaultLike {
  * was chosen; light or dark is this phone's own.
  */
     settings(): MobileSettings;
+/**
+ * Starts a new vault in place of a missing or damaged one: the old file is kept aside as
+ * keylo.db.damaged-<time> (with the files key), never deleted, and a phone that syncs is marked
+ * so its next sync brings its secrets back instead of deleting them anywhere. The next
+ * [`Vault::unlock`] makes the new vault. Returns where the old file went.
+ */
+    startNewVault() /*throws*/: string | undefined;
     status(): VaultStatus;
 /**
  * Approves a device asking to join (one this phone can check: `can_approve`): puts it on the
@@ -7063,6 +7142,29 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     }
     
+/**
+ * Starts a new vault in place of a missing or damaged one: the old file is kept aside as
+ * keylo.db.damaged-<time> (with the files key), never deleted, and a phone that syncs is marked
+ * so its next sync brings its secrets back instead of deleting them anywhere. The next
+ * [`Vault::unlock`] makes the new vault. Returns where the old file went.
+ */
+    startNewVault(): string | undefined /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_start_new_vault(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterOptionalString.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
     status(): VaultStatus {
     const __rb: Uint8Array = uniffiCaller.rustCall(
             /*caller:*/ (callStatus) => {
@@ -7678,6 +7780,9 @@ const FfiConverterSequenceTypeSyncDevice = new FfiConverterArray(FfiConverterTyp
 // FfiConverter for Array<TypeFieldDraft>
 const FfiConverterSequenceTypeTypeFieldDraft = new FfiConverterArray(FfiConverterTypeTypeFieldDraft);
 
+// FfiConverter for VaultProblem | undefined
+const FfiConverterOptionalTypeVaultProblem = new FfiConverterOptional(FfiConverterTypeVaultProblem);
+
 // FfiConverter for Array<SyncFileInfo>
 const FfiConverterSequenceTypeSyncFileInfo = new FfiConverterArray(FfiConverterTypeSyncFileInfo);
 
@@ -8012,6 +8117,9 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_settings() !== 34731) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_settings");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_start_new_vault() !== 22326) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_start_new_vault");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_status() !== 24797) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_status");
     }
@@ -8156,6 +8264,7 @@ export default Object.freeze({
     FfiConverterTypeTypeDraft,
     FfiConverterTypeTypeFieldDraft,
     FfiConverterTypeVault,
+    FfiConverterTypeVaultProblem,
     FfiConverterTypeVaultStatus,
     FfiConverterTypeWebsiteToAdd,
   }

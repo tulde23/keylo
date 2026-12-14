@@ -45,6 +45,26 @@ export interface Status {
   sessionExpires: string | null;
   /** The vault has a master passphrase and isn't open yet, so nothing can be read. */
   vaultLocked: boolean;
+  /** The vault is missing, damaged, changed outside Keylo, or its key is gone: the recovery screen. */
+  vaultProblem?: VaultProblem | null;
+}
+
+/** What's wrong with the vault (keylo-core/src/vault_marker.rs). */
+export interface VaultProblem {
+  kind: "missing" | "damaged" | "untrusted" | "keyMissing";
+  /** Keylo's own words for it. */
+  message: string;
+  /** The vault file. */
+  file?: string | null;
+  /** Sync is set up here and can bring the secrets back. */
+  canRestoreFromSync: boolean;
+}
+
+/** What starting over did. */
+export interface StartedOver {
+  keptAs: string | null;
+  restored: number;
+  summary: string | null;
 }
 
 /** Every setting a security profile level sets (keylo-core/src/profile.rs). */
@@ -1269,6 +1289,11 @@ export const api = {
   syncForget: (id: string) => invoke<SyncReport>("sync_forget", { id }),
   syncLeave: () => invoke<void>("sync_leave"),
   status: () => invoke<Status>("status"),
+  vaultProblem: (message?: string) => invoke<VaultProblem | null>("vault_problem", { message: message ?? null }),
+  startNewVault: () => invoke<StartedOver>("start_new_vault"),
+  recoverFromSync: () => invoke<StartedOver>("recover_from_sync"),
+  recoverFromBackup: (path: string, password: string) => invoke<RestoreResult>("recover_from_backup", { path, password }),
+  showVaultFolder: () => invoke<void>("show_vault_folder"),
   unlock: () => invoke<void>("unlock"),
   vaultHasPassphrase: () => invoke<boolean>("vault_has_passphrase"),
   vaultUnlock: (passphrase: string) => invoke<void>("vault_unlock", { passphrase }),

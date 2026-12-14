@@ -88,6 +88,17 @@ against.
 
 On mobile, the vault key is held in memory only while Keylo is unlocked. The key that wraps it
 never leaves the secure hardware. Removing the device's screen lock makes the Android key unusable.
+For everything that can lose the key, and how to get back, see
+[Things that lose your vault's key](/docs/reference/troubleshooting/#things-that-lose-your-vaults-key).
+
+Keylo also keeps a marker beside the vault (`keylo.db.marker`): the vault's file name, how its key is
+protected and when it was first seen, with an HMAC under a key derived from the vault key. Nothing
+in it is secret. If the marker says a vault existed and the file is missing or empty, Keylo reports
+the vault as missing and makes no new one. If the OS key is missing while a vault sealed under it
+exists, Keylo reports the key as missing and makes no new key. A new vault starts only when you
+choose it, and the old file is renamed `keylo.db.damaged-<time>`, never deleted. Any marker counts,
+even one that doesn't verify, so changing it can only make Keylo ask first, and deleting it brings
+back the first-run behavior. Neither loses data.
 
 When Keylo goes to the background, the native side schedules the lock for the chosen lock time:
 a timer and an inexact `AlarmManager` alarm on Android (so the key is dropped even if Android pauses
@@ -223,7 +234,11 @@ the key and only drops the passphrase wrap.
 With a passphrase set, you can turn on **Unlock with Windows Hello** or **Unlock with Touch ID**. The
 vault key is wrapped a second way, under a key the gesture releases from the TPM (Windows Hello's
 `KeyCredentialManager`) or the Secure Enclave. The private key never leaves the chip. The passphrase
-stays your recovery key: a reset PIN or a new machine loses only the shortcut, never the vault.
+stays the way in when that shortcut is lost: a reset Windows Hello PIN, a cleared TPM or a new
+fingerprint loses only the shortcut, never the vault. The passphrase doesn't replace the operating
+system's key, though. The vault key is still wrapped by your account (DPAPI, the Keychain, the
+keyring), so if that key is lost, the passphrase alone can't open the vault. See
+[Things that lose your vault's key](/docs/reference/troubleshooting/#things-that-lose-your-vaults-key).
 
 On Windows with a TPM 2.0, that key also mixes in a random 32-byte secret sealed to the TPM. It's a
 TPM sealed data object under the storage root key, encrypted and integrity-protected with keys

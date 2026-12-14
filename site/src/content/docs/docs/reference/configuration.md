@@ -25,14 +25,17 @@ Which types are [app only](/docs/app-only/) by default is set in **Settings → 
 
 On Windows and macOS you can add a master passphrase on top of your computer account. Then the vault
 can't be opened, even by a program running as you, until you type it. You can then unlock with
-**Windows Hello** or **Touch ID** instead of typing it, and the passphrase stays your recovery key.
+**Windows Hello** or **Touch ID** instead of typing it. The passphrase still works if that shortcut
+stops working (a reset PIN, a cleared TPM). It can't help if your computer account's own key is lost:
+see [Things that lose your vault's key](/docs/reference/troubleshooting/#things-that-lose-your-vaults-key).
 
 - **App:** **Settings → Passphrase & unlock**.
 - **Terminal:** `keylo passphrase set`, `change` or `remove`. `keylo unlock` and `keylo lock` open
   and close the vault.
 
 :::danger
-If you forget the passphrase, the vault can't be opened. Keep a [backup](/docs/import-export-backup/#backups).
+If you forget the passphrase, the vault can't be opened. Keep a [backup](/docs/import-export-backup/#backups)
+or use [sync](/docs/sync/). The unlock screen's **Forgot your passphrase?** link shows the ways back.
 :::
 
 ## Environment variables
@@ -63,6 +66,8 @@ The main files:
 | File | Holds |
 |---|---|
 | `keylo.db` | The vault: values and details, all encrypted |
+| `keylo.db.marker`, `vault.db.marker` | A note that a vault exists here (no secrets), so a lost vault is reported instead of replaced. See [When the vault can't open](/docs/reference/troubleshooting/#when-the-vault-cant-open) |
+| `keylo.db.damaged-*` | An old vault kept aside when you started a new one |
 | `vault.db`, `store.txt` | Linux without a keyring, or macOS over SSH: the passphrase-protected vault file, and which store is in use |
 | `config.json` | Settings, access keys (as hashes), apps Keylo starts and vault provider settings |
 | `categories.json` | Folders: icons, colors, descriptions and rules |

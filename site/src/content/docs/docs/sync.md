@@ -247,9 +247,16 @@ The mobile app shows a banner too, and **Settings → Sync conflicts**. For each
 
 ## When many secrets are deleted at once
 
-Deleting a secret deletes it on every device. But a sync that would delete more than half of your
-secrets (and more than five) is **held**, because that's what a reset or broken device looks like.
-The app says how many secrets were deleted on this device and aren't synced, and offers:
+Deleting a secret deletes it on every device. But some syncs are **held**, because they look like a
+reset or broken device rather than something you did:
+
+- a sync that would delete more than half of your secrets (and more than five);
+- a sync that would delete **every** secret this device had synced, even just one or two;
+- a sync from a device whose vault is empty while its last sync had secrets.
+
+A device that lost its vault never deletes your secrets on your other devices. The same holds the
+other way: if another device's changes would delete all of this device's secrets, this device holds
+too. The app says how many secrets are missing on this device and aren't synced, and offers:
 
 - **Review and delete everywhere…**: check the list and confirm, and they're deleted on every
   device. Keylo saves a backup of them first.
@@ -257,6 +264,11 @@ The app says how many secrets were deleted on this device and aren't synced, and
 
 The mobile app shows the same choices. From a terminal: `keylo sync --delete-missing` or
 `keylo sync --restore-missing`.
+
+If a device's vault is lost or damaged, its recovery screen offers **Restore from sync**. Keylo
+starts a new vault there and, on the next sync, brings back everything that device had from the sync
+folder, the way a new device gets everything when it joins. It publishes no deletions. See
+[When the vault can't open](/docs/reference/troubleshooting/#when-the-vault-cant-open).
 
 When you confirm a large deletion on one device, each of your other devices also saves a backup of
 those secrets before it deletes them. Only a deletion you confirmed gets this far: an unconfirmed

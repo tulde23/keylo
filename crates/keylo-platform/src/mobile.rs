@@ -195,6 +195,30 @@ impl MobileVault {
         crate::sqlite_vault::is_set_up(&self.0.dir.join("keylo.db"))
     }
 
+    /// What's wrong with the vault before unlocking, if anything: missing (it was made here, and its
+    /// file is gone or empty) or damaged (not a vault, or its key gone). Problems found only by opening
+    /// it (changed outside Keylo, the phone's key invalidated) come from [`MobileVault::unlock`].
+    pub fn health(&self) -> Option<(keylo_core::vault_marker::Problem, String)> {
+        self.0.vault.health_quietly()
+    }
+
+    /// Starts a new vault in place of a lost or damaged one: locks, moves keylo.db (and its journal)
+    /// aside as `keylo.db.damaged-<time>` and the files key as `files-key.bin.damaged-<time>`, never
+    /// deleting them, and marks a syncing phone so its next sync restores rather than deletes. The
+    /// next [`MobileVault::unlock`] makes the new vault. Returns where the old vault file went.
+    pub fn start_over(&self) -> Result<Option<PathBuf>> {
+        self.lock();
+        let moved = self.0.vault.start_over()?;
+        let files = self.0.dir.join(FILES_KEY_FILE);
+        if files.exists() {
+            let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
+            std::fs::rename(&files, self.0.dir.join(format!("{FILES_KEY_FILE}.damaged-{stamp}")))?;
+        }
+        let dev = keylo_core::sync::Device { data_dir: self.0.dir.clone(), store: keylo_core::store::SecretStore::new(Some(&self.0.dir), None) };
+        keylo_core::sync::note_started_over(&dev)?;
+        Ok(moved)
+    }
+
     /// How the vault's key is held ("android-keystore", …).
     pub fn protection(&self) -> &'static str {
         self.0.os_key.kind

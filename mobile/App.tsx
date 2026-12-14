@@ -66,7 +66,7 @@ function useLink(): [LinkTarget | undefined, () => void] {
 
 function Main() {
   const t = useTheme();
-  const { unlocked, revision, changed, justCreated } = useSession();
+  const { unlocked, revision, changed, justCreated, opening, opened } = useSession();
   const [navReady, setNavReady] = useState(false);
   const [link, clearLink] = useLink();
 
@@ -113,6 +113,13 @@ function Main() {
       clearLink();
     }
   }, [unlocked, navReady, link, clearLink]);
+  // A new vault in place of a lost one: open where the secrets come back from (Sync or Backup).
+  useEffect(() => {
+    if (unlocked && navReady && opening && nav.isReady()) {
+      nav.navigate(opening);
+      opened();
+    }
+  }, [unlocked, navReady, opening, opened]);
   useEffect(() => {
     if (!unlocked) setNavReady(false);
   }, [unlocked]);

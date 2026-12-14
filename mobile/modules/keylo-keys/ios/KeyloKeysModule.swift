@@ -110,6 +110,12 @@ public class KeyloKeysModule: Module {
       return true
     }
 
+    /// A new vault replaces one whose key is gone: delete the key so the next wrap makes a fresh one.
+    Function("resetKey") { () -> Bool in
+      self.key.resetKey()
+      return true
+    }
+
     Function("wrap") { (plain: String) throws -> String in
       guard let data = Data(base64Encoded: plain) else { throw KeyFailedException("Bad input.") }
       do { return try self.key.wrap(data).base64EncodedString() } catch let e as KeyloKeyError { throw KeyloKeysModule.exception(e) }

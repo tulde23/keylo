@@ -172,6 +172,18 @@ class KeyloKeysModule : Module() {
       true
     }
 
+    /**
+     * Starting a new vault in place of one whose key is gone: deletes the key in use (and any key a
+     * change left pending), so the next wrap makes a fresh one. An invalidated key stays in the
+     * Keystore otherwise, and every new vault would fail on it. Only for a vault being replaced.
+     */
+    Function("resetKey") {
+      pendingSlot?.let { deleteKey(it) }
+      pendingSlot = null
+      deleteKey(currentSlot())
+      true
+    }
+
     /** Copies `text` marked sensitive; clears it after `seconds` if it's still Keylo's. */
     Function("copySecret") { text: String, seconds: Int ->
       val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager

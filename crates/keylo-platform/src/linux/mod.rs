@@ -86,6 +86,11 @@ fn choose_store(data_dir: &Path) -> std::result::Result<StoreKind, String> {
     if crate::file_vault::own_vault_exists(data_dir) {
         return Ok(StoreKind::File);
     }
+    // A keyring vault that was here and is gone stays the store, so its loss is reported rather than
+    // met with a new passphrase vault.
+    if keylo_core::vault_marker::exists(&data_dir.join("keylo.db")) {
+        return Ok(StoreKind::Keyring);
+    }
     Ok(if SecretServiceStore::probe().is_ok() { StoreKind::Keyring } else { StoreKind::File })
 }
 
@@ -182,6 +187,8 @@ fn keyring_master_key() -> Result<Zeroizing<Vec<u8>>> {
     if let Some(existing) = store.read(ITEM)?.filter(|c| c.blob.len() == 32) {
         return Ok(existing.blob);
     }
+    // Gone while a vault sealed under it is still here: a new key would never open that vault.
+    crate::sqlite_vault::may_make_master_key(&paths::data_dir().join("keylo.db"), "the keyring item (keylo-master-key)")?;
     let key = unix::random_key();
     store.write(ITEM, &key, None, Some("Keylo's key for its encrypted local files. Deleting it makes those files unreadable."), &BTreeMap::new())?;
     Ok(key)
@@ -340,6 +347,32 @@ pub(crate) fn lock_store() {
 }
 
 /// "Store: ..." for `keylo status`.
+/// What's wrong with the vault in use, if anything.
+pub(crate) fn health() -> Option<(keylo_core::vault_marker::Problem, String)> {
+    let shared = INSTALLED.get()?;
+    match shared.kind().ok()? {
+        StoreKind::Keyring => shared.keyring_vault.sqlite.health(),
+        StoreKind::File => shared.vault.health(),
+    }
+}
+
+/// Moves the vault in use aside so a new one starts.
+pub(crate) fn start_over() -> Result<Option<std::path::PathBuf>> {
+    let shared = INSTALLED.get().ok_or_else(|| Error::msg("Keylo's vault isn't ready."))?;
+    match shared.kind()? {
+        StoreKind::Keyring => shared.keyring_vault.sqlite.start_over(),
+        StoreKind::File => shared.vault.start_over(),
+    }
+}
+
+pub(crate) fn vault_path() -> Option<std::path::PathBuf> {
+    let shared = INSTALLED.get()?;
+    Some(match shared.kind().ok()? {
+        StoreKind::Keyring => shared.keyring_vault.sqlite.path().to_path_buf(),
+        StoreKind::File => shared.vault.path().to_path_buf(),
+    })
+}
+
 pub(crate) fn store_status() -> Option<String> {
     let shared = INSTALLED.get()?;
     Some(match shared.kind() {

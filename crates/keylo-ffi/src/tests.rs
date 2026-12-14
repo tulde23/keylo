@@ -198,8 +198,58 @@ fn a_phone_vault_end_to_end() {
 
     phone_sync(&vault, &dir);
     phone_starts_sync(&vault, &dir);
+    lost_vault(&vault, &dir, &authed);
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A vault that goes missing or is damaged is never replaced by itself: the status says what's
+/// wrong, unlocking refuses, and only "Start a new vault" makes a new one (keeping the old file).
+fn lost_vault(vault: &Vault, dir: &std::path::Path, authed: &AtomicBool) {
+    use std::fs;
+    authed.store(true, Ordering::SeqCst);
+    vault.unlock().unwrap();
+    let st = vault.status();
+    assert!(st.exists && st.problem.is_none());
+    assert!(dir.join("keylo.db.marker").is_file(), "an opened vault leaves its marker");
+    vault.lock();
+
+    // Deleted (with its journal): missing, not a new vault.
+    for f in ["keylo.db", "keylo.db-wal", "keylo.db-shm"] {
+        let _ = fs::remove_file(dir.join(f));
+    }
+    let st = vault.status();
+    assert!(!st.exists && st.problem == Some(VaultProblem::Missing), "{st:?}");
+    assert!(st.problem_message.as_deref().unwrap().contains("Keylo's vault is missing"));
+    assert!(vault.unlock().is_err());
+    assert!(!dir.join("keylo.db").exists(), "unlocking didn't make a new vault");
+
+    // Emptied to 0 bytes: missing too, and the empty file isn't filled in.
+    fs::write(dir.join("keylo.db"), b"").unwrap();
+    assert_eq!(vault.status().problem, Some(VaultProblem::Missing));
+    assert!(vault.unlock().is_err());
+    assert_eq!(fs::metadata(dir.join("keylo.db")).unwrap().len(), 0);
+
+    // Garbage: damaged, never replaced (with or without the marker).
+    fs::write(dir.join("keylo.db"), b"this is not a vault at all, just some bytes that used to be one").unwrap();
+    assert_eq!(vault.status().problem, Some(VaultProblem::Damaged));
+    assert!(vault.unlock().is_err());
+    let marker = fs::read(dir.join("keylo.db.marker")).unwrap();
+    fs::remove_file(dir.join("keylo.db.marker")).unwrap();
+    assert_eq!(vault.status().problem, Some(VaultProblem::Damaged), "a garbage file is damaged even without a marker");
+    assert!(vault.unlock().is_err());
+    assert!(fs::read(dir.join("keylo.db")).unwrap().starts_with(b"this is not a vault"));
+    fs::write(dir.join("keylo.db.marker"), marker).unwrap();
+
+    // Start a new vault: the old file is kept aside, and the next unlock makes a new one.
+    let kept = vault.start_new_vault().unwrap().expect("the damaged file was kept");
+    assert!(fs::read(&kept).unwrap().starts_with(b"this is not a vault"));
+    assert!(kept.contains("keylo.db.damaged-"));
+    let st = vault.status();
+    assert!(!st.exists && st.problem.is_none() && !st.unlocked);
+    vault.unlock().unwrap();
+    assert!(vault.status().exists && vault.list().unwrap().is_empty());
+    assert!(dir.join("keylo.db.marker").is_file());
 }
 
 /// The app's sync folder, as a foreign implementation: here a folder on disk, read and written

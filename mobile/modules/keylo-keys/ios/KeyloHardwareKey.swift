@@ -98,6 +98,14 @@ final class KeyloHardwareKey {
     deleteKey(slot)
   }
 
+  /// Starting a new vault in place of one whose key is gone: deletes the key in use (and any pending
+  /// one), so the next wrap makes a fresh key. Only for a vault being replaced.
+  func resetKey() {
+    if let slot = pendingSlot { deleteKey(slot) }
+    pendingSlot = nil
+    deleteKey(currentSlot)
+  }
+
   private func deleteKey(_ slot: Int) {
     SecItemDelete(scoped([kSecClass as String: kSecClassKey, kSecAttrApplicationTag as String: tag(slot)]) as CFDictionary)
     SecItemDelete(scoped([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service(slot)]) as CFDictionary)

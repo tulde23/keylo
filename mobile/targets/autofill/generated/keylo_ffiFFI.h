@@ -456,6 +456,11 @@ void uniffi_keylo_ffi_fn_method_vault_set_settings(uint64_t ptr, RustBuffer sett
 RustBuffer uniffi_keylo_ffi_fn_method_vault_settings(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_START_NEW_VAULT
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_START_NEW_VAULT
+RustBuffer uniffi_keylo_ffi_fn_method_vault_start_new_vault(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_STATUS
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_STATUS
 RustBuffer uniffi_keylo_ffi_fn_method_vault_status(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -1326,6 +1331,12 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_set_settings(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SETTINGS
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SETTINGS
 uint16_t uniffi_keylo_ffi_checksum_method_vault_settings(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_START_NEW_VAULT
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_START_NEW_VAULT
+uint16_t uniffi_keylo_ffi_checksum_method_vault_start_new_vault(void
     
 );
 #endif

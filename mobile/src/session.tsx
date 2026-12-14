@@ -16,8 +16,12 @@ interface Session {
   settings: MobileSettings;
   /** True right after this device's vault was created, until setup is finished or skipped. */
   justCreated: boolean;
-  /** `created`: the vault was just made (so the first-run setup shows). */
-  markUnlocked(created?: boolean): void;
+  /** `created`: the vault was just made (so the first-run setup shows). `open`: a screen to open
+   *  once unlocked (the recovery choices: Sync to bring secrets back, Backup to restore a file). */
+  markUnlocked(created?: boolean, open?: 'Sync' | 'Backup'): void;
+  /** The screen markUnlocked asked to open, until it's opened. */
+  opening?: 'Sync' | 'Backup';
+  opened(): void;
   setupDone(): void;
   lock(): void;
   changed(): void;
@@ -35,6 +39,7 @@ export function SessionProvider({ children, autoLock = true }: { children: React
   const [unlocked, setUnlocked] = useState(() => getVault().status().unlocked);
   const [revision, setRevision] = useState(0);
   const [justCreated, setJustCreated] = useState(false);
+  const [opening, setOpening] = useState<'Sync' | 'Backup'>();
   const [settings, setSettings] = useState<MobileSettings>(() => getVault().settings());
   const leftAt = useRef<number | undefined>(undefined);
 
@@ -101,7 +106,9 @@ export function SessionProvider({ children, autoLock = true }: { children: React
       revision,
       settings,
       justCreated,
-      markUnlocked: (created?: boolean) => { if (created) setJustCreated(true); setUnlocked(true); },
+      markUnlocked: (created?: boolean, open?: 'Sync' | 'Backup') => { if (created) setJustCreated(true); setOpening(open); setUnlocked(true); },
+      opening,
+      opened: () => setOpening(undefined),
       setupDone: () => setJustCreated(false),
       lock,
       changed: () => setRevision((r) => r + 1),
@@ -110,7 +117,7 @@ export function SessionProvider({ children, autoLock = true }: { children: React
         setSettings(s);
       },
     }),
-    [unlocked, revision, settings, lock, justCreated],
+    [unlocked, revision, settings, lock, justCreated, opening],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

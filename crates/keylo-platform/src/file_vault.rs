@@ -123,6 +123,10 @@ impl FileVault {
         let kek = Slot::default();
         let carried = Slot::default();
         let db = SqliteVault::single_file(path.clone(), Box::new(PassphraseKey { kek: kek.clone(), carried: carried.clone() }));
+        // This machine's own vault keeps a marker, so losing its file is reported rather than met with a
+        // new vault; a published copy (replaced on every publish) doesn't.
+        let published = path.file_name().is_some_and(|n| n.to_string_lossy().starts_with("headless-vault"));
+        let db = if published { db } else { db.with_marker() };
         FileVault { cache_name: format!("keylo:vault-kek:{}", &digest[..16]), path, legacy, kek, carried, db }
     }
 
@@ -133,6 +137,26 @@ impl FileVault {
     /// Whether there's a vault here (or an earlier version's, still to move in).
     pub fn exists(&self) -> bool {
         self.path.is_file() || self.legacy.is_file()
+    }
+
+    /// Whether this vault existed here (its marker says so) but its file is gone or empty now.
+    pub fn is_missing(&self) -> bool {
+        !self.is_published() && !self.legacy.is_file() && keylo_core::vault_marker::vault_missing(&self.path)
+    }
+
+    /// What's wrong with the vault, if anything (see [`SqliteVault::health`]).
+    pub fn health(&self) -> Option<(keylo_core::vault_marker::Problem, String)> {
+        if self.legacy.is_file() {
+            return None;
+        }
+        self.db.health()
+    }
+
+    /// Starts over: forgets the key and moves the vault file aside (see [`SqliteVault::start_over`]).
+    /// The next command asks for a passphrase for a new vault.
+    pub fn start_over(&self) -> Result<Option<PathBuf>> {
+        self.lock();
+        self.db.start_over()
     }
 
     /// Whether this is a published headless vault rather than a vault of its own.
@@ -189,6 +213,9 @@ impl FileVault {
 
     /// Unlocks with `passphrase`; fails when it's wrong. An earlier version's vault is moved in here.
     pub fn unlock(&self, passphrase: &str) -> Result<()> {
+        if self.is_missing() {
+            return Err(keylo_core::vault_marker::missing_error(&self.path));
+        }
         if !self.path.is_file() {
             if self.legacy.is_file() {
                 return self.move_in(passphrase);
@@ -217,6 +244,10 @@ impl FileVault {
 
     /// Creates an empty vault protected by `passphrase`.
     pub fn create(&self, passphrase: &str) -> Result<()> {
+        // A vault that was here and is gone isn't replaced without being asked ('keylo recover').
+        if self.is_missing() {
+            return Err(keylo_core::vault_marker::missing_error(&self.path));
+        }
         if self.exists() {
             bail!("A Keylo vault already exists at {}.", self.path.display());
         }
@@ -327,6 +358,9 @@ impl FileVault {
             return Ok(());
         }
         let can_prompt = CAN_PROMPT_ON_TERMINAL.load(Ordering::Relaxed) && terminal_available();
+        if self.is_missing() {
+            return Err(keylo_core::vault_marker::missing_error(&self.path));
+        }
         if !self.exists() {
             if let Some(p) = environment_passphrase()? {
                 if let Some(weak) = keylo_core::backup::check_password(&p) {
@@ -527,7 +561,8 @@ fn present(db: &Path) -> bool {
 
 /// Whether this machine has a passphrase vault of its own in `dir`.
 pub(crate) fn own_vault_exists(dir: &Path) -> bool {
-    present(&dir.join(OWN_VAULT_FILE))
+    // One that's gone but remembered still decides the store, so its loss is reported.
+    present(&dir.join(OWN_VAULT_FILE)) || keylo_core::vault_marker::exists(&dir.join(OWN_VAULT_FILE))
 }
 
 /// The passphrase vault this machine's file store opens, in `dir`: its own vault, or, when there's
@@ -536,7 +571,7 @@ pub(crate) fn own_vault_exists(dir: &Path) -> bool {
 /// uses it as its store.
 pub(crate) fn store_file(dir: &Path) -> PathBuf {
     let own = dir.join(OWN_VAULT_FILE);
-    if !present(&own) && headless_vault_exists(dir) {
+    if !present(&own) && !keylo_core::vault_marker::exists(&own) && headless_vault_exists(dir) {
         dir.join(HEADLESS_VAULT_FILE)
     } else {
         own
@@ -677,7 +712,8 @@ mod tests {
         again.lock();
 
         // One self-contained file: no WAL beside it, and nothing readable in it.
-        let names: Vec<String> = fs::read_dir(&dir).unwrap().map(|f| f.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        // (Its marker sits beside it: it says a vault was here, nothing more.)
+        let names: Vec<String> = fs::read_dir(&dir).unwrap().map(|f| f.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| !n.ends_with(".marker")).collect();
         assert_eq!(names, [OWN_VAULT_FILE], "{names:?}");
         let all = bytes_in(&dir);
         for needle in [&b"value-1"[..], b"octocat", b"Keylo:", b"certs/big"] {
@@ -832,6 +868,36 @@ mod tests {
         fs::remove_file(dir.join(LEGACY_OWN_VAULT_FILE)).unwrap();
         FileVault::new(dir.join(OWN_VAULT_FILE)).create("another passphrase!").unwrap();
         assert_eq!(store_file(&dir), dir.join(OWN_VAULT_FILE));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_lost_passphrase_vault_is_reported_not_replaced() {
+        let dir = temp("lost");
+        let v = FileVault::new(dir.join(OWN_VAULT_FILE));
+        v.create("correct horse battery").unwrap();
+        v.write("Keylo:a", b"A", None, None, &BTreeMap::new()).unwrap();
+        v.lock();
+        assert!(keylo_core::vault_marker::exists(&dir.join(OWN_VAULT_FILE)));
+        fs::remove_file(dir.join(OWN_VAULT_FILE)).unwrap();
+        // It stays the store, reported missing; no new vault, even with a passphrase at hand.
+        assert!(own_vault_exists(&dir));
+        assert_eq!(store_file(&dir), dir.join(OWN_VAULT_FILE));
+        let again = FileVault::new(dir.join(OWN_VAULT_FILE));
+        assert!(again.is_missing());
+        assert_eq!(again.health().unwrap().0, keylo_core::vault_marker::Problem::Missing);
+        let e = again.create("another passphrase!").unwrap_err().to_string();
+        assert!(e.starts_with(keylo_core::vault_marker::MISSING), "{e}");
+        assert!(again.unlock("correct horse battery").is_err());
+        assert!(!dir.join(OWN_VAULT_FILE).exists());
+        // Starting over clears the way for a new one.
+        again.start_over().unwrap();
+        assert!(!again.is_missing());
+        again.create("another passphrase!").unwrap();
+        // A published copy keeps no marker (it's replaced on every publish).
+        let published = FileVault::new(dir.join(HEADLESS_VAULT_FILE));
+        published.create("published passphrase!").unwrap();
+        assert!(!keylo_core::vault_marker::exists(&dir.join(HEADLESS_VAULT_FILE)));
         let _ = fs::remove_dir_all(&dir);
     }
 }

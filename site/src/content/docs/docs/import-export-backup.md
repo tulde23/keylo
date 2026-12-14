@@ -144,3 +144,20 @@ than Keylo.
 
 A backup is your recovery kit if you forget your master passphrase or lose a computer. If you
 [sync](/docs/sync/), your other devices are a second copy.
+
+### Restore onto a fresh vault
+
+If your vault is missing, damaged, or you can't unlock it, Keylo's recovery screen does this for
+you. Choose **Restore from a backup file**, pick the file and type its password. Keylo checks the
+password first. Then it keeps the old vault file aside (as `keylo.db.damaged-<time>`), starts a new
+vault and restores the backup into it. On the desktop unlock screen, **Forgot your passphrase?**
+leads to the same choice. On a phone, the lock screen offers it.
+
+From a terminal:
+
+```bash
+keylo recover --new-vault        # keeps the old file aside, starts a new vault
+keylo restore ~/keylo-2026-12-04.keylo
+```
+
+See [When the vault can't open](/docs/reference/troubleshooting/#when-the-vault-cant-open).

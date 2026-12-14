@@ -503,9 +503,22 @@ holds even if someone knows your passcode.
 - It needs a fingerprint or face already set up. On Android, it needs Android 11 or later and a
   fingerprint or face your phone rates as strong.
 - **The catch:** if you add or remove a fingerprint or face, or biometrics stop working, Keylo on
-  this device can't be opened again, not even by you. To get back in, delete the app, install it
-  again, and bring your secrets back from a [backup file](#back-up-and-restore) or by
-  [syncing](#sync-your-devices) with your other devices. Make a backup before you turn it on.
+  this device can't be opened again, not even by you. The lock screen then offers the
+  [ways back](#if-your-vault-cant-open): bring your secrets back from a backup file or by syncing
+  with your other devices. Make a backup before you turn it on.
+
+### If your vault can't open
+
+If the vault is missing, damaged, or this phone's key is gone (for example, the screen lock was
+removed), the lock screen says so instead of offering **Create my vault**. It offers:
+
+- **Restore from sync**: a new vault that gets your secrets back from your other devices. If this
+  phone already synced, it happens on the next sync. Otherwise, join again with a code.
+- **Restore from a backup file**: a new vault, then pick your backup.
+- **Start a new vault**: an empty vault.
+
+The old vault file is kept on the phone as `keylo.db.damaged-<time>`, never deleted. See
+[When the vault can't open](/docs/reference/troubleshooting/#when-the-vault-cant-open).
 
 ## How it protects your secrets
 

@@ -281,7 +281,43 @@ pub struct VaultStatus {
     pub unlocked: bool,
     /// How its key is held ("android-keystore", "ios-secure-enclave", "ios-keychain").
     pub protection: String,
+    /// What's wrong with the vault, when something is: the lock screen shows the ways back instead
+    /// of "Unlock" or "Create my vault". Found before unlocking (missing, damaged) or by the last
+    /// unlock (changed outside Keylo, the phone's key gone).
+    pub problem: Option<VaultProblem>,
+    /// Keylo's words for the problem.
+    pub problem_message: Option<String>,
+    /// This phone was set up to sync: "Restore from sync" can bring its secrets back on the next sync.
+    pub syncs: bool,
 }
+
+/// What's wrong with the vault (see keylo_core::vault_marker).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum VaultProblem {
+    /// A vault was made here (its marker says so), but its file is gone or empty.
+    Missing,
+    /// The file isn't a vault Keylo can open, or lost its key.
+    Damaged,
+    /// It was changed outside Keylo, so it isn't trusted.
+    Untrusted,
+    /// The phone's key that opens it is gone or was invalidated (the screen lock was removed, say).
+    KeyMissing,
+}
+
+impl From<keylo_core::vault_marker::Problem> for VaultProblem {
+    fn from(p: keylo_core::vault_marker::Problem) -> Self {
+        use keylo_core::vault_marker::Problem as P;
+        match p {
+            P::Missing => VaultProblem::Missing,
+            P::Damaged => VaultProblem::Damaged,
+            P::Untrusted => VaultProblem::Untrusted,
+            P::KeyMissing => VaultProblem::KeyMissing,
+        }
+    }
+}
+
+/// The problem the last unlock ran into, until an unlock works or a new vault is started.
+static LAST_PROBLEM: Mutex<Option<(VaultProblem, String)>> = Mutex::new(None);
 
 /// A security profile chosen on another device that this phone hasn't applied or set aside yet.
 #[derive(Debug, Clone, uniffi::Record)]
@@ -388,7 +424,31 @@ impl Vault {
 
     pub fn status(&self) -> VaultStatus {
         let i = installed();
-        VaultStatus { exists: i.vault.exists(), unlocked: UNLOCKED.load(Ordering::SeqCst), protection: i.vault.protection().to_string() }
+        let problem = i.vault.health().map(|(p, m)| (VaultProblem::from(p), m)).or_else(|| LAST_PROBLEM.lock().unwrap().clone());
+        VaultStatus {
+            exists: i.vault.exists(),
+            unlocked: UNLOCKED.load(Ordering::SeqCst),
+            protection: i.vault.protection().to_string(),
+            problem: problem.as_ref().map(|(p, _)| *p),
+            problem_message: problem.map(|(_, m)| m),
+            syncs: keylo_core::sync::config(&keylo_core::sync::Device { data_dir: i.dir.clone(), store: SecretStore::new(Some(&i.dir), None) })
+                .ok()
+                .flatten()
+                .is_some(),
+        }
+    }
+
+    /// Starts a new vault in place of a missing or damaged one: the old file is kept aside as
+    /// keylo.db.damaged-<time> (with the files key), never deleted, and a phone that syncs is marked
+    /// so its next sync brings its secrets back instead of deleting them anywhere. The next
+    /// [`Vault::unlock`] makes the new vault. Returns where the old file went.
+    pub fn start_new_vault(&self) -> Result<Option<String>> {
+        let _g = GATE.lock().unwrap();
+        let i = installed();
+        UNLOCKED.store(false, Ordering::SeqCst);
+        let kept = i.vault.start_over()?;
+        *LAST_PROBLEM.lock().unwrap() = None;
+        Ok(kept.map(|p| p.display().to_string()))
     }
 
     /// Unlocks with the hardware key, making the vault the first time. Call right after the app has
@@ -397,10 +457,20 @@ impl Vault {
         let _g = GATE.lock().unwrap();
         let i = installed();
         *KEY_REFUSAL.lock().unwrap() = None;
-        i.vault.unlock().map_err(|e| match (KEY_REFUSAL.lock().unwrap().take(), e) {
-            (Some(message), _) | (None, CoreError::AccessDenied(message)) => KeyloError::KeyUnavailable { message },
-            (None, other) => other.into(),
-        })?;
+        i.vault
+            .unlock()
+            .map_err(|e| match (KEY_REFUSAL.lock().unwrap().take(), e) {
+                (Some(message), _) | (None, CoreError::AccessDenied(message)) => KeyloError::KeyUnavailable { message },
+                (None, other) => other.into(),
+            })
+            .inspect_err(|e| {
+                // A vault that can't open (rather than a canceled check) shows the ways back.
+                let message = e.to_string();
+                if let Some(p) = keylo_core::vault_marker::classify(&message) {
+                    *LAST_PROBLEM.lock().unwrap() = Some((p.into(), message));
+                }
+            })?;
+        *LAST_PROBLEM.lock().unwrap() = None;
         UNLOCKED.store(true, Ordering::SeqCst);
         Ok(())
     }
