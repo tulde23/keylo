@@ -8,7 +8,7 @@ import { authenticate, copySecret, errorText, getVault, isLockedError } from '..
 import type { Routes } from '../navigation';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
-import { Button, Group, IconButton, Row, SecretIcon, SwitchRow, TotpRing } from '../ui';
+import { Button, Group, IconButton, Row, SecretIcon, SwitchRow, TextButton, TotpRing, type IconName } from '../ui';
 import { showAlert } from '../Dialog';
 import StylePicker from '../StylePicker';
 import TagEditor from '../TagEditor';
@@ -16,10 +16,22 @@ import { dateLabel } from '../dates';
 
 const MASK = '••••••••••';
 
+/** A secret's page on a phone (and on a tablet, when opened from Check passwords or Conflicts). */
 export default function DetailScreen() {
-  const t = useTheme();
-  const nav = useNavigation<NativeStackNavigationProp<Routes, 'Detail'>>();
   const { name } = useRoute<RouteProp<Routes, 'Detail'>>().params;
+  return <SecretView name={name} />;
+}
+
+/** In a pane beside or over the list (a tablet), not a screen of its own: its own buttons, labeled. */
+export interface PaneProps {
+  onClose: () => void;
+  onDeleted: () => void;
+}
+
+/** A secret's details: a screen on a phone, or with `pane`, the details pane on a tablet. */
+export function SecretView({ name, pane }: { name: string; pane?: PaneProps }) {
+  const t = useTheme();
+  const nav = useNavigation<NativeStackNavigationProp<Routes>>();
   const session = useSession();
   const [detail, setDetail] = useState<SecretDetail>();
   const [revealed, setRevealed] = useState<Record<string, string>>({});
@@ -76,6 +88,7 @@ export default function DetailScreen() {
   }, [name, pinned, fail, session]);
 
   useLayoutEffect(() => {
+    if (pane) return; // the pane has its own buttons; the screen's header is the list's
     nav.setOptions({
       title: detail?.summary.title ?? '',
       headerRight: () => (
@@ -87,7 +100,7 @@ export default function DetailScreen() {
         </View>
       ),
     });
-  }, [nav, detail, name, t.accent, t.muted, pinned, togglePin]);
+  }, [nav, pane, detail, name, t.accent, t.muted, pinned, togglePin]);
 
   useEffect(() => {
     if (!toast) return;
@@ -151,7 +164,8 @@ export default function DetailScreen() {
           try {
             getVault().delete_(name);
             session.changed();
-            nav.goBack();
+            if (pane) pane.onDeleted();
+            else nav.goBack();
           } catch (e) {
             fail(e);
           }
@@ -210,14 +224,27 @@ export default function DetailScreen() {
     }
   };
 
-  if (!detail) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
+  /** A field's button: an icon on a phone, as before; words in a tablet's pane, where there's no hover to name it. */
+  const act = (icon: IconName, text: string, label: string, onPress: () => void, color: string) =>
+    pane ? <TextButton title={text} label={label} onPress={onPress} /> : <IconButton name={icon} label={label} onPress={onPress} color={color} />;
+
+  if (!detail) return <View style={{ flex: 1, backgroundColor: 'transparent' }} />;
   const s = detail.summary;
   const shown = detail.fields.filter((f) => f.isSet && f.def.kind !== FieldKind.Image);
   const photos = photoRows(detail.fields.filter((f) => f.isSet && f.def.kind === FieldKind.Image));
 
   return (
-    <View style={{ flex: 1, backgroundColor: t.bg }}>
+    <View style={{ flex: 1, backgroundColor: 'transparent' }}>
       <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
+        {pane && (
+          <View style={styles.paneBar}>
+            <TextButton title="Edit" icon="edit" primary onPress={() => nav.navigate('Edit', { name })} testID="pane-edit" />
+            <TextButton title={pinned ? 'Unpin' : 'Pin'} icon={pinned ? 'unpin' : 'pin'} onPress={togglePin} testID="pane-pin" />
+            <TextButton title="Delete" icon="trash" danger onPress={remove} testID="pane-delete" />
+            <View style={{ flex: 1 }} />
+            <IconButton name="close" label="Close details" onPress={pane.onClose} color={t.muted} />
+          </View>
+        )}
         <View style={styles.head}>
           <Pressable accessibilityRole="button" accessibilityLabel="Change its icon and color" onPress={() => setStyling(true)} hitSlop={6}>
             <SecretIcon icon={s.icon} color={s.color} size={56} />
@@ -233,7 +260,7 @@ export default function DetailScreen() {
           {shown.map((f, i) => (
             <View key={f.def.id} style={[styles.field, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border }]}>
               {f.def.kind === FieldKind.Totp ? (
-                <TotpField name={name} field={f} onCopy={(code) => copy(f, code)} onError={fail} />
+                <TotpField name={name} field={f} onCopy={(code) => copy(f, code)} onError={fail} words={!!pane} />
               ) : (
                 <>
                   <View style={{ flex: 1 }}>
@@ -245,8 +272,8 @@ export default function DetailScreen() {
                       {f.def.secret ? (revealed[f.def.id] ?? MASK) : f.value}
                     </Text>
                   </View>
-                  {f.def.secret && <IconButton name={revealed[f.def.id] !== undefined ? 'eyeOff' : 'eye'} label={revealed[f.def.id] !== undefined ? `Hide ${f.def.label}` : `Reveal ${f.def.label}`} onPress={() => toggle(f)} color={t.muted} />}
-                  <IconButton name="copy" label={`Copy ${f.def.label}`} onPress={() => copy(f)} color={t.accent} />
+                  {f.def.secret && act(revealed[f.def.id] !== undefined ? 'eyeOff' : 'eye', revealed[f.def.id] !== undefined ? 'Hide' : 'Show', revealed[f.def.id] !== undefined ? `Hide ${f.def.label}` : `Reveal ${f.def.label}`, () => toggle(f), t.muted)}
+                  {act('copy', 'Copy', `Copy ${f.def.label}`, () => copy(f), t.accent)}
                 </>
               )}
             </View>
@@ -292,8 +319,8 @@ export default function DetailScreen() {
                       </Text>
                       <Text style={[styles.value, { color: t.text }, value === undefined && styles.masked]}>{value ?? MASK}</Text>
                     </View>
-                    <IconButton name={value !== undefined ? 'eyeOff' : 'eye'} label={value !== undefined ? 'Hide earlier password' : 'Reveal earlier password'} onPress={() => toggleEarlier(e)} color={t.muted} />
-                    <IconButton name="copy" label="Copy earlier password" onPress={() => copyEarlier(e)} color={t.accent} />
+                    {act(value !== undefined ? 'eyeOff' : 'eye', value !== undefined ? 'Hide' : 'Show', value !== undefined ? 'Hide earlier password' : 'Reveal earlier password', () => toggleEarlier(e), t.muted)}
+                    {act('copy', 'Copy', 'Copy earlier password', () => copyEarlier(e), t.accent)}
                   </View>
                 );
               })}
@@ -345,7 +372,7 @@ export default function DetailScreen() {
             );
           })()}
         </Group>
-        <Button title="Delete" kind="danger" onPress={remove} />
+        {!pane && <Button title="Delete" kind="danger" onPress={remove} />}
       </ScrollView>
       <StylePicker
         visible={styling}
@@ -368,7 +395,7 @@ export default function DetailScreen() {
 }
 
 /** The current one-time code, with a ring counting down to the next. */
-function TotpField({ name, field, onCopy, onError }: { name: string; field: FieldInfo; onCopy: (code: string) => void; onError: (e: unknown) => void }) {
+function TotpField({ name, field, onCopy, onError, words }: { name: string; field: FieldInfo; onCopy: (code: string) => void; onError: (e: unknown) => void; words?: boolean }) {
   const t = useTheme();
   const [code, setCode] = useState<TotpCode>();
   const [left, setLeft] = useState(0);
@@ -406,7 +433,9 @@ function TotpField({ name, field, onCopy, onError }: { name: string; field: Fiel
         <Text style={[styles.code, { color: t.accent }]}>{pretty}</Text>
       </Pressable>
       {code && <TotpRing secondsLeft={left} period={code.period} />}
-      <IconButton name="copy" label="Copy one-time code" onPress={() => code && onCopy(code.code)} color={t.accent} />
+      {words
+        ? <TextButton title="Copy" label="Copy one-time code" onPress={() => code && onCopy(code.code)} />
+        : <IconButton name="copy" label="Copy one-time code" onPress={() => code && onCopy(code.code)} color={t.accent} />}
     </>
   );
 }
@@ -414,6 +443,7 @@ function TotpField({ name, field, onCopy, onError }: { name: string; field: Fiel
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 16, paddingBottom: 48 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 4 },
+  paneBar: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
   title: { fontSize: 22, fontWeight: '700' },
   card: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   field: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 12, minHeight: 64 },

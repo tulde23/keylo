@@ -8,6 +8,7 @@ import { Generator } from '../Generator';
 import { errorText, getVault, isLockedError } from '../keylo';
 import { takePhoto, type PhotoSource } from '../photos';
 import type { Routes } from '../navigation';
+import { useLayout } from '../layout';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
 import FolderField from '../FolderField';
@@ -18,6 +19,7 @@ import { paint } from './BackupScreen';
 
 export default function EditScreen() {
   const t = useTheme();
+  const { wide } = useLayout();
   const nav = useNavigation<NativeStackNavigationProp<Routes, 'Edit'>>();
   const params = useRoute<RouteProp<Routes, 'Edit'>>().params ?? {};
   const editing = params.name;
@@ -103,6 +105,12 @@ export default function EditScreen() {
     // stays disabled while the screen goes.
     if (editing && saved.name === editing) {
       nav.goBack();
+    } else if (wide) {
+      // A tablet: back to the page it came from (Secrets or Folders), with the new or renamed
+      // secret open in its details there: the way back stays as it was.
+      const routes = nav.getState().routes;
+      if (routes[routes.length - 2]?.name === 'Folders') nav.popTo('Folders', { open: saved.name });
+      else nav.popTo('List', { open: saved.name });
     } else if (editing) {
       nav.popToTop();
       nav.navigate('Detail', { name: saved.name });
@@ -117,12 +125,26 @@ export default function EditScreen() {
   // Leaving with unsaved changes (Cancel, Android's back, a swipe) asks first. Saving leaves freely.
   const changed = useRef(false);
   changed.current = opened.current !== undefined && opened.current !== snapshot(typeId, name, folder, notes, values);
+  // iOS offers to save a password into Apple's Passwords whenever a password field that still
+  // holds text leaves the screen. Keylo is the password manager, so the fields are emptied (on
+  // screen only: what's saved is already saved) for a moment before the screen goes.
+  const [leaving, setLeaving] = useState(false);
+  const blanked = useRef(false);
   useEffect(() => nav.addListener('beforeRemove', (e) => {
-    if (!changed.current || saving.current) return;
+    if (blanked.current) return;
+    const ask = changed.current && !saving.current;
+    if (!ask && Platform.OS !== 'ios') return;
     e.preventDefault();
+    const go = () => {
+      blanked.current = true;
+      if (Platform.OS !== 'ios') return nav.dispatch(e.data.action);
+      setLeaving(true);
+      void paint().then(() => nav.dispatch(e.data.action));
+    };
+    if (!ask) return go();
     showAlert('Discard changes?', 'Your changes to this secret aren\u2019t saved.', [
       { text: 'Keep editing', style: 'cancel' },
-      { text: 'Discard', style: 'destructive', onPress: () => nav.dispatch(e.data.action) },
+      { text: 'Discard', style: 'destructive', onPress: go },
     ]);
   }), [nav]);
 
@@ -146,7 +168,7 @@ export default function EditScreen() {
   const input = [styles.input, { color: t.text, backgroundColor: t.surface, borderColor: t.border }];
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: 'transparent' }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         <Text style={[styles.section, { color: t.muted }]}>Type</Text>
         <TypeField value={type} onPress={() => setPicking(true)} />
@@ -158,7 +180,7 @@ export default function EditScreen() {
 
         {/* Values are kept by field id, so switching type keeps the ones the new type also has. */}
         {type.fields.filter((f) => f.kind !== FieldKind.Image).map((f) => (
-          <Field key={`${type.id}:${f.id}`} def={f} value={values[f.id] ?? ''} wasSet={!!editing && !!isSet[f.id]} onChange={(v) => setValues({ ...values, [f.id]: v })}
+          <Field key={`${type.id}:${f.id}`} def={f} value={values[f.id] ?? ''} blank={leaving} wasSet={!!editing && !!isSet[f.id]} onChange={(v) => setValues({ ...values, [f.id]: v })}
             onGenerate={f.kind === FieldKind.Password ? () => setGenerating(f.id) : undefined} />
         ))}
         {photoRows(type.fields.filter((f) => f.kind === FieldKind.Image)).map((row) => (
@@ -202,7 +224,7 @@ export default function EditScreen() {
   );
 }
 
-function Field({ def, value, wasSet, onChange, onGenerate }: { def: FieldDef; value: string; wasSet: boolean; onChange: (v: string) => void; onGenerate?: () => void }) {
+function Field({ def, value, blank, wasSet, onChange, onGenerate }: { def: FieldDef; value: string; blank?: boolean; wasSet: boolean; onChange: (v: string) => void; onGenerate?: () => void }) {
   const t = useTheme();
   const [shown, setShown] = useState(false);
   const input = [styles.input, { color: t.text, backgroundColor: t.surface, borderColor: t.border }];
@@ -275,7 +297,7 @@ function Field({ def, value, wasSet, onChange, onGenerate }: { def: FieldDef; va
         <TextInput
           testID={`field-${def.id}`}
           style={[input, def.kind === FieldKind.SecretText && { minHeight: 96, textAlignVertical: 'top', fontFamily: 'monospace' }]}
-          value={value}
+          value={blank && def.kind === FieldKind.Password ? '' : value}
           onChangeText={onChange}
           placeholder={placeholder}
           placeholderTextColor={t.muted}

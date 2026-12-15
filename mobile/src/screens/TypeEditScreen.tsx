@@ -134,7 +134,7 @@ export default function TypeEditScreen() {
   const input = [styles.input, { color: t.text, backgroundColor: t.surface, borderColor: t.border }];
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: 'transparent' }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         <Pressable accessibilityRole="button" accessibilityLabel="Change the icon and color" onPress={() => setStyling(true)} style={styles.head}>
           <SecretIcon icon={icon} color={color} size={56} />

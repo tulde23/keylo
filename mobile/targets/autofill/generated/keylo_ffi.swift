@@ -1530,6 +1530,28 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func autofillValues(name: String) throws  -> AutofillValues
     
     /**
+     * "Not duplicates" / "Leave as is": not suggested again while it's the same set of secrets.
+     */
+    func doctorDismiss(names: [String]) throws 
+    
+    /**
+     * Combines `others` into `keeper`: fields only they have are copied in, differing passwords
+     * kept in its earlier values, every rule and pin repointed, and the others deleted.
+     */
+    func doctorMerge(keeper: String, others: [String]) throws  -> DoctorMerged
+    
+    /**
+     * "Rename both": the suggested clearer names, as one move (pins and rules follow). The renamed
+     * set is then remembered as different accounts. Returns how many were renamed.
+     */
+    func doctorRename(renames: [DoctorRename]) throws  -> UInt32
+    
+    /**
+     * Looks for duplicates and stale copies across the vault.
+     */
+    func doctorScan() throws  -> DoctorReport
+    
+    /**
      * Deletes one of your own types. Refused for a built-in type, and while secrets use it.
      */
     func deleteType(id: String) throws  -> [SecretType]
@@ -1581,6 +1603,57 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func typeUseCount(id: String) throws  -> UInt32
     
     /**
+     * Makes an empty folder ("work/billing" makes "work" too). Nothing happens if it exists.
+     */
+    func createFolder(path: String) throws 
+    
+    /**
+     * Deletes a folder. With `delete_secrets`, every secret in it and under it goes too (with their
+     * pins and recent uses); without, its secrets and subfolders move up a level ("Work/AWS/key" to
+     * "Work/key" when "Work/AWS" goes), and a name already taken up there stops it before anything
+     * moves. Returns how many secrets were deleted or moved.
+     */
+    func deleteFolder(path: String, deleteSecrets: Bool) throws  -> UInt32
+    
+    /**
+     * How many secrets and subfolders a folder holds, and whether it has rules, for the question
+     * before deleting it.
+     */
+    func folderContents(path: String) throws  -> FolderContents
+    
+    /**
+     * A folder's description, pin, style and rules.
+     */
+    func folderDetails(path: String) throws  -> FolderDetails
+    
+    /**
+     * Every folder's icon and colour, as the folder tree and list draw them.
+     */
+    func folderLooks() throws  -> [FolderLook]
+    
+    /**
+     * The folders pinned to the top of Secrets, A-Z.
+     */
+    func pinnedFolders() throws  -> [String]
+    
+    /**
+     * Renames or moves a folder and everything under it ("work/aws" to "cloud/aws"). Onto a folder
+     * that exists, the two merge; a secret whose new path is taken stops it before anything moves.
+     * Returns how many secrets moved.
+     */
+    func renameFolder(from: String, to: String) throws  -> UInt32
+    
+    /**
+     * Sets or clears a folder's description (plain metadata: no approval, can't change a rule).
+     */
+    func setFolderDescription(path: String, description: String?) throws 
+    
+    /**
+     * Pins a folder to the top of Secrets, or unpins it.
+     */
+    func setFolderPinned(path: String, pinned: Bool) throws 
+    
+    /**
      * Applies a held change as it arrived: the looser rules take effect here. The app confirms it's
      * you first.
      */
@@ -1599,6 +1672,47 @@ public protocol VaultProtocol: AnyObject, Sendable {
      * it stricter would cut every device off from it. The app confirms with the person first.
      */
     func rejectHeldChange(id: String) throws 
+    
+    /**
+     * The email addresses secrets sign in with, to offer for an email exposure.
+     */
+    func panicEmails() throws  -> [String]
+    
+    /**
+     * Ends the plan.
+     */
+    func panicFinish() throws 
+    
+    /**
+     * The kinds of account to choose from, most important first.
+     */
+    func panicKinds()  -> [PanicKind]
+    
+    /**
+     * Checks a secret off the plan, or back on.
+     */
+    func panicMark(name: String, done: Bool) throws 
+    
+    /**
+     * The plan under way, with its done marks; none when no plan is started.
+     */
+    func panicPlan() throws  -> PanicPlanView?
+    
+    /**
+     * What the plan would be, without saving anything. `kind` is "email", "password", "device"
+     * or "vault"; `value` the address or the secret's name for the first two.
+     */
+    func panicPreview(kind: String, value: String?) throws  -> PanicPlanView
+    
+    /**
+     * Sets what kind of account a secret is (none: let Keylo work it out). It moves it in the plan.
+     */
+    func panicSetKind(name: String, kind: String?) throws 
+    
+    /**
+     * Starts a plan (replacing an earlier one and its marks) and returns it.
+     */
+    func panicStart(kind: String, value: String?) throws  -> PanicPlanView
     
     /**
      * iOS's sign-in with the passkey `name`, for `rp_id`; `allow` is the site's list of passkeys it
@@ -2503,6 +2617,55 @@ open func autofillValues(name: String)throws  -> AutofillValues  {
 }
     
     /**
+     * "Not duplicates" / "Leave as is": not suggested again while it's the same set of secrets.
+     */
+open func doctorDismiss(names: [String])throws   {try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_doctor_dismiss(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceString.lower(names),$0
+    )
+}
+}
+    
+    /**
+     * Combines `others` into `keeper`: fields only they have are copied in, differing passwords
+     * kept in its earlier values, every rule and pin repointed, and the others deleted.
+     */
+open func doctorMerge(keeper: String, others: [String])throws  -> DoctorMerged  {
+    return try  FfiConverterTypeDoctorMerged_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_doctor_merge(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(keeper),
+        FfiConverterSequenceString.lower(others),$0
+    )
+})
+}
+    
+    /**
+     * "Rename both": the suggested clearer names, as one move (pins and rules follow). The renamed
+     * set is then remembered as different accounts. Returns how many were renamed.
+     */
+open func doctorRename(renames: [DoctorRename])throws  -> UInt32  {
+    return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_doctor_rename(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceTypeDoctorRename.lower(renames),$0
+    )
+})
+}
+    
+    /**
+     * Looks for duplicates and stale copies across the vault.
+     */
+open func doctorScan()throws  -> DoctorReport  {
+    return try  FfiConverterTypeDoctorReport_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_doctor_scan(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
      * Deletes one of your own types. Refused for a built-in type, and while secrets use it.
      */
 open func deleteType(id: String)throws  -> [SecretType]  {
@@ -2622,6 +2785,119 @@ open func typeUseCount(id: String)throws  -> UInt32  {
 }
     
     /**
+     * Makes an empty folder ("work/billing" makes "work" too). Nothing happens if it exists.
+     */
+open func createFolder(path: String)throws   {try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_create_folder(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(path),$0
+    )
+}
+}
+    
+    /**
+     * Deletes a folder. With `delete_secrets`, every secret in it and under it goes too (with their
+     * pins and recent uses); without, its secrets and subfolders move up a level ("Work/AWS/key" to
+     * "Work/key" when "Work/AWS" goes), and a name already taken up there stops it before anything
+     * moves. Returns how many secrets were deleted or moved.
+     */
+open func deleteFolder(path: String, deleteSecrets: Bool)throws  -> UInt32  {
+    return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_delete_folder(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(path),
+        FfiConverterBool.lower(deleteSecrets),$0
+    )
+})
+}
+    
+    /**
+     * How many secrets and subfolders a folder holds, and whether it has rules, for the question
+     * before deleting it.
+     */
+open func folderContents(path: String)throws  -> FolderContents  {
+    return try  FfiConverterTypeFolderContents_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_folder_contents(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(path),$0
+    )
+})
+}
+    
+    /**
+     * A folder's description, pin, style and rules.
+     */
+open func folderDetails(path: String)throws  -> FolderDetails  {
+    return try  FfiConverterTypeFolderDetails_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_folder_details(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(path),$0
+    )
+})
+}
+    
+    /**
+     * Every folder's icon and colour, as the folder tree and list draw them.
+     */
+open func folderLooks()throws  -> [FolderLook]  {
+    return try  FfiConverterSequenceTypeFolderLook.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_folder_looks(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * The folders pinned to the top of Secrets, A-Z.
+     */
+open func pinnedFolders()throws  -> [String]  {
+    return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_pinned_folders(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * Renames or moves a folder and everything under it ("work/aws" to "cloud/aws"). Onto a folder
+     * that exists, the two merge; a secret whose new path is taken stops it before anything moves.
+     * Returns how many secrets moved.
+     */
+open func renameFolder(from: String, to: String)throws  -> UInt32  {
+    return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_rename_folder(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(from),
+        FfiConverterString.lower(to),$0
+    )
+})
+}
+    
+    /**
+     * Sets or clears a folder's description (plain metadata: no approval, can't change a rule).
+     */
+open func setFolderDescription(path: String, description: String?)throws   {try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_set_folder_description(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(path),
+        FfiConverterOptionString.lower(description),$0
+    )
+}
+}
+    
+    /**
+     * Pins a folder to the top of Secrets, or unpins it.
+     */
+open func setFolderPinned(path: String, pinned: Bool)throws   {try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_set_folder_pinned(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(path),
+        FfiConverterBool.lower(pinned),$0
+    )
+}
+}
+    
+    /**
      * Applies a held change as it arrived: the looser rules take effect here. The app confirms it's
      * you first.
      */
@@ -2657,6 +2933,100 @@ open func rejectHeldChange(id: String)throws   {try rustCallWithError(FfiConvert
         FfiConverterString.lower(id),$0
     )
 }
+}
+    
+    /**
+     * The email addresses secrets sign in with, to offer for an email exposure.
+     */
+open func panicEmails()throws  -> [String]  {
+    return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_panic_emails(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * Ends the plan.
+     */
+open func panicFinish()throws   {try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_panic_finish(
+            self.uniffiCloneHandle(),$0
+    )
+}
+}
+    
+    /**
+     * The kinds of account to choose from, most important first.
+     */
+open func panicKinds() -> [PanicKind]  {
+    return try!  FfiConverterSequenceTypePanicKind.lift(try! rustCall() {
+    uniffi_keylo_ffi_fn_method_vault_panic_kinds(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * Checks a secret off the plan, or back on.
+     */
+open func panicMark(name: String, done: Bool)throws   {try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_panic_mark(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(name),
+        FfiConverterBool.lower(done),$0
+    )
+}
+}
+    
+    /**
+     * The plan under way, with its done marks; none when no plan is started.
+     */
+open func panicPlan()throws  -> PanicPlanView?  {
+    return try  FfiConverterOptionTypePanicPlanView.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_panic_plan(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * What the plan would be, without saving anything. `kind` is "email", "password", "device"
+     * or "vault"; `value` the address or the secret's name for the first two.
+     */
+open func panicPreview(kind: String, value: String?)throws  -> PanicPlanView  {
+    return try  FfiConverterTypePanicPlanView_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_panic_preview(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(kind),
+        FfiConverterOptionString.lower(value),$0
+    )
+})
+}
+    
+    /**
+     * Sets what kind of account a secret is (none: let Keylo work it out). It moves it in the plan.
+     */
+open func panicSetKind(name: String, kind: String?)throws   {try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_panic_set_kind(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(name),
+        FfiConverterOptionString.lower(kind),$0
+    )
+}
+}
+    
+    /**
+     * Starts a plan (replacing an earlier one and its marks) and returns it.
+     */
+open func panicStart(kind: String, value: String?)throws  -> PanicPlanView  {
+    return try  FfiConverterTypePanicPlanView_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_panic_start(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(kind),
+        FfiConverterOptionString.lower(value),$0
+    )
+})
 }
     
     /**
@@ -4628,6 +4998,503 @@ public func FfiConverterTypeConflictCopy_lower(_ value: ConflictCopy) -> RustBuf
 }
 
 
+public struct DoctorGroup: Equatable, Hashable {
+    public var id: String
+    /**
+     * "same" (nothing is lost by combining), "newer" (same login, other passwords), "linkCopy"
+     * (a copy of a linked secret) or "apart" (look alike, different accounts).
+     */
+    public var kind: String
+    /**
+     * "safe", "check" or "apart".
+     */
+    public var section: String
+    public var members: [DoctorMember]
+    /**
+     * The one Doctor suggests keeping.
+     */
+    public var keeper: String
+    public var why: String
+    public var detail: String
+    public var rows: [DoctorRow]
+    public var renames: [DoctorRename]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, 
+        /**
+         * "same" (nothing is lost by combining), "newer" (same login, other passwords), "linkCopy"
+         * (a copy of a linked secret) or "apart" (look alike, different accounts).
+         */kind: String, 
+        /**
+         * "safe", "check" or "apart".
+         */section: String, members: [DoctorMember], 
+        /**
+         * The one Doctor suggests keeping.
+         */keeper: String, why: String, detail: String, rows: [DoctorRow], renames: [DoctorRename]) {
+        self.id = id
+        self.kind = kind
+        self.section = section
+        self.members = members
+        self.keeper = keeper
+        self.why = why
+        self.detail = detail
+        self.rows = rows
+        self.renames = renames
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DoctorGroup: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDoctorGroup: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DoctorGroup {
+        return
+            try DoctorGroup(
+                id: FfiConverterString.read(from: &buf), 
+                kind: FfiConverterString.read(from: &buf), 
+                section: FfiConverterString.read(from: &buf), 
+                members: FfiConverterSequenceTypeDoctorMember.read(from: &buf), 
+                keeper: FfiConverterString.read(from: &buf), 
+                why: FfiConverterString.read(from: &buf), 
+                detail: FfiConverterString.read(from: &buf), 
+                rows: FfiConverterSequenceTypeDoctorRow.read(from: &buf), 
+                renames: FfiConverterSequenceTypeDoctorRename.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DoctorGroup, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterString.write(value.section, into: &buf)
+        FfiConverterSequenceTypeDoctorMember.write(value.members, into: &buf)
+        FfiConverterString.write(value.keeper, into: &buf)
+        FfiConverterString.write(value.why, into: &buf)
+        FfiConverterString.write(value.detail, into: &buf)
+        FfiConverterSequenceTypeDoctorRow.write(value.rows, into: &buf)
+        FfiConverterSequenceTypeDoctorRename.write(value.renames, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDoctorGroup_lift(_ buf: RustBuffer) throws -> DoctorGroup {
+    return try FfiConverterTypeDoctorGroup.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDoctorGroup_lower(_ value: DoctorGroup) -> RustBuffer {
+    return FfiConverterTypeDoctorGroup.lower(value)
+}
+
+
+/**
+ * One secret in a group (no values).
+ */
+public struct DoctorMember: Equatable, Hashable {
+    public var name: String
+    public var title: String
+    public var folder: String?
+    /**
+     * "Login", "Link" or "Secret".
+     */
+    public var typeName: String
+    public var site: String?
+    public var username: String?
+    public var icon: String?
+    public var color: String?
+    public var changedMs: Int64
+    public var lastUsedMs: Int64?
+    public var uses: UInt32
+    /**
+     * How many rules (agents, apps, headless, sandboxes) name it.
+     */
+    public var rules: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(name: String, title: String, folder: String?, 
+        /**
+         * "Login", "Link" or "Secret".
+         */typeName: String, site: String?, username: String?, icon: String?, color: String?, changedMs: Int64, lastUsedMs: Int64?, uses: UInt32, 
+        /**
+         * How many rules (agents, apps, headless, sandboxes) name it.
+         */rules: UInt32) {
+        self.name = name
+        self.title = title
+        self.folder = folder
+        self.typeName = typeName
+        self.site = site
+        self.username = username
+        self.icon = icon
+        self.color = color
+        self.changedMs = changedMs
+        self.lastUsedMs = lastUsedMs
+        self.uses = uses
+        self.rules = rules
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DoctorMember: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDoctorMember: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DoctorMember {
+        return
+            try DoctorMember(
+                name: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                folder: FfiConverterOptionString.read(from: &buf), 
+                typeName: FfiConverterString.read(from: &buf), 
+                site: FfiConverterOptionString.read(from: &buf), 
+                username: FfiConverterOptionString.read(from: &buf), 
+                icon: FfiConverterOptionString.read(from: &buf), 
+                color: FfiConverterOptionString.read(from: &buf), 
+                changedMs: FfiConverterInt64.read(from: &buf), 
+                lastUsedMs: FfiConverterOptionInt64.read(from: &buf), 
+                uses: FfiConverterUInt32.read(from: &buf), 
+                rules: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DoctorMember, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterOptionString.write(value.folder, into: &buf)
+        FfiConverterString.write(value.typeName, into: &buf)
+        FfiConverterOptionString.write(value.site, into: &buf)
+        FfiConverterOptionString.write(value.username, into: &buf)
+        FfiConverterOptionString.write(value.icon, into: &buf)
+        FfiConverterOptionString.write(value.color, into: &buf)
+        FfiConverterInt64.write(value.changedMs, into: &buf)
+        FfiConverterOptionInt64.write(value.lastUsedMs, into: &buf)
+        FfiConverterUInt32.write(value.uses, into: &buf)
+        FfiConverterUInt32.write(value.rules, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDoctorMember_lift(_ buf: RustBuffer) throws -> DoctorMember {
+    return try FfiConverterTypeDoctorMember.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDoctorMember_lower(_ value: DoctorMember) -> RustBuffer {
+    return FfiConverterTypeDoctorMember.lower(value)
+}
+
+
+/**
+ * What combining did.
+ */
+public struct DoctorMerged: Equatable, Hashable {
+    public var keeper: String
+    public var removed: [String]
+    /**
+     * Field labels copied into the one kept ("One-time code", "Notes").
+     */
+    public var copied: [String]
+    /**
+     * Earlier passwords kept in its history.
+     */
+    public var keptInHistory: UInt32
+    public var warnings: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(keeper: String, removed: [String], 
+        /**
+         * Field labels copied into the one kept ("One-time code", "Notes").
+         */copied: [String], 
+        /**
+         * Earlier passwords kept in its history.
+         */keptInHistory: UInt32, warnings: [String]) {
+        self.keeper = keeper
+        self.removed = removed
+        self.copied = copied
+        self.keptInHistory = keptInHistory
+        self.warnings = warnings
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DoctorMerged: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDoctorMerged: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DoctorMerged {
+        return
+            try DoctorMerged(
+                keeper: FfiConverterString.read(from: &buf), 
+                removed: FfiConverterSequenceString.read(from: &buf), 
+                copied: FfiConverterSequenceString.read(from: &buf), 
+                keptInHistory: FfiConverterUInt32.read(from: &buf), 
+                warnings: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DoctorMerged, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.keeper, into: &buf)
+        FfiConverterSequenceString.write(value.removed, into: &buf)
+        FfiConverterSequenceString.write(value.copied, into: &buf)
+        FfiConverterUInt32.write(value.keptInHistory, into: &buf)
+        FfiConverterSequenceString.write(value.warnings, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDoctorMerged_lift(_ buf: RustBuffer) throws -> DoctorMerged {
+    return try FfiConverterTypeDoctorMerged.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDoctorMerged_lower(_ value: DoctorMerged) -> RustBuffer {
+    return FfiConverterTypeDoctorMerged.lower(value)
+}
+
+
+/**
+ * A clearer name Doctor suggests for look-alikes that are different accounts.
+ */
+public struct DoctorRename: Equatable, Hashable {
+    public var from: String
+    public var to: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(from: String, to: String) {
+        self.from = from
+        self.to = to
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DoctorRename: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDoctorRename: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DoctorRename {
+        return
+            try DoctorRename(
+                from: FfiConverterString.read(from: &buf), 
+                to: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DoctorRename, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.from, into: &buf)
+        FfiConverterString.write(value.to, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDoctorRename_lift(_ buf: RustBuffer) throws -> DoctorRename {
+    return try FfiConverterTypeDoctorRename.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDoctorRename_lower(_ value: DoctorRename) -> RustBuffer {
+    return FfiConverterTypeDoctorRename.lower(value)
+}
+
+
+public struct DoctorReport: Equatable, Hashable {
+    public var groups: [DoctorGroup]
+    public var safe: UInt32
+    public var check: UInt32
+    public var apart: UInt32
+    /**
+     * Secrets that would go if every safe and worth-a-look group were combined.
+     */
+    public var extra: UInt32
+    public var checked: UInt32
+    /**
+     * Groups hidden because you said they're not duplicates.
+     */
+    public var dismissed: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(groups: [DoctorGroup], safe: UInt32, check: UInt32, apart: UInt32, 
+        /**
+         * Secrets that would go if every safe and worth-a-look group were combined.
+         */extra: UInt32, checked: UInt32, 
+        /**
+         * Groups hidden because you said they're not duplicates.
+         */dismissed: UInt32) {
+        self.groups = groups
+        self.safe = safe
+        self.check = check
+        self.apart = apart
+        self.extra = extra
+        self.checked = checked
+        self.dismissed = dismissed
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DoctorReport: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDoctorReport: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DoctorReport {
+        return
+            try DoctorReport(
+                groups: FfiConverterSequenceTypeDoctorGroup.read(from: &buf), 
+                safe: FfiConverterUInt32.read(from: &buf), 
+                check: FfiConverterUInt32.read(from: &buf), 
+                apart: FfiConverterUInt32.read(from: &buf), 
+                extra: FfiConverterUInt32.read(from: &buf), 
+                checked: FfiConverterUInt32.read(from: &buf), 
+                dismissed: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DoctorReport, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeDoctorGroup.write(value.groups, into: &buf)
+        FfiConverterUInt32.write(value.safe, into: &buf)
+        FfiConverterUInt32.write(value.check, into: &buf)
+        FfiConverterUInt32.write(value.apart, into: &buf)
+        FfiConverterUInt32.write(value.extra, into: &buf)
+        FfiConverterUInt32.write(value.checked, into: &buf)
+        FfiConverterUInt32.write(value.dismissed, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDoctorReport_lift(_ buf: RustBuffer) throws -> DoctorReport {
+    return try FfiConverterTypeDoctorReport.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDoctorReport_lower(_ value: DoctorReport) -> RustBuffer {
+    return FfiConverterTypeDoctorReport.lower(value)
+}
+
+
+/**
+ * A line of the side-by-side comparison: one value per member (never a password; those show as
+ * "Same" or "Different").
+ */
+public struct DoctorRow: Equatable, Hashable {
+    public var label: String
+    public var values: [String]
+    public var differs: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(label: String, values: [String], differs: Bool) {
+        self.label = label
+        self.values = values
+        self.differs = differs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DoctorRow: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDoctorRow: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DoctorRow {
+        return
+            try DoctorRow(
+                label: FfiConverterString.read(from: &buf), 
+                values: FfiConverterSequenceString.read(from: &buf), 
+                differs: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DoctorRow, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterSequenceString.write(value.values, into: &buf)
+        FfiConverterBool.write(value.differs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDoctorRow_lift(_ buf: RustBuffer) throws -> DoctorRow {
+    return try FfiConverterTypeDoctorRow.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDoctorRow_lower(_ value: DoctorRow) -> RustBuffer {
+    return FfiConverterTypeDoctorRow.lower(value)
+}
+
+
 /**
  * One of a secret's earlier values, without the value.
  */
@@ -4932,6 +5799,273 @@ public func FfiConverterTypeFieldInfo_lift(_ buf: RustBuffer) throws -> FieldInf
 #endif
 public func FfiConverterTypeFieldInfo_lower(_ value: FieldInfo) -> RustBuffer {
     return FfiConverterTypeFieldInfo.lower(value)
+}
+
+
+/**
+ * What deleting a folder would touch, for the question before it.
+ */
+public struct FolderContents: Equatable, Hashable {
+    /**
+     * Secrets in it and in every folder under it.
+     */
+    public var secrets: UInt32
+    /**
+     * Folders under it, at any depth.
+     */
+    public var subfolders: UInt32
+    /**
+     * It, or a folder under it, has rules for agents (signed policy): confirm it's you first.
+     */
+    public var hasRules: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Secrets in it and in every folder under it.
+         */secrets: UInt32, 
+        /**
+         * Folders under it, at any depth.
+         */subfolders: UInt32, 
+        /**
+         * It, or a folder under it, has rules for agents (signed policy): confirm it's you first.
+         */hasRules: Bool) {
+        self.secrets = secrets
+        self.subfolders = subfolders
+        self.hasRules = hasRules
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension FolderContents: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFolderContents: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FolderContents {
+        return
+            try FolderContents(
+                secrets: FfiConverterUInt32.read(from: &buf), 
+                subfolders: FfiConverterUInt32.read(from: &buf), 
+                hasRules: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FolderContents, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.secrets, into: &buf)
+        FfiConverterUInt32.write(value.subfolders, into: &buf)
+        FfiConverterBool.write(value.hasRules, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFolderContents_lift(_ buf: RustBuffer) throws -> FolderContents {
+    return try FfiConverterTypeFolderContents.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFolderContents_lower(_ value: FolderContents) -> RustBuffer {
+    return FfiConverterTypeFolderContents.lower(value)
+}
+
+
+/**
+ * A folder's settings, for the folder manager's Look and Rules panel.
+ */
+public struct FolderDetails: Equatable, Hashable {
+    public var path: String
+    /**
+     * A short note about the folder, which agents can read too.
+     */
+    public var description: String?
+    /**
+     * Shown at the top of Secrets.
+     */
+    public var pinned: Bool
+    /**
+     * Its own icon and colour (none: it shows the nearest folder above it's).
+     */
+    public var icon: String?
+    public var color: String?
+    /**
+     * Where agents may send its secrets: its own rules and every folder above it's.
+     */
+    public var egress: [String]
+    /**
+     * Which commands may use its secrets, the same way.
+     */
+    public var commands: [String]
+    /**
+     * Only the Keylo app shows its secrets (set here or on a folder above it).
+     */
+    public var appOnly: Bool
+    /**
+     * The longest description allowed.
+     */
+    public var descriptionMax: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(path: String, 
+        /**
+         * A short note about the folder, which agents can read too.
+         */description: String?, 
+        /**
+         * Shown at the top of Secrets.
+         */pinned: Bool, 
+        /**
+         * Its own icon and colour (none: it shows the nearest folder above it's).
+         */icon: String?, color: String?, 
+        /**
+         * Where agents may send its secrets: its own rules and every folder above it's.
+         */egress: [String], 
+        /**
+         * Which commands may use its secrets, the same way.
+         */commands: [String], 
+        /**
+         * Only the Keylo app shows its secrets (set here or on a folder above it).
+         */appOnly: Bool, 
+        /**
+         * The longest description allowed.
+         */descriptionMax: UInt32) {
+        self.path = path
+        self.description = description
+        self.pinned = pinned
+        self.icon = icon
+        self.color = color
+        self.egress = egress
+        self.commands = commands
+        self.appOnly = appOnly
+        self.descriptionMax = descriptionMax
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension FolderDetails: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFolderDetails: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FolderDetails {
+        return
+            try FolderDetails(
+                path: FfiConverterString.read(from: &buf), 
+                description: FfiConverterOptionString.read(from: &buf), 
+                pinned: FfiConverterBool.read(from: &buf), 
+                icon: FfiConverterOptionString.read(from: &buf), 
+                color: FfiConverterOptionString.read(from: &buf), 
+                egress: FfiConverterSequenceString.read(from: &buf), 
+                commands: FfiConverterSequenceString.read(from: &buf), 
+                appOnly: FfiConverterBool.read(from: &buf), 
+                descriptionMax: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FolderDetails, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.path, into: &buf)
+        FfiConverterOptionString.write(value.description, into: &buf)
+        FfiConverterBool.write(value.pinned, into: &buf)
+        FfiConverterOptionString.write(value.icon, into: &buf)
+        FfiConverterOptionString.write(value.color, into: &buf)
+        FfiConverterSequenceString.write(value.egress, into: &buf)
+        FfiConverterSequenceString.write(value.commands, into: &buf)
+        FfiConverterBool.write(value.appOnly, into: &buf)
+        FfiConverterUInt32.write(value.descriptionMax, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFolderDetails_lift(_ buf: RustBuffer) throws -> FolderDetails {
+    return try FfiConverterTypeFolderDetails.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFolderDetails_lower(_ value: FolderDetails) -> RustBuffer {
+    return FfiConverterTypeFolderDetails.lower(value)
+}
+
+
+/**
+ * How a folder shows: its icon and colour, its own or the nearest folder above it's.
+ */
+public struct FolderLook: Equatable, Hashable {
+    public var path: String
+    public var icon: String?
+    public var color: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(path: String, icon: String?, color: String?) {
+        self.path = path
+        self.icon = icon
+        self.color = color
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension FolderLook: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFolderLook: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FolderLook {
+        return
+            try FolderLook(
+                path: FfiConverterString.read(from: &buf), 
+                icon: FfiConverterOptionString.read(from: &buf), 
+                color: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FolderLook, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.path, into: &buf)
+        FfiConverterOptionString.write(value.icon, into: &buf)
+        FfiConverterOptionString.write(value.color, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFolderLook_lift(_ buf: RustBuffer) throws -> FolderLook {
+    return try FfiConverterTypeFolderLook.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFolderLook_lower(_ value: FolderLook) -> RustBuffer {
+    return FfiConverterTypeFolderLook.lower(value)
 }
 
 
@@ -5877,6 +7011,324 @@ public func FfiConverterTypeNoWebsiteLogin_lift(_ buf: RustBuffer) throws -> NoW
 #endif
 public func FfiConverterTypeNoWebsiteLogin_lower(_ value: NoWebsiteLogin) -> RustBuffer {
     return FfiConverterTypeNoWebsiteLogin.lower(value)
+}
+
+
+/**
+ * One account whose password to change.
+ */
+public struct PanicAccount: Equatable, Hashable {
+    public var name: String
+    /**
+     * The kind's id ("email", "bank"…) and label ("Email", "Banking"…).
+     */
+    public var kind: String
+    public var kindLabel: String
+    /**
+     * The person picked the kind (rather than Keylo working it out).
+     */
+    public var kindChosen: Bool
+    /**
+     * Why it's on the plan, a sentence each.
+     */
+    public var why: [String]
+    /**
+     * Where to change its password, when Keylo knows (https only).
+     */
+    public var changeUrl: String?
+    public var done: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(name: String, 
+        /**
+         * The kind's id ("email", "bank"…) and label ("Email", "Banking"…).
+         */kind: String, kindLabel: String, 
+        /**
+         * The person picked the kind (rather than Keylo working it out).
+         */kindChosen: Bool, 
+        /**
+         * Why it's on the plan, a sentence each.
+         */why: [String], 
+        /**
+         * Where to change its password, when Keylo knows (https only).
+         */changeUrl: String?, done: Bool) {
+        self.name = name
+        self.kind = kind
+        self.kindLabel = kindLabel
+        self.kindChosen = kindChosen
+        self.why = why
+        self.changeUrl = changeUrl
+        self.done = done
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PanicAccount: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePanicAccount: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PanicAccount {
+        return
+            try PanicAccount(
+                name: FfiConverterString.read(from: &buf), 
+                kind: FfiConverterString.read(from: &buf), 
+                kindLabel: FfiConverterString.read(from: &buf), 
+                kindChosen: FfiConverterBool.read(from: &buf), 
+                why: FfiConverterSequenceString.read(from: &buf), 
+                changeUrl: FfiConverterOptionString.read(from: &buf), 
+                done: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PanicAccount, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterString.write(value.kindLabel, into: &buf)
+        FfiConverterBool.write(value.kindChosen, into: &buf)
+        FfiConverterSequenceString.write(value.why, into: &buf)
+        FfiConverterOptionString.write(value.changeUrl, into: &buf)
+        FfiConverterBool.write(value.done, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePanicAccount_lift(_ buf: RustBuffer) throws -> PanicAccount {
+    return try FfiConverterTypePanicAccount.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePanicAccount_lower(_ value: PanicAccount) -> RustBuffer {
+    return FfiConverterTypePanicAccount.lower(value)
+}
+
+
+/**
+ * A key to replace where it was issued.
+ */
+public struct PanicKey: Equatable, Hashable {
+    public var name: String
+    public var kindLabel: String
+    public var why: [String]
+    public var done: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(name: String, kindLabel: String, why: [String], done: Bool) {
+        self.name = name
+        self.kindLabel = kindLabel
+        self.why = why
+        self.done = done
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PanicKey: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePanicKey: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PanicKey {
+        return
+            try PanicKey(
+                name: FfiConverterString.read(from: &buf), 
+                kindLabel: FfiConverterString.read(from: &buf), 
+                why: FfiConverterSequenceString.read(from: &buf), 
+                done: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PanicKey, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.kindLabel, into: &buf)
+        FfiConverterSequenceString.write(value.why, into: &buf)
+        FfiConverterBool.write(value.done, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePanicKey_lift(_ buf: RustBuffer) throws -> PanicKey {
+    return try FfiConverterTypePanicKey.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePanicKey_lower(_ value: PanicKey) -> RustBuffer {
+    return FfiConverterTypePanicKey.lower(value)
+}
+
+
+/**
+ * A kind of account to choose from.
+ */
+public struct PanicKind: Equatable, Hashable {
+    public var id: String
+    public var label: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, label: String) {
+        self.id = id
+        self.label = label
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PanicKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePanicKind: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PanicKind {
+        return
+            try PanicKind(
+                id: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PanicKind, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePanicKind_lift(_ buf: RustBuffer) throws -> PanicKind {
+    return try FfiConverterTypePanicKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePanicKind_lower(_ value: PanicKind) -> RustBuffer {
+    return FfiConverterTypePanicKind.lower(value)
+}
+
+
+/**
+ * The ranked plan.
+ */
+public struct PanicPlanView: Equatable, Hashable {
+    /**
+     * "email", "password", "device" or "vault".
+     */
+    public var exposure: String
+    /**
+     * The email address or the secret's name, for an email or a password.
+     */
+    public var value: String?
+    public var accounts: [PanicAccount]
+    public var keys: [PanicKey]
+    public var done: UInt32
+    public var total: UInt32
+    /**
+     * When the plan was started (RFC 3339); none for a preview.
+     */
+    public var started: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * "email", "password", "device" or "vault".
+         */exposure: String, 
+        /**
+         * The email address or the secret's name, for an email or a password.
+         */value: String?, accounts: [PanicAccount], keys: [PanicKey], done: UInt32, total: UInt32, 
+        /**
+         * When the plan was started (RFC 3339); none for a preview.
+         */started: String?) {
+        self.exposure = exposure
+        self.value = value
+        self.accounts = accounts
+        self.keys = keys
+        self.done = done
+        self.total = total
+        self.started = started
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PanicPlanView: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePanicPlanView: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PanicPlanView {
+        return
+            try PanicPlanView(
+                exposure: FfiConverterString.read(from: &buf), 
+                value: FfiConverterOptionString.read(from: &buf), 
+                accounts: FfiConverterSequenceTypePanicAccount.read(from: &buf), 
+                keys: FfiConverterSequenceTypePanicKey.read(from: &buf), 
+                done: FfiConverterUInt32.read(from: &buf), 
+                total: FfiConverterUInt32.read(from: &buf), 
+                started: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PanicPlanView, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.exposure, into: &buf)
+        FfiConverterOptionString.write(value.value, into: &buf)
+        FfiConverterSequenceTypePanicAccount.write(value.accounts, into: &buf)
+        FfiConverterSequenceTypePanicKey.write(value.keys, into: &buf)
+        FfiConverterUInt32.write(value.done, into: &buf)
+        FfiConverterUInt32.write(value.total, into: &buf)
+        FfiConverterOptionString.write(value.started, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePanicPlanView_lift(_ buf: RustBuffer) throws -> PanicPlanView {
+    return try FfiConverterTypePanicPlanView.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePanicPlanView_lower(_ value: PanicPlanView) -> RustBuffer {
+    return FfiConverterTypePanicPlanView.lower(value)
 }
 
 
@@ -8760,6 +10212,30 @@ fileprivate struct FfiConverterOptionData: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypePanicPlanView: FfiConverterRustBuffer {
+    typealias SwiftType = PanicPlanView?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypePanicPlanView.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypePanicPlanView.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeProfileOffer: FfiConverterRustBuffer {
     typealias SwiftType = ProfileOffer?
 
@@ -9205,6 +10681,106 @@ fileprivate struct FfiConverterSequenceTypeConflictCopy: FfiConverterRustBuffer 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeDoctorGroup: FfiConverterRustBuffer {
+    typealias SwiftType = [DoctorGroup]
+
+    public static func write(_ value: [DoctorGroup], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeDoctorGroup.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DoctorGroup] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [DoctorGroup]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeDoctorGroup.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeDoctorMember: FfiConverterRustBuffer {
+    typealias SwiftType = [DoctorMember]
+
+    public static func write(_ value: [DoctorMember], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeDoctorMember.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DoctorMember] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [DoctorMember]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeDoctorMember.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeDoctorRename: FfiConverterRustBuffer {
+    typealias SwiftType = [DoctorRename]
+
+    public static func write(_ value: [DoctorRename], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeDoctorRename.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DoctorRename] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [DoctorRename]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeDoctorRename.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeDoctorRow: FfiConverterRustBuffer {
+    typealias SwiftType = [DoctorRow]
+
+    public static func write(_ value: [DoctorRow], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeDoctorRow.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DoctorRow] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [DoctorRow]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeDoctorRow.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeEarlierValue: FfiConverterRustBuffer {
     typealias SwiftType = [EarlierValue]
 
@@ -9272,6 +10848,31 @@ fileprivate struct FfiConverterSequenceTypeFieldInfo: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeFieldInfo.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeFolderLook: FfiConverterRustBuffer {
+    typealias SwiftType = [FolderLook]
+
+    public static func write(_ value: [FolderLook], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFolderLook.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FolderLook] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FolderLook]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFolderLook.read(from: &buf))
         }
         return seq
     }
@@ -9422,6 +11023,81 @@ fileprivate struct FfiConverterSequenceTypeNoWebsiteLogin: FfiConverterRustBuffe
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeNoWebsiteLogin.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypePanicAccount: FfiConverterRustBuffer {
+    typealias SwiftType = [PanicAccount]
+
+    public static func write(_ value: [PanicAccount], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePanicAccount.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PanicAccount] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PanicAccount]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePanicAccount.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypePanicKey: FfiConverterRustBuffer {
+    typealias SwiftType = [PanicKey]
+
+    public static func write(_ value: [PanicKey], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePanicKey.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PanicKey] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PanicKey]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePanicKey.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypePanicKind: FfiConverterRustBuffer {
+    typealias SwiftType = [PanicKind]
+
+    public static func write(_ value: [PanicKind], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePanicKind.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PanicKind] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PanicKind]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePanicKind.read(from: &buf))
         }
         return seq
     }
@@ -9926,6 +11602,18 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_autofill_values() != 18716) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_keylo_ffi_checksum_method_vault_doctor_dismiss() != 30548) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_doctor_merge() != 55810) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_doctor_rename() != 64033) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_doctor_scan() != 49502) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_keylo_ffi_checksum_method_vault_delete_type() != 14276) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -9953,6 +11641,33 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_type_use_count() != 50361) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_keylo_ffi_checksum_method_vault_create_folder() != 40954) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_delete_folder() != 30036) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_folder_contents() != 46216) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_folder_details() != 21565) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_folder_looks() != 48877) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_pinned_folders() != 15066) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_rename_folder() != 44038) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_set_folder_description() != 42296) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_set_folder_pinned() != 57920) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_keylo_ffi_checksum_method_vault_apply_held_change() != 45826) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -9960,6 +11675,30 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_reject_held_change() != 49765) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_panic_emails() != 14869) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_panic_finish() != 33362) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_panic_kinds() != 7434) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_panic_mark() != 51187) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_panic_plan() != 33573) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_panic_preview() != 53543) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_panic_set_kind() != 42330) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_panic_start() != 18800) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_passkey_assert() != 30052) {

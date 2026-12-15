@@ -1,4 +1,4 @@
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useEffect, useState } from 'react';
 import { AppState, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -8,14 +8,18 @@ import { refreshAutofillIndex } from '../autofill/autofillIndex';
 import { canExportToApp, exportSummary, exportToApp, leftOutText } from '../exchange';
 import { authenticate, biometricsOnly, biometricsProblem, errorText, getVault, setRequireBiometrics } from '../keylo';
 import type { Routes } from '../navigation';
+import { useLayout, versionText } from '../layout';
 import { useSession } from '../session';
 import { MODES, THEMES, useTheme } from '../theme';
 import SelectRow from '../SelectRow';
-import { Button, Row } from '../ui';
+import { Button, Icon, Row, TextButton, type IconName } from '../ui';
 import { showAlert } from '../Dialog';
 import { when } from './BackupScreen';
 import { heldCount } from './HeldChangesScreen';
 import { LEVELS, levelOf, Shield, type Level } from '../profile';
+import { ProfileCard } from '../ProfileCard';
+import { AppearanceCards } from '../AppearanceCards';
+import TypesScreen from './TypesScreen';
 
 const LOCK_CHOICES = [
   { seconds: 0, label: 'Immediately' },
@@ -70,6 +74,10 @@ export default function SettingsScreen() {
   const session = useSession();
   const s = session.settings;
   const navigation = useNavigation<NativeStackNavigationProp<Routes>>();
+  // A tablet, as on the desktop: the sections on the left, and one section at a time on the right.
+  const { wide } = useLayout();
+  const asked = (useRoute().params as { section?: string } | undefined)?.section;
+  const [section, setSection] = useState(SECTIONS.find((x) => x.id === asked)?.id ?? SECTIONS[0].id);
   // Whether Keylo is the phone's autofill service (Android) or turned on in AutoFill & Passwords (iOS);
   // looked at again on coming back from the system's settings.
   const [autofill, setAutofill] = useState(() => KeyloAutofill?.isEnabled() ?? false);
@@ -185,7 +193,7 @@ export default function SettingsScreen() {
   };
 
   const Group = ({ title, footer, children }: { title: string; footer?: string; children: React.ReactNode }) => (
-    <View style={{ gap: 6 }}>
+    wide && (sectionOf(title) !== section || DESKTOP_CARDS.includes(title)) ? null : <View style={{ gap: 6 }}>
       <Text style={[styles.groupTitle, { color: t.muted }]}>{title}</Text>
       <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border }]}>{children}</View>
       {footer && <Text style={[styles.footer, { color: t.muted }]}>{footer}</Text>}
@@ -204,13 +212,16 @@ export default function SettingsScreen() {
     </Pressable>
   );
 
-  return (
-    <ScrollView style={{ backgroundColor: t.bg }} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
+  const body = (
+    <ScrollView key={wide ? section : 'all'} style={{ backgroundColor: 'transparent' }} contentInsetAdjustmentBehavior="automatic"
+      contentContainerStyle={[styles.content, wide && styles.wideContent]}>
       <Group title="YOUR SECRETS">
         <Row first icon="shieldCheck" label="Check passwords" sub="Weak, reused and old passwords" onPress={() => navigation.navigate('Health')} testID="settings-health" />
         <Row icon="activity" label="Activity" sub={sync ? 'This phone and your other devices' : 'Every change on this phone'} onPress={() => navigation.navigate('Activity')} testID="settings-activity" />
         <Row icon="backup" label="Backup" value={lastBackup === undefined ? 'Never' : when(lastBackup)} onPress={() => navigation.navigate('Backup')} testID="settings-backup" />
         <Row icon="import" label="Import from another app" onPress={() => navigation.navigate('Import')} testID="settings-import" />
+        <Row icon="doctor" label="Clean up duplicates" sub="Secrets saved twice, old copies and look-alikes" onPress={() => navigation.navigate('Doctor')} testID="settings-doctor" />
+        <Row icon="folder" label="Folders" sub="Make, rename, move and delete them" onPress={() => navigation.navigate('Folders')} testID="settings-folders" />
         <Row icon="palette" label="Secret types" sub="Make your own, or change icons and colors" onPress={() => navigation.navigate('Types')} testID="settings-types" />
         {canExportToApp && (
           <Row icon="export" label="Send to another app" sub="Logins, passkeys and notes, to another password manager" onPress={() => void moveToAnotherApp()} testID="settings-export" />
@@ -220,6 +231,26 @@ export default function SettingsScreen() {
           <Row icon="merge" label="Sync conflicts" value={String(conflicts)} onPress={() => navigation.navigate('Conflicts')} testID="settings-conflicts" />
         )}
       </Group>
+      {wide && (
+        <>
+          <Group title="BACKUP & IMPORT" footer="A backup is one encrypted file with everything in your vault. Keep it somewhere safe, away from this device.">
+            <Row first icon="backup" label="Backup" value={lastBackup === undefined ? 'Never' : when(lastBackup)} onPress={() => navigation.navigate('Backup')} testID="settings-backup" />
+            <Row icon="import" label="Import from another app" onPress={() => navigation.navigate('Import')} testID="settings-import" />
+            {canExportToApp && (
+              <Row icon="export" label="Send to another app" sub="Logins, passkeys and notes, to another password manager" onPress={() => void moveToAnotherApp()} testID="settings-export" />
+            )}
+          </Group>
+          {conflicts > 0 && (
+            <Group title="SYNC CONFLICTS">
+              <Row first icon="merge" label="Sync conflicts" value={String(conflicts)} onPress={() => navigation.navigate('Conflicts')} testID="settings-conflicts" />
+            </Group>
+          )}
+        </>
+      )}
+      {wide && section === 'appearance' && (
+        <AppearanceCards theme={s.theme || 'quietviolet'} mode={s.mode || 'system'}
+          onTheme={(v) => session.saveSettings({ ...s, theme: v })} onMode={(v) => session.saveSettings({ ...s, mode: v })} />
+      )}
       {KeyloAutofill?.isSupported() && (
         <>
         <Group title="AUTOFILL" footer={Platform.OS === 'ios'
@@ -253,7 +284,7 @@ export default function SettingsScreen() {
               setShowMatches(next);
             }} />
         </Group>
-        {autofill && (
+        {autofill && (!wide || section === 'autofill') && (
           <Text style={[styles.footer, { color: t.muted, marginTop: -12 }]}>
             {Platform.OS === 'ios'
               ? showMatches
@@ -265,6 +296,21 @@ export default function SettingsScreen() {
           </Text>
         )}
         </>
+      )}
+      {wide && section === 'profile' && offer && (
+        <View testID="profile-offer" style={[styles.card, { backgroundColor: t.surface, borderColor: t.accent, padding: 16, gap: 10 }]}>
+          <Text style={{ color: t.text, fontSize: 15 }}>
+            {offer.device} changed your profile to {LEVELS.find((l) => l.id === offer.level)?.label}.
+            {offer.looser ? ' It asks less often. Apply it only if you made that change.' : ''}
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end' }}>
+            <TextButton title="Keep this device's" onPress={keepOffer} testID="profile-offer-keep" />
+            <TextButton title="Apply here" primary onPress={() => void applyOffer()} testID="profile-offer-apply" />
+          </View>
+        </View>
+      )}
+      {wide && section === 'profile' && (
+        <ProfileCard settings={s} biometricsOnly={strict} level={level} onChoose={(id) => chooseLevel(id)} onToggleCodes={() => void toggleCodesSeparate()} onFineTune={() => setSection('locking')} />
       )}
       <Group title="SECURITY PROFILE" footer={level
         ? 'Sets locking, copying and biometrics in one choice. Change one of them below and your profile becomes Custom. A level you pick is offered to your other devices, and each one applies it only when you say so.'
@@ -294,7 +340,7 @@ export default function SettingsScreen() {
           </Pressable>
         ))}
       </Group>
-      <Group title="LOCKING AND COPYING" footer={`Keylo locks when it's been off the screen this long, even if you don't come back to it${Platform.OS === 'ios' ? ', and as soon as iOS pauses it in the background' : ''}. You unlock again with your ${strict ? 'fingerprint or face' : 'fingerprint, face or screen lock'}. A copied password or code is removed from the clipboard after its time, if it's still there, and never goes to your other devices.`}>
+      <Group title="LOCKING AND COPYING" footer={`Keylo locks when it's been off the screen this long, even if you don't come back to it${Platform.OS === 'ios' ? ', and as soon as iOS pauses it in the background' : ''}. You unlock again with ${Platform.OS === 'ios' ? (strict ? 'Face ID or Touch ID' : 'Face ID, Touch ID or your passcode') : strict ? 'your fingerprint or face' : 'your fingerprint, face or screen lock'}. A copied password or code is removed from the clipboard after its time, if it's still there, and never goes to your other devices.`}>
         <SelectRow first testID="lock-after" label="Lock Keylo" value={s.lockAfterSeconds}
           options={LOCK_CHOICES.map((c) => ({ value: c.seconds, label: c.label }))}
           onChange={(v) => session.saveSettings({ ...s, lockAfterSeconds: v })} />
@@ -344,19 +390,28 @@ export default function SettingsScreen() {
           <Text style={{ color: t.muted, fontSize: 18 }}>›</Text>
         </Pressable>
       </Group>
-      <Group title="THIS PHONE">
+      <Group title={wide ? 'THIS DEVICE' : 'THIS PHONE'}>
         <View style={styles.row}>
           <Text style={{ color: t.text, fontSize: 16, marginRight: 12 }}>Vault key</Text>
           <Text style={{ flex: 1, textAlign: 'right', color: t.muted, fontSize: 15 }}>{PROTECTION[status.protection] ?? status.protection}</Text>
         </View>
       </Group>
+      {wide && (
+        <Group title="SET UP AGAIN">
+          <Row first icon="shieldCheck" label="Set up Keylo again" sub="Unlock, AutoFill and where your passwords are" onPress={() => navigation.navigate('Setup', { again: true })} testID="settings-setup" />
+        </Group>
+      )}
       <Group title="ABOUT" footer={`© ${new Date().getFullYear()} Admonis LLC. Keylo is free and open source (MIT).`}>
-        {LEGAL.map((l, i) => (
+        <View style={styles.row} testID="settings-version" accessible accessibilityLabel={`Version ${versionText()}`}>
+          <Text style={{ flex: 1, color: t.text, fontSize: 16 }}>Version</Text>
+          <Text selectable style={{ color: t.muted, fontSize: 16 }}>{versionText()}</Text>
+        </View>
+        {LEGAL.map((l) => (
           <Pressable
             key={l.page}
             accessibilityRole="link"
             onPress={() => void Linking.openURL(`https://keylo.dev/${l.page}/`)}
-            style={({ pressed }) => [styles.row, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border }, pressed && { backgroundColor: t.accentSoft }]}
+            style={({ pressed }) => [styles.row, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border }, pressed && { backgroundColor: t.accentSoft }]}
           >
             <Text style={{ flex: 1, color: t.text, fontSize: 16 }}>{l.label}</Text>
             <Text style={{ color: t.muted, fontSize: 16 }}>↗</Text>
@@ -377,13 +432,63 @@ export default function SettingsScreen() {
           </Pressable>
         </Group>
       )}
-      <Button title="Lock now" icon="lock" kind="secondary" onPress={session.lock} />
+      {!wide && <Button title="Lock now" icon="lock" kind="secondary" onPress={session.lock} />}
     </ScrollView>
+  );
+  if (!wide) return body;
+
+  // A tablet, as on the desktop: the sections on the left, the chosen one on the right under a header.
+  const here = SECTIONS.find((x) => x.id === section) ?? SECTIONS[0];
+  return (
+    <View style={{ flex: 1, flexDirection: 'row', backgroundColor: 'transparent' }}>
+      <ScrollView style={[styles.side, { backgroundColor: t.surface, borderRightColor: t.border }]} contentContainerStyle={{ padding: 10, gap: 2 }}>
+        {SECTIONS.filter((x) => x.id !== 'dev' || __DEV__).map((x) => {
+          const on = x.id === section;
+          return (
+            <Pressable key={x.id} accessibilityRole="tab" accessibilityState={{ selected: on }} testID={`section-${x.id}`} onPress={() => setSection(x.id)}
+              style={({ pressed }) => [styles.sideRow, { backgroundColor: on ? t.accentSoft : pressed ? t.border : 'transparent' }]}>
+              <Icon name={x.icon} size={18} color={on ? t.accent : t.muted} />
+              <Text style={{ color: t.text, fontSize: 15, fontWeight: on ? '600' : '400' }}>{x.label}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+      <View style={{ flex: 1 }}>
+        <View style={[styles.sectionHead, { backgroundColor: t.surface, borderBottomColor: t.border }]}>
+          <Icon name={here.icon} size={20} color={t.accent} />
+          <Text accessibilityRole="header" style={{ color: t.text, fontSize: 18, fontWeight: '600' }}>{here.label}</Text>
+        </View>
+        {section === 'types' ? <View style={{ flex: 1, width: '100%', maxWidth: 900, alignSelf: 'center' }}><TypesScreen /></View> : body}
+      </View>
+    </View>
   );
 }
 
+/** Settings' sections on a tablet, in the desktop's order and words, and the groups each shows.
+ *  Passwords, Activity, Doctor and Folders aren't here: as on the desktop, they're under the
+ *  Security and Folders tabs. */
+const SECTIONS: { id: string; label: string; icon: IconName; groups: string[] }[] = [
+  { id: 'profile', label: 'Security profile', icon: 'shield', groups: ['SECURITY PROFILE'] },
+  { id: 'locking', label: 'Unlock & locking', icon: 'lock', groups: ['LOCKING AND COPYING', 'THIS DEVICE', 'SET UP AGAIN'] },
+  { id: 'appearance', label: 'Appearance', icon: 'palette', groups: ['THEME', 'LIGHT OR DARK'] },
+  { id: 'types', label: 'Secret types', icon: 'shapes', groups: [] },
+  { id: 'autofill', label: 'Autofill', icon: 'globe', groups: ['AUTOFILL'] },
+  { id: 'sync', label: 'Sync', icon: 'sync', groups: ['SYNC', 'SYNC CONFLICTS'] },
+  { id: 'backup', label: 'Backup & import', icon: 'backup', groups: ['BACKUP & IMPORT'] },
+  { id: 'about', label: 'About', icon: 'info', groups: ['ABOUT'] },
+  { id: 'dev', label: 'Developer', icon: 'book', groups: ['DEVELOPER'] },
+];
+/** Groups a tablet shows as the desktop's cards instead (ProfileCard). */
+const DESKTOP_CARDS = ['SECURITY PROFILE', '2FA CODES', 'THEME', 'LIGHT OR DARK', 'YOUR SECRETS'];
+/** The section a group is in: a group no section names shows under About, never nowhere. */
+const sectionOf = (title: string) => SECTIONS.find((x) => x.groups.includes(title))?.id ?? 'about';
+
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 24, paddingBottom: 48 },
+  wideContent: { paddingHorizontal: 28, paddingTop: 24, maxWidth: 820, width: '100%', alignSelf: 'center' },
+  side: { width: 250, flexGrow: 0, borderRightWidth: StyleSheet.hairlineWidth },
+  sideRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 12, borderRadius: 9 },
+  sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 14, paddingLeft: 28, paddingRight: 16, borderBottomWidth: StyleSheet.hairlineWidth },
   groupTitle: { fontSize: 13, marginLeft: 16 },
   footer: { fontSize: 13, marginHorizontal: 16, lineHeight: 18 },
   card: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },

@@ -90,13 +90,70 @@ Then a short setup asks four things. Skip any of them; they're all in **Settings
   here as usual. See [App only](/docs/app-only/).
 - **Edit** or **Delete** a secret.
 
+## On a tablet
+
+On an iPad or Android tablet, Keylo looks and works like Keylo on your computer: the same tabs, the
+same labels, in the same places. If you know one, you know the other.
+
+- **Along the top:** the **Secrets**, **Folders** and **Security** tabs, and the **New**, **Import**,
+  **Lock** and **Settings** buttons.
+- **Along the bottom:** how many secrets and folders you have, whether sync is on, and Keylo's
+  version.
+
+Held upright, the folders shrink to a strip of icons (tap **›** for their names), and a secret's
+details slide in over the list. Tap outside them to close them. In a narrow split screen, Keylo
+uses the phone layout.
+
+### Secrets
+
+- **On the left:** your folders, each with its icon and color and how many secrets it holds. Tap one
+  to show its secrets.
+- **In the middle:** search, your **Pinned** and **Recent** secrets, and your list. Search finds
+  folders too: tap one to open it.
+- **On the right:** the secret you tapped, with labeled buttons: **Edit**, **Pin**, **Delete**, and
+  **Show** and **Copy** on each field. Tap **×** to close it.
+
+### Folders
+
+**Folders** shows the folder you picked on the left, with the folders and secrets inside it. Tap a
+secret to see it on the right. Tap **Edit folder**, or the **›** beside a folder, to open its panel:
+
+- **Rename** it, or **Move to…** another folder.
+- **Icon and color**: pick its look. Folders inside it use the same look until you give them their own.
+- **Pin to the top of Secrets**.
+- **New secret here**, or **Delete…** the folder.
+
+### Security
+
+**Security** has the same pages as on your computer. Pick one on the left:
+
+- **Overview**: how Keylo is protected on this device.
+- **Passwords**: weak, reused and old passwords. See [Check your passwords](#check-your-passwords).
+- **Doctor**: secrets saved twice and stale copies. See [Doctor](/docs/doctor/).
+- **Activity**: every use and change, with search, filters, a chart of the last days, and a timeline
+  you can group by day, secret or who. See [Activity](#activity).
+- **Tools**: make a random password or a passphrase, pick its length, and copy it.
+- **Panic button**: when something was exposed, the passwords to change, most important first. See
+  [Panic button](/docs/panic-button/#on-a-tablet).
+
+### Settings
+
+**Settings** lists its sections on the left, in the same order as on your computer: **Security
+profile**, **Unlock & locking**, **Appearance**, **Secret types**, **Autofill**, **Sync**, **Backup &
+import** and **About**.
+
+- **Security profile** shows the four levels side by side and a table of what the chosen one sets.
+  Tap **Fine-tune** to change a setting yourself. See [Security profile](/docs/security-profile/#on-your-phone).
+- **Appearance** shows **Light or dark** and the color **Theme** as preview tiles. Tap one to use it.
+
 ### Icons and colors
 
 Secrets show the same icons and colors as on your computer: a secret's own, or else its folder's
 (see [Organize your vault](/docs/organize/)), or else its type's.
 
 - **A secret**: open it and tap its icon, or **Icon and color**.
-- **A folder**: open the folder from **Folders**, then tap the palette at the top.
+- **A folder**: open the folder from **Folders**, tap **Edit folder**, then **Icon and color**.
+  Folders inside it use the same look until you give them their own.
 - **A type**: see [Secret types](#secret-types).
 
 Pick an icon and a color, or **Default** to show the folder's or type's again. Your changes reach your
@@ -336,7 +393,7 @@ or code back. Assistants can't read your secrets.
 
 ## Check your passwords
 
-**Settings → Check passwords** looks for weak passwords, passwords you use for more than one secret,
+**Settings → Check passwords** (on a tablet, **Security → Passwords**) looks for weak passwords, passwords you use for more than one secret,
 passwords you haven't changed in over a year, and logins that don't have a
 [one-time code](/docs/one-time-codes/). It also lists secrets you haven't used in over a year, in case
 you no longer need them. Under **2FA code next to the password**, it lists important accounts, such as
@@ -570,7 +627,7 @@ The old vault file is kept on the phone as `keylo.db.damaged-<time>`, never dele
 
 ## Activity
 
-**Settings → Activity** lists what happened on this phone, newest first: each secret you showed,
+**Settings → Activity** (on a tablet, **Security → Activity**) lists what happened on this phone, newest first: each secret you showed,
 copied, filled or signed in with, each one you added, edited or deleted, and each setting. It shows
 names only, never values.
 
@@ -610,6 +667,7 @@ right. Tap it for a short note on what the screen is for, with a link to its par
 | Light or dark | Match your device (the default), light or dark |
 | Sync your devices | Start [sync](/docs/sync/) or join it, show a code to add a device, see your devices, approve or remove them, review rule changes, see the password for copies of deleted secrets. A red count means rule changes wait for review |
 | Vault key | Shows where the key is kept on this device |
+| Version | Under **About**: Keylo's version and, in brackets, its build number, like `0.1.0 (19)`. Give both when you report a problem |
 
 ## What the mobile app doesn't do (yet)
 

@@ -25,6 +25,7 @@ Start with these two commands:
 | A synced secret has a conflict | Choose **Resolve** on the banner and pick a version. |
 | Android: "Google doesn't recognize this copy of Keylo" when you choose Google Drive | Google doesn't recognize this copy of the app yet, so it can't open Google Drive. That's on Keylo's side, not your phone's: try again later. Sync still works on your computers. |
 | Android: Keylo is the autofill service, but Chrome still offers Google's passwords | In Chrome, open **Settings → Autofill services** and choose **Autofill using another service**. Keylo's **Settings → Use Keylo in Chrome** opens it. |
+| Android: **Import → Choose an app** says no app can share its passwords yet | No password manager on your device offers to share with Keylo yet. Export your passwords to a file from your old password manager, then tap **Choose an export file**. |
 | The mobile app won't unlock | Keylo needs a screen lock. Set a PIN, pattern, password or passcode in your device's settings. |
 | Android: the Unlock button keeps spinning | Update Keylo. Older versions could wait for a fingerprint prompt that Android never showed after the app came back from the background. Now Keylo asks only when it's on screen, and a tap on **Unlock** always asks again. |
 | "1Password CLI (op) isn't installed" or "isn't signed in" | Install `op`, then turn on **Integrate with 1Password CLI** in the 1Password app. |

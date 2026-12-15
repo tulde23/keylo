@@ -93,7 +93,7 @@ export default function HeldChangesScreen() {
 
   if (list.length === 0) {
     return (
-      <View style={[styles.empty, { backgroundColor: t.bg }]}>
+      <View style={[styles.empty, { backgroundColor: 'transparent' }]}>
         <Icon name="check" size={36} color={t.accent} />
         <Text style={{ color: t.text, fontSize: 18, fontWeight: '600' }}>Nothing to review</Text>
         <Para>Every rule change from your other devices is applied.</Para>
@@ -102,7 +102,7 @@ export default function HeldChangesScreen() {
   }
 
   return (
-    <ScrollView style={{ backgroundColor: t.bg }} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
+    <ScrollView style={{ backgroundColor: 'transparent' }} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
       <Para>
         Another device made these rules looser. Keylo keeps the stricter rules here until you choose. Apply a change only if you made it yourself.
       </Para>

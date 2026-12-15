@@ -7,13 +7,15 @@
  */
 import type { ActivityAlert, ActivityEntry } from 'keylo-rn';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshControl, SectionList, StyleSheet, Text, View } from 'react-native';
+import { RefreshControl, ScrollView, SectionList, StyleSheet, Text, View } from 'react-native';
 
 import { errorText, getVault, isLockedError } from '../keylo';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
 import { Group, Icon, Para, Row, Segmented } from '../ui';
 import { showAlert } from '../Dialog';
+import { useLayout } from '../layout';
+import { WideActivity } from '../WideActivity';
 
 type Where = 'phone' | 'all';
 
@@ -39,6 +41,7 @@ export default function ActivityScreen() {
   const t = useTheme();
   const session = useSession();
   const vault = getVault();
+  const { wide } = useLayout();
   const syncing = useMemo(() => {
     try {
       return !!vault.syncStatus();
@@ -129,9 +132,18 @@ export default function ActivityScreen() {
     </View>
   ) : null;
 
+  if (wide) {
+    return (
+      <ScrollView style={{ backgroundColor: 'transparent' }} contentContainerStyle={styles.wide}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}>
+        <WideActivity entries={entries} alerts={alerts} shared={shared} where={where} onWhere={setWhere} onRefresh={refresh} error={error} footer={footer} />
+      </ScrollView>
+    );
+  }
+
   return (
     <SectionList
-      style={{ backgroundColor: t.bg }}
+      style={{ backgroundColor: 'transparent' }}
       contentContainerStyle={styles.content}
       contentInsetAdjustmentBehavior="automatic"
       sections={sections}
@@ -164,6 +176,7 @@ export default function ActivityScreen() {
 
 const styles = StyleSheet.create({
   content: { padding: 16, paddingBottom: 48 },
+  wide: { padding: 24, paddingBottom: 48 },
   header: { gap: 12, marginBottom: 8 },
   alert: { flexDirection: 'row', gap: 10, alignItems: 'flex-start', padding: 12, borderRadius: 12, borderWidth: 1 },
   day: { fontSize: 13, marginLeft: 16, marginTop: 16, marginBottom: 6 },

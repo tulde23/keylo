@@ -65,7 +65,7 @@ export default function TypesScreen() {
   );
 
   return (
-    <ScrollView style={{ backgroundColor: t.bg }} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
+    <ScrollView style={{ backgroundColor: 'transparent' }} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
       <Para>A type gives a secret its fields, like a card number and expiry date for a credit card. Changes here reach your other devices when they sync.</Para>
       <Group title="YOUR TYPES">
         {own.map(row)}

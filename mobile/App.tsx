@@ -25,6 +25,10 @@ import LockScreen from './src/screens/LockScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
 import SetupScreen, { setupInProgress } from './src/screens/SetupScreen';
 import SyncScreen from './src/screens/SyncScreen';
+import FoldersScreen from './src/screens/FoldersScreen';
+import SecurityScreen from './src/screens/SecurityScreen';
+import { Ambient } from './src/Ambient';
+import DoctorScreen from './src/screens/DoctorScreen';
 import { DialogHost } from './src/Dialog';
 import { SessionProvider, useSession } from './src/session';
 import { onSynced, useBackgroundSync } from './src/sync/engine';
@@ -42,9 +46,20 @@ SplashScreen.setOptions({ fade: false, duration: 0 });
 /** On an iPad, screens keep a readable width, centered. The screen behind still spans the full
  *  width and keeps the theme background; only the content is narrowed. Headers span the screen. */
 const CONTENT = { flex: 1, width: '100%', maxWidth: 760, alignSelf: 'center' } as const;
-// The list stays full width so its rows line up with its large title, which the header places.
-const readableWidth = ({ route, children }: { route: { name: string }; children: React.ReactElement }) =>
-  route.name === 'List' ? children : <View style={CONTENT}>{children}</View>;
+// The list stays full width so its rows line up with its large title, which the header places; on a
+// tablet it's the desktop's layout, edge to edge. Settings, on a tablet, has its sections on the left.
+const FULL_WIDTH = new Set(['List', 'Settings', 'Folders', 'Security']);
+// Every screen sits on the theme's background with the desktop's glow behind it.
+function ScreenFrame({ route, children }: { route: { name: string }; children: React.ReactElement }) {
+  const t = useTheme();
+  return (
+    <View style={{ flex: 1, backgroundColor: t.bg }}>
+      <Ambient />
+      {FULL_WIDTH.has(route.name) ? children : <View style={CONTENT}>{children}</View>}
+    </View>
+  );
+}
+const readableWidth = (props: { route: { name: string }; children: React.ReactElement }) => <ScreenFrame {...props} />;
 
 const Stack = createNativeStackNavigator<Routes>();
 const nav = createNavigationContainerRef<Routes>();
@@ -136,7 +151,7 @@ function Main() {
     if (!unlocked) setNavReady(false);
   }, [unlocked]);
   const base = t.dark ? DarkTheme : DefaultTheme;
-  const navTheme = { ...base, colors: { ...base.colors, primary: t.accent, background: t.bg, card: t.bg, text: t.text, border: t.border } };
+  const navTheme = { ...base, colors: { ...base.colors, primary: t.accent, background: 'transparent', card: t.bg, text: t.text, border: t.border } };
 
   return (
     <>
@@ -156,6 +171,9 @@ function Main() {
             <Stack.Screen name="Conflicts" component={ConflictsScreen} options={{ title: 'Sync conflicts', headerRight: () => <HelpButton topic="Conflicts" /> }} />
             <Stack.Screen name="Activity" component={ActivityScreen} options={{ title: 'Activity', headerRight: () => <HelpButton topic="Activity" /> }} />
             <Stack.Screen name="HeldChanges" component={HeldChangesScreen} options={{ title: 'Rule changes', headerRight: () => <HelpButton topic="HeldChanges" /> }} />
+            <Stack.Screen name="Folders" component={FoldersScreen} options={{ title: 'Folders' }} />
+            <Stack.Screen name="Security" component={SecurityScreen} options={{ title: 'Security' }} />
+            <Stack.Screen name="Doctor" component={DoctorScreen} options={{ title: 'Clean up duplicates' }} />
             <Stack.Screen name="Types" component={TypesScreen} options={{ title: 'Secret types', headerRight: () => <HelpButton topic="Types" /> }} />
             <Stack.Screen name="TypeEdit" component={TypeEditScreen} options={{ presentation: 'modal' }} />
           </Stack.Navigator>

@@ -100,7 +100,7 @@ export default function HealthScreen() {
 
   if (!report) {
     return (
-      <View style={[styles.center, { backgroundColor: t.bg }]}>
+      <View style={[styles.center, { backgroundColor: 'transparent' }]}>
         {busy ? <ActivityIndicator color={t.accent} size="large" /> : (
           <>
             {error && <Para danger>{error}</Para>}
@@ -113,7 +113,7 @@ export default function HealthScreen() {
 
   const issues = report.weak.length + report.reused.length + report.old.length;
   return (
-    <ScrollView style={{ backgroundColor: t.bg }} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
+    <ScrollView style={{ backgroundColor: 'transparent' }} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
       <View style={[styles.summary, { backgroundColor: t.surface, borderColor: t.border }]}>
         <Icon name={issues ? 'warning' : 'shieldCheck'} size={30} color={issues ? t.danger : t.accent} />
         <View style={{ flex: 1 }}>

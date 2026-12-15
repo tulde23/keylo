@@ -576,6 +576,26 @@ RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_update(uint64_t ptr, RustBu
 RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_values(uint64_t ptr, RustBuffer name, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_DOCTOR_DISMISS
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_DOCTOR_DISMISS
+void uniffi_keylo_ffi_fn_method_vault_doctor_dismiss(uint64_t ptr, RustBuffer names, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_DOCTOR_MERGE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_DOCTOR_MERGE
+RustBuffer uniffi_keylo_ffi_fn_method_vault_doctor_merge(uint64_t ptr, RustBuffer keeper, RustBuffer others, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_DOCTOR_RENAME
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_DOCTOR_RENAME
+uint32_t uniffi_keylo_ffi_fn_method_vault_doctor_rename(uint64_t ptr, RustBuffer renames, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_DOCTOR_SCAN
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_DOCTOR_SCAN
+RustBuffer uniffi_keylo_ffi_fn_method_vault_doctor_scan(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_DELETE_TYPE
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_DELETE_TYPE
 RustBuffer uniffi_keylo_ffi_fn_method_vault_delete_type(uint64_t ptr, RustBuffer id, RustCallStatus *_Nonnull out_status
@@ -621,6 +641,51 @@ RustBuffer uniffi_keylo_ffi_fn_method_vault_set_secret_style(uint64_t ptr, RustB
 uint32_t uniffi_keylo_ffi_fn_method_vault_type_use_count(uint64_t ptr, RustBuffer id, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_CREATE_FOLDER
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_CREATE_FOLDER
+void uniffi_keylo_ffi_fn_method_vault_create_folder(uint64_t ptr, RustBuffer path, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_DELETE_FOLDER
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_DELETE_FOLDER
+uint32_t uniffi_keylo_ffi_fn_method_vault_delete_folder(uint64_t ptr, RustBuffer path, int8_t delete_secrets, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_FOLDER_CONTENTS
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_FOLDER_CONTENTS
+RustBuffer uniffi_keylo_ffi_fn_method_vault_folder_contents(uint64_t ptr, RustBuffer path, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_FOLDER_DETAILS
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_FOLDER_DETAILS
+RustBuffer uniffi_keylo_ffi_fn_method_vault_folder_details(uint64_t ptr, RustBuffer path, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_FOLDER_LOOKS
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_FOLDER_LOOKS
+RustBuffer uniffi_keylo_ffi_fn_method_vault_folder_looks(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PINNED_FOLDERS
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PINNED_FOLDERS
+RustBuffer uniffi_keylo_ffi_fn_method_vault_pinned_folders(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_RENAME_FOLDER
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_RENAME_FOLDER
+uint32_t uniffi_keylo_ffi_fn_method_vault_rename_folder(uint64_t ptr, RustBuffer from, RustBuffer to, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SET_FOLDER_DESCRIPTION
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SET_FOLDER_DESCRIPTION
+void uniffi_keylo_ffi_fn_method_vault_set_folder_description(uint64_t ptr, RustBuffer path, RustBuffer description, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SET_FOLDER_PINNED
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_SET_FOLDER_PINNED
+void uniffi_keylo_ffi_fn_method_vault_set_folder_pinned(uint64_t ptr, RustBuffer path, int8_t pinned, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_APPLY_HELD_CHANGE
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_APPLY_HELD_CHANGE
 void uniffi_keylo_ffi_fn_method_vault_apply_held_change(uint64_t ptr, RustBuffer id, RustCallStatus *_Nonnull out_status
@@ -634,6 +699,46 @@ RustBuffer uniffi_keylo_ffi_fn_method_vault_held_changes(uint64_t ptr, RustCallS
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_REJECT_HELD_CHANGE
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_REJECT_HELD_CHANGE
 void uniffi_keylo_ffi_fn_method_vault_reject_held_change(uint64_t ptr, RustBuffer id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PANIC_EMAILS
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PANIC_EMAILS
+RustBuffer uniffi_keylo_ffi_fn_method_vault_panic_emails(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PANIC_FINISH
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PANIC_FINISH
+void uniffi_keylo_ffi_fn_method_vault_panic_finish(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PANIC_KINDS
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PANIC_KINDS
+RustBuffer uniffi_keylo_ffi_fn_method_vault_panic_kinds(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PANIC_MARK
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PANIC_MARK
+void uniffi_keylo_ffi_fn_method_vault_panic_mark(uint64_t ptr, RustBuffer name, int8_t done, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PANIC_PLAN
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PANIC_PLAN
+RustBuffer uniffi_keylo_ffi_fn_method_vault_panic_plan(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PANIC_PREVIEW
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PANIC_PREVIEW
+RustBuffer uniffi_keylo_ffi_fn_method_vault_panic_preview(uint64_t ptr, RustBuffer kind, RustBuffer value, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PANIC_SET_KIND
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PANIC_SET_KIND
+void uniffi_keylo_ffi_fn_method_vault_panic_set_kind(uint64_t ptr, RustBuffer name, RustBuffer kind, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PANIC_START
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PANIC_START
+RustBuffer uniffi_keylo_ffi_fn_method_vault_panic_start(uint64_t ptr, RustBuffer kind, RustBuffer value, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSKEY_ASSERT
@@ -1503,6 +1608,30 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_autofill_values(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_DOCTOR_DISMISS
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_DOCTOR_DISMISS
+uint16_t uniffi_keylo_ffi_checksum_method_vault_doctor_dismiss(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_DOCTOR_MERGE
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_DOCTOR_MERGE
+uint16_t uniffi_keylo_ffi_checksum_method_vault_doctor_merge(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_DOCTOR_RENAME
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_DOCTOR_RENAME
+uint16_t uniffi_keylo_ffi_checksum_method_vault_doctor_rename(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_DOCTOR_SCAN
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_DOCTOR_SCAN
+uint16_t uniffi_keylo_ffi_checksum_method_vault_doctor_scan(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_DELETE_TYPE
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_DELETE_TYPE
 uint16_t uniffi_keylo_ffi_checksum_method_vault_delete_type(void
@@ -1557,6 +1686,60 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_type_use_count(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_CREATE_FOLDER
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_CREATE_FOLDER
+uint16_t uniffi_keylo_ffi_checksum_method_vault_create_folder(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_DELETE_FOLDER
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_DELETE_FOLDER
+uint16_t uniffi_keylo_ffi_checksum_method_vault_delete_folder(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_FOLDER_CONTENTS
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_FOLDER_CONTENTS
+uint16_t uniffi_keylo_ffi_checksum_method_vault_folder_contents(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_FOLDER_DETAILS
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_FOLDER_DETAILS
+uint16_t uniffi_keylo_ffi_checksum_method_vault_folder_details(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_FOLDER_LOOKS
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_FOLDER_LOOKS
+uint16_t uniffi_keylo_ffi_checksum_method_vault_folder_looks(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PINNED_FOLDERS
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PINNED_FOLDERS
+uint16_t uniffi_keylo_ffi_checksum_method_vault_pinned_folders(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_RENAME_FOLDER
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_RENAME_FOLDER
+uint16_t uniffi_keylo_ffi_checksum_method_vault_rename_folder(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SET_FOLDER_DESCRIPTION
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SET_FOLDER_DESCRIPTION
+uint16_t uniffi_keylo_ffi_checksum_method_vault_set_folder_description(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SET_FOLDER_PINNED
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_SET_FOLDER_PINNED
+uint16_t uniffi_keylo_ffi_checksum_method_vault_set_folder_pinned(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_APPLY_HELD_CHANGE
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_APPLY_HELD_CHANGE
 uint16_t uniffi_keylo_ffi_checksum_method_vault_apply_held_change(void
@@ -1572,6 +1755,54 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_held_changes(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_REJECT_HELD_CHANGE
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_REJECT_HELD_CHANGE
 uint16_t uniffi_keylo_ffi_checksum_method_vault_reject_held_change(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PANIC_EMAILS
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PANIC_EMAILS
+uint16_t uniffi_keylo_ffi_checksum_method_vault_panic_emails(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PANIC_FINISH
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PANIC_FINISH
+uint16_t uniffi_keylo_ffi_checksum_method_vault_panic_finish(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PANIC_KINDS
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PANIC_KINDS
+uint16_t uniffi_keylo_ffi_checksum_method_vault_panic_kinds(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PANIC_MARK
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PANIC_MARK
+uint16_t uniffi_keylo_ffi_checksum_method_vault_panic_mark(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PANIC_PLAN
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PANIC_PLAN
+uint16_t uniffi_keylo_ffi_checksum_method_vault_panic_plan(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PANIC_PREVIEW
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PANIC_PREVIEW
+uint16_t uniffi_keylo_ffi_checksum_method_vault_panic_preview(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PANIC_SET_KIND
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PANIC_SET_KIND
+uint16_t uniffi_keylo_ffi_checksum_method_vault_panic_set_kind(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PANIC_START
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PANIC_START
+uint16_t uniffi_keylo_ffi_checksum_method_vault_panic_start(void
     
 );
 #endif

@@ -52,7 +52,7 @@ export default function ConflictsScreen() {
 
   if (list.length === 0) {
     return (
-      <View style={[styles.empty, { backgroundColor: t.bg }]}>
+      <View style={[styles.empty, { backgroundColor: 'transparent' }]}>
         <Icon name="check" size={36} color={t.accent} />
         <Text style={{ color: t.text, fontSize: 18, fontWeight: '600' }}>No conflicts</Text>
         <Para>Every secret has one version.</Para>
@@ -61,7 +61,7 @@ export default function ConflictsScreen() {
   }
 
   return (
-    <ScrollView style={{ backgroundColor: t.bg }} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
+    <ScrollView style={{ backgroundColor: 'transparent' }} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
       <Para>
         These secrets changed on two devices before they could sync. Keylo kept both. Pick the one to keep; the other is deleted on every device.
       </Para>

@@ -123,3 +123,13 @@ Replacing keys stops access from now on. It can't take back what was already cop
 - A password someone already read is theirs.
 
 That's why step 3 matters most. When you're done, make a new backup and choose **I'm done**.
+
+## On a tablet
+
+Keylo on an iPad or Android tablet has the panic button too, under **Security → Panic button**. Pick
+what was exposed, then **Preview the plan** or **Start the plan**. You get the same ranked list of
+passwords to change, with the same account kinds and **Change password** links, and **Lock now**. Check
+each one off as you go, and choose **I'm done** at the end.
+
+The tablet doesn't do steps 1 and 2: cutting off agents and replacing the vault key happen on your
+computer. If your computer may be affected, press the panic button there too.

@@ -7,9 +7,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import FolderSheet, { type FolderRow } from '../FolderSheet';
 import StylePicker from '../StylePicker';
-import { errorText, getVault, isLockedError } from '../keylo';
+import { biometricsOnly, errorText, getVault, isLockedError } from '../keylo';
+import { levelOf } from '../profile';
 import type { Routes } from '../navigation';
+import { useLayout } from '../layout';
 import { useSession } from '../session';
+import { FolderRail, Footer, TopBar } from '../TabletShell';
+import { TabletHome } from '../TabletHome';
+import { SecretView } from './DetailScreen';
 import { useTheme } from '../theme';
 import { showAlert } from '../Dialog';
 import { Icon, IconButton, SecretIcon, type IconName } from '../ui';
@@ -70,9 +75,24 @@ export default function ListScreen() {
   const [nudge, setNudge] = useState(false);
   // "Did you mean …?" when a search finds nothing.
   const [suggestion, setSuggestion] = useState<string>();
+  // A tablet: the desktop's layout, with the chosen secret's details beside (or over) the list.
+  const { wide, dock } = useLayout();
+  const [selected, setSelected] = useState<string>();
+  const [railOpen, setRailOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [today, setToday] = useState(0);
+  const [syncText, setSyncText] = useState<string>();
+  // A secret just saved (new, or renamed) opens in the details pane.
+  const askedOpen = params?.open;
+  useEffect(() => {
+    if (askedOpen) setSelected(askedOpen);
+  }, [askedOpen]);
+  /** A secret's details: its own screen on a phone, the pane on a tablet. */
+  const open = (name: string) => (wide ? setSelected(name) : nav.navigate('Detail', { name }));
 
   useLayoutEffect(() => {
     nav.setOptions({
+      headerShown: !wide, // a tablet has the desktop's top bar instead
       headerRight: () => (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
           {folder && <IconButton name="palette" label={`Icon and color for ${folder}`} onPress={() => styleFolder(folder)} />}
@@ -82,13 +102,26 @@ export default function ListScreen() {
       ),
       headerSearchBarOptions: undefined, // the search field is on the page, as on the desktop
     });
-  }, [nav, folder]);
+  }, [nav, folder, wide]);
 
   useEffect(() => {
     try {
       const v = getVault();
       const q = [query.trim(), typeId && `type:${typeId}`].filter(Boolean).join(' ');
-      setAll(v.list());
+      const secrets = v.list();
+      setAll(secrets);
+      // The open secret was deleted, or renamed, elsewhere: close its pane.
+      setSelected((cur) => (cur && !secrets.some((s) => s.name.toLowerCase() === cur.toLowerCase()) ? undefined : cur));
+      const sync = v.syncStatus();
+      setSyncText(sync ? `Syncing with ${sync.location}` : undefined);
+      if (wide) {
+        try {
+          const midnight = new Date().setHours(0, 0, 0, 0);
+          setToday(v.activity(500, false).filter((a) => a.kind === 'use' && Date.parse(a.time) >= midnight).length);
+        } catch {
+          setToday(0);
+        }
+      }
       const wanted = tag?.toLowerCase();
       const found = v.search(q || undefined, folder).filter((s) => !wanted || s.tags.some((x) => x.toLowerCase() === wanted));
       setItems(found);
@@ -112,7 +145,7 @@ export default function ListScreen() {
       if (isLockedError(e)) session.lock();
       else setError(errorText(e));
     }
-  }, [query, folder, typeId, tag, session, session.revision]);
+  }, [query, folder, typeId, tag, session, session.revision, wide]);
 
   const folders: FolderRow[] = useMemo(
     () => folderPaths.map((path) => ({ path, count: all.filter((s) => isUnder(s.folder, path)).length })),
@@ -219,7 +252,7 @@ export default function ListScreen() {
         )}
       </View>
       <View style={styles.chips}>
-        {chip(folder ? folder.split('/').pop()! : 'Folders', !!folder, () => setBrowsing(true), 'folder', 'chevronDown', folder ? () => setFolder(undefined) : undefined)}
+        {!wide && chip(folder ? folder.split('/').pop()! : 'Folders', !!folder, () => setBrowsing(true), 'folder', 'chevronDown', folder ? () => setFolder(undefined) : undefined)}
         {topTypes.map((ty) => chip(ty.name, ty.id === typeId, () => setTypeId(ty.id === typeId ? undefined : ty.id)))}
       </View>
       {(tags.length > 0 || !!tag) && (
@@ -262,7 +295,7 @@ export default function ListScreen() {
           <Text style={[styles.group, { color: t.muted }]}>PINNED</Text>
           <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border }]}>
             {pinnedItems.map((s, i) => (
-              <Pressable key={s.name} accessibilityRole="button" onPress={() => nav.navigate('Detail', { name: s.name })}
+              <Pressable key={s.name} accessibilityRole="button" onPress={() => open(s.name)}
                 style={({ pressed }) => [styles.folderRow, { backgroundColor: pressed ? t.accentSoft : 'transparent', borderTopColor: t.border, borderTopWidth: i ? StyleSheet.hairlineWidth : 0 }]}>
                 <SecretIcon icon={s.icon} color={s.color} size={32} />
                 <View style={styles.rowText}>
@@ -280,7 +313,7 @@ export default function ListScreen() {
           <Text style={[styles.group, { color: t.muted }]}>RECENT</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.recent} keyboardShouldPersistTaps="handled">
             {recentItems.map((s) => (
-              <Pressable key={s.name} accessibilityRole="button" accessibilityLabel={`Open ${s.title}`} onPress={() => nav.navigate('Detail', { name: s.name })}
+              <Pressable key={s.name} accessibilityRole="button" accessibilityLabel={`Open ${s.title}`} onPress={() => open(s.name)}
                 style={({ pressed }) => [styles.recentChip, { backgroundColor: pressed ? t.accentSoft : t.surface, borderColor: t.border }]}>
                 <SecretIcon icon={s.icon} color={s.color} size={24} />
                 <Text style={{ color: t.text, fontSize: 14, fontWeight: '500', maxWidth: 140 }} numberOfLines={1}>{s.title}</Text>
@@ -321,8 +354,8 @@ export default function ListScreen() {
     </View>
   );
 
-  return (
-    <View style={{ flex: 1, backgroundColor: t.bg }}>
+  const list = (
+    <View style={{ flex: 1, backgroundColor: 'transparent' }}>
       <FlatList
         data={items}
         keyExtractor={(s) => s.name}
@@ -335,8 +368,10 @@ export default function ListScreen() {
         renderItem={({ item }) => (
           <Pressable
             accessibilityRole="button"
-            onPress={() => nav.navigate('Detail', { name: item.name })}
-            style={({ pressed }) => [styles.row, { backgroundColor: pressed ? t.accentSoft : t.surface }]}
+            onPress={() => open(item.name)}
+            accessibilityState={{ selected: wide && item.name === selected }}
+            style={({ pressed }) => [styles.row, { backgroundColor: pressed || (wide && item.name === selected) ? t.accentSoft : t.surface },
+              wide && item.name === selected && { borderLeftWidth: 3, borderLeftColor: t.accent, paddingLeft: 13 }]}
           >
             <SecretIcon icon={item.icon} color={item.color} />
             <View style={styles.rowText}>
@@ -366,7 +401,7 @@ export default function ListScreen() {
           )
         }
       />
-      {Platform.OS === 'android' && (
+      {Platform.OS === 'android' && !wide && (
         <Pressable
           testID="add"
           accessibilityRole="button"
@@ -389,6 +424,56 @@ export default function ListScreen() {
         onClose={() => setFolderStyle(undefined)}
       />
       <FolderSheet visible={browsing} folders={folders} total={all.length} current={folder} onPick={openFolder} onClose={() => setBrowsing(false)} />
+    </View>
+  );
+  if (!wide) return list;
+
+  // A tablet, as on the desktop: tabs along the top, folders on the left, the list, and the chosen
+  // secret's details docked on the right (landscape) or sliding over the list (portrait).
+  const close = () => setSelected(undefined);
+  const pane = selected && <SecretView key={selected} name={selected} pane={{ onClose: close, onDeleted: close }} />;
+  return (
+    <View style={{ flex: 1, backgroundColor: 'transparent' }}>
+      <TopBar folder={folder} />
+      <View style={{ flex: 1, flexDirection: 'row' }}>
+        <FolderRail folders={folders} total={all.length} current={folder} onPick={(f) => { setTag(undefined); openFolder(f); }} strip={!dock || collapsed}
+          onExpand={() => (dock ? setCollapsed(false) : setRailOpen(true))} onCollapse={() => setCollapsed(true)} tags={tags} tag={tag} onTag={(x) => { setFolder(undefined); setQuery(''); setTag(x); }} />
+        <View style={{ flex: 1 }}>
+          <TabletHome query={query} onQuery={setQuery} folder={folder} onOpenFolder={openFolder} onManageFolder={() => nav.navigate('Folders')}
+            types={topTypes} typeId={typeId} onType={setTypeId} tag={tag} onClearTag={() => setTag(undefined)}
+            items={items} folderHits={folderHits} pinned={pinnedItems} recent={pick(recent).filter((s) => !pinnedItems.includes(s)).slice(0, 8)}
+            selected={selected} onOpen={open} onNew={() => nav.navigate('Edit', { folder })} total={all.length} suggestion={suggestion} error={error}
+            notices={<>
+              {conflicts.length > 0 && (
+                <Banner icon="merge" testID="conflicts-banner"
+                  title={conflicts.length === 1 ? '1 secret changed in two places' : `${conflicts.length} secrets changed in two places`}
+                  body="Choose which version to keep." onPress={() => nav.navigate('Conflicts')} />
+              )}
+              {nudge && conflicts.length === 0 && (
+                <Banner icon="backup" testID="backup-nudge" title="Back up your secrets"
+                  body="They're only on this device. Save an encrypted copy somewhere safe."
+                  onPress={() => nav.navigate('Backup')} onClose={() => { nudgeDismissed = true; setNudge(false); }} />
+              )}
+            </>} />
+        </View>
+        {dock && pane && <View style={[styles.dock, { borderLeftColor: t.border }]} testID="details-pane">{pane}</View>}
+        {!dock && pane && (
+          <>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close details" onPress={close} style={styles.backdrop} />
+            <View style={[styles.slideOver, { borderLeftColor: t.border, backgroundColor: t.bg }]} testID="details-pane">{pane}</View>
+          </>
+        )}
+        {!dock && railOpen && (
+          <>
+            <Pressable accessibilityRole="button" accessibilityLabel="Hide folders" onPress={() => setRailOpen(false)} style={styles.backdrop} />
+            <FolderRail folders={folders} total={all.length} current={folder} onPick={(f) => { setTag(undefined); openFolder(f); }} over onClose={() => setRailOpen(false)}
+              tags={tags} tag={tag} onTag={(x) => { setFolder(undefined); setQuery(''); setTag(x); }} />
+          </>
+        )}
+      </View>
+      <Footer secrets={all.length} folders={folders.length} today={today} sync={syncText} level={levelOf(session.settings, biometricsOnly())}
+        onSecrets={() => { openFolder(undefined); setTag(undefined); }} onFolders={() => nav.navigate('Folders')} onActivity={() => nav.navigate('Security')}
+        onSync={() => nav.navigate('Sync')} onAbout={() => nav.navigate('Settings', { section: 'about' })} onProfile={() => nav.navigate('Settings', { section: 'profile' })} />
     </View>
   );
 }
@@ -438,5 +523,8 @@ const styles = StyleSheet.create({
   empty: { alignItems: 'center', paddingTop: 80, paddingHorizontal: 32, gap: 6 },
   emptyTitle: { fontSize: 18, fontWeight: '600' },
   emptyBody: { fontSize: 15, textAlign: 'center' },
+  dock: { width: 460, borderLeftWidth: StyleSheet.hairlineWidth },
+  slideOver: { position: 'absolute', top: 0, right: 0, bottom: 0, width: '72%', maxWidth: 600, borderLeftWidth: StyleSheet.hairlineWidth, elevation: 12, shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 24, shadowOffset: { width: -8, height: 0 } },
+  backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(6,6,10,0.42)' },
   fab: { position: 'absolute', right: 20, width: 58, height: 58, borderRadius: 29, alignItems: 'center', justifyContent: 'center', elevation: 4, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 6, shadowOffset: { width: 0, height: 3 } },
 });

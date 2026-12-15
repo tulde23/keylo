@@ -184,6 +184,9 @@ fn a_phone_vault_end_to_end() {
     profile_offers(&vault, &dir);
     passkeys(&vault);
     exchange(&vault);
+    folders(&vault);
+    doctor(&vault);
+    panic(&vault);
     edit_meta::exercise(&vault, &dir);
 
     // Settings are readable while locked.
@@ -1001,4 +1004,99 @@ fn codes_kept_apart(vault: &Vault) {
     vault.delete("Mail/Gmail".into()).unwrap();
     let off = MobileSettings { keep_codes_separate: false, ..vault.settings() };
     vault.set_settings(off).unwrap();
+}
+
+/// Folders managed on the phone: made empty, renamed with their secrets, moved, and deleted keeping
+/// what's inside or with it.
+fn folders(vault: &Vault) {
+    let has = |p: &str| vault.folders().unwrap().iter().any(|f| f == p);
+    vault.create_folder("Trips/2027".into()).unwrap();
+    assert!(has("Trips") && has("Trips/2027"), "an empty folder shows, with its parent");
+    vault.add(input("Airline", Some("Trips/2027"), None, &[("value", "x")])).unwrap();
+    vault.add(input("Hotel", Some("Trips"), None, &[("value", "y")])).unwrap();
+
+    // Rename: the folder and everything in it.
+    assert_eq!(vault.rename_folder("Trips/2027".into(), "Trips/Japan".into()).unwrap(), 1);
+    assert!(has("Trips/Japan") && !has("Trips/2027"));
+    assert!(vault.list().unwrap().iter().any(|s| s.name == "Trips/Japan/Airline"));
+
+    // What a delete would touch.
+    let held = vault.folder_contents("Trips".into()).unwrap();
+    assert_eq!((held.secrets, held.subfolders, held.has_rules), (2, 1, false));
+
+    // Delete keeping what's inside: it moves up a level.
+    vault.delete_folder("Trips".into(), false).unwrap();
+    let names: Vec<String> = vault.list().unwrap().into_iter().map(|s| s.name).collect();
+    assert!(names.contains(&"Hotel".to_string()) && names.contains(&"Japan/Airline".to_string()), "{names:?}");
+    assert!(!has("Trips"));
+
+    // Its look: a description and a pin, as the desktop sets them.
+    vault.set_folder_description("Japan".into(), Some(" Trip logins ".into())).unwrap();
+    vault.set_folder_pinned("Japan".into(), true).unwrap();
+    let d = vault.folder_details("Japan".into()).unwrap();
+    assert_eq!((d.description.as_deref(), d.pinned), (Some("Trip logins"), true));
+    assert_eq!(vault.pinned_folders().unwrap(), ["Japan"]);
+    assert!(vault.set_folder_description("Japan".into(), Some("x".repeat(d.description_max as usize + 1))).is_err());
+
+    // A sub-folder shows the look of the folder above it until it has its own.
+    vault.create_folder("Japan/Rail".into()).unwrap();
+    vault.set_folder_style("Japan".into(), Some("Globe24".into()), Some("#10B981".into())).unwrap();
+    let look = |p: &str| vault.folder_looks().unwrap().into_iter().find(|l| l.path == p).unwrap();
+    assert_eq!((look("Japan/Rail").icon.as_deref(), look("Japan/Rail").color.as_deref()), (Some("Globe24"), Some("#10B981")));
+    vault.set_folder_style("Japan/Rail".into(), Some("Phone24".into()), None).unwrap();
+    assert_eq!(look("Japan/Rail").icon.as_deref(), Some("Phone24"));
+
+    // Delete with everything in it.
+    assert_eq!(vault.delete_folder("Japan".into(), true).unwrap(), 1);
+    assert!(!vault.list().unwrap().iter().any(|s| s.name == "Japan/Airline"));
+    vault.delete("Hotel".into()).unwrap();
+}
+
+/// The panic plan on the phone: an exposed email ranks the account itself first and lists the
+/// login that signs in with it; marks are kept until the plan ends.
+fn panic(vault: &Vault) {
+    vault.add(input("Mailbox", Some("Panic"), Some("email_account"), &[("username", "me@example.com"), ("password", "pw-one-xyz")])).unwrap();
+    vault.add(input("Shop", Some("Panic"), Some("login"), &[("username", "me@example.com"), ("password", "pw-two-xyz")])).unwrap();
+    assert!(vault.panic_emails().unwrap().contains(&"me@example.com".to_string()));
+    let preview = vault.panic_preview("email".into(), Some("me@example.com".into())).unwrap();
+    let names: Vec<&str> = preview.accounts.iter().map(|a| a.name.as_str()).collect();
+    assert!(names.contains(&"Panic/Mailbox") && names.contains(&"Panic/Shop"), "{names:?}");
+    assert!(preview.started.is_none() && vault.panic_plan().unwrap().is_none(), "a preview saves nothing");
+    assert!(vault.panic_preview("email".into(), None).is_err());
+
+    let plan = vault.panic_start("email".into(), Some("me@example.com".into())).unwrap();
+    assert!(plan.started.is_some() && plan.done == 0);
+    vault.panic_mark("Panic/Shop".into(), true).unwrap();
+    assert_eq!(vault.panic_plan().unwrap().unwrap().done, 1);
+    vault.panic_set_kind("Panic/Shop".into(), Some("bank".into())).unwrap();
+    let shop = vault.panic_plan().unwrap().unwrap().accounts.into_iter().find(|a| a.name == "Panic/Shop").unwrap();
+    assert!(shop.kind_chosen && shop.kind == "bank");
+    vault.panic_finish().unwrap();
+    assert!(vault.panic_plan().unwrap().is_none());
+    vault.delete("Panic/Mailbox".into()).unwrap();
+    vault.delete("Panic/Shop".into()).unwrap();
+}
+
+/// Doctor on the phone: two copies of the same secret are found, combined into one, and a
+/// "not duplicates" choice is remembered.
+fn doctor(vault: &Vault) {
+    vault.add(input("Router", Some("Home"), None, &[("value", "same-value")])).unwrap();
+    vault.add(input("Router", Some("Old"), None, &[("value", "same-value")])).unwrap();
+    let report = vault.doctor_scan().unwrap();
+    let g = report.groups.iter().find(|g| g.members.iter().any(|m| m.name == "Home/Router")).expect("the copies are found");
+    assert_eq!(g.section, "safe");
+    let other = g.members.iter().map(|m| m.name.clone()).find(|n| *n != g.keeper).unwrap();
+    let merged = vault.doctor_merge(g.keeper.clone(), vec![other.clone()]).unwrap();
+    assert_eq!(merged.removed, [other]);
+    assert!(!vault.list().unwrap().iter().any(|s| s.name == merged.removed[0]));
+
+    vault.add(input("Wifi", Some("Home"), None, &[("value", "a")])).unwrap();
+    vault.add(input("Wifi", Some("Cabin"), None, &[("value", "a")])).unwrap();
+    vault.doctor_dismiss(vec!["Home/Wifi".into(), "Cabin/Wifi".into()]).unwrap();
+    let after = vault.doctor_scan().unwrap();
+    assert!(!after.groups.iter().any(|g| g.members.iter().any(|m| m.name == "Cabin/Wifi")));
+    assert!(after.dismissed >= 1);
+    for n in ["Home/Wifi", "Cabin/Wifi", &merged.keeper] {
+        vault.delete(n.into()).unwrap();
+    }
 }

@@ -165,7 +165,7 @@ export default function BackupScreen() {
   const input = [styles.input, { color: t.text, backgroundColor: t.surface, borderColor: t.border }];
 
   return (
-    <ScrollView style={{ backgroundColor: t.bg }} contentInsetAdjustmentBehavior="automatic" automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+    <ScrollView style={{ backgroundColor: 'transparent' }} contentInsetAdjustmentBehavior="automatic" automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
       <Group footer={syncing ? 'Sync already keeps a copy on your computer. A backup is a second copy you control.' : "Your secrets are only on this device. If you lose it, a backup is how you get them back."}>
         <Row first label="Last backup" value={when(last)} />
       </Group>

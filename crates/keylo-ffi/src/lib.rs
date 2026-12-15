@@ -37,6 +37,12 @@ mod edit_meta;
 pub use edit_meta::*;
 mod tags;
 pub use tags::*;
+mod folders;
+pub use folders::*;
+mod doctor;
+pub use doctor::*;
+mod panic;
+pub use panic::*;
 
 // ---------------------------------------------------------------------------------------------
 // Errors
@@ -540,7 +546,10 @@ impl Vault {
     pub fn folders(&self) -> Result<Vec<String>> {
         ensure_unlocked()?;
         let mut out: Vec<String> = Vec::new();
-        for c in self.store.categories()? {
+        // Folders with secrets, and empty ones made here or on another device (the folder catalog).
+        let secrets = self.store.list()?;
+        let made = CategoryCatalog::in_dir(&self.dir).all(&secrets).into_iter().map(|c| c.name);
+        for c in self.store.categories()?.into_iter().chain(made) {
             let segs = category::segments(&c);
             for n in 1..=segs.len() {
                 let path = segs[..n].join("/");

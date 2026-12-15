@@ -1275,6 +1275,409 @@ const FfiConverterTypeConflictCopy = (() => {
 })();
 
 /**
+ * One secret in a group (no values).
+ */
+export type DoctorMember = {
+    name: string,
+    title: string,
+    folder?: string,
+    /**
+     * "Login", "Link" or "Secret".
+     */
+    typeName: string,
+    site?: string,
+    username?: string,
+    icon?: string,
+    color?: string,
+    changedMs: bigint,
+    lastUsedMs?: bigint,
+    uses: number,
+    /**
+     * How many rules (agents, apps, headless, sandboxes) name it.
+     */
+    rules: number
+}
+
+/**
+ * Generated factory for {@link DoctorMember} record objects.
+ */
+export const DoctorMember = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<DoctorMember, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<DoctorMember>,
+    });
+})();
+
+const FfiConverterTypeDoctorMember = (() => {
+    type TypeName = DoctorMember;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                name: FfiConverterString.readFromCursor(c), 
+                title: FfiConverterString.readFromCursor(c), 
+                folder: FfiConverterOptionalString.readFromCursor(c), 
+                typeName: FfiConverterString.readFromCursor(c), 
+                site: FfiConverterOptionalString.readFromCursor(c), 
+                username: FfiConverterOptionalString.readFromCursor(c), 
+                icon: FfiConverterOptionalString.readFromCursor(c), 
+                color: FfiConverterOptionalString.readFromCursor(c), 
+                changedMs: FfiConverterInt64.readFromCursor(c), 
+                lastUsedMs: FfiConverterOptionalInt64.readFromCursor(c), 
+                uses: FfiConverterUInt32.readFromCursor(c), 
+                rules: FfiConverterUInt32.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.name, c);
+            FfiConverterString.writeIntoCursor(value.title, c);
+            FfiConverterOptionalString.writeIntoCursor(value.folder, c);
+            FfiConverterString.writeIntoCursor(value.typeName, c);
+            FfiConverterOptionalString.writeIntoCursor(value.site, c);
+            FfiConverterOptionalString.writeIntoCursor(value.username, c);
+            FfiConverterOptionalString.writeIntoCursor(value.icon, c);
+            FfiConverterOptionalString.writeIntoCursor(value.color, c);
+            FfiConverterInt64.writeIntoCursor(value.changedMs, c);
+            FfiConverterOptionalInt64.writeIntoCursor(value.lastUsedMs, c);
+            FfiConverterUInt32.writeIntoCursor(value.uses, c);
+            FfiConverterUInt32.writeIntoCursor(value.rules, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.name) +
+             FfiConverterString.allocationSize(value.title) +
+             FfiConverterOptionalString.allocationSize(value.folder) +
+             FfiConverterString.allocationSize(value.typeName) +
+             FfiConverterOptionalString.allocationSize(value.site) +
+             FfiConverterOptionalString.allocationSize(value.username) +
+             FfiConverterOptionalString.allocationSize(value.icon) +
+             FfiConverterOptionalString.allocationSize(value.color) +
+             FfiConverterInt64.allocationSize(value.changedMs) +
+             FfiConverterOptionalInt64.allocationSize(value.lastUsedMs) +
+             FfiConverterUInt32.allocationSize(value.uses) +
+             FfiConverterUInt32.allocationSize(value.rules);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * A line of the side-by-side comparison: one value per member (never a password; those show as
+ * "Same" or "Different").
+ */
+export type DoctorRow = {
+    label: string,
+    values: Array<string>,
+    differs: boolean
+}
+
+/**
+ * Generated factory for {@link DoctorRow} record objects.
+ */
+export const DoctorRow = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<DoctorRow, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<DoctorRow>,
+    });
+})();
+
+const FfiConverterTypeDoctorRow = (() => {
+    type TypeName = DoctorRow;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                label: FfiConverterString.readFromCursor(c), 
+                values: FfiConverterSequenceString.readFromCursor(c), 
+                differs: FfiConverterBool.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.label, c);
+            FfiConverterSequenceString.writeIntoCursor(value.values, c);
+            FfiConverterBool.writeIntoCursor(value.differs, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.label) +
+             FfiConverterSequenceString.allocationSize(value.values) +
+             FfiConverterBool.allocationSize(value.differs);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * A clearer name Doctor suggests for look-alikes that are different accounts.
+ */
+export type DoctorRename = {
+    from: string,
+    to: string
+}
+
+/**
+ * Generated factory for {@link DoctorRename} record objects.
+ */
+export const DoctorRename = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<DoctorRename, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<DoctorRename>,
+    });
+})();
+
+const FfiConverterTypeDoctorRename = (() => {
+    type TypeName = DoctorRename;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                from: FfiConverterString.readFromCursor(c), 
+                to: FfiConverterString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.from, c);
+            FfiConverterString.writeIntoCursor(value.to, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.from) +
+             FfiConverterString.allocationSize(value.to);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+export type DoctorGroup = {
+    id: string,
+    /**
+     * "same" (nothing is lost by combining), "newer" (same login, other passwords), "linkCopy"
+     * (a copy of a linked secret) or "apart" (look alike, different accounts).
+     */
+    kind: string,
+    /**
+     * "safe", "check" or "apart".
+     */
+    section: string,
+    members: Array<DoctorMember>,
+    /**
+     * The one Doctor suggests keeping.
+     */
+    keeper: string,
+    why: string,
+    detail: string,
+    rows: Array<DoctorRow>,
+    renames: Array<DoctorRename>
+}
+
+/**
+ * Generated factory for {@link DoctorGroup} record objects.
+ */
+export const DoctorGroup = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<DoctorGroup, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<DoctorGroup>,
+    });
+})();
+
+const FfiConverterTypeDoctorGroup = (() => {
+    type TypeName = DoctorGroup;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                id: FfiConverterString.readFromCursor(c), 
+                kind: FfiConverterString.readFromCursor(c), 
+                section: FfiConverterString.readFromCursor(c), 
+                members: FfiConverterSequenceTypeDoctorMember.readFromCursor(c), 
+                keeper: FfiConverterString.readFromCursor(c), 
+                why: FfiConverterString.readFromCursor(c), 
+                detail: FfiConverterString.readFromCursor(c), 
+                rows: FfiConverterSequenceTypeDoctorRow.readFromCursor(c), 
+                renames: FfiConverterSequenceTypeDoctorRename.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.id, c);
+            FfiConverterString.writeIntoCursor(value.kind, c);
+            FfiConverterString.writeIntoCursor(value.section, c);
+            FfiConverterSequenceTypeDoctorMember.writeIntoCursor(value.members, c);
+            FfiConverterString.writeIntoCursor(value.keeper, c);
+            FfiConverterString.writeIntoCursor(value.why, c);
+            FfiConverterString.writeIntoCursor(value.detail, c);
+            FfiConverterSequenceTypeDoctorRow.writeIntoCursor(value.rows, c);
+            FfiConverterSequenceTypeDoctorRename.writeIntoCursor(value.renames, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.id) +
+             FfiConverterString.allocationSize(value.kind) +
+             FfiConverterString.allocationSize(value.section) +
+             FfiConverterSequenceTypeDoctorMember.allocationSize(value.members) +
+             FfiConverterString.allocationSize(value.keeper) +
+             FfiConverterString.allocationSize(value.why) +
+             FfiConverterString.allocationSize(value.detail) +
+             FfiConverterSequenceTypeDoctorRow.allocationSize(value.rows) +
+             FfiConverterSequenceTypeDoctorRename.allocationSize(value.renames);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * What combining did.
+ */
+export type DoctorMerged = {
+    keeper: string,
+    removed: Array<string>,
+    /**
+     * Field labels copied into the one kept ("One-time code", "Notes").
+     */
+    copied: Array<string>,
+    /**
+     * Earlier passwords kept in its history.
+     */
+    keptInHistory: number,
+    warnings: Array<string>
+}
+
+/**
+ * Generated factory for {@link DoctorMerged} record objects.
+ */
+export const DoctorMerged = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<DoctorMerged, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<DoctorMerged>,
+    });
+})();
+
+const FfiConverterTypeDoctorMerged = (() => {
+    type TypeName = DoctorMerged;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                keeper: FfiConverterString.readFromCursor(c), 
+                removed: FfiConverterSequenceString.readFromCursor(c), 
+                copied: FfiConverterSequenceString.readFromCursor(c), 
+                keptInHistory: FfiConverterUInt32.readFromCursor(c), 
+                warnings: FfiConverterSequenceString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.keeper, c);
+            FfiConverterSequenceString.writeIntoCursor(value.removed, c);
+            FfiConverterSequenceString.writeIntoCursor(value.copied, c);
+            FfiConverterUInt32.writeIntoCursor(value.keptInHistory, c);
+            FfiConverterSequenceString.writeIntoCursor(value.warnings, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.keeper) +
+             FfiConverterSequenceString.allocationSize(value.removed) +
+             FfiConverterSequenceString.allocationSize(value.copied) +
+             FfiConverterUInt32.allocationSize(value.keptInHistory) +
+             FfiConverterSequenceString.allocationSize(value.warnings);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+export type DoctorReport = {
+    groups: Array<DoctorGroup>,
+    safe: number,
+    check: number,
+    apart: number,
+    /**
+     * Secrets that would go if every safe and worth-a-look group were combined.
+     */
+    extra: number,
+    checked: number,
+    /**
+     * Groups hidden because you said they're not duplicates.
+     */
+    dismissed: number
+}
+
+/**
+ * Generated factory for {@link DoctorReport} record objects.
+ */
+export const DoctorReport = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<DoctorReport, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<DoctorReport>,
+    });
+})();
+
+const FfiConverterTypeDoctorReport = (() => {
+    type TypeName = DoctorReport;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                groups: FfiConverterSequenceTypeDoctorGroup.readFromCursor(c), 
+                safe: FfiConverterUInt32.readFromCursor(c), 
+                check: FfiConverterUInt32.readFromCursor(c), 
+                apart: FfiConverterUInt32.readFromCursor(c), 
+                extra: FfiConverterUInt32.readFromCursor(c), 
+                checked: FfiConverterUInt32.readFromCursor(c), 
+                dismissed: FfiConverterUInt32.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterSequenceTypeDoctorGroup.writeIntoCursor(value.groups, c);
+            FfiConverterUInt32.writeIntoCursor(value.safe, c);
+            FfiConverterUInt32.writeIntoCursor(value.check, c);
+            FfiConverterUInt32.writeIntoCursor(value.apart, c);
+            FfiConverterUInt32.writeIntoCursor(value.extra, c);
+            FfiConverterUInt32.writeIntoCursor(value.checked, c);
+            FfiConverterUInt32.writeIntoCursor(value.dismissed, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterSequenceTypeDoctorGroup.allocationSize(value.groups) +
+             FfiConverterUInt32.allocationSize(value.safe) +
+             FfiConverterUInt32.allocationSize(value.check) +
+             FfiConverterUInt32.allocationSize(value.apart) +
+             FfiConverterUInt32.allocationSize(value.extra) +
+             FfiConverterUInt32.allocationSize(value.checked) +
+             FfiConverterUInt32.allocationSize(value.dismissed);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
  * One of a secret's earlier values, without the value.
  */
 export type EarlierValue = {
@@ -1574,6 +1977,210 @@ const FfiConverterTypeFieldInfo = (() => {
             return FfiConverterTypeFieldDef.allocationSize(value.def) +
              FfiConverterOptionalString.allocationSize(value.value) +
              FfiConverterBool.allocationSize(value.isSet);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * What deleting a folder would touch, for the question before it.
+ */
+export type FolderContents = {
+    /**
+     * Secrets in it and in every folder under it.
+     */
+    secrets: number,
+    /**
+     * Folders under it, at any depth.
+     */
+    subfolders: number,
+    /**
+     * It, or a folder under it, has rules for agents (signed policy): confirm it's you first.
+     */
+    hasRules: boolean
+}
+
+/**
+ * Generated factory for {@link FolderContents} record objects.
+ */
+export const FolderContents = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<FolderContents, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<FolderContents>,
+    });
+})();
+
+const FfiConverterTypeFolderContents = (() => {
+    type TypeName = FolderContents;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                secrets: FfiConverterUInt32.readFromCursor(c), 
+                subfolders: FfiConverterUInt32.readFromCursor(c), 
+                hasRules: FfiConverterBool.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterUInt32.writeIntoCursor(value.secrets, c);
+            FfiConverterUInt32.writeIntoCursor(value.subfolders, c);
+            FfiConverterBool.writeIntoCursor(value.hasRules, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterUInt32.allocationSize(value.secrets) +
+             FfiConverterUInt32.allocationSize(value.subfolders) +
+             FfiConverterBool.allocationSize(value.hasRules);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * A folder's settings, for the folder manager's Look and Rules panel.
+ */
+export type FolderDetails = {
+    path: string,
+    /**
+     * A short note about the folder, which agents can read too.
+     */
+    description?: string,
+    /**
+     * Shown at the top of Secrets.
+     */
+    pinned: boolean,
+    /**
+     * Its own icon and colour (none: it shows the nearest folder above it's).
+     */
+    icon?: string,
+    color?: string,
+    /**
+     * Where agents may send its secrets: its own rules and every folder above it's.
+     */
+    egress: Array<string>,
+    /**
+     * Which commands may use its secrets, the same way.
+     */
+    commands: Array<string>,
+    /**
+     * Only the Keylo app shows its secrets (set here or on a folder above it).
+     */
+    appOnly: boolean,
+    /**
+     * The longest description allowed.
+     */
+    descriptionMax: number
+}
+
+/**
+ * Generated factory for {@link FolderDetails} record objects.
+ */
+export const FolderDetails = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<FolderDetails, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<FolderDetails>,
+    });
+})();
+
+const FfiConverterTypeFolderDetails = (() => {
+    type TypeName = FolderDetails;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                path: FfiConverterString.readFromCursor(c), 
+                description: FfiConverterOptionalString.readFromCursor(c), 
+                pinned: FfiConverterBool.readFromCursor(c), 
+                icon: FfiConverterOptionalString.readFromCursor(c), 
+                color: FfiConverterOptionalString.readFromCursor(c), 
+                egress: FfiConverterSequenceString.readFromCursor(c), 
+                commands: FfiConverterSequenceString.readFromCursor(c), 
+                appOnly: FfiConverterBool.readFromCursor(c), 
+                descriptionMax: FfiConverterUInt32.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.path, c);
+            FfiConverterOptionalString.writeIntoCursor(value.description, c);
+            FfiConverterBool.writeIntoCursor(value.pinned, c);
+            FfiConverterOptionalString.writeIntoCursor(value.icon, c);
+            FfiConverterOptionalString.writeIntoCursor(value.color, c);
+            FfiConverterSequenceString.writeIntoCursor(value.egress, c);
+            FfiConverterSequenceString.writeIntoCursor(value.commands, c);
+            FfiConverterBool.writeIntoCursor(value.appOnly, c);
+            FfiConverterUInt32.writeIntoCursor(value.descriptionMax, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.path) +
+             FfiConverterOptionalString.allocationSize(value.description) +
+             FfiConverterBool.allocationSize(value.pinned) +
+             FfiConverterOptionalString.allocationSize(value.icon) +
+             FfiConverterOptionalString.allocationSize(value.color) +
+             FfiConverterSequenceString.allocationSize(value.egress) +
+             FfiConverterSequenceString.allocationSize(value.commands) +
+             FfiConverterBool.allocationSize(value.appOnly) +
+             FfiConverterUInt32.allocationSize(value.descriptionMax);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * How a folder shows: its icon and colour, its own or the nearest folder above it's.
+ */
+export type FolderLook = {
+    path: string,
+    icon?: string,
+    color?: string
+}
+
+/**
+ * Generated factory for {@link FolderLook} record objects.
+ */
+export const FolderLook = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<FolderLook, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<FolderLook>,
+    });
+})();
+
+const FfiConverterTypeFolderLook = (() => {
+    type TypeName = FolderLook;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                path: FfiConverterString.readFromCursor(c), 
+                icon: FfiConverterOptionalString.readFromCursor(c), 
+                color: FfiConverterOptionalString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.path, c);
+            FfiConverterOptionalString.writeIntoCursor(value.icon, c);
+            FfiConverterOptionalString.writeIntoCursor(value.color, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.path) +
+             FfiConverterOptionalString.allocationSize(value.icon) +
+             FfiConverterOptionalString.allocationSize(value.color);
             
         }
     };
@@ -2287,6 +2894,259 @@ const FfiConverterTypeNoWebsiteLogin = (() => {
              FfiConverterOptionalString.allocationSize(value.username) +
              FfiConverterOptionalString.allocationSize(value.suggestedUrl) +
              FfiConverterOptionalString.allocationSize(value.suggestedSite);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * One account whose password to change.
+ */
+export type PanicAccount = {
+    name: string,
+    /**
+     * The kind's id ("email", "bank"…) and label ("Email", "Banking"…).
+     */
+    kind: string,
+    kindLabel: string,
+    /**
+     * The person picked the kind (rather than Keylo working it out).
+     */
+    kindChosen: boolean,
+    /**
+     * Why it's on the plan, a sentence each.
+     */
+    why: Array<string>,
+    /**
+     * Where to change its password, when Keylo knows (https only).
+     */
+    changeUrl?: string,
+    done: boolean
+}
+
+/**
+ * Generated factory for {@link PanicAccount} record objects.
+ */
+export const PanicAccount = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<PanicAccount, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<PanicAccount>,
+    });
+})();
+
+const FfiConverterTypePanicAccount = (() => {
+    type TypeName = PanicAccount;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                name: FfiConverterString.readFromCursor(c), 
+                kind: FfiConverterString.readFromCursor(c), 
+                kindLabel: FfiConverterString.readFromCursor(c), 
+                kindChosen: FfiConverterBool.readFromCursor(c), 
+                why: FfiConverterSequenceString.readFromCursor(c), 
+                changeUrl: FfiConverterOptionalString.readFromCursor(c), 
+                done: FfiConverterBool.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.name, c);
+            FfiConverterString.writeIntoCursor(value.kind, c);
+            FfiConverterString.writeIntoCursor(value.kindLabel, c);
+            FfiConverterBool.writeIntoCursor(value.kindChosen, c);
+            FfiConverterSequenceString.writeIntoCursor(value.why, c);
+            FfiConverterOptionalString.writeIntoCursor(value.changeUrl, c);
+            FfiConverterBool.writeIntoCursor(value.done, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.name) +
+             FfiConverterString.allocationSize(value.kind) +
+             FfiConverterString.allocationSize(value.kindLabel) +
+             FfiConverterBool.allocationSize(value.kindChosen) +
+             FfiConverterSequenceString.allocationSize(value.why) +
+             FfiConverterOptionalString.allocationSize(value.changeUrl) +
+             FfiConverterBool.allocationSize(value.done);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * A key to replace where it was issued.
+ */
+export type PanicKey = {
+    name: string,
+    kindLabel: string,
+    why: Array<string>,
+    done: boolean
+}
+
+/**
+ * Generated factory for {@link PanicKey} record objects.
+ */
+export const PanicKey = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<PanicKey, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<PanicKey>,
+    });
+})();
+
+const FfiConverterTypePanicKey = (() => {
+    type TypeName = PanicKey;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                name: FfiConverterString.readFromCursor(c), 
+                kindLabel: FfiConverterString.readFromCursor(c), 
+                why: FfiConverterSequenceString.readFromCursor(c), 
+                done: FfiConverterBool.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.name, c);
+            FfiConverterString.writeIntoCursor(value.kindLabel, c);
+            FfiConverterSequenceString.writeIntoCursor(value.why, c);
+            FfiConverterBool.writeIntoCursor(value.done, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.name) +
+             FfiConverterString.allocationSize(value.kindLabel) +
+             FfiConverterSequenceString.allocationSize(value.why) +
+             FfiConverterBool.allocationSize(value.done);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * A kind of account to choose from.
+ */
+export type PanicKind = {
+    id: string,
+    label: string
+}
+
+/**
+ * Generated factory for {@link PanicKind} record objects.
+ */
+export const PanicKind = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<PanicKind, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<PanicKind>,
+    });
+})();
+
+const FfiConverterTypePanicKind = (() => {
+    type TypeName = PanicKind;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                id: FfiConverterString.readFromCursor(c), 
+                label: FfiConverterString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.id, c);
+            FfiConverterString.writeIntoCursor(value.label, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.id) +
+             FfiConverterString.allocationSize(value.label);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * The ranked plan.
+ */
+export type PanicPlanView = {
+    /**
+     * "email", "password", "device" or "vault".
+     */
+    exposure: string,
+    /**
+     * The email address or the secret's name, for an email or a password.
+     */
+    value?: string,
+    accounts: Array<PanicAccount>,
+    keys: Array<PanicKey>,
+    done: number,
+    total: number,
+    /**
+     * When the plan was started (RFC 3339); none for a preview.
+     */
+    started?: string
+}
+
+/**
+ * Generated factory for {@link PanicPlanView} record objects.
+ */
+export const PanicPlanView = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<PanicPlanView, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<PanicPlanView>,
+    });
+})();
+
+const FfiConverterTypePanicPlanView = (() => {
+    type TypeName = PanicPlanView;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                exposure: FfiConverterString.readFromCursor(c), 
+                value: FfiConverterOptionalString.readFromCursor(c), 
+                accounts: FfiConverterSequenceTypePanicAccount.readFromCursor(c), 
+                keys: FfiConverterSequenceTypePanicKey.readFromCursor(c), 
+                done: FfiConverterUInt32.readFromCursor(c), 
+                total: FfiConverterUInt32.readFromCursor(c), 
+                started: FfiConverterOptionalString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.exposure, c);
+            FfiConverterOptionalString.writeIntoCursor(value.value, c);
+            FfiConverterSequenceTypePanicAccount.writeIntoCursor(value.accounts, c);
+            FfiConverterSequenceTypePanicKey.writeIntoCursor(value.keys, c);
+            FfiConverterUInt32.writeIntoCursor(value.done, c);
+            FfiConverterUInt32.writeIntoCursor(value.total, c);
+            FfiConverterOptionalString.writeIntoCursor(value.started, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.exposure) +
+             FfiConverterOptionalString.allocationSize(value.value) +
+             FfiConverterSequenceTypePanicAccount.allocationSize(value.accounts) +
+             FfiConverterSequenceTypePanicKey.allocationSize(value.keys) +
+             FfiConverterUInt32.allocationSize(value.done) +
+             FfiConverterUInt32.allocationSize(value.total) +
+             FfiConverterOptionalString.allocationSize(value.started);
             
         }
     };
@@ -5424,9 +6284,20 @@ export interface VaultLike {
  */
     conflicts() /*throws*/: Array<ConflictCopy>;
 /**
+ * Makes an empty folder ("work/billing" makes "work" too). Nothing happens if it exists.
+ */
+    createFolder(path: string) /*throws*/: void;
+/**
  * Deletes a secret. False when there was none.
  */
     delete_(name: string) /*throws*/: boolean;
+/**
+ * Deletes a folder. With `delete_secrets`, every secret in it and under it goes too (with their
+ * pins and recent uses); without, its secrets and subfolders move up a level ("Work/AWS/key" to
+ * "Work/key" when "Work/AWS" goes), and a name already taken up there stops it before anything
+ * moves. Returns how many secrets were deleted or moved.
+ */
+    deleteFolder(path: string, deleteSecrets: boolean) /*throws*/: number;
 /**
  * Deletes one of your own types. Refused for a built-in type, and while secrets use it.
  */
@@ -5435,6 +6306,24 @@ export interface VaultLike {
  * Sets aside (or, once applied, marks as handled) the offered profile.
  */
     dismissProfileOffer() /*throws*/: void;
+/**
+ * "Not duplicates" / "Leave as is": not suggested again while it's the same set of secrets.
+ */
+    doctorDismiss(names: Array<string>) /*throws*/: void;
+/**
+ * Combines `others` into `keeper`: fields only they have are copied in, differing passwords
+ * kept in its earlier values, every rule and pin repointed, and the others deleted.
+ */
+    doctorMerge(keeper: string, others: Array<string>) /*throws*/: DoctorMerged;
+/**
+ * "Rename both": the suggested clearer names, as one move (pins and rules follow). The renamed
+ * set is then remembered as different accounts. Returns how many were renamed.
+ */
+    doctorRename(renames: Array<DoctorRename>) /*throws*/: number;
+/**
+ * Looks for duplicates and stale copies across the vault.
+ */
+    doctorScan() /*throws*/: DoctorReport;
 /**
  * One earlier value (`index` as [`Vault::earlier_values`] numbers them): the explicit reveal or copy.
  */
@@ -5462,6 +6351,19 @@ export interface VaultLike {
  * use [`Vault::totp`] for the code.
  */
     fieldValue(name: string, fieldId: string) /*throws*/: string;
+/**
+ * How many secrets and subfolders a folder holds, and whether it has rules, for the question
+ * before deleting it.
+ */
+    folderContents(path: string) /*throws*/: FolderContents;
+/**
+ * A folder's description, pin, style and rules.
+ */
+    folderDetails(path: string) /*throws*/: FolderDetails;
+/**
+ * Every folder's icon and colour, as the folder tree and list draw them.
+ */
+    folderLooks() /*throws*/: Array<FolderLook>;
 /**
  * A folder's own icon and colour, and what it shows without them (the nearest folder above it
  * that has one).
@@ -5519,6 +6421,39 @@ export interface VaultLike {
  */
     opened(name: string) /*throws*/: void;
 /**
+ * The email addresses secrets sign in with, to offer for an email exposure.
+ */
+    panicEmails() /*throws*/: Array<string>;
+/**
+ * Ends the plan.
+ */
+    panicFinish() /*throws*/: void;
+/**
+ * The kinds of account to choose from, most important first.
+ */
+    panicKinds(): Array<PanicKind>;
+/**
+ * Checks a secret off the plan, or back on.
+ */
+    panicMark(name: string, done: boolean) /*throws*/: void;
+/**
+ * The plan under way, with its done marks; none when no plan is started.
+ */
+    panicPlan() /*throws*/: PanicPlanView | undefined;
+/**
+ * What the plan would be, without saving anything. `kind` is "email", "password", "device"
+ * or "vault"; `value` the address or the secret's name for the first two.
+ */
+    panicPreview(kind: string, value: string | undefined) /*throws*/: PanicPlanView;
+/**
+ * Sets what kind of account a secret is (none: let Keylo work it out). It moves it in the plan.
+ */
+    panicSetKind(name: string, kind: string | undefined) /*throws*/: void;
+/**
+ * Starts a plan (replacing an earlier one and its marks) and returns it.
+ */
+    panicStart(kind: string, value: string | undefined) /*throws*/: PanicPlanView;
+/**
  * iOS's sign-in with the passkey `name`, for `rp_id`; `allow` is the site's list of passkeys it
  * will take (empty: any of its own).
  */
@@ -5575,6 +6510,10 @@ export interface VaultLike {
  */
     pinned() /*throws*/: Array<string>;
 /**
+ * The folders pinned to the top of Secrets, A-Z.
+ */
+    pinnedFolders() /*throws*/: Array<string>;
+/**
  * A profile chosen on another device, when it differs from `current` (this phone's level, None
  * for Custom) and hasn't been applied or set aside here.
  */
@@ -5599,6 +6538,12 @@ export interface VaultLike {
  * authenticator app.
  */
     removeCode(name: string) /*throws*/: void;
+/**
+ * Renames or moves a folder and everything under it ("work/aws" to "cloud/aws"). Onto a folder
+ * that exists, the two merge; a secret whose new path is taken stops it before anything moves.
+ * Returns how many secrets moved.
+ */
+    renameFolder(from: string, to: string) /*throws*/: number;
 /**
  * Wraps the vault's keys again under a new hardware key, after the app made one with a different
  * guard (biometrics only, or not): [`PlatformKeys::wrap`] must use the new key and
@@ -5653,6 +6598,14 @@ export interface VaultLike {
  * desktop's change; letting agents in is a looser rule, so your computers hold it for review.
  */
     setAppOnly(name: string, appOnly: boolean) /*throws*/: SecretSummary;
+/**
+ * Sets or clears a folder's description (plain metadata: no approval, can't change a rule).
+ */
+    setFolderDescription(path: string, description: string | undefined) /*throws*/: void;
+/**
+ * Pins a folder to the top of Secrets, or unpins it.
+ */
+    setFolderPinned(path: string, pinned: boolean) /*throws*/: void;
 /**
  * Sets a folder's icon and colour (none: the default, or a folder above it's). Its secrets and
  * subfolders without their own show it.
@@ -6381,6 +7334,20 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
+ * Makes an empty folder ("work/billing" makes "work" too). Nothing happens if it exists.
+ */
+    createFolder(path: string): void /*throws*/ {uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => { nativeModule().uniffi_keylo_ffi_fn_method_vault_create_folder(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    }
+    
+/**
  * Deletes a secret. False when there was none.
  */
     delete_(name: string): boolean /*throws*/ {
@@ -6390,6 +7357,26 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
                 return nativeModule().uniffi_keylo_ffi_fn_method_vault_delete(
                 uniffiTypeVaultObjectFactory.clonePointer(this),
         FfiConverterString.lower(name, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+/**
+ * Deletes a folder. With `delete_secrets`, every secret in it and under it goes too (with their
+ * pins and recent uses); without, its secrets and subfolders move up a level ("Work/AWS/key" to
+ * "Work/key" when "Work/AWS" goes), and a name already taken up there stops it before anything
+ * moves. Returns how many secrets were deleted or moved.
+ */
+    deleteFolder(path: string, deleteSecrets: boolean): number /*throws*/ {
+    return FfiConverterUInt32.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_delete_folder(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
+        FfiConverterBool.lower(deleteSecrets, nativeModule().rustbuffer_alloc),
                 callStatus);
             },
             /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
@@ -6428,6 +7415,80 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
             },
             /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     );
+    }
+    
+/**
+ * "Not duplicates" / "Leave as is": not suggested again while it's the same set of secrets.
+ */
+    doctorDismiss(names: Array<string>): void /*throws*/ {uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => { nativeModule().uniffi_keylo_ffi_fn_method_vault_doctor_dismiss(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterSequenceString.lower(names, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    }
+    
+/**
+ * Combines `others` into `keeper`: fields only they have are copied in, differing passwords
+ * kept in its earlier values, every rule and pin repointed, and the others deleted.
+ */
+    doctorMerge(keeper: string, others: Array<string>): DoctorMerged /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_doctor_merge(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(keeper, nativeModule().rustbuffer_alloc),
+        FfiConverterSequenceString.lower(others, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeDoctorMerged.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * "Rename both": the suggested clearer names, as one move (pins and rules follow). The renamed
+ * set is then remembered as different accounts. Returns how many were renamed.
+ */
+    doctorRename(renames: Array<DoctorRename>): number /*throws*/ {
+    return FfiConverterUInt32.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_doctor_rename(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterSequenceTypeDoctorRename.lower(renames, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+/**
+ * Looks for duplicates and stale copies across the vault.
+ */
+    doctorScan(): DoctorReport /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_doctor_scan(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeDoctorReport.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
     }
     
 /**
@@ -6558,6 +7619,69 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     );
     try {
         return FfiConverterString.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * How many secrets and subfolders a folder holds, and whether it has rules, for the question
+ * before deleting it.
+ */
+    folderContents(path: string): FolderContents /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_folder_contents(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeFolderContents.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * A folder's description, pin, style and rules.
+ */
+    folderDetails(path: string): FolderDetails /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_folder_details(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeFolderDetails.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Every folder's icon and colour, as the folder tree and list draw them.
+ */
+    folderLooks(): Array<FolderLook> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_folder_looks(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterSequenceTypeFolderLook.lift(__rb);
     } finally {
         nativeModule().rustbuffer_free(__rb);
     }
@@ -6794,6 +7918,153 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
             },
             /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     );
+    }
+    
+/**
+ * The email addresses secrets sign in with, to offer for an email exposure.
+ */
+    panicEmails(): Array<string> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_panic_emails(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterSequenceString.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Ends the plan.
+ */
+    panicFinish(): void /*throws*/ {uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => { nativeModule().uniffi_keylo_ffi_fn_method_vault_panic_finish(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    }
+    
+/**
+ * The kinds of account to choose from, most important first.
+ */
+    panicKinds(): Array<PanicKind> {
+    const __rb: Uint8Array = uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_panic_kinds(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterSequenceTypePanicKind.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Checks a secret off the plan, or back on.
+ */
+    panicMark(name: string, done: boolean): void /*throws*/ {uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => { nativeModule().uniffi_keylo_ffi_fn_method_vault_panic_mark(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(name, nativeModule().rustbuffer_alloc),
+        FfiConverterBool.lower(done, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    }
+    
+/**
+ * The plan under way, with its done marks; none when no plan is started.
+ */
+    panicPlan(): PanicPlanView | undefined /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_panic_plan(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterOptionalTypePanicPlanView.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * What the plan would be, without saving anything. `kind` is "email", "password", "device"
+ * or "vault"; `value` the address or the secret's name for the first two.
+ */
+    panicPreview(kind: string, value: string | undefined): PanicPlanView /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_panic_preview(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(kind, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(value, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypePanicPlanView.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Sets what kind of account a secret is (none: let Keylo work it out). It moves it in the plan.
+ */
+    panicSetKind(name: string, kind: string | undefined): void /*throws*/ {uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => { nativeModule().uniffi_keylo_ffi_fn_method_vault_panic_set_kind(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(name, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(kind, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    }
+    
+/**
+ * Starts a plan (replacing an earlier one and its marks) and returns it.
+ */
+    panicStart(kind: string, value: string | undefined): PanicPlanView /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_panic_start(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(kind, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(value, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypePanicPlanView.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
     }
     
 /**
@@ -7046,6 +8317,26 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
+ * The folders pinned to the top of Secrets, A-Z.
+ */
+    pinnedFolders(): Array<string> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_pinned_folders(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterSequenceString.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
  * A profile chosen on another device, when it differs from `current` (this phone's level, None
  * for Custom) and hasn't been applied or set aside here.
  */
@@ -7130,6 +8421,25 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
             },
             /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     );
+    }
+    
+/**
+ * Renames or moves a folder and everything under it ("work/aws" to "cloud/aws"). Onto a folder
+ * that exists, the two merge; a secret whose new path is taken stops it before anything moves.
+ * Returns how many secrets moved.
+ */
+    renameFolder(from: string, to: string): number /*throws*/ {
+    return FfiConverterUInt32.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_rename_folder(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(from, nativeModule().rustbuffer_alloc),
+        FfiConverterString.lower(to, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
     }
     
 /**
@@ -7337,6 +8647,36 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     } finally {
         nativeModule().rustbuffer_free(__rb);
     }
+    }
+    
+/**
+ * Sets or clears a folder's description (plain metadata: no approval, can't change a rule).
+ */
+    setFolderDescription(path: string, description: string | undefined): void /*throws*/ {uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => { nativeModule().uniffi_keylo_ffi_fn_method_vault_set_folder_description(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(description, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    }
+    
+/**
+ * Pins a folder to the top of Secrets, or unpins it.
+ */
+    setFolderPinned(path: string, pinned: boolean): void /*throws*/ {uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => { nativeModule().uniffi_keylo_ffi_fn_method_vault_set_folder_pinned(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
+        FfiConverterBool.lower(pinned, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
     }
     
 /**
@@ -8070,6 +9410,18 @@ const FfiConverterSequenceTypeSecretSummary = new FfiConverterArray(FfiConverter
 // FfiConverter for SecretSummary | undefined
 const FfiConverterOptionalTypeSecretSummary = new FfiConverterOptional(FfiConverterTypeSecretSummary);
 
+// FfiConverter for Array<DoctorMember>
+const FfiConverterSequenceTypeDoctorMember = new FfiConverterArray(FfiConverterTypeDoctorMember);
+
+// FfiConverter for Array<DoctorRow>
+const FfiConverterSequenceTypeDoctorRow = new FfiConverterArray(FfiConverterTypeDoctorRow);
+
+// FfiConverter for Array<DoctorRename>
+const FfiConverterSequenceTypeDoctorRename = new FfiConverterArray(FfiConverterTypeDoctorRename);
+
+// FfiConverter for Array<DoctorGroup>
+const FfiConverterSequenceTypeDoctorGroup = new FfiConverterArray(FfiConverterTypeDoctorGroup);
+
 // FfiConverter for Array<HealthFinding>
 const FfiConverterSequenceTypeHealthFinding = new FfiConverterArray(FfiConverterTypeHealthFinding);
 
@@ -8084,6 +9436,12 @@ const FfiConverterSequenceTypeImportItem = new FfiConverterArray(FfiConverterTyp
 
 // FfiConverter for Array<ImportSkipped>
 const FfiConverterSequenceTypeImportSkipped = new FfiConverterArray(FfiConverterTypeImportSkipped);
+
+// FfiConverter for Array<PanicAccount>
+const FfiConverterSequenceTypePanicAccount = new FfiConverterArray(FfiConverterTypePanicAccount);
+
+// FfiConverter for Array<PanicKey>
+const FfiConverterSequenceTypePanicKey = new FfiConverterArray(FfiConverterTypePanicKey);
 
 // FfiConverter for Array<FieldInfo>
 const FfiConverterSequenceTypeFieldInfo = new FfiConverterArray(FfiConverterTypeFieldInfo);
@@ -8148,11 +9506,20 @@ const FfiConverterSequenceTypeSecretType = new FfiConverterArray(FfiConverterTyp
 // FfiConverter for Array<EarlierValue>
 const FfiConverterSequenceTypeEarlierValue = new FfiConverterArray(FfiConverterTypeEarlierValue);
 
+// FfiConverter for Array<FolderLook>
+const FfiConverterSequenceTypeFolderLook = new FfiConverterArray(FfiConverterTypeFolderLook);
+
 // FfiConverter for Array<HeldChange>
 const FfiConverterSequenceTypeHeldChange = new FfiConverterArray(FfiConverterTypeHeldChange);
 
 // FfiConverter for Array<NoWebsiteLogin>
 const FfiConverterSequenceTypeNoWebsiteLogin = new FfiConverterArray(FfiConverterTypeNoWebsiteLogin);
+
+// FfiConverter for Array<PanicKind>
+const FfiConverterSequenceTypePanicKind = new FfiConverterArray(FfiConverterTypePanicKind);
+
+// FfiConverter for PanicPlanView | undefined
+const FfiConverterOptionalTypePanicPlanView = new FfiConverterOptional(FfiConverterTypePanicPlanView);
 
 // FfiConverter for Array<ArrayBuffer>
 const FfiConverterSequenceBytes = new FfiConverterArray(FfiConverterArrayBuffer);
@@ -8302,14 +9669,32 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_conflicts() !== 15308) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_conflicts");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_create_folder() !== 40954) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_create_folder");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_delete() !== 15721) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_delete");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_delete_folder() !== 30036) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_delete_folder");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_delete_type() !== 14276) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_delete_type");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_dismiss_profile_offer() !== 2972) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_dismiss_profile_offer");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_doctor_dismiss() !== 30548) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_doctor_dismiss");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_doctor_merge() !== 55810) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_doctor_merge");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_doctor_rename() !== 64033) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_doctor_rename");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_doctor_scan() !== 49502) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_doctor_scan");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_earlier_value() !== 40723) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_earlier_value");
@@ -8328,6 +9713,15 @@ function uniffiEnsureInitialized() {
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_field_value() !== 37350) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_field_value");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_folder_contents() !== 46216) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_folder_contents");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_folder_details() !== 21565) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_folder_details");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_folder_looks() !== 48877) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_folder_looks");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_folder_style() !== 19804) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_folder_style");
@@ -8365,6 +9759,30 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_opened() !== 77) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_opened");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_panic_emails() !== 14869) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_panic_emails");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_panic_finish() !== 33362) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_panic_finish");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_panic_kinds() !== 7434) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_panic_kinds");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_panic_mark() !== 51187) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_panic_mark");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_panic_plan() !== 33573) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_panic_plan");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_panic_preview() !== 53543) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_panic_preview");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_panic_set_kind() !== 42330) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_panic_set_kind");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_panic_start() !== 18800) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_panic_start");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_passkey_assert() !== 30052) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_passkey_assert");
     }
@@ -8398,6 +9816,9 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_pinned() !== 30281) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_pinned");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_pinned_folders() !== 15066) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_pinned_folders");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_profile_offer() !== 38678) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_profile_offer");
     }
@@ -8412,6 +9833,9 @@ function uniffiEnsureInitialized() {
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_remove_code() !== 37109) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_remove_code");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_rename_folder() !== 44038) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_rename_folder");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_reprotect_key() !== 46529) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_reprotect_key");
@@ -8442,6 +9866,12 @@ function uniffiEnsureInitialized() {
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_set_app_only() !== 7396) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_set_app_only");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_set_folder_description() !== 42296) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_set_folder_description");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_set_folder_pinned() !== 57920) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_set_folder_pinned");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_set_folder_style() !== 59812) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_set_folder_style");
@@ -8567,11 +9997,20 @@ export default Object.freeze({
     FfiConverterTypeBackupResult,
     FfiConverterTypeCodeBesidePassword,
     FfiConverterTypeConflictCopy,
+    FfiConverterTypeDoctorGroup,
+    FfiConverterTypeDoctorMember,
+    FfiConverterTypeDoctorMerged,
+    FfiConverterTypeDoctorRename,
+    FfiConverterTypeDoctorReport,
+    FfiConverterTypeDoctorRow,
     FfiConverterTypeEarlierValue,
     FfiConverterTypeExchangeExport,
     FfiConverterTypeFieldDef,
     FfiConverterTypeFieldInfo,
     FfiConverterTypeFieldKind,
+    FfiConverterTypeFolderContents,
+    FfiConverterTypeFolderDetails,
+    FfiConverterTypeFolderLook,
     FfiConverterTypeHealthFinding,
     FfiConverterTypeHealthReport,
     FfiConverterTypeHeldChange,
@@ -8584,6 +10023,10 @@ export default Object.freeze({
     FfiConverterTypeKeyloError,
     FfiConverterTypeMobileSettings,
     FfiConverterTypeNoWebsiteLogin,
+    FfiConverterTypePanicAccount,
+    FfiConverterTypePanicKey,
+    FfiConverterTypePanicKind,
+    FfiConverterTypePanicPlanView,
     FfiConverterTypePasskeyAssertion,
     FfiConverterTypePasskeyCaller,
     FfiConverterTypePasskeyCreated,

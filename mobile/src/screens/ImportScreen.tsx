@@ -39,6 +39,9 @@ function statusLabel(status: string, update: boolean): string | undefined {
   }
 }
 
+const NO_SHARING_APP =
+  "No app on this device can share its passwords with Keylo yet. Export them to a file from your old password manager, then choose the file below.";
+
 export default function ImportScreen() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
@@ -111,7 +114,9 @@ export default function ImportScreen() {
       setAppSource(true);
       await read(undefined, folder);
     } catch (e) {
-      fail(e);
+      // No password manager on this device offers to share yet: say so, not Android's exception.
+      if (String((e as Error)?.message ?? e).includes('NoExportOption')) setError(NO_SHARING_APP);
+      else fail(e);
     }
   };
 
@@ -166,8 +171,8 @@ export default function ImportScreen() {
       .filter(Boolean).join(', ').replace(/^u/, 'U');
 
   return (
-    <View style={{ flex: 1, backgroundColor: t.bg }}>
-      <ScrollView style={{ backgroundColor: t.bg }} contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+    <View style={{ flex: 1, backgroundColor: 'transparent' }}>
+      <ScrollView style={{ backgroundColor: 'transparent' }} contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         {canImportFromApp ? (
           <Group title="FROM AN APP ON THIS PHONE" footer="Pick a password manager that can share with Keylo. Logins, passkeys, one-time codes and notes come straight across, with no file in between.">
             <Row first icon="import" label={appSource ? 'Brought in from an app' : 'Choose an app'} onPress={() => void takeFromApp()} testID="import-app" />

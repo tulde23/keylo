@@ -1,29 +1,51 @@
 /** Small shared pieces: icons, buttons, secret icons, the one-time code ring. */
-import React from 'react';
+import React, { useMemo } from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Switch, Text, View, type ViewStyle } from 'react-native';
 import {
-  Activity, ArrowDown, ArrowUp, Archive, BookOpen, Building2, Camera, Check, ChevronDown, ChevronRight, Clock, Cloud, Copy, CreditCard, Database, Dices, Eye, EyeOff, FileDown, FileText, FileUp,
+  Activity, ArrowDown, ArrowUp, Archive, BookOpen, Building2, Camera, Check, ChevronDown, FolderTree, Hash, House, Star, ChevronLeft, ChevronRight, Clock, Cloud, Copy, CreditCard, Database, Dices, Eye, EyeOff, FileDown, FileText, FileUp,
   Fingerprint, Folder, GitMerge, Pencil, Globe, IdCard, Info, Image as ImageGlyph, KeyRound, LayoutGrid, Link2, Lock, Mail, Palette, Pin, PinOff, Plus, QrCode,
   RefreshCw, Server, Settings, Share2, Shield, ShieldCheck, Smartphone, StickyNote, Search, Terminal, Timer, Trash2, TriangleAlert, User, Wallet,
-  Wifi, X, type LucideIcon,
+  Wifi, X, Stethoscope, Wrench, Minus, Bot, Laptop, OctagonAlert, Sun, Moon, Shapes, Smartphone as Phone2, Vault, ExternalLink, Square, SquareCheck, type LucideIcon,
 } from 'lucide-react-native';
 import Svg, { Circle } from 'react-native-svg';
 
 import { getVault } from './keylo';
+import { useSession } from './session';
 import { useTheme } from './theme';
 
 // The desktop app's icons (Lucide, ISC licence), by the names the screens use.
 const ICONS = {
   activity: Activity,
+  bot: Bot,
+  panic: OctagonAlert,
+  globe: Globe,
+  sun: Sun,
+  moon: Moon,
+  shapes: Shapes,
+  mail: Mail,
+  vault: Vault,
+  external: ExternalLink,
+  box: Square,
+  boxChecked: SquareCheck,
+  device: Phone2,
+  laptop: Laptop,
+  user: User,
   lock: Lock,
   settings: Settings,
   add: Plus,
   check: Check,
   chevronDown: ChevronDown,
   chevronRight: ChevronRight,
+  chevronLeft: ChevronLeft,
+  home: House,
+  folderTree: FolderTree,
+  star: Star,
+  hash: Hash,
   search: Search,
   close: X,
   copy: Copy,
+  tools: Wrench,
+  minus: Minus,
   eye: Eye,
   eyeOff: EyeOff,
   sync: RefreshCw,
@@ -53,6 +75,7 @@ const ICONS = {
   edit: Pencil,
   arrowUp: ArrowUp,
   arrowDown: ArrowDown,
+  doctor: Stethoscope,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;
@@ -110,6 +133,41 @@ function iconImage(icon: string): string | null {
  * type's: the vault works that out) in white on its colour, or in the accent on the accent tint when
  * it has no colour. An uploaded picture fills the tile.
  */
+/**
+ * A folder's chip, as the desktop's folder tree draws it: its icon (its own or the nearest folder
+ * above it's; a folder when none) in its colour on a faint tint of that colour, or in the accent.
+ */
+export function FolderChip({ look, size = 24, glyph }: { look?: { icon?: string; color?: string }; size?: number; glyph?: IconName }) {
+  const t = useTheme();
+  const radius = size * 0.3;
+  const image = isImageIcon(look?.icon) ? iconImage(look.icon) : null;
+  if (image) {
+    return <Image source={{ uri: image }} style={{ width: size, height: size, borderRadius: radius }} resizeMode="contain" accessibilityIgnoresInvertColors />;
+  }
+  const fg = look?.color ?? t.accent;
+  const Glyph = glyph ? ICONS[glyph] : look?.icon && !isImageIcon(look.icon) ? secretIcon(look.icon) : Folder;
+  return (
+    <View style={{ width: size, height: size, borderRadius: radius, backgroundColor: look?.color ? `${look.color}29` : t.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
+      <Glyph size={Math.round(size * 0.6)} color={fg} strokeWidth={2} />
+    </View>
+  );
+}
+
+/** Every folder's look by its path in lower case, read again whenever the vault changes. */
+export function useFolderLooks(): Map<string, { icon?: string; color?: string }> {
+  const session = useSession();
+  return useMemo(() => {
+    const out = new Map<string, { icon?: string; color?: string }>();
+    try {
+      for (const l of getVault().folderLooks()) out.set(l.path.toLowerCase(), { icon: l.icon ?? undefined, color: l.color ?? undefined });
+    } catch {
+      // Locked or unreadable: plain folder chips.
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.revision, session.unlocked]);
+}
+
 export function SecretIcon({ icon, color, size = 40 }: { icon?: string; color?: string; size?: number }) {
   const t = useTheme();
   const radius = size * 0.25;
@@ -168,10 +226,27 @@ export function Button({
   );
 }
 
-export function IconButton({ name, onPress, label, color }: { name: IconName; onPress: () => void; label: string; color?: string }) {
+export function IconButton({ name, onPress, label, color, testID }: { name: IconName; onPress: () => void; label: string; color?: string; testID?: string }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={10} style={({ pressed }) => ({ padding: 6, opacity: pressed ? 0.5 : 1 })}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} testID={testID} onPress={onPress} hitSlop={10} style={({ pressed }) => ({ padding: 6, opacity: pressed ? 0.5 : 1 })}>
       <Icon name={name} color={color} />
+    </Pressable>
+  );
+}
+
+/** A small button with words (and an icon, if given): for a tablet, where a bare icon has no hover to name it. */
+export function TextButton({ title, onPress, label, icon, primary, danger, testID }: {
+  title: string; onPress: () => void; label?: string; icon?: IconName; primary?: boolean; danger?: boolean; testID?: string;
+}) {
+  const t = useTheme();
+  // Primary and danger together: filled red, like the desktop's danger-fill button.
+  const fill = primary ? (danger ? t.danger : t.accent) : undefined;
+  const fg = primary ? (danger ? '#FFFFFF' : t.onAccent) : danger ? t.danger : t.text;
+  return (
+    <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label ?? title} onPress={onPress}
+      style={({ pressed }) => [styles.textButton, { backgroundColor: fill ?? (pressed ? t.accentSoft : t.surface), borderColor: fill ?? t.border, opacity: pressed && primary ? 0.8 : 1 }]}>
+      {icon && <Icon name={icon} size={16} color={fg} />}
+      <Text style={{ color: fg, fontSize: 14, fontWeight: '600' }}>{title}</Text>
     </Pressable>
   );
 }
@@ -288,16 +363,23 @@ export function Para({ children, small, danger }: { children: React.ReactNode; s
 }
 
 /** A two-or-more way switch, as pills: "Password | Passphrase". */
-export function Segmented<T extends string>({ options, value, onChange }: { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
+export function Segmented<T extends string>({ options, value, onChange, compact, label }: {
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (v: T) => void;
+  /** Sized to its labels, as in the desktop's toolbars, instead of filling the row. */
+  compact?: boolean;
+  label?: string;
+}) {
   const t = useTheme();
   return (
-    <View style={[styles.segments, { backgroundColor: t.surface, borderColor: t.border }]}>
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.segments, compact && styles.segmentsCompact, { backgroundColor: t.surface, borderColor: t.border }]}>
       {options.map((o) => {
         const on = o.value === value;
         return (
           <Pressable key={o.value} accessibilityRole="radio" accessibilityState={{ checked: on }} onPress={() => onChange(o.value)}
-            style={[styles.segment, on && { backgroundColor: t.accent }]}>
-            <Text style={{ color: on ? t.onAccent : t.text, fontWeight: on ? '600' : '400', fontSize: 15 }}>{o.label}</Text>
+            style={[styles.segment, compact && styles.segmentCompact, on && { backgroundColor: t.accent }]}>
+            <Text style={{ color: on ? t.onAccent : t.text, fontWeight: on ? '600' : '400', fontSize: compact ? 13 : 15 }}>{o.label}</Text>
           </Pressable>
         );
       })}
@@ -312,7 +394,10 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, minHeight: 50 },
   segments: { flexDirection: 'row', borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, padding: 3, gap: 3 },
   segment: { flex: 1, alignItems: 'center', justifyContent: 'center', height: 38, borderRadius: 9 },
+  segmentsCompact: { borderRadius: 9, padding: 2, gap: 2 },
+  segmentCompact: { flex: 0, height: 30, paddingHorizontal: 11, borderRadius: 7 },
   button: { minHeight: 48, borderRadius: 12, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center' },
   buttonInner: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   buttonText: { fontSize: 16, fontWeight: '600' },
+  textButton: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, paddingHorizontal: 14, borderRadius: 9, borderWidth: StyleSheet.hairlineWidth },
 });

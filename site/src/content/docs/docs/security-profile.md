@@ -106,3 +106,8 @@ phone, a level sets when Keylo locks and when a copied value is cleared:
 With biometrics only, your phone's passcode or screen lock no longer opens Keylo. If your
 fingerprints or face change, you'd need a backup or sync to get your secrets back. So setup offers
 only Relaxed and Balanced. Make a backup first, then pick Careful or Paranoid in Settings.
+
+On a tablet, **Settings → Security profile** looks like it does on your computer: the four levels
+side by side, and a table of what the chosen one sets. If you change a setting yourself, the level
+shows as **Custom**, with a button to go back to the closest level. Tap **Fine-tune** to change the
+settings one by one.
