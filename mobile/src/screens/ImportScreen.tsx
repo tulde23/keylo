@@ -9,6 +9,7 @@ import { type RouteProp, useNavigation, useRoute } from '@react-navigation/nativ
 import type { ImportPlan } from 'keylo-rn';
 import React, { useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import KeyloAutofill from '../../modules/keylo-autofill';
 import FolderField from '../FolderField';
@@ -40,6 +41,7 @@ function statusLabel(status: string, update: boolean): string | undefined {
 
 export default function ImportScreen() {
   const t = useTheme();
+  const insets = useSafeAreaInsets();
   const session = useSession();
   const nav = useNavigation();
   const route = useRoute<RouteProp<Routes, 'Import'>>();
@@ -164,72 +166,81 @@ export default function ImportScreen() {
       .filter(Boolean).join(', ').replace(/^u/, 'U');
 
   return (
-    <ScrollView style={{ backgroundColor: t.bg }} contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-      {canImportFromApp ? (
-        <Group title="FROM AN APP ON THIS PHONE" footer="Pick a password manager that can share with Keylo. Logins, passkeys, one-time codes and notes come straight across, with no file in between.">
-          <Row first icon="import" label={appSource ? 'Brought in from an app' : 'Choose an app'} onPress={() => void takeFromApp()} testID="import-app" />
-        </Group>
-      ) : iosExchange ? (
-        <Para>
-          To move straight from Apple Passwords or another password manager, open it, choose Export, then pick Keylo. Logins, passkeys, one-time codes and notes come across with no file in between.
-        </Para>
-      ) : null}
-
-      <Para>
-        {canImportFromApp || iosExchange ? 'Or export' : 'Export'} your passwords from your old password manager or browser, then choose the file here. Keylo reads exports from 1Password, Bitwarden, LastPass, KeePassXC, Apple Passwords, Chrome, Edge,
-        Brave and Firefox. From 1Password, export as 1PUX to keep your vaults as folders and your cards, notes and other items as they are. To bring your passkeys from Bitwarden too, export as JSON (not the encrypted kind).
-      </Para>
-
-      <View style={{ gap: 6 }}>
-        <Text style={[styles.label, { color: t.muted }]}>Folder for items the export doesn't put in one</Text>
-        <FolderField value={folder} placeholder="Sort them by kind of site" onChange={(f) => {
-          setFolder(f);
-          if (file || fromApp.current) void read(file, f);
-        }} />
-      </View>
-
-      <Group>
-        <Row first icon="import" label={file ? file.name : 'Choose an export file'} onPress={choose} testID="import-choose" />
-      </Group>
-      {error && <Para danger>{error}</Para>}
-
-      {plan && (
-        <>
-          <Group title={`FOUND ${plan.items.length}`}
-            footer={`From ${plan.format}${folders ? `, in ${folders === 1 ? '1 folder' : `${folders} folders`}` : ''}. Each is tagged “${tag}”.`}>
-            {plan.items.slice(0, SHOWN).map((item, i) => {
-              // A login you have shows under its own name, not the one a new copy would get.
-              const yours = (item.status === 'same' || item.status === 'newer') && item.matches ? item.matches : item.name;
-              const folder = yours.includes('/') ? yours.slice(0, yours.lastIndexOf('/')) : item.folder;
-              return (
-                <Row key={`${item.name}:${i}`} first={i === 0} label={yours.split('/').pop() ?? yours}
-                  sub={[folder, item.username, item.url, item.hasOneTimeCode && 'one-time code'].filter(Boolean).join('  ·  ') || undefined}
-                  value={statusLabel(item.status, replace)} />
-              );
-            })}
-            {plan.items.length > SHOWN && <Row label={`And ${plan.items.length - SHOWN} more`} />}
+    <View style={{ flex: 1, backgroundColor: t.bg }}>
+      <ScrollView style={{ backgroundColor: t.bg }} contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+        {canImportFromApp ? (
+          <Group title="FROM AN APP ON THIS PHONE" footer="Pick a password manager that can share with Keylo. Logins, passkeys, one-time codes and notes come straight across, with no file in between.">
+            <Row first icon="import" label={appSource ? 'Brought in from an app' : 'Choose an app'} onPress={() => void takeFromApp()} testID="import-app" />
           </Group>
-          {plan.skipped.length > 0 && (
-            <Group title={`CAN'T IMPORT  ·  ${plan.skipped.length}`}>
-              {plan.skipped.slice(0, SHOWN).map((s, i) => (
-                <Row key={s.row} first={i === 0} label={s.title || `Row ${s.row}`} sub={s.reason} />
-              ))}
+        ) : iosExchange ? (
+          <Para>
+            To move straight from Apple Passwords or another password manager, open it, choose Export, then pick Keylo. Logins, passkeys, one-time codes and notes come across with no file in between.
+          </Para>
+        ) : null}
+
+        <Para>
+          {canImportFromApp || iosExchange ? 'Or export' : 'Export'} your passwords from your old password manager or browser, then choose the file here. Keylo reads exports from 1Password, Bitwarden, LastPass, KeePassXC, Apple Passwords, Chrome, Edge,
+          Brave and Firefox. From 1Password, export as 1PUX to keep your vaults as folders and your cards, notes and other items as they are. To bring your passkeys from Bitwarden too, export as JSON (not the encrypted kind).
+        </Para>
+
+        <View style={{ gap: 6 }}>
+          <Text style={[styles.label, { color: t.muted }]}>Folder for items the export doesn't put in one</Text>
+          <FolderField value={folder} placeholder="Sort them by kind of site" onChange={(f) => {
+            setFolder(f);
+            if (file || fromApp.current) void read(file, f);
+          }} />
+        </View>
+
+        <Group>
+          <Row first icon="import" label={file ? file.name : 'Choose an export file'} onPress={choose} testID="import-choose" />
+        </Group>
+        {error && <Para danger>{error}</Para>}
+
+        {plan && (
+          <>
+            <Group title={`FOUND ${plan.items.length}`}
+              footer={`From ${plan.format}${folders ? `, in ${folders === 1 ? '1 folder' : `${folders} folders`}` : ''}. Each is tagged “${tag}”.`}>
+              {plan.items.slice(0, SHOWN).map((item, i) => {
+                // A login you have shows under its own name, not the one a new copy would get.
+                const yours = (item.status === 'same' || item.status === 'newer') && item.matches ? item.matches : item.name;
+                const folder = yours.includes('/') ? yours.slice(0, yours.lastIndexOf('/')) : item.folder;
+                return (
+                  <Row key={`${item.name}:${i}`} first={i === 0} label={yours.split('/').pop() ?? yours}
+                    sub={[folder, item.username, item.url, item.hasOneTimeCode && 'one-time code'].filter(Boolean).join('  ·  ') || undefined}
+                    value={statusLabel(item.status, replace)} />
+                );
+              })}
+              {plan.items.length > SHOWN && <Row label={`And ${plan.items.length - SHOWN} more`} />}
             </Group>
-          )}
-          {changed > 0 && (
-            <Group footer={replace ? 'The old passwords stay in each login’s history.' : 'Your logins keep their passwords. Turn this on to use the passwords from the export.'}>
-              <SwitchRow first label={`Update ${changed === 1 ? '1 changed password' : `${changed} changed passwords`}`} value={replace} onValueChange={setReplace} testID="import-update" />
-            </Group>
-          )}
+            {plan.skipped.length > 0 && (
+              <Group title={`CAN'T IMPORT  ·  ${plan.skipped.length}`}>
+                {plan.skipped.slice(0, SHOWN).map((s, i) => (
+                  <Row key={s.row} first={i === 0} label={s.title || `Row ${s.row}`} sub={s.reason} />
+                ))}
+              </Group>
+            )}
+            {changed > 0 && (
+              <Group footer={replace ? 'The old passwords stay in each login’s history.' : 'Your logins keep their passwords. Turn this on to use the passwords from the export.'}>
+                <SwitchRow first label={`Update ${changed === 1 ? '1 changed password' : `${changed} changed passwords`}`} value={replace} onValueChange={setReplace} testID="import-update" />
+              </Group>
+            )}
+          </>
+        )}
+      </ScrollView>
+      {/* Pinned under the list, so it's in view however long the list is (and on coming back from
+          the app that shared the logins). */}
+      {plan && (
+        <View style={[styles.bar, { borderColor: t.border, backgroundColor: t.bg, paddingBottom: insets.bottom + 12 }]}>
           <Button title={buttonTitle} testID="import-run" busy={busy}
             onPress={() => count > 0 && void run()} style={count === 0 ? { opacity: 0.5 } : undefined} />
-        </>
+        </View>
       )}
-    </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 20, paddingBottom: 48 },
   label: { fontSize: 13, marginLeft: 4 },
+  bar: { paddingHorizontal: 16, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
 });

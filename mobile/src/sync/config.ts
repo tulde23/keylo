@@ -16,4 +16,4 @@ export function driveConfigured(): boolean {
 }
 
 export const DRIVE_NOT_CONFIGURED =
-  "Google Drive sign-in isn't set up in this build of Keylo yet (it needs the app's Google Cloud OAuth client). Sync still works on your computers; on this device it will work once a build with Google Drive set up is installed.";
+  "Google doesn't recognize this copy of Keylo yet, so it can't open Google Drive. That's on Keylo's side, not your phone's: try again later. Sync still works on your computers.";

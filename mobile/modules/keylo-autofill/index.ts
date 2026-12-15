@@ -52,6 +52,14 @@ interface KeyloAutofillNative {
   isEnabled(): boolean;
   /** False when there's no screen to open (iOS 16): say where the setting is instead. */
   openSettings(): boolean;
+  /**
+   * Android: Chrome's own autofill setting. Chrome (135+) fills with its own password manager until
+   * "Autofill using another service" is chosen in Chrome, whatever service Android has. "off" when an
+   * installed Chrome has it off; null without a Chrome that can say. Not on iOS.
+   */
+  chromeAutofill?(): 'on' | 'off' | null;
+  /** Android: opens Chrome's autofill settings. False if it can't. */
+  openChromeAutofill?(): boolean;
   request(): AutofillRequest | null;
   /**
    * Android: the index of logins the suggestions name while Keylo is locked (Vault.autofillIndex as

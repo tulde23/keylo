@@ -76,10 +76,14 @@ class KeyloSyncModule : Module() {
       if (payload.requestCode != requestCode) return@OnActivityResult
       val promise = pending ?: return@OnActivityResult
       pending = null
-      if (payload.resultCode != Activity.RESULT_OK || payload.data == null) {
+      if (payload.data == null) {
         promise.reject(DriveException("E_DRIVE_CANCELED", "Canceled."))
         return@OnActivityResult
       }
+      // Not OK isn't always the person backing out: when Google refuses this build (its signing
+      // certificate isn't registered), the screen closes the same way. The result says which, and
+      // reading it throws Google's status, so a refusal is explained instead of looking like a
+      // cancel the person then retries forever.
       try {
         resolveToken(Identity.getAuthorizationClient(activity).getAuthorizationResultFromIntent(payload.data), promise)
       } catch (e: Exception) {
@@ -100,15 +104,16 @@ class KeyloSyncModule : Module() {
   /** Google's failures in words; a build without a matching OAuth client says so plainly. */
   private fun driveError(e: Exception): DriveException {
     val status = (e as? ApiException)?.statusCode
-    return when (status) {
-      CommonStatusCodes.DEVELOPER_ERROR ->
+    val unregistered = e.message?.contains("UNREGISTERED_ON_API_CONSOLE") == true
+    return when {
+      status == CommonStatusCodes.DEVELOPER_ERROR || unregistered ->
         DriveException(
           "E_DRIVE_NOT_CONFIGURED",
           "Google sign-in isn't set up for this build of Keylo: Google Cloud has no Android OAuth client for package dev.keylo.app with this build's signing certificate (SHA-1).",
           e,
         )
-      CommonStatusCodes.NETWORK_ERROR -> DriveException("E_DRIVE_OFFLINE", "Couldn't reach Google. Check the connection and try again.", e)
-      CommonStatusCodes.CANCELED -> DriveException("E_DRIVE_CANCELED", "Canceled.", e)
+      status == CommonStatusCodes.NETWORK_ERROR -> DriveException("E_DRIVE_OFFLINE", "Couldn't reach Google. Check the connection and try again.", e)
+      status == CommonStatusCodes.CANCELED -> DriveException("E_DRIVE_CANCELED", "Canceled.", e)
       else -> DriveException("E_DRIVE_FAILED", "Google sign-in failed: ${e.message ?: "unknown error"}", e)
     }
   }

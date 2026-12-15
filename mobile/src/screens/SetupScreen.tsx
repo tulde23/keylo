@@ -8,7 +8,9 @@
  * 2. How careful Keylo should be: Relaxed or Balanced (when it locks, when copies clear). The stricter
  *    levels need biometrics only, so they're offered in Settings, after a backup.
  * 3. Fill passwords in other apps: opens the system's autofill setting, and shows whether Keylo is
- *    on when the person comes back. Skipped where the phone can't autofill.
+ *    on when the person comes back. On Android, Chrome also has to be told to use it (its own
+ *    "Autofill using another service" setting), so that's part of the step when Chrome has it off.
+ *    Skipped where the phone can't autofill.
  * 4. Where your passwords are now: sync with Keylo on a computer, import from another password
  *    manager, or add the first one. Ends with a line about backups.
  *
@@ -86,6 +88,9 @@ export default function SetupScreen() {
   const [bio, setBio] = useState<Bio | null>(null);
   const autofillSupported = KeyloAutofill?.isSupported() ?? false;
   const [autofill, setAutofill] = useState(() => KeyloAutofill?.isEnabled() ?? false);
+  const [chrome, setChrome] = useState(() => KeyloAutofill?.chromeAutofill?.() ?? null);
+  /** Keylo can fill: it's the autofill service, and Chrome (if it says) lets it. */
+  const filling = autofill && chrome !== 'off';
   const [index, setIndex] = useState(() => resume?.index ?? 0);
   /** About to open the system's settings: come back to this step even if Keylo locks meanwhile. */
   const leaving = () => {
@@ -100,6 +105,7 @@ export default function SetupScreen() {
       void readBio().then(setBio);
       const on = KeyloAutofill?.isEnabled() ?? false;
       setAutofill(on);
+      setChrome(KeyloAutofill?.chromeAutofill?.() ?? null);
       if (on) refreshAutofillIndex();
     });
     return () => sub.remove();
@@ -202,8 +208,10 @@ export default function SetupScreen() {
                 ? 'Keylo can fill your logins in apps and Safari. You tap a sign-in field, pick the login, and confirm it’s you.'
                 : 'Keylo can fill your logins in apps and your browser. You tap a sign-in field, pick the login, and confirm it’s you.'}
             </Para>
-            {autofill
+            {filling
               ? <Done text="Keylo fills your passwords" />
+              : autofill
+              ? <Para small>One more setting, in Chrome: it fills with Google's password manager until you choose Autofill using another service. Keylo checks again when you come back.</Para>
               : <Para small>{IOS ? 'Turn on Keylo in AutoFill & Passwords.' : 'Choose Keylo as the autofill service.'} Keylo checks again when you come back.</Para>}
           </>
         )}
@@ -231,6 +239,14 @@ export default function SetupScreen() {
           <Button title={`Set up ${bio.face ? 'face unlock' : 'a fingerprint'}`} icon="fingerprint" testID="setup-bio"
             onPress={async () => { leaving(); if (!(await openBiometricSetup())) showAlert('Fingerprint', 'Open Android’s Settings → Security to add one.'); }} />
         )}
+        {step === 'autofill' && autofill && chrome === 'off' && (
+          <Button title="Open Chrome settings" icon="key" testID="setup-chrome"
+            onPress={() => {
+              leaving();
+              if (KeyloAutofill?.openChromeAutofill?.()) return;
+              showAlert('Chrome', 'Open Chrome, then Settings → Autofill services, and choose Autofill using another service.');
+            }} />
+        )}
         {step === 'autofill' && !autofill && (
           <Button title={IOS ? 'Open AutoFill settings' : 'Choose Keylo'} icon="key" testID="setup-autofill"
             onPress={() => {
@@ -242,8 +258,8 @@ export default function SetupScreen() {
         {step === 'passwords' ? (
           <Button title="Not now" kind="secondary" testID="setup-finish" onPress={() => finish()} />
         ) : (
-          <Button title={(step === 'unlock' && bio.enrolled) || (step === 'autofill' && autofill) || step === 'profile' ? 'Next' : 'Skip'}
-            kind={(step === 'unlock' && bio.enrolled) || (step === 'autofill' && autofill) || step === 'profile' ? 'primary' : 'secondary'}
+          <Button title={(step === 'unlock' && bio.enrolled) || (step === 'autofill' && filling) || step === 'profile' ? 'Next' : 'Skip'}
+            kind={(step === 'unlock' && bio.enrolled) || (step === 'autofill' && filling) || step === 'profile' ? 'primary' : 'secondary'}
             testID="setup-next" onPress={next} />
         )}
       </View>

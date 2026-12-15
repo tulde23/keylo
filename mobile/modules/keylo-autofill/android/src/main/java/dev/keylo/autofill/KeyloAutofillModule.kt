@@ -1,5 +1,7 @@
 package dev.keylo.autofill
 
+import android.content.ContentResolver
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -35,6 +37,27 @@ class KeyloAutofillModule : Module() {
       false
     }
 
+  /**
+   * Chrome's own setting (Chrome 135+): true when "Autofill using another service" is chosen, so
+   * Chrome hands forms to Android's autofill service (Keylo); false when it keeps them for its own
+   * password manager, whatever service Android has chosen. Null when that Chrome isn't installed or
+   * is too old to say.
+   */
+  private fun chromeUsesAutofillService(context: Context, pkg: String): Boolean? =
+    try {
+      val uri = Uri.Builder().scheme(ContentResolver.SCHEME_CONTENT)
+        .authority("$pkg.AutofillThirdPartyModeContentProvider").path("autofill_third_party_mode").build()
+      context.contentResolver.query(uri, arrayOf(CHROME_MODE_COLUMN), null, null, null)?.use { c ->
+        if (c.moveToFirst()) c.getInt(c.getColumnIndexOrThrow(CHROME_MODE_COLUMN)) == 1 else null
+      }
+    } catch (_: Exception) {
+      null
+    }
+
+  /** The installed Chromes that can say, with their setting: stable first. */
+  private fun chromes(context: Context): List<Pair<String, Boolean>> =
+    CHROME_PACKAGES.mapNotNull { pkg -> chromeUsesAutofillService(context, pkg)?.let { pkg to it } }
+
   private val screen: AutofillActivity?
     get() = appContext.currentActivity as? AutofillActivity
 
@@ -66,6 +89,36 @@ class KeyloAutofillModule : Module() {
         // No picker on this phone.
       }
       openSettingsApp(activity)
+    }
+
+    /**
+     * Chrome's autofill setting: "on" when every installed Chrome lets Keylo fill, "off" when one
+     * keeps its own password manager instead, null when there's no Chrome that can say.
+     */
+    Function("chromeAutofill") {
+      val found = appContext.reactContext?.let(::chromes).orEmpty()
+      when {
+        found.isEmpty() -> null
+        found.any { !it.second } -> "off"
+        else -> "on"
+      }
+    }
+
+    /** Opens Chrome's autofill settings (the first Chrome that has it off). False if it can't. */
+    Function("openChromeAutofill") {
+      val activity = appContext.currentActivity ?: return@Function false
+      val pkg = chromes(activity).firstOrNull { !it.second }?.first ?: CHROME_PACKAGES.first()
+      val intent = Intent(Intent.ACTION_APPLICATION_PREFERENCES)
+        .addCategory(Intent.CATEGORY_DEFAULT)
+        .addCategory(Intent.CATEGORY_APP_BROWSER)
+        .addCategory(Intent.CATEGORY_PREFERENCE)
+        .setPackage(pkg)
+      try {
+        activity.startActivity(intent)
+        true
+      } catch (_: Exception) {
+        false
+      }
     }
 
     OnActivityResult { activity, payload ->
@@ -260,6 +313,10 @@ class KeyloAutofillModule : Module() {
     private const val PICKER_REQUEST = 0x4b41
     /** A picker that closes sooner than this closed by itself: nobody chose in that time. */
     private const val QUICK_CLOSE_MS = 700L
+
+    /** Chrome stable, then beta: the channels that report their autofill setting (Chrome 135+). */
+    private val CHROME_PACKAGES = listOf("com.android.chrome", "com.chrome.beta")
+    private const val CHROME_MODE_COLUMN = "autofill_third_party_state"
     private const val EXPORT_ID = "keylo"
     /** What Keylo sends and takes: logins, passkeys, one-time codes, notes. */
     private val EXPORT_TYPES = setOf(

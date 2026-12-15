@@ -73,6 +73,8 @@ export default function SettingsScreen() {
   // Whether Keylo is the phone's autofill service (Android) or turned on in AutoFill & Passwords (iOS);
   // looked at again on coming back from the system's settings.
   const [autofill, setAutofill] = useState(() => KeyloAutofill?.isEnabled() ?? false);
+  // Android: whether Chrome lets Keylo fill (its own "Autofill using another service" setting).
+  const [chrome, setChrome] = useState(() => KeyloAutofill?.chromeAutofill?.() ?? null);
   const [showMatches, setShowMatches] = useState(() => KeyloAutofill?.showsMatches() ?? false);
   // The key itself says whether only biometrics open it; the setting follows it.
   const [strict, setStrict] = useState(biometricsOnly);
@@ -82,7 +84,11 @@ export default function SettingsScreen() {
     try { return getVault().profileOffer(levelOf(s, biometricsOnly()) ?? undefined) ?? null; } catch { return null; }
   });
   useEffect(() => {
-    const sub = AppState.addEventListener('change', (st) => st === 'active' && setAutofill(KeyloAutofill?.isEnabled() ?? false));
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st !== 'active') return;
+      setAutofill(KeyloAutofill?.isEnabled() ?? false);
+      setChrome(KeyloAutofill?.chromeAutofill?.() ?? null);
+    });
     return () => sub.remove();
   }, []);
 
@@ -220,6 +226,8 @@ export default function SettingsScreen() {
           ? autofill
             ? 'Keylo fills passwords in apps and Safari. Tap a sign-in field, tap your login above the keyboard (or the key, then Keylo), then confirm it’s you.'
             : 'Let Keylo fill passwords in apps and Safari. Turn on Keylo in Settings → General → AutoFill & Passwords.'
+          : autofill && chrome === 'off'
+            ? 'Chrome fills with Google’s password manager until you choose Autofill using another service in its settings. Tap Use Keylo in Chrome.'
           : autofill
             ? 'Keylo fills sign-in forms in apps and browsers. Tap a login under a field, or "Fill with Keylo", then confirm it’s you.'
             : 'Let Keylo fill sign-in forms in other apps and in your browser. Choose Keylo in Android’s autofill settings.'}>
@@ -230,6 +238,13 @@ export default function SettingsScreen() {
                 ? 'Open the Settings app, go to Passwords → Password Options, and turn on Keylo.'
                 : "This device doesn't let apps fill passwords.");
             }} />
+          {autofill && chrome && (
+            <Row icon="key" label="Use Keylo in Chrome" value={chrome === 'on' ? 'On' : 'Off'} testID="settings-chrome-autofill"
+              onPress={() => {
+                if (KeyloAutofill?.openChromeAutofill?.()) return;
+                showAlert('Chrome', 'Open Chrome, then Settings → Autofill services, and choose Autofill using another service.');
+              }} />
+          )}
           <Row icon="eye" label="Suggest before unlocking" value={showMatches ? 'On' : 'Off'} checked={showMatches} testID="settings-autofill-matches"
             onPress={() => {
               const next = !showMatches;

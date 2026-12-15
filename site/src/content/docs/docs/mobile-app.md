@@ -44,7 +44,8 @@ Then a short setup asks four things. Skip any of them; they're all in **Settings
 - **How careful should Keylo be?** Relaxed or Balanced: when Keylo locks and when a copied
   password is cleared. Careful and Paranoid are in Settings. See [Security profile](/docs/security-profile/#on-your-phone).
 - **Fill passwords in other apps.** Opens the phone's AutoFill setting so you can choose Keylo, and
-  shows when it's on.
+  shows when it's on. On Android, if Chrome still uses Google's password manager, setup asks you to
+  change one setting in Chrome too.
 - **Where are your passwords now?** In Keylo on your computer ([sync](/docs/sync/)), in another
   password manager ([import](#import-from-another-password-manager)), or nowhere yet (add your first
   one). It also reminds you to make a [backup](#back-up-and-restore): nobody can recover a lost vault.
@@ -128,6 +129,10 @@ Keylo can fill sign-in forms in other apps and in your browser.
    asks which autofill service to use.
 2. Choose **Keylo**. If Android opens its Settings app instead, find **Autofill service** (under
    **Passwords** or **System**, depending on your phone) and choose Keylo there.
+3. If you use Chrome: Chrome fills with Google's password manager until you tell it otherwise, even
+   with Keylo chosen in Android. Tap **Use Keylo in Chrome** in Keylo's Settings (or **Open Chrome
+   settings** during setup), then choose **Autofill using another service**. Or, in Chrome, open
+   **Settings → Autofill services**.
 
 Then, when you tap a username or password field, the logins saved for that website or app show
 under it by name, like **GitHub · octo**. Tap one and confirm with your fingerprint, face or screen
@@ -186,7 +191,7 @@ saved for one is offered on the others too, below logins saved for that site.
   instead of an empty list. Pick one on a website and Keylo offers to save that website to the login,
   so it shows up right under the form next time.
 - In Chrome, choose **Autofill using another service** in Chrome's settings, so Chrome lets Keylo
-  fill.
+  fill (step 3 above).
 
 #### Fill cards
 
@@ -371,7 +376,7 @@ there too. See [Backups](/docs/import-export-backup/#backups).
 **Settings → Import from another app** brings in passwords from another app on your phone (see
 [Move between apps](#move-between-apps-on-your-phone)), or an export file from 1Password, Bitwarden, LastPass,
 KeePassXC, Apple Passwords, Chrome, Edge, Brave or Firefox. Choose the file, check the list, then
-import.
+tap the import button at the bottom of the screen, like **Add 12 secrets**.
 
 - Items keep the export's folders. From 1Password, export as **1PUX**: each vault becomes a folder,
   and cards, notes and other items keep their kind.
@@ -592,6 +597,7 @@ right. Tap it for a short note on what the screen is for, with a link to its par
 | Require biometrics | Open Keylo with your fingerprint or face only, never your screen lock. Off by default. See [Require biometrics](#require-biometrics) |
 | Keep 2FA codes separate | Don't save a one-time code in a login that has a password. Off by default; on at Paranoid. See [Where to keep 2FA codes](/docs/one-time-codes/#keep-2fa-codes-separate) |
 | Fill passwords in other apps | Android: choose Keylo as the phone's autofill service. iPhone: turn on Keylo in AutoFill & Passwords |
+| Use Keylo in Chrome | Android, once Keylo fills: whether Chrome lets it. Opens Chrome's autofill settings, where you choose **Autofill using another service** |
 | Suggest before unlocking | Show your logins under a form (Android) or above the keyboard (iPhone), and offer your Web profiles in your browser and apps you've filled before (Android), before you unlock. On by default |
 | Check passwords | Weak, reused and old passwords, logins without a one-time code, important logins with the code next to the password, and logins with no website |
 | Activity | What happened on this phone, and with sync on your other devices. See [Activity](#activity) |

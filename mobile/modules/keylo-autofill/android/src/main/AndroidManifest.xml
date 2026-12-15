@@ -7,6 +7,9 @@
       <category android:name="android.intent.category.BROWSABLE" />
       <data android:scheme="https" />
     </intent>
+    <!-- Chrome says whether it lets Keylo fill (its "Autofill using another service" setting). -->
+    <package android:name="com.android.chrome" />
+    <package android:name="com.chrome.beta" />
   </queries>
   <application>
     <!-- Android's autofill asks this service when a sign-in form is on screen. -->
