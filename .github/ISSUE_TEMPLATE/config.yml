@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Suggest an idea
+    url: https://github.com/tulde23/keylo/discussions/new?category=ideas
+    about: Share an idea for Keylo, or vote on others'.
+  - name: Ask a question
+    url: https://github.com/tulde23/keylo/discussions/new?category=q-a
+    about: How do I…? Ask here.
+  - name: Report a security problem
+    url: https://github.com/tulde23/keylo/security/advisories/new
+    about: Privately, never in a public issue.
+  - name: Email us
+    url: https://keylo.dev/support/#email-us
+    about: Write to support@keylo.dev if you'd rather not post in public.

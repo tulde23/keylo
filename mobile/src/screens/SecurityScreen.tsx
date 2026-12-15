@@ -5,7 +5,7 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { generatePassphrase, generatePassword } from 'keylo-rn';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { biometricsOnly, copySecret, getVault } from '../keylo';
 import type { Routes } from '../navigation';
@@ -88,7 +88,7 @@ function Overview({ onPage }: { onPage: (p: Page) => void }) {
   const facts: { label: string; value: string; action: string; onPress: () => void }[] = [
     { label: 'Locks', value: lock, action: 'Change', onPress: () => nav.navigate('Settings') },
     { label: 'Copied passwords clear', value: `After ${settings.clipboardClearSeconds} seconds`, action: 'Change', onPress: () => nav.navigate('Settings') },
-    { label: 'Unlock with', value: biometricsOnly() ? 'Fingerprint or face only' : 'Fingerprint, face or screen lock', action: 'Change', onPress: () => nav.navigate('Settings') },
+    { label: 'Unlock with', value: Platform.OS === 'ios' ? (biometricsOnly() ? 'Face ID or Touch ID only' : 'Face ID, Touch ID or your passcode') : biometricsOnly() ? 'Fingerprint or face only' : 'Fingerprint, face or screen lock', action: 'Change', onPress: () => nav.navigate('Settings') },
     { label: 'Backup', value: lastBackup === undefined ? 'Never made' : `Last made ${dateLabel(Number(lastBackup)).toLowerCase()}`, action: 'Back up', onPress: () => nav.navigate('Backup') },
     { label: 'Sync', value: sync ? `On, with ${sync.location}` : 'Off', action: sync ? 'Open' : 'Set up', onPress: () => nav.navigate('Sync') },
   ];

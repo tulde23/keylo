@@ -1,5 +1,5 @@
 import { Fragment, useState, type ReactNode } from "react";
-import { ArrowUpCircle, BookOpen, CheckCircle2, Copy, ExternalLink, FileLock2, FolderOpen, HardDrive, RefreshCw, ScanFace, Sparkles, Terminal, XCircle } from "lucide-react";
+import { ArrowUpCircle, BookOpen, Bug, CheckCircle2, Copy, ExternalLink, FileLock2, FolderOpen, HardDrive, Lightbulb, Mail, MessageCircleQuestion, RefreshCw, ScanFace, Sparkles, Terminal, XCircle } from "lucide-react";
 import { api, message, type AppInfo, type UpdateInfo } from "../api";
 import { autoCheck, setAutoCheck } from "./UpdateNotice";
 import { useToast } from "./ui";
@@ -44,6 +44,20 @@ export default function AboutSection({ info }: { info: AppInfo }) {
       </section>
 
       <UpdatesCard />
+
+      <section className="card">
+        <h2>Send feedback</h2>
+        <p className="muted small-text">
+          Problems, ideas and questions go to Keylo's public GitHub page. Email stays between you and us.
+          Keylo fills in its version and your system, never anything from your vault. Don't paste a secret's value.
+        </p>
+        <div className="about-actions">
+          <button className="button" onClick={() => api.openFeedback("bug").catch(() => {})}><Bug size={15} /> Report a problem <ExternalLink size={12} /></button>
+          <button className="button" onClick={() => api.openFeedback("idea").catch(() => {})}><Lightbulb size={15} /> Suggest an idea <ExternalLink size={12} /></button>
+          <button className="button" onClick={() => api.openFeedback("question").catch(() => {})}><MessageCircleQuestion size={15} /> Ask a question <ExternalLink size={12} /></button>
+          <button className="button" onClick={() => api.openFeedback("email").catch(() => {})}><Mail size={15} /> Email us</button>
+        </div>
+      </section>
 
       <section className="card">
         <h2>This install</h2>

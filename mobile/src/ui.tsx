@@ -2,7 +2,7 @@
 import React, { useMemo } from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Switch, Text, View, type ViewStyle } from 'react-native';
 import {
-  Activity, ArrowDown, ArrowUp, Archive, BookOpen, Building2, Camera, Check, ChevronDown, FolderTree, Hash, House, Star, ChevronLeft, ChevronRight, Clock, Cloud, Copy, CreditCard, Database, Dices, Eye, EyeOff, FileDown, FileText, FileUp,
+  Activity, ArrowDown, Bug, Lightbulb, MessageCircleQuestion, ArrowUp, Archive, BookOpen, Building2, Camera, Check, ChevronDown, FolderTree, Hash, House, Star, ChevronLeft, ChevronRight, Clock, Cloud, Copy, CreditCard, Database, Dices, Eye, EyeOff, FileDown, FileText, FileUp,
   Fingerprint, Folder, GitMerge, Pencil, Globe, IdCard, Info, Image as ImageGlyph, KeyRound, LayoutGrid, Link2, Lock, Mail, Palette, Pin, PinOff, Plus, QrCode,
   RefreshCw, Server, Settings, Share2, Shield, ShieldCheck, Smartphone, StickyNote, Search, Terminal, Timer, Trash2, TriangleAlert, User, Wallet,
   Wifi, X, Stethoscope, Wrench, Minus, Bot, Laptop, OctagonAlert, Sun, Moon, Shapes, Smartphone as Phone2, Vault, ExternalLink, Square, SquareCheck, type LucideIcon,
@@ -23,6 +23,9 @@ const ICONS = {
   moon: Moon,
   shapes: Shapes,
   mail: Mail,
+  bug: Bug,
+  lightbulb: Lightbulb,
+  help: MessageCircleQuestion,
   vault: Vault,
   external: ExternalLink,
   box: Square,

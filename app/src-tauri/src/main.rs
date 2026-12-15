@@ -241,6 +241,7 @@ fn main() {
             updates::open_releases,
             updates::open_docs,
             updates::open_legal,
+            updates::open_feedback,
             browser::browser_status,
             browser::browser_connect,
             browser::browser_disconnect,

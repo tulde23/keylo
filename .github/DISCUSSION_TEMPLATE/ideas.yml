@@ -1,0 +1,20 @@
+body:
+  - type: markdown
+    attributes:
+      value: "Start with the problem, then the change you'd like. **Never paste a secret's value here.** This page is public."
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The problem or the moment where Keylo got in your way.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+  - type: input
+    id: where
+    attributes:
+      label: Where
+      description: Desktop app, phone or tablet, browser extension, command line, or all.

@@ -300,7 +300,7 @@ change-password page for a login, set it on the secret's page.
 | Backup & import | Backups, and importing or exporting passwords |
 | Diagnostics | Keylo's own error log (never values), with a summary of the last 24 hours, search and filters |
 | Help | How Keylo works, in short topics that link to the right setting |
-| About | Version, updates, build details and where your data is |
+| About | Version, updates, build details, where your data is, and **Send feedback**: report a problem, suggest an idea, ask a question or email us. See [Support](/support/) |
 
 Changing when Keylo checks it's you always asks for your identity check first, even if it's set to
 never ask.

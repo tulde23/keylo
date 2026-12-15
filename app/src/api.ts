@@ -1244,6 +1244,8 @@ export const api = {
   cliRemove: () => invoke<CliStatus>("cli_remove"),
   /** Opens keylo.dev's Terms of use, Privacy or License page. */
   openLegal: (page: "terms" | "privacy" | "license") => invoke<void>("open_legal", { page }),
+  /** Send feedback: a GitHub issue (bug), a discussion (idea, question) or an email to support. */
+  openFeedback: (kind: "bug" | "idea" | "question" | "email") => invoke<void>("open_feedback", { kind }),
   /** Opens keylo.dev/docs, or one page of it (e.g. "launch-apps"). */
   openDocs: (page?: string) => invoke<void>("open_docs", { page: page ?? null }),
   otpCode: (name: string, field: string) => invoke<{ code: string; secondsLeft: number; period: number }>("otp_code", { name, field }),

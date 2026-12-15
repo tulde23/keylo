@@ -5,7 +5,7 @@ tableOfContents: true
 editUrl: false
 ---
 
-_Last updated: December 13, 2026_
+_Last updated: December 15, 2026_
 
 This policy covers the Keylo desktop app, the `keylo` command line, the Keylo mobile app ("Keylo
 Vault"), the Keylo browser extension and this website. "We" means Admonis LLC, the company that makes Keylo. Using Keylo is also
@@ -134,6 +134,18 @@ computer, signed in as you. That tool talks to the vendor. Keylo never sees your
 - **Icons.** If you paste an image address as a secret's or folder's icon, Keylo downloads that
   image once.
 
+### Feedback and ratings
+
+Keylo never sends feedback on its own. **Send feedback** opens a page on GitHub in your browser, or a
+new message in your email app, with your Keylo version and system filled in. Nothing else from
+Keylo is added, and you see all of it before you send. GitHub issues and discussions are public. If
+you email support@keylo.dev, we get your email address and what you write, and use them only to
+answer you.
+
+Now and then, the phone app may show the store's rating prompt. Google Play or the App Store shows
+it, and Keylo doesn't learn whether you rated it or what you gave. To space out the prompts, Keylo
+keeps a small file on your device with when it last asked. It holds nothing about your secrets.
+
 ## What we never get
 
 We don't run any service that Keylo connects to, so we never receive your secrets, your secrets'
@@ -166,5 +178,6 @@ storage. On Android, you can remove Keylo's access to Google Drive in your
 ## Changes and contact
 
 If this policy changes, we'll update this page and its date. Questions:
-[open an issue on GitHub](https://github.com/tulde23/keylo/issues). For security problems, see
+[open an issue on GitHub](https://github.com/tulde23/keylo/issues), or email
+[support@keylo.dev](mailto:support@keylo.dev). For security problems, see
 [Support](/support/).

@@ -585,6 +585,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   // The toolbar popup: the active tab it was opened over, and the field last clicked there.
   if (msg.type === "popup" && fromPopup(sender)) {
+    // Send feedback: a fixed page with every way to reach us, from any tab.
+    if (msg.action === "feedback") return reply(chrome.tabs.create({ url: "https://keylo.dev/support/#send-feedback" }).then(() => ({ ok: true })));
     return reply((async () => {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (!tab || !tab.url) throw new Error("Open a website first.");

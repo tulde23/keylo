@@ -234,6 +234,19 @@ fn run(argv: &[String]) -> CliResult<i32> {
     if matches!(command.as_str(), "log" | "logs") {
         return log_cmd::log_cmd(&args);
     }
+    // Where to send feedback: links only, no vault.
+    if command == "feedback" {
+        args.throw_on_unknown(None)?;
+        let version = keylo_core::build_version!();
+        let platform = keylo_core::feedback::system();
+        let s = keylo_core::feedback::Source { app: "Command line", version: &version, platform: &platform };
+        println!("Report a problem:  {}", keylo_core::feedback::bug_url(s));
+        println!("Suggest an idea:   {}", keylo_core::feedback::idea_url());
+        println!("Ask a question:    {}", keylo_core::feedback::question_url());
+        println!("Email:             {}", keylo_core::feedback::SUPPORT_EMAIL);
+        println!("\nThe links fill in your Keylo version and system, nothing else. Never paste a secret's value.");
+        return Ok(0);
+    }
     // Registering the browser extension's host reads no secrets either.
     if matches!(command.as_str(), "browser" | "browsers") {
         return browser_cmd(&args);

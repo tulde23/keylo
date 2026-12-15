@@ -106,6 +106,28 @@ fn docs_url(page: Option<&str>) -> String {
     }
 }
 
+/// Settings → About → Send feedback: a GitHub issue for a problem, a discussion for an idea or a
+/// question, or an email to support. Only these four; each says which Keylo and which system, never
+/// anything from the vault.
+#[tauri::command]
+pub async fn open_feedback(kind: String) -> Res<()> {
+    open_with_shell(&feedback_url(&kind).ok_or("not a kind of feedback")?)
+}
+
+fn feedback_url(kind: &str) -> Option<String> {
+    use keylo_core::feedback;
+    let platform = keylo_core::feedback::system();
+    let version = keylo_core::build_version!();
+    let source = feedback::Source { app: "Desktop app", version: &version, platform: &platform };
+    match kind {
+        "bug" => Some(feedback::bug_url(source)),
+        "idea" => Some(feedback::idea_url()),
+        "question" => Some(feedback::question_url()),
+        "email" => Some(feedback::email_url(source)),
+        _ => None,
+    }
+}
+
 /// One of keylo.dev's legal pages, from Settings → About: only `terms`, `privacy` or `license`.
 #[tauri::command]
 pub async fn open_legal(page: String) -> Res<()> {
@@ -124,6 +146,14 @@ fn legal_url(page: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod docs_tests {
     use super::{docs_url, legal_url};
+
+    #[test]
+    fn feedback_is_a_fixed_list() {
+        assert!(super::feedback_url("bug").unwrap().starts_with("https://github.com/tulde23/keylo/issues/new?template=bug.yml&version="));
+        assert!(super::feedback_url("email").unwrap().starts_with("mailto:support@keylo.dev?"));
+        assert!(super::feedback_url("idea").is_some() && super::feedback_url("question").is_some());
+        assert_eq!(super::feedback_url("https://example.com"), None);
+    }
 
     #[test]
     fn legal_pages_are_a_fixed_list() {
@@ -151,8 +181,10 @@ pub fn open_with_shell(target: &str) -> Res<()> {
     #[cfg(windows)]
     let mut command = {
         // Explorer opens folders; url.dll hands a web address to the default browser.
-        let mut c = std::process::Command::new(if target.contains("://") { "rundll32" } else { "explorer" });
-        if target.contains("://") {
+        // A web address or an email ("mailto:") goes to its default app; anything else is a folder.
+        let link = target.contains("://") || target.starts_with("mailto:");
+        let mut c = std::process::Command::new(if link { "rundll32" } else { "explorer" });
+        if link {
             c.args(["url.dll,FileProtocolHandler", target]);
         } else {
             c.arg(target);

@@ -470,10 +470,15 @@ Logins, passkeys, one-time codes and notes come across, with their folders. Both
 **Into Keylo**
 
 - Android: open **Settings → Import from another app → Choose an app**. Android lists the password
-  managers that can share. Pick one and confirm in that app. Keylo shows what it found before
+  managers that can share, like Chrome's saved passwords (Google Password Manager) and 1Password.
+  Pick one and confirm in that app. Keylo shows what it found before
   anything is added.
 - iPhone (iOS 26 and later): in Apple Passwords or another password manager, choose **Export**, then
   pick **Keylo**. Once you unlock, Keylo opens **Import** with what it found.
+
+Coming from another password manager? Bring everything in here, then
+[sync](#sync-your-devices) to your computer and tablet. You won't need an export file. See
+[The easiest way: start on your phone](/docs/import-export-backup/#the-easiest-way-start-on-your-phone).
 
 **Out of Keylo**
 
@@ -668,6 +673,7 @@ right. Tap it for a short note on what the screen is for, with a link to its par
 | Sync your devices | Start [sync](/docs/sync/) or join it, show a code to add a device, see your devices, approve or remove them, review rule changes, see the password for copies of deleted secrets. A red count means rule changes wait for review |
 | Vault key | Shows where the key is kept on this device |
 | Version | Under **About**: Keylo's version and, in brackets, its build number, like `0.1.0 (19)`. Give both when you report a problem |
+| Send feedback | Under **About**: report a problem, suggest an idea, ask a question or email us, with your version and device filled in. On Android, **Rate Keylo** opens Keylo's page in Google Play. See [Support](/support/) |
 
 ## What the mobile app doesn't do (yet)
 

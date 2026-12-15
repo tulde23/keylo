@@ -110,7 +110,10 @@ const keyloView = (() => {
     const close = inSheet && ctx === "menu"
       ? el("button", { className: "x", type: "button", title: "Close", ariaLabel: "Close", textContent: "×", onclick: () => send("close").catch(() => {}) })
       : null;
-    $("head").replaceChildren(el("span", { className: "mark", html: ICONS.mark, ariaHidden: "true" }), el("strong", { textContent: title || "Keylo" }), ...(pill ? [pill] : []), ...(close ? [close] : []));
+    const feedback = ctx === "popup"
+      ? el("button", { className: "fbk", type: "button", title: "Send feedback", textContent: "Feedback", onclick: () => send("feedback").catch(() => {}) })
+      : null;
+    $("head").replaceChildren(el("span", { className: "mark", html: ICONS.mark, ariaHidden: "true" }), el("strong", { textContent: title || "Keylo" }), ...(pill ? [pill] : []), ...(feedback ? [feedback] : []), ...(close ? [close] : []));
   }
 
   function banner() {

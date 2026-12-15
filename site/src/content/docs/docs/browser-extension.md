@@ -428,6 +428,11 @@ access of its own.
 
 See `keylo browser` in the [CLI reference](/docs/reference/cli/).
 
+## Send feedback
+
+**Feedback** at the top of the toolbar menu opens [Support](/support/#send-feedback): report a
+problem, suggest an idea, ask a question or email us.
+
 ## What Keylo can't see
 
 - **Frames without an address of their own.** A frame a page writes itself (`about:blank` or

@@ -196,7 +196,7 @@ export default function SetupScreen() {
                 );
               })}
             </View>
-            <Para small>Careful and Paranoid also let only your fingerprint or face open Keylo. Make a backup first, then pick them in Settings → Security profile.</Para>
+            <Para small>Careful and Paranoid also let only {Platform.OS === 'ios' ? 'Face ID or Touch ID' : 'your fingerprint or face'} open Keylo. Make a backup first, then pick them in Settings → Security profile.</Para>
           </>
         )}
 

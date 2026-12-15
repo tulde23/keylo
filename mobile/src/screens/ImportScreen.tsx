@@ -15,6 +15,7 @@ import KeyloAutofill from '../../modules/keylo-autofill';
 import FolderField from '../FolderField';
 import { canImportFromApp, iosExchange } from '../exchange';
 import { forget, pickFile } from '../files';
+import { goodMoment } from '../feedback';
 import { errorText, getVault, isLockedError } from '../keylo';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
@@ -148,7 +149,7 @@ export default function ImportScreen() {
       showAlert(
         'Imported',
         `${notes}${json ? '' : '\n\nNow delete the file you exported: it has your passwords in plain text.'}`,
-        [{ text: 'OK', onPress: () => nav.goBack() }],
+        [{ text: 'OK', onPress: () => { nav.goBack(); if (added > 0) void goodMoment(); } }],
       );
     } catch (e) {
       fail(e);

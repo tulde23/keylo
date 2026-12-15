@@ -6,8 +6,37 @@ description: Bring your passwords in from another password manager, take them ou
 Importing and exporting passwords happen in the Keylo app, behind your identity check. They're not
 on the command line, so a script or agent can't quietly dump your vault. Backups work in both. The
 [mobile app](/docs/mobile-app/) can import, back up and restore too. It can also move logins
-straight to and from another password manager on the same phone: see
-[Move between apps on your phone](/docs/mobile-app/#move-between-apps-on-your-phone).
+straight to and from another password manager on the same phone, which is the easiest way to
+switch: see [The easiest way: start on your phone](#the-easiest-way-start-on-your-phone).
+
+## The easiest way: start on your phone
+
+You don't need an export file. Bring everything into Keylo on your phone, then sync it to your other
+devices.
+
+1. [Install Keylo](/docs/install/) on your phone.
+2. Bring in your passwords straight from the other app:
+   - **Android:** open **Settings → Import from another app → Choose an app**, and pick the app.
+     This works with Chrome's saved passwords (Google Password Manager) and 1Password. Keylo shows what
+     it found before anything is added.
+   - **iPhone (iOS 26 and later):** in Apple Passwords or another password manager, choose
+     **Export**, then pick **Keylo**.
+3. Turn on sync on the phone (**Settings → Sync your devices → Start syncing here**), then add your
+   computer and tablet. See [Start on a phone or tablet](/docs/sync/#start-on-a-phone-or-tablet).
+
+Why this way is better:
+
+- **Your passkeys come too.** Most export files leave them behind.
+- **No plain-text file.** An export file holds every password unencrypted until you delete it.
+- **You import once.** Sync brings everything to your other devices.
+
+Logins, passkeys, one-time codes and notes move this way. Use an export file instead when:
+
+- You don't use Keylo on a phone, or your iPhone is older than iOS 26.
+- The other app can't share with Keylo. On Android, Keylo tells you when no app on your phone can.
+- You want more than logins: a 1Password 1PUX file also brings cards, SSH keys and other kinds of
+  items, with each vault as a folder.
+- Your passwords are saved only in a browser on your computer.
 
 ## Import from another password manager
 

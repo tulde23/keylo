@@ -1,0 +1,41 @@
+name: Report a problem
+description: Something in Keylo doesn't work the way it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for telling us. **Never paste a secret's value, an access key (`kyl_…`), a sync join code or a backup password here.** This page is public.
+        For a security problem, don't open an issue: [report it privately](https://github.com/tulde23/keylo/security/advisories/new).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what happened, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it happen?
+      description: The steps, if you know them. A screenshot helps.
+  - type: input
+    id: version
+    attributes:
+      label: Keylo version
+      description: Filled in when you start from Keylo. Otherwise, Settings → About in the app, or `keylo version`.
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: System
+      description: Your operating system, or your phone or tablet and its Android or iOS version.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Keylo's log (optional)
+      description: The relevant lines from `keylo log`. It never includes secret values.
+      render: text

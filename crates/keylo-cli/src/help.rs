@@ -177,6 +177,7 @@ const SECTIONS: &[Section] = &[
             e("log", "[--lines N] [--level error|warn|info] [--follow] [--json] | --path | --clear", "Keylo's diagnostic log: recent errors and warnings from the app, this command and the MCP servers (never secret values). --follow keeps printing new entries"),
             e("log verify", "[--json]", "Check the audit log's seals: that no entry was changed, removed, reordered or added outside Keylo since it started sealing them (exit code 1 if one was)"),
             e("mcp", "", "The MCP server for AI agents"),
+            e("feedback", "", "Where to report a problem, suggest an idea, ask a question or email us, with links that fill in your Keylo version and system"),
         ],
     },
 ];

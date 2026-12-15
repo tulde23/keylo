@@ -192,7 +192,7 @@ export default function FoldersScreen() {
       ]);
       return;
     }
-    showAlert(`Delete ${leaf(path)}?`, `It holds ${what}.\n\nKeep what's inside: they move up to ${up}.\nDelete everything: they're deleted on all your devices. This can't be undone, so Keylo asks for your fingerprint or face.`, [
+    showAlert(`Delete ${leaf(path)}?`, `It holds ${what}.\n\nKeep what's inside: they move up to ${up}.\nDelete everything: they're deleted on all your devices. This can't be undone, so Keylo asks for ${Platform.OS === 'ios' ? 'Face ID or Touch ID' : 'your fingerprint or face'}.`, [
       { text: 'Cancel', style: 'cancel' },
       { text: "Keep what's inside", onPress: () => void withRules(path, `Delete ${leaf(path)} and keep what's inside`, () => { getVault().deleteFolder(path, false); after(); }) },
       { text: 'Delete everything', style: 'destructive', onPress: () => void withRules(path, `Delete ${leaf(path)} and everything in it`, () => { getVault().deleteFolder(path, true); after(); }, true) },
@@ -200,6 +200,12 @@ export default function FoldersScreen() {
   };
 
   const crumbs = current ? current.split('/').map((seg, i, all) => ({ seg, path: all.slice(0, i + 1).join('/') })) : [];
+  const actions = (
+    <>
+      {current && <TextButton title="Edit folder" icon="edit" onPress={() => setEditing(current)} testID="folders-edit" />}
+      <TextButton title={current ? 'Add a sub-folder' : 'New folder'} icon="add" primary onPress={newFolder} testID="folders-new" />
+    </>
+  );
   const content = (
     <ScrollView style={{ flex: 1, backgroundColor: 'transparent' }} contentContainerStyle={styles.content} contentInsetAdjustmentBehavior="automatic">
       <View style={styles.crumbs}>
@@ -223,9 +229,10 @@ export default function FoldersScreen() {
             {[inAll === 1 ? '1 secret' : `${inAll} secrets`, below === 1 ? '1 subfolder' : `${below} subfolders`].join('  ·  ')}
           </Text>
         </View>
-        {current && <TextButton title="Edit folder" icon="edit" onPress={() => setEditing(current)} testID="folders-edit" />}
-        <TextButton title={current ? 'Add a sub-folder' : 'New folder'} icon="add" primary onPress={newFolder} testID="folders-new" />
+        {wide && actions}
       </View>
+      {/* A phone is too narrow for the name and both buttons: they get their own row. */}
+      {!wide && <View style={styles.actions}>{actions}</View>}
 
       {children.length > 0 && (
         <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border }]}>
@@ -335,6 +342,7 @@ const styles = StyleSheet.create({
   content: { padding: 20, gap: 16, paddingBottom: 48, maxWidth: 820, width: '100%', alignSelf: 'center' },
   crumbs: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   mark: { width: 48, height: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   card: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },

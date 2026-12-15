@@ -5,6 +5,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Generator } from '../Generator';
+import { goodMoment } from '../feedback';
 import { errorText, getVault, isLockedError } from '../keylo';
 import { takePhoto, type PhotoSource } from '../photos';
 import type { Routes } from '../navigation';
@@ -118,6 +119,7 @@ export default function EditScreen() {
       nav.replace('Detail', { name: saved.name });
     }
     session.changed();
+    void goodMoment();
   };
   const saveRef = useRef(save);
   saveRef.current = save;

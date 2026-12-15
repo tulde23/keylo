@@ -11,11 +11,14 @@ import { CUSTOM_COLOR, LEVELS, Shield, type Level } from './profile';
 import { useTheme } from './theme';
 import { TextButton } from './ui';
 
+/** How a device opens Keylo with biometrics only, in its own words. */
+const BIOMETRIC = Platform.OS === 'ios' ? 'Face ID or Touch ID' : 'your fingerprint or face';
+
 /** The desktop's words for each level, said for a phone or tablet. */
 const WORDS: Record<Level, { short: string; blurb: string }> = {
   relaxed: { short: 'Asks least', blurb: 'Asks the least. For a device only you use.' },
   balanced: { short: "Keylo's defaults", blurb: "Keylo's defaults. Good for most people." },
-  careful: { short: 'Asks more', blurb: 'Locks at once, and only your fingerprint or face opens Keylo.' },
+  careful: { short: 'Asks more', blurb: `Locks at once, and only ${BIOMETRIC} opens Keylo.` },
   paranoid: { short: 'Asks every time', blurb: 'The strictest. Also keeps 2FA codes apart from passwords.' },
 };
 
@@ -98,7 +101,7 @@ export function ProfileCard({ settings, biometricsOnly, level, onChoose, onToggl
           })}
         </View>
         <Text style={{ color: t.muted, fontSize: 12 }}>
-          A level you pick is offered to your other devices, and each one applies it only when you say so. From Careful on, only your fingerprint or face opens Keylo.
+          A level you pick is offered to your other devices, and each one applies it only when you say so. From Careful on, only {BIOMETRIC} opens Keylo.
         </Text>
 
         <View style={[styles.table, { borderColor: t.border }]}>

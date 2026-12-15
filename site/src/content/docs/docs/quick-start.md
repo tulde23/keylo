@@ -47,3 +47,5 @@ it. The value goes to the command, not to Claude, and is hidden in the output. I
 - [Concepts](/docs/concepts/): secrets, folders, types and how you unlock Keylo.
 - [How agents use secrets](/docs/agents/): what an agent can and can't do.
 - [Sync your devices](/docs/sync/): the same secrets on your computers, phones and tablets.
+- [Bring your passwords](/docs/import-export-backup/#the-easiest-way-start-on-your-phone): the
+  easiest way is from your phone, straight from Chrome, 1Password and other password managers, then sync.

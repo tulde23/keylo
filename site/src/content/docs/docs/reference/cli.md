@@ -713,3 +713,7 @@ Check the audit log's seals: that no entry was changed, removed, reordered or ad
 
 The MCP server for AI agents
 
+### `keylo feedback`
+
+Where to report a problem, suggest an idea, ask a question or email us, with links that fill in your Keylo version and system
+

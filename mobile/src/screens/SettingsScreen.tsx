@@ -8,6 +8,7 @@ import { refreshAutofillIndex } from '../autofill/autofillIndex';
 import { canExportToApp, exportSummary, exportToApp, leftOutText } from '../exchange';
 import { authenticate, biometricsOnly, biometricsProblem, errorText, getVault, setRequireBiometrics } from '../keylo';
 import type { Routes } from '../navigation';
+import { sendFeedback, STORE_PAGE, SUPPORT_EMAIL } from '../feedback';
 import { useLayout, versionText } from '../layout';
 import { useSession } from '../session';
 import { MODES, THEMES, useTheme } from '../theme';
@@ -401,6 +402,13 @@ export default function SettingsScreen() {
           <Row first icon="shieldCheck" label="Set up Keylo again" sub="Unlock, AutoFill and where your passwords are" onPress={() => navigation.navigate('Setup', { again: true })} testID="settings-setup" />
         </Group>
       )}
+      <Group title="SEND FEEDBACK" footer="Problems, ideas and questions go to Keylo's public GitHub page. Email stays between you and us. Keylo fills in its version and your device, never anything from your vault. Don't paste a secret's value.">
+        <Row first icon="bug" label="Report a problem" onPress={() => void sendFeedback('bug')} testID="feedback-bug" />
+        <Row icon="lightbulb" label="Suggest an idea" onPress={() => void sendFeedback('idea')} testID="feedback-idea" />
+        <Row icon="help" label="Ask a question" onPress={() => void sendFeedback('question')} testID="feedback-question" />
+        <Row icon="mail" label="Email us" sub={SUPPORT_EMAIL} onPress={() => void sendFeedback('email')} testID="feedback-email" />
+        {STORE_PAGE && <Row icon="star" label="Rate Keylo" sub="In Google Play" onPress={() => void Linking.openURL(STORE_PAGE!)} testID="feedback-rate" />}
+      </Group>
       <Group title="ABOUT" footer={`© ${new Date().getFullYear()} Admonis LLC. Keylo is free and open source (MIT).`}>
         <View style={styles.row} testID="settings-version" accessible accessibilityLabel={`Version ${versionText()}`}>
           <Text style={{ flex: 1, color: t.text, fontSize: 16 }}>Version</Text>
@@ -475,7 +483,7 @@ const SECTIONS: { id: string; label: string; icon: IconName; groups: string[] }[
   { id: 'autofill', label: 'Autofill', icon: 'globe', groups: ['AUTOFILL'] },
   { id: 'sync', label: 'Sync', icon: 'sync', groups: ['SYNC', 'SYNC CONFLICTS'] },
   { id: 'backup', label: 'Backup & import', icon: 'backup', groups: ['BACKUP & IMPORT'] },
-  { id: 'about', label: 'About', icon: 'info', groups: ['ABOUT'] },
+  { id: 'about', label: 'About', icon: 'info', groups: ['SEND FEEDBACK', 'ABOUT'] },
   { id: 'dev', label: 'Developer', icon: 'book', groups: ['DEVELOPER'] },
 ];
 /** Groups a tablet shows as the desktop's cards instead (ProfileCard). */
