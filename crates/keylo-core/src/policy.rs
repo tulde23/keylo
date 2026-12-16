@@ -782,9 +782,37 @@ fn window_message(expires: i64) -> Vec<u8> {
     m
 }
 
+/// What an app-read token's signature covers: its own tag, what it was approved for (`subject`, see
+/// [`crate::app_reads`]) and when it ends. Never a window token or a document signature.
+const APP_READ_TAG: &[u8] = b"keylo-app-read:v1\0";
+
+fn app_read_message(subject: &[u8], expires: i64) -> Vec<u8> {
+    let mut m = APP_READ_TAG.to_vec();
+    m.extend_from_slice(&(subject.len() as u32).to_be_bytes());
+    m.extend_from_slice(subject);
+    m.extend_from_slice(&expires.to_be_bytes());
+    m
+}
+
 /// A token for a change window ending at `expires`, made from the approval just given in this process.
 /// `None` when presence is required and there's no live presence approval to sign it.
 pub fn window_token(expires: DateTime<Utc>) -> Option<Vec<u8>> {
+    signed_token(expires, &window_message)
+}
+
+/// A token that lets one launched app's reads skip the prompt until `expires` ([`crate::app_reads`]),
+/// made from the approval just given in this process, like [`window_token`]. `subject` names what was
+/// approved (the run's token hash, the app and its program's fingerprint).
+pub fn app_read_token(subject: &[u8], expires: DateTime<Utc>) -> Option<Vec<u8>> {
+    signed_token(expires, &|at| app_read_message(subject, at))
+}
+
+/// When an app-read token for `subject` ends, if it holds at the strength this machine requires.
+pub fn app_read_token_expires(subject: &[u8], bytes: &[u8]) -> Option<DateTime<Utc>> {
+    signed_token_expires(bytes, &|at| app_read_message(subject, at))
+}
+
+fn signed_token(expires: DateTime<Utc>, message: &dyn Fn(i64) -> Vec<u8>) -> Option<Vec<u8>> {
     let at = expires.timestamp();
     if required() == Strength::Presence {
         let guard = SESSION.lock().unwrap();
@@ -797,7 +825,7 @@ pub fn window_token(expires: DateTime<Utc>) -> Option<Vec<u8>> {
             key_id: Some(s.key_id.clone()),
             cert: Some(B64.encode(cert)),
             cert_sig: Some(B64.encode(cert_sig)),
-            sig: Some(B64.encode(eph.sign(&window_message(at)).as_ref())),
+            sig: Some(B64.encode(eph.sign(&message(at)).as_ref())),
         };
         return serde_json::to_vec(&t).ok();
     }
@@ -807,6 +835,10 @@ pub fn window_token(expires: DateTime<Utc>) -> Option<Vec<u8>> {
 /// When the change window a token stands for ends, if the token holds at the strength this machine
 /// requires. The caller still checks the time against the window's length and the unlock session.
 pub fn window_token_expires(bytes: &[u8]) -> Option<DateTime<Utc>> {
+    signed_token_expires(bytes, &window_message)
+}
+
+fn signed_token_expires(bytes: &[u8], message: &dyn Fn(i64) -> Vec<u8>) -> Option<DateTime<Utc>> {
     let t: WindowToken = serde_json::from_slice(bytes).ok()?;
     if t.v != 1 || t.strength < required() {
         return None; // a Basic token never counts once presence is required
@@ -814,16 +846,21 @@ pub fn window_token_expires(bytes: &[u8]) -> Option<DateTime<Utc>> {
     if t.strength == Strength::Presence {
         let key = presence_key()?;
         let public = key.public_key()?;
-        if t.key_id.as_deref() != Some(key_id_of(&public).as_str()) || !presence_window_holds(key.algorithm(), &public, &t) {
+        if t.key_id.as_deref() != Some(key_id_of(&public).as_str()) || !presence_token_holds(key.algorithm(), &public, &t, message) {
             return None;
         }
     }
     DateTime::from_timestamp(t.expires, 0)
 }
 
-/// Whether a presence token's certificate was signed by `public` and its ephemeral key signed the
-/// window, ending no later than the approval allows.
+#[cfg(test)]
 fn presence_window_holds(alg: PresenceAlg, public: &[u8], t: &WindowToken) -> bool {
+    presence_token_holds(alg, public, t, &window_message)
+}
+
+/// Whether a presence token's certificate was signed by `public` and its ephemeral key signed
+/// `message` for it (a window, an app read), ending no later than the approval allows.
+fn presence_token_holds(alg: PresenceAlg, public: &[u8], t: &WindowToken, message: &dyn Fn(i64) -> Vec<u8>) -> bool {
     let decode = |v: &Option<String>| v.as_ref().and_then(|c| B64.decode(c).ok());
     let (Some(cert), Some(cert_sig), Some(sig)) = (decode(&t.cert), decode(&t.cert_sig), decode(&t.sig)) else {
         return false;
@@ -833,7 +870,7 @@ fn presence_window_holds(alg: PresenceAlg, public: &[u8], t: &WindowToken) -> bo
     }
     let eph = &cert[CERT_TAG.len()..CERT_TAG.len() + 32];
     let approved_until = i64::from_be_bytes(cert[CERT_TAG.len() + 32..].try_into().unwrap());
-    t.expires <= approved_until + WINDOW_MAX_SECONDS && UnparsedPublicKey::new(&sig::ED25519, eph).verify(&window_message(t.expires), &sig).is_ok()
+    t.expires <= approved_until + WINDOW_MAX_SECONDS && UnparsedPublicKey::new(&sig::ED25519, eph).verify(&message(t.expires), &sig).is_ok()
 }
 
 /// What a signature covers: the document's label and bytes, and from version 2 its counter.
@@ -1510,6 +1547,10 @@ mod tests {
 
     /// A presence token as `window_token` makes one, signed by `presence` (standing in for Hello).
     fn presence_window(expires: i64, approved_until: i64) -> (Vec<u8>, WindowToken) {
+        presence_token(expires, approved_until, &window_message)
+    }
+
+    fn presence_token(expires: i64, approved_until: i64, message: &dyn Fn(i64) -> Vec<u8>) -> (Vec<u8>, WindowToken) {
         use aws_lc_rs::signature::{EcdsaKeyPair, ECDSA_P256_SHA256_ASN1_SIGNING};
         let rng = SystemRandom::new();
         let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &rng).unwrap();
@@ -1526,7 +1567,7 @@ mod tests {
             key_id: None,
             cert: Some(B64.encode(&cert)),
             cert_sig: Some(B64.encode(cert_sig.as_ref())),
-            sig: Some(B64.encode(eph.sign(&window_message(expires)).as_ref())),
+            sig: Some(B64.encode(eph.sign(&message(expires)).as_ref())),
         };
         (presence.public_key().as_ref().to_vec(), t)
     }
@@ -1558,6 +1599,25 @@ mod tests {
         assert!(!message("config.json", Some(1), &(now + 300).to_be_bytes()).starts_with(WINDOW_TAG));
         t.sig = Some(B64.encode([0u8; 64]));
         assert!(!presence_window_holds(PresenceAlg::EcdsaP256Sha256, &public, &t));
+    }
+
+    #[test]
+    fn an_app_read_token_holds_only_for_its_subject_and_is_never_a_window_token() {
+        let now = Utc::now().timestamp();
+        let (public, t) = presence_window(now + 300, now + 120);
+        // Signed as a window: not an app read.
+        assert!(!presence_token_holds(PresenceAlg::EcdsaP256Sha256, &public, &t, &|at| app_read_message(b"run-a", at)));
+        // Signed as an app read for run A: holds for A only, and never as a window.
+        let (public, t) = presence_token(now + 300, now + 120, &|at| app_read_message(b"run-a", at));
+        assert!(presence_token_holds(PresenceAlg::EcdsaP256Sha256, &public, &t, &|at| app_read_message(b"run-a", at)));
+        assert!(!presence_token_holds(PresenceAlg::EcdsaP256Sha256, &public, &t, &|at| app_read_message(b"run-b", at)));
+        assert!(!presence_window_holds(PresenceAlg::EcdsaP256Sha256, &public, &t));
+        assert!(!app_read_message(b"", now).starts_with(WINDOW_TAG) && !window_message(now).starts_with(APP_READ_TAG));
+        // Basic strength: reads back for its subject only.
+        let _ = crate::testing::setup();
+        let ends = Utc::now() + Duration::minutes(3);
+        let token = app_read_token(b"run-a", ends).unwrap();
+        assert_eq!(app_read_token_expires(b"run-a", &token).map(|e| e.timestamp()), Some(ends.timestamp()));
     }
 
     #[test]

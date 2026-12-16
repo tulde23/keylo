@@ -64,6 +64,15 @@ pub fn check_app_read(config: &KeyloConfig, key: &AccessKey, secrets: &[SecretIn
     Ok(())
 }
 
+/// Whether a read by an app without a live run may use (or start) a remembered approval
+/// (keylo_core::app_reads): its entry covers every secret, the secrets' command rules let its program
+/// have them, and its program is still the one you approved.
+pub fn app_read_fits(app: &ConnectedApp, secrets: &[SecretInfo], catalog: &CategoryCatalog) -> bool {
+    keylo_core::app_reads::covers(app, secrets)
+        && catalog.deny_command(secrets, std::slice::from_ref(&app.program)).is_none()
+        && apps::fingerprint(Path::new(&app.program)).ok().as_deref() == Some(app.fingerprint.as_str())
+}
+
 /// An app Keylo launched asked for secrets its entry in Keylo → Apps doesn't give it. Apps get only
 /// what you chose for them: Keylo refuses (no prompt), and says so in a window as well when the app
 /// was started from a shortcut and has no console to show it.
@@ -733,5 +742,41 @@ mod tests {
 
         config.apps.clear();
         assert!(message(refuse_app(&config, &key, &both)).contains("was removed from Keylo"));
+    }
+
+    #[test]
+    fn a_remembered_read_fits_only_the_apps_own_secrets_and_its_approved_program() {
+        let dir = std::env::temp_dir().join(format!("keylo-app-read-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let program = dir.join("doughjo.exe");
+        std::fs::write(&program, b"version 1").unwrap();
+        let mut app = ConnectedApp::new("Doughjo", &program.to_string_lossy(), apps::fingerprint(&program).unwrap());
+        app.categories = vec!["Chrome".into()];
+        let catalog = CategoryCatalog::in_dir(&dir);
+        let chrome = info("Chrome/site", "Chrome");
+        let etrade = info("brokers/etrade", "brokers");
+        assert!(app_read_fits(&app, std::slice::from_ref(&chrome), &catalog));
+        assert!(!app_read_fits(&app, &[chrome.clone(), etrade], &catalog), "outside its entry");
+        assert!(!app_read_fits(&app, &[], &catalog));
+        // A secret limited to another program.
+        let mut aws_only = chrome.clone();
+        aws_only.commands = vec!["aws".into()];
+        assert!(!app_read_fits(&app, &[aws_only], &catalog), "command rules bind it");
+        // The program changed (an update you haven't approved).
+        std::fs::write(&program, b"version 2").unwrap();
+        assert!(!app_read_fits(&app, &[chrome], &catalog), "changed program");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_an_apps_run_token_is_an_app_caller() {
+        let mut config = KeyloConfig::default();
+        config.apps.push(ConnectedApp::new("Doughjo", r"C:\Apps\doughjo.exe", String::new()));
+        let (run, _) = desktop_run::new_token();
+        assert!(keylo_core::app_reads::caller(&config, Some(&run), Some("Doughjo")).is_some());
+        // An agent's access key, or the MCP server's: never.
+        let (_, agent) = access::create("Claude Code", None);
+        assert!(keylo_core::app_reads::caller(&config, Some(&agent), Some("Doughjo")).is_none());
+        assert!(keylo_core::app_reads::caller(&config, None, Some("Doughjo")).is_none());
     }
 }

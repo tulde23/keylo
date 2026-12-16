@@ -349,6 +349,10 @@ impl AccessGate {
         self.browse_unlocked = false;
         let _ = fs::remove_file(&self.session_path);
         self.close_change_window();
+        // Reads remembered for launched apps end with the session too.
+        if let Some(dir) = self.session_path.parent() {
+            crate::app_reads::forget_in(dir);
+        }
     }
 
     fn read_session(&self) -> Option<DateTime<Utc>> {

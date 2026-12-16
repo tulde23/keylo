@@ -514,6 +514,12 @@ impl Context {
             let _ = access::audit(op.as_str(), logged, self.key().as_ref(), "you allowed it");
             return Ok(());
         }
+        // An app Keylo started whose run the Keylo app no longer vouches for (it quit, or you said
+        // no to keeping the run after it restarted): a read you approve is remembered for that app
+        // for a few minutes. Never for an "always ask" environment.
+        if !always_ask && self.app_read(op, secrets, what, logged)? {
+            return Ok(());
+        }
         // Reveal operations (printing/copying/exporting a value) always require a FRESH presence check
         // — they never ride a standing session unlock, so a co-resident process can't silently read a
         // value out of an unlocked vault; only a human proving presence right now can. Use operations
@@ -526,6 +532,42 @@ impl Context {
         // Your own direct access is logged too, so the audit trail is complete.
         let _ = access::audit(op.as_str(), logged, None, "you (cli)");
         Ok(())
+    }
+
+    /// A read by an app Keylo started, without a live run (see keylo_core::app_reads): rides an
+    /// approval remembered for that run of that app, or asks you once (naming the app) and remembers
+    /// it. False when this isn't such a read, or it's one the app's entry doesn't cover: the caller
+    /// then asks as before.
+    fn app_read(&mut self, op: SecretOperation, secrets: &[SecretInfo], what: &str, logged: &[String]) -> CliResult<bool> {
+        use keylo_core::app_reads;
+        if op == SecretOperation::Browse || self.gate.is_sealed() || self.key().is_some() {
+            return Ok(false);
+        }
+        let token = std::env::var(access::ENVIRONMENT_VARIABLE).ok();
+        let name = std::env::var("KEYLO_APP").ok();
+        let Some((run, app)) = app_reads::caller(&self.config, token.as_deref(), name.as_deref()) else { return Ok(false) };
+        let app = app.clone();
+        if keylo_core::desktop_run::declined() {
+            fail!("You didn't let {} keep using its secrets after Keylo restarted. Close it and start it again from Keylo.", app.name);
+        }
+        let minutes = app_reads::minutes(&self.config);
+        if minutes == 0 || !apps_cmd::app_read_fits(&app, secrets, &keylo_core::categories::CategoryCatalog::default()) {
+            return Ok(false);
+        }
+        let dir = keylo_core::paths::data_dir();
+        if app_reads::remembered_in(&dir, &run, &app, minutes, self.gate.session_expires_at()).is_some() {
+            let _ = access::audit(op.as_str(), logged, None, &format!("{} (you allowed it earlier)", app.name));
+            return Ok(true);
+        }
+        self.gate.confirm(0, &format!("Keylo: {} wants to {what}", app.name))?;
+        // The fresh check is the stronger proof: it starts the unlock session if none is open, which
+        // bounds how long it's remembered.
+        if self.gate.session_expires_at().is_none() {
+            let _ = self.gate.mark_verified();
+        }
+        let _ = app_reads::remember_in(&dir, &run, &app, minutes, self.gate.session_expires_at());
+        let _ = access::audit(op.as_str(), logged, None, &format!("you allowed {}", app.name));
+        Ok(true)
     }
 
     /// One-time codes (2FA) and access keys: an agent's key gets a secret's code only when the code was
@@ -3616,6 +3658,7 @@ fn config_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
         let days = if cfg.audit_retention_days == 0 { "forever".to_string() } else { cfg.audit_retention_days.to_string() };
         println!("audit-days            {days}");
         println!("shortcut-start        {}", if keylo_core::desktop_run::shortcuts_start_without_asking(cfg) { "no-ask" } else { "ask" });
+        println!("app-read-minutes      {}", keylo_core::app_reads::minutes(cfg));
         println!("keep-codes-separate   {}", if keylo_core::two_factor::keep_separate(cfg) { "on" } else { "off" });
         return Ok(0);
     };
@@ -3645,6 +3688,13 @@ fn config_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
                 usage!("change-window-minutes must be 0 (always ask) to {}.", keylo_core::gate::MAX_CHANGE_WINDOW_MINUTES);
             }
             c.config.change_window_minutes = m;
+        }
+        "app-read-minutes" => {
+            let m = number("minutes")?;
+            if !(0..=keylo_core::app_reads::MAX_MINUTES).contains(&m) {
+                usage!("app-read-minutes must be 0 (always ask) to {}.", keylo_core::app_reads::MAX_MINUTES);
+            }
+            keylo_core::app_reads::set_minutes(&mut c.config, m);
         }
         "clipboard-seconds" => c.config.clipboard_seconds = number("seconds")?,
         "audit-days" => {
@@ -3681,7 +3731,7 @@ fn config_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
                 info("Keylo won't save a 2FA code in a login that has a password. Codes you already saved stay: Doctor in the Keylo app lists them.");
             }
         }
-        _ => usage!("Settings: hello, session-minutes, change-window-minutes, clipboard-seconds, audit-days, shortcut-start, keep-codes-separate."),
+        _ => usage!("Settings: hello, session-minutes, change-window-minutes, app-read-minutes, clipboard-seconds, audit-days, shortcut-start, keep-codes-separate."),
     }
     c.config.save()?;
     c.gate.lock();

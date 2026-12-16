@@ -9,6 +9,14 @@
 //! The run's key is built here from the app's entry in the signed config: its scope, its change
 //! policy. The Keylo app only says which app a token belongs to.
 //!
+//! **Across a restart.** The app also keeps a list of its live runs in the data folder
+//! ([`RUNS_FILE`]): each run's token *hash*, its app, and the `keylo launch` process that holds it
+//! (its id and start time). The list grants nothing by itself. When Keylo starts again and a run's
+//! launcher is still the same process, the run waits: the first `keylo` call that presents its token
+//! gets a fresh identity check from the Keylo app ("keep using its secrets?"), and only then is the
+//! run live again. A program that writes the file can name a token it holds, but it still can't get
+//! past that check.
+//!
 //! Requests (one JSON line each):
 //! - `verify`: is this token a live run? (Every `keylo` call the app makes.)
 //! - `claim`: `keylo launch` takes the run the Keylo app made for it, once.
@@ -68,6 +76,10 @@ pub struct Answer {
     /// Why not, in words for a person.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// `verify` only: you were just asked whether a run kept from before Keylo restarted may go on,
+    /// and said no (or the check failed). The caller shouldn't ask you again for the same use.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub declined: bool,
 }
 
 impl Answer {
@@ -131,6 +143,58 @@ pub fn ask(request: &Request) -> Option<Answer> {
     serde_json::from_str(&send(&line)?).ok()
 }
 
+// ------------------------------------------------------------------------------ across a restart
+
+/// The Keylo app's list of live runs, kept so a run can go on after Keylo restarts.
+pub const RUNS_FILE: &str = "desktop-runs.bin";
+const RUNS_ENTROPY: &[u8] = b"keylo:desktop-runs:v1";
+
+/// One run in [`RUNS_FILE`]. Never the token: only its hash, as for every access key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunRecord {
+    /// SHA-256 of the run's token ([`access::hash_of`]).
+    pub hash: String,
+    /// The app's name, for the prompt and the Activity entry.
+    pub name: String,
+    pub info: RunInfo,
+    /// When the launcher process started (ms since 1970), so a reused process id doesn't count.
+    pub launcher_started_ms: i64,
+}
+
+/// Writes the list (sealed by the platform's data protection, like the unlock session); an empty
+/// list removes the file.
+pub fn save_runs_in(dir: &std::path::Path, runs: &[RunRecord]) -> crate::Result<()> {
+    let path = dir.join(RUNS_FILE);
+    if runs.is_empty() {
+        let _ = std::fs::remove_file(path);
+        return Ok(());
+    }
+    let json = serde_json::to_vec(runs).map_err(|e| crate::Error::msg(e.to_string()))?;
+    let data = crate::platform::current().data_protector().protect(&json, RUNS_ENTROPY)?;
+    std::fs::create_dir_all(dir)?;
+    std::fs::write(path, data)?;
+    Ok(())
+}
+
+/// The list as last written (empty when there's none, or it can't be read).
+pub fn load_runs_in(dir: &std::path::Path) -> Vec<RunRecord> {
+    let Ok(data) = std::fs::read(dir.join(RUNS_FILE)) else { return Vec::new() };
+    let Ok(raw) = crate::platform::current().data_protector().unprotect(&data, RUNS_ENTROPY) else { return Vec::new() };
+    serde_json::from_slice(&raw).unwrap_or_default()
+}
+
+/// Splits the list read at startup into runs that may be offered again (their launcher is the same
+/// process, by id and start time, and their app is still in Keylo) and runs that are over.
+/// `started` gives a live process's start time (ms), or None when it's gone or isn't Keylo's.
+pub fn restorable(config: &KeyloConfig, runs: Vec<RunRecord>, started: &dyn Fn(u32) -> Option<i64>) -> (Vec<RunRecord>, Vec<RunRecord>) {
+    runs.into_iter().partition(|r| {
+        r.info.launcher != 0
+            && config.apps.iter().any(|a| a.id == r.info.app_id)
+            && started(r.info.launcher) == Some(r.launcher_started_ms)
+    })
+}
+
 /// How long one answer about a token counts in this process. Short: a run that ends stops working
 /// at once for the next `keylo` call, and within this long for a process that keeps going.
 const FRESH_FOR: Duration = Duration::from_secs(2);
@@ -149,15 +213,79 @@ pub(crate) fn resolve(config: &KeyloConfig, token: &str) -> Option<&'static Acce
     }
     cache.remove(token);
     let answer = ask(&Request::Verify { token: token.to_string() })?;
+    if answer.declined {
+        DECLINED.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
     let run = answer.run.filter(|_| answer.ok)?;
     let key: &'static AccessKey = Box::leak(Box::new(key_for(config, token, &run)?));
     cache.insert(token.to_string(), (Instant::now(), key));
     Some(key)
 }
 
+static DECLINED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether, in this process, you just said no to letting a run from before a restart go on (so
+/// `keylo` doesn't ask you a second time for the same use).
+pub fn declined() -> bool {
+    DECLINED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn record(app: &str, launcher: u32, started: i64) -> RunRecord {
+        let (token, key_id) = new_token();
+        RunRecord {
+            hash: access::hash_of(&token),
+            name: "Doughjo".into(),
+            info: RunInfo { app_id: app.into(), key_id, created: now(), launcher },
+            launcher_started_ms: started,
+        }
+    }
+
+    #[test]
+    fn the_run_list_keeps_hashes_only_and_reads_back() {
+        let dir = crate::testing::setup();
+        let r = record("a1", 42, 1000);
+        save_runs_in(&dir, std::slice::from_ref(&r)).unwrap();
+        let raw = std::fs::read(dir.join(RUNS_FILE)).unwrap();
+        assert!(!String::from_utf8_lossy(&raw).contains(TOKEN_PREFIX), "never a token");
+        assert_eq!(load_runs_in(&dir), vec![r]);
+        // A file that isn't sealed by this user's data protection reads as nothing.
+        std::fs::write(dir.join(RUNS_FILE), b"[]").unwrap();
+        assert!(load_runs_in(&dir).is_empty());
+        save_runs_in(&dir, &[]).unwrap();
+        assert!(!dir.join(RUNS_FILE).exists());
+    }
+
+    #[test]
+    fn only_runs_whose_launcher_is_the_same_process_come_back() {
+        let mut c = KeyloConfig::default();
+        c.apps.push(crate::apps::ConnectedApp::new("Doughjo", "C:/apps/doughjo.exe", "fp".into()));
+        let app = c.apps[0].id.clone();
+        let live = record(&app, 10, 1000);
+        let reused = record(&app, 11, 1000); // pid 11 is now another process (started later)
+        let gone = record(&app, 12, 1000);
+        let removed = record("removed-app", 10, 1000);
+        let started = |pid: u32| match pid {
+            10 => Some(1000),
+            11 => Some(5000),
+            _ => None,
+        };
+        let (keep, over) = restorable(&c, vec![live.clone(), reused.clone(), gone.clone(), removed.clone()], &started);
+        assert_eq!(keep, vec![live]);
+        assert_eq!(over, vec![reused, gone, removed]);
+    }
+
+    #[test]
+    fn a_declined_answer_reads_as_the_app_sends_it() {
+        let a = Answer { declined: true, ..Answer::no("no") };
+        let line = serde_json::to_string(&a).unwrap();
+        assert!(line.contains("\"declined\":true"));
+        let plain = serde_json::to_string(&Answer::no("no")).unwrap();
+        assert!(!plain.contains("declined"));
+    }
 
     #[test]
     fn requests_read_as_the_app_expects() {

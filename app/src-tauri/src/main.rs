@@ -383,7 +383,7 @@ fn main() {
                 // Apps started from here: `keylo` asks this window about their runs. The browser
                 // extension's requests come the same way.
                 browser::start(app.handle().clone());
-                desktop_runs::start();
+                desktop_runs::start(app.handle().clone());
                 watch_data_files(app.handle().clone());
                 updates::remove_old_programs();
                 sync::watch(app.handle().clone());
@@ -400,11 +400,12 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while running Keylo")
         .run(|app, event| {
-            // Quitting stops every sandbox and revokes its key, ends the runs of apps started here,
-            // and locks Keylo: an app that asks for a secret after that asks you to unlock.
+            // Quitting stops every sandbox and revokes its key, stops the runs of apps started here
+            // (they can go on after Keylo starts again, once you say yes), and locks Keylo: an app
+            // that asks for a secret after that asks you.
             if let tauri::RunEvent::Exit = event {
                 sandboxes::stop_all();
-                desktop_runs::end_all();
+                desktop_runs::suspend_all();
                 if let Some(state) = app.try_state::<AppState>() {
                     commands::lock_now(&state);
                 }

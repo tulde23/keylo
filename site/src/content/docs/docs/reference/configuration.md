@@ -12,6 +12,7 @@ Change these in **Settings → Security profile** (under Fine-tune) or with `key
 | When to check it's you | `keylo config hello session\|always\|never` | `session` | |
 | Session length (minutes) | `keylo config session-minutes 30` | 15 | 1–1440 |
 | [Changes without asking](/docs/security/unlocking/#changes-in-a-row) (minutes) | `keylo config change-window-minutes 5` | 1 | 0–60 (0 always asks) |
+| [App reads without asking](/docs/launch-apps/#when-you-quit-or-restart-keylo) (minutes, `keylo config` only) | `keylo config app-read-minutes 10` | 5 | 0–60 (0 always asks) |
 | Clear the clipboard after (seconds) | `keylo config clipboard-seconds 45` | 30 | 5–600 |
 | Keep the activity log (days) | `keylo config audit-days 365` | 90 | 7–3650, or `forever` |
 | [Shortcuts start apps without asking](/docs/launch-apps/#shortcuts) | `keylo config shortcut-start no-ask` | `ask` | `ask`, `no-ask` |
@@ -79,6 +80,7 @@ The main files:
 | `blobs/`, `icons/` | Large values (encrypted) and uploaded icons |
 | `sync.json`, `sync-trust.bin`, `sync-state.bin`, `sync-backups/` | Sync: the folder, this device's keys with the vault key and device list (protected), what the last sync saw, and backups made before mass deletions |
 | `headless.json`, `headless-vault.db` | Secrets published for servers and SSH sessions |
+| `desktop-runs.bin`, `app-reads.bin` | Apps started from Keylo that are still running (token hashes only, protected), and reads you approved for them in the last few minutes (signed, protected). See [When you quit or restart Keylo](/docs/launch-apps/#when-you-quit-or-restart-keylo) |
 
 None of these hold a secret's value in readable form. Copy secrets to another computer with a
 [backup](/docs/import-export-backup/#backups) or [sync](/docs/sync/), not by copying this folder.

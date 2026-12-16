@@ -111,7 +111,16 @@ agent can make one:
   and Linux). Before sending the token, `keylo` checks that the process answering is the `keylow`
   program installed beside it. Keylo doesn't trust the parent process, which any program can fake on
   Windows. Nothing on disk grants a run, so a program that writes files can't forge one. Quitting
-  the Keylo app ends these runs and locks Keylo.
+  the Keylo app stops these runs and locks Keylo.
+- **After a restart, one fresh check.** So an update or a restart doesn't cut off an app that's still
+  running, the Keylo app keeps a list of its runs in the data folder, sealed with your account's data
+  protection: each token's SHA-256 hash (never the token), the app, and the `keylo launch` process
+  that holds it, with that process's start time. The list grants nothing. When Keylo starts again,
+  a run whose launcher is still the same process (same id and start time, a Keylo program running
+  as you) waits. The first `keylo` call that presents its token gets a fresh check from the Keylo
+  app that names the app. Only a yes makes the run live again, and it also unlocks Keylo. A no, or
+  an app whose program changed or was removed, ends the run. A program that writes the list can
+  name a token it made up, but it still can't get past that check.
 - **Shortcuts ask by default.** Any program can run what a shortcut runs. **Shortcuts start apps
   without asking** (off by default) lets a shortcut get a run from the Keylo app while it's unlocked.
   That trades a prompt for the risk that a program running as you starts an approved app.
@@ -125,7 +134,17 @@ agent can make one:
 - **Short-lived.** The key is revoked when the app exits. If `keylo launch` is killed first, the
   next launch (or opening the **Apps** page) revokes keys whose launcher is gone, and every launch
   key expires within 30 days. A run started from the Keylo app ends within seconds of its
-  `keylo launch` ending, and when the Keylo app quits.
+  `keylo launch` ending, and when you use the panic button. Quitting Keylo stops it until the
+  check above.
+- **Remembered reads, for that app only.** When an app's run isn't live (the Keylo app is closed,
+  or you said no after a restart), each read asks you with a fresh check that names the app. A yes
+  is remembered for that app for a few minutes (`keylo config app-read-minutes`, 5 by default, 0
+  always asks), never past the unlock session, and locking Keylo forgets it. It's bound to the run's
+  token (by its hash), the app and its program's fingerprint, and covers only the secrets the app's
+  entry gives it, under their command rules. It's signed the same way as the
+  [change window](/docs/security/unlocking/#changes-in-a-row): with Windows Hello or Touch ID, the
+  approval itself signs it, so a program running as you can't write one. An agent's key, the MCP
+  server and your own terminal never use it, and an "always ask" environment still asks every time.
 - **The limit.** The token lives in the app's environment, so programs the app starts inherit it, and
   other programs running as you can read it from the app's memory. That's the same-user ceiling every
   local secrets manager has.

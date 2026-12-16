@@ -5,6 +5,7 @@ pub mod access;
 pub mod account_kind;
 pub mod activity;
 pub mod app_icons;
+pub mod app_reads;
 pub mod appearance;
 pub mod last_used;
 pub mod profile;

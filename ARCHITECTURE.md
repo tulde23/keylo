@@ -145,7 +145,12 @@ asks the user out of band. Invariants:
    run of a `config.apps` entry, whose program is pinned by path and SHA-256. Only such a key passes
    `allows(Get)`, for what it covers, and each read is also checked against the secret's command
    allowlist with the app's program as argv. The key is revoked when the program exits; stale ones
-   (launcher pid gone) are revoked on the next launch, and all expire within 30 days.
+   (launcher pid gone) are revoked on the next launch, and all expire within 30 days. A run started
+   from the Keylo app lives in its memory (`desktop_run`); on quit it's kept as a hash in
+   `desktop-runs.bin` (data-protected, grants nothing) and, after a restart, comes back only for
+   the same launcher (pid + start time) and after a fresh check in the app. Without a live run, an
+   app's approved read is remembered for `appReadMinutes` (`app_reads`), bound to the run token's
+   hash, the app id and its fingerprint, signed like the change window and capped by the session.
 
 **Not covered: prompt injection.** A fooled agent within its key and allowlists is a confused deputy:
 Keylo can't tell intent. It bounds the blast radius (no value exfiltration to the agent, destination
