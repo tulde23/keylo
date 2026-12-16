@@ -2,7 +2,7 @@
 import React, { useMemo } from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Switch, Text, View, type ViewStyle } from 'react-native';
 import {
-  Activity, ArrowDown, Bug, Lightbulb, MessageCircleQuestion, ArrowUp, Archive, BookOpen, Building2, Camera, Check, ChevronDown, FolderTree, Hash, House, Star, ChevronLeft, ChevronRight, Clock, Cloud, Copy, CreditCard, Database, Dices, Eye, EyeOff, FileDown, FileText, FileUp,
+  Activity, ArrowDown, Bug, ListFilter, Link as LinkGlyph, Upload, Lightbulb, MessageCircleQuestion, ArrowUp, Archive, BookOpen, Building2, Camera, Check, ChevronDown, FolderTree, Hash, House, Star, ChevronLeft, ChevronRight, Clock, Cloud, Copy, CreditCard, Database, Dices, Eye, EyeOff, FileDown, FileText, FileUp,
   Fingerprint, Folder, GitMerge, Pencil, Globe, IdCard, Info, Image as ImageGlyph, KeyRound, LayoutGrid, Link2, Lock, Mail, Palette, Pin, PinOff, Plus, QrCode,
   RefreshCw, Server, Settings, Share2, Shield, ShieldCheck, Smartphone, StickyNote, Search, Terminal, Timer, Trash2, TriangleAlert, User, Wallet,
   Wifi, X, Stethoscope, Wrench, Minus, Bot, Laptop, OctagonAlert, Sun, Moon, Shapes, Smartphone as Phone2, Vault, ExternalLink, Square, SquareCheck, type LucideIcon,
@@ -45,6 +45,9 @@ const ICONS = {
   star: Star,
   hash: Hash,
   search: Search,
+  filter: ListFilter,
+  link: LinkGlyph,
+  upload: Upload,
   close: X,
   copy: Copy,
   tools: Wrench,
@@ -115,7 +118,7 @@ function secretIcon(name: string | undefined): LucideIcon {
 export const isImageIcon = (icon: string | undefined): icon is string => !!icon && /^img[0-9a-f]{32}$/i.test(icon);
 const images = new Map<string, string | null>();
 
-/** An uploaded icon picture (synced from the desktop) as a data: URL; null if it hasn't arrived. */
+/** An icon picture (made here, or synced from another device) as a data: URL; null if it hasn't arrived. */
 function iconImage(icon: string): string | null {
   if (!images.has(icon)) {
     let url: string | null = null;

@@ -21,6 +21,8 @@ dependencies {
   // The fill screen is a second React Native activity in the same app (one JS runtime, one vault).
   implementation 'com.facebook.react:react-android'
   implementation 'androidx.appcompat:appcompat:1.7.0'
+  // Suggestions as chips above the keyboard (inline suggestions, Android 11+).
+  implementation 'androidx.autofill:autofill:1.1.0'
   // Passkeys: Keylo as a Credential Manager provider (KeyloPasskeyService, Android 14+).
   implementation 'androidx.credentials:credentials:1.6.0'
   // Moving between password managers (FIDO Credential Exchange): Keylo as a source and a destination.

@@ -126,6 +126,12 @@ With **Suggest before unlocking** on, the app registers each login's username an
 password, never an app-only secret) with iOS's credential identity store, so iOS can suggest them
 above the keyboard. Turning the setting off empties that store.
 
+On Android, a fill rides the app's unlock: the vault key stays in the process for the lock time after
+you last used Keylo, as when you switch away from the app, and a fill within that time takes no new
+prompt. The fill screen arms the same background lock as the app, so a vault opened only for a fill
+is locked again at the lock time even if the app's main screen never runs. A lock time of zero (the
+Careful and Paranoid profiles) asks on every fill and locks when the fill is done.
+
 On Android, the fill screen is an unexported activity. Every intent Keylo's autofill and passkey
 services build for it carries an HMAC-SHA256 token over the mode, app, site and login, under a random
 key in Keylo's private storage; the screen refuses any request without a valid one. The only exported

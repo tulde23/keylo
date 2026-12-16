@@ -39,6 +39,8 @@ mod tags;
 pub use tags::*;
 mod folders;
 pub use folders::*;
+mod icons;
+pub use icons::*;
 mod doctor;
 pub use doctor::*;
 mod panic;

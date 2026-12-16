@@ -45,6 +45,8 @@ A secret's full name includes its folder, so moving a secret and renaming it are
 
 - Open a secret and choose **Move to folder…**.
 - Choose **Select** on the Secrets page, pick several secrets, then **Move to folder…**.
+- On your phone, tap **Select** above the list, tick the secrets (or **Select all**), then **Move to
+  folder…**. To gather every passkey in one folder, filter by **Types → Passkey** first.
 - Drag secrets onto a folder in the folder list.
 - On the **Folders** page, drag secrets or folders onto any folder, or choose **Move to…**. Press
   **F2** to rename. **Ctrl+Z** undoes a move or a rename.

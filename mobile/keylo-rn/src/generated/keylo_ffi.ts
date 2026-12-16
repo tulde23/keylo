@@ -6,7 +6,7 @@
 import nativeModule from "./keylo_ffi-ffi";
 import { type UniffiRustFutureContinuationCallback, type UniffiForeignFutureDroppedCallback, type UniffiForeignFutureDroppedCallbackStruct, type UniffiVTableCallbackInterfaceKeyloFfiPlatformKeys, type UniffiVTableCallbackInterfaceKeyloFfiSyncFolder, uniffiFinalizationRegistry,
 } from "./keylo_ffi-ffi";
-import { type Cursor as UniffiCursor, type FfiConverter, type UniffiByteArray, type UniffiGcObject, type UniffiHandle, type UniffiObjectFactory, type UniffiReferenceHolder, type UniffiRustCallStatus, AbstractFfiConverterByteArray, FfiConverterArray, FfiConverterArrayBuffer, FfiConverterBool, FfiConverterInt64, FfiConverterMap, FfiConverterObject, FfiConverterObjectWithCallbacks, FfiConverterOptional, FfiConverterUInt32, FfiConverterUInt64, FfiConverterUInt8, RustBuffer, UniffiAbstractObject, UniffiEnum, UniffiError, UniffiInternalError, UniffiResult, UniffiRustCaller, destructorGuardSymbol, pointerLiteralSymbol, uniffiCreateFfiConverterString, uniffiCreateRecord, uniffiTraitInterfaceCall, uniffiTraitInterfaceCallWithError, uniffiTypeNameSymbol, variantOrdinalSymbol,
+import { type Cursor as UniffiCursor, type FfiConverter, type UniffiByteArray, type UniffiGcObject, type UniffiHandle, type UniffiObjectFactory, type UniffiReferenceHolder, type UniffiRustCallStatus, AbstractFfiConverterByteArray, FfiConverterArray, FfiConverterArrayBuffer, FfiConverterBool, FfiConverterInt64, FfiConverterMap, FfiConverterObject, FfiConverterObjectWithCallbacks, FfiConverterOptional, FfiConverterUInt32, FfiConverterUInt64, FfiConverterUInt8, RustBuffer, UniffiAbstractObject, UniffiEnum, UniffiError, UniffiInternalError, UniffiResult, UniffiRustCaller, destructorGuardSymbol, pointerLiteralSymbol, uniffiCreateFfiConverterString, uniffiCreateRecord, uniffiRustCallAsync, uniffiTraitInterfaceCall, uniffiTraitInterfaceCallWithError, uniffiTypeNameSymbol, variantOrdinalSymbol,
 } from "@ubjs/core";
 const uniffiCaller = new UniffiRustCaller(() => ({ code: 0 }));
 
@@ -35,6 +35,48 @@ export function backupPasswordProblem(password: string): string | undefined {
         return FfiConverterOptionalString.lift(__rb);
     } finally {
         nativeModule().rustbuffer_free(__rb);
+    }
+    }
+
+/**
+ * The picture at an https address, as a data: URL (PNG, JPEG, GIF, WebP or ICO), for the app to
+ * resize. Errors are written for people ("Use an address that starts with https://.").
+ */
+export async function fetchIconImage(url: string, asyncOpts_?: { signal: AbortSignal }): Promise<string> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+        return await uniffiRustCallAsync(
+            /*rustCaller:*/ uniffiCaller,
+            /*rustFutureFunc:*/ () => {
+                return nativeModule().uniffi_keylo_ffi_fn_func_fetch_icon_image(FfiConverterString.lower(url, nativeModule().rustbuffer_alloc)
+                );
+            },
+            /*pollFunc:*/ nativeModule().ffi_keylo_ffi_rust_future_poll_rust_buffer,
+            /*cancelFunc:*/ nativeModule().ffi_keylo_ffi_rust_future_cancel_rust_buffer,
+            /*completeFunc:*/ nativeModule().ffi_keylo_ffi_rust_future_complete_rust_buffer,
+            /*freeFunc:*/ nativeModule().ffi_keylo_ffi_rust_future_free_rust_buffer,
+            // Async returns always go through the JS-side converter: the
+            // completed future's value is deserialized here by the
+            // per-callable return-type converter.
+            // Borrowed view over foreign memory: the call site owns the free,
+            // as on the sync paths. Unconditional — a no-op where buffers are
+            // already JS-owned.
+            /*liftFunc:*/ (__rb) => {
+                try {
+                    return FfiConverterString.lift(__rb);
+                } finally {
+                    nativeModule().rustbuffer_free(__rb);
+                }
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+            /*asyncOpts:*/ asyncOpts_,
+            /*errorHandler:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError)
+        );
+    } catch (__error: any) {
+        if (uniffiIsDebug && __error instanceof Error) {
+            __error.stack = __stack;
+        }
+        throw __error;
     }
     }
 
@@ -74,6 +116,48 @@ export function generatePassword(length: number, symbols: boolean): string {
         return FfiConverterString.lift(__rb);
     } finally {
         nativeModule().rustbuffer_free(__rb);
+    }
+    }
+
+/**
+ * A website's own icon (its largest), as a data: URL, for the app to resize. Keylo contacts the
+ * site once, only when you ask.
+ */
+export async function siteIcon(site: string, asyncOpts_?: { signal: AbortSignal }): Promise<string> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+        return await uniffiRustCallAsync(
+            /*rustCaller:*/ uniffiCaller,
+            /*rustFutureFunc:*/ () => {
+                return nativeModule().uniffi_keylo_ffi_fn_func_site_icon(FfiConverterString.lower(site, nativeModule().rustbuffer_alloc)
+                );
+            },
+            /*pollFunc:*/ nativeModule().ffi_keylo_ffi_rust_future_poll_rust_buffer,
+            /*cancelFunc:*/ nativeModule().ffi_keylo_ffi_rust_future_cancel_rust_buffer,
+            /*completeFunc:*/ nativeModule().ffi_keylo_ffi_rust_future_complete_rust_buffer,
+            /*freeFunc:*/ nativeModule().ffi_keylo_ffi_rust_future_free_rust_buffer,
+            // Async returns always go through the JS-side converter: the
+            // completed future's value is deserialized here by the
+            // per-callable return-type converter.
+            // Borrowed view over foreign memory: the call site owns the free,
+            // as on the sync paths. Unconditional — a no-op where buffers are
+            // already JS-owned.
+            /*liftFunc:*/ (__rb) => {
+                try {
+                    return FfiConverterString.lift(__rb);
+                } finally {
+                    nativeModule().rustbuffer_free(__rb);
+                }
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+            /*asyncOpts:*/ asyncOpts_,
+            /*errorHandler:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError)
+        );
+    } catch (__error: any) {
+        if (uniffiIsDebug && __error instanceof Error) {
+            __error.stack = __stack;
+        }
+        throw __error;
     }
     }
 
@@ -2828,6 +2912,65 @@ const FfiConverterTypeMobileSettings = (() => {
              FfiConverterString.allocationSize(value.mode) +
              FfiConverterBool.allocationSize(value.requireBiometrics) +
              FfiConverterBool.allocationSize(value.keepCodesSeparate);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * What moving several secrets into a folder would do, for the question before it.
+ */
+export type MovePlan = {
+    /**
+     * Secrets that change folder (one already there doesn't count).
+     */
+    moving: number,
+    /**
+     * Pins, rules for agents and other references that follow them.
+     */
+    references: number,
+    /**
+     * The move changes rules for agents (signed policy): confirm it's you first.
+     */
+    needsApproval: boolean
+}
+
+/**
+ * Generated factory for {@link MovePlan} record objects.
+ */
+export const MovePlan = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<MovePlan, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<MovePlan>,
+    });
+})();
+
+const FfiConverterTypeMovePlan = (() => {
+    type TypeName = MovePlan;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                moving: FfiConverterUInt32.readFromCursor(c), 
+                references: FfiConverterUInt32.readFromCursor(c), 
+                needsApproval: FfiConverterBool.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterUInt32.writeIntoCursor(value.moving, c);
+            FfiConverterUInt32.writeIntoCursor(value.references, c);
+            FfiConverterBool.writeIntoCursor(value.needsApproval, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterUInt32.allocationSize(value.moving) +
+             FfiConverterUInt32.allocationSize(value.references) +
+             FfiConverterBool.allocationSize(value.needsApproval);
             
         }
     };
@@ -6417,6 +6560,12 @@ export interface VaultLike {
  */
     loginsWithoutWebsite() /*throws*/: Array<NoWebsiteLogin>;
 /**
+ * Moves `names` into `folder` (`""`: the top level), keeping their names; pins, grants and rules
+ * follow, as on the desktop. When it changes rules for agents (`plan_move_secrets`), the app
+ * confirms it's you first. If it stops part-way, the error says what moved. Returns how many moved.
+ */
+    moveSecrets(names: Array<string>, folder: string) /*throws*/: number;
+/**
  * Notes that a secret was opened, for the recent list.
  */
     opened(name: string) /*throws*/: void;
@@ -6514,6 +6663,12 @@ export interface VaultLike {
  */
     pinnedFolders() /*throws*/: Array<string>;
 /**
+ * What moving `names` into `folder` (`""`: the top level) would do, keeping their own names, as
+ * the desktop's Select → Move to folder… asks first. Changes nothing. Errors as the move would:
+ * a name already taken in that folder.
+ */
+    planMoveSecrets(names: Array<string>, folder: string) /*throws*/: MovePlan;
+/**
  * A profile chosen on another device, when it differs from `current` (this phone's level, None
  * for Custom) and hasn't been applied or set aside here.
  */
@@ -6558,6 +6713,12 @@ export interface VaultLike {
  * the copy.
  */
     resolveConflict(copy: string, keepCopy: boolean) /*throws*/: void;
+/**
+ * Saves a picture (a PNG, base64, at most 512 KB; the app makes it 128×128) as an icon. Returns
+ * its icon name ("img…") for set_secret_style or set_folder_style. The same picture always gets
+ * the same name.
+ */
+    saveIconImage(pngBase64: string) /*throws*/: string;
 /**
  * Adds a custom type (`id` none) or changes one. For a built-in type only its icon and colour
  * change. Returns every type, as [`Vault::types`] does.
@@ -7907,6 +8068,25 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
+ * Moves `names` into `folder` (`""`: the top level), keeping their names; pins, grants and rules
+ * follow, as on the desktop. When it changes rules for agents (`plan_move_secrets`), the app
+ * confirms it's you first. If it stops part-way, the error says what moved. Returns how many moved.
+ */
+    moveSecrets(names: Array<string>, folder: string): number /*throws*/ {
+    return FfiConverterUInt32.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_move_secrets(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterSequenceString.lower(names, nativeModule().rustbuffer_alloc),
+        FfiConverterString.lower(folder, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+/**
  * Notes that a secret was opened, for the recent list.
  */
     opened(name: string): void /*throws*/ {uniffiCaller.rustCallWithError(
@@ -8337,6 +8517,30 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
+ * What moving `names` into `folder` (`""`: the top level) would do, keeping their own names, as
+ * the desktop's Select → Move to folder… asks first. Changes nothing. Errors as the move would:
+ * a name already taken in that folder.
+ */
+    planMoveSecrets(names: Array<string>, folder: string): MovePlan /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_plan_move_secrets(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterSequenceString.lower(names, nativeModule().rustbuffer_alloc),
+        FfiConverterString.lower(folder, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeMovePlan.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
  * A profile chosen on another device, when it differs from `current` (this phone's level, None
  * for Custom) and hasn't been applied or set aside here.
  */
@@ -8474,6 +8678,29 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
             },
             /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     );
+    }
+    
+/**
+ * Saves a picture (a PNG, base64, at most 512 KB; the app makes it 128×128) as an icon. Returns
+ * its icon name ("img…") for set_secret_style or set_folder_style. The same picture always gets
+ * the same name.
+ */
+    saveIconImage(pngBase64: string): string /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_save_icon_image(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(pngBase64, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterString.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
     }
     
 /**
@@ -9558,11 +9785,17 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_func_backup_password_problem() !== 41780) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_func_backup_password_problem");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_func_fetch_icon_image() !== 55569) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_func_fetch_icon_image");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_func_generate_passphrase() !== 7364) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_func_generate_passphrase");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_func_generate_password() !== 15843) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_func_generate_password");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_func_site_icon() !== 23013) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_func_site_icon");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_func_sync_code_from_text() !== 3167) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_func_sync_code_from_text");
@@ -9756,6 +9989,9 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_logins_without_website() !== 5834) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_logins_without_website");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_move_secrets() !== 7872) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_move_secrets");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_opened() !== 77) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_opened");
     }
@@ -9819,6 +10055,9 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_pinned_folders() !== 15066) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_pinned_folders");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_plan_move_secrets() !== 64494) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_plan_move_secrets");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_profile_offer() !== 38678) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_profile_offer");
     }
@@ -9842,6 +10081,9 @@ function uniffiEnsureInitialized() {
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_resolve_conflict() !== 53191) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_resolve_conflict");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_save_icon_image() !== 29430) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_save_icon_image");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_save_type() !== 51303) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_save_type");
@@ -10022,6 +10264,7 @@ export default Object.freeze({
     FfiConverterTypeKeyError,
     FfiConverterTypeKeyloError,
     FfiConverterTypeMobileSettings,
+    FfiConverterTypeMovePlan,
     FfiConverterTypeNoWebsiteLogin,
     FfiConverterTypePanicAccount,
     FfiConverterTypePanicKey,

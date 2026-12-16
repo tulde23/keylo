@@ -11,6 +11,7 @@ import { showAlert } from './Dialog';
 import { errorText, getVault, isLockedError } from './keylo';
 import { useSession } from './session';
 import StylePicker from './StylePicker';
+import { folderSites } from './iconImages';
 import { useTheme } from './theme';
 import { FolderChip, Group, IconButton, Row, SwitchRow, TextButton, useFolderLooks } from './ui';
 
@@ -136,6 +137,7 @@ export function FolderEditor({ path, wide, problem, onClose, onRename, onMove, o
       </View>
       <StylePicker visible={!!style} title={`Icon and color for ${leaf(path)}`} icon={style?.icon} color={style?.color}
         fallbackIcon={style?.defaultIcon} fallbackColor={style?.defaultColor} note="Secrets in this folder show it, unless they have their own."
+        sites={style ? folderSites(path, d?.egress) : []}
         onSave={saveStyle} onClose={() => setStyle(undefined)} />
     </>
   );

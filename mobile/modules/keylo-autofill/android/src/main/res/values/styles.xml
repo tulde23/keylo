@@ -1,7 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <!--
+    The fill screen opens over the app being filled, without a full-screen window or an animation:
+    a fill that needs nothing from the person shows only the fingerprint prompt (or nothing), over
+    the app it fills. When there's a list to choose from, the screen draws its own background.
+  -->
   <style name="Theme.KeyloAutofill" parent="Theme.AppCompat.DayNight.NoActionBar">
-    <item name="android:windowBackground">@color/keylo_autofill_background</item>
+    <item name="android:windowIsTranslucent">true</item>
+    <item name="android:windowBackground">@android:color/transparent</item>
+    <item name="android:windowAnimationStyle">@null</item>
+    <item name="android:backgroundDimEnabled">false</item>
   </style>
-  <color name="keylo_autofill_background">#14121B</color>
 </resources>

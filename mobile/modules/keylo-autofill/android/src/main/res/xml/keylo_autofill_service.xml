@@ -1,2 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<autofill-service xmlns:android="http://schemas.android.com/apk/res/android" />
+<!-- Inline suggestions: on Android 11+ Keylo's suggestions can also show as chips above the keyboard. -->
+<autofill-service xmlns:android="http://schemas.android.com/apk/res/android"
+  android:supportsInlineSuggestions="true" />

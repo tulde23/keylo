@@ -131,8 +131,8 @@ computer, signed in as you. That tool talks to the vendor. Keylo never sees your
   sent to.
 - **Commands with secrets.** `keylo run` and `run_with_secrets` start the program you name. What
   that program does online is up to it.
-- **Icons.** If you paste an image address as a secret's or folder's icon, Keylo downloads that
-  image once.
+- **Icons.** If you paste an image address as a secret's or folder's icon, or tap **Use the
+  website's icon**, on your computer or your phone, Keylo downloads that image once, when you ask.
 
 ### Feedback and ratings
 

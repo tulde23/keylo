@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { AlertTriangle, CheckCircle2, Clock, Copy, FolderOpen, FolderSync, GitMerge, KeyRound, Laptop, LockKeyhole, LogOut, MonitorSmartphone, Plus, QrCode, RefreshCw, RotateCcw, ShieldCheck, Smartphone, Trash2, UserCheck, XCircle } from "lucide-react";
 import qrcode from "qrcode-generator";
@@ -59,6 +59,18 @@ export default function SyncSection({ run, verifierName }: { run: Run; verifierN
     const stop = listen("keylo://synced", load);
     return () => { stop.then((f) => f()); };
   }, [load]);
+
+  // A device that joined with a code from this one: ask to approve it at once, once each, instead
+  // of leaving it under Devices for you to find. The used code's window closes.
+  const prompted = useRef(new Set<string>());
+  useEffect(() => {
+    if (!status || status.standing !== "trusted" || target || (dialog && dialog !== "code")) return;
+    const d = status.devices.find((x) => !x.thisDevice && x.standing === "waiting" && x.canApprove && !prompted.current.has(x.id));
+    if (!d) return;
+    prompted.current.add(d.id);
+    setDialog(null);
+    setTarget({ device: d, action: "approve" });
+  }, [status, dialog, target]);
 
   const syncNow = async () => {
     setSyncing(true);
@@ -534,7 +546,7 @@ function CodeDialog({ run, verifierName, onClose }: { run: Run; verifierName: st
         <li><span>1</span><div><strong>On the other device, open Keylo</strong><small className="muted">Go to Settings → Sync → Join another device.</small></div></li>
         <li><span>2</span><div><strong>Choose the shared folder</strong><small className="muted">The same folder, as it appears on that device.</small></div></li>
         <li><span>3</span><div><strong>Scan or type the code below</strong><small className="muted">A phone scans the QR code. A computer types the code.</small></div></li>
-        <li><span>4</span><div><strong>Approve it here</strong><small className="muted">It shows up under Devices. Approve it, and it gets your secrets on its next sync.</small></div></li>
+        <li><span>4</span><div><strong>Approve it here</strong><small className="muted">Keylo asks you as soon as it joins. Approve it, and it gets your secrets on its next sync.</small></div></li>
       </ol>
 
       {code ? (

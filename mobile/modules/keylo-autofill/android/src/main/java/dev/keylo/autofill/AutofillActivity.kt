@@ -367,6 +367,9 @@ class AutofillActivity : ReactActivity() {
     request = null
     setResult(code, data)
     finish()
+    // Straight back to the app being filled, without a closing animation (the theme has no opening one).
+    if (android.os.Build.VERSION.SDK_INT >= 34) overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+    else @Suppress("DEPRECATION") overridePendingTransition(0, 0)
   }
 
   companion object {

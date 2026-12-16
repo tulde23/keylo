@@ -11,6 +11,7 @@ import { useTheme } from '../theme';
 import { Button, Group, IconButton, Row, SecretIcon, SwitchRow, TextButton, TotpRing, type IconName } from '../ui';
 import { showAlert } from '../Dialog';
 import StylePicker from '../StylePicker';
+import { hostOf } from '../iconImages';
 import TagEditor from '../TagEditor';
 import { dateLabel } from '../dates';
 
@@ -382,6 +383,7 @@ export function SecretView({ name, pane }: { name: string; pane?: PaneProps }) {
         fallbackIcon={style?.defaultIcon}
         fallbackColor={style?.defaultColor}
         note="Default shows its folder's icon and color, or its type's."
+        sites={[...new Set(detail.fields.filter((f) => f.def.kind === FieldKind.Url && f.value).flatMap((f) => f.value!.split('\n')).map(hostOf).filter((h): h is string => !!h))]}
         onSave={saveStyle}
         onClose={() => setStyling(false)}
       />

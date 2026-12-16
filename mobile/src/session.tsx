@@ -7,7 +7,7 @@ import { AppState } from 'react-native';
 import { onSynced } from './sync/engine';
 import type { MobileSettings } from 'keylo-rn';
 
-import { cancelBackgroundLock, clearClipboardIfDue, getVault, lastUnlockAt, lockVault, onBackgroundLockDue, scheduleBackgroundLock } from './keylo';
+import { cancelBackgroundLock, clearClipboardIfDue, getVault, lastUnlockAt, lockVault, markUsed, onBackgroundLockDue, scheduleBackgroundLock } from './keylo';
 
 interface Session {
   unlocked: boolean;
@@ -72,6 +72,7 @@ export function SessionProvider({ children, autoLock = true }: { children: React
       // app switcher.
       if (state === 'background') {
         leftAt.current ??= Date.now();
+        markUsed();
         if (settings.lockAfterSeconds === 0) lock();
         else scheduleBackgroundLock(settings.lockAfterSeconds);
       } else if (state === 'active') {

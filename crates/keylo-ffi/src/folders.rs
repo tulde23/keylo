@@ -10,8 +10,20 @@
 //! for a secret's "Keylo app only" choice (edit_meta.rs).
 
 use keylo_core::categories::CategoryCatalog;
+use keylo_core::relocate::{Relocator, Request};
 
 use crate::{ensure_unlocked, Result, Vault};
+
+/// What moving several secrets into a folder would do, for the question before it.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct MovePlan {
+    /// Secrets that change folder (one already there doesn't count).
+    pub moving: u32,
+    /// Pins, rules for agents and other references that follow them.
+    pub references: u32,
+    /// The move changes rules for agents (signed policy): confirm it's you first.
+    pub needs_approval: bool,
+}
 
 /// What deleting a folder would touch, for the question before it.
 #[derive(Debug, Clone, uniffi::Record)]
@@ -129,6 +141,30 @@ impl Vault {
         let to = to.trim().trim_matches('/').to_string();
         let moved = CategoryCatalog::in_dir(&self.dir).rename(&self.store, from.trim(), &to)?;
         Ok(moved as u32)
+    }
+
+    /// What moving `names` into `folder` (`""`: the top level) would do, keeping their own names, as
+    /// the desktop's Select → Move to folder… asks first. Changes nothing. Errors as the move would:
+    /// a name already taken in that folder.
+    pub fn plan_move_secrets(&self, names: Vec<String>, folder: String) -> Result<MovePlan> {
+        ensure_unlocked()?;
+        let plan = Relocator::new(&self.store, &self.dir).plan(&Request::into_folder(&names, &folder))?;
+        Ok(MovePlan {
+            moving: plan.renames.iter().filter(|r| r.from != r.to).count() as u32,
+            references: plan.references.total() as u32,
+            needs_approval: plan.needs_approval,
+        })
+    }
+
+    /// Moves `names` into `folder` (`""`: the top level), keeping their names; pins, grants and rules
+    /// follow, as on the desktop. When it changes rules for agents (`plan_move_secrets`), the app
+    /// confirms it's you first. If it stops part-way, the error says what moved. Returns how many moved.
+    pub fn move_secrets(&self, names: Vec<String>, folder: String) -> Result<u32> {
+        ensure_unlocked()?;
+        let relocator = Relocator::new(&self.store, &self.dir).audited("you (phone)");
+        let plan = relocator.plan(&Request::into_folder(&names, &folder))?;
+        let outcome = relocator.apply(&plan)?.into_result()?;
+        Ok(outcome.moved.iter().filter(|(from, to)| from != to).count() as u32)
     }
 
     /// How many secrets and subfolders a folder holds, and whether it has rules, for the question

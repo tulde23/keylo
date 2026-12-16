@@ -1046,6 +1046,35 @@ fn folders(vault: &Vault) {
     vault.set_folder_style("Japan/Rail".into(), Some("Phone24".into()), None).unwrap();
     assert_eq!(look("Japan/Rail").icon.as_deref(), Some("Phone24"));
 
+    // Select → Move to folder…: several secrets into a folder, keeping their names.
+    vault.add(input("Lounge", None, None, &[("value", "z")])).unwrap();
+    let names = vec!["Hotel".to_string(), "Lounge".to_string()];
+    let plan = vault.plan_move_secrets(names.clone(), "Japan/Rail".into()).unwrap();
+    assert_eq!((plan.moving, plan.needs_approval), (2, false));
+    assert_eq!(vault.move_secrets(names, "Japan/Rail".into()).unwrap(), 2);
+    let all: Vec<String> = vault.list().unwrap().into_iter().map(|s| s.name).collect();
+    assert!(all.contains(&"Japan/Rail/Hotel".to_string()) && all.contains(&"Japan/Rail/Lounge".to_string()), "{all:?}");
+    // A name already taken there stops the move before anything moves.
+    vault.add(input("Hotel", None, None, &[("value", "w")])).unwrap();
+    assert!(vault.plan_move_secrets(vec!["Hotel".into()], "Japan/Rail".into()).is_err());
+    assert!(vault.move_secrets(vec!["Hotel".into()], "Japan/Rail".into()).is_err());
+    vault.delete("Hotel".into()).unwrap();
+    // Back to the top level ("").
+    assert_eq!(vault.move_secrets(vec!["Japan/Rail/Lounge".into()], String::new()).unwrap(), 1);
+    vault.delete("Lounge".into()).unwrap();
+    assert_eq!(vault.move_secrets(vec!["Japan/Rail/Hotel".into()], String::new()).unwrap(), 1);
+
+    // An icon picture made on the phone: saved once, by content, and usable as a folder's icon.
+    use base64::Engine;
+    let png = base64::engine::general_purpose::STANDARD.encode([b"\x89PNG\r\n\x1a\n".as_slice(), &[0u8; 32]].concat());
+    let icon = vault.save_icon_image(png.clone()).unwrap();
+    assert!(icon.starts_with("img") && icon.len() == 35, "{icon}");
+    assert_eq!(vault.save_icon_image(png).unwrap(), icon);
+    assert!(vault.save_icon_image(base64::engine::general_purpose::STANDARD.encode(b"GIF89a")).is_err(), "PNG only");
+    vault.set_folder_style("Japan".into(), Some(icon.clone()), None).unwrap();
+    assert_eq!(look("Japan").icon.as_deref(), Some(icon.as_str()));
+    assert!(vault.icon_image(icon).is_some());
+
     // Delete with everything in it.
     assert_eq!(vault.delete_folder("Japan".into(), true).unwrap(), 1);
     assert!(!vault.list().unwrap().iter().any(|s| s.name == "Japan/Airline"));

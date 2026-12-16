@@ -69,8 +69,8 @@ From a terminal: `keylo sync create "G:\My Drive\Keylo"`.
    (as it appears on that computer), and type the code.
 3. The new computer shows **Waiting for approval**. Nothing syncs to it yet, and nothing it sends
    applies.
-4. Back on the first computer, the new one shows up in **Settings → Sync**, asking to join. Choose
-   **Approve**, and confirm it's you. Approve on the computer that showed the code: only it can
+4. Back on the first computer, Keylo asks you to approve the new one as soon as it joins (keep
+   **Settings → Sync** open). Choose **Approve**, and confirm it's you. Approve on the computer that showed the code: only it can
    check the request.
 
 Approving adds the computer to your list of devices, and the new device gets the vault key and your secrets on its next sync.
@@ -134,19 +134,20 @@ To add another device, see [Add a device from a phone or tablet](#add-a-device-f
 
 ## Add a phone or tablet
 
-1. On a device that already syncs, choose **Add a device** and show the code. A computer shows a QR
-   code and the code to type. A phone or tablet shows the code only.
+1. On a device that already syncs, choose **Add a device** and show the code. It shows a QR code
+   and the code to type.
 2. On your phone or tablet, open Keylo, then **Settings → Sync your devices**, and choose **Join my
    other devices**.
-3. Choose **Scan the QR code** and point the camera at your computer's screen. Or type or paste the
-   code.
+3. Choose **Scan the QR code** and point the camera at the other device's screen. Or type or paste
+   the code.
 4. Choose the folder:
    - **Android:** tap **Choose in Google Drive…**, sign in with Google, allow Keylo to use your Drive,
      and pick the sync folder. Keylo marks the folder that holds its sync files.
    - **iPhone:** tap **Choose in Files…**, then pick the folder in iCloud Drive, or in Google Drive (install
      the Google Drive app first so it shows up in Files).
 5. Give the device a name and choose **Join**. It waits for approval.
-6. On the device that showed the code, approve it in **Settings → Sync**, as for a computer.
+6. On the device that showed the code, Keylo asks you to approve it as soon as it joins. Approve
+   it and confirm it's you. The new device notices within seconds and starts syncing.
 
 On Android, Keylo talks to Google Drive directly, and only uses its access to read and write Keylo's
 files in the folder you picked. See [Privacy](/privacy/).
@@ -157,12 +158,13 @@ A phone or tablet that syncs can add your other devices, as a computer does.
 
 1. On the phone, open **Settings → Sync your devices**, then **Add a device → Join code**. Confirm
    it's you with your fingerprint, face or screen lock.
-2. The phone shows the code as text. It doesn't show a QR code. Type the code on the new device, or
-   tap **Copy**. Keylo clears the clipboard after your usual time.
+2. The phone shows a QR code and the code as text. Scan the QR code with another phone or tablet,
+   or type the code on the new device, or tap **Copy**. Keylo clears the clipboard after your usual
+   time.
 3. On the new device, join with the code and choose the same folder. A computer can join too:
    **Settings → Sync → Join another device**.
-4. The new device shows up on the phone, asking to join. Tap **Approve** and confirm it's you. Only
-   the phone that showed the code can approve it.
+4. Keep the phone on the sync screen. As soon as the new device joins, the phone asks you to approve
+   it. Tap **Approve** and confirm it's you. Only the phone that showed the code can approve it.
 
 ## When it syncs
 
