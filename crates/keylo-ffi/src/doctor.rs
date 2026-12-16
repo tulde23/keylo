@@ -144,7 +144,7 @@ impl Vault {
     pub fn doctor_merge(&self, keeper: String, others: Vec<String>) -> Result<DoctorMerged> {
         ensure_unlocked()?;
         let _acting = keylo_core::changes::acting_as("you (phone)");
-        let o = doctor::merge(&self.store, &SecretTypeCatalog::in_dir(&self.dir), &self.dir, &keeper, &others)?;
+        let o = doctor::merge(&self.store, &SecretTypeCatalog::in_dir(&self.dir), &self.dir, &keeper, &others, &doctor::Choices::new())?;
         Ok(DoctorMerged { keeper: o.keeper, removed: o.removed, copied: o.copied, kept_in_history: o.kept_in_history as u32, warnings: o.warnings })
     }
 
