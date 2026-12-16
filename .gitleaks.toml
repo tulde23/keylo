@@ -14,3 +14,15 @@ condition = "AND"
 paths = ['''^crates/keylo-ffi/src/tests\.rs$''']
 regexTarget = "match"
 regexes = ['''"[a-z]+-Pass-123456"''']
+
+[[allowlists]]
+description = "Made-up keys in the redactor's own tests: PEM armor around format! placeholders, a fake service-account key body and a fake API key"
+condition = "AND"
+paths = ['''^crates/keylo-core/src/redactor\.rs$''']
+regexTarget = "match"
+regexes = [
+  '''PRIVATE KEY-----\\n\{\}''',
+  '''-----BEGIN PRIVATE KEY-----"\)\.contains\("BEGIN PRIVATE KEY"\)''',
+  '''MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7''',
+  '''sk-proj-4Fq9xZ2LmN8vR3tY7wK1pQ6sD0hJ5gB''',
+]
