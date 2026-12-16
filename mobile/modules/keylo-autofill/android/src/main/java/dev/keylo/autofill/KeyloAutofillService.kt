@@ -29,7 +29,11 @@ import java.util.concurrent.atomic.AtomicInteger
  * app is matched by its package and signing certificate, whatever address it puts on screen.
  */
 class KeyloAutofillService : AutofillService() {
+  /** This request's chips above the keyboard, when the keyboard asks for them (Android 11+). */
+  private var look: InlineLook? = null
+
   override fun onFillRequest(request: FillRequest, cancellationSignal: CancellationSignal, callback: FillCallback) {
+    look = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) request.inlineSuggestionsRequest?.let { InlineLook(this, it) } else null
     val structure = request.fillContexts.lastOrNull()?.structure
     if (structure == null) {
       callback.onSuccess(null)
@@ -55,7 +59,7 @@ class KeyloAutofillService : AutofillService() {
     // their names never go in the index the suggestions are drawn from.
     if (form.hasCard) {
       val ids = form.card.map { it.id }
-      response.addDataset(locked(ids, presentation(this, "Fill a card from Keylo"), AutofillActivity.cardIntent(this, form)))
+      response.addDataset(locked(ids, "Fill a card from Keylo", null, AutofillActivity.cardIntent(this, form)))
     }
     val profiles = addProfiles(form, response, browser || AutofillIndex.isConfirmedApp(this, form.packageName, cert))
     if (form.hasOtp) addCodes(form, response, cert)
@@ -69,13 +73,15 @@ class KeyloAutofillService : AutofillService() {
     // (Locking the whole response instead would need a new FillResponse back, and another tap.)
     val matches = AutofillIndex.matches(this, form.webDomain, form.packageName, cert)
     for (m in matches) {
-      val label = listOfNotNull(m.login.title, m.login.username).joinToString(" · ")
+      // As Chrome shows a saved password: the username first, then which login it is.
+      val user = m.login.username?.takeIf { it.isNotBlank() }
+      val title = user ?: m.login.title
       // A guess from the package name: any app can take one, so it says so.
-      val text = if (m.possible) "Possible match: $label" else label
-      response.addDataset(locked(form.ids.toList(), presentation(this, text), AutofillActivity.fillIntent(this, form, m.login.name, cert)))
+      val sub = if (m.possible) "Possible match: ${m.login.title}" else if (user != null) m.login.title else null
+      response.addDataset(locked(form.ids.toList(), title, sub, AutofillActivity.fillIntent(this, form, m.login.name, cert)))
     }
     val other = if (matches.isEmpty()) "Fill with Keylo" else "Another login from Keylo"
-    response.addDataset(locked(form.ids.toList(), presentation(this, other), AutofillActivity.fillIntent(this, form, null, cert)))
+    response.addDataset(locked(form.ids.toList(), other, "Search your logins", AutofillActivity.fillIntent(this, form, null, cert)))
     if (form.password != null) {
       val type = SaveInfo.SAVE_DATA_TYPE_PASSWORD or (if (form.username != null) SaveInfo.SAVE_DATA_TYPE_USERNAME else 0)
       response.setSaveInfo(SaveInfo.Builder(type, form.ids).build())
@@ -110,7 +116,7 @@ class KeyloAutofillService : AutofillService() {
     val all = AutofillIndex.profiles(this)
     if (all.isEmpty()) return 0
     if (!trusted) {
-      response.addDataset(locked(form.profile.map { it.id }, presentation(this, "Fill a profile from Keylo"), AutofillActivity.profileIntent(this, form)))
+      response.addDataset(locked(form.profile.map { it.id }, "Fill a profile from Keylo", null, AutofillActivity.profileIntent(this, form)))
       return 1
     }
     val formKey = FormMemory.formKey(form)
@@ -123,8 +129,8 @@ class KeyloAutofillService : AutofillService() {
     }
     var added = 0
     for (p in chosen) {
-      val title = listOfNotNull(p.title, p.values["full_name"]).distinct().joinToString(" · ")
-      val dataset = Datasets.builder(presentation(this, title)).setId("profile:${p.name}")
+      val name = p.values["full_name"]?.takeIf { it.isNotBlank() && it != p.title }
+      val dataset = Datasets.builder(presentation(this, p.title, name), look?.next(p.title, name)).setId("profile:${p.name}")
       var any = false
       for (f in form.profile) {
         val value = valueOf(p, kinds.getValue(FormMemory.fieldKey(f))) ?: continue
@@ -154,9 +160,9 @@ class KeyloAutofillService : AutofillService() {
     val otp = form.otp ?: return
     val withCodes = AutofillIndex.matches(this, form.webDomain, form.packageName, cert, limit = 6).filter { it.login.hasCode && !it.possible }.take(3)
     for (m in withCodes) {
-      response.addDataset(locked(listOf(otp), presentation(this, "Code for ${m.login.title}"), AutofillActivity.codeIntent(this, form, m.login.name, cert)))
+      response.addDataset(locked(listOf(otp), "Code for ${m.login.title}", null, AutofillActivity.codeIntent(this, form, m.login.name, cert)))
     }
-    response.addDataset(locked(listOf(otp), presentation(this, if (withCodes.isEmpty()) "One-time code from Keylo" else "Another code from Keylo"), AutofillActivity.codeIntent(this, form, null, cert)))
+    response.addDataset(locked(listOf(otp), if (withCodes.isEmpty()) "One-time code from Keylo" else "Another code from Keylo", null, AutofillActivity.codeIntent(this, form, null, cert)))
   }
 
   /** Android 16+: the finished session's history, in place of the deprecated fillEventHistory. */
@@ -180,9 +186,9 @@ class KeyloAutofillService : AutofillService() {
   }
 
   /** A suggestion covering these fields, whose values come from the fill screen. */
-  private fun locked(ids: List<android.view.autofill.AutofillId>, presentation: RemoteViews, intent: Intent): Dataset {
+  private fun locked(ids: List<android.view.autofill.AutofillId>, title: String, sub: String?, intent: Intent): Dataset {
     val sender = PendingIntent.getActivity(this, codes.incrementAndGet(), intent, PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE).intentSender
-    val dataset = Datasets.builder(presentation)
+    val dataset = Datasets.builder(presentation(this, title, sub), look?.next(title, sub))
     for (id in ids) Datasets.set(dataset, id, null)
     dataset.setAuthentication(sender)
     return dataset.build()
@@ -214,10 +220,14 @@ class KeyloAutofillService : AutofillService() {
       }?.takeIf { it.isNotBlank() }
     }
 
-    /** A row in Android's suggestion list. */
-    fun presentation(service: android.content.Context, text: String): RemoteViews =
+    /** A row in Android's suggestion list: a title, and a smaller second line when there's one. */
+    fun presentation(service: android.content.Context, text: String, sub: String? = null): RemoteViews =
       RemoteViews(service.packageName, R.layout.keylo_autofill_item).apply {
         setTextViewText(R.id.keylo_autofill_text, text)
+        if (!sub.isNullOrBlank()) {
+          setTextViewText(R.id.keylo_autofill_sub, sub)
+          setViewVisibility(R.id.keylo_autofill_sub, android.view.View.VISIBLE)
+        }
         setImageViewResource(R.id.keylo_autofill_icon, service.applicationInfo.icon)
       }
   }

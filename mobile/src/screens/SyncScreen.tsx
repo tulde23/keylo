@@ -2,17 +2,18 @@
  * Settings → Sync: syncing this device with your other devices, through a folder in Google Drive or
  * iCloud Drive. Optional: Keylo works without it.
  *
- * Not set up: join devices that already sync (scan a computer's QR code or enter the code another
+ * Not set up: join devices that already sync (scan the QR code or enter the code another
  * device shows, choose the same folder), or start syncing here (choose an empty folder), so someone
  * with only phones can sync. Joined: waiting until a device that already syncs approves this one.
  * Set up: how the last sync went, Sync now, the mass-deletion guard's review, looser rules held for
- * review, the devices (approve or turn down one asking to join, remove one), a join code to add a
- * device (text only: the phone has no QR code renderer), the backup password, and stopping.
+ * review, the devices (approve or turn down one asking to join, remove one), a join code and QR code
+ * to add a device, the backup password, and stopping. While a code is showing, or this device waits
+ * for approval, the screen checks the folder every few seconds, and asks to approve a device that joins.
  */
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import { useIsFocused, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { syncCodeFromText, type SyncDevice, type SyncPendingDeletions, type SyncReport } from 'keylo-rn';
@@ -28,8 +29,12 @@ import { useTheme, type Theme } from '../theme';
 import { Button, Icon } from '../ui';
 import { showAlert } from '../Dialog';
 import { heldCount } from './HeldChangesScreen';
+import { JoinQr } from '../JoinQr';
 
 // --------------------------------------------------------------------------- small pieces
+
+/** How often the screen looks at the folder while it waits on another device. */
+const CHECK_EVERY_MS = 4_000;
 
 function Card({ title, footer, children }: { title?: string; footer?: string; children: React.ReactNode }) {
   const t = useTheme();
@@ -279,7 +284,7 @@ function SetUp({ initialCode, onJoined }: { initialCode?: string; onJoined: () =
           <Card>
             <Step n={1} title="On a device that syncs: show a code">
               <Para t={t} small>
-                In Keylo, open Settings → Sync → Add a device. A computer shows a QR code and a code. A phone shows the code only.
+                In Keylo, open Settings → Sync → Add a device. It shows a QR code and a code.
               </Para>
               <Para t={t} small>
                 This device can only reach a folder in Google Drive or iCloud Drive. If your devices sync through a folder somewhere else, this one can't join it.
@@ -537,6 +542,28 @@ function Synced({ state, reload, changed }: { state: engine.PhoneSyncState; relo
   const trusted = status.standing === 'trusted';
   const others = status.devices.filter((d) => !d.thisDevice);
   const asking = others.filter((d) => d.standing === 'waiting');
+  const focused = useIsFocused();
+
+  // While a code is showing (a device may join any moment), or this device waits for approval,
+  // look at the folder every few seconds: the background check runs only every 30 seconds.
+  const expecting = trusted && !!joinCode;
+  useEffect(() => {
+    if (!focused || !(expecting || waiting)) return;
+    const timer = setInterval(() => void engine.checkFolder(), CHECK_EVERY_MS);
+    return () => clearInterval(timer);
+  }, [focused, expecting, waiting]);
+
+  // A device that joined with a code from this one: ask to approve it right away, once each, so
+  // nobody has to find the Approve button (or tap Sync now) first. The code is used, so it goes.
+  const prompted = useRef(new Set<string>());
+  const toApprove = trusted && focused ? asking.find((d) => d.canApprove && !prompted.current.has(d.id)) : undefined;
+  useEffect(() => {
+    if (!toApprove) return;
+    prompted.current.add(toApprove.id);
+    if (toApprove.joinedWith !== 'key') setJoinCode(undefined);
+    approveDevice(toApprove);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toApprove?.id]);
 
   return (
     <>
@@ -550,7 +577,7 @@ function Synced({ state, reload, changed }: { state: engine.PhoneSyncState; relo
         <Card title="WAITING FOR APPROVAL">
           <View style={{ padding: 14, gap: 8 }}>
             <Para t={t}>Waiting for approval. On a device that already syncs, open Settings → Sync and approve this {THIS_KIND}.</Para>
-            <Para t={t} small>Nothing syncs until then. Once it's approved, tap Sync now.</Para>
+            <Para t={t} small>Nothing syncs until then. This screen updates by itself once it's approved.</Para>
           </View>
         </Card>
       )}
@@ -697,9 +724,12 @@ function Synced({ state, reload, changed }: { state: engine.PhoneSyncState; relo
           {joinCode ? (
             <View style={{ padding: 14, gap: 10 }}>
               <Para t={t} small>
-                On the other device, open Keylo's sync settings and choose to join. Type this code there (or copy it here), and choose the same folder:{' '}
-                {state.location ? engine.locationLabel(state.location) : status.location}. Then approve the device in the list above.
+                On the other device, open Keylo's sync settings and choose to join. Scan this QR code, or type the code (or copy it here), and choose the same folder:{' '}
+                {state.location ? engine.locationLabel(state.location) : status.location}. Keylo asks you here to approve the device as soon as it joins.
               </Para>
+              <View style={{ alignItems: 'center', paddingVertical: 4 }}>
+                <JoinQr code={joinCode} />
+              </View>
               <Text selectable={false} style={[styles.code, { color: t.text }]} accessibilityLabel={`Join code ${joinCode}`} testID="sync-join-code">
                 {joinCode}
               </Text>

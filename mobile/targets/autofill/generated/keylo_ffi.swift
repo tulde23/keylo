@@ -1632,9 +1632,23 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func folderLooks() throws  -> [FolderLook]
     
     /**
+     * Moves `names` into `folder` (`""`: the top level), keeping their names; pins, grants and rules
+     * follow, as on the desktop. When it changes rules for agents (`plan_move_secrets`), the app
+     * confirms it's you first. If it stops part-way, the error says what moved. Returns how many moved.
+     */
+    func moveSecrets(names: [String], folder: String) throws  -> UInt32
+    
+    /**
      * The folders pinned to the top of Secrets, A-Z.
      */
     func pinnedFolders() throws  -> [String]
+    
+    /**
+     * What moving `names` into `folder` (`""`: the top level) would do, keeping their own names, as
+     * the desktop's Select → Move to folder… asks first. Changes nothing. Errors as the move would:
+     * a name already taken in that folder.
+     */
+    func planMoveSecrets(names: [String], folder: String) throws  -> MovePlan
     
     /**
      * Renames or moves a folder and everything under it ("work/aws" to "cloud/aws"). Onto a folder
@@ -1672,6 +1686,13 @@ public protocol VaultProtocol: AnyObject, Sendable {
      * it stricter would cut every device off from it. The app confirms with the person first.
      */
     func rejectHeldChange(id: String) throws 
+    
+    /**
+     * Saves a picture (a PNG, base64, at most 512 KB; the app makes it 128×128) as an icon. Returns
+     * its icon name ("img…") for set_secret_style or set_folder_style. The same picture always gets
+     * the same name.
+     */
+    func saveIconImage(pngBase64: String) throws  -> String
     
     /**
      * The email addresses secrets sign in with, to offer for an email exposure.
@@ -2848,12 +2869,42 @@ open func folderLooks()throws  -> [FolderLook]  {
 }
     
     /**
+     * Moves `names` into `folder` (`""`: the top level), keeping their names; pins, grants and rules
+     * follow, as on the desktop. When it changes rules for agents (`plan_move_secrets`), the app
+     * confirms it's you first. If it stops part-way, the error says what moved. Returns how many moved.
+     */
+open func moveSecrets(names: [String], folder: String)throws  -> UInt32  {
+    return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_move_secrets(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceString.lower(names),
+        FfiConverterString.lower(folder),$0
+    )
+})
+}
+    
+    /**
      * The folders pinned to the top of Secrets, A-Z.
      */
 open func pinnedFolders()throws  -> [String]  {
     return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
     uniffi_keylo_ffi_fn_method_vault_pinned_folders(
             self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * What moving `names` into `folder` (`""`: the top level) would do, keeping their own names, as
+     * the desktop's Select → Move to folder… asks first. Changes nothing. Errors as the move would:
+     * a name already taken in that folder.
+     */
+open func planMoveSecrets(names: [String], folder: String)throws  -> MovePlan  {
+    return try  FfiConverterTypeMovePlan_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_plan_move_secrets(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceString.lower(names),
+        FfiConverterString.lower(folder),$0
     )
 })
 }
@@ -2933,6 +2984,20 @@ open func rejectHeldChange(id: String)throws   {try rustCallWithError(FfiConvert
         FfiConverterString.lower(id),$0
     )
 }
+}
+    
+    /**
+     * Saves a picture (a PNG, base64, at most 512 KB; the app makes it 128×128) as an icon. Returns
+     * its icon name ("img…") for set_secret_style or set_folder_style. The same picture always gets
+     * the same name.
+     */
+open func saveIconImage(pngBase64: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_save_icon_image(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(pngBase64),$0
+    )
+})
 }
     
     /**
@@ -6931,6 +6996,85 @@ public func FfiConverterTypeMobileSettings_lift(_ buf: RustBuffer) throws -> Mob
 #endif
 public func FfiConverterTypeMobileSettings_lower(_ value: MobileSettings) -> RustBuffer {
     return FfiConverterTypeMobileSettings.lower(value)
+}
+
+
+/**
+ * What moving several secrets into a folder would do, for the question before it.
+ */
+public struct MovePlan: Equatable, Hashable {
+    /**
+     * Secrets that change folder (one already there doesn't count).
+     */
+    public var moving: UInt32
+    /**
+     * Pins, rules for agents and other references that follow them.
+     */
+    public var references: UInt32
+    /**
+     * The move changes rules for agents (signed policy): confirm it's you first.
+     */
+    public var needsApproval: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Secrets that change folder (one already there doesn't count).
+         */moving: UInt32, 
+        /**
+         * Pins, rules for agents and other references that follow them.
+         */references: UInt32, 
+        /**
+         * The move changes rules for agents (signed policy): confirm it's you first.
+         */needsApproval: Bool) {
+        self.moving = moving
+        self.references = references
+        self.needsApproval = needsApproval
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MovePlan: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMovePlan: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MovePlan {
+        return
+            try MovePlan(
+                moving: FfiConverterUInt32.read(from: &buf), 
+                references: FfiConverterUInt32.read(from: &buf), 
+                needsApproval: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MovePlan, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.moving, into: &buf)
+        FfiConverterUInt32.write(value.references, into: &buf)
+        FfiConverterBool.write(value.needsApproval, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMovePlan_lift(_ buf: RustBuffer) throws -> MovePlan {
+    return try FfiConverterTypeMovePlan.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMovePlan_lower(_ value: MovePlan) -> RustBuffer {
+    return FfiConverterTypeMovePlan.lower(value)
 }
 
 
@@ -11403,6 +11547,90 @@ fileprivate struct FfiConverterDictionaryStringString: FfiConverterRustBuffer {
         return dict
     }
 }
+private let UNIFFI_RUST_FUTURE_POLL_READY: Int8 = 0
+private let UNIFFI_RUST_FUTURE_POLL_WAKE: Int8 = 1
+
+fileprivate let uniffiContinuationHandleMap = UniffiHandleMap<UnsafeContinuation<Int8, Never>>()
+
+fileprivate func uniffiRustCallAsync<F, T>(
+    rustFutureFunc: () -> UInt64,
+    pollFunc: (UInt64, @escaping UniffiRustFutureContinuationCallback, UInt64) -> (),
+    completeFunc: (UInt64, UnsafeMutablePointer<RustCallStatus>) -> F,
+    freeFunc: (UInt64) -> (),
+    liftFunc: (F) throws -> T,
+    errorHandler: ((RustBuffer) throws -> Swift.Error)?
+) async throws -> T {
+    // Make sure to call the ensure init function since future creation doesn't have a
+    // RustCallStatus param, so doesn't use makeRustCall()
+    uniffiEnsureKeyloFfiInitialized()
+    let rustFuture = rustFutureFunc()
+    defer {
+        freeFunc(rustFuture)
+    }
+    var pollResult: Int8;
+    repeat {
+        pollResult = await withUnsafeContinuation {
+            pollFunc(
+                rustFuture,
+                { handle, pollResult in
+                    uniffiFutureContinuationCallback(handle: handle, pollResult: pollResult)
+                },
+                uniffiContinuationHandleMap.insert(obj: $0)
+            )
+        }
+    } while pollResult != UNIFFI_RUST_FUTURE_POLL_READY
+
+    return try liftFunc(makeRustCall(
+        { completeFunc(rustFuture, $0) },
+        errorHandler: errorHandler
+    ))
+}
+
+// Callback handlers for an async calls.  These are invoked by Rust when the future is ready.  They
+// lift the return value or error and resume the suspended function.
+fileprivate func uniffiFutureContinuationCallback(handle: UInt64, pollResult: Int8) {
+    if let continuation = try? uniffiContinuationHandleMap.remove(handle: handle) {
+        continuation.resume(returning: pollResult)
+    } else {
+        print("uniffiFutureContinuationCallback invalid handle")
+    }
+}
+/**
+ * The picture at an https address, as a data: URL (PNG, JPEG, GIF, WebP or ICO), for the app to
+ * resize. Errors are written for people ("Use an address that starts with https://.").
+ */
+public func fetchIconImage(url: String)async throws  -> String  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_keylo_ffi_fn_func_fetch_icon_image(FfiConverterString.lower(url)
+                )
+            },
+            pollFunc: ffi_keylo_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_keylo_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_keylo_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeKeyloError_lift
+        )
+}
+/**
+ * A website's own icon (its largest), as a data: URL, for the app to resize. Keylo contacts the
+ * site once, only when you ask.
+ */
+public func siteIcon(site: String)async throws  -> String  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_keylo_ffi_fn_func_site_icon(FfiConverterString.lower(site)
+                )
+            },
+            pollFunc: ffi_keylo_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_keylo_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_keylo_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeKeyloError_lift
+        )
+}
 /**
  * The join code in what was scanned or pasted: the code itself, or the `keylo://sync/join?code=…`
  * link from a desktop's Add a device QR code. Fails with words to show when it's neither.
@@ -11460,6 +11688,12 @@ private let initializationResult: InitializationResult = {
     let scaffolding_contract_version = ffi_keylo_ffi_uniffi_contract_version()
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_func_fetch_icon_image() != 55569) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_func_site_icon() != 23013) {
+        return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_func_sync_code_from_text() != 3167) {
         return InitializationResult.apiChecksumMismatch
@@ -11656,7 +11890,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_folder_looks() != 48877) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_keylo_ffi_checksum_method_vault_move_secrets() != 7872) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_keylo_ffi_checksum_method_vault_pinned_folders() != 15066) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_plan_move_secrets() != 64494) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_rename_folder() != 44038) {
@@ -11675,6 +11915,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_reject_held_change() != 49765) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_save_icon_image() != 29430) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_panic_emails() != 14869) {

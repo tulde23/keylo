@@ -64,8 +64,14 @@ Then a short setup asks four things. Skip any of them; they're all in **Settings
 - **Browse folders** with **Folders**. A panel opens from the bottom with all your folders and how many
   secrets each holds. Type in its box to filter them. Tap the **×** on the folder button to see
   everything again.
-- **Filter by type**: your three most used types (Login, API key and so on) sit under the search box.
-  Tap one to show only that type, and tap it again to clear it.
+- **Filter by type**: tap **Types** under the search box to show one type, like every passkey. Your
+  three most used types also sit beside it. Tap the **×** on the type button to see every type again.
+  You can also type `type:passkey` in the search box.
+- **Move several secrets at once**: tap **Select** above the list (or press and hold a secret), tick
+  the ones you want, or tap **Select all**. Then tap **Move to folder…** and choose a folder, or type
+  a new one. They keep their names. For example, show every passkey with **Types**, select all, and
+  move them into one folder. If a rule for agents names one of them, Keylo asks for your
+  fingerprint, face or screen lock first.
 - **Filter by tag**: your tags are listed under the types, each with how many secrets have it. Tap
   one to show only those secrets, and tap it again to clear it.
 - **Tags**: open a secret to add tags under **Tags**. Type one and tap Done (a comma works too), or
@@ -156,9 +162,16 @@ Secrets show the same icons and colors as on your computer: a secret's own, or e
   Folders inside it use the same look until you give them their own.
 - **A type**: see [Secret types](#secret-types).
 
-Pick an icon and a color, or **Default** to show the folder's or type's again. Your changes reach your
-other devices when they [sync](/docs/sync/). Pictures you upload as icons on your computer arrive with
-sync too, but you upload them on your computer.
+Pick an icon and a color, or **Default** to show the folder's or type's again. Or use your own
+picture, as on your computer:
+
+- **Choose a picture** from your photos, and crop it square.
+- **Use the website's icon**: for a secret with a web address, or a folder whose secrets have one.
+  Keylo contacts the website only when you tap this.
+- **Paste an image address** (it must start with `https://`) and tap **Use**.
+
+Keylo shrinks the picture to a small icon. Your changes, pictures included, reach your other devices
+when they [sync](/docs/sync/).
 
 ### Secret types
 
@@ -192,8 +205,9 @@ Keylo can fill sign-in forms in other apps and in your browser.
    **Settings → Autofill services**.
 
 Then, when you tap a username or password field, the logins saved for that website or app show
-under it by name, like **GitHub · octo**. Tap one and confirm with your fingerprint, face or screen
-lock: Keylo fills it. To use another login, tap **Fill with Keylo** (or **Another login from Keylo**)
+under it: the username, with the login's name below. On a keyboard that shows suggestions (like
+Gboard on Android 11 and later), they show in the keyboard's suggestion strip instead. Tap one: Keylo
+fills it. To use another login, tap **Fill with Keylo** (or **Another login from Keylo**)
 and search. Keylo remembers your choice for that site or app next time. A login saved for
 `github.com` also shows on the site's other addresses, like `gist.github.com`. On shared hosts,
 each owner's pages are their own site: a login for `you.github.io` never shows on `someone.github.io`.
@@ -221,9 +235,11 @@ Some sites share one sign-in, like Microsoft's `live.com` and `microsoft.com`, G
 and `google.com`, or Apple's `icloud.com` and `apple.com`. Keylo knows the common ones, so a login
 saved for one is offered on the others too, below logins saved for that site.
 
-- Keylo asks it's you once for each fill. If Keylo was locked, that also unlocks it, for your usual
-  lock time, so opening Keylo right after doesn't ask again. If Keylo locks immediately, it locks again
-  when the fill is done.
+- If you unlocked Keylo within your lock time (see [Locking](#locking)), it fills right away,
+  without asking again and without opening a screen. Otherwise it asks for your fingerprint, face or
+  screen lock first, and that unlock lasts for your lock time, so the next fill (or opening Keylo)
+  doesn't ask again. With a profile that locks immediately (Careful or Paranoid), Keylo asks for every
+  fill and locks again when it's done.
 - Only **Login** and **Password** secrets are offered and filled. API keys, databases, Wi-Fi, cards
   and other types aren't, even when they have a password.
 - To show logins by name before you unlock, Keylo keeps their names, usernames and websites on this
@@ -500,10 +516,9 @@ computer.
 
 1. On a device that syncs, open **Settings → Sync**, choose **Add a device**, then show the code.
 2. On your phone or tablet, open **Settings → Sync your devices** and choose **Join my other
-   devices**. Scan the QR code (a computer shows one), or type the code (a phone shows the code
-   only). Choose the same folder and tap **Join**.
-3. Your phone shows **Waiting for approval**. On the device that showed the code, approve it.
-   Your secrets arrive on the phone's next sync.
+   devices**. Scan the QR code, or type the code. Choose the same folder and tap **Join**.
+3. Your phone shows **Waiting for approval**. The device that showed the code asks you to approve
+   it. Once you do, your phone notices within seconds and your secrets arrive.
 
 **Start syncing on your phone**
 
@@ -515,11 +530,11 @@ computer.
 **Add a device from your phone**
 
 1. On your phone, open **Settings → Sync your devices**, then **Add a device → Join code**. Confirm
-   with your fingerprint, face or screen lock. The phone shows the code as text, with **Copy**. It
-   doesn't show a QR code.
-2. On the new device, join with that code and choose the same folder.
-3. The new device shows up in your phone's list, asking to join. Tap **Approve** and confirm it's
-   you. It gets your secrets on its next sync.
+   with your fingerprint, face or screen lock. The phone shows a QR code and the code as text, with
+   **Copy**.
+2. On the new device, scan the QR code or type the code, and choose the same folder.
+3. Keep your phone on the sync screen. As soon as the new device joins, your phone asks you to
+   approve it. Tap **Approve** and confirm it's you. It gets your secrets on its next sync.
 
 The code works once, for one device, for a day. Only the device that showed it can approve the
 device that uses it.
@@ -683,5 +698,5 @@ right. Tap it for a short note on what the screen is for, with a link to its par
 - It doesn't export to plain-text CSV. To move to another password manager on the same phone, see
   [Move between apps](#move-between-apps-on-your-phone). To keep a copy, use a
   [backup](#back-up-and-restore).
-- You make a whole folder app only, choose which types are app only by default, and upload pictures
-  as icons in the desktop app.
+- You make a whole folder app only and choose which types are app only by default in the desktop
+  app.

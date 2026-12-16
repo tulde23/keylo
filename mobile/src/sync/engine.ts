@@ -339,6 +339,15 @@ async function tick(force: boolean, revision: number): Promise<void> {
 }
 
 /**
+ * Looks at the folder now, and syncs only if another device's file changed. For the Sync screen
+ * while it waits on another device (one joining with a code, or the approval of this one), so
+ * that shows up within seconds instead of at the next background check.
+ */
+export function checkFolder(): Promise<void> {
+  return tick(false, lastRevision);
+}
+
+/**
  * Syncs in the background while `unlocked` and on screen: at once, on returning to the screen, and
  * every 30 seconds while something changed. `revision` changes whenever secrets change here.
  */

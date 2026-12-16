@@ -272,6 +272,17 @@ export function lastUnlockAt(): number {
   return unlockedAt;
 }
 
+/** When Keylo was last in use: left the screen, filled a form, or unlocked. Its lock time counts from here. */
+let usedAt = 0;
+
+export function markUsed(): void {
+  usedAt = Date.now();
+}
+
+export function lastUsedAt(): number {
+  return Math.max(usedAt, unlockedAt);
+}
+
 export async function unlockVault(reason: string): Promise<AuthResult> {
   const auth = await authenticate(reason);
   if (!auth.ok) return auth;

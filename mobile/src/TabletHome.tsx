@@ -39,6 +39,13 @@ export interface HomeProps {
   error?: string;
   /** Notices the desktop shows as toasts or prompts: sync conflicts, a backup to make. */
   notices?: React.ReactNode;
+  /** Every type, in a list (the chips show the top three). */
+  onAllTypes?: () => void;
+  /** Select → Move to folder…, as on the desktop: rows get ticks while selecting. */
+  selecting?: boolean;
+  checked?: Set<string>;
+  onToggle?: (name: string) => void;
+  onSelect?: () => void;
 }
 
 export function TabletHome(p: HomeProps) {
@@ -48,11 +55,18 @@ export function TabletHome(p: HomeProps) {
   const idle = !searching && !p.folder && !p.tag;
 
   const row = (s: SecretSummary, i: number) => {
-    const on = s.name === p.selected;
+    const ticked = !!p.selecting && !!p.checked?.has(s.name);
+    const on = !p.selecting && s.name === p.selected;
     return (
-      <Pressable key={s.name} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => p.onOpen(s.name)} testID={`row-${s.name}`}
-        style={({ pressed }) => [styles.row, { backgroundColor: on ? t.accentSoft : pressed ? t.border : i % 2 ? 'rgba(255,255,255,0.02)' : 'transparent' },
+      <Pressable key={s.name} accessibilityRole={p.selecting ? 'checkbox' : 'button'} accessibilityState={p.selecting ? { checked: ticked } : { selected: on }}
+        onPress={() => (p.selecting ? p.onToggle?.(s.name) : p.onOpen(s.name))} testID={`row-${s.name}`}
+        style={({ pressed }) => [styles.row, { backgroundColor: on || ticked ? t.accentSoft : pressed ? t.border : i % 2 ? 'rgba(255,255,255,0.02)' : 'transparent' },
           on && { borderLeftWidth: 2, borderLeftColor: t.accent }]}>
+        {p.selecting && (
+          <View style={[styles.tick, ticked ? { backgroundColor: t.accent, borderColor: t.accent } : { borderColor: t.muted }]}>
+            {ticked && <Icon name="check" size={14} color={t.onAccent} />}
+          </View>
+        )}
         <SecretIcon icon={s.icon} color={s.color} size={30} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={[styles.name, { color: t.text }]} numberOfLines={1}>{s.title}</Text>
@@ -65,6 +79,7 @@ export function TabletHome(p: HomeProps) {
       </Pressable>
     );
   };
+  const selectButton = p.onSelect && !p.selecting ? <TextButton title="Select" icon="check" onPress={p.onSelect} testID="home-select" /> : null;
   const card = (children: React.ReactNode) => <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border }]}>{children}</View>;
   const group = (label: string) => <Text style={[styles.group, { color: t.accent }]}>{label}</Text>;
   const plabel = (label: string) => <Text style={[styles.plabel, { color: t.muted }]}>{label}</Text>;
@@ -103,6 +118,13 @@ export function TabletHome(p: HomeProps) {
                 </Pressable>
               );
             })}
+            {p.onAllTypes && (
+              <Pressable accessibilityRole="button" onPress={p.onAllTypes} testID="home-types"
+                style={({ pressed }) => [styles.chip, styles.chipIcon, { backgroundColor: pressed ? t.border : t.surface, borderColor: t.border }]}>
+                <Icon name="filter" size={13} color={t.muted} />
+                <Text style={{ color: t.text, fontSize: 13 }}>More types</Text>
+              </Pressable>
+            )}
           </View>
         )}
       </View>
@@ -139,7 +161,10 @@ export function TabletHome(p: HomeProps) {
               )}
               {p.items.length > 0 && (
                 <>
-                  {group('SECRETS')}
+                  <View style={styles.groupRow}>
+                    <View style={{ flex: 1 }}>{group('SECRETS')}</View>
+                    {selectButton}
+                  </View>
                   {p.items.map(row)}
                 </>
               )}
@@ -152,6 +177,7 @@ export function TabletHome(p: HomeProps) {
               <Text accessibilityRole="header" style={[styles.folderTitle, { color: t.text }]} numberOfLines={1}>{p.tag ? `#${p.tag}` : p.folder}</Text>
               <Text style={{ color: t.muted, fontSize: 14 }}>{keys(p.items.length)}</Text>
               <View style={{ flex: 1 }} />
+              {p.items.length > 0 && selectButton}
               {p.folder && !p.tag && <TextButton title="Manage folder" icon="folder" onPress={() => p.onManageFolder(p.folder!)} testID="home-manage-folder" />}
             </View>
             {p.items.length === 0
@@ -208,6 +234,9 @@ const styles = StyleSheet.create({
   input: { flex: 1, fontSize: 15, paddingVertical: 0 },
   quick: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 16 },
   chip: { height: 34, paddingHorizontal: 13, borderRadius: 17, borderWidth: 1, justifyContent: 'center' },
+  chipIcon: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  groupRow: { flexDirection: 'row', alignItems: 'center', paddingRight: 4 },
+  tick: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   body: { width: '100%', maxWidth: 760, marginTop: 26, gap: 4 },
   plabel: { fontSize: 12, marginTop: 10, marginBottom: 12, marginHorizontal: 4 },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },

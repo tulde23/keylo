@@ -6,8 +6,10 @@ import { FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput,
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import FolderSheet, { type FolderRow } from '../FolderSheet';
+import TypeSheet from '../TypeSheet';
 import StylePicker from '../StylePicker';
-import { biometricsOnly, errorText, getVault, isLockedError } from '../keylo';
+import { folderSites } from '../iconImages';
+import { authenticate, biometricsOnly, errorText, getVault, isLockedError } from '../keylo';
 import { levelOf } from '../profile';
 import type { Routes } from '../navigation';
 import { useLayout } from '../layout';
@@ -66,6 +68,11 @@ export default function ListScreen() {
   const [items, setItems] = useState<SecretSummary[]>([]);
   const [folderPaths, setFolderPaths] = useState<string[]>([]);
   const [browsing, setBrowsing] = useState(false);
+  const [choosingType, setChoosingType] = useState(false);
+  // Select → Move to folder…, as on the desktop: tick secrets in the list, then move them together.
+  const [selecting, setSelecting] = useState(false);
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [moving, setMoving] = useState(false);
   /** The open folder's own icon and colour, while choosing new ones. */
   const [folderStyle, setFolderStyle] = useState<ItemStyle>();
   const [error, setError] = useState<string>();
@@ -151,8 +158,8 @@ export default function ListScreen() {
     () => folderPaths.map((path) => ({ path, count: all.filter((s) => isUnder(s.folder, path)).length })),
     [folderPaths, all],
   );
-  // The three types with the most secrets, as quick filters.
-  const topTypes = useMemo(() => {
+  // Every type you have, the most used first: the Type list, and the top three as quick filters.
+  const allTypes = useMemo(() => {
     const by = new Map<string, { id: string; name: string; n: number }>();
     for (const s of all) {
       if (!s.typeId) continue;
@@ -160,8 +167,63 @@ export default function ListScreen() {
       e.n++;
       by.set(s.typeId, e);
     }
-    return [...by.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)).slice(0, 3);
+    return [...by.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
   }, [all]);
+  const topTypes = allTypes.slice(0, 3);
+  const typeName = typeId ? allTypes.find((x) => x.id === typeId)?.name ?? typeId : undefined;
+
+  // A new search or filter starts a new selection.
+  useEffect(() => {
+    setSelecting(false);
+    setChecked(new Set());
+  }, [query, folder, typeId, tag]);
+  const toggle = (name: string) =>
+    setChecked((cur) => {
+      const next = new Set(cur);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
+  const allChecked = items.length > 0 && items.every((s) => checked.has(s.name));
+
+  /** Moves the ticked secrets into `dest` ("": no folder), after asking, as the desktop does. */
+  const moveTo = (dest: string) => {
+    setMoving(false);
+    const names = items.filter((s) => checked.has(s.name)).map((s) => s.name);
+    const where = dest || 'no folder';
+    let plan;
+    try {
+      plan = getVault().planMoveSecrets(names, dest);
+    } catch (e) {
+      if (isLockedError(e)) return session.lock();
+      return showAlert("Couldn't move them", errorText(e));
+    }
+    if (plan.moving === 0) return showAlert('Already there', names.length === 1 ? `It's already in ${where}.` : `They're already in ${where}.`);
+    const n = plan.moving === 1 ? '1 secret' : `${plan.moving} secrets`;
+    const go = async () => {
+      // Moving secrets with rules for agents changes signed rules: check it's you, as for a folder.
+      if (plan.needsApproval) {
+        const auth = await authenticate(`Move ${n}`);
+        if (!auth.ok) {
+          if (!auth.canceled) showAlert("Couldn't move them", auth.message);
+          return;
+        }
+      }
+      try {
+        getVault().moveSecrets(names, dest);
+        setSelecting(false);
+        setChecked(new Set());
+        session.changed();
+      } catch (e) {
+        if (isLockedError(e)) session.lock();
+        else showAlert("Couldn't move them", errorText(e));
+      }
+    };
+    showAlert(`Move ${n} to ${where}?`, plan.references > 0 ? 'They keep their names. Pins and rules for agents follow them.' : 'They keep their names.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Move', onPress: () => void go() },
+    ]);
+  };
 
   const searching = !!query.trim();
   const filtered = searching || !!folder || !!typeId || !!tag;
@@ -208,7 +270,7 @@ export default function ListScreen() {
     setBrowsing(false);
   };
 
-  const chip = (label: string, on: boolean, onPress: () => void, icon?: 'folder', trailing?: 'chevronDown', onClear?: () => void) => (
+  const chip = (label: string, on: boolean, onPress: () => void, icon?: 'folder' | 'filter', trailing?: 'chevronDown', onClear?: () => void, clearLabel?: string) => (
     <Pressable
       key={label}
       accessibilityRole="button"
@@ -222,7 +284,7 @@ export default function ListScreen() {
       </Text>
       {trailing && <Icon name={trailing} size={15} color={on ? t.onAccent : t.muted} />}
       {onClear && (
-        <Pressable accessibilityRole="button" accessibilityLabel={`Show all folders, not just ${label}`} hitSlop={8} onPress={onClear} style={styles.chipClear}>
+        <Pressable accessibilityRole="button" accessibilityLabel={clearLabel ?? `Show all folders, not just ${label}`} hitSlop={8} onPress={onClear} style={styles.chipClear}>
           <Icon name="close" size={14} color={t.onAccent} />
         </Pressable>
       )}
@@ -253,7 +315,8 @@ export default function ListScreen() {
       </View>
       <View style={styles.chips}>
         {!wide && chip(folder ? folder.split('/').pop()! : 'Folders', !!folder, () => setBrowsing(true), 'folder', 'chevronDown', folder ? () => setFolder(undefined) : undefined)}
-        {topTypes.map((ty) => chip(ty.name, ty.id === typeId, () => setTypeId(ty.id === typeId ? undefined : ty.id)))}
+        {chip(typeName ?? 'Types', !!typeId, () => setChoosingType(true), 'filter', 'chevronDown', typeId ? () => setTypeId(undefined) : undefined, `Show every type, not just ${typeName}`)}
+        {!typeId && topTypes.map((ty) => chip(ty.name, false, () => setTypeId(ty.id)))}
       </View>
       {(tags.length > 0 || !!tag) && (
         // Filter by tag: every tag with its count, or the chosen one (tap it again for all). The
@@ -347,11 +410,52 @@ export default function ListScreen() {
         </>
       )}
       {items.length > 0 && (
-        <Text style={[styles.group, { color: t.muted }]}>
-          {filtered ? (items.length === 1 ? '1 SECRET' : `${items.length} SECRETS`) : 'ALL SECRETS'}
-        </Text>
+        <View style={styles.groupRow}>
+          <Text style={[styles.group, { color: t.muted, flex: 1 }]}>
+            {filtered ? (items.length === 1 ? '1 SECRET' : `${items.length} SECRETS`) : 'ALL SECRETS'}
+          </Text>
+          {!wide && !selecting && (
+            <Pressable accessibilityRole="button" accessibilityHint="Select several secrets to move them together" testID="select" hitSlop={8}
+              onPress={() => setSelecting(true)} style={styles.groupAction}>
+              <Text style={{ color: t.accent, fontSize: 14, fontWeight: '600' }}>Select</Text>
+            </Pressable>
+          )}
+        </View>
       )}
     </View>
+  );
+
+  const selectBar = (
+    selecting && (
+        <View style={[styles.selectBar, { backgroundColor: t.surface, borderTopColor: t.border, paddingBottom: insets.bottom + 12 }]}>
+          <View style={styles.selectTop}>
+            <Text style={{ color: t.text, fontSize: 15, fontWeight: '600', flex: 1 }}>
+              {checked.size === 0 ? 'Select secrets to move' : `${checked.size} selected`}
+            </Text>
+            <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setChecked(allChecked ? new Set() : new Set(items.map((s) => s.name)))}>
+              <Text style={{ color: t.accent, fontSize: 15, fontWeight: '600' }}>{allChecked ? 'Select none' : 'Select all'}</Text>
+            </Pressable>
+          </View>
+          <View style={styles.selectTop}>
+            <Pressable accessibilityRole="button" testID="move-selected" disabled={checked.size === 0} onPress={() => setMoving(true)}
+              style={({ pressed }) => [styles.selectMain, { backgroundColor: t.accent, opacity: checked.size === 0 ? 0.4 : pressed ? 0.8 : 1 }]}>
+              <Icon name="folder" size={18} color={t.onAccent} />
+              <Text style={{ color: t.onAccent, fontSize: 16, fontWeight: '600' }}>Move to folder…</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={() => { setSelecting(false); setChecked(new Set()); }}
+              style={({ pressed }) => [styles.selectDone, { borderColor: t.border, backgroundColor: pressed ? t.accentSoft : 'transparent' }]}>
+              <Text style={{ color: t.text, fontSize: 16, fontWeight: '600' }}>Done</Text>
+            </Pressable>
+          </View>
+        </View>
+      )
+  );
+  const selectSheets = (
+    <>
+      <FolderSheet visible={moving} choosing folders={folders} total={all.length} onPick={(f) => moveTo(f ?? '')} onClose={() => setMoving(false)} />
+      <TypeSheet visible={choosingType} types={allTypes} total={all.length} current={typeId}
+        onPick={(id) => { setTypeId(id); setChoosingType(false); }} onClose={() => setChoosingType(false)} />
+    </>
   );
 
   const list = (
@@ -362,17 +466,23 @@ export default function ListScreen() {
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={{ paddingBottom: insets.bottom + 96 }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + (selecting ? 150 : 96) }}
         ListHeaderComponent={header}
         ItemSeparatorComponent={() => <View style={[styles.sep, { backgroundColor: t.border }]} />}
         renderItem={({ item }) => (
           <Pressable
-            accessibilityRole="button"
-            onPress={() => open(item.name)}
-            accessibilityState={{ selected: wide && item.name === selected }}
+            accessibilityRole={selecting ? 'checkbox' : 'button'}
+            onPress={() => (selecting ? toggle(item.name) : open(item.name))}
+            onLongPress={wide || selecting ? undefined : () => { setSelecting(true); toggle(item.name); }}
+            accessibilityState={selecting ? { checked: checked.has(item.name) } : { selected: wide && item.name === selected }}
             style={({ pressed }) => [styles.row, { backgroundColor: pressed || (wide && item.name === selected) ? t.accentSoft : t.surface },
               wide && item.name === selected && { borderLeftWidth: 3, borderLeftColor: t.accent, paddingLeft: 13 }]}
           >
+            {selecting && (
+              <View style={[styles.tick, checked.has(item.name) ? { backgroundColor: t.accent, borderColor: t.accent } : { borderColor: t.muted }]}>
+                {checked.has(item.name) && <Icon name="check" size={16} color={t.onAccent} />}
+              </View>
+            )}
             <SecretIcon icon={item.icon} color={item.color} />
             <View style={styles.rowText}>
               <Text style={[styles.rowTitle, { color: t.text }]} numberOfLines={1}>
@@ -401,7 +511,8 @@ export default function ListScreen() {
           )
         }
       />
-      {Platform.OS === 'android' && !wide && (
+      {selectBar}
+      {Platform.OS === 'android' && !wide && !selecting && (
         <Pressable
           testID="add"
           accessibilityRole="button"
@@ -420,10 +531,12 @@ export default function ListScreen() {
         fallbackIcon={folderStyle?.defaultIcon}
         fallbackColor={folderStyle?.defaultColor}
         note="Secrets in this folder show it, unless they have their own."
+        sites={folderStyle && folder ? folderSites(folder) : []}
         onSave={saveFolderStyle}
         onClose={() => setFolderStyle(undefined)}
       />
       <FolderSheet visible={browsing} folders={folders} total={all.length} current={folder} onPick={openFolder} onClose={() => setBrowsing(false)} />
+      {selectSheets}
     </View>
   );
   if (!wide) return list;
@@ -440,7 +553,9 @@ export default function ListScreen() {
           onExpand={() => (dock ? setCollapsed(false) : setRailOpen(true))} onCollapse={() => setCollapsed(true)} tags={tags} tag={tag} onTag={(x) => { setFolder(undefined); setQuery(''); setTag(x); }} />
         <View style={{ flex: 1 }}>
           <TabletHome query={query} onQuery={setQuery} folder={folder} onOpenFolder={openFolder} onManageFolder={() => nav.navigate('Folders')}
-            types={topTypes} typeId={typeId} onType={setTypeId} tag={tag} onClearTag={() => setTag(undefined)}
+            types={typeId && !topTypes.some((x) => x.id === typeId) ? [...topTypes, ...allTypes.filter((x) => x.id === typeId)] : topTypes}
+            typeId={typeId} onType={setTypeId} onAllTypes={() => setChoosingType(true)}
+            selecting={selecting} checked={checked} onToggle={toggle} onSelect={() => setSelecting(true)} tag={tag} onClearTag={() => setTag(undefined)}
             items={items} folderHits={folderHits} pinned={pinnedItems} recent={pick(recent).filter((s) => !pinnedItems.includes(s)).slice(0, 8)}
             selected={selected} onOpen={open} onNew={() => nav.navigate('Edit', { folder })} total={all.length} suggestion={suggestion} error={error}
             notices={<>
@@ -455,7 +570,9 @@ export default function ListScreen() {
                   onPress={() => nav.navigate('Backup')} onClose={() => { nudgeDismissed = true; setNudge(false); }} />
               )}
             </>} />
+          {selectBar}
         </View>
+        {selectSheets}
         {dock && pane && <View style={[styles.dock, { borderLeftColor: t.border }]} testID="details-pane">{pane}</View>}
         {!dock && pane && (
           <>
@@ -513,6 +630,13 @@ const styles = StyleSheet.create({
   chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, height: 34, borderRadius: 17, borderWidth: StyleSheet.hairlineWidth, maxWidth: 220 },
   chipClear: { marginLeft: 2, paddingLeft: 6, borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: 'rgba(255,255,255,0.5)' },
   group: { fontSize: 12, fontWeight: '600', letterSpacing: 0.6, marginHorizontal: 18, marginTop: 20, marginBottom: 8 },
+  groupRow: { flexDirection: 'row', alignItems: 'flex-end' },
+  groupAction: { marginRight: 18, marginBottom: 6, paddingHorizontal: 4 },
+  tick: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  selectBar: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 12, gap: 12, borderTopWidth: StyleSheet.hairlineWidth },
+  selectTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  selectMain: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 48, borderRadius: 12 },
+  selectDone: { height: 48, paddingHorizontal: 20, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
   card: { marginHorizontal: 16, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   folderRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 14, paddingVertical: 12 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, paddingVertical: 12 },

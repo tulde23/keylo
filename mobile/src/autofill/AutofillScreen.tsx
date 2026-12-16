@@ -3,17 +3,22 @@
  * after a sign-in to save it. On Android 14+ it's also Keylo's passkey screen: the system's passkey
  * sheet opens it to make a passkey for a sign-up, or to sign in with one. And when another password
  * manager asks to bring in Keylo's logins (Android's credential transfer), it confirms and sends them. Its own React root in its own activity (AutofillActivity), sharing the
- * app's vault. Every fill asks once for the fingerprint, face or screen lock, which also unlocks
- * Keylo if it's locked; Keylo then stays unlocked for the usual lock time (locks at once if that's
- * "immediately").
+ * app's vault. A fill while Keylo is unlocked (within its lock time) doesn't ask: it rides that
+ * unlock, as the desktop does. Otherwise it asks once for the fingerprint, face or screen lock,
+ * which also unlocks Keylo for the usual lock time (or not at all if that's "immediately"). The lock
+ * time counts from the last fill, and the fill screen arms the lock itself: the main app may never
+ * run in this process.
+ *
+ * Tapping a login by name under the form shows nothing of its own: the window is see-through, so
+ * there's only the fingerprint prompt over the app being filled, or nothing at all.
  */
 import type { AutofillCardChoice, AutofillMatch, AutofillSaveOffer, PasskeyCaller, PasskeyRequestInfo, SecretSummary } from 'keylo-rn';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, AppState, FlatList, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import KeyloAutofill, { type AutofillRequest } from '../../modules/keylo-autofill';
-import { authenticate, errorText, getVault, lockVault, unlockVault, vaultChangedElsewhere } from '../keylo';
+import { authenticate, errorText, getVault, lastUsedAt, lockVault, markUsed, onBackgroundLockDue, scheduleBackgroundLock, unlockVault, vaultChangedElsewhere } from '../keylo';
 import { SessionProvider } from '../session';
 import FolderField from '../FolderField';
 import { refreshAutofillIndex } from './autofillIndex';
@@ -171,6 +176,32 @@ function heading(r: AutofillRequest, site?: string): string {
 let confirmedAt = 0;
 const confirmedRecently = () => Date.now() - confirmedAt < 60_000;
 
+/** The usual lock time, in seconds (0: immediately). */
+function lockAfter(): number {
+  try {
+    return getVault().settings().lockAfterSeconds;
+  } catch {
+    return 0;
+  }
+}
+
+/** Keylo is unlocked and was in use within its lock time: a fill needn't ask again. */
+function ridesUnlock(): boolean {
+  const secs = lockAfter();
+  return secs > 0 && getVault().status().unlocked && Date.now() - lastUsedAt() < secs * 1000;
+}
+
+// The lock this screen arms (see close) locks here too, whether or not the main app runs in this
+// process. Registered once, for the life of the process.
+onBackgroundLockDue(() => {
+  if (AppState.currentState === 'active') return;
+  try {
+    if (getVault().status().unlocked) lockVault();
+  } catch {
+    // Already locked.
+  }
+});
+
 function AutofillScreen() {
   const t = useTheme();
   const [request] = useState(() => KeyloAutofill?.request() ?? null);
@@ -182,22 +213,30 @@ function AutofillScreen() {
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  // A login tapped by name: fill it without showing this screen, unless something needs the person.
+  const quietFill = !!request && request.mode === 'fill' && !!request.name && getVault().status().exists;
+  const [shown, setShown] = useState(!quietFill);
+  /** Why a quiet fill needed the person, for the list that shows instead. */
+  const [quietProblem, setQuietProblem] = useState<string>();
+  const showFromQuiet = useCallback((problem?: string) => {
+    setQuietProblem(problem);
+    setShown(true);
+  }, []);
 
   const close = useCallback((how: 'cancel' | 'done') => {
-    // The next fill asks again.
+    // The next fill decides afresh (ridesUnlock).
     confirmedAt = 0;
-    let lockNow = false;
-    try {
-      lockNow = wasLocked.current && getVault().settings().lockAfterSeconds === 0;
-    } catch {
-      lockNow = wasLocked.current;
-    }
-    if (lockNow) {
+    const secs = lockAfter();
+    if (secs === 0 && wasLocked.current) {
       try {
         lockVault();
       } catch {
         // Already locked.
       }
+    } else if (secs > 0 && getVault().status().unlocked) {
+      // A fill is using Keylo: its lock time starts again now, and Keylo locks when it runs out.
+      if (how === 'done') markUsed();
+      scheduleBackgroundLock(Math.max(1, Math.ceil((lastUsedAt() + secs * 1000 - Date.now()) / 1000)));
     }
     if (how === 'done') KeyloAutofill?.done();
     else KeyloAutofill?.cancel();
@@ -213,14 +252,21 @@ function AutofillScreen() {
     if (r.ok) {
       confirmedAt = Date.now();
       setReady(true);
-    } else if (!r.canceled) setError(r.message);
+    } else if (r.canceled && quietFill) close('cancel');
+    else {
+      if (!r.canceled) setError(r.message);
+      setShown(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request, site]);
 
-  // Ask at once: that's why the person tapped the suggestion.
+  // Ask at once: that's why the person tapped the suggestion. Unless Keylo is unlocked and in use.
   useEffect(() => {
     if (!request || !getVault().status().exists) return;
-    if (confirmedRecently() && getVault().status().unlocked) setReady(true);
-    else void confirm();
+    if ((confirmedRecently() && getVault().status().unlocked) || ridesUnlock()) {
+      confirmedAt = Date.now();
+      setReady(true);
+    } else void confirm();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -231,6 +277,11 @@ function AutofillScreen() {
         <Button title="Close" kind="secondary" onPress={() => close('cancel')} />
       </SafeAreaView>
     );
+  }
+
+  if (!shown && request.mode === 'fill') {
+    // See-through: only the prompt (if any) shows, over the app being filled.
+    return ready ? <PickLogin request={request} hidden onShow={showFromQuiet} onFilled={() => close('done')} /> : null;
   }
 
   return (
@@ -274,16 +325,29 @@ function AutofillScreen() {
       ) : request.mode === 'save' ? (
         <SaveLogin request={request} onDone={() => close('done')} />
       ) : (
-        <PickLogin request={request} onFilled={() => close('done')} />
+        <PickLogin request={request} onShow={showFromQuiet} onFilled={() => close('done')} fromQuiet={quietFill} problem={quietProblem} />
       )}
     </SafeAreaView>
   );
 }
 
-function PickLogin({ request, onFilled }: { request: AutofillRequest; onFilled: () => void }) {
+function PickLogin({ request, onFilled, hidden, onShow, fromQuiet, problem }: {
+  request: AutofillRequest;
+  onFilled: () => void;
+  /** Filling a login tapped by name without showing anything; onShow when the person is needed. */
+  hidden?: boolean;
+  onShow: (problem?: string) => void;
+  /** Shown after a quiet fill needed the person: don't try the tapped login again. */
+  fromQuiet?: boolean;
+  problem?: string;
+}) {
   const t = useTheme();
   const [query, setQuery] = useState('');
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<string | undefined>(problem);
+  // Filling quietly (hidden): anything that needs the person shows the screen, with what went wrong.
+  useEffect(() => {
+    if (hidden && error) onShow(error);
+  }, [hidden, error, onShow]);
   const matches = useMemo<AutofillMatch[]>(() => {
     try {
       return getVault().autofillMatches(request.webDomain ?? undefined, request.packageName, request.appCert ?? undefined);
@@ -325,6 +389,7 @@ function PickLogin({ request, onFilled }: { request: AutofillRequest; onFilled: 
       const auth = await authenticate(`Fill ${asking(request)} with Keylo`);
       if (!auth.ok) {
         if (!auth.canceled) setError(auth.message);
+        else if (hidden) onShow();
         return;
       }
       confirmedAt = Date.now();
@@ -353,7 +418,7 @@ function PickLogin({ request, onFilled }: { request: AutofillRequest; onFilled: 
   };
 
   // The person tapped a login by name under the form: fill it straight away, without the list.
-  const direct = useRef(request.name ?? undefined);
+  const direct = useRef(fromQuiet ? undefined : request.name ?? undefined);
   useEffect(() => {
     const name = direct.current;
     direct.current = undefined;
@@ -376,6 +441,8 @@ function PickLogin({ request, onFilled }: { request: AutofillRequest; onFilled: 
     else setError('That login isn’t in Keylo any more. Choose another.');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  if (hidden) return null;
 
   const row = (s: SecretSummary, sub?: string, warn?: boolean) => (
     <Pressable key={s.name} accessibilityRole="button" accessibilityLabel={`Fill ${s.title}`} onPress={() => choose(s)}
