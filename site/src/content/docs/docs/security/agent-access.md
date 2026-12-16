@@ -205,14 +205,23 @@ same redactor. It replaces each value with `[keylo:name]` when it appears:
   only on the value is replaced;
 - **hex**, lower or upper case;
 - **percent-encoded**, as URLs, forms and `encodeURIComponent` write it;
-- **JSON-escaped**, including `\uXXXX` escapes and an escaped `/`.
+- **JSON-escaped**, including `\uXXXX` escapes and an escaped `/`;
+- for a value of several lines (a private key, a certificate): with either line ending (`\n` or
+  `\r\n`);
+- **in pieces**, for a key or token of 24 characters or more: each random-looking run of it (a line
+  of a key's base64, a token) on its own, and any 20 characters of one. So a key printed a line at a
+  time, as one quoted piece per line (the way Node prints a long string), cut short, wrapped at
+  another width, broken up by color codes, or used as a Windows file name (each `/` printed as `\`)
+  is still caught. Words and field names in a structured secret, such as the keys of a
+  service-account JSON file, aren't matched on their own.
 
 A binary secret handed over as a file (a certificate, a keystore) is caught in base64 and hex. Base64
 and hex forms are matched only for values of 6 bytes or more, since shorter ones would match ordinary
 output. A value split across the chunks of a streaming output is still caught.
 
 What it doesn't catch: a value reversed, hashed, compressed, encrypted, encoded twice or some other
-way, changed in case, split up and put back together, or only partly printed. Redaction is a guard
+way, changed in case, split into short pieces, printed as a hex dump (bytes with spaces between them), or only partly printed
+(fewer than 20 characters of it, or part of a value under 24 characters). Redaction is a guard
 against accidents. Against a program that hides a value on purpose, the guard is where the value can
 go: the egress and command allowlists above.
 

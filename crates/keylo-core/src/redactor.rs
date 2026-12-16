@@ -2,7 +2,11 @@
 //! sees them. Each value is matched as it is, trimmed, and in the encodings programs commonly print
 //! a value in: base64 (standard and URL-safe, with or without padding, wrapped at 64 or 76
 //! characters, or as part of a longer base64 stream), hex (lower and upper case), percent-encoded
-//! (as URLs and forms write it) and JSON-escaped. It catches accidental leaks and casual re-encoding,
+//! (as URLs and forms write it) and JSON-escaped. A multi-line value (a PEM key) is also matched
+//! with either line ending. And the random-looking runs of a long value (a key's base64 lines, a
+//! token) are matched on their own and by any [`WINDOW`] characters of them, so a value printed a
+//! line at a time, cut short, wrapped at another width or broken up by color codes is still caught
+//! ([`random_runs`]). It catches accidental leaks and casual re-encoding,
 //! not deliberate ones: a value reversed, split up, compressed, encrypted, or encoded some other way
 //! still gets through. The defense against a deliberate leak is the command and egress allowlists.
 //!
@@ -20,6 +24,17 @@ pub const MIN_LENGTH: usize = 4;
 pub const MIN_ENCODED_VALUE: usize = 6;
 /// And only encoded forms (or the stable part of one) of at least this many characters.
 pub const MIN_ENCODED_FORM: usize = 8;
+/// A random-looking run of a value (see [`random_runs`]) at least this long is matched on its own:
+/// programs print a multi-line value a line at a time, or one quoted piece per line (Node's
+/// `util.inspect` writes `'…\n' +` pieces).
+pub const MIN_RUN: usize = 12;
+/// And any this many characters of such a run, for a value printed cut short, wrapped at another
+/// width, or broken up by color codes. Twenty random base64 characters (about 120 bits) don't turn
+/// up in ordinary output by chance.
+pub const WINDOW: usize = 20;
+/// Runs are taken only from values at least this long (keys and tokens, not short passwords) or of
+/// several lines.
+pub const MIN_RUNS_VALUE: usize = 24;
 
 /// Every value's byte patterns, indexed by their first four bytes so a scan checks only the few that
 /// could start at each position. Values are wiped when dropped.
@@ -76,6 +91,43 @@ impl Patterns {
             }
             for form in encoded_forms(v.as_bytes()) {
                 self.push(&form, label);
+            }
+        }
+        if value.contains('\n') {
+            self.add_lines(value, label);
+        }
+        if value.contains('\n') || value.chars().count() >= MIN_RUNS_VALUE {
+            self.add_runs(value, label);
+        }
+    }
+
+    /// A multi-line value, whole with either line ending (and as the text encodings print it).
+    fn add_lines(&mut self, value: &str, label: usize) {
+        let lf = value.replace("\r\n", "\n");
+        let crlf = lf.replace('\n', "\r\n");
+        for whole in [lf.trim(), crlf.trim()] {
+            self.push(whole.as_bytes(), label);
+            for form in text_forms(whole) {
+                self.push(&form, label);
+            }
+        }
+    }
+
+    /// The value's random-looking runs, whole and by every [`WINDOW`] characters, each as printed
+    /// plainly, in a Windows path ('/' turned to '\'), and escaped in JSON or a string literal.
+    fn add_runs(&mut self, value: &str, label: usize) {
+        for run in random_runs(value) {
+            let n = run.len(); // runs are ASCII
+            let pieces = std::iter::once(run).chain((n > WINDOW).then(|| (0..=n - WINDOW).map(move |i| &run[i..i + WINDOW])).into_iter().flatten());
+            for piece in pieces {
+                self.push(piece.as_bytes(), label);
+                if piece.contains('/') {
+                    for slash in ["\\", "\\\\", "\\/"] {
+                        let mut form = piece.replace('/', slash);
+                        self.push(form.as_bytes(), label);
+                        form.zeroize();
+                    }
+                }
             }
         }
     }
@@ -162,6 +214,29 @@ impl Drop for Patterns {
             p.zeroize();
         }
     }
+}
+
+/// The runs of `value` made only of base64, base64url and hex characters (split at anything else:
+/// spaces, line breaks, quotes, `\n` escapes, PEM armor) that are at least [`MIN_RUN`] long and
+/// look random: upper case, lower case and digits mixed, or a long hex string. Words and field
+/// names in a structured secret (a service-account JSON) aren't runs, so they aren't redacted
+/// wherever they appear.
+pub fn random_runs(value: &str) -> Vec<&str> {
+    let run_char = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '=' | '-' | '_');
+    value
+        .split(|c: char| !run_char(c))
+        .map(|t| t.trim_matches(|c| matches!(c, '-' | '_' | '=')))
+        .filter(|t| t.len() >= MIN_RUN && looks_random(t))
+        .collect()
+}
+
+fn looks_random(t: &str) -> bool {
+    let b = t.as_bytes();
+    let upper = b.iter().any(u8::is_ascii_uppercase);
+    let lower = b.iter().any(u8::is_ascii_lowercase);
+    let digit = b.iter().any(u8::is_ascii_digit);
+    let hex = b.iter().all(u8::is_ascii_hexdigit);
+    (upper && lower && digit) || (hex && digit && (upper || lower) && t.len() >= 32)
 }
 
 fn key(p: &[u8]) -> [u8; 4] {
@@ -508,6 +583,83 @@ fn looks_like_credential(t: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redacts_a_multi_line_key_printed_a_line_at_a_time_or_with_other_line_endings() {
+        // A made-up key, not a real one: four body lines between PEM armor.
+        let body = [
+            "MIGTAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBHkwdwIBAQQgZmFrZWtleWZvcnRl",
+            "c3Rpbmdvbmx5bm90cmVhbG5vdHJlYWxub3RyZWFsbm90cmVhbG5vdHJlYWxub3Ry",
+            "ZWFsbm90cmVhbG5vdHJlYWxub3RyZWFsbm90cmVhbG5vdHJlYWxub3RyZWFsbm90",
+            "cmVhbG5vdHJlYWw=",
+        ];
+        let key = format!("-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n", body.join("\n"));
+        let mut r = OutputRedactor::new();
+        r.add("asc-key", &key);
+        let leaked = |out: &str| body.iter().any(|l| out.contains(l));
+
+        // The key used as a file name, in an error message with CRLF line endings.
+        let message = format!("Error: ENOENT: no such file or directory, open 'C:\\tmp\\{}'", key.trim().replace('\n', "\r\n"));
+        let out = r.redact(&message);
+        assert!(!leaked(&out), "{out}");
+        assert!(out.contains("[keylo:asc-key]"));
+
+        // The same on Windows, where the path's '/' became '\\' (base64 has plenty of '/').
+        let windows = r.redact(&message.replace('/', "\\"));
+        assert!(!body.iter().any(|l| windows.contains(&l.replace('/', "\\"))), "{windows}");
+
+        // Node printing the error object: one quoted piece per line, newlines escaped.
+        let inspected = format!(
+            "  path: 'C:\\\\tmp\\\\-----BEGIN PRIVATE KEY-----\\n' +\r\n{}    '-----END PRIVATE KEY-----'",
+            body.iter().map(|l| format!("    '{l}\\n' +\r\n")).collect::<String>()
+        );
+        let out = r.redact(&inspected);
+        assert!(!leaked(&out), "{out}");
+
+        // One line alone, and the key as one line (newlines turned to spaces).
+        assert!(!leaked(&r.redact(&format!("bad key line: {}", body[1]))));
+        assert!(!leaked(&r.redact(&key.replace('\n', " "))));
+
+        // Armor and short lines stay: they aren't secret and would match ordinary text.
+        assert!(r.redact("-----BEGIN PRIVATE KEY-----").contains("BEGIN PRIVATE KEY"));
+    }
+
+    #[test]
+    fn redacts_a_long_value_cut_short_rewrapped_or_broken_by_color_codes() {
+        let body = "MIGTAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBHkwdwIBAQQgZmFrZWtleWZvcnRlc3Rpbmdvbmx5bm90cmVhbG5vdHJl";
+        let key = format!("-----BEGIN PRIVATE KEY-----\n{}\n{}\n-----END PRIVATE KEY-----\n", &body[..64], &body[64..]);
+        let mut r = OutputRedactor::new();
+        r.add("k", &key);
+        // No run of WINDOW characters of the body may survive.
+        let leaked = |out: &str| (0..=body.len() - WINDOW).any(|i| out.contains(&body[i..i + WINDOW]));
+
+        let cut = format!("invalid key {}...", &body[10..40]);
+        assert!(!leaked(&r.redact(&cut)), "cut short");
+        let folded: String = body.as_bytes().chunks(50).map(|c| format!("{}\n", std::str::from_utf8(c).unwrap())).collect();
+        assert!(!leaked(&r.redact(&folded)), "wrapped at 50");
+        let colored = format!("{}\x1b[1m{}\x1b[0m{}", &body[..30], &body[30..70], &body[70..]);
+        assert!(!leaked(&r.redact(&colored)), "color codes");
+        let api = "sk-proj-4Fq9xZ2LmN8vR3tY7wK1pQ6sD0hJ5gB";
+        let mut r2 = OutputRedactor::new();
+        r2.add("api", api);
+        assert_eq!(r2.redact(&format!("key {}…", &api[..24])), "key [keylo:api]…");
+    }
+
+    #[test]
+    fn words_in_a_structured_secret_are_not_redacted_alone() {
+        let sa = r#"{
+  "type": "service_account",
+  "client_email": "builder@example-project.iam.gserviceaccount.com",
+  "client_x509_cert_url": "https://www.googleapis.com/robot/v1/metadata/x509/builder",
+  "private_key": "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7\n-----END PRIVATE KEY-----\n"
+}"#;
+        let mut r = OutputRedactor::new();
+        r.add("sa", sa);
+        let text = "type service_account, client_x509_cert_url, https://www.googleapis.com/robot/v1/metadata/x509/builder";
+        assert_eq!(r.redact(text), text);
+        // The key inside it is still caught on its own.
+        assert!(r.redact("got MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7 here").contains("[keylo:sa]"));
+    }
 
     #[test]
     fn redacts_longest_first_and_trimmed() {
