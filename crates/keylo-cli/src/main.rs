@@ -631,6 +631,74 @@ impl Context {
     }
 }
 
+/// `keylo get A B C --json`: reads every name with one approval (one prompt, not one each) and
+/// prints `{"A": "…", "B": "…"}`, keyed by the names as given (`name:field`, `name@env` too). For an
+/// app that needs several values at once, such as a build that signs with a key, its id and issuer.
+fn get_many(c: &mut Context, args: &Args) -> CliResult<i32> {
+    let mut given: Vec<String> = Vec::new();
+    while let Some(n) = args.optional_positional(given.len()) {
+        given.push(n);
+    }
+    let _ = args.flag("json");
+    args.throw_on_unknown(Some(given.len()))?;
+    if given.is_empty() {
+        usage!("Name at least one secret: keylo get NAME [NAME...] --json");
+    }
+    let mut refs = Vec::new();
+    for g in &given {
+        let (info, reference, env) = c.find_reference(g)?;
+        refs.push((g.clone(), info, reference.field.map(|f| f.to_lowercase()), env));
+    }
+    let uses: Vec<(&SecretInfo, Option<&str>)> = refs.iter().map(|(_, i, f, _)| (i, f.as_deref())).collect();
+    let what = format!("read {} secrets", refs.len());
+    c.code_rule(&uses, &what)?;
+    let infos: Vec<SecretInfo> = refs.iter().map(|r| r.1.clone()).collect();
+    let logged: Vec<String> = refs.iter().map(|(_, i, _, e)| e.as_ref().map(|e| format!("{}@{}", i.name, e.name)).unwrap_or_else(|| i.name.clone())).collect();
+    let always_ask = refs.iter().any(|r| r.3.as_ref().is_some_and(|e| e.always_ask));
+    c.authorize_uses(SecretOperation::Get, &infos, &what, always_ask, &logged)?;
+
+    let mut out = serde_json::Map::new();
+    for (g, info, field, env) in &refs {
+        let value: Zeroizing<String> = if let Some(link) = links::read(info) {
+            let values = links::resolve(info, &c.config, env.as_ref().map(|e| e.name.as_str()))?;
+            Zeroizing::new(links::pick(info, &link, &values, field.as_deref())?)
+        } else if matches!(field.as_deref(), Some("username" | "key")) {
+            let Some(user) = info.username.clone() else { fail!("'{g}' has no username.") };
+            Zeroizing::new(user)
+        } else {
+            let secret = c.store.get(&info.name)?;
+            match c.types.find(info.type_id.as_deref())? {
+                None => {
+                    if !matches!(field.as_deref(), None | Some("value")) {
+                        usage!("'{g}' is a plain secret; its field must be value or username.");
+                    }
+                    let Some(text) = types::decode_text(&secret.value) else {
+                        fail!("'{g}' is binary, so it can't go in JSON; read it with keylo get '{g}' --out FILE.")
+                    };
+                    Zeroizing::new(text)
+                }
+                Some(t) => {
+                    let chosen = pick_field(&t, g, field.as_deref())?;
+                    let mut fields = types::read_fields(&t, info, &secret.value, true);
+                    let Some(v) = chosen.and_then(|f| fields.remove(&f.id)) else {
+                        fail!("'{g}' has no {}.", chosen.map(|f| f.label.as_str()).unwrap_or("value"))
+                    };
+                    Zeroizing::new(v)
+                }
+            }
+        };
+        out.insert(g.clone(), serde_json::Value::String(value.to_string()));
+    }
+    let text = Zeroizing::new(serde_json::to_string(&out).unwrap_or_default());
+    for v in out.values_mut() {
+        if let serde_json::Value::String(s) = v {
+            zeroize::Zeroize::zeroize(s);
+        }
+    }
+    println!("{}", *text);
+    Ok(0)
+}
+
 fn pick_field<'a>(
     t: &'a SecretTypeDefinition,
     name: &str,
@@ -877,6 +945,10 @@ fn types_cmd(c: &Context, args: &Args) -> CliResult<i32> {
 }
 
 fn get(c: &mut Context, args: &Args) -> CliResult<i32> {
+    // Several names, or --json: all of them with one approval, as one JSON object.
+    if args.flag("json") || args.optional_positional(1).is_some() {
+        return get_many(c, args);
+    }
     let name = args.positional(0, "secret name")?;
     let clip = args.flag("clip");
     let mut field = args.option("field").map(|f| f.to_lowercase());

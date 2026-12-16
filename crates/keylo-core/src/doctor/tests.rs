@@ -171,6 +171,9 @@ fn merge_copies_fields_keeps_history_and_repoints_references() {
     let fields = types::read_fields(&t, &kept.info, &kept.value, false);
     assert_eq!(fields["password"], "newer");
     assert!(fields.contains_key("totp"));
+    // Both sign-in pages are kept, the keeper's first.
+    assert_eq!(fields["url"], "https://signin.aws.amazon.com\nhttps://console.aws.amazon.com");
+    assert!(out.copied.iter().any(|c| c == "Website"), "{:?}", out.copied);
     assert!(!fields.contains_key(crate::history::KEY), "history never shows as a field");
     let h = crate::history::list(&s, "aws/prod-admin").unwrap();
     assert_eq!(h.len(), 1);
@@ -214,4 +217,44 @@ fn matcher_finds_logins_and_values() {
     assert!(m.login("https://github.com", "other").is_empty());
     assert_eq!(m.value(b"abc", ""), ["token"]);
     assert!(m.taken("GITHUB"));
+}
+
+#[test]
+fn merge_keeps_both_notes_and_does_not_repeat_websites() {
+    let (s, dir) = setup();
+    let types = SecretTypeCatalog::in_dir(&dir);
+    login(&s, "github", "https://github.com", "ada", "same", None);
+    login(&s, "web/github", "https://GitHub.com\nhttps://gist.github.com", "ada", "same", None);
+    for (name, note) in [("github", "Work account"), ("web/github", "Recovery codes in the safe")] {
+        let mut d = SecretDraft::from_secret(&s.get(name).unwrap());
+        d.notes = Some(note.into());
+        s.save(&d, Some(name)).unwrap();
+    }
+    merge(&s, &types, &dir, "github", &["web/github".into()]).unwrap();
+    let kept = s.get("github").unwrap();
+    let t = types.find(Some("login")).unwrap().unwrap();
+    let fields = types::read_fields(&t, &kept.info, &kept.value, false);
+    assert_eq!(fields["url"], "https://github.com\nhttps://gist.github.com", "same address in another case isn't repeated");
+    let notes = kept.info.notes.unwrap();
+    assert!(notes.starts_with("Work account") && notes.contains("From 'web/github':\nRecovery codes in the safe"), "{notes}");
+}
+
+#[test]
+fn preview_shows_the_result_and_changes_nothing() {
+    let (s, dir) = setup();
+    let types = SecretTypeCatalog::in_dir(&dir);
+    login(&s, "aws/prod-admin", "https://signin.aws.amazon.com", "admin", "newer", None);
+    login(&s, "work/aws", "https://console.aws.amazon.com", "admin", "older", Some("JBSWY3DPEHPK3PXP"));
+    let p = merge_preview(&s, &types, &dir, "aws/prod-admin", &["work/aws".into()]).unwrap();
+    assert_eq!(p.removed, ["work/aws"]);
+    assert_eq!(p.earlier_from, ["work/aws"]);
+    let field = |l: &str| p.fields.iter().find(|f| f.label == l).unwrap();
+    assert_eq!(field("Website").value.as_deref(), Some("https://signin.aws.amazon.com\nhttps://console.aws.amazon.com"));
+    assert!(field("Website").changed);
+    assert!(!field("Username").changed);
+    assert!(field("Password").secret && field("Password").value.is_none(), "secret values are never in a preview");
+    assert!(field("One-time code").changed && field("One-time code").value.is_none());
+    // Nothing changed.
+    assert!(s.exists("work/aws").unwrap());
+    assert!(crate::history::list(&s, "aws/prod-admin").unwrap().is_empty());
 }

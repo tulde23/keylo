@@ -184,6 +184,7 @@ function FolderBox({ kind, folder, own, inherited, run, onChanged, source }: {
         hints={[leafName(folder.name), folder.name]}
         existing={[...own, ...inherited]}
         valuesOf={(s: Service) => (kind === "api" ? s.egress ?? [] : s.commands ?? [])}
+        programs={kind === "command"}
         onAdd={(vals) => apply([...own, ...vals.filter((h) => !own.some((o) => o.toLowerCase() === h.toLowerCase()))])}
       />
       <p className="egress-foot muted small-text">

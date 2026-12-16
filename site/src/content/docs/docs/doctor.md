@@ -93,6 +93,9 @@ You'll see why Keylo matched them, the secrets side by side
 sandboxes. Pick the one to keep, then:
 
 - **Combine** keeps the one you picked and deletes the others.
+- **Preview** shows what the one you keep will look like afterwards, before anything changes: its
+  username, every website, notes, rules, and which earlier passwords it keeps. What changes is
+  highlighted. Passwords and codes stay hidden.
 - **Not duplicates** tells Doctor to stop suggesting that group.
 - For look-alikes, **Rename both** gives them clearer names, like "Slack (acme)" and "Slack
   (friends)". Their rules follow the new names. **Leave as is** stops Doctor suggesting them.
@@ -104,6 +107,11 @@ When you combine:
 
 - Fields only the others have, like one-time codes, notes or site rules, are copied to the one you
   keep.
+- Websites add up. If they were saved on different pages of the same site, like
+  `signin.aws.amazon.com` and `console.aws.amazon.com`, the one you keep lists them all, so autofill
+  still offers it on each.
+- Notes add up too. If both have notes, the others' notes are added below yours, marked with the
+  name they came from.
 - If their passwords differ, the others' passwords are kept in the survivor's **earlier passwords**.
   Open the secret and choose **Show earlier passwords** to see or copy them.
 - Agent, app, headless and sandbox rules that named the others now point to the one you keep.

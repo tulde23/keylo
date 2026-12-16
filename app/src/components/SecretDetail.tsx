@@ -827,6 +827,7 @@ function CommandBox({ secret, inherited, run, onChanged }: { secret: Secret; inh
         hints={[leaf(secret.name), secret.name, secret.category ?? "", secret.type ?? ""]}
         existing={[...rules, ...fromFolder]}
         valuesOf={(s) => s.commands ?? []}
+        programs
         onAdd={(cmds) => apply([...rules, ...cmds.filter((c) => !rules.some((r) => r.toLowerCase() === c.toLowerCase()))])}
       />
       {adding && (

@@ -130,11 +130,16 @@ The app runs with its key in `KEYLO_ACCESS_KEY`, its name in `KEYLO_APP`, and th
 | --- | --- | --- |
 | A one-time code | `keylo otp brokers/etrade` | Only the 6-digit code |
 | A password or other field | `keylo get brokers/etrade:password` | Yes |
+| Several values at once | `keylo get apple/key apple/key-id apple/issuer --json` | Yes, as one JSON object |
 | To hand a secret to another program | `keylo run --env TOKEN=api-key -- tool` | No, the other program gets it |
 | An API call | `keylo call POST https://api.example.com/orders --auth api-key --body '{...}'` | No, Keylo makes the call |
 
 Prefer `keylo call` when the service has an API. The app gets the response, and the secret never
 enters the app at all.
+
+When the app needs several values together, like a build that signs with a key, its ID and its
+issuer, read them in one `keylo get … --json`. That's one approval for all of them, not one each,
+which matters most when the app wasn't started through Keylo and every read asks.
 
 While Keylo is unlocked, the app gets the secrets you gave it without asking you. If Keylo is
 locked (you locked it, your screen locked, the session ran out, or you quit Keylo), the next request

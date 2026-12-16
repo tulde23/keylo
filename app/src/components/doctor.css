@@ -103,3 +103,18 @@
 .doctor-website-row .doctor-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .doctor-website-input { flex: 0 1 260px; display: flex; align-items: center; gap: 6px; color: var(--muted); }
 .doctor-website-input input { flex: 1; min-width: 0; }
+
+/* combine preview */
+.doctor-preview { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); }
+.doctor-preview-table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 4px 0 8px; }
+.doctor-preview-table th { text-align: left; font-weight: 600; color: var(--muted); padding: 5px 10px 5px 0; vertical-align: top; width: 9.5em; }
+.doctor-preview-table td { padding: 5px 6px; vertical-align: top; overflow-wrap: anywhere; }
+.doctor-preview-table tr.changed td { background: color-mix(in srgb, #c58a1a 11%, transparent); border-radius: 4px; }
+.doctor-preview-notes { white-space: pre-wrap; }
+.doctor-actions .button svg { vertical-align: -2px; margin-right: 2px; }
+
+/* a group of more than three opens as a wide dialog */
+.modal-wide:has(.doctor-modal) { width: min(1100px, 96vw); }
+.doctor-modal { display: flex; flex-direction: column; gap: 16px; }
+.doctor-modal > .doctor-chip { align-self: flex-start; }
+.doctor-modal .doctor-compare th, .doctor-modal .doctor-compare td { min-width: 150px; }

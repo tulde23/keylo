@@ -477,6 +477,18 @@ export interface ProgramIcon {
 /** An app from the system's list of installed apps. */
 export interface InstalledApp { name: string; program: string; publisher?: string }
 
+/** A program on this computer, offered as a command rule. */
+export interface LocalProgram {
+  /** The rule that allows it ("fastlane"): rules match a program by its name. */
+  rule: string;
+  path: string;
+  /** An app's own name ("Fluxon"), for apps in Keylo and installed apps. */
+  label?: string | null;
+  source: "app" | "installed" | "path";
+  /** A shell or interpreter: allowing it allows every script it runs. */
+  runsAny: boolean;
+}
+
 export interface AppInput {
   id: string | null;
   name: string;
@@ -874,6 +886,21 @@ export interface NoWebsite {
 export interface SearchResult {
   names: string[];
   didYouMean: string | null;
+}
+
+/** What combining would leave (nothing changed). Secret fields carry no value. */
+export interface MergePreview {
+  keeper: string;
+  removed: string[];
+  fields: { label: string; value?: string | null; secret: boolean; changed: boolean }[];
+  notes?: string | null;
+  copied: string[];
+  /** Where each earlier password comes from. */
+  earlierFrom: string[];
+  siteRules: string[];
+  commandRules: string[];
+  appOnly: boolean;
+  warnings: string[];
 }
 
 export interface MergeOutcome {
@@ -1408,6 +1435,7 @@ export const api = {
   launchApp: (id: string) => invoke<void>("launch_app", { id }),
   appIcon: (id: string) => invoke<ProgramIcon | null>("app_icon", { id }),
   programIcon: (path: string) => invoke<ProgramIcon | null>("program_icon", { path }),
+  localPrograms: () => invoke<LocalProgram[]>("local_programs"),
   browserIcon: (id: string) => invoke<ProgramIcon | null>("browser_icon", { id }),
   /** A connected AI app's program (a client id, or "claude-code"; none: a plain key, found by name). */
   agentProgram: (id: string | null, name: string) => invoke<string | null>("agent_program", { id, name }),
@@ -1471,6 +1499,8 @@ export const api = {
   doctorScan: () => invoke<DoctorReport>("doctor_scan"),
   /** Combines `others` into `keeper`: fields copied, old passwords kept in history, rules repointed, others deleted. */
   doctorMerge: (keeper: string, others: string[]) => invoke<MergeOutcome>("doctor_merge", { keeper, others }),
+  /** What combining would leave, without changing anything. */
+  doctorMergePreview: (keeper: string, others: string[]) => invoke<MergePreview>("doctor_merge_preview", { keeper, others }),
   /** "Not duplicates" / "Leave as is": remembered for this set of secrets. */
   doctorDismiss: (names: string[]) => invoke<void>("doctor_dismiss", { names }),
   /** Removes a login's one-time code (after it's set up in an authenticator app). */

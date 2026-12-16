@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from "react";
-import { AppWindow, Bot, Box, Check, Combine, Globe, KeyRound, RefreshCw, Server, Stethoscope } from "lucide-react";
-import { api, type CodeBeside, type DoctorGroup, type DoctorReport, type DoctorUser, type NoWebsite } from "../api";
+import { AppWindow, Bot, Box, Check, Combine, Eye, Globe, KeyRound, RefreshCw, Server, Stethoscope } from "lucide-react";
+import { api, type CodeBeside, type DoctorGroup, type DoctorReport, type DoctorUser, type MergePreview, type NoWebsite } from "../api";
 import type { Run } from "../App";
 import InfoTip from "./InfoTip";
 import SlidePanel from "./SlidePanel";
@@ -446,6 +446,9 @@ function GroupPanel({ g, busy, onClose, onOpenSecret, onCombine, onDismiss, onRe
   onRename: () => void;
 }) {
   const [keeper, setKeeper] = useState(g.keeper);
+  const [preview, setPreview] = useState<MergePreview | null>(null);
+  const [previewing, setPreviewing] = useState(false);
+  const [previewError, setPreviewError] = useState("");
   const apart = g.section === "apart";
   const others = g.members.filter((m) => m.name !== keeper).map((m) => m.name);
   const otherText = others.length === 1 ? others[0] : `${others.slice(0, -1).join(", ")} and ${others[others.length - 1]}`;
@@ -460,12 +463,23 @@ function GroupPanel({ g, busy, onClose, onOpenSecret, onCombine, onDismiss, onRe
         ...(!keeperIsLink ? ["Fields only the other has (like 2FA codes) are copied over."] : []),
         `Agent, app and sync rules that named ${others.length === 1 ? "it" : "them"} now point to ${keeper}.`,
       ];
+  // A preview is for one choice of keeper: picking another clears it.
+  useEffect(() => { setPreview(null); setPreviewError(""); }, [keeper]);
+  const showPreview = async () => {
+    setPreviewing(true);
+    setPreviewError("");
+    try {
+      setPreview(await api.doctorMergePreview(keeper, others));
+    } catch (e) {
+      setPreviewError(String(e));
+    } finally {
+      setPreviewing(false);
+    }
+  };
   const action = apart ? "Rename both" : keeperIsLink && g.kind === "linkCopy" ? "Use the link only" : `Combine into ${keeper}`;
 
-  return (
-    <SlidePanel label={namesOf(g)} onClose={onClose} title={namesOf(g)}
-      icon={<span className={`doctor-panel-icon ${g.section}`} aria-hidden><Stethoscope size={18} /></span>}
-      status={<span className={`doctor-chip ${g.section}`}>{tagOf(g)}</span>}>
+  const body = (
+    <>
       <div>
         <div className="apps-info-label">Why Keylo matched them</div>
         <p className="small-text">{g.detail}</p>
@@ -513,8 +527,15 @@ function GroupPanel({ g, busy, onClose, onOpenSecret, onCombine, onDismiss, onRe
           <button className="button primary" disabled={busy || (apart && g.renames.length === 0)} onClick={() => (apart ? onRename() : onCombine(keeper))}>
             {busy ? "Working…" : action}
           </button>
+          {!apart && (
+            <button className="button" disabled={busy || previewing} onClick={() => (preview ? setPreview(null) : showPreview())}>
+              <Eye size={15} /> {previewing ? "Working it out…" : preview ? "Hide preview" : "Preview"}
+            </button>
+          )}
           <button className="button" disabled={busy} onClick={onDismiss}>{apart ? "Leave as is" : "Not duplicates"}</button>
         </div>
+        {previewError && <p className="small-text error-text">{previewError}</p>}
+        {preview && <PreviewView p={preview} />}
       </div>
 
       {g.users.length > 0 && (
@@ -531,6 +552,64 @@ function GroupPanel({ g, busy, onClose, onOpenSecret, onCombine, onDismiss, onRe
           </ul>
         </div>
       )}
+    </>
+  );
+  // More than three side by side is too tight for the docked panel: a wide dialog instead.
+  if (g.members.length > 3) {
+    return (
+      <Modal title={namesOf(g)} onClose={onClose} wide>
+        <div className="doctor-modal">
+          <span className={`doctor-chip ${g.section}`}>{tagOf(g)}</span>
+          {body}
+        </div>
+      </Modal>
+    );
+  }
+  return (
+    <SlidePanel label={namesOf(g)} onClose={onClose} title={namesOf(g)}
+      icon={<span className={`doctor-panel-icon ${g.section}`} aria-hidden><Stethoscope size={18} /></span>}
+      status={<span className={`doctor-chip ${g.section}`}>{tagOf(g)}</span>}>
+      {body}
     </SlidePanel>
+  );
+}
+
+/** What combining would leave: the kept secret's fields afterwards (secret ones never shown). */
+function PreviewView({ p }: { p: MergePreview }) {
+  const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+  return (
+    <div className="doctor-preview" aria-label="Preview of the result">
+      <div className="apps-info-label">{p.keeper} afterwards</div>
+      <table className="doctor-preview-table">
+        <tbody>
+          {p.fields.map((f) => (
+            <tr key={f.label} className={f.changed ? "changed" : undefined}>
+              <th scope="row">{f.label}</th>
+              <td>
+                {f.secret ? <span className="muted">Hidden{f.changed ? " · added from the other" : ""}</span>
+                  : (f.value ?? "").split("\n").map((line, i) => <div key={i} className={f.label === "Website" ? "mono" : undefined}>{line}</div>)}
+              </td>
+            </tr>
+          ))}
+          {p.notes && (
+            <tr className={p.copied.includes("Notes") ? "changed" : undefined}>
+              <th scope="row">Notes</th>
+              <td className="doctor-preview-notes">{p.notes}</td>
+            </tr>
+          )}
+          {p.earlierFrom.length > 0 && (
+            <tr className="changed">
+              <th scope="row">Earlier passwords</th>
+              <td>{count(p.earlierFrom.length, "password")} kept, from {[...new Set(p.earlierFrom)].join(", ")}</td>
+            </tr>
+          )}
+          {p.siteRules.length > 0 && <tr><th scope="row">Site rules</th><td className="mono">{p.siteRules.join(", ")}</td></tr>}
+          {p.commandRules.length > 0 && <tr><th scope="row">Command rules</th><td className="mono">{p.commandRules.join(", ")}</td></tr>}
+          {p.appOnly && <tr><th scope="row">Access</th><td>Keylo app only</td></tr>}
+        </tbody>
+      </table>
+      <p className="muted small-text"><span className="doctor-differs-dot" aria-hidden /> Changes · Deleted: {p.removed.join(", ")}</p>
+      {p.warnings.map((w) => <p key={w} className="small-text warn-text">{w}</p>)}
+    </div>
   );
 }

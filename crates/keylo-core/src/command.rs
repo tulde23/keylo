@@ -516,9 +516,102 @@ pub fn describe(rules: &[String]) -> String {
     rules.join(", ")
 }
 
+/// The rule that names a program (its base name, lower-cased, without `.exe` and the like): what
+/// a command allowlist matches it by.
+pub fn rule_for(program: &str) -> String {
+    program_key(program.trim())
+}
+
+/// Programs that run whatever script or command they're given (shells, interpreters, package
+/// runners). Allowing one allows every script it can run, not one tool.
+const RUNS_ANY: &[&str] = &[
+    "bash", "sh", "zsh", "fish", "dash", "ksh", "cmd", "powershell", "pwsh", "wsl", "node", "nodejs", "deno",
+    "bun", "npx", "npm", "pnpm", "yarn", "python", "python3", "pythonw", "py", "ruby", "perl", "php", "java",
+    "osascript", "env", "sudo", "doas", "xargs", "wscript", "cscript", "mshta", "rundll32", "uv", "uvx",
+];
+
+/// Whether a program runs any script it's given, so allowing it allows more than one tool.
+pub fn runs_any_script(program: &str) -> bool {
+    let key = rule_for(program);
+    RUNS_ANY.contains(&key.as_str()) || key.strip_prefix("python").is_some_and(|v| v.chars().all(|c| c.is_ascii_digit() || c == '.'))
+}
+
+/// The programs on `path` (a PATH-style list), one per rule in search order: the first found is the
+/// one a bare name runs. On Windows only `.exe`, `.cmd`, `.bat` and `.com` files count; elsewhere,
+/// files with an execute bit.
+pub fn path_programs(path: &std::ffi::OsStr) -> Vec<(String, std::path::PathBuf)> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for dir in std::env::split_paths(path) {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        let mut found: Vec<std::path::PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| is_program(p)).collect();
+        found.sort();
+        for p in found {
+            let rule = rule_for(&p.to_string_lossy());
+            if !rule.is_empty() && seen.insert(rule.clone()) {
+                out.push((rule, p));
+            }
+        }
+    }
+    out
+}
+
+fn is_program(p: &std::path::Path) -> bool {
+    let Ok(meta) = std::fs::metadata(p) else { return false };
+    if !meta.is_file() {
+        return false;
+    }
+    if cfg!(windows) {
+        let ext = p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+        return matches!(ext.as_str(), "exe" | "cmd" | "bat" | "com");
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rules_for_programs_and_scripts_that_run_anything() {
+        assert_eq!(rule_for(r"C:\Tools\FastLane.EXE"), "fastlane");
+        assert_eq!(rule_for("/usr/local/bin/eas"), "eas");
+        assert!(runs_any_script(r"C:\Program Files\nodejs\node.exe"));
+        assert!(runs_any_script("python3.12"));
+        assert!(runs_any_script("pwsh"));
+        assert!(!runs_any_script("aws"));
+        assert!(!runs_any_script("pythonista"));
+    }
+
+    #[test]
+    fn path_programs_takes_the_first_of_each_name() {
+        let root = std::env::temp_dir().join(format!("keylo-path-programs-{}", std::process::id()));
+        let (a, b) = (root.join("a"), root.join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        let ext = if cfg!(windows) { ".exe" } else { "" };
+        for f in [a.join(format!("tool{ext}")), b.join(format!("Tool{ext}")), b.join(format!("other{ext}"))] {
+            std::fs::write(&f, b"x").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        }
+        std::fs::write(b.join("notes.txt"), b"x").unwrap();
+        let path = std::env::join_paths([&a, &b]).unwrap();
+        let found = path_programs(&path);
+        let names: Vec<&str> = found.iter().map(|(r, _)| r.as_str()).collect();
+        assert_eq!(names, ["tool", "other"]);
+        assert!(found[0].1.starts_with(&a));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     fn p(rules: &[&str]) -> Vec<String> {
         rules.iter().map(|s| s.to_string()).collect()

@@ -149,6 +149,57 @@ pub async fn installed_apps(state: State<'_, AppState>) -> Res<Vec<InstalledApp>
     tauri::async_runtime::spawn_blocking(os_apps::installed).await.map_err(|e| e.to_string())
 }
 
+/// A program on this computer, offered as a command rule (Command control's picker).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalProgram {
+    /// The rule that allows it ("fastlane"): its base name, which is what rules match.
+    rule: String,
+    /// Where it is, for its icon and for people to see which program the name finds.
+    path: String,
+    /// An app's own name ("Fluxon"), for apps in Keylo → Apps and installed apps.
+    label: Option<String>,
+    /// "app" (in Keylo → Apps), "installed" (the system's list) or "path" (on PATH).
+    source: &'static str,
+    /// It runs any script it's given (a shell, `node`, `python`): allowing it allows them all.
+    runs_any: bool,
+}
+
+/// The programs on this computer, for the command picker: your apps in Keylo → Apps first, then
+/// installed apps, then everything on PATH. One entry per rule, as a rule matches by name.
+#[tauri::command]
+pub async fn local_programs(state: State<'_, AppState>) -> Res<Vec<LocalProgram>> {
+    require_unlocked(&state)?;
+    let config = KeyloConfig::load().map_err(err)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        use keylo_core::command::{path_programs, rule_for, runs_any_script};
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        let mut add = |path: String, label: Option<String>, source: &'static str| {
+            let rule = rule_for(&path);
+            if !rule.is_empty() && seen.insert(rule.clone()) {
+                out.push(LocalProgram { runs_any: runs_any_script(&rule), rule, path, label, source });
+            }
+        };
+        for a in &config.apps {
+            add(a.program.clone(), Some(a.name.clone()), "app");
+        }
+        for a in os_apps::installed() {
+            if Path::new(&a.program).is_file() {
+                add(a.program, Some(a.name), "installed");
+            }
+        }
+        if let Some(path) = std::env::var_os("PATH") {
+            for (_, p) in path_programs(&path) {
+                add(p.to_string_lossy().into_owned(), None, "path");
+            }
+        }
+        out
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 /// A program file, for an app that isn't in the list.
 #[tauri::command]
 pub async fn pick_program(window: WebviewWindow) -> Res<Option<String>> {

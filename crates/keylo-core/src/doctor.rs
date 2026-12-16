@@ -771,10 +771,25 @@ pub fn merge_needs_approval(dir: &Path, others: &[String]) -> bool {
         || others.iter().any(|o| crate::policy::secret_policies_in(dir).0.contains_key(&o.to_lowercase()))
 }
 
-/// Combines `others` into `keeper` (see the module docs). Asks for the approval signed changes need
-/// when it isn't live already. Stops before changing anything if a secret is missing, or if a
-/// differing value couldn't be kept (a plain secret has no history).
-pub fn merge(store: &SecretStore, types: &SecretTypeCatalog, dir: &Path, keeper: &str, others: &[String]) -> Result<MergeOutcome> {
+/// What combining would write: worked out in full before anything changes, for [`merge`] and for
+/// [`merge_preview`].
+struct Plan {
+    kept: crate::secrets::Secret,
+    keeper: String,
+    keeper_linked: bool,
+    kt: Option<SecretTypeDefinition>,
+    gone: Vec<crate::secrets::Secret>,
+    fields: BTreeMap<String, String>,
+    notes: Option<String>,
+    egress: Vec<String>,
+    commands: Vec<String>,
+    visibility: Option<String>,
+    history: Vec<crate::history::Entry>,
+    changed: bool,
+    outcome: MergeOutcome,
+}
+
+fn plan(store: &SecretStore, types: &SecretTypeCatalog, dir: &Path, keeper: &str, others: &[String]) -> Result<Plan> {
     let mut seen: Vec<String> = vec![keeper.trim().to_lowercase()];
     let others: Vec<String> = others
         .iter()
@@ -797,10 +812,6 @@ pub fn merge(store: &SecretStore, types: &SecretTypeCatalog, dir: &Path, keeper:
     let mut gone = Vec::new();
     for o in &others {
         gone.push(store.get(o)?);
-    }
-
-    if crate::policy::enabled_in(dir) && merge_needs_approval(dir, &others) {
-        crate::policy::ensure_approved(&format!("combining {} secret{} into '{keeper}'", others.len(), if others.len() == 1 { "" } else { "s" }))?;
     }
 
     let mut outcome = MergeOutcome { keeper: keeper.clone(), ..Default::default() };
@@ -833,6 +844,24 @@ pub fn merge(store: &SecretStore, types: &SecretTypeCatalog, dir: &Path, keeper:
                 if k.id.eq_ignore_ascii_case(&t.id) {
                     for f in &k.fields {
                         let Some(v) = theirs.get(&f.id).filter(|v| !v.is_empty()) else { continue };
+                        // Websites add up: the keeper lists every address any of them was used on.
+                        if f.kind == FieldKind::Url {
+                            if let Some(mine) = fields.get(&f.id).filter(|m| !m.is_empty()) {
+                                let mut list: Vec<String> = types::addresses(mine).into_iter().map(str::to_string).collect();
+                                let before = list.len();
+                                for a in types::addresses(v) {
+                                    if !list.iter().any(|x| eq_ic(x, a)) {
+                                        list.push(a.to_string());
+                                    }
+                                }
+                                if list.len() > before {
+                                    fields.insert(f.id.clone(), list.join("\n"));
+                                    copy(&f.label, &mut outcome);
+                                    changed = true;
+                                }
+                                continue;
+                            }
+                        }
                         match fields.get(&f.id).filter(|m| !m.is_empty()) {
                             None if separate && f.kind == FieldKind::Totp && k.fields.iter().any(|p| p.kind == FieldKind::Password) => {
                                 outcome.warnings.push(format!(
@@ -879,10 +908,19 @@ pub fn merge(store: &SecretStore, types: &SecretTypeCatalog, dir: &Path, keeper:
                 }
             }
         }
-        if notes.is_none() && o.info.notes.is_some() {
-            notes = o.info.notes.clone();
-            copy("Notes", &mut outcome);
-            changed = true;
+        // Notes add up too: differing notes are kept under the keeper's, marked with where they came from.
+        match (notes.as_deref().map(str::trim).filter(|n| !n.is_empty()), o.info.notes.as_deref().map(str::trim).filter(|n| !n.is_empty())) {
+            (None, Some(_)) => {
+                notes = o.info.notes.clone();
+                copy("Notes", &mut outcome);
+                changed = true;
+            }
+            (Some(mine), Some(theirs)) if !mine.contains(theirs) => {
+                notes = Some(format!("{mine}\n\nFrom '{}':\n{theirs}", o.info.name));
+                copy("Notes", &mut outcome);
+                changed = true;
+            }
+            _ => {}
         }
         if egress.is_empty() && !o.info.egress.is_empty() && !o.info.policy_tampered {
             egress = o.info.egress.clone();
@@ -899,6 +937,88 @@ pub fn merge(store: &SecretStore, types: &SecretTypeCatalog, dir: &Path, keeper:
             visibility = Some(crate::visibility::APP.to_string());
             changed = true;
         }
+    }
+
+    Ok(Plan { kept, keeper, keeper_linked, kt, gone, fields, notes, egress, commands, visibility, history, changed, outcome })
+}
+
+/// What combining would leave, without changing anything: the keeper's fields afterwards (secret
+/// ones only named, never shown), its notes, and what was copied or kept from the others.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergePreview {
+    pub keeper: String,
+    pub removed: Vec<String>,
+    /// The keeper's fields afterwards, in the type's order.
+    pub fields: Vec<PreviewField>,
+    pub notes: Option<String>,
+    /// Field labels that come from the others.
+    pub copied: Vec<String>,
+    /// The others' differing passwords that become the keeper's earlier passwords: where each is from.
+    pub earlier_from: Vec<String>,
+    pub site_rules: Vec<String>,
+    pub command_rules: Vec<String>,
+    pub app_only: bool,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewField {
+    pub label: String,
+    /// The value for a field that isn't secret (a username, websites one per line); None for a secret one.
+    pub value: Option<String>,
+    pub secret: bool,
+    /// It changes: copied or added to from the others.
+    pub changed: bool,
+}
+
+/// Works out what [`merge`] would do, and changes nothing.
+pub fn merge_preview(store: &SecretStore, types: &SecretTypeCatalog, dir: &Path, keeper: &str, others: &[String]) -> Result<MergePreview> {
+    let p = plan(store, types, dir, keeper, others)?;
+    let before: BTreeMap<String, String> = match &p.kt {
+        Some(t) if !p.keeper_linked => types::read_fields(t, &p.kept.info, &p.kept.value, false),
+        _ => BTreeMap::new(),
+    };
+    let fields = match &p.kt {
+        Some(t) if !p.keeper_linked => t
+            .fields
+            .iter()
+            .filter_map(|f| {
+                let v = p.fields.get(&f.id).filter(|v| !v.is_empty())?;
+                Some(PreviewField {
+                    label: f.label.clone(),
+                    value: (!f.is_secret()).then(|| v.clone()),
+                    secret: f.is_secret(),
+                    changed: before.get(&f.id) != Some(v),
+                })
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    Ok(MergePreview {
+        keeper: p.keeper,
+        removed: p.gone.iter().map(|g| g.info.name.clone()).collect(),
+        fields,
+        notes: p.notes,
+        copied: p.outcome.copied,
+        earlier_from: p.history.iter().filter_map(|h| h.from.clone()).collect(),
+        site_rules: p.egress,
+        command_rules: p.commands,
+        app_only: p.visibility.as_deref() == Some(crate::visibility::APP),
+        warnings: p.outcome.warnings,
+    })
+}
+
+/// Combines `others` into `keeper` (see the module docs). Asks for the approval signed changes need
+/// when it isn't live already. Stops before changing anything if a secret is missing, or if a
+/// differing value couldn't be kept (a plain secret has no history).
+pub fn merge(store: &SecretStore, types: &SecretTypeCatalog, dir: &Path, keeper: &str, others: &[String]) -> Result<MergeOutcome> {
+    let Plan { kept, keeper, keeper_linked, kt, gone, fields, notes, egress, commands, visibility, mut history, changed, mut outcome } =
+        plan(store, types, dir, keeper, others)?;
+    let others: Vec<String> = gone.iter().map(|g| g.info.name.clone()).collect();
+    if crate::policy::enabled_in(dir) && merge_needs_approval(dir, &others) {
+        crate::policy::ensure_approved(&format!("combining {} secret{} into '{keeper}'", others.len(), if others.len() == 1 { "" } else { "s" }))?;
     }
 
     let _batch = crate::changes::Batch::begin(dir, AUDIT_OPERATION);

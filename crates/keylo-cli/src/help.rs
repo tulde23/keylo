@@ -35,6 +35,7 @@ const SECTIONS: &[Section] = &[
             e("folder describe", "PATH [TEXT] | --clear", "A short description of a folder (up to 280 characters), shown in the app and to agents: don't put secrets in it. Without TEXT, prints it"),
             e("types", "", "List secret types and their fields"),
             e("get", "NAME [--clip] [--out FILE] [--field F] [--both]", "Print the value (a typed secret's main field, or --field F)"),
+            e("get", "NAME NAME... --json", "Read several values with one approval (one prompt, not one each), printed as one JSON object keyed by the names as you gave them. Use name:field for a field and name@env for an environment"),
             e("otp", "NAME [--clip] | NAME --set | NAME --remove [--yes]", "A login's current two-factor code; --set stores its setup key; --remove deletes the code from the login and keeps everything else (set it up in your authenticator app first). With keep-codes-separate on, --set is refused for a login that has a password. An agent gets a code only if its key allows that login's code by name, and each use asks you"),
             e("set", "NAME [--category C] [--username U] [--notes N] [--file FILE]", "Add or update (value is prompted, piped, or read from FILE)"),
             e("set", "NAME --type T [--field F=V]... [--category C] [--notes N]", "Add a typed secret (the main secret field is prompted)"),
