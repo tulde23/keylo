@@ -118,3 +118,11 @@
 .doctor-modal { display: flex; flex-direction: column; gap: 16px; }
 .doctor-modal > .doctor-chip { align-self: flex-start; }
 .doctor-modal .doctor-compare th, .doctor-modal .doctor-compare td { min-width: 150px; }
+
+/* picking whose value the kept secret gets */
+.doctor-compare td.doctor-using { box-shadow: inset 2px 0 0 var(--accent); }
+.doctor-compare td > span + .doctor-use { margin-left: 8px; }
+.doctor-use { font: inherit; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--border); background: transparent; color: var(--muted); display: inline-flex; align-items: center; gap: 3px; }
+.doctor-use:hover { color: inherit; background: var(--row-hover); }
+.doctor-use.on { border-color: var(--accent); color: var(--accent); cursor: default; }

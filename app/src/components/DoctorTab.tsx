@@ -109,11 +109,11 @@ export default function DoctorTab({ run, report, scanning, onScan, onReport, onO
     api.doctorScan().then(onReport).catch(() => {});
   };
 
-  const combine = async (g: DoctorGroup, keeper: string) => {
+  const combine = async (g: DoctorGroup, keeper: string, choices: Record<string, string> = {}) => {
     setBusy(true);
     try {
       const others = g.members.map((m) => m.name).filter((n) => n !== keeper);
-      const r = await run(() => api.doctorMerge(keeper, others));
+      const r = await run(() => api.doctorMerge(keeper, others, choices));
       if (r) {
         const extraNote = r.keptInHistory ? ` The other password is in its history.` : "";
         finish([g.id], `Combined into ${r.keeper}.${extraNote}`);
@@ -262,7 +262,7 @@ export default function DoctorTab({ run, report, scanning, onScan, onReport, onO
           </div>
           {selected && (
             <GroupPanel key={selected.id} g={selected} busy={busy} onClose={() => setOpen(null)} onOpenSecret={onOpenSecret}
-              onCombine={(k) => combine(selected, k)} onDismiss={() => dismiss(selected)} onRename={() => rename(selected)} />
+              onCombine={(k, c) => combine(selected, k, c)} onDismiss={() => dismiss(selected)} onRename={() => rename(selected)} />
           )}
           </div>
         </>
@@ -440,7 +440,7 @@ function GroupPanel({ g, busy, onClose, onOpenSecret, onCombine, onDismiss, onRe
   busy: boolean;
   onClose: () => void;
   onOpenSecret: (name: string) => void;
-  onCombine: (keeper: string) => void;
+  onCombine: (keeper: string, choices: Record<string, string>) => void;
   onDismiss: () => void;
   onRename: () => void;
 }) {
@@ -448,7 +448,11 @@ function GroupPanel({ g, busy, onClose, onOpenSecret, onCombine, onDismiss, onRe
   const [preview, setPreview] = useState<MergePreview | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [previewError, setPreviewError] = useState("");
-  const apart = g.section === "apart";
+  // Per field, whose value the kept secret takes (unset: the kept one's own).
+  const [choices, setChoices] = useState<Record<string, string>>({});
+  // Look-alikes can still be combined, if they turn out to be one account after all.
+  const [asSame, setAsSame] = useState(false);
+  const apart = g.section === "apart" && !asSame;
   const others = g.members.filter((m) => m.name !== keeper).map((m) => m.name);
   const otherText = others.length === 1 ? others[0] : `${others.slice(0, -1).join(", ")} and ${others[others.length - 1]}`;
   const valueDiffers = g.rows.some((r) => (r.label === "Password" || r.label === "Value") && r.differs);
@@ -463,12 +467,15 @@ function GroupPanel({ g, busy, onClose, onOpenSecret, onCombine, onDismiss, onRe
         `Agent, app and sync rules that named ${others.length === 1 ? "it" : "them"} now point to ${keeper}.`,
       ];
   // A preview is for one choice of keeper: picking another clears it.
-  useEffect(() => { setPreview(null); setPreviewError(""); }, [keeper]);
+  useEffect(() => { setChoices({}); }, [keeper]);
+  useEffect(() => { setPreview(null); setPreviewError(""); }, [keeper, choices]);
+  const picked = Object.fromEntries(Object.entries(choices).filter(([, from]) => from !== keeper));
+  const pick = (field: string, from: string) => setChoices((c) => ({ ...c, [field]: from }));
   const showPreview = async () => {
     setPreviewing(true);
     setPreviewError("");
     try {
-      setPreview(await api.doctorMergePreview(keeper, others));
+      setPreview(await api.doctorMergePreview(keeper, others, picked));
     } catch (e) {
       setPreviewError(String(e));
     } finally {
@@ -510,20 +517,34 @@ function GroupPanel({ g, busy, onClose, onOpenSecret, onCombine, onDismiss, onRe
               {g.rows.map((r) => (
                 <tr key={r.label} className={r.differs ? "differs" : undefined}>
                   <th scope="row">{r.label}</th>
-                  {r.values.map((v, i) => <td key={i}>{v}</td>)}
+                  {r.values.map((v, i) => {
+                    const name = g.members[i]?.name;
+                    if (apart || !r.field || !name) return <td key={i}>{v}</td>;
+                    const using = (choices[r.field] ?? keeper) === name;
+                    return (
+                      <td key={i} className={using ? "doctor-using" : undefined}>
+                        <span>{v}</span>
+                        <button type="button" className={`doctor-use${using ? " on" : ""}`} aria-pressed={using}
+                          title={using ? `${keeper} gets this ${r.label.toLowerCase()}` : `Give ${keeper} this ${r.label.toLowerCase()}`}
+                          onClick={() => pick(r.field!, name)}>
+                          {using ? <><Check size={12} /> Using</> : "Use this"}
+                        </button>
+                      </td>
+                    );
+                  })}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        <p className="muted small-text doctor-legend"><span className="doctor-differs-dot" aria-hidden /> Differs · Values stay hidden: Keylo compares them without showing them.</p>
+        <p className="muted small-text doctor-legend"><span className="doctor-differs-dot" aria-hidden /> Differs · Values stay hidden: Keylo compares them without showing them.{!apart && g.rows.some((r) => r.field) && " Use this picks whose value the one you keep gets; a password it replaces is kept in its earlier passwords."}</p>
       </div>
 
       <div className={`doctor-plan ${apart ? "apart" : ""}`}>
         <div className="apps-info-label">{apart ? "What Keylo suggests" : "If you combine them"}</div>
         <ul>{plan.map((p) => <li key={p}>{p}</li>)}</ul>
         <div className="doctor-actions">
-          <button className="button primary" disabled={busy || (apart && g.renames.length === 0)} onClick={() => (apart ? onRename() : onCombine(keeper))}>
+          <button className="button primary" disabled={busy || (apart && g.renames.length === 0)} onClick={() => (apart ? onRename() : onCombine(keeper, picked))}>
             {busy ? "Working…" : action}
           </button>
           {!apart && (
@@ -531,7 +552,12 @@ function GroupPanel({ g, busy, onClose, onOpenSecret, onCombine, onDismiss, onRe
               <Eye size={15} /> {previewing ? "Working it out…" : preview ? "Hide preview" : "Preview"}
             </button>
           )}
-          <button className="button" disabled={busy} onClick={onDismiss}>{apart ? "Leave as is" : "Not duplicates"}</button>
+          {g.section === "apart" && (
+            <button className="button" disabled={busy} onClick={() => setAsSame(!asSame)}>
+              {asSame ? "Back to renaming" : "They're one account: combine"}
+            </button>
+          )}
+          <button className="button" disabled={busy} onClick={onDismiss}>{apart || asSame ? "Leave as is" : "Not duplicates"}</button>
         </div>
         {previewError && <p className="small-text error-text">{previewError}</p>}
         {preview && <PreviewView p={preview} />}

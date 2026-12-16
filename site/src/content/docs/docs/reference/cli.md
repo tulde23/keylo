@@ -73,6 +73,14 @@ keylo get NAME [--clip] [--out FILE] [--field F] [--both]
 
 Print the value (a typed secret's main field, or --field F)
 
+### `keylo get`
+
+```
+keylo get NAME NAME... --json
+```
+
+Read several values with one approval (one prompt, not one each), printed as one JSON object keyed by the names as you gave them. Use name:field for a field and name@env for an environment
+
 ### `keylo otp`
 
 ```

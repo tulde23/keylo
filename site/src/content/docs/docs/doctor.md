@@ -13,7 +13,9 @@ choose **Check for duplicates**.
 Doctor never goes by name alone:
 
 - **Logins** match when they're for the same site and the same username. `www.github.com` and
-  `github.com/login` count as the same site. Case and spaces in the username don't matter.
+  `github.com/login` count as the same site. Case and spaces in the username don't matter. A login
+  saved with no username matches the site's account when there's only one, since it's most likely
+  that account.
 - **Other secrets**, like API keys and tokens, match when their values are the same.
 - **A saved copy of a link** is a secret saved in Keylo with the same name as a
   [linked secret](/docs/linked-vaults/). Keylo doesn't open the other vault to compare them, so it
@@ -93,6 +95,11 @@ You'll see why Keylo matched them, the secrets side by side
 sandboxes. Pick the one to keep, then:
 
 - **Combine** keeps the one you picked and deletes the others.
+- Where they differ, like the username or the password, click **Use this** under the one whose
+  value you want. The one you keep gets it, and a password it replaces goes to its earlier
+  passwords.
+- For look-alikes Keylo thinks are different accounts, **They're one account: combine** lets you
+  combine them anyway.
 - **Preview** shows what the one you keep will look like afterwards, before anything changes: its
   username, every website, notes, rules, and which earlier passwords it keeps. What changes is
   highlighted. Passwords and codes stay hidden.

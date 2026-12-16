@@ -814,6 +814,8 @@ export interface DoctorRow {
   /** One per member, in member order: never a value, only "Same", "Different", "Changed <date>"… */
   values: string[];
   differs: boolean;
+  /** A field the person can pick per secret when combining ("username", "password"). */
+  field?: string;
 }
 
 export interface DoctorUser {
@@ -1498,9 +1500,9 @@ export const api = {
   /** Doctor: duplicates and stale copies. Reads every value to compare (one identity check). */
   doctorScan: () => invoke<DoctorReport>("doctor_scan"),
   /** Combines `others` into `keeper`: fields copied, old passwords kept in history, rules repointed, others deleted. */
-  doctorMerge: (keeper: string, others: string[]) => invoke<MergeOutcome>("doctor_merge", { keeper, others }),
+  doctorMerge: (keeper: string, others: string[], choices?: Record<string, string>) => invoke<MergeOutcome>("doctor_merge", { keeper, others, choices: choices ?? null }),
   /** What combining would leave, without changing anything. */
-  doctorMergePreview: (keeper: string, others: string[]) => invoke<MergePreview>("doctor_merge_preview", { keeper, others }),
+  doctorMergePreview: (keeper: string, others: string[], choices?: Record<string, string>) => invoke<MergePreview>("doctor_merge_preview", { keeper, others, choices: choices ?? null }),
   /** "Not duplicates" / "Leave as is": remembered for this set of secrets. */
   doctorDismiss: (names: string[]) => invoke<void>("doctor_dismiss", { names }),
   /** Removes a login's one-time code (after it's set up in an authenticator app). */
