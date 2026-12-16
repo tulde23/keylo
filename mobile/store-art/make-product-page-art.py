@@ -179,8 +179,8 @@ body += f'''<div style="position:absolute;left:{SX + SW*0.03}px;top:{SY}px;width
   <div style="font-size:{fs*0.4}px;line-height:1.4;color:#B7B0CC;margin-top:{fs*0.4}px">
     No account. No Keylo server. No tracking. Your passwords are encrypted on your devices, and anyone can read the code.</div>
 </div>'''
-flank_l = ['iphone-3-passwords.png', 'iphone-5-profile.png', 'iphone-6-lock.png']
-flank_r = ['iphone-4-folders.png', 'iphone-1-list.png', 'iphone-6-lock.png']
+flank_l = ['iphone-3-passwords.png', 'iphone-5-profile.png', 'iphone-1-list.png']
+flank_r = ['iphone-4-folders.png', 'iphone-1-list.png', 'iphone-3-passwords.png']
 fp = SH * 0.80; fw = fp * PHONE_A; gap = fw * 0.25; fy = SY + (SH - dh) / 2 + dh - fp
 for i, f in enumerate(flank_l):
     body += device(newp / f, SX - (i + 1) * (fw + gap), fy, fp, PHONE_A, True, f'opacity:{max(0.12, 0.42 - i*0.12)}')
