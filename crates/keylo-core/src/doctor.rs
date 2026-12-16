@@ -624,11 +624,11 @@ fn explain(kind: Kind, fs: &[&Facts], members: &[Member]) -> (String, String) {
         Kind::Same => match &login {
             Some(l) => (
                 "Same site and username, same password.".into(),
-                format!("They're all logins for {}, with the same password. Nothing is lost by combining them.", who(l)),
+                format!("They're all logins for {}, with the same password. Combining keeps it and deletes the extra names.", who(l)),
             ),
             None => (
                 format!("The same value, saved {} times.", members.len()),
-                "The values are identical (Keylo compared them without showing them). Nothing is lost by combining them.".into(),
+                "The values are identical (Keylo compared them without showing them). Combining keeps the value and deletes the extra names.".into(),
             ),
         },
         Kind::Newer => {

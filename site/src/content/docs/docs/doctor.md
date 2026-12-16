@@ -75,7 +75,7 @@ because it reads every value.
 
 | Group | What it means |
 |---|---|
-| Safe to combine | Same login with the same password, or the same value. Nothing is lost by combining them. |
+| Safe to combine | Same login with the same password, or the same value. Combining keeps the value and deletes the extra names. |
 | Worth a look | Same login, but the passwords differ, so one may be out of date. Or a saved copy of a link. |
 | Keep apart | They look alike, but they're different accounts, like two Slack logins for different workspaces. |
 
@@ -113,8 +113,21 @@ sandboxes. Pick the one to keep, then:
 - For look-alikes, **Rename both** gives them clearer names, like "Slack (acme)" and "Slack
   (friends)". Their rules follow the new names. **Leave as is** stops Doctor suggesting them.
 
-**Combine the safe ones** at the top combines every safe group at once. Each keeps its suggested
-secret: the one most rules use, then the one used most, then the newest.
+### Combine the safe ones together
+
+**Review the safe ones** lists every safe group before anything changes, with the name each one
+keeps and the names it deletes. Untick any group to leave it alone, then choose **Combine**. It works
+the same on your computer, phone and tablet.
+
+- Groups in one folder start ticked.
+- Groups across different folders start unticked. The same value in two folders is often on purpose,
+  such as one for each app. Tick them if you're sure.
+- Each group keeps its suggested secret: the one most rules use, then the one used most, then the
+  newest. To keep a different one, open that group from the list instead.
+
+A script that asks for a deleted name stops finding it, so check the names first.
+
+### What combining does
 
 When you combine:
 

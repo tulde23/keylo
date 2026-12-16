@@ -8,7 +8,7 @@ import "./doctor.css";
 
 const SECTIONS: { id: DoctorGroup["section"]; title: string; chip: string; text: string }[] = [
   { id: "safe", title: "Safe to combine", chip: "Exact matches",
-    text: "Same site and username with the same password, or the same value. Nothing is lost by combining them." },
+    text: "Same site and username with the same password, or the same value. Combining keeps the value and deletes the extra names." },
   { id: "check", title: "Worth a look", chip: "You choose",
     text: "Likely the same thing, but the passwords differ or one is a link. Check which to keep." },
   { id: "apart", title: "Keep apart", chip: "Not duplicates",
@@ -35,6 +35,12 @@ function sepOf(g: DoctorGroup): { mark: string; label: string } {
   if (g.section === "apart") return { mark: "≠", label: "is a different account from" };
   if (g.kind === "same") return { mark: "=", label: "has the same value as" };
   return { mark: "≈", label: "is a copy of" };
+}
+
+/** Whether a group's secrets are in different folders: a folder often says which app a secret is for,
+ *  so the same value in two folders can be meant. */
+function acrossFolders(g: DoctorGroup): boolean {
+  return new Set(g.members.map((m) => (m.folder ?? "").toLowerCase())).size > 1;
 }
 
 /** A row's names as chips, the folder dimmed and the secret's own name bold, so look-alikes stand apart. */
@@ -85,6 +91,7 @@ export default function DoctorTab({ run, report, scanning, onScan, onReport, onO
   const toast = useToast();
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const t = window.setInterval(() => setNow(Date.now()), 30_000);
@@ -123,8 +130,8 @@ export default function DoctorTab({ run, report, scanning, onScan, onReport, onO
     }
   };
 
-  const combineSafe = async () => {
-    const safe = groups.filter((g) => g.section === "safe");
+  // Only the groups ticked in the review, each into its suggested secret.
+  const combineSafe = async (safe: DoctorGroup[]) => {
     setBusy(true);
     const done: string[] = [];
     try {
@@ -137,7 +144,11 @@ export default function DoctorTab({ run, report, scanning, onScan, onReport, onO
     } finally {
       setBusy(false);
     }
-    if (done.length) finish(done, `Combined ${done.length} group${done.length === 1 ? "" : "s"}. Their rules moved with them.`);
+    if (done.length) {
+      setReviewing(false);
+      const count = done.length < safe.length ? `${done.length} of ${safe.length} groups` : `${done.length} group${done.length === 1 ? "" : "s"}`;
+      finish(done, `Combined ${count}. Their rules moved with them.`);
+    }
   };
 
   const dismiss = async (g: DoctorGroup) => {
@@ -214,8 +225,8 @@ export default function DoctorTab({ run, report, scanning, onScan, onReport, onO
               <div className="doctor-stat apart"><strong>{stat.apart}</strong><span>Keep apart</span></div>
             </div>
             {stat.safe > 0 && (
-              <button className="button primary doctor-combine-all" disabled={busy} onClick={combineSafe}>
-                <Combine size={16} /> Combine the {stat.safe} safe one{stat.safe === 1 ? "" : "s"}
+              <button className="button primary doctor-combine-all" disabled={busy} onClick={() => setReviewing(true)}>
+                <Combine size={16} /> Review the {stat.safe} safe one{stat.safe === 1 ? "" : "s"}
               </button>
             )}
           </section>
@@ -284,9 +295,83 @@ export default function DoctorTab({ run, report, scanning, onScan, onReport, onO
               onCombine={(k, c) => combine(selected, k, c)} onRenameOne={renameOne} onDismiss={() => dismiss(selected)} onRename={() => rename(selected)} />
           )}
           </div>
+          {reviewing && (
+            <BatchReview groups={groups.filter((g) => g.section === "safe")} busy={busy}
+              onClose={() => setReviewing(false)} onCombine={combineSafe} />
+          )}
         </>
       )}
     </main>
+  );
+}
+
+/**
+ * The safe groups, listed before any is combined: what each keeps and what it deletes, with a tick
+ * per group. Groups across folders start unticked, since a name in another folder may be one an app
+ * or script asks for.
+ */
+function BatchReview({ groups, busy, onClose, onCombine }: {
+  groups: DoctorGroup[];
+  busy: boolean;
+  onClose: () => void;
+  onCombine: (groups: DoctorGroup[]) => void;
+}) {
+  const near = groups.filter((g) => !acrossFolders(g));
+  const across = groups.filter(acrossFolders);
+  const [ticked, setTicked] = useState(() => new Set(near.map((g) => g.id)));
+  const toggle = (id: string) => setTicked((t) => {
+    const next = new Set(t);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  });
+  const chosen = groups.filter((g) => ticked.has(g.id));
+  const gone = chosen.reduce((n, g) => n + g.members.length - 1, 0);
+  const list = (items: DoctorGroup[]) => (
+    <ul className="doctor-list">
+      {items.map((g) => (
+        <li key={g.id}>
+          <label className="doctor-batch-row">
+            <input type="checkbox" checked={ticked.has(g.id)} disabled={busy} onChange={() => toggle(g.id)} />
+            <span className="doctor-batch-names">
+              <span><b className="doctor-batch-keep">Keep</b> {g.keeper}</span>
+              {g.members.filter((m) => m.name !== g.keeper).map((m) => (
+                <span key={m.name}><b className="doctor-batch-delete">Delete</b> {m.name}</span>
+              ))}
+            </span>
+          </label>
+        </li>
+      ))}
+    </ul>
+  );
+  return (
+    <Modal title="Combine the safe ones" onClose={() => !busy && onClose()} wide
+      footer={<>
+        <button className="button" disabled={busy} onClick={onClose}>Cancel</button>
+        <button className="button primary" disabled={busy || !chosen.length} onClick={() => onCombine(chosen)}>
+          {busy ? "Combining…" : chosen.length ? `Combine ${chosen.length} and delete ${gone} secret${gone === 1 ? "" : "s"}` : "Combine"}
+        </button>
+      </>}>
+      <div className="doctor-batch">
+        <p>
+          Each group below holds the same value more than once. Keylo's rules move to the one you keep, but a script that
+          asks for a deleted name stops finding it. There's no undo.
+        </p>
+        {near.length > 0 && (
+          <section aria-label="In the same folder">
+            <h3>In the same folder</h3>
+            {list(near)}
+          </section>
+        )}
+        {across.length > 0 && (
+          <section aria-label="In different folders">
+            <h3>In different folders</h3>
+            <p className="muted small-text">Left out unless you tick them. The same value in two folders is often on purpose, such as one for each app.</p>
+            {list(across)}
+          </section>
+        )}
+        <p className="muted small-text">To keep a different one, close this and open the group from the list.</p>
+      </div>
+    </Modal>
   );
 }
 

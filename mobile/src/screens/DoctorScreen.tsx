@@ -5,6 +5,7 @@ import type { DoctorGroup, DoctorReport } from 'keylo-rn';
 import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import DoctorBatchSheet from '../DoctorBatchSheet';
 import DoctorGroupSheet, { type Choices } from '../DoctorGroupSheet';
 
 import { showAlert } from '../Dialog';
@@ -16,7 +17,7 @@ import { SecretIcon, TextButton } from '../ui';
 import { dateLabel } from '../dates';
 
 const SECTIONS: { id: string; title: string; sub: string }[] = [
-  { id: 'safe', title: 'Safe to combine', sub: 'Same login and password, or the same value. Nothing is lost.' },
+  { id: 'safe', title: 'Safe to combine', sub: 'Same login and password, or the same value. Combining keeps the value and deletes the extra names.' },
   { id: 'check', title: 'Worth a look', sub: 'Same login with different passwords, or a copy of a linked secret.' },
   { id: 'apart', title: 'Look alike', sub: 'Similar names, but different accounts. Clearer names help.' },
 ];
@@ -30,6 +31,7 @@ export default function DoctorScreen() {
   // The group open side by side, by id; after a rename, by a name it now holds.
   const [openId, setOpenId] = useState<string>();
   const [working, setWorking] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
 
   const scan = useCallback(async (ask = true) => {
     setError(undefined);
@@ -63,7 +65,7 @@ export default function DoctorScreen() {
   const failed = (e: unknown) => (isLockedError(e) ? session.lock() : showAlert('Keylo', errorText(e)));
 
   const combine = (g: DoctorGroup, keeper = g.keeper, others = g.members.filter((m) => m.name !== keeper).map((m) => m.name), choices: Choices = {}) => {
-    const lose = g.section === 'safe' && !Object.keys(choices).length ? 'Nothing is lost.' : 'Different passwords are kept in its earlier passwords.';
+    const lose = g.section === 'safe' && !Object.keys(choices).length ? 'The value stays the same.' : 'Different passwords are kept in its earlier passwords.';
     showAlert(`Combine into ${keeper}?`, `${others.join(', ')} ${others.length === 1 ? 'is' : 'are'} merged into it and deleted. Fields only they have are copied in, websites and notes add up, and rules and pins follow. ${lose}`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Combine', onPress: async () => {
@@ -81,6 +83,33 @@ export default function DoctorScreen() {
         }
       } },
     ]);
+  };
+  /** The groups ticked in the review, each into its suggested secret. */
+  const combineSafe = async (groups: DoctorGroup[]) => {
+    const auth = await authenticate('Combine duplicates');
+    if (!auth.ok) return;
+    setWorking(true);
+    await paint();
+    let done = 0;
+    const warnings: string[] = [];
+    let problem: unknown;
+    try {
+      for (const g of groups) {
+        const others = g.members.filter((m) => m.name !== g.keeper).map((m) => m.name);
+        warnings.push(...getVault().doctorMerge(g.keeper, others, new Map()).warnings);
+        done += 1;
+      }
+    } catch (e) {
+      problem = e;
+    }
+    setWorking(false);
+    setReviewing(false);
+    if (problem && isLockedError(problem)) {
+      session.lock();
+      return;
+    }
+    const count = done < groups.length ? `${done} of ${groups.length} groups` : `${done} group${done === 1 ? '' : 's'}`;
+    after([`Combined ${count}. Their rules moved with them.`, ...(problem ? [errorText(problem)] : []), ...warnings].join('\n'));
   };
   const leave = (g: DoctorGroup) => {
     try {
@@ -137,6 +166,11 @@ export default function DoctorScreen() {
               <Text accessibilityRole="header" style={{ color: t.text, fontSize: 17, fontWeight: '700' }}>{s.title} ({groups.length})</Text>
               <Text style={{ color: t.muted, fontSize: 13 }}>{s.sub}</Text>
             </View>
+            {s.id === 'safe' && (
+              <View style={{ flexDirection: 'row' }}>
+                <TextButton title={`Review the ${groups.length} safe one${groups.length === 1 ? '' : 's'}`} primary onPress={() => setReviewing(true)} testID="doctor-review" />
+              </View>
+            )}
             {groups.map((g) => (
               <View key={g.id} style={[styles.card, { backgroundColor: t.surface, borderColor: t.border }]} testID={`doctor-group-${g.id}`}>
                 <Pressable accessibilityRole="button" accessibilityLabel={`Compare ${g.members.map((m) => m.name).join(', ')}`} onPress={() => setOpenId(g.id)} style={{ padding: 14, gap: 4 }}>
@@ -190,6 +224,10 @@ export default function DoctorScreen() {
           </View>
         );
       })}
+      {reviewing && report && (
+        <DoctorBatchSheet groups={report.groups.filter((g) => g.section === 'safe')} busy={working}
+          onClose={() => setReviewing(false)} onCombine={(groups) => void combineSafe(groups)} />
+      )}
       <DoctorGroupSheet group={open} busy={working} onClose={() => setOpenId(undefined)}
         onCombine={(keeper, others, choices) => open && combine(open, keeper, others, choices)}
         onDismiss={() => open && leave(open)} onRename={() => open && rename(open)} onRenameOne={renameOne} />

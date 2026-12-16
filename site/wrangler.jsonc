@@ -28,5 +28,7 @@
   "workers_dev": true,
   // Required by `wrangler preview`, which the branch/PR preview builds run. An empty block is
   // enough — assets and compatibility settings stay at the top level.
-  "previews": {}
+  "previews": {},
+  // Keep variables set in the dashboard: without this, each deploy deletes the plain-text ones.
+  "keep_vars": true
 }

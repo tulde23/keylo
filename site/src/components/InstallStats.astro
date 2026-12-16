@@ -58,7 +58,7 @@
   type Stats = {
     updated: string;
     days: number;
-    github: { releases?: Release[]; error?: string };
+    github: { releases?: Release[]; error?: string; stale?: boolean; asOf?: string };
     site: null | { error?: string; links?: { name: string; n: number }[]; countries?: { country: string; n: number }[]; regions?: { country: string; region: string; n: number }[]; days?: { day: string; n: number }[] };
   };
 
@@ -230,7 +230,11 @@
 
     root.querySelector('[data-updated]')!.textContent = new Date(data.updated).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
     const status = root.querySelector<HTMLElement>('[data-status]')!;
-    status.hidden = !data.github.error;
+    status.hidden = !data.github.error && !data.github.stale;
+    if (data.github.stale && data.github.asOf) {
+      const from = new Date(data.github.asOf).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+      status.textContent = `GitHub isn't answering right now, so its download counts are from ${from}.`;
+    }
     if (data.github.error) status.textContent = "GitHub's download counts didn't load. Try again in a few minutes.";
     root.querySelector<HTMLElement>('[data-body]')!.hidden = false;
   }

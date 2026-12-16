@@ -18,6 +18,7 @@ const SAMPLES: Sample[] = [
   { name: 'stripe-test', folder: 'work/payments', type: 'api_key', fields: { key_id: 'acct_sample', secret: 'sk_test_sample_0000000000000000', endpoint: 'https://api.stripe.com' } },
   { name: 'aws-deploy', folder: 'work/aws', type: 'api_key', fields: { key_id: 'AKIASAMPLE00000000', secret: 'sampleSecretKey0000000000000000000000000' } },
   { name: 'wifi-guest', folder: 'home', type: 'password', fields: { password: 'guest-network-123' } },
+  { name: 'wifi-guest-copy', folder: 'home', type: 'password', fields: { password: 'guest-network-123' } },
   { name: 'orders-db', folder: 'work/databases', type: 'database', fields: { engine: 'postgres', host: 'db.example.internal', port: '5432', database: 'orders', username: 'orders_app', password: 'pg-Sample-pass' } },
   { name: 'cache', folder: 'work/databases', type: 'database', fields: { engine: 'redis', host: 'cache.example.internal', port: '6379', password: 'redis-sample' } },
   { name: 'deploy-key', folder: 'work/dev', type: 'ssh_key', fields: { username: 'deploy', host: 'build.example.com', private_key: '-----BEGIN OPENSSH PRIVATE KEY-----\nSAMPLE-NOT-A-REAL-KEY\n-----END OPENSSH PRIVATE KEY-----', public_key: 'ssh-ed25519 AAAASAMPLE deploy@example' } },

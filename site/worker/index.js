@@ -14,6 +14,10 @@
 //   CF_ANALYTICS_TOKEN  an API token with Account Analytics: Read (secret)
 //   GITHUB_TOKEN        optional, read-only; raises GitHub's API limit (secret)
 // Without the first two, /api/stats still returns GitHub's numbers and leaves the site's out.
+// These are the Worker's own settings; the ones under Settings → Build reach only the build.
+//
+// When GitHub or Analytics Engine doesn't answer, the last numbers that loaded are served instead,
+// marked `stale` with when they're from (`asOf`).
 
 import redirectsText from '../public/_redirects';
 
@@ -21,6 +25,10 @@ const REPO = 'tulde23/keylo';
 const DATASET = 'keylo_downloads';
 const DAYS = 90;
 const CACHE_SECONDS = 3600;
+/** How long numbers that loaded are kept, to show when GitHub or Cloudflare doesn't answer. */
+const KEEP_SECONDS = 30 * 24 * 3600;
+/** How long a visitor's browser keeps an answer with something missing. */
+const RETRY_SECONDS = 60;
 
 /** `/download/<name>` → target, read from public/_redirects at build time. */
 const REDIRECTS = new Map(
@@ -85,24 +93,43 @@ async function stats(request, env, ctx) {
     return hit;
   }
 
-  const [github, site] = await Promise.all([githubStats(env).catch(failed), siteStats(env).catch(failed)]);
+  const [github, site] = await Promise.all([
+    orLast('github', request, ctx, () => githubStats(env)),
+    orLast('site', request, ctx, () => siteStats(env)),
+  ]);
+  const whole = [github, site].every((part) => !part?.error && !part?.stale);
   const body = JSON.stringify({ updated: new Date().toISOString(), days: DAYS, github, site });
   const response = new Response(body, {
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': `public, max-age=${CACHE_SECONDS}`,
+      'Cache-Control': `public, max-age=${whole ? CACHE_SECONDS : RETRY_SECONDS}`,
       'Access-Control-Allow-Origin': '*',
     },
   });
-  // Don't keep a half-failed answer for an hour.
-  if (!github.error && !site?.error) {
+  // Don't keep an answer with something missing or old for an hour.
+  if (whole) {
     ctx.waitUntil(cache.put(key, response.clone()));
   }
   return response;
 }
 
-function failed(error) {
-  return { error: String(error?.message ?? error) };
+/**
+ * One half of the numbers, or the last ones that loaded when it fails. They're kept in Cloudflare's
+ * cache, one per data center, so a place that has never loaded them still gets the error.
+ */
+async function orLast(part, request, ctx, load) {
+  const key = new Request(new URL(`/api/stats/last/${part}`, request.url).toString());
+  try {
+    const numbers = await load();
+    if (numbers) {
+      const kept = JSON.stringify({ ...numbers, asOf: new Date().toISOString() });
+      ctx.waitUntil(caches.default.put(key, new Response(kept, { headers: { 'Cache-Control': `public, max-age=${KEEP_SECONDS}` } })));
+    }
+    return numbers;
+  } catch (error) {
+    const last = await caches.default.match(key);
+    return last ? { ...(await last.json()), stale: true } : { error: String(error?.message ?? error) };
+  }
 }
 
 // ---- GitHub: every release's files and their download counts --------------------------------
@@ -153,7 +180,7 @@ async function githubStats(env) {
   for (let page = 1; page <= 10; page++) {
     const res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100&page=${page}`, { headers });
     if (!res.ok) {
-      throw new Error(`GitHub answered ${res.status}`);
+      throw new Error(`GitHub answered ${res.status}${env.GITHUB_TOKEN ? '' : ' (GITHUB_TOKEN is not set)'}`);
     }
     const batch = await res.json();
     releases.push(...batch);

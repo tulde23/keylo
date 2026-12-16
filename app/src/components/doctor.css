@@ -134,3 +134,18 @@
 .doctor-name-edit { display: flex; align-items: center; gap: 6px; }
 .doctor-name-edit input { flex: 1; min-width: 120px; font: inherit; font-size: 12.5px; padding: 4px 7px; border-radius: 6px;
   border: 1px solid var(--accent); background: var(--bg); color: inherit; }
+
+/* the safe groups, reviewed before combining */
+.modal-wide:has(.doctor-batch) { width: min(720px, 96vw); }
+.doctor-batch { display: flex; flex-direction: column; gap: 14px; }
+.doctor-batch p { margin: 0; }
+.doctor-batch h3 { margin: 0 0 6px; font-size: 14px; }
+.doctor-batch section > p { margin: 0 0 8px; }
+.doctor-batch-row { display: flex; align-items: flex-start; gap: 10px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface); cursor: pointer; font-size: 13px; }
+.doctor-batch-row:hover { background: var(--row-hover); }
+.doctor-batch-row > input { flex: none; margin-top: 2px; }
+.doctor-batch-names { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; overflow-wrap: anywhere; }
+.doctor-batch-keep, .doctor-batch-delete { display: inline-block; width: 4em; }
+.doctor-batch-keep { color: #1a9e5f; }
+.doctor-batch-delete { color: var(--danger); }
