@@ -3,7 +3,6 @@ import { AppWindow, Bot, Box, Check, Combine, Eye, Globe, KeyRound, RefreshCw, S
 import { api, type CodeBeside, type DoctorGroup, type DoctorReport, type DoctorUser, type MergePreview, type NoWebsite } from "../api";
 import type { Run } from "../App";
 import InfoTip from "./InfoTip";
-import SlidePanel from "./SlidePanel";
 import { Modal, useToast } from "./ui";
 import "./doctor.css";
 
@@ -554,23 +553,14 @@ function GroupPanel({ g, busy, onClose, onOpenSecret, onCombine, onDismiss, onRe
       )}
     </>
   );
-  // More than three side by side is too tight for the docked panel: a wide dialog instead.
-  if (g.members.length > 3) {
-    return (
-      <Modal title={namesOf(g)} onClose={onClose} wide>
-        <div className="doctor-modal">
-          <span className={`doctor-chip ${g.section}`}>{tagOf(g)}</span>
-          {body}
-        </div>
-      </Modal>
-    );
-  }
+  // A dialog, not the docked panel: several secrets side by side need the room.
   return (
-    <SlidePanel label={namesOf(g)} onClose={onClose} title={namesOf(g)}
-      icon={<span className={`doctor-panel-icon ${g.section}`} aria-hidden><Stethoscope size={18} /></span>}
-      status={<span className={`doctor-chip ${g.section}`}>{tagOf(g)}</span>}>
-      {body}
-    </SlidePanel>
+    <Modal title={namesOf(g)} onClose={onClose} wide>
+      <div className="doctor-modal">
+        <span className={`doctor-chip ${g.section}`}>{tagOf(g)}</span>
+        {body}
+      </div>
+    </Modal>
   );
 }
 

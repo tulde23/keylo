@@ -113,7 +113,7 @@
 .doctor-preview-notes { white-space: pre-wrap; }
 .doctor-actions .button svg { vertical-align: -2px; margin-right: 2px; }
 
-/* a group of more than three opens as a wide dialog */
+/* a group opens as a wide dialog */
 .modal-wide:has(.doctor-modal) { width: min(1100px, 96vw); }
 .doctor-modal { display: flex; flex-direction: column; gap: 16px; }
 .doctor-modal > .doctor-chip { align-self: flex-start; }
