@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
-import { AppWindow, Bot, Box, Check, Combine, Eye, Globe, KeyRound, RefreshCw, Server, Stethoscope } from "lucide-react";
+import { AppWindow, Bot, Box, Check, Combine, Eye, Globe, KeyRound, Pencil, RefreshCw, Server, Stethoscope } from "lucide-react";
 import { api, type CodeBeside, type DoctorGroup, type DoctorReport, type DoctorUser, type MergePreview, type NoWebsite } from "../api";
 import type { Run } from "../App";
 import InfoTip from "./InfoTip";
@@ -152,6 +152,25 @@ export default function DoctorTab({ run, report, scanning, onScan, onReport, onO
     }
   };
 
+  // One secret renamed from the dialog: its rules follow it. The dialog stays on the group if the
+  // secrets still match after the new name, else it closes.
+  const renameOne = async (from: string, to: string) => {
+    setBusy(true);
+    try {
+      const r = await run(() => api.doctorRename([[from, to]]));
+      if (!r) return false;
+      const fresh = await api.doctorScan().catch(() => null);
+      if (fresh) {
+        onReport(fresh);
+        setOpen(fresh.groups.find((x) => x.members.some((m) => m.name === to))?.id ?? null);
+      }
+      toast(`Renamed to ${to}.`);
+      return true;
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const rename = async (g: DoctorGroup) => {
     setBusy(true);
     try {
@@ -262,7 +281,7 @@ export default function DoctorTab({ run, report, scanning, onScan, onReport, onO
           </div>
           {selected && (
             <GroupPanel key={selected.id} g={selected} busy={busy} onClose={() => setOpen(null)} onOpenSecret={onOpenSecret}
-              onCombine={(k, c) => combine(selected, k, c)} onDismiss={() => dismiss(selected)} onRename={() => rename(selected)} />
+              onCombine={(k, c) => combine(selected, k, c)} onRenameOne={renameOne} onDismiss={() => dismiss(selected)} onRename={() => rename(selected)} />
           )}
           </div>
         </>
@@ -435,7 +454,7 @@ function userText(u: DoctorUser): string {
   return `${what} ${u.direct.length ? "uses" : "can use"} ${names.join(" and ")}`;
 }
 
-function GroupPanel({ g, busy, onClose, onOpenSecret, onCombine, onDismiss, onRename }: {
+function GroupPanel({ g, busy, onClose, onOpenSecret, onCombine, onDismiss, onRename, onRenameOne }: {
   g: DoctorGroup;
   busy: boolean;
   onClose: () => void;
@@ -443,8 +462,18 @@ function GroupPanel({ g, busy, onClose, onOpenSecret, onCombine, onDismiss, onRe
   onCombine: (keeper: string, choices: Record<string, string>) => void;
   onDismiss: () => void;
   onRename: () => void;
+  onRenameOne: (from: string, to: string) => Promise<boolean>;
 }) {
   const [keeper, setKeeper] = useState(g.keeper);
+  // The name being edited in the table's header, and its new text.
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const saveName = async () => {
+    const from = editing;
+    const to = draft.trim();
+    if (!from || !to || to === from) { setEditing(null); return; }
+    if (await onRenameOne(from, to)) setEditing(null);
+  };
   const [preview, setPreview] = useState<MergePreview | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [previewError, setPreviewError] = useState("");
@@ -500,7 +529,15 @@ function GroupPanel({ g, busy, onClose, onOpenSecret, onCombine, onDismiss, onRe
                 <th scope="col"><span className="sr-only">Field</span></th>
                 {g.members.map((m) => (
                   <th key={m.name} scope="col">
-                    {apart ? (
+                    {editing === m.name ? (
+                      <form className="doctor-name-edit" onSubmit={(e) => { e.preventDefault(); void saveName(); }}>
+                        <input autoFocus value={draft} disabled={busy} aria-label={`New name for ${m.name}`}
+                          onChange={(e) => setDraft(e.target.value)}
+                          onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setEditing(null); } }} />
+                        <button type="submit" className="doctor-use on" disabled={busy}>Save</button>
+                        <button type="button" className="doctor-use" onClick={() => setEditing(null)}>Cancel</button>
+                      </form>
+                    ) : <div className="doctor-name-cell">{apart ? (
                       <button className="link-button doctor-col-name" onClick={() => onOpenSecret(m.name)}>{m.name}</button>
                     ) : (
                       <label className={`doctor-keep${keeper === m.name ? " on" : ""}`}>
@@ -509,6 +546,13 @@ function GroupPanel({ g, busy, onClose, onOpenSecret, onCombine, onDismiss, onRe
                         <small>{keeper === m.name ? "Keep" : "Remove"}</small>
                       </label>
                     )}
+                    {!m.linked && (
+                      <button type="button" className="icon-button small doctor-name-pencil" title="Rename" aria-label={`Rename ${m.name}`}
+                        disabled={busy} onClick={() => { setEditing(m.name); setDraft(m.name); }}>
+                        <Pencil size={13} />
+                      </button>
+                    )}
+                    </div>}
                   </th>
                 ))}
               </tr>

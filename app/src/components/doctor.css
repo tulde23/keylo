@@ -126,3 +126,11 @@
   border: 1px solid var(--border); background: transparent; color: var(--muted); display: inline-flex; align-items: center; gap: 3px; }
 .doctor-use:hover { color: inherit; background: var(--row-hover); }
 .doctor-use.on { border-color: var(--accent); color: var(--accent); cursor: default; }
+
+/* renaming a secret in the table's header */
+.doctor-name-cell { display: flex; align-items: center; gap: 4px; }
+.doctor-name-pencil { opacity: .55; }
+.doctor-name-cell:hover .doctor-name-pencil, .doctor-name-pencil:focus-visible { opacity: 1; }
+.doctor-name-edit { display: flex; align-items: center; gap: 6px; }
+.doctor-name-edit input { flex: 1; min-width: 120px; font: inherit; font-size: 12.5px; padding: 4px 7px; border-radius: 6px;
+  border: 1px solid var(--accent); background: var(--bg); color: inherit; }

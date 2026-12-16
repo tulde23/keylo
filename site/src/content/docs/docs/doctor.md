@@ -98,6 +98,8 @@ sandboxes. Pick the one to keep, then:
 - Where they differ, like the username or the password, click **Use this** under the one whose
   value you want. The one you keep gets it, and a password it replaces goes to its earlier
   passwords.
+- To rename one of them, click the pencil next to its name, type the new name and press Enter.
+  Its rules follow the new name.
 - For look-alikes Keylo thinks are different accounts, **They're one account: combine** lets you
   combine them anyway.
 - **Preview** shows what the one you keep will look like afterwards, before anything changes: its
