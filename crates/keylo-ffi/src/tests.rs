@@ -1115,7 +1115,12 @@ fn doctor(vault: &Vault) {
     let g = report.groups.iter().find(|g| g.members.iter().any(|m| m.name == "Home/Router")).expect("the copies are found");
     assert_eq!(g.section, "safe");
     let other = g.members.iter().map(|m| m.name.clone()).find(|n| *n != g.keeper).unwrap();
-    let merged = vault.doctor_merge(g.keeper.clone(), vec![other.clone()]).unwrap();
+    // A preview shows the result and changes nothing; secret fields stay hidden.
+    let preview = vault.doctor_merge_preview(g.keeper.clone(), vec![other.clone()], Default::default()).unwrap();
+    assert_eq!(preview.removed, [other.clone()]);
+    assert!(preview.fields.iter().all(|f| !f.secret || f.value.is_none()));
+    assert!(vault.list().unwrap().iter().any(|s| s.name == other), "a preview deletes nothing");
+    let merged = vault.doctor_merge(g.keeper.clone(), vec![other.clone()], Default::default()).unwrap();
     assert_eq!(merged.removed, [other]);
     assert!(!vault.list().unwrap().iter().any(|s| s.name == merged.removed[0]));
 

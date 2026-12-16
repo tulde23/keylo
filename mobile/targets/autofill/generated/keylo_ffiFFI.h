@@ -583,7 +583,12 @@ void uniffi_keylo_ffi_fn_method_vault_doctor_dismiss(uint64_t ptr, RustBuffer na
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_DOCTOR_MERGE
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_DOCTOR_MERGE
-RustBuffer uniffi_keylo_ffi_fn_method_vault_doctor_merge(uint64_t ptr, RustBuffer keeper, RustBuffer others, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_keylo_ffi_fn_method_vault_doctor_merge(uint64_t ptr, RustBuffer keeper, RustBuffer others, RustBuffer choices, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_DOCTOR_MERGE_PREVIEW
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_DOCTOR_MERGE_PREVIEW
+RustBuffer uniffi_keylo_ffi_fn_method_vault_doctor_merge_preview(uint64_t ptr, RustBuffer keeper, RustBuffer others, RustBuffer choices, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_DOCTOR_RENAME
@@ -1654,6 +1659,12 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_doctor_dismiss(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_DOCTOR_MERGE
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_DOCTOR_MERGE
 uint16_t uniffi_keylo_ffi_checksum_method_vault_doctor_merge(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_DOCTOR_MERGE_PREVIEW
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_DOCTOR_MERGE_PREVIEW
+uint16_t uniffi_keylo_ffi_checksum_method_vault_doctor_merge_preview(void
     
 );
 #endif

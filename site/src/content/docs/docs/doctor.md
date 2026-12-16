@@ -87,8 +87,12 @@ name in bold, and how many secrets the group holds. The mark between the names s
 
 ## Combine, rename or leave them
 
-Click a group to open it beside the list. The list and the group's details scroll on their own; on a
-narrow window, the details cover the list until you close them.
+Click a group to open it in a wide dialog, so several secrets fit side by side.
+
+On your phone or tablet, open Doctor from **Security → Doctor** on a tablet or **Settings → Clean up
+duplicates** on a phone, then tap a group or **Compare**. A tablet shows the same table as your
+computer. A phone shows what they share once, then a card for each secret with only what differs.
+Everything below works the same way there; tap where it says click.
 
 You'll see why Keylo matched them, the secrets side by side
 (differences are highlighted), and what uses each one: agents, apps, the headless vault and

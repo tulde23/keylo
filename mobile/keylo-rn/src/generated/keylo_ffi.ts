@@ -1373,6 +1373,10 @@ export type DoctorMember = {
     username?: string,
     icon?: string,
     color?: string,
+    /**
+     * A link to another vault: it can't be renamed, and combining into it keeps reading the live value.
+     */
+    linked: boolean,
     changedMs: bigint,
     lastUsedMs?: bigint,
     uses: number,
@@ -1411,6 +1415,7 @@ const FfiConverterTypeDoctorMember = (() => {
                 username: FfiConverterOptionalString.readFromCursor(c), 
                 icon: FfiConverterOptionalString.readFromCursor(c), 
                 color: FfiConverterOptionalString.readFromCursor(c), 
+                linked: FfiConverterBool.readFromCursor(c), 
                 changedMs: FfiConverterInt64.readFromCursor(c), 
                 lastUsedMs: FfiConverterOptionalInt64.readFromCursor(c), 
                 uses: FfiConverterUInt32.readFromCursor(c), 
@@ -1426,6 +1431,7 @@ const FfiConverterTypeDoctorMember = (() => {
             FfiConverterOptionalString.writeIntoCursor(value.username, c);
             FfiConverterOptionalString.writeIntoCursor(value.icon, c);
             FfiConverterOptionalString.writeIntoCursor(value.color, c);
+            FfiConverterBool.writeIntoCursor(value.linked, c);
             FfiConverterInt64.writeIntoCursor(value.changedMs, c);
             FfiConverterOptionalInt64.writeIntoCursor(value.lastUsedMs, c);
             FfiConverterUInt32.writeIntoCursor(value.uses, c);
@@ -1440,6 +1446,7 @@ const FfiConverterTypeDoctorMember = (() => {
              FfiConverterOptionalString.allocationSize(value.username) +
              FfiConverterOptionalString.allocationSize(value.icon) +
              FfiConverterOptionalString.allocationSize(value.color) +
+             FfiConverterBool.allocationSize(value.linked) +
              FfiConverterInt64.allocationSize(value.changedMs) +
              FfiConverterOptionalInt64.allocationSize(value.lastUsedMs) +
              FfiConverterUInt32.allocationSize(value.uses) +
@@ -1457,7 +1464,12 @@ const FfiConverterTypeDoctorMember = (() => {
 export type DoctorRow = {
     label: string,
     values: Array<string>,
-    differs: boolean
+    differs: boolean,
+    /**
+     * The field this row shows when combining can take it from any of them ("username",
+     * "password"): the person picks whose value the kept secret gets ("Use this").
+     */
+    field?: string
 }
 
 /**
@@ -1483,18 +1495,21 @@ const FfiConverterTypeDoctorRow = (() => {
             return {
                 label: FfiConverterString.readFromCursor(c), 
                 values: FfiConverterSequenceString.readFromCursor(c), 
-                differs: FfiConverterBool.readFromCursor(c)
+                differs: FfiConverterBool.readFromCursor(c), 
+                field: FfiConverterOptionalString.readFromCursor(c)
             };
         }
         writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             FfiConverterString.writeIntoCursor(value.label, c);
             FfiConverterSequenceString.writeIntoCursor(value.values, c);
             FfiConverterBool.writeIntoCursor(value.differs, c);
+            FfiConverterOptionalString.writeIntoCursor(value.field, c);
         }
         allocationSize(value: TypeName): number {
             return FfiConverterString.allocationSize(value.label) +
              FfiConverterSequenceString.allocationSize(value.values) +
-             FfiConverterBool.allocationSize(value.differs);
+             FfiConverterBool.allocationSize(value.differs) +
+             FfiConverterOptionalString.allocationSize(value.field);
             
         }
     };
@@ -1622,6 +1637,147 @@ const FfiConverterTypeDoctorGroup = (() => {
              FfiConverterString.allocationSize(value.detail) +
              FfiConverterSequenceTypeDoctorRow.allocationSize(value.rows) +
              FfiConverterSequenceTypeDoctorRename.allocationSize(value.renames);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * One field of the kept secret after combining. Secret fields are named, never shown.
+ */
+export type DoctorPreviewField = {
+    label: string,
+    /**
+     * A field that isn't secret (a username, websites one per line); None for a secret one.
+     */
+    value?: string,
+    secret: boolean,
+    /**
+     * Copied or added to from the others.
+     */
+    changed: boolean
+}
+
+/**
+ * Generated factory for {@link DoctorPreviewField} record objects.
+ */
+export const DoctorPreviewField = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<DoctorPreviewField, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<DoctorPreviewField>,
+    });
+})();
+
+const FfiConverterTypeDoctorPreviewField = (() => {
+    type TypeName = DoctorPreviewField;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                label: FfiConverterString.readFromCursor(c), 
+                value: FfiConverterOptionalString.readFromCursor(c), 
+                secret: FfiConverterBool.readFromCursor(c), 
+                changed: FfiConverterBool.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.label, c);
+            FfiConverterOptionalString.writeIntoCursor(value.value, c);
+            FfiConverterBool.writeIntoCursor(value.secret, c);
+            FfiConverterBool.writeIntoCursor(value.changed, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.label) +
+             FfiConverterOptionalString.allocationSize(value.value) +
+             FfiConverterBool.allocationSize(value.secret) +
+             FfiConverterBool.allocationSize(value.changed);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * What combining would leave, without changing anything.
+ */
+export type DoctorMergePreview = {
+    keeper: string,
+    removed: Array<string>,
+    fields: Array<DoctorPreviewField>,
+    notes?: string,
+    copied: Array<string>,
+    /**
+     * Where each earlier password it keeps comes from.
+     */
+    earlierFrom: Array<string>,
+    siteRules: Array<string>,
+    commandRules: Array<string>,
+    appOnly: boolean,
+    warnings: Array<string>
+}
+
+/**
+ * Generated factory for {@link DoctorMergePreview} record objects.
+ */
+export const DoctorMergePreview = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<DoctorMergePreview, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<DoctorMergePreview>,
+    });
+})();
+
+const FfiConverterTypeDoctorMergePreview = (() => {
+    type TypeName = DoctorMergePreview;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                keeper: FfiConverterString.readFromCursor(c), 
+                removed: FfiConverterSequenceString.readFromCursor(c), 
+                fields: FfiConverterSequenceTypeDoctorPreviewField.readFromCursor(c), 
+                notes: FfiConverterOptionalString.readFromCursor(c), 
+                copied: FfiConverterSequenceString.readFromCursor(c), 
+                earlierFrom: FfiConverterSequenceString.readFromCursor(c), 
+                siteRules: FfiConverterSequenceString.readFromCursor(c), 
+                commandRules: FfiConverterSequenceString.readFromCursor(c), 
+                appOnly: FfiConverterBool.readFromCursor(c), 
+                warnings: FfiConverterSequenceString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.keeper, c);
+            FfiConverterSequenceString.writeIntoCursor(value.removed, c);
+            FfiConverterSequenceTypeDoctorPreviewField.writeIntoCursor(value.fields, c);
+            FfiConverterOptionalString.writeIntoCursor(value.notes, c);
+            FfiConverterSequenceString.writeIntoCursor(value.copied, c);
+            FfiConverterSequenceString.writeIntoCursor(value.earlierFrom, c);
+            FfiConverterSequenceString.writeIntoCursor(value.siteRules, c);
+            FfiConverterSequenceString.writeIntoCursor(value.commandRules, c);
+            FfiConverterBool.writeIntoCursor(value.appOnly, c);
+            FfiConverterSequenceString.writeIntoCursor(value.warnings, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.keeper) +
+             FfiConverterSequenceString.allocationSize(value.removed) +
+             FfiConverterSequenceTypeDoctorPreviewField.allocationSize(value.fields) +
+             FfiConverterOptionalString.allocationSize(value.notes) +
+             FfiConverterSequenceString.allocationSize(value.copied) +
+             FfiConverterSequenceString.allocationSize(value.earlierFrom) +
+             FfiConverterSequenceString.allocationSize(value.siteRules) +
+             FfiConverterSequenceString.allocationSize(value.commandRules) +
+             FfiConverterBool.allocationSize(value.appOnly) +
+             FfiConverterSequenceString.allocationSize(value.warnings);
             
         }
     };
@@ -6454,10 +6610,16 @@ export interface VaultLike {
  */
     doctorDismiss(names: Array<string>) /*throws*/: void;
 /**
- * Combines `others` into `keeper`: fields only they have are copied in, differing passwords
- * kept in its earlier values, every rule and pin repointed, and the others deleted.
+ * Combines `others` into `keeper`: fields only they have are copied in, websites and notes
+ * added up, differing passwords kept in its earlier values, every rule and pin repointed, and
+ * the others deleted. `choices` as for [`Vault::doctor_merge_preview`].
  */
-    doctorMerge(keeper: string, others: Array<string>) /*throws*/: DoctorMerged;
+    doctorMerge(keeper: string, others: Array<string>, choices: Map<string, string>) /*throws*/: DoctorMerged;
+/**
+ * What combining `others` into `keeper` would leave, changing nothing. `choices` maps a field id
+ * ("username", "password") to the secret whose value the kept one takes.
+ */
+    doctorMergePreview(keeper: string, others: Array<string>, choices: Map<string, string>) /*throws*/: DoctorMergePreview;
 /**
  * "Rename both": the suggested clearer names, as one move (pins and rules follow). The renamed
  * set is then remembered as different accounts. Returns how many were renamed.
@@ -7593,10 +7755,11 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
- * Combines `others` into `keeper`: fields only they have are copied in, differing passwords
- * kept in its earlier values, every rule and pin repointed, and the others deleted.
+ * Combines `others` into `keeper`: fields only they have are copied in, websites and notes
+ * added up, differing passwords kept in its earlier values, every rule and pin repointed, and
+ * the others deleted. `choices` as for [`Vault::doctor_merge_preview`].
  */
-    doctorMerge(keeper: string, others: Array<string>): DoctorMerged /*throws*/ {
+    doctorMerge(keeper: string, others: Array<string>, choices: Map<string, string>): DoctorMerged /*throws*/ {
     const __rb: Uint8Array = uniffiCaller.rustCallWithError(
             /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
             /*caller:*/ (callStatus) => {
@@ -7604,12 +7767,37 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
                 uniffiTypeVaultObjectFactory.clonePointer(this),
         FfiConverterString.lower(keeper, nativeModule().rustbuffer_alloc),
         FfiConverterSequenceString.lower(others, nativeModule().rustbuffer_alloc),
+        FfiConverterMapStringString.lower(choices, nativeModule().rustbuffer_alloc),
                 callStatus);
             },
             /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     );
     try {
         return FfiConverterTypeDoctorMerged.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * What combining `others` into `keeper` would leave, changing nothing. `choices` maps a field id
+ * ("username", "password") to the secret whose value the kept one takes.
+ */
+    doctorMergePreview(keeper: string, others: Array<string>, choices: Map<string, string>): DoctorMergePreview /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_doctor_merge_preview(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(keeper, nativeModule().rustbuffer_alloc),
+        FfiConverterSequenceString.lower(others, nativeModule().rustbuffer_alloc),
+        FfiConverterMapStringString.lower(choices, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeDoctorMergePreview.lift(__rb);
     } finally {
         nativeModule().rustbuffer_free(__rb);
     }
@@ -9646,6 +9834,9 @@ const FfiConverterSequenceTypeDoctorRow = new FfiConverterArray(FfiConverterType
 // FfiConverter for Array<DoctorRename>
 const FfiConverterSequenceTypeDoctorRename = new FfiConverterArray(FfiConverterTypeDoctorRename);
 
+// FfiConverter for Array<DoctorPreviewField>
+const FfiConverterSequenceTypeDoctorPreviewField = new FfiConverterArray(FfiConverterTypeDoctorPreviewField);
+
 // FfiConverter for Array<DoctorGroup>
 const FfiConverterSequenceTypeDoctorGroup = new FfiConverterArray(FfiConverterTypeDoctorGroup);
 
@@ -9920,8 +10111,11 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_doctor_dismiss() !== 30548) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_doctor_dismiss");
     }
-    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_doctor_merge() !== 55810) {
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_doctor_merge() !== 45146) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_doctor_merge");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_doctor_merge_preview() !== 52204) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_doctor_merge_preview");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_doctor_rename() !== 64033) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_doctor_rename");
@@ -10241,7 +10435,9 @@ export default Object.freeze({
     FfiConverterTypeConflictCopy,
     FfiConverterTypeDoctorGroup,
     FfiConverterTypeDoctorMember,
+    FfiConverterTypeDoctorMergePreview,
     FfiConverterTypeDoctorMerged,
+    FfiConverterTypeDoctorPreviewField,
     FfiConverterTypeDoctorRename,
     FfiConverterTypeDoctorReport,
     FfiConverterTypeDoctorRow,

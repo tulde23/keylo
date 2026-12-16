@@ -533,7 +533,12 @@ const DEFINITIONS = {
       hasRustCallStatus: true,
     },
     "uniffi_keylo_ffi_fn_method_vault_doctor_merge": {
-      args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer],
+      args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer, FfiType.RustBuffer],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_doctor_merge_preview": {
+      args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer, FfiType.RustBuffer],
       ret: FfiType.RustBuffer,
       hasRustCallStatus: true,
     },
@@ -1262,6 +1267,11 @@ const DEFINITIONS = {
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
     },
+    "uniffi_keylo_ffi_checksum_method_vault_doctor_merge_preview": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
     "uniffi_keylo_ffi_checksum_method_vault_doctor_rename": {
       args: [],
       ret: FfiType.UInt16,
@@ -1966,7 +1976,8 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_fn_method_vault_delete_type(uniffiSelf: bigint, id: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_dismiss_profile_offer(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_keylo_ffi_fn_method_vault_doctor_dismiss(uniffiSelf: bigint, names: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
-    uniffi_keylo_ffi_fn_method_vault_doctor_merge(uniffiSelf: bigint, keeper: Uint8Array, others: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_doctor_merge(uniffiSelf: bigint, keeper: Uint8Array, others: Uint8Array, choices: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_doctor_merge_preview(uniffiSelf: bigint, keeper: Uint8Array, others: Uint8Array, choices: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_doctor_rename(uniffiSelf: bigint, renames: Uint8Array, uniffi_out_err: UniffiRustCallStatus): number;
     uniffi_keylo_ffi_fn_method_vault_doctor_scan(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_earlier_value(uniffiSelf: bigint, name: Uint8Array, index: number, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
@@ -2112,6 +2123,7 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_checksum_method_vault_dismiss_profile_offer(): number;
     uniffi_keylo_ffi_checksum_method_vault_doctor_dismiss(): number;
     uniffi_keylo_ffi_checksum_method_vault_doctor_merge(): number;
+    uniffi_keylo_ffi_checksum_method_vault_doctor_merge_preview(): number;
     uniffi_keylo_ffi_checksum_method_vault_doctor_rename(): number;
     uniffi_keylo_ffi_checksum_method_vault_doctor_scan(): number;
     uniffi_keylo_ffi_checksum_method_vault_earlier_value(): number;

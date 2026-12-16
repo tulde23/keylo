@@ -135,7 +135,8 @@ secret to see it on the right. Tap **Edit folder**, or the **›** beside a fold
 
 - **Overview**: how Keylo is protected on this device.
 - **Passwords**: weak, reused and old passwords. See [Check your passwords](#check-your-passwords).
-- **Doctor**: secrets saved twice and stale copies. See [Doctor](/docs/doctor/).
+- **Doctor**: secrets saved twice and stale copies, side by side, with **Use this**, **Preview** and
+  renaming, as on your computer. See [Doctor](/docs/doctor/#combine-rename-or-leave-them).
 - **Activity**: every use and change, with search, filters, a chart of the last days, and a timeline
   you can group by day, secret or who. See [Activity](#activity).
 - **Tools**: make a random password or a passphrase, pick its length, and copy it.

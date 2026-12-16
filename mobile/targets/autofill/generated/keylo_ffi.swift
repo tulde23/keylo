@@ -1535,10 +1535,17 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func doctorDismiss(names: [String]) throws 
     
     /**
-     * Combines `others` into `keeper`: fields only they have are copied in, differing passwords
-     * kept in its earlier values, every rule and pin repointed, and the others deleted.
+     * Combines `others` into `keeper`: fields only they have are copied in, websites and notes
+     * added up, differing passwords kept in its earlier values, every rule and pin repointed, and
+     * the others deleted. `choices` as for [`Vault::doctor_merge_preview`].
      */
-    func doctorMerge(keeper: String, others: [String]) throws  -> DoctorMerged
+    func doctorMerge(keeper: String, others: [String], choices: [String: String]) throws  -> DoctorMerged
+    
+    /**
+     * What combining `others` into `keeper` would leave, changing nothing. `choices` maps a field id
+     * ("username", "password") to the secret whose value the kept one takes.
+     */
+    func doctorMergePreview(keeper: String, others: [String], choices: [String: String]) throws  -> DoctorMergePreview
     
     /**
      * "Rename both": the suggested clearer names, as one move (pins and rules follow). The renamed
@@ -2649,15 +2656,32 @@ open func doctorDismiss(names: [String])throws   {try rustCallWithError(FfiConve
 }
     
     /**
-     * Combines `others` into `keeper`: fields only they have are copied in, differing passwords
-     * kept in its earlier values, every rule and pin repointed, and the others deleted.
+     * Combines `others` into `keeper`: fields only they have are copied in, websites and notes
+     * added up, differing passwords kept in its earlier values, every rule and pin repointed, and
+     * the others deleted. `choices` as for [`Vault::doctor_merge_preview`].
      */
-open func doctorMerge(keeper: String, others: [String])throws  -> DoctorMerged  {
+open func doctorMerge(keeper: String, others: [String], choices: [String: String])throws  -> DoctorMerged  {
     return try  FfiConverterTypeDoctorMerged_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
     uniffi_keylo_ffi_fn_method_vault_doctor_merge(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(keeper),
-        FfiConverterSequenceString.lower(others),$0
+        FfiConverterSequenceString.lower(others),
+        FfiConverterDictionaryStringString.lower(choices),$0
+    )
+})
+}
+    
+    /**
+     * What combining `others` into `keeper` would leave, changing nothing. `choices` maps a field id
+     * ("username", "password") to the secret whose value the kept one takes.
+     */
+open func doctorMergePreview(keeper: String, others: [String], choices: [String: String])throws  -> DoctorMergePreview  {
+    return try  FfiConverterTypeDoctorMergePreview_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_doctor_merge_preview(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(keeper),
+        FfiConverterSequenceString.lower(others),
+        FfiConverterDictionaryStringString.lower(choices),$0
     )
 })
 }
@@ -5180,6 +5204,10 @@ public struct DoctorMember: Equatable, Hashable {
     public var username: String?
     public var icon: String?
     public var color: String?
+    /**
+     * A link to another vault: it can't be renamed, and combining into it keeps reading the live value.
+     */
+    public var linked: Bool
     public var changedMs: Int64
     public var lastUsedMs: Int64?
     public var uses: UInt32
@@ -5193,7 +5221,10 @@ public struct DoctorMember: Equatable, Hashable {
     public init(name: String, title: String, folder: String?, 
         /**
          * "Login", "Link" or "Secret".
-         */typeName: String, site: String?, username: String?, icon: String?, color: String?, changedMs: Int64, lastUsedMs: Int64?, uses: UInt32, 
+         */typeName: String, site: String?, username: String?, icon: String?, color: String?, 
+        /**
+         * A link to another vault: it can't be renamed, and combining into it keeps reading the live value.
+         */linked: Bool, changedMs: Int64, lastUsedMs: Int64?, uses: UInt32, 
         /**
          * How many rules (agents, apps, headless, sandboxes) name it.
          */rules: UInt32) {
@@ -5205,6 +5236,7 @@ public struct DoctorMember: Equatable, Hashable {
         self.username = username
         self.icon = icon
         self.color = color
+        self.linked = linked
         self.changedMs = changedMs
         self.lastUsedMs = lastUsedMs
         self.uses = uses
@@ -5235,6 +5267,7 @@ public struct FfiConverterTypeDoctorMember: FfiConverterRustBuffer {
                 username: FfiConverterOptionString.read(from: &buf), 
                 icon: FfiConverterOptionString.read(from: &buf), 
                 color: FfiConverterOptionString.read(from: &buf), 
+                linked: FfiConverterBool.read(from: &buf), 
                 changedMs: FfiConverterInt64.read(from: &buf), 
                 lastUsedMs: FfiConverterOptionInt64.read(from: &buf), 
                 uses: FfiConverterUInt32.read(from: &buf), 
@@ -5251,6 +5284,7 @@ public struct FfiConverterTypeDoctorMember: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.username, into: &buf)
         FfiConverterOptionString.write(value.icon, into: &buf)
         FfiConverterOptionString.write(value.color, into: &buf)
+        FfiConverterBool.write(value.linked, into: &buf)
         FfiConverterInt64.write(value.changedMs, into: &buf)
         FfiConverterOptionInt64.write(value.lastUsedMs, into: &buf)
         FfiConverterUInt32.write(value.uses, into: &buf)
@@ -5271,6 +5305,101 @@ public func FfiConverterTypeDoctorMember_lift(_ buf: RustBuffer) throws -> Docto
 #endif
 public func FfiConverterTypeDoctorMember_lower(_ value: DoctorMember) -> RustBuffer {
     return FfiConverterTypeDoctorMember.lower(value)
+}
+
+
+/**
+ * What combining would leave, without changing anything.
+ */
+public struct DoctorMergePreview: Equatable, Hashable {
+    public var keeper: String
+    public var removed: [String]
+    public var fields: [DoctorPreviewField]
+    public var notes: String?
+    public var copied: [String]
+    /**
+     * Where each earlier password it keeps comes from.
+     */
+    public var earlierFrom: [String]
+    public var siteRules: [String]
+    public var commandRules: [String]
+    public var appOnly: Bool
+    public var warnings: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(keeper: String, removed: [String], fields: [DoctorPreviewField], notes: String?, copied: [String], 
+        /**
+         * Where each earlier password it keeps comes from.
+         */earlierFrom: [String], siteRules: [String], commandRules: [String], appOnly: Bool, warnings: [String]) {
+        self.keeper = keeper
+        self.removed = removed
+        self.fields = fields
+        self.notes = notes
+        self.copied = copied
+        self.earlierFrom = earlierFrom
+        self.siteRules = siteRules
+        self.commandRules = commandRules
+        self.appOnly = appOnly
+        self.warnings = warnings
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DoctorMergePreview: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDoctorMergePreview: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DoctorMergePreview {
+        return
+            try DoctorMergePreview(
+                keeper: FfiConverterString.read(from: &buf), 
+                removed: FfiConverterSequenceString.read(from: &buf), 
+                fields: FfiConverterSequenceTypeDoctorPreviewField.read(from: &buf), 
+                notes: FfiConverterOptionString.read(from: &buf), 
+                copied: FfiConverterSequenceString.read(from: &buf), 
+                earlierFrom: FfiConverterSequenceString.read(from: &buf), 
+                siteRules: FfiConverterSequenceString.read(from: &buf), 
+                commandRules: FfiConverterSequenceString.read(from: &buf), 
+                appOnly: FfiConverterBool.read(from: &buf), 
+                warnings: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DoctorMergePreview, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.keeper, into: &buf)
+        FfiConverterSequenceString.write(value.removed, into: &buf)
+        FfiConverterSequenceTypeDoctorPreviewField.write(value.fields, into: &buf)
+        FfiConverterOptionString.write(value.notes, into: &buf)
+        FfiConverterSequenceString.write(value.copied, into: &buf)
+        FfiConverterSequenceString.write(value.earlierFrom, into: &buf)
+        FfiConverterSequenceString.write(value.siteRules, into: &buf)
+        FfiConverterSequenceString.write(value.commandRules, into: &buf)
+        FfiConverterBool.write(value.appOnly, into: &buf)
+        FfiConverterSequenceString.write(value.warnings, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDoctorMergePreview_lift(_ buf: RustBuffer) throws -> DoctorMergePreview {
+    return try FfiConverterTypeDoctorMergePreview.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDoctorMergePreview_lower(_ value: DoctorMergePreview) -> RustBuffer {
+    return FfiConverterTypeDoctorMergePreview.lower(value)
 }
 
 
@@ -5352,6 +5481,83 @@ public func FfiConverterTypeDoctorMerged_lift(_ buf: RustBuffer) throws -> Docto
 #endif
 public func FfiConverterTypeDoctorMerged_lower(_ value: DoctorMerged) -> RustBuffer {
     return FfiConverterTypeDoctorMerged.lower(value)
+}
+
+
+/**
+ * One field of the kept secret after combining. Secret fields are named, never shown.
+ */
+public struct DoctorPreviewField: Equatable, Hashable {
+    public var label: String
+    /**
+     * A field that isn't secret (a username, websites one per line); None for a secret one.
+     */
+    public var value: String?
+    public var secret: Bool
+    /**
+     * Copied or added to from the others.
+     */
+    public var changed: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(label: String, 
+        /**
+         * A field that isn't secret (a username, websites one per line); None for a secret one.
+         */value: String?, secret: Bool, 
+        /**
+         * Copied or added to from the others.
+         */changed: Bool) {
+        self.label = label
+        self.value = value
+        self.secret = secret
+        self.changed = changed
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DoctorPreviewField: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDoctorPreviewField: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DoctorPreviewField {
+        return
+            try DoctorPreviewField(
+                label: FfiConverterString.read(from: &buf), 
+                value: FfiConverterOptionString.read(from: &buf), 
+                secret: FfiConverterBool.read(from: &buf), 
+                changed: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DoctorPreviewField, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterOptionString.write(value.value, into: &buf)
+        FfiConverterBool.write(value.secret, into: &buf)
+        FfiConverterBool.write(value.changed, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDoctorPreviewField_lift(_ buf: RustBuffer) throws -> DoctorPreviewField {
+    return try FfiConverterTypeDoctorPreviewField.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDoctorPreviewField_lower(_ value: DoctorPreviewField) -> RustBuffer {
+    return FfiConverterTypeDoctorPreviewField.lower(value)
 }
 
 
@@ -5506,13 +5712,23 @@ public struct DoctorRow: Equatable, Hashable {
     public var label: String
     public var values: [String]
     public var differs: Bool
+    /**
+     * The field this row shows when combining can take it from any of them ("username",
+     * "password"): the person picks whose value the kept secret gets ("Use this").
+     */
+    public var field: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(label: String, values: [String], differs: Bool) {
+    public init(label: String, values: [String], differs: Bool, 
+        /**
+         * The field this row shows when combining can take it from any of them ("username",
+         * "password"): the person picks whose value the kept secret gets ("Use this").
+         */field: String?) {
         self.label = label
         self.values = values
         self.differs = differs
+        self.field = field
     }
 
     
@@ -5533,7 +5749,8 @@ public struct FfiConverterTypeDoctorRow: FfiConverterRustBuffer {
             try DoctorRow(
                 label: FfiConverterString.read(from: &buf), 
                 values: FfiConverterSequenceString.read(from: &buf), 
-                differs: FfiConverterBool.read(from: &buf)
+                differs: FfiConverterBool.read(from: &buf), 
+                field: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -5541,6 +5758,7 @@ public struct FfiConverterTypeDoctorRow: FfiConverterRustBuffer {
         FfiConverterString.write(value.label, into: &buf)
         FfiConverterSequenceString.write(value.values, into: &buf)
         FfiConverterBool.write(value.differs, into: &buf)
+        FfiConverterOptionString.write(value.field, into: &buf)
     }
 }
 
@@ -10875,6 +11093,31 @@ fileprivate struct FfiConverterSequenceTypeDoctorMember: FfiConverterRustBuffer 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeDoctorPreviewField: FfiConverterRustBuffer {
+    typealias SwiftType = [DoctorPreviewField]
+
+    public static func write(_ value: [DoctorPreviewField], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeDoctorPreviewField.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DoctorPreviewField] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [DoctorPreviewField]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeDoctorPreviewField.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeDoctorRename: FfiConverterRustBuffer {
     typealias SwiftType = [DoctorRename]
 
@@ -11839,7 +12082,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_doctor_dismiss() != 30548) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_keylo_ffi_checksum_method_vault_doctor_merge() != 55810) {
+    if (uniffi_keylo_ffi_checksum_method_vault_doctor_merge() != 45146) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_doctor_merge_preview() != 52204) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_doctor_rename() != 64033) {

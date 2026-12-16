@@ -1,4 +1,4 @@
-// Debug builds only (Settings → DEVELOPER): fills the vault with 25 made-up secrets of every type, so
+// Debug builds only (Settings → DEVELOPER): fills the vault with made-up secrets of every type (a few duplicates among them, for Doctor), so
 // screens can be tried with realistic data. Nothing here is real: names, numbers and keys are fake,
 // and the ID pictures are marked SAMPLE.
 import { errorText, getVault } from './keylo';
@@ -8,6 +8,9 @@ type Sample = { name: string; folder?: string; type?: string; fields: Record<str
 
 const SAMPLES: Sample[] = [
   { name: 'github', folder: 'work/dev', type: 'login', fields: { username: 'alex-sample', password: 'gh-Sample-9f3k2!', url: 'https://github.com', totp: 'JBSWY3DPEHPK3PXP' } },
+  // Duplicates for Doctor: the same login saved again with another password and sign-in page, and an exact copy.
+  { name: 'github-old', folder: 'archive', type: 'login', fields: { username: 'alex-sample', password: 'gh-Old-Sample-1!', url: 'https://github.com/login' }, notes: 'Saved from the old laptop.' },
+  { name: 'netflix', folder: 'archive', type: 'login', fields: { username: 'alex@example.com', password: 'Couch-Potato-42', url: 'https://netflix.com' } },
   { name: 'aws-console', folder: 'work/aws', type: 'login', fields: { username: 'alex@example.com', password: 'Aws-Sample-77x!', url: 'https://console.aws.amazon.com' } },
   { name: 'netflix', folder: 'personal', type: 'login', fields: { username: 'alex@example.com', password: 'Couch-Potato-42', url: 'https://netflix.com' } },
   { name: 'bank-portal', folder: 'personal/finance', type: 'login', fields: { username: 'alexsample', password: 'Bank-Sample-2026!', url: 'https://bank.example.com' } },

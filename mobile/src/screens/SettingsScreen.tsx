@@ -436,7 +436,7 @@ export default function SettingsScreen() {
             session.changed();
             showAlert('Sample secrets', [added ? `Added ${added === 1 ? '1 sample secret' : `${added} sample secrets`}.` : 'No samples were added.', error && `Skipped: ${error}`].filter(Boolean).join('\n\n'));
           }}>
-            <Text style={{ color: t.accent, fontSize: 16 }}>Add 25 sample secrets</Text>
+            <Text style={{ color: t.accent, fontSize: 16 }}>Add sample secrets</Text>
           </Pressable>
         </Group>
       )}

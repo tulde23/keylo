@@ -1,9 +1,11 @@
-/** Doctor: clean up the vault. Finds duplicates and stale copies, compares them side by side, and
- *  combines them into one, renames look-alikes, or leaves them be. The same checks as the desktop's
+/** Doctor: clean up the vault. Finds duplicates and stale copies; a group opens side by side
+ *  (DoctorGroupSheet) to pick what to keep, preview the result, combine, rename or leave them be. The same checks as the desktop's
  *  Doctor, from the shared core, so a cleanup here syncs there. */
 import type { DoctorGroup, DoctorReport } from 'keylo-rn';
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+
+import DoctorGroupSheet, { type Choices } from '../DoctorGroupSheet';
 
 import { showAlert } from '../Dialog';
 import { authenticate, errorText, getVault, isLockedError } from '../keylo';
@@ -25,6 +27,9 @@ export default function DoctorScreen() {
   const [report, setReport] = useState<DoctorReport>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  // The group open side by side, by id; after a rename, by a name it now holds.
+  const [openId, setOpenId] = useState<string>();
+  const [working, setWorking] = useState(false);
 
   const scan = useCallback(async (ask = true) => {
     setError(undefined);
@@ -38,7 +43,9 @@ export default function DoctorScreen() {
     setBusy(true);
     await paint();
     try {
-      setReport(getVault().doctorScan());
+      const r = getVault().doctorScan();
+      setReport(r);
+      return r;
     } catch (e) {
       if (isLockedError(e)) session.lock();
       else setError(errorText(e));
@@ -49,25 +56,28 @@ export default function DoctorScreen() {
 
   const after = (message?: string) => {
     session.changed();
+    setOpenId(undefined);
     void scan(false);
     if (message) showAlert('Done', message);
   };
   const failed = (e: unknown) => (isLockedError(e) ? session.lock() : showAlert('Keylo', errorText(e)));
 
-  const combine = (g: DoctorGroup) => {
-    const others = g.members.filter((m) => m.name !== g.keeper).map((m) => m.name);
-    const lose = g.section === 'safe' ? 'Nothing is lost.' : 'Different passwords are kept in its earlier passwords.';
-    showAlert(`Combine into ${g.keeper}?`, `${others.join(', ')} ${others.length === 1 ? 'is' : 'are'} merged into it and deleted. Fields only they have are copied in, and rules and pins follow. ${lose}`, [
+  const combine = (g: DoctorGroup, keeper = g.keeper, others = g.members.filter((m) => m.name !== keeper).map((m) => m.name), choices: Choices = {}) => {
+    const lose = g.section === 'safe' && !Object.keys(choices).length ? 'Nothing is lost.' : 'Different passwords are kept in its earlier passwords.';
+    showAlert(`Combine into ${keeper}?`, `${others.join(', ')} ${others.length === 1 ? 'is' : 'are'} merged into it and deleted. Fields only they have are copied in, websites and notes add up, and rules and pins follow. ${lose}`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Combine', onPress: async () => {
         const auth = await authenticate('Combine duplicates');
         if (!auth.ok) return;
+        setWorking(true);
         try {
-          const done = getVault().doctorMerge(g.keeper, others);
+          const done = getVault().doctorMerge(keeper, others, new Map(Object.entries(choices)));
           const notes = [done.copied.length ? `Copied in: ${done.copied.join(', ')}.` : '', done.keptInHistory ? `${done.keptInHistory} earlier password${done.keptInHistory === 1 ? '' : 's'} kept.` : '', ...done.warnings].filter(Boolean);
           after(notes.length ? notes.join('\n') : undefined);
         } catch (e) {
           failed(e);
+        } finally {
+          setWorking(false);
         }
       } },
     ]);
@@ -88,6 +98,20 @@ export default function DoctorScreen() {
       failed(e);
     }
   };
+  /** The pencil in the side-by-side view: one secret, renamed; the group stays open under its new id. */
+  const renameOne = async (from: string, to: string): Promise<boolean> => {
+    try {
+      getVault().doctorRename([{ from, to }]);
+    } catch (e) {
+      failed(e);
+      return false;
+    }
+    session.changed();
+    const r = await scan(false);
+    setOpenId(r?.groups.find((g) => g.members.some((m) => m.name === to))?.id);
+    return true;
+  };
+  const open = report?.groups.find((g) => g.id === openId);
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: 'transparent' }} contentContainerStyle={styles.content} contentInsetAdjustmentBehavior="automatic">
@@ -115,10 +139,10 @@ export default function DoctorScreen() {
             </View>
             {groups.map((g) => (
               <View key={g.id} style={[styles.card, { backgroundColor: t.surface, borderColor: t.border }]} testID={`doctor-group-${g.id}`}>
-                <View style={{ padding: 14, gap: 4 }}>
+                <Pressable accessibilityRole="button" accessibilityLabel={`Compare ${g.members.map((m) => m.name).join(', ')}`} onPress={() => setOpenId(g.id)} style={{ padding: 14, gap: 4 }}>
                   <Text style={{ color: t.text, fontSize: 15, fontWeight: '600' }}>{g.why}</Text>
                   {!!g.detail && <Text style={{ color: t.muted, fontSize: 13, lineHeight: 18 }}>{g.detail}</Text>}
-                </View>
+                </Pressable>
                 {g.members.map((m) => (
                   <View key={m.name} style={[styles.member, { borderTopColor: t.border }]}>
                     <SecretIcon icon={m.icon} color={m.color} size={30} />
@@ -143,6 +167,7 @@ export default function DoctorScreen() {
                   </View>
                 )}
                 <View style={[styles.actions, { borderTopColor: t.border }]}>
+                  <TextButton title="Compare" icon="eye" onPress={() => setOpenId(g.id)} testID={`doctor-open-${g.id}`} />
                   {g.section === 'apart' ? (
                     <>
                       {g.renames.length > 0 && <TextButton title={g.renames.length === 2 ? 'Rename both' : 'Rename them'} primary onPress={() => rename(g)} />}
@@ -165,6 +190,9 @@ export default function DoctorScreen() {
           </View>
         );
       })}
+      <DoctorGroupSheet group={open} busy={working} onClose={() => setOpenId(undefined)}
+        onCombine={(keeper, others, choices) => open && combine(open, keeper, others, choices)}
+        onDismiss={() => open && leave(open)} onRename={() => open && rename(open)} onRenameOne={renameOne} />
     </ScrollView>
   );
 }

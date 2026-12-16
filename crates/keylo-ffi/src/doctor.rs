@@ -7,6 +7,8 @@
 //! (`authenticate()` in mobile/src/keylo.ts). Combining secrets that rules name changes signed policy;
 //! the desktop asks for an approval there, and on the phone that confirmation stands in for it.
 
+use std::collections::HashMap;
+
 use keylo_core::doctor;
 use keylo_core::relocate::{Relocator, Request};
 use keylo_core::types::SecretTypeCatalog;
@@ -25,6 +27,8 @@ pub struct DoctorMember {
     pub username: Option<String>,
     pub icon: Option<String>,
     pub color: Option<String>,
+    /// A link to another vault: it can't be renamed, and combining into it keeps reading the live value.
+    pub linked: bool,
     pub changed_ms: i64,
     pub last_used_ms: Option<i64>,
     pub uses: u32,
@@ -39,6 +43,9 @@ pub struct DoctorRow {
     pub label: String,
     pub values: Vec<String>,
     pub differs: bool,
+    /// The field this row shows when combining can take it from any of them ("username",
+    /// "password"): the person picks whose value the kept secret gets ("Use this").
+    pub field: Option<String>,
 }
 
 /// A clearer name Doctor suggests for look-alikes that are different accounts.
@@ -78,6 +85,33 @@ pub struct DoctorReport {
     pub dismissed: u32,
 }
 
+/// One field of the kept secret after combining. Secret fields are named, never shown.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct DoctorPreviewField {
+    pub label: String,
+    /// A field that isn't secret (a username, websites one per line); None for a secret one.
+    pub value: Option<String>,
+    pub secret: bool,
+    /// Copied or added to from the others.
+    pub changed: bool,
+}
+
+/// What combining would leave, without changing anything.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct DoctorMergePreview {
+    pub keeper: String,
+    pub removed: Vec<String>,
+    pub fields: Vec<DoctorPreviewField>,
+    pub notes: Option<String>,
+    pub copied: Vec<String>,
+    /// Where each earlier password it keeps comes from.
+    pub earlier_from: Vec<String>,
+    pub site_rules: Vec<String>,
+    pub command_rules: Vec<String>,
+    pub app_only: bool,
+    pub warnings: Vec<String>,
+}
+
 /// What combining did.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct DoctorMerged {
@@ -115,6 +149,7 @@ impl Vault {
                         username: m.username,
                         icon: m.icon,
                         color: m.color,
+                        linked: m.linked,
                         changed_ms: m.changed.timestamp_millis(),
                         last_used_ms: m.last_used.map(|d| d.timestamp_millis()),
                         uses: m.uses as u32,
@@ -124,7 +159,7 @@ impl Vault {
                 keeper: g.keeper,
                 why: g.why,
                 detail: g.detail,
-                rows: g.rows.into_iter().map(|r| DoctorRow { label: r.label, values: r.values, differs: r.differs }).collect(),
+                rows: g.rows.into_iter().map(|r| DoctorRow { label: r.label, values: r.values, differs: r.differs, field: r.field }).collect(),
                 renames: g.renames.into_iter().map(|r| DoctorRename { from: r.from, to: r.to }).collect(),
             })
             .collect();
@@ -139,12 +174,32 @@ impl Vault {
         })
     }
 
-    /// Combines `others` into `keeper`: fields only they have are copied in, differing passwords
-    /// kept in its earlier values, every rule and pin repointed, and the others deleted.
-    pub fn doctor_merge(&self, keeper: String, others: Vec<String>) -> Result<DoctorMerged> {
+    /// What combining `others` into `keeper` would leave, changing nothing. `choices` maps a field id
+    /// ("username", "password") to the secret whose value the kept one takes.
+    pub fn doctor_merge_preview(&self, keeper: String, others: Vec<String>, choices: HashMap<String, String>) -> Result<DoctorMergePreview> {
+        ensure_unlocked()?;
+        let p = doctor::merge_preview(&self.store, &SecretTypeCatalog::in_dir(&self.dir), &self.dir, &keeper, &others, &choices.into_iter().collect())?;
+        Ok(DoctorMergePreview {
+            keeper: p.keeper,
+            removed: p.removed,
+            fields: p.fields.into_iter().map(|f| DoctorPreviewField { label: f.label, value: f.value, secret: f.secret, changed: f.changed }).collect(),
+            notes: p.notes,
+            copied: p.copied,
+            earlier_from: p.earlier_from,
+            site_rules: p.site_rules,
+            command_rules: p.command_rules,
+            app_only: p.app_only,
+            warnings: p.warnings,
+        })
+    }
+
+    /// Combines `others` into `keeper`: fields only they have are copied in, websites and notes
+    /// added up, differing passwords kept in its earlier values, every rule and pin repointed, and
+    /// the others deleted. `choices` as for [`Vault::doctor_merge_preview`].
+    pub fn doctor_merge(&self, keeper: String, others: Vec<String>, choices: HashMap<String, String>) -> Result<DoctorMerged> {
         ensure_unlocked()?;
         let _acting = keylo_core::changes::acting_as("you (phone)");
-        let o = doctor::merge(&self.store, &SecretTypeCatalog::in_dir(&self.dir), &self.dir, &keeper, &others, &doctor::Choices::new())?;
+        let o = doctor::merge(&self.store, &SecretTypeCatalog::in_dir(&self.dir), &self.dir, &keeper, &others, &choices.into_iter().collect())?;
         Ok(DoctorMerged { keeper: o.keeper, removed: o.removed, copied: o.copied, kept_in_history: o.kept_in_history as u32, warnings: o.warnings })
     }
 
