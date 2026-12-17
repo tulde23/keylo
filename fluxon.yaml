@@ -22,7 +22,7 @@ apps:
       # with another app. The Play service account below is the developer account's, shared.
       signing: keylo:keylo/android-signing
       # The Play Developer API service account's JSON key (the developer account's, shared).
-      play: { key: keylo:GooglePlay/service-account, track: internal }
+      play: { key: keylo:GooglePlay/service-account, track: internal, console: https://play.google.com/console/developers/9130526007122941376/app/4976369241084283173/app-dashboard }
       hooks:
         # The Rust core: debug builds for the emulator and phones (x86_64 + arm64), release builds
         # optimized for phones only (Fluxon sets FLUXON_RELEASE). Hooks run in the app's root (mobile/).
