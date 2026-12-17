@@ -18,7 +18,7 @@ import AccessKeysSection from "./AccessKeysSection";
 import AboutSection from "./AboutSection";
 import CommandLineSection from "./CommandLineSection";
 import SecurityProfileSection from "./SecurityProfileSection";
-import { showsAgents, showsDeveloper } from "../profile";
+import { risksOf, showsAgents, showsDeveloper } from "../profile";
 import type { Run } from "../App";
 import { Drawer, IconTile, Modal, NumberTile, SecretIcon, useToast } from "./ui";
 
@@ -40,6 +40,21 @@ const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id: "help", label: "Help", icon: HelpCircle },
   { id: "about", label: "About", icon: Info },
 ];
+
+/** What the looser settings chosen above open you up to, before they're saved. Nothing when there are none. */
+function RiskNote({ risks }: { risks: ReturnType<typeof risksOf> }) {
+  return (
+    <div role="status">
+      {risks.length > 0 && (
+        <div className="critical-note risk-note">
+          <strong>What this opens you up to</strong>
+          <ul>{risks.map((r) => <li key={r.id}><b>{r.title}.</b> {r.text}</li>)}</ul>
+          <button type="button" className="link-button" onClick={() => void api.openDocs("fewer-prompts")}>Ways to see fewer prompts, and what each one costs</button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /**
  * Settings, as a dialog with a tab for each area. Esc or a click outside closes
@@ -201,6 +216,10 @@ export default function SettingsView(props: {
                 zeroLabel="Always ask" unit={(n) => (n === 1 ? "minute" : "minutes")} disabled={draft.hello !== "session"}
                 note={draft.hello !== "session" ? "Only for “Once per session”" : "For the keylo command, after you approve one. 0 always asks; up to 1 hour"}
                 onChange={(n) => setDraft({ ...draft, changeWindowMinutes: n })} />
+              <NumberTile label="Remember an approval for a program" value={draft.programReadMinutes ?? 0} min={0} max={15} step={5}
+                zeroLabel="Off" unit={(n) => (n === 1 ? "minute" : "minutes")} disabled={draft.hello !== "session"}
+                note={draft.hello !== "session" ? "Only for “Once per session”" : "For apps not started from Keylo. Same program, same secrets; up to 15 minutes"}
+                onChange={(n) => setDraft({ ...draft, programReadMinutes: n })} />
               <NumberTile label="Clear the clipboard" value={draft.clipboardSeconds} min={5} max={600} step={5}
                 unit={(n) => (n === 1 ? "second after copying" : "seconds after copying")} note="5 seconds to 10 minutes"
                 onChange={(n) => setDraft({ ...draft, clipboardSeconds: n })} />
@@ -220,6 +239,7 @@ export default function SettingsView(props: {
               <input type="checkbox" role="switch" className="switch" checked={!!draft.shortcutsStartWithoutAsking}
                 onChange={(e) => setDraft({ ...draft, shortcutsStartWithoutAsking: e.target.checked })} />
             </label>
+            <RiskNote risks={risksOf({ hello: draft.hello, sessionMinutes: draft.sessionMinutes, shortcutsStartWithoutAsking: !!draft.shortcutsStartWithoutAsking, programReadMinutes: draft.programReadMinutes ?? 0 }, info.verifierName)} />
             <div className="form-actions">
               <button className="button" disabled={!dirty} onClick={() => setDraft(saved)}>Undo</button>
               <button className="button primary" disabled={!dirty} onClick={saveSettings}>Save</button>

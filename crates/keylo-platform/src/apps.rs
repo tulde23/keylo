@@ -14,7 +14,7 @@ use std::path::Path;
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 use std::path::PathBuf;
 
-use keylo_core::apps::{self as core_apps, InstalledApp, ShortcutRecord};
+use keylo_core::apps::{self as core_apps, ConnectedApp, InstalledApp, ShortcutRecord};
 use keylo_core::{Error, Result};
 
 /// A shortcut that starts an app: where it is, and whether Keylo already starts it.
@@ -73,6 +73,43 @@ pub fn find_shortcuts(program: &str, app_name: &str) -> Vec<FoundShortcut> {
 /// folder and arguments. Returns what it was, to put it back.
 pub fn rewrite_shortcut(path: &str, keylo: &Path, app_name: &str, program: &str) -> Result<ShortcutRecord> {
     imp::rewrite_shortcut(path, keylo, app_name, program)
+}
+
+/// Whether the shortcut at `path` starts the app through Keylo (`true`) or starts `program` directly
+/// (`false`). None when it isn't there, can't be read, or starts something else now.
+pub fn shortcut_state(path: &str, program: &str, app_name: &str) -> Option<bool> {
+    imp::shortcut_state(path, program, app_name)
+}
+
+/// The app's shortcuts that Keylo changed and that start it directly again. An app's installer makes
+/// its shortcuts anew when it updates, which undoes Keylo's change.
+pub fn reset_shortcuts(app: &ConnectedApp) -> Vec<String> {
+    app.shortcuts.iter().filter(|r| shortcut_state(&r.path, &app.program, &app.name) == Some(false)).map(|r| r.path.clone()).collect()
+}
+
+/// Points those shortcuts at Keylo again, and returns the ones it changed. Only shortcuts you already
+/// let Keylo change, so nothing new is approved here: what they were first is still on record, for
+/// putting them back. One that can't be written stays as it is.
+pub fn repair_shortcuts(app: &ConnectedApp, keylo: &Path) -> Vec<String> {
+    let fixed: Vec<String> = reset_shortcuts(app).into_iter().filter(|p| rewrite_shortcut(p, keylo, &app.name, &app.program).is_ok()).collect();
+    if !fixed.is_empty() && app.app_id.is_some() {
+        align_app_ids(&app.program, &app.name, app.app_id.clone(), "");
+    }
+    fixed
+}
+
+/// [`repair_shortcuts`], recorded in the activity log. For the installed Keylo only: a development
+/// build, or one with its own data folder, would point your shortcuts at the wrong Keylo.
+pub fn repair_shortcuts_logged(app: &ConnectedApp, keylo: &Path) -> Vec<String> {
+    if cfg!(debug_assertions) || std::env::var_os("KEYLO_HOME").is_some() || !keylo.is_file() {
+        return Vec::new();
+    }
+    let fixed = repair_shortcuts(app, keylo);
+    if !fixed.is_empty() {
+        use keylo_core::changes::{record, Change};
+        record(&keylo_core::paths::data_dir(), Change::new("app-shortcuts").target(&format!("{} ({})", app.name, app.id)));
+    }
+    fixed
 }
 
 /// Puts a shortcut back as it was before Keylo rewrote it.
@@ -393,9 +430,21 @@ mod imp {
         }
     }
 
+    fn state_of(link: &Link, program: &str, app_name: &str) -> Option<bool> {
+        let ours = core_apps::launch_prefix(app_name).to_lowercase();
+        if core_apps::is_launch_arguments(&link.args) && link.args.trim().to_lowercase().starts_with(&ours) {
+            return Some(true);
+        }
+        core_apps::same_program(&link.target, program).then_some(false)
+    }
+
+    pub fn shortcut_state(path: &str, program: &str, app_name: &str) -> Option<bool> {
+        let _com = Com::init();
+        state_of(&read_path(path)?, program, app_name)
+    }
+
     pub fn find_shortcuts(program: &str, app_name: &str) -> Vec<FoundShortcut> {
         let _com = Com::init();
-        let ours = core_apps::launch_prefix(app_name);
         let mut out = Vec::new();
         for (dir, place, depth) in places() {
             let mut links = Vec::new();
@@ -403,8 +452,7 @@ mod imp {
             for l in links {
                 let path = l.to_string_lossy().into_owned();
                 let Some(link) = read_path(&path) else { continue };
-                let through_keylo = core_apps::is_launch_arguments(&link.args) && link.args.trim().to_lowercase().starts_with(&ours.to_lowercase());
-                if through_keylo || core_apps::same_program(&link.target, program) {
+                if let Some(through_keylo) = state_of(&link, program, app_name) {
                     out.push(FoundShortcut { path, place: place.to_string(), through_keylo });
                 }
             }
@@ -771,8 +819,18 @@ mod imp {
         rest.trim_start().to_string()
     }
 
+    fn state_of(e: &Entry, program: &str, app_name: &str) -> Option<bool> {
+        if exec_args(&e.exec).to_lowercase().starts_with(&core_apps::launch_prefix(app_name).to_lowercase()) {
+            return Some(true);
+        }
+        program_of(&e.exec).is_some_and(|p| core_apps::same_program(&p, program)).then_some(false)
+    }
+
+    pub fn shortcut_state(path: &str, program: &str, app_name: &str) -> Option<bool> {
+        state_of(&parse(&std::fs::read_to_string(path).ok()?), program, app_name)
+    }
+
     pub fn find_shortcuts(program: &str, app_name: &str) -> Vec<FoundShortcut> {
-        let ours = core_apps::launch_prefix(app_name).to_lowercase();
         let mut out: Vec<FoundShortcut> = Vec::new();
         for (dir, place) in places() {
             let mut files = Vec::new();
@@ -780,10 +838,7 @@ mod imp {
             for f in files {
                 let Ok(text) = std::fs::read_to_string(&f) else { continue };
                 let e = parse(&text);
-                let through_keylo = exec_args(&e.exec).to_lowercase().starts_with(&ours);
-                if !(through_keylo || program_of(&e.exec).is_some_and(|p| core_apps::same_program(&p, program))) {
-                    continue;
-                }
+                let Some(through_keylo) = state_of(&e, program, app_name) else { continue };
                 // A system entry the user already overrides is covered by the override.
                 let file_name = f.file_name().map(|n| n.to_owned());
                 if place.ends_with("(system)") && out.iter().any(|o| Path::new(&o.path).file_name().map(|n| n.to_owned()) == file_name && o.place == "App menu") {
@@ -933,6 +988,10 @@ mod imp {
     }
 
 
+    pub fn shortcut_state(_path: &str, _program: &str, _app_name: &str) -> Option<bool> {
+        None
+    }
+
     pub fn rewrite_shortcut(_path: &str, _keylo: &Path, _app_name: &str, _program: &str) -> Result<ShortcutRecord> {
         Err(Error::msg("Shortcuts can't be changed on macOS. Start the app with 'keylo launch' instead."))
     }
@@ -963,6 +1022,10 @@ mod imp {
     pub fn find_shortcuts(_program: &str, _app_name: &str) -> Vec<FoundShortcut> {
         Vec::new()
     }
+    pub fn shortcut_state(_path: &str, _program: &str, _app_name: &str) -> Option<bool> {
+        None
+    }
+
     pub fn rewrite_shortcut(_path: &str, _keylo: &Path, _app_name: &str, _program: &str) -> Result<ShortcutRecord> {
         Err(Error::msg("Shortcuts can't be changed here."))
     }
@@ -1025,6 +1088,54 @@ mod tests {
         assert!(core_apps::same_program(&target, &prog_s));
         assert_eq!(args, "--fast");
         assert_eq!(wd, dir_s);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An update makes the app's shortcut anew, so it starts the app directly: Keylo notices and
+    /// changes it again, and leaves alone the ones it never changed and the ones that are fine.
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn a_shortcut_an_update_reset_is_repaired() {
+        let dir = std::env::temp_dir().join(format!("keylo-repair-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (program, keylo) = (dir.join("doughjo.exe"), dir.join("keylo.exe"));
+        std::fs::write(&program, b"MZ").unwrap();
+        std::fs::write(&keylo, b"MZ").unwrap();
+        let (prog_s, dir_s) = (program.to_string_lossy().into_owned(), dir.to_string_lossy().into_owned());
+        let install = |path: &str| {
+            #[cfg(windows)]
+            {
+                let _ = std::fs::remove_file(path);
+                imp::make_shortcut(path, &prog_s, "", &dir_s);
+            }
+            #[cfg(not(windows))]
+            std::fs::write(path, format!("[Desktop Entry]\nName=Doughjo\nPath={dir_s}\nExec={prog_s}\n")).unwrap();
+        };
+        let ext = if cfg!(windows) { "lnk" } else { "desktop" };
+        let at = |n: &str| dir.join(format!("{n}.{ext}")).to_string_lossy().into_owned();
+        let (ours, never, gone) = (at("ours"), at("never"), at("gone"));
+        let mut app = ConnectedApp::new("Doughjo", &prog_s, "fp".into());
+        for p in [&ours, &gone] {
+            install(p);
+            app.shortcuts.push(rewrite_shortcut(p, &keylo, "Doughjo", &prog_s).unwrap());
+        }
+        install(&never);
+        std::fs::remove_file(&gone).unwrap();
+        assert_eq!(shortcut_state(&ours, &prog_s, "Doughjo"), Some(true));
+        assert!(reset_shortcuts(&app).is_empty());
+        assert!(repair_shortcuts(&app, &keylo).is_empty(), "nothing to fix");
+
+        install(&ours); // the update
+        assert_eq!(reset_shortcuts(&app), vec![ours.clone()]);
+        assert_eq!(repair_shortcuts(&app, &keylo), vec![ours.clone()]);
+        assert_eq!(shortcut_state(&ours, &prog_s, "Doughjo"), Some(true));
+        assert_eq!(shortcut_state(&never, &prog_s, "Doughjo"), Some(false), "never ours to change");
+        assert_eq!(shortcut_state(&gone, &prog_s, "Doughjo"), None, "not made again");
+        // Put back, it starts the app directly, and it isn't on record any more.
+        restore_shortcut(&app.shortcuts[0]).unwrap();
+        assert_eq!(shortcut_state(&ours, &prog_s, "Doughjo"), Some(false));
+        app.shortcuts.clear();
+        assert!(repair_shortcuts(&app, &keylo).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

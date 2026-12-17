@@ -69,7 +69,7 @@ The thief has your disk, or a copy of it.
   your passphrase) before any value is shown or copied, a short session, and locking when the screen
   locks. The app locks at once; without the app, the next `keylo` command ends the session if the
   screen was locked. In **Always** mode, every use asks.
-- **What's left:** `hello = never`, a long session, or a lock followed by an unlock with no `keylo`
+- **What's left:** `hello = never`, a long session (see [Fewer prompts](/docs/fewer-prompts/)), or a lock followed by an unlock with no `keylo`
   command in between while the app isn't running.
 - **Harden:** `keylo config hello session` and a short `session-minutes`. Keep the app running.
 

@@ -18,6 +18,7 @@ type SettingsTab = "general" | "about" | "sync" | "headless";
 const PLAIN: Record<string, string> = {
   "presence-gate": "Identity check before use",
   "session-window": "Short unlock window",
+  "program-reads": "Programs ask each time",
   "at-rest": "Sealed on disk",
   "master-passphrase": "Master passphrase",
   "access-keys": "Scoped agent keys",
@@ -40,6 +41,7 @@ function fixFor(c: PostureCheck): Fix {
   switch (c.id) {
     case "session-window": return { text: "Shorten it to 15 minutes. You'll unlock a little more often.", label: "Use 15 minutes", settings: { sessionMinutes: 15 } };
     case "presence-gate": return { text: "Turn the identity check back on, so using a secret asks it's you.", label: "Turn it on", settings: { hello: "session" } };
+    case "program-reads": return { text: "Start the app from Keylo (the Apps page) so it has its own key, then ask for every use again.", label: "Turn it off", settings: { programReadMinutes: 0 } };
     case "ambient-unlock": return { text: "Ask each time a secret is used, instead of once per unlock. Agents keep working through their own keys.", label: "Ask every time", settings: { hello: "always" } };
     case "clipboard": return { text: "Clear copied values after 30 seconds.", label: "Use 30 seconds", settings: { clipboardSeconds: 30 } };
     case "audit-log": return { text: "Keep 90 days of activity, so you can look back when something seems off.", label: "Keep 90 days", settings: { auditRetentionDays: 90 } };
@@ -270,6 +272,7 @@ export default function ScoreTab({ report, health, checking, onCheck, onTab, run
 const PLAIN_FIX: Record<string, string> = {
   "presence-gate": "The identity check is off",
   "session-window": "Long unlock window",
+  "program-reads": "Approvals are remembered for programs",
   "at-rest": "Weak protection on disk",
   "access-keys": "An agent key can use everything",
   "ambient-unlock": "Secrets work without asking",

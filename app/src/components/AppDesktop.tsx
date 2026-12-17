@@ -1,3 +1,4 @@
+import { resetShortcutsText } from "./AppEditor";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Copy, FolderOpen, Folder, KeyRound, Lock, Play, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { api, timeAgo, type AuditRow, type ConnectedApp, type InstalledApp, type Secret } from "../api";
@@ -151,6 +152,7 @@ function describe(r: AuditRow, verifier: string): { text: string; tone: Tone } |
     case "launch": return { text: `Started. You approved with ${verifier}`, tone: "ok" };
     case "key-revoke": return { text: "Closed. Its key ended", tone: "off" };
     case "app-add": return { text: "Added to Keylo", tone: "off" };
+    case "app-shortcuts": return { text: "An update reset its shortcuts. Keylo pointed them back", tone: "off" };
     case "app-remove": return { text: "Removed from Keylo", tone: "off" };
     case "app-update":
       if (r.fields.includes("fingerprint") && !r.fields.includes("program")) return { text: "Its program changed (an update?). You approved the new version", tone: "warn" };
@@ -200,6 +202,7 @@ function AppPanel({ a, uses, log, secrets, verifier, onClose, onLaunch, onChange
         {a.changed && !a.missing && (
           <div className="apps-note updated" role="status">This program changed since you approved it, maybe an update. The next start asks you to check it with {verifier}.</div>
         )}
+        {a.shortcutsReset.length > 0 && <div className="apps-note updated" role="status">{resetShortcutsText(a)}</div>}
         <div>
           <div className="apps-info-label">Starts</div>
           {(() => {

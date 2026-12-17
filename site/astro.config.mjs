@@ -43,6 +43,7 @@ export default defineConfig({
             'docs/egress-and-command-rules',
             'docs/keylo-shell',
             'docs/launch-apps',
+            'docs/fewer-prompts',
             'docs/mcp-tools',
             'docs/servers-and-containers',
           ],

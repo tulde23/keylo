@@ -175,6 +175,9 @@ pub fn evaluate(config: &KeyloConfig, env: &PostureEnv) -> PostureReport {
     if let Some(c) = session_window(config) {
         checks.push(c);
     }
+    if let Some(c) = program_reads(config) {
+        checks.push(c);
+    }
     checks.push(at_rest(env));
     if let Some(c) = master_passphrase(env) {
         checks.push(c);
@@ -297,6 +300,21 @@ fn session_window(config: &KeyloConfig) -> Option<(PostureCheck, f64)> {
         )
     };
     Some(check("session-window", "Session window", level, format!("One unlock lasts {m} min."), tradeoff, suggestion, "presence-gate", 9.0))
+}
+
+/// Only when it's on: off is the default, and isn't a strength of its own.
+fn program_reads(config: &KeyloConfig) -> Option<(PostureCheck, f64)> {
+    let m = crate::program_reads::minutes(config);
+    if m == 0 || config.hello != HelloMode::Session {
+        return None;
+    }
+    Some(check(
+        "program-reads", "Remembered programs", PostureLevel::Consider,
+        format!("An approval is remembered for a program for {m} min."),
+        "Another program running as you could pose as the approved one and use the same secrets in that time.",
+        Some("Start the app from Keylo instead, then turn this off: keylo config program-read-minutes 0".to_string()),
+        "presence-gate", 6.0,
+    ))
 }
 
 fn at_rest(env: &PostureEnv) -> (PostureCheck, f64) {

@@ -106,6 +106,22 @@ d.text(420, 372, '5  the use is written to the activity log', fs=11.5, col=C['mu
 add('agents.md', '5. **Keylo records the use** in the activity log', d,
     'The value travels from Keylo to the command. The agent only ever gets names, fields and output.')
 
+# fewer-prompts.md: what a remembered approval covers
+d = D('program-approval', 250, 'You approve Fluxon using two secrets. For 10 minutes the same running Fluxon can use those two without asking. Another secret, another program, Fluxon restarted, or Keylo locked asks again.')
+d.box(20, 84, 200, 66, 'Fluxon asks for', sub=('work/key and work/id',), kind='node')
+d.box(290, 84, 200, 66, 'You approve once', sub=('remembered for 10 minutes',), kind='keylo')
+d.arrow([(222, 117), (286, 117)])
+d.box(560, 14, 240, 44, 'Fluxon, same two secrets', sub=('goes through',), kind='ok', fs=12.5, subfs=11.5)
+d.box(560, 74, 240, 34, sub=('another secret: asks',), kind='warn', subfs=12)
+d.box(560, 116, 240, 34, sub=('another program, or an agent: asks',), kind='warn', subfs=12)
+d.box(560, 158, 240, 34, sub=('Fluxon restarted or updated: asks',), kind='warn', subfs=12)
+d.box(560, 200, 240, 34, sub=('Keylo locked, or time is up: asks',), kind='warn', subfs=12)
+d.arrow([(492, 100), (525, 100), (525, 36), (556, 36)])
+for y in (91, 133, 175, 217):
+    d.arrow([(492, 117), (525, 117), (525, y), (556, y)], col='faint')
+add('fewer-prompts.md', 'secrets again until the time is up.', d,
+    'One approval covers one running program and the secrets you approved, nothing else.')
+
 # 2. access-keys.md: what a key covers
 d = D('key-scope', 330, "An access key for Claude Code covers the dev folder, including secrets added later, plus stripe/test-key. Other secrets ask you first; a prod environment marked always ask asks every time.")
 d.box(560, 20, 240, 120, 'Claude Code', sub=('key kyl_… (shown once)', 'covers: dev/ and stripe/test-key', 'expires in 30 days'), kind='keylo')

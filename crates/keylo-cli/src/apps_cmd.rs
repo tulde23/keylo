@@ -139,6 +139,7 @@ fn list(c: &mut Context, args: &Args) -> CliResult<i32> {
                 json!({
                     "name": a.name, "program": a.program, "scope": a.scope, "categories": a.categories, "secrets": a.secrets,
                     "changes": a.changes.as_str(), "shortcuts": a.shortcuts.iter().map(|s| s.path.clone()).collect::<Vec<_>>(),
+                    "shortcutsReset": os_apps::reset_shortcuts(a),
                     "running": apps::running(&c.config, &a.id),
                 })
             })
@@ -159,7 +160,11 @@ fn list(c: &mut Context, args: &Args) -> CliResult<i32> {
             println!("  changes    {}", if a.changes == ChangePolicy::Ask { "ask each time" } else { "blocked (read-only)" });
         }
         if !a.shortcuts.is_empty() {
-            println!("  shortcuts  {} start it through Keylo", a.shortcuts.len());
+            let reset = os_apps::reset_shortcuts(a).len();
+            println!("  shortcuts  {} start it through Keylo", a.shortcuts.len() - reset);
+            if reset > 0 {
+                println!("             {}", color::yellow(&format!("{reset} start it directly again, so it asks for each secret. Fix: keylo apps shortcuts \"{}\" --rewrite", a.name)));
+            }
         }
         println!("  start it   keylo launch \"{}\"", a.name);
     }

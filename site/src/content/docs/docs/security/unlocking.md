@@ -98,6 +98,10 @@ and detach from the agent. For automation, give the program an [access key](/doc
 for agents, use the MCP server or [`keylo shell`](/docs/keylo-shell/), and **Always** mode on a
 machine where agents run unattended.
 
+A program you run yourself that isn't an agent, such as a build tool with no terminal, asks each time
+too. You can have Keylo [remember an approval for a program](/docs/fewer-prompts/#remember-an-approval-for-a-program)
+for up to 15 minutes. It's off by default, and it trades some safety for fewer prompts.
+
 ## Changes in a row
 
 Adding twelve secrets from the terminal shouldn't take twelve checks. After you approve a change to

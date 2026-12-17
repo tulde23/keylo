@@ -49,7 +49,7 @@ const VERBS: Record<string, string> = {
   "folder-style": "Restyled folder", "folder-pin": "Pinned or unpinned folder", "folder-description": "Described folder",
   "folder-policy": "Changed the rules of folder", "key-create": "Created access key", "key-update": "Changed access key",
   "key-grant": "Granted access key", "key-revoke": "Revoked access key", settings: "Changed settings", types: "Changed types",
-  "app-add": "Added app", "app-update": "Changed app", "app-remove": "Removed app", launch: "Started",
+  "app-add": "Added app", "app-update": "Changed app", "app-remove": "Removed app", "app-shortcuts": "Pointed shortcuts back at Keylo for", launch: "Started",
   "headless-add": "Added to the headless set", "headless-remove": "Removed from the headless set", "headless-target": "Headless vault moved to",
 };
 

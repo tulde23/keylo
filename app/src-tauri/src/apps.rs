@@ -32,6 +32,8 @@ pub struct AppDto {
     created: String,
     /// Shortcuts Keylo changed to start it.
     shortcuts: Vec<String>,
+    /// Those that start it directly again (an update made them anew) and couldn't be repaired.
+    shortcuts_reset: Vec<String>,
     /// Runs going on now.
     running: usize,
     /// The program isn't where it was.
@@ -53,6 +55,7 @@ fn dto(config: &KeyloConfig, a: &ConnectedApp) -> AppDto {
         changes: a.changes,
         created: a.created.to_rfc3339(),
         shortcuts: a.shortcuts.iter().map(|s| s.path.clone()).collect(),
+        shortcuts_reset: os_apps::reset_shortcuts(a),
         running: apps::running(config, &a.id) + crate::desktop_runs::running(&a.id),
         missing,
         changed: !missing && apps::fingerprint(path).is_ok_and(|f| f != a.fingerprint),
@@ -67,6 +70,10 @@ pub async fn connected_apps(state: State<'_, AppState>) -> Res<Vec<AppDto>> {
         // Runs whose launcher was killed: their keys go (revoking needs no approval).
         for id in apps::stale_launch_keys(&config, &os_apps::process_alive) {
             let _ = config.revoke_key(&id);
+        }
+        let keylo = PathBuf::from(keylo_path());
+        for a in &config.apps {
+            os_apps::repair_shortcuts_logged(a, &keylo);
         }
         Ok(config.apps.iter().map(|a| dto(&config, a)).collect())
     })

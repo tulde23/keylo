@@ -265,6 +265,16 @@ button with its pinned shortcut, instead of appearing as a second Doughjo next t
 ID the app's installer gave its shortcuts, or makes one when there's none. Putting a shortcut back
 puts back its own ID too.
 
+**When an update resets them.** Many installers make their shortcuts anew when the app updates, and
+those start the app directly. Started that way, the app has no key and asks for every secret. Keylo
+checks the shortcuts it changed when it starts, every few minutes after that, and when an app asks
+directly, and points them back at itself. It doesn't touch shortcuts you never let it change. If one
+can't be changed back, the app's panel says so. To have a shortcut start the app directly for good, use
+`--restore`.
+
+If an app you added asks for a secret after it was started some other way, the prompt says that's why
+it's asking. See [Fewer prompts](/docs/fewer-prompts/).
+
 Taskbar pins can keep their old target until you sign out or restart Explorer. If you pinned the app
 again by hand and the pin starts it directly once more, run `keylo apps shortcuts Doughjo --rewrite`.
 

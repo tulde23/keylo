@@ -203,6 +203,12 @@ export function AppEditor(props: {
 }
 
 /** An app in the Agents list. */
+/** An update made the app's shortcuts anew and Keylo couldn't point them back at itself. */
+export function resetShortcutsText(a: ConnectedApp): string {
+  const n = a.shortcutsReset.length;
+  return `An update probably reset ${n === 1 ? "a shortcut" : `${n} shortcuts`}, and Keylo couldn't change ${n === 1 ? "it" : "them"} back. Started that way, ${a.name} asks for every secret. Start it here instead, or choose Change and save to try again.`;
+}
+
 export function AppItem({ a, uses, active, onClick }: { a: ConnectedApp; uses: AuditRow[]; active: boolean; onClick: () => void }) {
   const badge = a.missing ? { text: "Missing", tone: "consider" } : a.changed ? { text: "Updated", tone: "reasonable" } : a.running ? { text: "Running", tone: "strong" } : null;
   return (
@@ -260,10 +266,17 @@ export function AppDetail({ a, uses, secrets, verifier, onLaunch, onChange, onRe
         </div>
       )}
 
+      {a.shortcutsReset.length > 0 && (
+        <div className="agent-callout" role="status">
+          <AlertTriangle size={18} />
+          <div><strong>Some shortcuts start it directly</strong><span className="muted small-text">{resetShortcutsText(a)}</span></div>
+        </div>
+      )}
+
       <div className="agent-stats">
         <div className="agent-stat"><span className="agent-stat-value">{a.running ? "Running" : "Not running"}</span><span className="muted small-text">Now</span></div>
         <div className="agent-stat"><span className="agent-stat-value">{recent}</span><span className="muted small-text">Uses this week</span></div>
-        <div className="agent-stat"><span className="agent-stat-value">{a.shortcuts.length}</span><span className="muted small-text">Shortcuts through Keylo</span></div>
+        <div className="agent-stat"><span className="agent-stat-value">{a.shortcuts.length - a.shortcutsReset.length}</span><span className="muted small-text">Shortcuts through Keylo</span></div>
       </div>
 
       <div className="agent-panels">

@@ -62,6 +62,20 @@ pub fn start(app: AppHandle) {
         std::thread::sleep(Duration::from_secs(3));
         end_finished();
     });
+    // An app's update makes its shortcuts anew, so they start it directly and it asks for every
+    // secret: point them at Keylo again. Soon after Keylo starts, then every few minutes.
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(20));
+        loop {
+            if let Ok(config) = KeyloConfig::load() {
+                let keylo = std::path::PathBuf::from(crate::commands::keylo_path());
+                for a in config.apps.iter().filter(|a| !a.shortcuts.is_empty()) {
+                    keylo_platform::apps::repair_shortcuts_logged(a, &keylo);
+                }
+            }
+            std::thread::sleep(Duration::from_secs(300));
+        }
+    });
 }
 
 /// When process `pid` started, if it's a Keylo program running as you (a `keylo launch`).
@@ -339,6 +353,7 @@ pub fn end_all() {
     }
     let _ = desktop_run::save_runs_in(&dir, &[]);
     keylo_core::app_reads::forget_in(&dir);
+    keylo_core::program_reads::forget_in(&dir);
 }
 
 /// Keylo is quitting (or restarting for an update): the runs stop working now, and wait in the

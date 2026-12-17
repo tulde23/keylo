@@ -38,11 +38,31 @@ export function describe(s: ProfileSettings, verifier: string): { key: keyof Pro
     { key: "clipboardSeconds", label: "Clear the clipboard", value: `After ${seconds(s.clipboardSeconds)}` },
     { key: "auditRetentionDays", label: "Activity kept", value: s.auditRetentionDays === 0 ? "Forever" : s.auditRetentionDays === 365 ? "1 year" : `${s.auditRetentionDays} days` },
     { key: "shortcutsStartWithoutAsking", label: "Shortcuts start apps", value: s.shortcutsStartWithoutAsking ? "Without asking" : "After asking" },
+    { key: "programReadMinutes", label: "Programs not started from Keylo", value: s.programReadMinutes ? `Remembered for ${minutes(s.programReadMinutes)}` : "Ask every time" },
     { key: "newKeyChanges", label: "New access keys: agent changes", value: s.newKeyChanges === "ask" ? "Ask each time" : s.newKeyChanges === "block" ? "Refused" : "Allowed" },
     { key: "newKeyExpiryDays", label: "New access keys expire", value: s.newKeyExpiryDays ? `After ${s.newKeyExpiryDays} days` : "Never" },
     { key: "hideAlwaysAllow", label: "\"Always allow\" in approvals", value: s.hideAlwaysAllow ? "Hidden" : "Shown" },
     { key: "keepCodesSeparate", label: "2FA codes in logins with passwords", value: s.keepCodesSeparate ? "Not allowed" : "Allowed" },
   ];
+}
+
+/** What the looser settings open you up to, for the ones chosen. Docs: fewer-prompts.md says the same. */
+export function risksOf(s: Pick<ProfileSettings, "hello" | "sessionMinutes" | "shortcutsStartWithoutAsking" | "programReadMinutes">, verifier: string): { id: string; title: string; text: string }[] {
+  const out: { id: string; title: string; text: string }[] = [];
+  if (s.hello === "never") {
+    // The rest don't add to this: nothing asks.
+    return [{ id: "never", title: "Never asking", text: `Any program running as you, AI agents included, can use or read your secrets without ${verifier}. Only your computer sign-in protects them.` }];
+  }
+  if (s.hello === "session" && s.sessionMinutes > 60) {
+    out.push({ id: "session", title: `Staying unlocked for ${minutes(s.sessionMinutes)}`, text: "Someone at your computer, or a program running as you, has longer to use your secrets after one unlock." });
+  }
+  if (s.shortcutsStartWithoutAsking) {
+    out.push({ id: "shortcuts", title: "Shortcuts that don't ask", text: "While Keylo is unlocked, any program running as you can start your apps. Each app still gets only its own secrets." });
+  }
+  if (s.hello === "session" && s.programReadMinutes > 0) {
+    out.push({ id: "programs", title: `Remembering programs for ${minutes(s.programReadMinutes)}`, text: "Another program running as you could pose as the one you approved, and use those same secrets without asking until the time is up. Starting the app from Keylo is safer." });
+  }
+  return out;
 }
 
 const SETUP_KEY = "keylo.setupDone";

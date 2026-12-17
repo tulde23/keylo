@@ -802,7 +802,8 @@ pub fn window_token(expires: DateTime<Utc>) -> Option<Vec<u8>> {
 
 /// A token that lets one launched app's reads skip the prompt until `expires` ([`crate::app_reads`]),
 /// made from the approval just given in this process, like [`window_token`]. `subject` names what was
-/// approved (the run's token hash, the app and its program's fingerprint).
+/// approved (the run's token hash, the app and its program's fingerprint; or, for
+/// [`crate::program_reads`], a running program and a secret).
 pub fn app_read_token(subject: &[u8], expires: DateTime<Utc>) -> Option<Vec<u8>> {
     signed_token(expires, &|at| app_read_message(subject, at))
 }

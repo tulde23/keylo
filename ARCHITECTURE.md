@@ -151,6 +151,10 @@ asks the user out of band. Invariants:
    the same launcher (pid + start time) and after a fresh check in the app. Without a live run, an
    app's approved read is remembered for `appReadMinutes` (`app_reads`), bound to the run token's
    hash, the app id and its fingerprint, signed like the change window and capped by the session.
+   A program with no run at all asks for each use. With `programReadMinutes` on (`program_reads`, off
+   by default, at most 15), an approval is remembered for that process (pid, start time, path, file
+   hash) and those secrets, signed and capped the same way. It trusts the OS's parent process, so a
+   same-user program can fake it: keep it opt-in, and never extend it to agents, shells or codes.
 
 **Not covered: prompt injection.** A fooled agent within its key and allowlists is a confused deputy:
 Keylo can't tell intent. It bounds the blast radius (no value exfiltration to the agent, destination

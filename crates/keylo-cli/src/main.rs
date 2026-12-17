@@ -371,6 +371,13 @@ fn agent_context() -> Option<String> {
     keylo_core::gate::agent_reason(&|n| std::env::var_os(n).is_some_and(|v| !v.is_empty()), &ancestors, interactive)
 }
 
+/// The program that called this command ([`Context::calling_program`]).
+struct CallingProgram {
+    pid: u32,
+    started_ms: i64,
+    image: String,
+}
+
 pub struct Context {
     pub config: KeyloConfig,
     pub store: SecretStore,
@@ -381,6 +388,8 @@ pub struct Context {
     /// You just allowed an agent's one-time code use with a fresh check ([`Context::code_rule`]): the
     /// authorization that follows doesn't ask a second time.
     code_approved: bool,
+    /// This use isn't one to remember for a program (a one-time code): it asks each time.
+    one_use: bool,
 }
 
 impl Context {
@@ -392,7 +401,7 @@ impl Context {
         // a transient failure just retries next launch, and it never touches secret values.
         let _ = keylo_core::migrate::to_paths_if_needed(&store, &mut config, &keylo_core::paths::data_dir());
         let gate = AccessGate::new(&config);
-        Ok(Context { config, store, types: SecretTypeCatalog::default(), gate, fresh: false, code_approved: false })
+        Ok(Context { config, store, types: SecretTypeCatalog::default(), gate, fresh: false, code_approved: false, one_use: false })
     }
 
     /// The access key in KEYLO_ACCESS_KEY, if it's valid and unexpired.
@@ -523,6 +532,23 @@ impl Context {
         if !always_ask && self.app_read(op, secrets, what, logged)? {
             return Ok(());
         }
+        let one_use = std::mem::take(&mut self.one_use);
+        let program = self.calling_program();
+        if let Some(p) = program.as_ref().filter(|_| !always_ask && !one_use) {
+            if self.program_read(p, op, secrets, what, logged)? {
+                return Ok(());
+            }
+        }
+        // An app you added, started some other way: say why it asks, and fix its shortcuts if an
+        // update reset them.
+        let started_directly = program.as_ref().and_then(|p| self.config.apps.iter().find(|a| keylo_core::apps::same_program(&a.program, &p.image)));
+        let what = &match started_directly {
+            Some(app) => {
+                keylo_platform::apps::repair_shortcuts_logged(app, std::path::Path::new(&self_path()));
+                format!("{what}. {0} wasn't started from Keylo, so it asks each time. Start {0} from Keylo to stop this", app.name)
+            }
+            None => what.to_string(),
+        };
         // Reveal operations (printing/copying/exporting a value) always require a FRESH presence check
         // — they never ride a standing session unlock, so a co-resident process can't silently read a
         // value out of an unlocked vault; only a human proving presence right now can. Use operations
@@ -573,6 +599,57 @@ impl Context {
         Ok(true)
     }
 
+    /// The program that ran this command by itself (no terminal, no access key, no sign of an AI
+    /// agent), if it did and the system says which one it is.
+    fn calling_program(&self) -> Option<CallingProgram> {
+        use std::io::IsTerminal;
+        if self.gate.is_sealed() || self.gate.agent_context().is_none() {
+            return None;
+        }
+        let interactive = std::io::stdin().is_terminal() || std::io::stdout().is_terminal() || std::io::stderr().is_terminal();
+        let chain = platform::current().processes().current(24);
+        let names: Vec<String> = chain.iter().map(|p| p.executable_name.clone()).collect();
+        if !keylo_core::gate::is_plain_program(&|n| std::env::var_os(n).is_some_and(|v| !v.is_empty()), &names, interactive) {
+            return None;
+        }
+        let pid = chain.first()?.process_id;
+        let d = keylo_platform::processes::system().open(pid)?.details()?;
+        (d.own_user && !d.image.is_empty() && !keylo_core::program_reads::is_shell(&d.image)).then_some(CallingProgram { pid, started_ms: d.started_ms, image: d.image })
+    }
+
+    /// A use by a program that wasn't started from Keylo, with "Remember an approval for a program"
+    /// on (see keylo_core::program_reads): goes through on an approval remembered for that running
+    /// program and those secrets, or asks you once and remembers it. False when that doesn't apply
+    /// here (it's off, every use asks, or a command rule leaves the program out): the caller asks as
+    /// before.
+    fn program_read(&mut self, p: &CallingProgram, op: SecretOperation, secrets: &[SecretInfo], what: &str, logged: &[String]) -> CliResult<bool> {
+        use keylo_core::program_reads::{self, Program};
+        let minutes = program_reads::minutes(&self.config);
+        if minutes == 0 || self.gate.mode() != HelloMode::Session || op == SecretOperation::Browse {
+            return Ok(false);
+        }
+        if keylo_core::categories::CategoryCatalog::default().deny_command(secrets, std::slice::from_ref(&p.image)).is_some() {
+            return Ok(false);
+        }
+        let Ok(fingerprint) = keylo_core::apps::fingerprint(std::path::Path::new(&p.image)) else { return Ok(false) };
+        let program = Program { pid: p.pid, started_ms: p.started_ms, path: p.image.clone(), fingerprint };
+        let name = program.name();
+        let dir = keylo_core::paths::data_dir();
+        if program_reads::remembered_in(&dir, &program, logged, minutes, self.gate.session_expires_at()) {
+            let _ = access::audit(op.as_str(), logged, None, &format!("{name} (you allowed it earlier)"));
+            return Ok(true);
+        }
+        let time = if minutes == 1 { "1 minute".to_string() } else { format!("{minutes} minutes") };
+        self.gate.confirm(0, &format!("Keylo: let {name} {what}, and use the same secrets without asking for {time}"))?;
+        // As for an app's remembered read: the fresh check starts the session that bounds it.
+        if self.gate.session_expires_at().is_none() {
+            let _ = self.gate.mark_verified();
+        }
+        let _ = program_reads::remember_in(&dir, &program, logged, minutes, self.gate.session_expires_at());
+        let _ = access::audit(op.as_str(), logged, None, &format!("you allowed {name} for {time}"));
+        Ok(true)
+    }
+
     /// One-time codes (2FA) and access keys: an agent's key gets a secret's code only when the code was
     /// allowed for it by name (never through its scope), and each use asks you with a fresh check.
     /// A sandbox can't ask, so it never gets one. An app Keylo starts (`keylo launch`) uses the codes
@@ -580,7 +657,6 @@ impl Context {
     /// command, or an agent's without a key, is checked as any value is.
     pub fn code_rule(&mut self, uses: &[(&SecretInfo, Option<&str>)], what: &str) -> CliResult<()> {
         use keylo_core::two_factor::{self, CodeAnswer};
-        let Some(key) = self.key() else { return Ok(()) };
         let codes: Vec<(&SecretInfo, &str)> = uses
             .iter()
             .filter(|(i, f)| {
@@ -589,6 +665,8 @@ impl Context {
             })
             .map(|(i, f)| (*i, f.unwrap_or("totp")))
             .collect();
+        self.one_use = !codes.is_empty();
+        let Some(key) = self.key() else { return Ok(()) };
         let names: Vec<String> = codes.iter().map(|(i, _)| format!("{}{}", i.name, access::CODE_SUFFIX)).collect();
         match two_factor::agent_code_answer(&key, self.gate.is_sealed(), &codes) {
             CodeAnswer::AsBefore => Ok(()),
@@ -3648,6 +3726,12 @@ fn passphrase_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     Ok(0)
 }
 
+/// What a looser setting opens you up to, when it's chosen. The settings page and
+/// docs/fewer-prompts.md say the same.
+fn warn_risk(text: &str) {
+    info(&color::yellow(&format!("What this opens you up to: {text}")));
+}
+
 fn config_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
     let key = args.optional_positional(0).map(|k| k.to_lowercase());
     let value = args.optional_positional(1);
@@ -3662,6 +3746,7 @@ fn config_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
         println!("audit-days            {days}");
         println!("shortcut-start        {}", if keylo_core::desktop_run::shortcuts_start_without_asking(cfg) { "no-ask" } else { "ask" });
         println!("app-read-minutes      {}", keylo_core::app_reads::minutes(cfg));
+        println!("program-read-minutes  {}", keylo_core::program_reads::minutes(cfg));
         println!("keep-codes-separate   {}", if keylo_core::two_factor::keep_separate(cfg) { "on" } else { "off" });
         return Ok(0);
     };
@@ -3682,9 +3767,17 @@ fn config_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
                 "always" => HelloMode::Always,
                 "never" => HelloMode::Never,
                 _ => usage!("hello must be session, always or never."),
+            };
+            if c.config.hello == HelloMode::Never {
+                warn_risk("Any program running as you, AI agents included, can now use or read your secrets without asking. Only your computer sign-in protects them.");
             }
         }
-        "session-minutes" => c.config.session_minutes = number("minutes")?,
+        "session-minutes" => {
+            c.config.session_minutes = number("minutes")?;
+            if c.config.session_minutes > 60 {
+                warn_risk("The longer Keylo stays unlocked, the longer someone at your computer, or a program running as you, can use your secrets without asking.");
+            }
+        }
         "change-window-minutes" => {
             let m = number("minutes")?;
             if !(0..=keylo_core::gate::MAX_CHANGE_WINDOW_MINUTES).contains(&m) {
@@ -3698,6 +3791,16 @@ fn config_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
                 usage!("app-read-minutes must be 0 (always ask) to {}.", keylo_core::app_reads::MAX_MINUTES);
             }
             keylo_core::app_reads::set_minutes(&mut c.config, m);
+        }
+        "program-read-minutes" => {
+            let m = number("minutes")?;
+            if !(0..=keylo_core::program_reads::MAX_MINUTES).contains(&m) {
+                usage!("program-read-minutes must be 0 (always ask, the default) to {}.", keylo_core::program_reads::MAX_MINUTES);
+            }
+            if m > 0 {
+                warn_risk("After you approve a program, another program running as you could pose as it and use those same secrets without asking, until the time is up. Starting the app from Keylo is safer: keylo apps add.");
+            }
+            keylo_core::program_reads::set_minutes(&mut c.config, m);
         }
         "clipboard-seconds" => c.config.clipboard_seconds = number("seconds")?,
         "audit-days" => {
@@ -3717,9 +3820,7 @@ fn config_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
                 _ => usage!("shortcut-start must be ask (the default) or no-ask."),
             };
             if on {
-                info(&color::yellow(
-                    "While Keylo is unlocked, any program on this computer can now start an app you added without asking. It gets only that app's secrets, and only if the app's program hasn't changed.",
-                ));
+                warn_risk("While Keylo is unlocked, any program on this computer can now start an app you added without asking. The app gets only its own secrets, and only if its program hasn't changed.");
             }
             keylo_core::desktop_run::set_shortcuts_start_without_asking(&mut c.config, on);
         }
@@ -3734,7 +3835,7 @@ fn config_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
                 info("Keylo won't save a 2FA code in a login that has a password. Codes you already saved stay: Doctor in the Keylo app lists them.");
             }
         }
-        _ => usage!("Settings: hello, session-minutes, change-window-minutes, app-read-minutes, clipboard-seconds, audit-days, shortcut-start, keep-codes-separate."),
+        _ => usage!("Settings: hello, session-minutes, change-window-minutes, app-read-minutes, program-read-minutes, clipboard-seconds, audit-days, shortcut-start, keep-codes-separate."),
     }
     c.config.save()?;
     c.gate.lock();

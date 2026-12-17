@@ -104,6 +104,17 @@ export default function HelpSection({ info, onGo }: { info: AppInfo; onGo?: (tab
           </>,
           go: { tab: "profile", label: "Security profile" },
         },
+        {
+          id: "fewer", icon: Bot, title: "See fewer prompts",
+          summary: "Start the app that keeps asking from Keylo. That's the safest way.",
+          body: <>
+            <p>An app that keeps asking was probably not started from Keylo. Add it on the <strong>Apps</strong> page and start it there:
+              it gets its own key and stops asking for the secrets you gave it while Keylo is unlocked.</p>
+            <p>You can also make Keylo ask less in <strong>Security profile</strong>. Each of those settings lets other programs on
+              this computer do more without you. Keylo says what, before you save.</p>
+          </>,
+          go: { tab: "profile", label: "Security profile" },
+        },
       ],
     },
     {

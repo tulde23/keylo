@@ -9,6 +9,7 @@ pub mod app_reads;
 pub mod appearance;
 pub mod last_used;
 pub mod profile;
+pub mod program_reads;
 pub mod apps;
 pub mod approval;
 pub mod audit_chain;

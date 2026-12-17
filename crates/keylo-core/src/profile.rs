@@ -166,6 +166,10 @@ pub struct Settings {
     pub clipboard_seconds: i64,
     pub audit_retention_days: i64,
     pub shortcuts_start_without_asking: bool,
+    /// Minutes an approval is remembered for a program ([`crate::program_reads`]); 0: every use asks.
+    /// No level turns it on.
+    #[serde(default)]
+    pub program_read_minutes: i64,
     /// What a new access key does with changes (POST, PUT…).
     pub new_key_changes: ChangePolicy,
     /// Days a new access key lasts; None: it doesn't expire.
@@ -185,6 +189,7 @@ pub fn settings_of(level: &str) -> Option<Settings> {
         clipboard_seconds: clip,
         audit_retention_days: audit,
         shortcuts_start_without_asking: shortcuts,
+        program_read_minutes: 0,
         new_key_changes: changes,
         new_key_expiry_days: expiry,
         hide_always_allow: hide,
@@ -210,6 +215,7 @@ pub fn current(config: &KeyloConfig) -> Settings {
         clipboard_seconds: config.clipboard_seconds,
         audit_retention_days: config.audit_retention_days,
         shortcuts_start_without_asking: crate::desktop_run::shortcuts_start_without_asking(config),
+        program_read_minutes: crate::program_reads::minutes(config),
         new_key_changes: new_key_changes(config),
         new_key_expiry_days: new_key_expiry_days(config),
         hide_always_allow: hide_always_allow(config),
@@ -250,6 +256,7 @@ pub fn nearest(config: &KeyloConfig) -> &'static str {
             s.clipboard_seconds == now.clipboard_seconds,
             s.audit_retention_days == now.audit_retention_days,
             s.shortcuts_start_without_asking == now.shortcuts_start_without_asking,
+            s.program_read_minutes == now.program_read_minutes,
             s.new_key_changes == now.new_key_changes,
             s.new_key_expiry_days == now.new_key_expiry_days,
             s.hide_always_allow == now.hide_always_allow,
@@ -275,6 +282,7 @@ pub fn apply(config: &mut KeyloConfig, level: &str) -> bool {
     config.clipboard_seconds = s.clipboard_seconds;
     config.audit_retention_days = s.audit_retention_days;
     crate::desktop_run::set_shortcuts_start_without_asking(config, s.shortcuts_start_without_asking);
+    crate::program_reads::set_minutes(config, s.program_read_minutes);
     set_new_key_changes(config, s.new_key_changes);
     set_new_key_expiry_days(config, s.new_key_expiry_days);
     set_hide_always_allow(config, s.hide_always_allow);
@@ -340,6 +348,10 @@ mod tests {
         assert!(apply(&mut c, "paranoid"));
         c.session_minutes = 7;
         assert_eq!(level_of(&c), Some("paranoid"), "asked every time, the unlock length doesn't matter");
+        crate::program_reads::set_minutes(&mut c, 10);
+        assert_eq!(level_of(&c), None, "no level remembers approvals for programs");
+        assert!(apply(&mut c, "relaxed"));
+        assert_eq!(crate::program_reads::minutes(&c), 0, "choosing a level turns it off");
         assert!(is_looser("paranoid", "balanced") && !is_looser("relaxed", "careful"));
     }
 

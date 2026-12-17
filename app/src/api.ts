@@ -75,6 +75,8 @@ export interface ProfileSettings {
   clipboardSeconds: number;
   auditRetentionDays: number;
   shortcutsStartWithoutAsking: boolean;
+  /** Minutes an approval is remembered for a program not started from Keylo; 0: every use asks. */
+  programReadMinutes: number;
   newKeyChanges: "allow" | "ask" | "block";
   newKeyExpiryDays: number | null;
   hideAlwaysAllow: boolean;
@@ -419,6 +421,8 @@ export interface Settings {
   appOnlyTypes?: string[] | null;
   /** Shortcuts start apps without asking while Keylo is unlocked. Off by default. */
   shortcutsStartWithoutAsking?: boolean | null;
+  /** Minutes an approval is remembered for a program not started from Keylo; 0 (the default): every use asks. */
+  programReadMinutes?: number | null;
   /** Keep this device's activity off the sync folder (the other devices don't see it). */
   activityLocalOnly?: boolean | null;
 }
@@ -456,6 +460,8 @@ export interface ConnectedApp {
   created: string;
   /** Shortcuts Keylo changed to start it. */
   shortcuts: string[];
+  /** Those that start it directly again (an update made them anew) and couldn't be repaired. */
+  shortcutsReset: string[];
   /** Runs going on now. */
   running: number;
   /** The program isn't where it was. */

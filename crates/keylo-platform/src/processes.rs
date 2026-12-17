@@ -80,11 +80,13 @@ fn file_name(path: &str) -> &str {
 
 /// Which Keylo program `image` (a path or a file name) is, or None when it isn't one. Only keylo,
 /// keylo.exe, keylow and keylow.exe count (in any case). A `keylo` inside a macOS app bundle
-/// (Keylo.app/Contents/MacOS/Keylo) is the app.
+/// (Keylo.app/Contents/MacOS/Keylo) is the app. An update moves the running program aside, and the
+/// system then gives its new name (`keylo.exe.20261217161921.old`): it's still Keylo, and it goes on
+/// running for as long as the agent that started it does.
 pub fn program_of(image: &str) -> Option<Program> {
     let image = image.trim().trim_end_matches(" (deleted)");
     let name = file_name(image).to_ascii_lowercase();
-    match name.as_str() {
+    match before_update(&name) {
         "keylow" | "keylow.exe" => Some(Program::App),
         "keylo" | "keylo.exe" => {
             let lower = image.replace('\\', "/").to_ascii_lowercase();
@@ -92,6 +94,15 @@ pub fn program_of(image: &str) -> Option<Program> {
         }
         _ => None,
     }
+}
+
+/// A program's name without what an update adds when it moves the program aside: `.<14 digits>.old`
+/// (keylo_core::updates). Any other name stays as it is.
+fn before_update(name: &str) -> &str {
+    name.strip_suffix(".old")
+        .and_then(|n| n.rsplit_once('.'))
+        .filter(|(_, stamp)| stamp.len() == 14 && stamp.bytes().all(|b| b.is_ascii_digit()))
+        .map_or(name, |(program, _)| program)
 }
 
 /// What a Keylo process is doing, from its arguments (without the program itself).
@@ -129,12 +140,26 @@ fn is_command_word(word: &str) -> bool {
         && bare.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
+/// Any program's name without the mark an update leaves when it moves the running program aside:
+/// Keylo's own (see [`before_update`]), or `.old` and then only numbers, as Claude Code does
+/// (`claude.exe.old.1797519442057.71736`). For showing who started a process, never for trust.
+fn without_old(name: &str) -> &str {
+    let ours = before_update(name);
+    if ours.len() < name.len() {
+        return ours;
+    }
+    match name.rsplit_once(".old") {
+        Some((program, rest)) if !program.is_empty() && rest.bytes().all(|b| b == b'.' || b.is_ascii_digit()) => program,
+        _ => name,
+    }
+}
+
 /// A friendly name for the app that started a process, from its executable's path or name: "Claude
 /// Code" for claude.exe, "Windows Terminal" for WindowsTerminal.exe. Anything else keeps its file
 /// name ("cmd.exe", "bash").
 pub fn app_name(image: &str) -> String {
     let image = image.trim().trim_end_matches(" (deleted)");
-    let name = file_name(image);
+    let name = without_old(file_name(image));
     let lower = name.to_ascii_lowercase();
     let stem = lower.strip_suffix(".exe").unwrap_or(&lower);
     let path = image.replace('\\', "/").to_ascii_lowercase();
@@ -825,6 +850,16 @@ mod tests {
     }
 
     #[test]
+    fn a_program_an_update_moved_aside_is_still_keylo() {
+        assert_eq!(program_of(r"C:\Users\me\AppData\Local\Keylo\keylo.exe.20261217161921.old"), Some(Program::Cli));
+        assert_eq!(program_of(r"C:\Users\me\AppData\Local\Keylo\keylow.exe.20261217161921.old"), Some(Program::App));
+        assert_eq!(program_of("/usr/local/bin/keylo.20261217161921.old"), Some(Program::Cli));
+        for other in ["notkeylo.exe.20261217161921.old", "keylo.exe.2026.old", "keylo.exe.2026121716192x.old", "keylo.exe.20261217161921", "20261217161921.old", ".old"] {
+            assert_eq!(program_of(other), None, "{other}");
+        }
+    }
+
+    #[test]
     fn programs_are_only_keylo_and_keylow() {
         assert_eq!(program_of(r"C:\Program Files\Keylo\keylo.exe"), Some(Program::Cli));
         assert_eq!(program_of(r"C:\Program Files\Keylo\KEYLO.EXE"), Some(Program::Cli));
@@ -873,6 +908,12 @@ mod tests {
         assert_eq!(app_name("WindowsTerminal.exe"), "Windows Terminal");
         assert_eq!(app_name("Code.exe"), "VS Code");
         assert_eq!(app_name("cmd.exe"), "cmd.exe");
+        // Updated while it runs: still the same app.
+        assert_eq!(app_name(r"C:\Users\me\.local\bin\claude.exe.old.1797519442057.71736"), "Claude Code");
+        assert_eq!(app_name("claude.exe.old"), "Claude Code");
+        assert_eq!(app_name("tool.exe.20261217161921.old"), "tool.exe");
+        assert_eq!(app_name("tool.older"), "tool.older");
+        assert_eq!(app_name(".old"), ".old");
         assert_eq!(app_name("/bin/bash"), "bash");
     }
 

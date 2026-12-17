@@ -88,6 +88,12 @@ pub fn agent_reason(env: &dyn Fn(&str) -> bool, ancestors: &[String], interactiv
     None
 }
 
+/// Whether a command is a program's own (an app, a script or a service: no terminal), with no sign of
+/// an AI agent behind it ([`agent_reason`]'s other reasons) and no access key.
+pub fn is_plain_program(env: &dyn Fn(&str) -> bool, ancestors: &[String], interactive: bool) -> bool {
+    !interactive && agent_reason(env, ancestors, true).is_none()
+}
+
 /// What a change to the vault touches, which decides whether it may skip the prompt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChangeKind {
@@ -349,9 +355,10 @@ impl AccessGate {
         self.browse_unlocked = false;
         let _ = fs::remove_file(&self.session_path);
         self.close_change_window();
-        // Reads remembered for launched apps end with the session too.
+        // Reads remembered for launched apps and other programs end with the session too.
         if let Some(dir) = self.session_path.parent() {
             crate::app_reads::forget_in(dir);
+            crate::program_reads::forget_in(dir);
         }
     }
 
@@ -437,6 +444,16 @@ mod tests {
         let token = crate::policy::window_token(expires).unwrap();
         let data = platform::current().data_protector().protect(&token, WINDOW_ENTROPY).unwrap();
         fs::write(&g.window_path, data).unwrap();
+    }
+
+    #[test]
+    fn locking_forgets_what_was_approved_for_programs() {
+        let dir = crate::testing::setup();
+        for f in [crate::program_reads::FILE, crate::app_reads::FILE] {
+            fs::write(dir.join(f), b"x").unwrap();
+        }
+        gate_in(&dir, 5).lock();
+        assert!(!dir.join(crate::program_reads::FILE).exists() && !dir.join(crate::app_reads::FILE).exists());
     }
 
     #[test]
@@ -602,6 +619,12 @@ mod tests {
         assert!(agent_reason(&none, &["bash".into(), "codex".into()], true).is_some());
         // No terminal anywhere: an agent's tool, a scheduled job, another program.
         assert!(agent_reason(&none, &[], false).is_some());
+        // A program's own command: no terminal, and none of the signs above.
+        assert!(is_plain_program(&none, &["Fluxon.exe".into(), "explorer.exe".into()], false));
+        assert!(!is_plain_program(&none, &["Fluxon.exe".into()], true), "a terminal is a person");
+        assert!(!is_plain_program(&claude, &["Fluxon.exe".into()], false));
+        assert!(!is_plain_program(&keyed, &["Fluxon.exe".into()], false));
+        assert!(!is_plain_program(&none, &["node.exe".into(), "bash.exe".into(), "claude.exe".into()], false));
         // A person's own settings don't count.
         let settings = |n: &str| n == "CLAUDE_CODE_USE_BEDROCK";
         assert_eq!(agent_reason(&settings, &[], true), None);

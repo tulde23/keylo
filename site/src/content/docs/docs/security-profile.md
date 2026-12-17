@@ -28,6 +28,7 @@ used Keylo, a card on the start page offers a profile once. Nothing changes unti
 | Clear the clipboard | After 1 minute | After 30 seconds | After 15 seconds | After 10 seconds |
 | Activity kept | 90 days | 90 days | 1 year | Forever |
 | Shortcuts start apps | Without asking | After asking | After asking | After asking |
+| [Remember an approval for a program](/docs/fewer-prompts/#remember-an-approval-for-a-program) | Off | Off | Off | Off |
 | New access keys: agent changes (POST, PUT…) | Allowed | Allowed | Ask each time | Ask each time |
 | New access keys expire | Never | Never | After 90 days | After 30 days |
 | "Always allow" in approvals | Shown | Shown | Shown | Hidden |
@@ -47,6 +48,9 @@ Your master passphrase isn't part of a profile. Set it in **Settings → Passphr
 You can still change any setting yourself, under **Fine-tune** on the same page. When your settings
 don't match a level, your profile is **Custom**, with a gray shield. Keylo shows what differs from the
 closest level, and **Back to Balanced** (or whichever is closest) puts that level's settings back.
+
+When you choose a looser setting, Keylo says what it opens you up to before you save. See
+[Fewer prompts](/docs/fewer-prompts/).
 
 ## Changing your profile
 

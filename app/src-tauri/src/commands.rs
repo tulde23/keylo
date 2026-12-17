@@ -1294,6 +1294,10 @@ pub struct SettingsDto {
     /// Shortcuts start apps without asking while Keylo is unlocked. Off by default. None keeps it.
     #[serde(default)]
     shortcuts_start_without_asking: Option<bool>,
+    /// Minutes an approval is remembered for a program not started from Keylo (0, the default: every
+    /// use asks). None keeps it.
+    #[serde(default)]
+    program_read_minutes: Option<i64>,
     /// Keep this device's activity off the sync folder. None keeps it.
     #[serde(default)]
     activity_local_only: Option<bool>,
@@ -1310,6 +1314,7 @@ pub async fn settings() -> Res<SettingsDto> {
         audit_retention_days: c.audit_retention_days,
         app_only_types: Some(visibility::app_only_types(&c)),
         shortcuts_start_without_asking: Some(keylo_core::desktop_run::shortcuts_start_without_asking(&c)),
+        program_read_minutes: Some(keylo_core::program_reads::minutes(&c)),
         activity_local_only: Some(keylo_core::sync::activity::local_only(&c)),
     })
 }
@@ -1341,6 +1346,9 @@ pub async fn save_settings(window: WebviewWindow, state: State<'_, AppState>, se
     }
     if let Some(on) = settings.shortcuts_start_without_asking {
         keylo_core::desktop_run::set_shortcuts_start_without_asking(&mut c, on);
+    }
+    if let Some(m) = settings.program_read_minutes {
+        keylo_core::program_reads::set_minutes(&mut c, m);
     }
     if let Some(on) = settings.activity_local_only {
         keylo_core::sync::activity::set_local_only(&mut c, on);

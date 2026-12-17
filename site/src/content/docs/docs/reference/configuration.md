@@ -15,7 +15,10 @@ Change these in **Settings → Security profile** (under Fine-tune) or with `key
 | [App reads without asking](/docs/launch-apps/#when-you-quit-or-restart-keylo) (minutes, `keylo config` only) | `keylo config app-read-minutes 10` | 5 | 0–60 (0 always asks) |
 | Clear the clipboard after (seconds) | `keylo config clipboard-seconds 45` | 30 | 5–600 |
 | Keep the activity log (days) | `keylo config audit-days 365` | 90 | 7–3650, or `forever` |
+| [Remember an approval for a program](/docs/fewer-prompts/#remember-an-approval-for-a-program) (minutes) | `keylo config program-read-minutes 10` | 0 (always asks) | 0–15 |
 | [Shortcuts start apps without asking](/docs/launch-apps/#shortcuts) | `keylo config shortcut-start no-ask` | `ask` | `ask`, `no-ask` |
+
+Some of these make Keylo ask less. [Fewer prompts](/docs/fewer-prompts/) says what each one opens you up to.
 
 Changing a setting asks for your identity check. Changing when to check it's you always asks, even
 when it's set to `never`.
@@ -80,7 +83,7 @@ The main files:
 | `blobs/`, `icons/` | Large values (encrypted) and uploaded icons |
 | `sync.json`, `sync-trust.bin`, `sync-state.bin`, `sync-backups/` | Sync: the folder, this device's keys with the vault key and device list (protected), what the last sync saw, and backups made before mass deletions |
 | `headless.json`, `headless-vault.db` | Secrets published for servers and SSH sessions |
-| `desktop-runs.bin`, `app-reads.bin` | Apps started from Keylo that are still running (token hashes only, protected), and reads you approved for them in the last few minutes (signed, protected). See [When you quit or restart Keylo](/docs/launch-apps/#when-you-quit-or-restart-keylo) |
+| `desktop-runs.bin`, `app-reads.bin`, `program-reads.bin` | Apps started from Keylo that are still running (token hashes only, protected), and reads you approved for them or for [other programs](/docs/fewer-prompts/#remember-an-approval-for-a-program) in the last few minutes (signed, protected). See [When you quit or restart Keylo](/docs/launch-apps/#when-you-quit-or-restart-keylo) |
 
 None of these hold a secret's value in readable form. Copy secrets to another computer with a
 [backup](/docs/import-export-backup/#backups) or [sync](/docs/sync/), not by copying this folder.

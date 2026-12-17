@@ -124,6 +124,12 @@ agent can make one:
 - **Shortcuts ask by default.** Any program can run what a shortcut runs. **Shortcuts start apps
   without asking** (off by default) lets a shortcut get a run from the Keylo app while it's unlocked.
   That trades a prompt for the risk that a program running as you starts an approved app.
+- **Started directly, every read asks.** An app with no key has nothing to prove who it is. **Remember
+  an approval for a program** (off by default, up to 15 minutes) lets the same process (id, start
+  time, path and file hash) use the same secrets again. Each approval is signed for that process and
+  secret, and ends with the session. It trusts the parent process, which a program running as you can
+  fake on Windows, so it's weaker than a key. See
+  [Fewer prompts](/docs/fewer-prompts/#the-weak-spot).
 - **Rides your unlock.** While Keylo is unlocked, the run's reads go through without a prompt. Once
   Keylo locks, the next read asks you to unlock.
 - **Pinned program.** The app is recorded by full path and the SHA-256 of the file. A changed file
