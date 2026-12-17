@@ -63,6 +63,7 @@
   let menuHeight = 260;
   let lastField = null;    // the field you last clicked in
   let contextField = null; // the field you last right-clicked
+  let clickedAt = 0;       // when you were last in a sign-in or new-password field here
 
   const usable = (el) => {
     if (!el || el.disabled || el.readOnly || !el.isConnected) return false;
@@ -369,6 +370,14 @@
         sendResponse({ ok: true });
         return false;
       }
+      case "keylo-find-form": {
+        // The toolbar button opened: say so if this frame has a form (see findForm in background.js).
+        const fields = [...findFields().keys()];
+        if (!fields.length || window.innerWidth < 60 || window.innerHeight < 16) return false; // none, or a hidden frame
+        const area = Math.max(...fields.map((f) => { const r = f.getBoundingClientRect(); return r.width * r.height; }));
+        chrome.runtime.sendMessage({ type: "form-here", id: msg.id, clicked: clickedAt, area }, () => void chrome.runtime.lastError);
+        return false;
+      }
       case "keylo-field-info": {
         const el = msg.which === "anchor" ? openFor : lastField;
         sendResponse(fieldInfo(el && el.isConnected ? el : null));
@@ -401,6 +410,7 @@
     const el = target(e);
     if (!el || !typable(el)) return;
     lastField = el;
+    if (modes.has(el)) clickedAt = Date.now();
     // Not known yet, or Keylo wasn't reachable: ask again (Keylo may have started since).
     if ((!state || state.offline) && modes.has(el) && Date.now() - askedAt > 3000) askState();
   }, true);

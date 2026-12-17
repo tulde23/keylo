@@ -133,6 +133,35 @@ function closeSheetFor(tab) {
   });
 }
 
+// The toolbar popup acts on the frame that has the sign-in form, which is often not the page itself
+// (App Store Connect's is in a frame from idmsa.apple.com). Each frame with one answers
+// "keylo-find-form" with a "form-here" message, which says which frame it's from.
+const finding = new Map(); // a search's id → {tabId, frames}
+async function findForm(tab) {
+  const id = crypto.randomUUID();
+  const frames = [];
+  finding.set(id, { tabId: tab.id, frames });
+  try {
+    await chrome.tabs.sendMessage(tab.id, { type: "keylo-find-form", id }).catch(() => {});
+    await new Promise((done) => setTimeout(done, 150));
+  } finally {
+    finding.delete(id);
+  }
+  return keylo.pickFrame(frames);
+}
+
+/** The popup's target. Looked for when it lists the logins, then kept, so it fills what it showed. */
+async function popupTarget(tab, fresh) {
+  const k = `popupFor:${tab.id}`;
+  let f = fresh ? null : (await chrome.storage.session.get(k))[k];
+  if (!f || f.top !== tab.url) {
+    const found = await findForm(tab);
+    f = found && found.frameId ? { frameId: found.frameId, url: found.url, top: tab.url } : { frameId: 0, url: tab.url, top: tab.url };
+    await chrome.storage.session.set({ [k]: f });
+  }
+  return keylo.target(tab, f.frameId, f.url);
+}
+
 // The toolbar popup (an extension page, not in a tab).
 function fromPopup(sender) {
   try {
@@ -524,6 +553,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     })());
   }
 
+  // A frame with a sign-in form, answering findForm.
+  if (msg.type === "form-here" && fromContent) {
+    const search = finding.get(String(msg.id));
+    if (search && search.tabId === sender.tab.id) {
+      search.frames.push({ frameId: sender.frameId, url: sender.url, clicked: Number(msg.clicked) || 0, area: Number(msg.area) || 0 });
+    }
+    return false;
+  }
+
   // A field in a frame: Keylo's window opens at the top right of the page, for that frame.
   if (msg.type === "frame-open" && fromContent && sender.frameId !== 0) {
     const tab = sender.tab;
@@ -590,7 +628,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return reply((async () => {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (!tab || !tab.url) throw new Error("Open a website first.");
-      return act(msg, topTarget(tab), "last", () => {});
+      return act(msg, await popupTarget(tab, msg.action === "logins"), "last", () => {});
     })());
   }
   return false;

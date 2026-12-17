@@ -181,5 +181,15 @@ const keylo = (() => {
     }
   }
 
-  return { raw, ask, fill, fillForm, formActions, target, newCode, TOKEN };
+  /**
+   * Which frame the toolbar button acts on, from the ones that have a sign-in or new-password form
+   * ({frameId, clicked, area}): where you last clicked in such a form, else the page itself, else the
+   * biggest form. Null when no frame has one. Keylo still checks the login against that frame's site.
+   */
+  function pickFrame(frames) {
+    const clicked = frames.filter((f) => f.clicked > 0).sort((a, b) => b.clicked - a.clicked)[0];
+    return clicked || frames.find((f) => f.frameId === 0) || [...frames].sort((a, b) => b.area - a.area)[0] || null;
+  }
+
+  return { raw, ask, fill, fillForm, formActions, target, pickFrame, newCode, TOKEN };
 })();

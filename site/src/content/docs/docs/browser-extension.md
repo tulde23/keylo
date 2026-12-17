@@ -288,6 +288,8 @@ suggested passwords and saving after you sign in all work.
 
 - **The frame's own site decides.** Keylo offers only the logins saved for the frame's site, the
   same rule as on any page.
+- **The toolbar button finds the form,** even when it's in a frame. App Store Connect's sign-in is one
+  example. If the page has more than one, Keylo picks the one you last clicked in.
 - **Keylo's window opens at the top right of the page,** not inside the frame, so a small frame
   doesn't squeeze it. Click anywhere else, press Esc or choose **×** to close it.
 - **A frame from the page's own site** (`login.shop.com` inside `shop.com`) fills like the page
