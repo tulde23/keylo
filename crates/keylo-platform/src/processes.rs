@@ -851,12 +851,17 @@ mod tests {
 
     #[test]
     fn a_program_an_update_moved_aside_is_still_keylo() {
-        assert_eq!(program_of(r"C:\Users\me\AppData\Local\Keylo\keylo.exe.20261217161921.old"), Some(Program::Cli));
-        assert_eq!(program_of(r"C:\Users\me\AppData\Local\Keylo\keylow.exe.20261217161921.old"), Some(Program::App));
-        assert_eq!(program_of("/usr/local/bin/keylo.20261217161921.old"), Some(Program::Cli));
-        for other in ["notkeylo.exe.20261217161921.old", "keylo.exe.2026.old", "keylo.exe.2026121716192x.old", "keylo.exe.20261217161921", "20261217161921.old", ".old"] {
-            assert_eq!(program_of(other), None, "{other}");
+        let aside = |program: &str, stamp: &str| program_of(&format!("{program}.{stamp}.old"));
+        let time = "20261217161921";
+        assert_eq!(aside(r"C:\Users\me\AppData\Local\Keylo\keylo.exe", time), Some(Program::Cli));
+        assert_eq!(aside(r"C:\Users\me\AppData\Local\Keylo\keylow.exe", time), Some(Program::App));
+        assert_eq!(aside("/usr/local/bin/keylo", time), Some(Program::Cli));
+        assert_eq!(aside("notkeylo.exe", time), None);
+        for stamp in ["2026", "2026121716192x", ""] {
+            assert_eq!(aside("keylo.exe", stamp), None, "{stamp}");
         }
+        assert_eq!(program_of(&format!("keylo.exe.{time}")), None, "not moved aside");
+        assert_eq!(program_of(".old"), None);
     }
 
     #[test]
