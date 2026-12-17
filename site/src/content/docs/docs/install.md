@@ -11,7 +11,7 @@ These links always get the newest version:
 | macOS (Apple silicon) | [Keylo for Mac](/download/macos) |
 | Linux x64 | [Debian/Ubuntu package](/download/linux) · [Fedora/openSUSE package](/download/linux-rpm) · [Tarball](/download/linux-tar) |
 | Linux ARM64 | [Debian/Ubuntu package](/download/linux-arm64) · [Fedora/openSUSE package](/download/linux-arm64-rpm) · [Tarball](/download/linux-arm64-tar) |
-| Browser extension | Stores coming soon. Until then, [load it yourself](/docs/browser-extension/#add-the-extension): [Chrome, Edge and Brave](/download/browser-chrome) · Firefox: `keylo-VERSION-browser-firefox.zip` from the release |
+| Browser extension | [Firefox](https://addons.mozilla.org/firefox/addon/keylo/) · [Chrome and Brave](https://chromewebstore.google.com/detail/keylo/fnfmechocffgfcokphippppedfeajcfa) · Edge: store coming soon, so for now [load it yourself](/docs/browser-extension/#chrome-edge-and-brave) · Safari: [comes with the Mac app](/docs/browser-extension/#add-the-extension) |
 
 The files come from Keylo's [latest release on GitHub](/download). There, each file is also listed with
 its version in the name, like `Keylo_2.4.130_x64-setup.exe` for `Keylo-windows-x64-setup.exe`. Either
@@ -79,6 +79,14 @@ If macOS asks whether Keylo may use an item in your keychain, choose **Always Al
 ## Linux
 
 Keylo runs on x64 and ARM64, with a desktop or without one (servers, containers, WSL).
+It needs one of these, or newer:
+
+| System | Oldest version |
+|---|---|
+| Ubuntu | 22.04 |
+| Debian | 12 |
+| Fedora | 44 |
+| Other Linux | glibc 2.35 (`ldd --version` shows yours) |
 
 **Debian and Ubuntu:**
 

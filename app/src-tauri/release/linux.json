@@ -3,12 +3,13 @@
     "externalBin": ["binaries/keylo"],
     "linux": {
       "deb": {
+        "depends": ["libc6 (>= 2.35)"],
         "files": {
           "/usr/share/polkit-1/actions/io.github.tulde23.keylo.policy": "../../packaging/linux/io.github.tulde23.keylo.policy"
         }
       },
       "rpm": {
-        "depends": ["libwebkit2gtk-4.1.so.0()(64bit)", "libgtk-3.so.0()(64bit)"],
+        "depends": ["libwebkit2gtk-4.1.so.0()(64bit)", "libgtk-3.so.0()(64bit)", "libc.so.6(GLIBC_2.35)(64bit)"],
         "files": {
           "/usr/share/polkit-1/actions/io.github.tulde23.keylo.policy": "../../packaging/linux/io.github.tulde23.keylo.policy"
         }

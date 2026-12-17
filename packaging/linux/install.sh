@@ -27,6 +27,12 @@ if [[ ${1:-} == --uninstall ]]; then
 fi
 
 [[ -x $here/keylo ]] || { echo "This isn't a Keylo bundle (no keylo next to install.sh)." >&2; exit 1; }
+# Checked before anything is replaced: a system with an older glibc can't start it.
+"$here/keylo" version >/dev/null 2>&1 || {
+  echo "Keylo can't start on this system. It needs glibc 2.35 or later (Ubuntu 22.04, Debian 12, or newer)." >&2
+  "$here/keylo" version >&2 || true
+  exit 1
+}
 app=false
 [[ -x $here/keylow ]] && app=true
 pkill -x keylow 2>/dev/null || true

@@ -64,8 +64,10 @@ apps connect from the app's **Agents** page.
 
 - [Documentation](https://keylo.dev/docs/): the desktop and phone apps, sync, agents, and the
   [command line](https://keylo.dev/docs/reference/cli/).
-- [Browser extension](https://keylo.dev/docs/browser-extension/): fill your logins in Chrome, Edge
-  and Brave (early preview).
+- [Browser extension](https://keylo.dev/docs/browser-extension/): fill your logins in
+  [Firefox](https://addons.mozilla.org/firefox/addon/keylo/),
+  [Chrome and Brave](https://chromewebstore.google.com/detail/keylo/fnfmechocffgfcokphippppedfeajcfa),
+  Edge and Safari.
 - [Security](https://keylo.dev/docs/security/): how Keylo protects your secrets, and what it can't do.
 - [Security testing](https://keylo.dev/docs/security/testing/): the attack tests, sandbox escape tests
   and fuzzing behind those claims, with the latest results and how to run them yourself.

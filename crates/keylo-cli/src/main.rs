@@ -225,6 +225,13 @@ fn run(argv: &[String]) -> CliResult<i32> {
         return Ok(0);
     }
 
+    // Before the vault opens: without a keyring that asks for a passphrase, and scripts, package checks
+    // and install.sh only want the version.
+    if matches!(command.as_str(), "version" | "--version" | "-v") {
+        println!("keylo {}", keylo_core::build_version!());
+        return Ok(0);
+    }
+
     // Internal: the in-netns egress forwarder for the Linux kernel-enforced sandbox. Runs *inside*
     // bwrap's network namespace (no vault access needed), so handle it before Context init.
     if command == "__net-bridge" {
@@ -269,10 +276,6 @@ fn run(argv: &[String]) -> CliResult<i32> {
     policy_cmd::warn_if_tampered(&command, &args);
     refuse_if_left_out(&c.config, &command)?;
     match command.as_str() {
-        "version" | "--version" | "-v" => {
-            println!("keylo {}", keylo_core::build_version!());
-            Ok(0)
-        }
         "list" | "ls" | "search" => list(&mut c, &args),
         "categories" | "cats" => categories(&mut c, &args),
         "folder" | "folders" => folder_cmd(&mut c, &args),

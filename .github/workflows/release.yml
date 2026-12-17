@@ -183,14 +183,16 @@ jobs:
             out/*-setup.exe
           if-no-files-found: error
 
+  # Built on the oldest Ubuntu we support: a program built against a newer glibc doesn't start on an
+  # older system. The oldest version the packages ask for is in app/src-tauri/release/linux.json.
   linux:
     strategy:
       matrix:
         include:
           - arch: x64
-            runner: ubuntu-24.04
+            runner: ubuntu-22.04
           - arch: arm64
-            runner: ubuntu-24.04-arm
+            runner: ubuntu-22.04-arm
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
@@ -242,6 +244,9 @@ jobs:
           cp target/release/bundle/rpm/*.rpm out/
           # The command alone (no app, no WebKit): tarball, .deb and .rpm.
           bash packaging/linux/cli-packages.sh "$VERSION" ${{ matrix.arch }} target/release/keylo out
+
+      - name: Packages install and start
+        run: bash tests/linux-packages.sh out
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -55,8 +55,10 @@ app is in beta. See [Get the app](/docs/mobile-app/#get-the-app).
 ## Is there a browser extension or autofill?
 
 On your phone, yes: the mobile app fills passwords in other apps and in your browser, on Android and
-iPhone. See [Fill passwords in other apps](/docs/mobile-app/#fill-passwords-in-other-apps). A desktop
-browser extension isn't available yet.
+iPhone. See [Fill passwords in other apps](/docs/mobile-app/#fill-passwords-in-other-apps).
+
+On a computer, the [browser extension](/docs/browser-extension/) fills your logins in Firefox, Chrome,
+Edge, Brave and Safari.
 
 ## Does Keylo support passkeys?
 

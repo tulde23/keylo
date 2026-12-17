@@ -87,14 +87,14 @@ Then [link Safari](#link-your-browser) from the Keylo button in the toolbar. Saf
 
 ### Chrome, Edge and Brave
 
-Keylo is coming to the Chrome Web Store and Microsoft Edge Add-ons. Once it's there:
+In Chrome or Brave:
 
-1. Open Keylo's page in the [Chrome Web Store](https://chromewebstore.google.com/) (Chrome and
-   Brave) or in [Edge Add-ons](https://microsoftedge.microsoft.com/addons/) (Edge), and choose
-   **Add**. The store keeps it up to date.
+1. Open [Keylo in the Chrome Web Store](https://chromewebstore.google.com/detail/keylo/fnfmechocffgfcokphippppedfeajcfa)
+   and choose **Add to Chrome** (Brave's button says **Add to Brave**). The store keeps it up to date.
 2. Pin the Keylo button to the toolbar, so it's easy to reach.
 
-Until then, or to try a newer build, load it yourself:
+Keylo is coming to [Edge Add-ons](https://microsoftedge.microsoft.com/addons/) too. In Edge until
+then, or to try a newer build, load it yourself:
 
 1. Download [`keylo-VERSION-browser-chrome.zip`](/download/browser-chrome) from the latest release
    and unzip it into a folder that can stay where it is.
@@ -111,11 +111,10 @@ restart the browser.
 
 ### Firefox
 
-Keylo is coming to [Firefox Add-ons](https://addons.mozilla.org/firefox/). Once it's there, choose
-**Add to Firefox** on its page. Mozilla signs it, and Firefox keeps it up to date. It needs Firefox
-140 or later.
+Open [Keylo on Firefox Add-ons](https://addons.mozilla.org/firefox/addon/keylo/) and choose
+**Add to Firefox**. Mozilla signs it, and Firefox keeps it up to date. It needs Firefox 140 or later.
 
-Until then, you can try it until Firefox restarts:
+To try a newer build, load it yourself. It stays until Firefox restarts:
 
 1. Download `keylo-VERSION-browser-firefox.zip` from the
    [latest release](https://github.com/tulde23/keylo/releases/latest) and unzip it.
