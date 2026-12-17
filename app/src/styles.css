@@ -2642,7 +2642,8 @@ body, .detail-pane, .list-pane, .home, .page, .agents-view { background-image: v
 .fm-head-text h2 { margin: 0; font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fm-danger:hover:not(:disabled) { color: var(--danger); border-color: var(--danger); }
 .fm-desc { margin: -2px 0 10px; font-size: 13px; }
-.fm-table { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow: hidden; }
+/* flex: none, like .pw-results: its scroller must scroll, not squeeze it. */
+.fm-table { flex: none; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow: hidden; }
 .fm-tr { display: grid; grid-template-columns: 34px minmax(0, 1fr) 150px 110px; align-items: center; gap: 8px; padding: 5px 10px;
   border-top: 1px solid var(--border); min-height: 38px; }
 .fm-tr:first-child { border-top: 0; }
@@ -2893,7 +2894,8 @@ body.resizing { cursor: col-resize; user-select: none; }
 .pw-count.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
 .pw-clear { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
 .pw-clear svg { color: var(--ok); }
-.pw-results { padding: 0; overflow: hidden; }
+/* flex: none, or the page squeezes it to the window and its clipping hides the rows below. */
+.pw-results { flex: none; padding: 0; overflow: hidden; }
 .pw-tabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 6px 8px 0; border-bottom: 1px solid var(--border); }
 .pw-tab { display: flex; align-items: center; gap: 7px; height: 42px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
 .pw-tab:hover { color: var(--text); }
