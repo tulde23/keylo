@@ -74,6 +74,32 @@ set, macOS and Linux publish for SSH sessions on the same machine; Windows alway
 Secrets and folders marked **Keep in sync** are republished automatically when they change (and, for
 a folder, when a secret is added to it), while the app is unlocked after a publish.
 
+### The passphrase
+
+The first publish sets the passphrase. It needs at least 10 characters, and Keylo refuses ones that
+are easy to guess. A few random words work well.
+
+A script or scheduled job has no terminal to ask in. Keep the passphrase in a file only you can read
+and point Keylo at it:
+
+```bash
+keylo headless publish --passphrase-file ./keylo-passphrase.txt
+```
+
+You can also pipe it in. Publishing doesn't read `KEYLO_PASSPHRASE` or `KEYLO_PASSPHRASE_FILE`: those
+open the vault on the machine that reads it.
+
+To change the passphrase, publish with a new one. In the app, check **Set a new passphrase** when you
+publish, or run:
+
+```bash
+keylo headless publish --new-passphrase
+```
+
+You don't need the old one. Keylo makes a new file and puts it in place of the old one. Then give the
+new passphrase to every machine that reads it. Old copies of the file still open with the old
+passphrase, so if someone else may have one, change the secrets in it too.
+
 Wherever it's used, the passphrase is the only check: no Windows Hello, Touch ID or system password
 is needed, so it works in containers and on servers with no one at the keyboard.
 
@@ -122,6 +148,20 @@ keylo headless publish --to ./keylo
 
 The container needs the `keylo` command; install the Linux package in its image.
 
+### How an app in the container gets its secrets
+
+Start the app through `keylo run`, as in the example above. The app reads `DB_URL` like any other
+environment variable and doesn't need to know about Keylo. An app can also run `keylo get db-password`
+itself when it needs a value.
+
+- **Anything in the container that can read the passphrase file can read every secret in the vault.**
+  Publish only what that container needs. For containers with different jobs, use a separate folder
+  and passphrase for each.
+- **Let the app's user read both files.** If the container doesn't run as root, that user needs to
+  read `headless-vault.db` and the passphrase file.
+- **A changed secret needs a restart.** A running app keeps the values it started with.
+- **If the passphrase is wrong or missing, the command fails** and your app doesn't start.
+
 ## Servers and SSH
 
 Keylo can send the file to a server for you, over SSH:
@@ -153,7 +193,8 @@ the desktop keeps using its own vault.
 
 ## Good to know
 
-- **The passphrase protects everything in the file.** Use a long one, and keep it out of shell
+- **The passphrase protects everything in the file.** Use a long one. If yours is short, or you
+  published from a script and aren't sure one was set, [set a new one](#the-passphrase). Keep it out of shell
   history and plain environment variables where you can.
 - **The file holds a copy.** Changes made on the server or in the container stay there and are
   replaced by your next publish. Change secrets on your desktop.

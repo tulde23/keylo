@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { AlertTriangle, CheckCircle2, Check, Copy, Folder, KeyRound, Monitor, Plus, RefreshCw, Search, Server, TerminalSquare, Trash2, UploadCloud } from "lucide-react";
-import { api, message, type HeadlessEntry, type HeadlessSsh, type HeadlessState, type HeadlessStatus, type Secret } from "../api";
+import { api, message, type HeadlessEntry, type HeadlessPublishResult, type HeadlessSsh, type HeadlessState, type HeadlessStatus, type Secret } from "../api";
 import type { Run } from "../App";
 import { Modal, SecretIcon, useToast } from "./ui";
 
@@ -233,7 +233,7 @@ export default function HeadlessSection({ run, secrets, verifierName }: { run: R
             if (r.removed) parts.push(`removed ${r.removed}`);
             const skipped = r.skippedMissing.length;
             if (skipped) parts.push(`skipped ${skipped}`);
-            toast(parts.join(", ") + ".");
+            toast(parts.join(", ") + "." + (r.weak ? " Its passphrase is weak: publish again and set a new one." : ""), !!r.weak);
             load();
           }} />
       )}
@@ -504,14 +504,17 @@ function AddDialog({ secrets, chosen, chosenFolders, run, onClose, onAdded }: {
   );
 }
 
-function PublishDialog({ creating, count, place, verifierName, onClose, onDone }: {
+function PublishDialog({ creating: first, count, place, verifierName, onClose, onDone }: {
   creating: boolean;
   count: number;
   place: string;
   verifierName: string;
   onClose: () => void;
-  onDone: (r: { written: number; removed: number; skippedMissing: string[] }) => void;
+  onDone: (r: HeadlessPublishResult) => void;
 }) {
+  // A new passphrase makes a new file, so it's set (and repeated) like the first one.
+  const [replace, setReplace] = useState(false);
+  const creating = first || replace;
   const [pass, setPass] = useState("");
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
@@ -524,7 +527,7 @@ function PublishDialog({ creating, count, place, verifierName, onClose, onDone }
     setBusy(true);
     setError(null);
     try {
-      onDone(await api.headlessPublish(pass));
+      onDone(await api.headlessPublish(pass, replace));
     } catch (e) {
       setError(message(e));
       setBusy(false);
@@ -539,7 +542,7 @@ function PublishDialog({ creating, count, place, verifierName, onClose, onDone }
       </>}>
       <form className="form" onSubmit={(e) => { e.preventDefault(); if (ready && !busy) go(); }}>
         <label className="form-row">
-          <span>{creating ? "Set a passphrase for it" : "Its passphrase"}</span>
+          <span>{replace ? "New passphrase" : creating ? "Set a passphrase for it" : "Its passphrase"}</span>
           <input type="password" value={pass} onChange={(e) => setPass(e.target.value)} autoFocus autoComplete="off"
             aria-label="Headless vault passphrase" />
         </label>
@@ -550,10 +553,16 @@ function PublishDialog({ creating, count, place, verifierName, onClose, onDone }
               aria-label="Confirm passphrase" />
           </label>
         )}
+        {!first && (
+          <label className="muted small-text" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <input type="checkbox" checked={replace} onChange={(e) => { setReplace(e.target.checked); setPass(""); setConfirm(""); setError(null); }} />
+            Set a new passphrase
+          </label>
+        )}
         {mismatch && <p className="update-notice-error">The passphrases don't match.</p>}
         {error && <p className="update-notice-error">{error}</p>}
         <p className="muted small-text">
-          {creating ? "Only this passphrase opens the file, so keep it where the other machine can use it." : "The one set when it was first published."}{" "}
+          {replace ? "Give the new one to whatever reads this vault. Old copies of the file still open with the old passphrase." : creating ? "Only this passphrase opens the file, so keep it where the other machine can use it. Use a few words, at least 10 characters." : "The one set when it was first published."}{" "}
           Keylo asks for {verifierName} next.
         </p>
       </form>

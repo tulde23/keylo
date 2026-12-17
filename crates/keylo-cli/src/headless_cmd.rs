@@ -11,9 +11,10 @@ use keylo_core::headless::{classify, content_hash, is_folder, HeadlessPlan, Head
 use std::path::{Path, PathBuf};
 
 use keylo_core::{paths, platform::RawCredential};
+use zeroize::Zeroizing;
 
 use crate::args::{Args, CliResult};
-use crate::terminal::{info, print_table, read_secret};
+use crate::terminal::{self, info, print_table, read_secret};
 use crate::{usage, Context};
 
 pub fn headless_cmd(c: &mut Context, args: &Args) -> CliResult<i32> {
@@ -160,6 +161,8 @@ fn publish(c: &mut Context, args: &Args) -> CliResult<i32> {
     let ssh_host = args.option("ssh");
     let port = args.option("port");
     let ssh_dir = args.option("dir");
+    let new_passphrase = args.flag("new-passphrase");
+    let passphrase_file = args.option("passphrase-file");
     args.throw_on_unknown(Some(1))?;
     if [to.is_some(), local, ssh_host.is_some()].iter().filter(|x| **x).count() > 1 {
         usage!("Use one of --to FOLDER, --ssh HOST or --local.");
@@ -196,6 +199,18 @@ or a folder you mount into a container (it reads it with KEYLO_HOME set to that 
 or a server: keylo headless publish --ssh you@server"
         );
     }
+    // Read first, so a missing file or an empty one is reported before anything is asked or sent.
+    let given = match &passphrase_file {
+        Some(file) => Some(passphrase_from(file)?),
+        None if terminal::input_redirected() => {
+            let given = Zeroizing::new(String::from_utf8_lossy(&read_secret("", false)?).into_owned());
+            if given.is_empty() {
+                usage!("No passphrase: there's no terminal to ask in, and nothing on stdin. Use --passphrase-file FILE, or pipe it in.");
+            }
+            Some(given)
+        }
+        None => None,
+    };
     // Publishing reads the chosen values and writes them to the headless vault, so it's held to a
     // fresh presence check — never a standing session unlock.
     c.mutate_guard("publish secrets to the headless vault")?;
@@ -238,19 +253,27 @@ or a server: keylo headless publish --ssh you@server"
         s.fetch(&dir)?;
     }
     let creating = !keylo_core::headless::headless_vault_exists(&dir);
-    let prompt = if creating {
+    let prompt = if creating || new_passphrase {
         "Set a passphrase for the headless vault (whoever uses it will enter it): "
     } else {
         "Headless vault passphrase: "
     };
-    let pass = read_secret(prompt, creating)?;
-    let pass = String::from_utf8_lossy(&pass).into_owned();
+    let pass = match given {
+        Some(p) => p,
+        None => Zeroizing::new(String::from_utf8_lossy(&read_secret(prompt, creating || new_passphrase)?).into_owned()),
+    };
 
-    let result = keylo_platform::publish_headless(&dir, &pass, &paths::credential_prefix(), &creds)?;
+    let result = keylo_platform::publish_headless(&dir, &pass, &paths::credential_prefix(), &creds, new_passphrase)?;
     if let Some(s) = plan.ssh() {
         s.upload(&dir)?;
     }
     plan.record_publish(&hashes)?;
+    if let Some(weak) = &result.weak {
+        info(&format!("This headless vault's passphrase is weak. {weak} To change it: keylo headless publish --new-passphrase"));
+    }
+    if new_passphrase && !creating {
+        info("New passphrase set. Give it to whatever reads this vault. Old copies of the file still open with the old one, so if someone else may have a copy, change the secrets in it too.");
+    }
     let stale = if result.removed > 0 { format!(", removed {} stale", result.removed) } else { String::new() };
     if let Some(s) = plan.ssh() {
         let home = if s.dir == keylo_core::headless_ssh::DEFAULT_DIR { String::new() } else { format!(" with KEYLO_HOME={}", s.dir) };
@@ -274,6 +297,16 @@ On that server, run keylo{home} and give the passphrase in KEYLO_PASSPHRASE_FILE
         )),
     }
     Ok(0)
+}
+
+/// The passphrase in a file (its last newline dropped), as KEYLO_PASSPHRASE_FILE reads it.
+fn passphrase_from(file: &str) -> CliResult<Zeroizing<String>> {
+    let text = Zeroizing::new(std::fs::read_to_string(file).map_err(|e| keylo_core::Error::msg(format!("Couldn't read the passphrase file '{file}': {e}")))?);
+    let pass = Zeroizing::new(text.trim_end_matches(['\r', '\n']).to_string());
+    if pass.is_empty() {
+        usage!("The passphrase file '{file}' is empty.");
+    }
+    Ok(pass)
 }
 
 /// The folder `--to` names, created if it's missing (WSL's ~/.local/share/Keylo often is).

@@ -354,6 +354,8 @@ pub struct HeadlessPublish {
     pub written: usize,
     /// Stale secrets removed from the headless vault (present there, no longer in the chosen set).
     pub removed: usize,
+    /// Why the passphrase of an existing file is a weak one, if it is. New files refuse those.
+    pub weak: Option<String>,
 }
 
 /// Publishes a chosen subset of secrets into the headless vault file (`headless-vault.db` in
@@ -363,6 +365,10 @@ pub struct HeadlessPublish {
 /// store-selection `vault.db`, so it never changes which store a desktop session uses. Any value
 /// fits, files and large values included.
 ///
+/// A new file needs a passphrase that passes [`keylo_core::backup::check_password`]. With
+/// `new_passphrase`, an existing file is replaced by a new one under `passphrase`, with a new key;
+/// the old one isn't needed.
+///
 /// Windows, macOS and Linux. Returns an error elsewhere (phones).
 #[cfg_attr(not(any(windows, target_os = "linux", target_os = "macos")), allow(unused_variables))]
 pub fn publish_headless(
@@ -370,9 +376,10 @@ pub fn publish_headless(
     passphrase: &str,
     prefix: &str,
     creds: &[keylo_core::platform::RawCredential],
+    new_passphrase: bool,
 ) -> keylo_core::Result<HeadlessPublish> {
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
-    return file_vault::publish(dir, passphrase, prefix, creds);
+    return file_vault::publish(dir, passphrase, prefix, creds, new_passphrase);
     #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     keylo_core::bail!("Publishing a headless vault needs Keylo on Windows, macOS or Linux.")
 }

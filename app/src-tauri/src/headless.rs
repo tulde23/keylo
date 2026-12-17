@@ -202,13 +202,15 @@ pub struct HeadlessPublishDto {
     written: usize,
     removed: usize,
     skipped_missing: Vec<String>,
+    /// Why the existing file's passphrase is weak, if it is.
+    weak: Option<String>,
 }
 
 /// Publishes the chosen set into the headless vault, encrypted under `passphrase` (the one the SSH
 /// session will enter). Reads the chosen values, so it runs an identity check first. Secrets no
 /// longer in the vault are skipped and reported. macOS/Linux only.
 #[tauri::command]
-pub async fn headless_publish(window: WebviewWindow, state: State<'_, AppState>, passphrase: String) -> Res<HeadlessPublishDto> {
+pub async fn headless_publish(window: WebviewWindow, state: State<'_, AppState>, passphrase: String, new_passphrase: bool) -> Res<HeadlessPublishDto> {
     if destination(&HeadlessPlan::default()).is_none() {
         return Err("Choose the folder to publish to first (WSL's Keylo folder, or one a container mounts).".into());
     }
@@ -242,13 +244,13 @@ pub async fn headless_publish(window: WebviewWindow, state: State<'_, AppState>,
         if let Some(ssh) = plan.ssh() {
             ssh.fetch(&dir)?;
         }
-        let result = keylo_platform::publish_headless(&dir, &passphrase, &paths::credential_prefix(), &creds)?;
+        let result = keylo_platform::publish_headless(&dir, &passphrase, &paths::credential_prefix(), &creds, new_passphrase)?;
         if let Some(ssh) = plan.ssh() {
             ssh.upload(&dir)?;
         }
         // Record what each secret was published with, so later drift is measured from here.
         HeadlessPlan::default().record_publish(&hashes)?;
-        Ok(HeadlessPublishDto { written: result.written, removed: result.removed, skipped_missing: missing })
+        Ok(HeadlessPublishDto { written: result.written, removed: result.removed, skipped_missing: missing, weak: result.weak })
     })
     .await?;
     *state.headless_pass.lock().unwrap() = Some(zeroize::Zeroizing::new(session_pass));

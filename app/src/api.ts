@@ -1210,6 +1210,8 @@ export interface HeadlessPublishResult {
   written: number;
   removed: number;
   skippedMissing: string[];
+  /** Why the existing file's passphrase is weak, if it is. */
+  weak: string | null;
 }
 
 export type MfaFieldKind = "text" | "choice";
@@ -1487,7 +1489,7 @@ export const api = {
   headlessAdd: (names: string[], keepInSync: boolean) => invoke<void>("headless_add", { names, keepInSync }),
   headlessRemove: (name: string) => invoke<void>("headless_remove", { name }),
   headlessSetSync: (name: string, keep: boolean) => invoke<void>("headless_set_sync", { name, keep }),
-  headlessPublish: (passphrase: string) => invoke<HeadlessPublishResult>("headless_publish", { passphrase }),
+  headlessPublish: (passphrase: string, newPassphrase: boolean) => invoke<HeadlessPublishResult>("headless_publish", { passphrase, newPassphrase }),
   headlessSetTarget: (target: string | null) => invoke<void>("headless_set_target", { target }),
   headlessPickFolder: () => invoke<string | null>("headless_pick_folder"),
   headlessSetSsh: (host: string, port: number | null, dir: string) => invoke<void>("headless_set_ssh", { host, port, dir }),

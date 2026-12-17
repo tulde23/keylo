@@ -581,13 +581,55 @@ pub(crate) fn store_file(dir: &Path) -> PathBuf {
 /// See [`crate::publish_headless`]. Writes `creds` into the headless vault in `dir` (a file separate
 /// from this machine's own vault), creating it with `passphrase` on first use, then reconciling it to
 /// exactly `creds`: each is written, and any item under `prefix` no longer in the set is removed.
-pub fn publish(dir: &Path, passphrase: &str, prefix: &str, creds: &[RawCredential]) -> Result<crate::HeadlessPublish> {
+pub fn publish(dir: &Path, passphrase: &str, prefix: &str, creds: &[RawCredential], new_passphrase: bool) -> Result<crate::HeadlessPublish> {
     let vault = FileVault::new(dir.join(HEADLESS_VAULT_FILE));
-    if vault.exists() {
-        vault.unlock(passphrase)?;
-    } else {
-        vault.create(passphrase)?;
+    if vault.exists() && !new_passphrase {
+        if passphrase.is_empty() {
+            bail!("The passphrase is empty. Give the headless vault's passphrase, or set a new one.");
+        }
+        if let Err(e) = vault.unlock(passphrase) {
+            // Made by an earlier version, which took an empty passphrase.
+            if vault.unlock("").is_ok() {
+                vault.lock();
+                bail!("This headless vault has no passphrase, so anyone with the file can read it. Publish again with a new passphrase.");
+            }
+            return Err(e);
+        }
+        let mut result = mirror(&vault, prefix, creds)?;
+        result.weak = keylo_core::backup::check_password(passphrase);
+        return Ok(result);
     }
+    if let Some(problem) = keylo_core::backup::check_password(passphrase) {
+        bail!("Choose a stronger passphrase for the headless vault. {problem}");
+    }
+    if !vault.exists() {
+        vault.create(passphrase)?;
+        return mirror(&vault, prefix, creds);
+    }
+    // A new passphrase: a whole new file is made beside the old one, then takes its place in one
+    // step, so whoever reads it never finds half of it, and a failure leaves the old one working.
+    let temp = dir.join(format!("headless-vault-new-{}.db", std::process::id()));
+    let _ = fs::remove_file(&temp);
+    let fresh = FileVault::new(temp.clone());
+    let made = fresh.create(passphrase).and_then(|()| mirror(&fresh, prefix, creds));
+    fresh.lock();
+    let swapped = made.and_then(|r| {
+        vault.lock();
+        fs::rename(&temp, &vault.path)?;
+        Ok(r)
+    });
+    if swapped.is_err() {
+        let _ = fs::remove_file(&temp);
+        return swapped;
+    }
+    if vault.legacy.is_file() {
+        fs::remove_file(&vault.legacy)?;
+    }
+    swapped
+}
+
+/// Makes `vault` hold exactly `creds` (among the items under `prefix`).
+fn mirror(vault: &FileVault, prefix: &str, creds: &[RawCredential]) -> Result<crate::HeadlessPublish> {
     let mut written = 0;
     for c in creds {
         vault.write(&c.target, &c.blob, c.user_name.as_deref(), c.comment.as_deref(), &c.attributes)?;
@@ -601,7 +643,7 @@ pub fn publish(dir: &Path, passphrase: &str, prefix: &str, creds: &[RawCredentia
             removed += 1;
         }
     }
-    Ok(crate::HeadlessPublish { written, removed })
+    Ok(crate::HeadlessPublish { written, removed, weak: None })
 }
 
 /// See [`crate::headless_update`]. Writes `creds` into an existing headless vault in `dir` without
@@ -798,15 +840,15 @@ mod tests {
     fn publish_creates_then_reconciles_to_the_chosen_set() {
         let dir = temp("pub");
         // First publish creates the file with two secrets.
-        let r = publish(&dir, "correct horse battery", "Keylo:", &[cred("Keylo:a", b"A"), cred("Keylo:b", b"B")]).unwrap();
+        let r = publish(&dir, "correct horse battery", "Keylo:", &[cred("Keylo:a", b"A"), cred("Keylo:b", b"B")], false).unwrap();
         assert_eq!((r.written, r.removed), (2, 0));
         assert!(dir.join(HEADLESS_VAULT_FILE).exists());
         assert!(headless_vault_exists(&dir));
 
         // Re-publishing a smaller set reconciles: 'a' is updated, 'b' is removed.
-        let r = publish(&dir, "correct horse battery", "Keylo:", &[cred("Keylo:a", b"A2")]).unwrap();
+        let r = publish(&dir, "correct horse battery", "Keylo:", &[cred("Keylo:a", b"A2")], false).unwrap();
         assert_eq!((r.written, r.removed), (1, 1));
-        assert!(publish(&dir, "another passphrase!", "Keylo:", &[cred("Keylo:a", b"A3")]).is_err());
+        assert!(publish(&dir, "another passphrase!", "Keylo:", &[cred("Keylo:a", b"A3")], false).is_err());
 
         let v = FileVault::new(dir.join(HEADLESS_VAULT_FILE));
         v.unlock("correct horse battery").unwrap();
@@ -816,12 +858,66 @@ mod tests {
     }
 
     #[test]
+    fn a_new_headless_vault_needs_a_real_passphrase() {
+        let dir = temp("pub-weak");
+        for weak in ["", "short", "aaaaaaaaaaaa", "password123"] {
+            assert!(publish(&dir, weak, "Keylo:", &[cred("Keylo:a", b"A")], false).is_err(), "{weak}");
+            assert!(!headless_vault_exists(&dir), "{weak}: nothing is written");
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_new_passphrase_replaces_the_file_and_the_old_one_stops_working() {
+        let dir = temp("pub-new");
+        let path = dir.join(HEADLESS_VAULT_FILE);
+        // A file made before passphrases were checked, with none at all.
+        let old = FileVault::new(path.clone());
+        old.create("").unwrap();
+        old.write("Keylo:gone", b"G", None, None, &BTreeMap::new()).unwrap();
+        old.lock();
+        let creds = [cred("Keylo:a", b"A")];
+        assert!(publish(&dir, "", "Keylo:", &creds, false).is_err());
+        let e = publish(&dir, "correct horse battery", "Keylo:", &creds, false).err().unwrap().to_string();
+        assert!(e.contains("has no passphrase"), "{e}");
+
+        // A weak new one changes nothing.
+        let before = fs::read(&path).unwrap();
+        assert!(publish(&dir, "", "Keylo:", &creds, true).is_err());
+        assert_eq!(fs::read(&path).unwrap(), before);
+
+        fs::write(dir.join(LEGACY_HEADLESS_VAULT_FILE), b"{}").unwrap();
+        let r = publish(&dir, "correct horse battery", "Keylo:", &creds, true).unwrap();
+        assert_eq!((r.written, r.weak), (1, None));
+        let v = FileVault::new(path);
+        assert!(v.unlock("").is_err());
+        v.unlock("correct horse battery").unwrap();
+        assert_eq!(v.read("Keylo:a").unwrap().unwrap().blob.as_slice(), b"A");
+        assert!(v.read("Keylo:gone").unwrap().is_none());
+        v.lock();
+        // Only the vault is left: no earlier file, and nothing half made.
+        let left: Vec<String> = fs::read_dir(&dir).unwrap().map(|f| f.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.contains("new") || n.ends_with(".json")).collect();
+        assert!(left.is_empty(), "{left:?}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_weak_passphrase_from_before_still_publishes_and_is_reported() {
+        let dir = temp("pub-old-weak");
+        let old = FileVault::new(dir.join(HEADLESS_VAULT_FILE));
+        old.create("short").unwrap();
+        old.lock();
+        assert!(publish(&dir, "short", "Keylo:", &[cred("Keylo:a", b"A")], false).unwrap().weak.is_some());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn publishing_over_an_earlier_json_headless_vault_moves_it_first() {
         let dir = temp("pub-legacy");
         let key = crate::crypto::random_key();
         legacy_vault(&dir.join(LEGACY_HEADLESS_VAULT_FILE), "correct horse battery", &key, &[("Keylo:old", b"O", None)]);
         assert!(headless_vault_exists(&dir));
-        let r = publish(&dir, "correct horse battery", "Keylo:", &[cred("Keylo:new", b"N")]).unwrap();
+        let r = publish(&dir, "correct horse battery", "Keylo:", &[cred("Keylo:new", b"N")], false).unwrap();
         assert_eq!((r.written, r.removed), (1, 1));
         assert!(!dir.join(LEGACY_HEADLESS_VAULT_FILE).exists());
         let v = FileVault::new(dir.join(HEADLESS_VAULT_FILE));
@@ -837,7 +933,7 @@ mod tests {
         assert!(update(&dir, "pw correct horse", &[cred("Keylo:a", b"A")]).is_err());
 
         // Publish two, then auto-sync just 'a' — 'b' must survive (no reconcile).
-        publish(&dir, "pw correct horse", "Keylo:", &[cred("Keylo:a", b"A"), cred("Keylo:b", b"B")]).unwrap();
+        publish(&dir, "pw correct horse", "Keylo:", &[cred("Keylo:a", b"A"), cred("Keylo:b", b"B")], false).unwrap();
         let n = update(&dir, "pw correct horse", &[cred("Keylo:a", b"A2")]).unwrap();
         assert_eq!(n, 1);
 
@@ -854,7 +950,7 @@ mod tests {
         assert_eq!(store_file(&dir), dir.join(OWN_VAULT_FILE));
 
         // A box that only received a published vault (WSL, a container) opens it as its store.
-        publish(&dir, "correct horse battery", "Keylo:", &[cred("Keylo:db-url", b"postgres://demo")]).unwrap();
+        publish(&dir, "correct horse battery", "Keylo:", &[cred("Keylo:db-url", b"postgres://demo")], false).unwrap();
         assert_eq!(store_file(&dir), dir.join(HEADLESS_VAULT_FILE));
         let v = FileVault::new(store_file(&dir));
         assert!(v.is_published());
