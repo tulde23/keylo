@@ -18,9 +18,9 @@ import phoneList from '../assets/screens/phone-list.png';
 
 const GH = 'https://github.com/tulde23/keylo';
 // Each platform's newest file: keylo.dev/download/<os> redirects to it (public/_redirects).
-// The phone apps are in beta: TestFlight on iPhone and iPad, Google Play testing on Android.
-const IOS_BETA = '/docs/mobile-app/#join-the-beta';
-const ANDROID_BETA = 'https://play.google.com/apps/testing/dev.keylo.app';
+// Android is on Google Play. The iPhone and iPad app is in beta, on TestFlight.
+const IOS_BETA = '/docs/mobile-app/#get-the-app';
+const ANDROID_STORE = 'https://play.google.com/store/apps/details?id=dev.keylo.app';
 // The browser extension: its install steps until the store listings are live. Then point this at
 // the store page or a keylo.dev/download/ redirect (public/_redirects).
 const BROWSER_EXTENSION = '/docs/browser-extension/#add-the-extension';
@@ -29,7 +29,7 @@ const platforms = [
   { os: 'macos', label: 'macOS', href: '/download/macos' },
   { os: 'linux', label: 'Linux', href: '/download/linux' },
   { os: 'ios', label: 'iOS', href: IOS_BETA, beta: true },
-  { os: 'android', label: 'Android', href: ANDROID_BETA, beta: true },
+  { os: 'android', label: 'Android', href: ANDROID_STORE },
 ] as const;
 const title = 'Keylo: secrets for you, access for your agents';
 const description =
@@ -121,7 +121,7 @@ const log = [
           </a>
         ))}
       </nav>
-      <p class="fine">Windows, macOS and Linux, with iOS and Android apps in beta. Free and open source (<a href="/license/">MIT</a>). No account and no cloud of ours.</p>
+      <p class="fine">Windows, macOS, Linux and Android, with the iOS app in beta. Free and open source (<a href="/license/">MIT</a>). No account and no cloud of ours.</p>
     </div>
 
     <div class="comp" role="img" aria-label="The Keylo desktop app with folders and logins, the Keylo phone app, and a terminal where an AI agent runs a command with a GitHub token. When the agent asks for the token itself, it gets [keylo:dev/github-token] instead.">
@@ -418,7 +418,7 @@ keylo headless publish --to ./keylo</pre>
         ))}
         <a href={BROWSER_EXTENSION} class="btn ghost"><OsGlyph os="browser" /><span>Your browser</span></a>
       </div>
-      <p class="fine">Windows 10 or 11 (x64) · macOS on Apple silicon · Linux x64 and ARM64 · iPhone and iPad (beta, TestFlight) · Android (beta, Google Play) · the browser extension for Chrome, Edge, Brave, Firefox and Safari. Other files (.rpm, tarball), Homebrew, winget and Chocolatey: <a href="/docs/install/">Install</a>.</p>
+      <p class="fine">Windows 10 or 11 (x64) · macOS on Apple silicon · Linux x64 and ARM64 · iPhone and iPad (beta, TestFlight) · Android (Google Play) · the browser extension for Chrome, Edge, Brave, Firefox and Safari. Other files (.rpm, tarball), Homebrew, winget and Chocolatey: <a href="/docs/install/">Install</a>.</p>
     </div>
 <pre class="code"><span class="c"># 1. add a secret (the value is asked for, never shown)</span>
 keylo set github-token --category dev

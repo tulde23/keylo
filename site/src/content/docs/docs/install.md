@@ -131,7 +131,8 @@ give a server only the secrets it needs, see [Servers and containers](/docs/serv
 
 ## Mobile
 
-Keylo Vault for iPhone, iPad and Android is in beta. See [Join the beta](/docs/mobile-app/#join-the-beta).
+- **Android:** [get Keylo on Google Play](https://play.google.com/store/apps/details?id=dev.keylo.app).
+- **iPhone and iPad:** in beta. See [Get the app](/docs/mobile-app/#get-the-app).
 
 ## Verify a download
 

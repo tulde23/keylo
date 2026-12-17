@@ -48,8 +48,9 @@ to a team vault such as 1Password, Bitwarden, AWS Secrets Manager or HashiCorp V
 
 ## Is there a mobile app?
 
-Yes, for phones and tablets. Keylo Vault for iPhone, iPad and Android is in beta. See
-[Join the beta](/docs/mobile-app/#join-the-beta).
+Yes, for phones and tablets. The Android app is
+[on Google Play](https://play.google.com/store/apps/details?id=dev.keylo.app), and the iPhone and iPad
+app is in beta. See [Get the app](/docs/mobile-app/#get-the-app).
 
 ## Is there a browser extension or autofill?
 

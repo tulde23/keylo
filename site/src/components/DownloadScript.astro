@@ -5,7 +5,7 @@
 ---
 <script>
   // The hero's main button offers the visitor's own platform (it says Windows until we know).
-  // The phones get their beta; the glyph and link come from that platform's button in the list.
+  // Android gets Google Play and the iPhone its beta; the glyph and link come from that platform's button in the list.
   const ua = navigator.userAgent;
   const os = /Android/i.test(ua) ? 'android'
     : /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'ios'
@@ -14,7 +14,7 @@
     : 'windows';
   const LABEL: Record<string, string> = {
     windows: 'Download for Windows', macos: 'Download for macOS', linux: 'Download for Linux',
-    ios: 'Get the iOS beta', android: 'Get the Android beta',
+    ios: 'Get the iOS beta', android: 'Get it on Google Play',
   };
   const main = document.querySelector<HTMLAnchorElement>('a[data-detect]');
   const match = document.querySelector<HTMLAnchorElement>(`.platforms a[data-os="${os}"]`);
