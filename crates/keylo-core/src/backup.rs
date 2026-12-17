@@ -14,6 +14,10 @@
 //! ciphertext) is the GCM associated data, so changing a KDF parameter or the salt is detected rather
 //! than silently weakening the file. Nothing about the secrets, not even their names, is readable
 //! without the password.
+//!
+//! The format is published (site/src/content/docs/docs/reference/backup-format.md), and
+//! tools/keylo-recover opens a backup without any of this code. A change here updates both, and a
+//! change old readers can't open gets a new version byte.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -521,6 +525,19 @@ mod dto {
 mod tests {
     use super::*;
     use crate::testing;
+
+    /// The published sample (its format page and tools/keylo-recover use it) must always open.
+    #[test]
+    fn opens_the_published_sample() {
+        let dir = testing::setup();
+        let path = dir.join("sample.keylo");
+        fs::write(&path, include_bytes!("../../../tools/keylo-recover/sample.keylo")).unwrap();
+        let contents = read(&path, "correct horse battery staple").unwrap();
+        let names: Vec<&str> = contents.secrets.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["work/example", "door-code", "certificate"]);
+        assert_eq!(&contents.secrets[1].value[..], b"4815");
+        assert_eq!(&contents.secrets[2].value[..], [0x30, 0x82, 0x00, 0xff]);
+    }
 
     #[test]
     fn round_trip_restores_secrets_categories_and_types() {

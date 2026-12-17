@@ -11,3 +11,4 @@ app/src-tauri/binaries/
 
 # Local test target dir (separate from tauri dev to avoid lock contention)
 /target-test/
+__pycache__/

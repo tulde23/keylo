@@ -103,7 +103,7 @@ d.arrow([(412, 288), (706, 288)], at=(560, 280), label='4  starts it, value in D
 d.arrow([(708, 314), (414, 314)], at=(560, 332), label='output')
 d.arrow([(408, 344), (114, 344)], at=(260, 336), label='output, value shown as [keylo:prod-db]')
 d.text(420, 372, '5  the use is written to the activity log', fs=11.5, col=C['muted'])
-add('agents.md', '5. **Keylo records the use** in the activity log.', d,
+add('agents.md', '5. **Keylo records the use** in the activity log', d,
     'The value travels from Keylo to the command. The agent only ever gets names, fields and output.')
 
 # 2. access-keys.md: what a key covers
@@ -510,6 +510,21 @@ d.arrow([(532, 80), (556, 80)])
 d.box(20, 162, 780, 48, sub=('At every step, both passwords are in the login: one as its password, the other in its earlier passwords.',), kind='ok', subfs=12)
 add('desktop-app.md', 'earlier passwords in case the site took it after all.', d,
     "Keylo can't change the password on the site, but it never loses either one.")
+
+# reference/backup-format.md: the file's layout
+d = D('backup-layout', 236, "A backup file from start to end: KEYLOBK1, 8 bytes; the version, 1 byte, 2; the Argon2id cost, 12 bytes; a random salt, 16 bytes; a random nonce, 12 bytes; then the content, encrypted with AES-256-GCM; and a 16-byte tag. The first 49 bytes are the header: readable, but any change to it is caught. The password, salt and cost make the key with Argon2id. The content is compressed JSON.")
+x = 20
+for w, t, s, k in ((110, 'KEYLOBK1', '8 bytes', 'node'), (82, 'version', '1 byte', 'node'), (88, 'cost', '12 bytes', 'node'), (88, 'salt', '16 bytes', 'node'), (88, 'nonce', '12 bytes', 'node'), (224, 'encrypted content', 'any length', 'keylo'), (84, 'tag', '16 bytes', 'keylo')):
+    d.box(x, 50, w, 56, t, sub=(s,), kind=k, fs=13, subfs=11.5)
+    x += w + 2
+d.text(20, 34, 'Header, 49 bytes: readable, but any change is caught', fs=12)
+d.text(486, 34, 'AES-256-GCM', fs=12)
+d.box(20, 158, 440, 56, 'Password + salt + cost', sub=('Argon2id makes the 32-byte key',), kind='check', fs=13, subfs=11.5)
+d.box(486, 158, 310, 56, 'Compressed JSON', sub=('every secret, folder, type and icon',), kind='ok', fs=13, subfs=11.5)
+d.arrow([(462, 186), (482, 186)])
+d.arrow([(598, 108), (598, 154)], label='decrypts to', at=(640, 136))
+add('reference/backup-format.md', 'All numbers are little-endian.', d,
+    'The header is readable so the key can be made again. Names, notes and values are all inside the encrypted part.')
 
 # ---- insert ----
 import os

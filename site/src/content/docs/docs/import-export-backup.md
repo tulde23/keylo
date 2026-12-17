@@ -191,3 +191,9 @@ keylo restore ~/keylo-2026-12-04.keylo
 ```
 
 See [When the vault can't open](/docs/reference/troubleshooting/#when-the-vault-cant-open).
+
+### Open a backup without Keylo
+
+You don't need Keylo to get your secrets back. The [backup format](/docs/reference/backup-format/) is
+public, and a small separate tool opens a backup with only its password. You still need the password:
+nothing opens a backup without it.

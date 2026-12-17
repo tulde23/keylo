@@ -27,6 +27,8 @@
 #                                    the same for Linux (packaging/linux/cli-packages.sh): no WebKit
 #   keylo-cli-<v>-macos-arm64.tar.gz keylo and keylo-mac from the signed Keylo.app, for Homebrew's
 #                                    keylo-cli formula (packaging/homebrew/keylo-cli.rb)
+#   keylo_recover.py                 opens a backup without Keylo (tools/keylo-recover). A change to
+#                                    it alone doesn't make a release; it ships with the next one
 #   *.sig, latest.json               update signatures and the update manifest
 #   keylo-<v>-sbom-*.cdx.json        CycloneDX SBOMs: the app's and the keylo command's Rust crates
 #                                    (cargo-cyclonedx), and the app's npm packages (npm sbom)
@@ -524,6 +526,10 @@ jobs:
             if [ $# -eq 1 ] && [ -f "$1" ]; then cp "$1" "Keylo-linux-$a.rpm"; else echo "::warning::no single .rpm for $a: $*"; fi
           done
 
+      # The standalone backup reader, before the checksums and attestation so both cover it.
+      - name: Backup recovery tool
+        run: cp tools/keylo-recover/keylo_recover.py out/keylo_recover.py
+
       # CycloneDX SBOMs, attached to the release: the Rust crates in the desktop app and in the keylo
       # command (every target platform's), and the app's npm packages (scope "optional" marks the
       # build tools). cargo-cyclonedx is a prebuilt release, checked against a pinned SHA-256.
@@ -593,6 +599,7 @@ jobs:
           - macOS (Homebrew): brew install --cask tulde23/keylo/keylo
           - macOS (Apple silicon): signed with a Developer ID and notarized; unzip and move Keylo.app to Applications. It updates itself from the app.
           - Browser extension: keylo-$version-browser-chrome.zip for Chrome, Edge and Brave (load unpacked); keylo-$version-browser-chrome-store.zip and keylo-$version-browser-firefox.zip are the store uploads. See https://keylo.dev/docs/browser-extension/.
+          - Open a backup without Keylo: keylo_recover.py. See https://keylo.dev/docs/reference/backup-format/.
 
           ## Verify a download
 

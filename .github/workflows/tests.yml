@@ -105,6 +105,14 @@ jobs:
           CRATES: ${{ matrix.crates }}
         # CRATES is a list of -p flags: split on purpose.
         run: cargo test --locked $CRATES
+      # The standalone reader still opens what Keylo writes, so the published format stays true.
+      - name: Backups open without Keylo
+        if: matrix.os == 'linux'
+        run: |
+          cargo run --locked -q -p keylo-core --example sample_backup -- "$RUNNER_TEMP/fresh.keylo" 'correct horse battery staple'
+          python3 -m venv "$RUNNER_TEMP/recover"
+          "$RUNNER_TEMP/recover/bin/python" -m pip install -q --require-hashes --only-binary :all: -r tools/keylo-recover/requirements.txt
+          KEYLO_FRESH_BACKUP="$RUNNER_TEMP/fresh.keylo" "$RUNNER_TEMP/recover/bin/python" -m unittest discover -v -s tools/keylo-recover
       - name: Safari's app extension builds
         if: matrix.os == 'macos'
         run: bash packaging/macos/safari/build.sh "${CARGO_TARGET_DIR:-target}/safari" 0.0.0 -

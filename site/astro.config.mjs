@@ -82,6 +82,7 @@ export default defineConfig({
           items: [
             'docs/reference/cli',
             'docs/reference/configuration',
+            'docs/reference/backup-format',
             'docs/reference/troubleshooting',
             'docs/reference/faq',
           ],

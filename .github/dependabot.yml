@@ -98,6 +98,18 @@ updates:
         patterns: ["*"]
         update-types: [major, minor, patch]
 
+  # The standalone backup reader's one dependency.
+  - package-ecosystem: pip
+    directory: /tools/keylo-recover
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      keylo-recover:
+        patterns: ["*"]
+        update-types: [major, minor, patch]
+
   # Versions of the actions used in .github/workflows.
   - package-ecosystem: github-actions
     directory: /
