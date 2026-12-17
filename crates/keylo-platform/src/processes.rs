@@ -62,6 +62,8 @@ pub struct KeyloProcess {
     pub parent_pid: Option<u32>,
     /// That app's program file, when it could be read: the Agents page shows its icon.
     pub parent_path: Option<String>,
+    /// Keylo was updated while it runs, so it still runs the version before.
+    pub outdated: bool,
 }
 
 /// Which Keylo program an executable is.
@@ -138,6 +140,13 @@ fn is_command_word(word: &str) -> bool {
         && word.len() <= 24
         && bare.starts_with(|c: char| c.is_ascii_lowercase())
         && bare.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// Whether an update replaced the program at `image` while it runs: moved aside on Windows, deleted on
+/// Linux.
+fn replaced(image: &str) -> bool {
+    let name = file_name(image.trim());
+    name.ends_with(" (deleted)") || before_update(name).len() < name.len()
 }
 
 /// Any program's name without the mark an update leaves when it moves the running program aside:
@@ -332,7 +341,7 @@ pub fn list(table: &dyn ProcessTable, self_pid: u32) -> Vec<KeyloProcess> {
         }
         let role = classify(program, d.args.get(1..).unwrap_or(&[]));
         let (parent, parent_pid, parent_path) = parent_of(table, &by_pid, e, d.started_ms);
-        found.push(KeyloProcess { pid: e.pid, role, started_ms: d.started_ms, parent, parent_pid, parent_path });
+        found.push(KeyloProcess { pid: e.pid, role, started_ms: d.started_ms, parent, parent_pid, parent_path, outdated: replaced(&d.image) });
     }
     found.sort_by(|a, b| a.role.rank().cmp(&b.role.rank()).then(a.started_ms.cmp(&b.started_ms)).then(a.pid.cmp(&b.pid)));
     found
@@ -919,6 +928,8 @@ mod tests {
         assert_eq!(app_name("tool.exe.20261217161921.old"), "tool.exe");
         assert_eq!(app_name("tool.older"), "tool.older");
         assert_eq!(app_name(".old"), ".old");
+        assert!(replaced(&format!("C:\\Keylo\\keylo.exe.{}.old", "20261217161921")) && replaced("/usr/bin/keylo (deleted)"));
+        assert!(!replaced(r"C:\Keylo\keylo.exe") && !replaced("/usr/bin/keylo"));
         assert_eq!(app_name("/bin/bash"), "bash");
     }
 
@@ -1118,7 +1129,7 @@ mod tests {
     fn roles_serialize_for_the_app() {
         assert_eq!(serde_json::to_value(Role::Mcp).unwrap(), serde_json::json!({ "kind": "mcp" }));
         assert_eq!(serde_json::to_value(Role::Cli { command: "run".into() }).unwrap(), serde_json::json!({ "kind": "cli", "command": "run" }));
-        let p = KeyloProcess { pid: 1, role: Role::App, started_ms: 5, parent: None, parent_pid: None, parent_path: None };
+        let p = KeyloProcess { pid: 1, role: Role::App, started_ms: 5, parent: None, parent_pid: None, parent_path: None, outdated: false };
         let v = serde_json::to_value(p).unwrap();
         assert_eq!(v["startedMs"], 5);
         assert_eq!(v["parentPid"], serde_json::Value::Null);

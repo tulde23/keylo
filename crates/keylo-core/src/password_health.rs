@@ -1,8 +1,11 @@
 //! **Password health**: a check over every stored password (the Password fields of typed secrets such
 //! as logins), and over how exposed the vault's secrets are to agents. Runs on this device only;
-//! nothing is sent anywhere. Values are compared by hash in memory and never leave this module.
+//! nothing is sent anywhere, unless the person turned on the check for leaked passwords
+//! ([`crate::leaked`]), which sends 5 characters of each password's hash. Values are compared by hash
+//! in memory and never leave this module.
 //!
 //! Findings:
+//! - **Leaked**: in a known data breach. Only with that check on ([`check_with_leaks`]).
 //! - **Weak**: short, or made of few kinds of characters (an estimate of how hard it is to guess).
 //! - **Reused**: the same password in more than one secret.
 //! - **Old**: not changed in over a year (by the date its value last changed; for a secret from
@@ -20,7 +23,7 @@
 //! email, banking, phone carrier, government, health, work, developer…), so the app can put those
 //! first. A secret the person marked "Not important" is never important, and the app sets it aside.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{Duration, Utc};
 use serde::Serialize;
@@ -28,6 +31,7 @@ use sha2::{Digest, Sha256};
 
 use crate::account_kind::{self, AccountSettings};
 use crate::categories::CategoryCatalog;
+use crate::leaked;
 use crate::secrets::SecretInfo;
 use crate::store::SecretStore;
 use crate::types::{self, FieldKind, SecretTypeCatalog};
@@ -73,6 +77,11 @@ pub struct Finding {
 pub struct HealthReport {
     /// How many passwords were checked.
     pub checked: usize,
+    /// Whether leaked passwords were looked for.
+    pub leaks_checked: bool,
+    /// Why some couldn't be looked up, so a missing one isn't taken for a safe one.
+    pub leaks_error: Option<String>,
+    pub leaked: Vec<Finding>,
     pub weak: Vec<Finding>,
     /// Each group shares one password.
     pub reused: Vec<Vec<Finding>>,
@@ -89,11 +98,12 @@ pub struct HealthReport {
 impl HealthReport {
     /// How many things there are to fix (each reused group counts once per secret in it).
     pub fn issues(&self) -> usize {
-        self.weak.len() + self.reused.iter().map(Vec::len).sum::<usize>() + self.old.len() + self.no_codes.len() + self.reachable_documents.len()
+        self.leaked.len() + self.weak.len() + self.reused.iter().map(Vec::len).sum::<usize>() + self.old.len() + self.no_codes.len() + self.reachable_documents.len()
     }
 }
 
 /// Checks the whole vault. Reads every typed secret's value, so the caller must have proven presence.
+/// Nothing goes online.
 pub fn check(
     store: &SecretStore,
     types: &SecretTypeCatalog,
@@ -101,10 +111,26 @@ pub fn check(
     catalog: &CategoryCatalog,
     settings: &AccountSettings,
 ) -> Result<HealthReport> {
+    check_with_leaks(store, types, visibility, catalog, settings, None)
+}
+
+/// Looks password hashes up in known leaks: [`leaked::look_up`].
+pub type LookUp<'a> = &'a dyn Fn(&BTreeSet<String>) -> leaked::Found;
+
+/// [`check`], and with `look_up`, whether each password is in a known leak.
+pub fn check_with_leaks(
+    store: &SecretStore,
+    types: &SecretTypeCatalog,
+    visibility: &Visibility,
+    catalog: &CategoryCatalog,
+    settings: &AccountSettings,
+    look_up: Option<LookUp>,
+) -> Result<HealthReport> {
     let all_types = types.all()?;
     let mut report = HealthReport::default();
     let mut accounts: BTreeMap<String, Account> = BTreeMap::new();
     let mut by_hash: BTreeMap<[u8; 32], Vec<Finding>> = BTreeMap::new();
+    let mut by_leak_hash: BTreeMap<String, Vec<Finding>> = BTreeMap::new();
     let old_before = Utc::now() - Duration::days(OLD_AFTER_DAYS);
     let separate = crate::two_factor::keep_separate_in(store.data_dir());
     for info in store.list()? {
@@ -166,14 +192,29 @@ pub fn check(
                 let days = (Utc::now() - changed).num_days();
                 report.old.push(finding(format!("Last changed {} ago", age(days))));
             }
+            if look_up.is_some() {
+                by_leak_hash.entry(leaked::hash(v)).or_default().push(finding(String::new()));
+            }
             let hash: [u8; 32] = Sha256::digest(v.as_bytes()).into();
             by_hash.entry(hash).or_default().push(finding(String::new()));
         }
     }
     report.reused = by_hash.into_values().filter(|g| g.len() > 1).collect();
-    let named: std::collections::BTreeSet<&str> = report
-        .weak
+    if let Some(look_up) = look_up {
+        let found = look_up(&by_leak_hash.keys().cloned().collect());
+        report.leaks_checked = true;
+        report.leaks_error = found.error;
+        for (hash, findings) in by_leak_hash {
+            if let Some(times) = found.seen.get(&hash) {
+                report.leaked.extend(findings.into_iter().map(|f| Finding { note: seen(*times), ..f }));
+            }
+        }
+        report.leaked.sort_by(|a, b| a.name.cmp(&b.name));
+    }
+    let named: BTreeSet<&str> = report
+        .leaked
         .iter()
+        .chain(&report.weak)
         .chain(report.reused.iter().flatten())
         .chain(&report.old)
         .chain(&report.unused)
@@ -192,6 +233,16 @@ fn unlimited(info: &SecretInfo, catalog: &CategoryCatalog) -> bool {
         None => (Vec::new(), Vec::new()),
     };
     info.egress.is_empty() && info.commands.is_empty() && egress.is_empty() && commands.is_empty()
+}
+
+/// "Seen 1,234 times in leaks".
+fn seen(times: u64) -> String {
+    if times == 1 {
+        return "Seen once in leaks".into();
+    }
+    let digits = times.to_string();
+    let grouped: Vec<&str> = digits.as_bytes().rchunks(3).rev().map(|c| std::str::from_utf8(c).unwrap_or_default()).collect();
+    format!("Seen {} times in leaks", grouped.join(","))
 }
 
 fn age(days: i64) -> String {
@@ -320,5 +371,19 @@ mod tests {
         assert!(!r.accounts["b"].important && r.accounts["b"].not_important, "unless marked not important");
         assert!(!r.accounts["c"].important, "a login of no known kind isn't");
         assert_eq!(r.accounts["a"].kind_label, "Banking");
+        assert!(!r.leaks_checked && r.leaked.is_empty(), "leaks are looked for only when asked");
+
+        // With the leak check: both logins that share the leaked password are named, and a lookup
+        // that failed is reported.
+        let asked = std::cell::RefCell::new(BTreeSet::new());
+        let look_up = |h: &BTreeSet<String>| {
+            *asked.borrow_mut() = h.clone();
+            leaked::Found { seen: BTreeMap::from([(leaked::hash("x7#Kp2!vQm9$Lr4z"), 1234567)]), error: Some("offline".into()) }
+        };
+        let r = check_with_leaks(&store, &types, &v, &CategoryCatalog::in_dir(&dir), &settings, Some(&look_up)).unwrap();
+        assert_eq!(*asked.borrow(), BTreeSet::from([leaked::hash("x7#Kp2!vQm9$Lr4z"), leaked::hash("short")]), "only passwords, each once");
+        assert_eq!(r.leaked.iter().map(|f| (f.name.as_str(), f.note.as_str())).collect::<Vec<_>>(), vec![("a", "Seen 1,234,567 times in leaks"), ("b", "Seen 1,234,567 times in leaks")]);
+        assert!(r.leaks_checked && r.leaks_error.as_deref() == Some("offline"));
+        assert_eq!((seen(1).as_str(), seen(999).as_str(), seen(1000).as_str()), ("Seen once in leaks", "Seen 999 times in leaks", "Seen 1,000 times in leaks"));
     }
 }

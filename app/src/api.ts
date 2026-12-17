@@ -1498,7 +1498,7 @@ export const api = {
   answerApproval: (choice: "deny" | "once" | "always" | "trust") => invoke<void>("answer_approval", { choice }),
   securityPosture: () => invoke<PostureReport>("security_posture"),
   /** Checks every stored password and agent exposure. Asks for the identity check (it reads values). */
-  passwordHealth: () => invoke<HealthReport>("password_health"),
+  passwordHealth: (leaks: boolean) => invoke<HealthReport>("password_health", { leaks }),
   /** Change password: saves the new one, keeping the old one in its earlier values. Returns the field id. */
   passwordChangeSave: (name: string, password: string) => invoke<string>("password_change_save", { name, password }),
   /** Change password, "keep the old one": puts the old password back. */
@@ -1573,6 +1573,23 @@ export interface KeyloProcess {
   parentPid: number | null;
   /** That app's program file, when it could be read. */
   parentPath: string | null;
+  /** Keylo was updated while it runs, so it still runs the version before. */
+  outdated: boolean;
+  /** What an MCP server says about itself; null for other programs, and for one an older Keylo started. */
+  note: McpNote | null;
+}
+
+/** For showing only: the agent names itself. */
+export interface McpNote {
+  /** The folder the agent started it in: usually its project. */
+  folder: string | null;
+  client: string | null;
+  clientVersion: string | null;
+  /** Its access key's name. */
+  key: string | null;
+  keyloVersion: string;
+  requests: number;
+  lastRequestMs: number | null;
 }
 
 export interface StopReport {
@@ -1626,6 +1643,10 @@ export interface HealthFinding {
 
 export interface HealthReport {
   checked: number;
+  /** Whether leaked passwords were looked for, and why some couldn't be. */
+  leaksChecked: boolean;
+  leaksError: string | null;
+  leaked: HealthFinding[];
   weak: HealthFinding[];
   /** Each group shares one password. */
   reused: HealthFinding[][];

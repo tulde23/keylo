@@ -31,6 +31,35 @@ function RoleIcon({ p }: { p: KeyloProcess }) {
   }
 }
 
+/** "Keylo" for D:\\Development\\Keylo. */
+const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+
+/** Which agent an MCP server belongs to, with its version, and the project it works in. */
+export function serverTitle(p: KeyloProcess): string {
+  const who = p.parent ?? p.note?.client ?? "An agent";
+  const version = p.note?.clientVersion ? ` ${p.note.clientVersion}` : "";
+  return `${who}${version}${p.note?.folder ? ` in ${folderName(p.note.folder)}` : ""}`;
+}
+
+/** What's known about one MCP server: its project folder, key, requests and version. */
+export function ServerFacts({ p, showKey = true }: { p: KeyloProcess; showKey?: boolean }) {
+  const n = p.note;
+  const facts = [
+    `Started ${timeAgo(new Date(p.startedMs).toISOString())}`,
+    n && (n.requests ? `${n.requests} request${n.requests === 1 ? "" : "s"}${n.lastRequestMs ? `, last ${timeAgo(new Date(n.lastRequestMs).toISOString())}` : ""}` : "no requests yet"),
+    showKey && n?.key && `access key ${n.key}`,
+    `process ${p.pid}`,
+  ].filter(Boolean);
+  return (
+    <>
+      {n?.folder && <span className="muted small-text mono" title={n.folder}>{n.folder}</span>}
+      <span className="muted small-text" title={`Started ${new Date(p.startedMs).toLocaleString()}`}>{facts.join(" · ")}</span>
+      {p.outdated ? <span className="small-text server-old">Runs the Keylo version from before the last update. Restart {p.parent ?? "the agent"} to use the new one.</span>
+        : !n && <span className="muted small-text">Restart {p.parent ?? "the agent"} to see its project folder and requests here.</span>}
+    </>
+  );
+}
+
 type Confirm = { kind: "one"; p: KeyloProcess } | { kind: "all" };
 
 /**
@@ -146,6 +175,10 @@ export default function RunningProcesses({ run, onLock }: { run: Run; onLock: ()
             <li key={p.pid} className="process-row">
               <span className="agents-row-icon"><RoleIcon p={p} /></span>
               <span className="process-text">
+                {p.role.kind === "mcp" ? <>
+                  <span className="process-title">{serverTitle(p)}</span>
+                  <ServerFacts p={p} />
+                </> : <>
                 <span className="process-title">
                   {roleLabel(p)} <span className="muted small-text mono process-pid">PID {p.pid}</span>
                 </span>
@@ -154,6 +187,7 @@ export default function RunningProcesses({ run, onLock }: { run: Run; onLock: ()
                   {" · "}
                   {p.parent ? <>by {p.parent}</> : <>the app that started it has closed</>}
                 </span>
+                </>}
               </span>
               <button className="button small" disabled={busy} onClick={() => setConfirm({ kind: "one", p })}><CircleStop size={14} /> Stop</button>
             </li>
@@ -175,6 +209,7 @@ export default function RunningProcesses({ run, onLock }: { run: Run; onLock: ()
               ? `${confirm.p.parent ?? "The agent that uses it"} loses Keylo's tools until it starts the server again.`
               : "It stops right away. Anything it was doing is cut off."}
           </p>
+          {confirm.p.role.kind === "mcp" && confirm.p.note?.folder && <p className="small-text">Project folder: <span className="mono">{confirm.p.note.folder}</span></p>}
           <p className="muted small-text">PID {confirm.p.pid}{confirm.p.parent ? `, started by ${confirm.p.parent}` : ""}.</p>
         </Modal>
       )}
@@ -186,7 +221,7 @@ export default function RunningProcesses({ run, onLock }: { run: Run; onLock: ()
           </>}>
           <p>Every program in the list stops right away. This window stays open.</p>
           <ul className="process-confirm-list small-text">
-            {list.map((p) => <li key={p.pid}>{roleLabel(p)}{p.parent ? `, by ${p.parent}` : ""} <span className="muted mono">PID {p.pid}</span></li>)}
+            {list.map((p) => <li key={p.pid}>{p.role.kind === "mcp" ? serverTitle(p) : <>{roleLabel(p)}{p.parent ? `, by ${p.parent}` : ""}</>} <span className="muted mono">PID {p.pid}</span></li>)}
           </ul>
         </Modal>
       )}

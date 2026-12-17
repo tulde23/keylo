@@ -108,7 +108,8 @@ having Keylo run commands with them, and never **read** them. This is a summary;
 ### What Keylo connects to
 
 Keylo has no server and no account. It goes online only to check for updates (GitHub releases), to
-download an icon from an address you paste, through the `op` and `aws` command lines for linked
+download an icon from an address you paste, to look for leaked passwords if you turn that on (only the
+first 5 characters of each password's hash are sent), through the `op` and `aws` command lines for linked
 secrets, and, in the Android app, to Google Drive for sync. See [Privacy](https://keylo.dev/privacy/).
 Releases are signed: Windows and macOS updates carry a minisign signature that the updater
 checks, and the macOS app is signed with a Developer ID and notarized by Apple.

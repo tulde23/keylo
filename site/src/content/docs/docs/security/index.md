@@ -86,7 +86,7 @@ cloud account, a lost paired device and more), what stops them and what's left, 
 ## What Keylo connects to
 
 Keylo has no server and no account. It goes online only to check for updates (from GitHub), to
-download an icon you ask for (from an address you paste, or a website's own icon), for sync on Android (Google Drive), through the `op` and
+download an icon you ask for (from an address you paste, or a website's own icon), to look for [leaked passwords](/docs/desktop-app/#leaked-passwords) if you turn that on, for sync on Android (Google Drive), through the `op` and
 `aws` tools for linked vaults, and for the requests you or your agents ask it to make. See
 [Privacy](/privacy/).
 

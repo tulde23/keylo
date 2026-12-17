@@ -6,8 +6,8 @@ import type { AccessKey, AuditRow, KeyloProcess, McpClient } from "./api";
  *
  * A server is matched to an access key in two ways. Exactly, when the key's uses in the log came
  * from that server (each use records the chain of processes, the server's id among them). Else by
- * the app that started the server ("Claude Code", "Cursor"), against the app the key belongs to,
- * or for a plain key, its name.
+ * the key's name, which the server notes when it starts, or the app that started the server ("Claude
+ * Code", "Cursor"), against the app the key belongs to, or for a plain key, its name.
  */
 
 /** What an access key belongs to: an app Keylo connected (by its settings file), Claude Code, or neither. */
@@ -68,6 +68,11 @@ export function liveAgents(keys: AccessKey[], kindOf: (k: AccessKey) => AgentKin
     if (exact) {
       const k = keys.find((x) => x.id === exact.keyId)!;
       add(k, p, !!parent && parentNames(k, kindOf(k)).includes(parent));
+      continue;
+    }
+    const named = p.note?.key ? keys.find((k) => k.name === p.note!.key) : undefined;
+    if (named) {
+      add(named, p, !!parent && parentNames(named, kindOf(named)).includes(parent));
       continue;
     }
     if (!parent) continue;

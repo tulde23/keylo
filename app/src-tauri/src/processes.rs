@@ -32,8 +32,28 @@ fn log_stop(pid: u32, what: &str) {
 
 /// Keylo's processes running as you, except this window.
 #[tauri::command]
-pub async fn keylo_processes() -> Res<Vec<KeyloProcess>> {
-    tauri::async_runtime::spawn_blocking(|| processes::list(processes::system(), std::process::id())).await.map_err(|e| e.to_string())
+pub async fn keylo_processes() -> Res<Vec<ProcessDto>> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let dir = keylo_core::paths::data_dir();
+        let list = processes::list(processes::system(), std::process::id());
+        keylo_core::mcp_notes::tidy(&dir, &list.iter().map(|p| p.pid).collect::<Vec<_>>());
+        list.into_iter()
+            .map(|process| {
+                let note = matches!(process.role, processes::Role::Mcp).then(|| keylo_core::mcp_notes::read(&dir, process.pid, process.started_ms)).flatten();
+                ProcessDto { process, note }
+            })
+            .collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// A process, with what an MCP server says about itself (none for one from before Keylo kept that).
+#[derive(Serialize)]
+pub struct ProcessDto {
+    #[serde(flatten)]
+    process: KeyloProcess,
+    note: Option<keylo_core::mcp_notes::Note>,
 }
 
 /// Stops the processes the user confirmed. Each is checked again right before it's stopped: still a

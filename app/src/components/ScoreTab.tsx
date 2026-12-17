@@ -123,6 +123,7 @@ export default function ScoreTab({ report, health, checking, onCheck, onTab, run
     const reused = health.reused.reduce((n, g) => n + g.length, 0);
     if (health.reachableDocuments.length) passwordFixes.push({ key: "docs", title: "ID documents agents can use", detail: `${count(health.reachableDocuments.length, "secret")}: set them to Keylo app only` });
     if (reused) passwordFixes.push({ key: "reused", title: "Reused passwords", detail: `${count(reused, "secret")} share a password` });
+    if (health.leaked.length) passwordFixes.push({ key: "leaked", title: "Leaked passwords", detail: `${count(health.leaked.length, "password")} in known leaks` });
     if (health.weak.length) passwordFixes.push({ key: "weak", title: "Weak passwords", detail: count(health.weak.length, "password") });
     if (health.noCodes.length) passwordFixes.push({ key: "codes", title: "Logins without one-time codes", detail: count(health.noCodes.length, "login") });
     if (health.old.length) passwordFixes.push({ key: "old", title: "Old passwords", detail: `${count(health.old.length, "password")} not changed in over a year` });

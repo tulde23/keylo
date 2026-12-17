@@ -34,21 +34,24 @@ pub fn security_help(topic: String) -> Res<String> {
 
 /// Security → Passwords: checks every stored password (weak, reused, old, no one-time codes) and how
 /// exposed secrets are to agents. Reads every value, so it asks for the identity check first. Runs on
-/// this device only.
+/// this device only, unless `leaks` (off until the person turns it on) also looks each password up in
+/// known leaks: see [`keylo_core::leaked`].
 #[tauri::command]
 pub async fn password_health(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, crate::AppState>,
+    leaks: bool,
 ) -> Res<keylo_core::password_health::HealthReport> {
     crate::commands::ensure(&window, &state, "Keylo: check your passwords", true).await?;
-    tauri::async_runtime::spawn_blocking(|| {
+    tauri::async_runtime::spawn_blocking(move || {
         let config = KeyloConfig::load()?;
         let store = keylo_core::store::SecretStore::default();
         let types = keylo_core::types::SecretTypeCatalog::default();
         let visibility = keylo_core::visibility::Visibility::load(&config);
         let catalog = keylo_core::categories::CategoryCatalog::default();
         let settings = keylo_core::account_kind::AccountSettings::load(&paths::data_dir());
-        keylo_core::password_health::check(&store, &types, &visibility, &catalog, &settings)
+        let look_up: Option<keylo_core::password_health::LookUp> = if leaks { Some(&keylo_core::leaked::look_up) } else { None };
+        keylo_core::password_health::check_with_leaks(&store, &types, &visibility, &catalog, &settings, look_up)
     })
     .await
     .map_err(|e| e.to_string())?

@@ -41,6 +41,8 @@ pub mod history;
 pub mod icons;
 pub mod import;
 pub mod inference;
+pub mod leaked;
+pub mod mcp_notes;
 pub mod links;
 pub mod mfa;
 pub mod net;

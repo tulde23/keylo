@@ -53,7 +53,7 @@ export const HELP = {
   },
   "security.passwords": {
     title: "Passwords",
-    text: "Passwords that are weak, used in more than one place, or not changed in a long time, with your most important accounts first. Start at the top. Change walks you through a new password without losing the old one.",
+    text: "Passwords that are weak, used in more than one place, not changed in a long time, or (if you turn that on) found in a known data breach, with your most important accounts first. Start at the top. Change walks you through a new password without losing the old one.",
     doc: "desktop-app",
   },
   "secret.accountKind": {

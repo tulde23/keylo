@@ -173,7 +173,7 @@ The **Security** page has six sections, listed down the left side. Score, Setup,
   wider attack surface, not a mistake: many choices are a fair trade between safety and convenience.
   `keylo audit` shows the same score in a terminal.
 - **Setup**: each setting behind the score, with a **Learn more** explanation.
-- **Passwords**: checks every saved password for weak, reused and old ones, and what agents can
+- **Passwords**: checks every saved password for weak, reused and old ones (and leaked ones, if you turn that on), and what agents can
   reach. See [The Passwords page](#the-passwords-page).
 - **Doctor**: finds secrets saved more than once, out-of-date copies, and look-alikes that are
   different accounts, and helps you combine or rename them. See [Doctor](/docs/doctor/).
@@ -218,13 +218,14 @@ The **Security** page has six sections, listed down the left side. Score, Setup,
 ### The Passwords page
 
 **Check passwords** looks at every saved password. It runs on this device and sends nothing
-anywhere. It asks for your identity check first, because it reads every password.
+anywhere, unless you turn on the check for [leaked passwords](#leaked-passwords). It asks for your identity check first, because it reads every password.
 
 - **Start here** shows the three fixes that matter most. Keylo ranks them by what someone could get
   into: email, banking, phone carrier and government accounts come before shopping and games.
   Keylo works out each login's kind from its website, type or folder. You can change it on the
   secret's page.
 - **By issue** has a tab for each kind of problem:
+  - **Leaked**: passwords found in a known data breach. Shown only when that check is on.
   - **Reused**: logins that share a password, in groups. Open a group to see its logins, important
     ones first.
   - **Weak**: passwords that are easy to guess.
@@ -240,6 +241,32 @@ anywhere. It asks for your identity check first, because it reads every password
 - **Not important** sets a login aside, so it stops showing up. **Show set aside** at the bottom
   brings those logins back into view, and **Put back** undoes it.
 - Type in the filter box to narrow the list by name or kind.
+
+#### Leaked passwords
+
+Turn on **Look for leaked passwords too**, then choose **Check passwords** or **Check again**. Keylo
+asks [Have I Been Pwned](https://haveibeenpwned.com/Passwords), a free service, whether each password
+is in a known data breach. Change the ones it finds first: people who break into accounts try leaked
+passwords before anything else. The leak may have come from a different site, or from someone else who
+chose the same password. Either way, it isn't safe to keep using.
+
+This is the one password check that goes online, so it's off until you turn it on. Your passwords
+never leave your computer:
+
+1. Keylo turns each password into a 40-character code, called a hash.
+2. It sends only the first 5 characters. It sends no password, username or site.
+3. The service sends back every leaked code that starts with those 5, usually hundreds.
+4. Keylo looks for a full match on your computer. The service never learns if there was one.
+
+The service does see those 5 characters and your internet address. They don't give away a strong
+password. If one of your passwords is weak, someone who had them could rule out most wrong guesses,
+which is one more reason to change it.
+
+If Keylo can't reach the service, it says that not every password was checked, so you don't mistake
+that for good news. A password that isn't found isn't proven safe: it just isn't in the leaks this
+service knows about.
+
+The phone app doesn't have this check yet.
 
 #### Change a password
 

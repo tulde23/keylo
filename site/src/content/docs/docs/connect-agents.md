@@ -74,7 +74,9 @@ command is `keylo mcp`, with your access key in the `KEYLO_ACCESS_KEY` environme
 
 ## Check the connection
 
-The **Agents** page shows which apps are connected and with which key. Running `keylo mcp` in a
+The **Agents** page shows which apps are connected and with which key. Choose an app to see each of
+its connections under **Connected now**. An app like Claude Code has one for each session, so Keylo
+tells them apart by the project folder each one works in. Running `keylo mcp` in a
 terminal explains itself and shows the same.
 
 ## See what's running
@@ -83,13 +85,22 @@ Each connected app runs its own copy of `keylo mcp` while it's open. To see them
 page and choose **Running now** (under **This computer**). The list shows every Keylo program
 running as you, other than the window you're in:
 
-- **MCP server for agents**: an app's connection to Keylo.
+- **An agent's connection**, named for its app and project, like "Claude Code 2.1.345 in my-shop".
 - **keylo run**, **keylo get** and other commands you started in a terminal.
 - **Sandbox**: an agent running in [Keylo shell](/docs/keylo-shell/).
 - Other Keylo windows, such as an approval window.
 
-Each row says when it started and which app started it (for example Claude Code, Cursor or Windows
-Terminal), with its process ID in small print. The list updates every few seconds.
+Each row says when it started, with its process ID. The list updates every few seconds. A command or
+a window also says which app started it, like Windows Terminal. An agent's connection also shows:
+
+- its project folder: where the agent was when it started Keylo;
+- how many requests it has made, and when the last one was;
+- the name of its access key;
+- whether it still runs the Keylo version from before an update. Restart the agent to use the new one.
+
+Connections started by an older Keylo show less until you restart the agent. The agent gives its own
+version, so treat it as a label, not proof. Keylo keeps these details on this computer and deletes
+them when the connection ends. They never include your secrets or what the agent asked for.
 
 - **Stop** ends one program. **Stop all** ends everything in the list.
 - **Lock and disconnect agents** locks Keylo, then stops every MCP server. Agents can't use your

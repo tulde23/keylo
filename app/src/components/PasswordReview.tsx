@@ -11,27 +11,30 @@ import { useToast } from "./ui";
 import { api, type HealthAccount, type HealthFinding, type HealthReport } from "../api";
 import type { Run } from "../App";
 
-type IssueTab = "reused" | "weak" | "codes" | "old" | "agents" | "unused";
-type IssueKey = "reused" | "weak" | "codes" | "docs" | "old" | "unlimited";
+type IssueTab = "leaked" | "reused" | "weak" | "codes" | "old" | "agents" | "unused";
+type IssueKey = "leaked" | "reused" | "weak" | "codes" | "docs" | "old" | "unlimited";
 type Tone = "bad" | "warn" | "soft";
 interface Issue { key: IssueKey; label: string; tone: Tone }
 
 const OTHER: HealthAccount = { kind: "other", kindLabel: "Other", weight: 25, important: false, notImportant: false };
 /** How much each issue adds to a login's place in the list. */
-const SEVERITY: Record<IssueKey, number> = { reused: 3, weak: 3, codes: 2, docs: 2, old: 1, unlimited: 0.5 };
+const SEVERITY: Record<IssueKey, number> = { leaked: 5, reused: 3, weak: 3, codes: 2, docs: 2, old: 1, unlimited: 0.5 };
 const PAGE = 10;
 
 const leaf = (name: string) => name.slice(name.lastIndexOf("/") + 1);
 const folder = (name: string) => (name.includes("/") ? name.slice(0, name.lastIndexOf("/")) : "");
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-export default function PasswordReview({ health, checking, onCheck, onOpenSecret, onHealth, run }: {
+export default function PasswordReview({ leaks, onLeaks, health, checking, onCheck, onOpenSecret, onHealth, run }: {
   health: HealthReport | null;
   checking: boolean;
   onCheck: () => void;
   onOpenSecret: (name: string) => void;
   onHealth: (r: HealthReport) => void;
   run: Run;
+  /** Whether a check also looks for leaked passwords (online; off until turned on). */
+  leaks: boolean;
+  onLeaks: (on: boolean) => void;
 }) {
   const [view, setView] = useState<"issue" | "login">("issue");
   return (
@@ -41,8 +44,8 @@ export default function PasswordReview({ health, checking, onCheck, onOpenSecret
           <h1 className="page-title"><KeyRound size={22} /> Passwords <InfoTip topic="security.passwords" /></h1>
           <p className="muted">
             {health
-              ? `${plural(health.checked, "password")} checked on this device. Nothing was sent anywhere.`
-              : "Checks every saved password for weak, reused and old ones, and which secrets agents can reach. It runs on this device; nothing is sent anywhere."}
+              ? `${plural(health.checked, "password")} checked on this device. ${health.leaksChecked ? "Only part of each password's hash was sent, to look for leaks." : "Nothing was sent anywhere."}`
+              : "Checks every saved password for weak, reused and old ones, and which secrets agents can reach. It runs on this device."}
           </p>
         </div>
         <div className="pw-head-actions">
@@ -57,6 +60,18 @@ export default function PasswordReview({ health, checking, onCheck, onOpenSecret
           </button>
         </div>
       </div>
+      <label className="switch-row card pw-leaks">
+        <span className="switch-text">
+          <strong>Look for leaked passwords too</strong>
+          <span className="muted small-text">
+            Asks Have I Been Pwned, a free service, if a password is in a known data breach. Keylo never sends your passwords,
+            usernames or sites: only the first 5 of 40 characters of each password's hash. The service sees those and your IP address.
+            {health && leaks && !health.leaksChecked ? " Choose Check again to look now." : ""}
+          </span>
+        </span>
+        <input type="checkbox" role="switch" className="switch" checked={leaks} disabled={checking} aria-label="Look for leaked passwords too" onChange={(e) => onLeaks(e.target.checked)} />
+      </label>
+      {health?.leaksError && <p className="update-notice-error" role="alert">Not every password was checked for leaks. {health.leaksError}</p>}
       {!health ? (
         <p className="muted">Keylo asks you to confirm it's you first, because the check reads every password.</p>
       ) : (
@@ -75,7 +90,7 @@ function Results({ health, view, onView, onOpenSecret, onHealth, run }: {
   run: Run;
 }) {
   const toast = useToast();
-  const [tab, setTab] = useState<IssueTab>("reused");
+  const [tab, setTab] = useState<IssueTab>(health.leaked.length ? "leaked" : "reused");
   const [openGroup, setOpenGroup] = useState<number | null>(null);
   const [filter, setFilter] = useState("");
   const [showSetAside, setShowSetAside] = useState(false);
@@ -91,6 +106,7 @@ function Results({ health, view, onView, onOpenSecret, onHealth, run }: {
   const issues = useMemo(() => {
     const m = new Map<string, Issue[]>();
     const add = (name: string, i: Issue) => m.set(name, [...(m.get(name) ?? []), i]);
+    for (const f of health.leaked) add(f.name, { key: "leaked", label: "Leaked", tone: "bad" });
     for (const g of health.reused) for (const f of g) add(f.name, { key: "reused", label: `Shared with ${plural(g.length - 1, "other login")}`, tone: "bad" });
     for (const f of health.weak) add(f.name, { key: "weak", label: "Weak", tone: "bad" });
     for (const n of health.noCodes) add(n, { key: "codes", label: "No one-time codes", tone: "warn" });
@@ -119,11 +135,11 @@ function Results({ health, view, onView, onOpenSecret, onHealth, run }: {
     toast(`${leaf(name)} is now Keylo app only.`);
   };
 
-  /** A login whose password was changed: off the weak, old and reused lists. */
+  /** A login whose password was changed: off the leaked, weak, old and reused lists. */
   const fixed = (name: string) => {
     const reused = health.reused.map((g) => g.filter((f) => f.name !== name)).filter((g) => g.length > 1);
     if (reused.length !== health.reused.length) setOpenGroup(null); // groups moved up
-    onHealth({ ...health, weak: health.weak.filter((f) => f.name !== name), old: health.old.filter((f) => f.name !== name), reused });
+    onHealth({ ...health, leaked: health.leaked.filter((f) => f.name !== name), weak: health.weak.filter((f) => f.name !== name), old: health.old.filter((f) => f.name !== name), reused });
   };
 
   const notImportantButton = (name: string) => acc(name).notImportant
@@ -148,6 +164,16 @@ function Results({ health, view, onView, onOpenSecret, onHealth, run }: {
     type Start = { score: number; title: string; detail: string; action: string; go: () => void; tone: Tone };
     const out: Start[] = [];
     const weakNames = new Set(health.weak.map((f) => f.name));
+    // Leaked first: someone may be trying it now. Important ones by name, then the rest together.
+    const leaked = health.leaked.filter((f) => !acc(f.name).notImportant);
+    const leakedNow = leaked.filter((f) => acc(f.name).important).sort((a, b) => byWeight(a.name, b.name));
+    if (leakedNow.length === 1) out.push({ score: 100000, title: `Leaked password on ${leaf(leakedNow[0].name)}`, detail: `${acc(leakedNow[0].name).kindLabel}. ${leakedNow[0].note}. Change it now.`, action: "Change it", go: () => setChanging(leakedNow[0].name), tone: "bad" });
+    else if (leaked.length) out.push({
+      score: leakedNow.length ? 100000 : 150,
+      title: `${plural(leaked.length, "login")} with a leaked password`,
+      detail: leakedNow.length ? `Including ${leakedNow.slice(0, 3).map((f) => leaf(f.name)).join(", ")}. Change the important ones now.` : "None is an important account, but people who break in try leaked passwords first.",
+      action: "Show them", go: () => showTab("leaked"), tone: "bad",
+    });
     const inGroups = new Set(health.reused.flat().map((f) => f.name));
     health.reused.forEach((g, index) => {
       const important = g.filter((f) => acc(f.name).important).sort((a, b) => byWeight(a.name, b.name));
@@ -181,6 +207,7 @@ function Results({ health, view, onView, onOpenSecret, onHealth, run }: {
 
   const agents = [...health.reachableDocuments.map((n) => ({ name: n, doc: true })), ...health.unlimited.map((n) => ({ name: n, doc: false }))];
   const tabs: { id: IssueTab; label: string; count: number; tone: Tone; hint: string }[] = [
+    ...(health.leaksChecked ? [{ id: "leaked" as const, label: "Leaked", count: health.leaked.filter((f) => visible(f.name)).length, tone: "bad" as const, hint: "In a known data breach, so people who break into accounts try them first. The leak may not be from this site, but the password isn't safe anywhere. Change these first." }] : []),
     { id: "reused", label: "Reused", count: groups.length, tone: "bad", hint: "If one site leaks a password, every login that shares it is exposed. Change the important ones in each group." },
     { id: "weak", label: "Weak", count: health.weak.filter((f) => visible(f.name)).length, tone: "bad", hint: "Easy to guess. Change the important ones; the rest can wait." },
     { id: "codes", label: "No one-time codes", count: health.noCodes.filter(visible).length, tone: "warn", hint: "Where a site offers two-factor codes, add the setup key so Keylo can show them." },
@@ -188,7 +215,7 @@ function Results({ health, view, onView, onOpenSecret, onHealth, run }: {
     { id: "agents", label: "Open to agents", count: agents.filter((a) => visible(a.name)).length, tone: "soft", hint: "ID documents are safest set to Keylo app only. Other secrets here have no limit on where agents can send them or which commands get them: fine for some; for the rest, add a limit." },
     { id: "unused", label: "Not used", count: health.unused.filter((f) => visible(f.name)).length, tone: "soft", hint: "Not used in over a year. Delete the ones you no longer need. Not counted as a problem." },
   ];
-  const current = tabs.find((t) => t.id === tab)!;
+  const current = tabs.find((t) => t.id === tab) ?? tabs[0];
 
   const findingRows = (list: HealthFinding[], action: (f: HealthFinding) => ReactNode) =>
     [...list].filter((f) => visible(f.name) && matches(f.name)).sort((a, b) => byWeight(a.name, b.name)).map((f) => ({
@@ -203,7 +230,8 @@ function Results({ health, view, onView, onOpenSecret, onHealth, run }: {
   const change = (f: HealthFinding) => <button className="button primary small" onClick={() => setChanging(f.name)}>Change</button>;
   const open = (label: string) => (n: string) => <button className="button small" onClick={() => onOpenSecret(n)}>{label}</button>;
 
-  const rows = tab === "weak" ? findingRows(health.weak, change)
+  const rows = tab === "leaked" ? findingRows(health.leaked, change)
+    : tab === "weak" ? findingRows(health.weak, change)
     : tab === "old" ? findingRows(health.old, change)
     : tab === "unused" ? findingRows(health.unused, (f) => open("Open")(f.name))
     : tab === "codes" ? nameRows(health.noCodes, "The site offers codes; Keylo has no setup key", open("Add codes"))
@@ -301,7 +329,7 @@ function Results({ health, view, onView, onOpenSecret, onHealth, run }: {
         <ChangePasswordDialog
           key={changing}
           name={changing}
-          why={(issues.get(changing) ?? []).filter((i) => ["reused", "weak", "old"].includes(i.key)).map((i) => i.label).join(" · ")}
+          why={(issues.get(changing) ?? []).filter((i) => ["leaked", "reused", "weak", "old"].includes(i.key)).map((i) => i.label).join(" · ")}
           run={run}
           next={nextInGroup(health, changing, acc)}
           onFixed={fixed}
@@ -361,7 +389,7 @@ function ByLogin({ issues, acc, visible, matches, loginCell, notImportantButton,
   const shown = (which === "important" ? important : everyday).filter(([n]) => matches(n)).sort((a, b) => score(b) - score(a) || a[0].localeCompare(b[0]));
   const step = (n: string, list: Issue[]) => {
     const has = (k: IssueKey) => list.some((i) => i.key === k);
-    if (has("reused") || has("weak") || has("old")) return <button className="button primary small" onClick={() => onChange(n)}>Change password</button>;
+    if (has("leaked") || has("reused") || has("weak") || has("old")) return <button className="button primary small" onClick={() => onChange(n)}>Change password</button>;
     if (has("docs")) return <button className="button primary small" onClick={() => onAppOnly(n)}>Keylo app only</button>;
     if (has("codes")) return <button className="button small" onClick={() => onOpenSecret(n)}>Add codes</button>;
     return <button className="button small" onClick={() => onOpenSecret(n)}>Add a limit</button>;

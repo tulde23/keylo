@@ -141,6 +141,8 @@ struct Server {
     approval: Mutex<()>,
     // Untrusted input in this agent's session, and what it has used (see crate::taint).
     session: Mutex<crate::taint::Session>,
+    // What the Agents page shows about this connection (none for `keylo call`).
+    note: Mutex<Option<keylo_core::mcp_notes::Keeper>>,
 }
 
 struct ToolError(String);
@@ -184,6 +186,7 @@ pub fn serve(_c: Context) -> CliResult<i32> {
         approved: Mutex::new(ApprovalCache::default()),
         approval: Mutex::new(()),
         session: Mutex::new(crate::taint::Session::default()),
+        note: Mutex::new(Some(keylo_core::mcp_notes::Keeper::start(&keylo_core::paths::data_dir(), _c.key().map(|k| k.name.clone()).as_deref()))),
     });
 
     let mut handles = Vec::new();
@@ -221,6 +224,7 @@ pub fn call_once(args: Map<String, Value>) -> CliResult<i32> {
         approved: Mutex::new(ApprovalCache::default()),
         approval: Mutex::new(()),
         session: Mutex::new(crate::taint::Session::default()),
+        note: Mutex::new(None),
     };
     match server.call(&args) {
         Ok(text) => {
@@ -249,7 +253,12 @@ impl Server {
         let (id, method, params) = keylo_core::jsonrpc::parts(&request);
         let Some(id) = id else { return }; // a notification
         let result = match method {
-            "initialize" => Ok(initialize(&params)),
+            "initialize" => {
+                if let Some(n) = self.note.lock().unwrap().as_mut() {
+                    n.connected(&params);
+                }
+                Ok(initialize(&params))
+            }
             "ping" => Ok(json!({})),
             "tools/list" => Ok(json!({ "tools": definitions() })),
             "tools/call" => self.call_tool(&params),
@@ -263,6 +272,9 @@ impl Server {
 
     fn call_tool(&self, params: &Value) -> Result<Value, (i32, String)> {
         let Some(name) = params.get("name").and_then(Value::as_str) else { return Err((-32602, "Missing tool name.".into())) };
+        if let Some(n) = self.note.lock().unwrap().as_mut() {
+            n.request();
+        }
         let empty = Map::new();
         let args = params.get("arguments").and_then(Value::as_object).unwrap_or(&empty);
         // How you use Keylo can leave agents out; it can change while this server runs.

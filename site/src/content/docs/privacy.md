@@ -88,6 +88,20 @@ sends nothing about you or your secrets. GitHub sees the request like any downlo
 IP address. You can turn the automatic check off in **Settings → About**. The mobile app doesn't
 check for updates; the app store does that.
 
+### Leaked passwords (optional, desktop only)
+
+This is off until you turn it on in **Security → Passwords**. When it's on, **Check passwords** also
+asks [Have I Been Pwned](https://haveibeenpwned.com/Passwords), a service we don't run, whether each
+password is in a known data breach.
+
+Keylo never sends a password, a username, a site or a name. It turns each password into a 40-character
+code (a SHA-1 hash) on your computer and sends only the first 5 characters. The service answers with
+every leaked code that starts that way, usually hundreds, and Keylo looks for a match on your
+computer. The service sees those 5 characters for each password and your IP address, like any
+website. We never receive any of it.
+
+Keylo only asks when you choose **Check passwords**, never in the background.
+
 ### Sync (optional)
 
 Sync is off until you turn it on. When it's on, each device writes one encrypted file to a folder

@@ -14,10 +14,12 @@ import { useToast } from "./ui";
 
 export type SecurityTab = "score" | "setup" | "passwords" | "doctor" | "activity" | "tools" | "panic";
 
+const LEAKS_KEY = "keylo.checkLeakedPasswords";
+
 const TABS: { id: SecurityTab; label: string; hint: string; icon: typeof Gauge }[] = [
   { id: "score", label: "Score", hint: "What to fix first", icon: Gauge },
   { id: "setup", label: "Setup", hint: "How Keylo is protected", icon: ListChecks },
-  { id: "passwords", label: "Passwords", hint: "Weak, reused and old", icon: KeyRound },
+  { id: "passwords", label: "Passwords", hint: "Weak, reused, old and leaked", icon: KeyRound },
   { id: "doctor", label: "Doctor", hint: "Duplicates and stale copies", icon: Stethoscope },
   { id: "activity", label: "Activity", hint: "Every use and change", icon: Activity },
   { id: "tools", label: "Tools", hint: "Password generator", icon: Wrench },
@@ -47,10 +49,16 @@ export default function SecurityView({ run, version, tab, activitySearch, onTab,
   // the visit.
   const [health, setHealth] = useState<HealthReport | null>(null);
   const [checking, setChecking] = useState(false);
+  // Looking for leaked passwords goes online, so it's off until it's turned on here.
+  const [leaks, setLeaks] = useState(() => { try { return localStorage.getItem(LEAKS_KEY) === "1"; } catch { return false; } });
+  const chooseLeaks = (on: boolean) => {
+    setLeaks(on);
+    try { if (on) localStorage.setItem(LEAKS_KEY, "1"); else localStorage.removeItem(LEAKS_KEY); } catch { /* off again next time */ }
+  };
   const checkPasswords = async () => {
     setChecking(true);
     try {
-      const r = await run(api.passwordHealth);
+      const r = await run(() => api.passwordHealth(leaks));
       if (r) setHealth(r);
     } finally {
       setChecking(false);
@@ -77,7 +85,7 @@ export default function SecurityView({ run, version, tab, activitySearch, onTab,
 
   const toFix = report?.checks.filter((c) => c.level === "consider").length ?? 0;
   const passwordIssues = health
-    ? health.weak.length + health.reused.reduce((n, g) => n + g.length, 0) + health.old.length + health.noCodes.length + health.reachableDocuments.length
+    ? health.leaked.length + health.weak.length + health.reused.reduce((n, g) => n + g.length, 0) + health.old.length + health.noCodes.length + health.reachableDocuments.length
     : null;
   const badge = (id: SecurityTab): { text: string; tone: string } | null => {
     if (id === "score" && report) return { text: String(report.score), tone: bandClass(report.score) };
@@ -111,7 +119,7 @@ export default function SecurityView({ run, version, tab, activitySearch, onTab,
           onLock={onLock} onSettings={onSettings} onActivityFor={onActivityFor} onEditKey={onEditKey} onChanged={() => setScored((n) => n + 1)} />
       )}
       {tab === "setup" && <SecuritySection run={run} />}
-      {tab === "passwords" && <PasswordReview health={health} checking={checking} onCheck={checkPasswords} onOpenSecret={onOpenSecret} onHealth={setHealth} run={run} />}
+      {tab === "passwords" && <PasswordReview leaks={leaks} onLeaks={chooseLeaks} health={health} checking={checking} onCheck={checkPasswords} onOpenSecret={onOpenSecret} onHealth={setHealth} run={run} />}
       {tab === "doctor" && (
         <DoctorTab run={run} report={doctor} scanning={scanning} onScan={scanDoctor} onReport={setDoctor} onOpenSecret={onOpenSecret} />
       )}

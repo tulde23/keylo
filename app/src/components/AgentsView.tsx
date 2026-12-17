@@ -6,7 +6,7 @@ import { api, timeAgo, type AccessKey, type AppInfo, type AuditRow, type Categor
 import type { Run } from "../App";
 import { clock, liveAgents, programIdOf, type AgentKind, type Live } from "../agentsLive";
 import { AgentIconTile, LetteredTile, useAgentIcon, AppIconTile } from "./AppIcon";
-import RunningProcesses, { LockDisconnect } from "./RunningProcesses";
+import RunningProcesses, { LockDisconnect, ServerFacts, serverTitle } from "./RunningProcesses";
 import SandboxLauncher from "./SandboxLauncher";
 import { ProfileDetail, SandboxDetail, SandboxItem, SandboxProfileRow, startProfile, useSandboxes, type LaunchRequest } from "./SandboxesView";
 import { KeyEditor } from "./SettingsView";
@@ -466,6 +466,24 @@ function AgentDetail({ k, kind, uses, live, stale, secrets, onChange, onRevoke, 
         <Stat label="Can reach" value={`${reach} secret${reach === 1 ? "" : "s"}`} />
         <Stat label="Key expires" value={k.expired ? "Expired" : k.expires ? new Date(k.expires).toLocaleDateString() : "Never"} warn={k.expired} />
       </div>
+
+      {live && (
+        <section className="agent-panel agent-servers">
+          <h3 className="agent-label">Connected now{live.servers.length > 1 ? ` · ${live.servers.length}` : ""}</h3>
+          <ul className="process-list" aria-label="Connections">
+            {[...live.servers].sort((a, b) => (b.note?.lastRequestMs ?? b.startedMs) - (a.note?.lastRequestMs ?? a.startedMs)).map((p) => (
+              <li key={p.pid} className="process-row">
+                <span className="agents-row-icon"><Plug size={15} /></span>
+                <span className="process-text">
+                  <span className="process-title">{serverTitle(p)}</span>
+                  <ServerFacts p={p} showKey={false} />
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="muted small-text">One for each window or session of the agent. Stop one under Running now.</p>
+        </section>
+      )}
 
       <div className="agent-panels">
         <section className="agent-panel">
