@@ -36,7 +36,10 @@ const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?
 
 /** Which agent an MCP server belongs to, with its version, and the project it works in. */
 export function serverTitle(p: KeyloProcess): string {
-  const who = p.parent ?? p.note?.client ?? "An agent";
+  // Node or a shell says nothing about which agent it is, so there the agent's own name is better.
+  const generic = !p.parent || /^(node\.js|node|bun|deno|python[\d.]*|npx|cmd|bash|zsh|sh|powershell|windows powershell|pwsh)(\.exe)?$/i.test(p.parent);
+  const client = p.note?.client === "claude-code" ? "Claude Code" : p.note?.client;
+  const who = (generic ? client ?? p.parent : p.parent) ?? "An agent";
   const version = p.note?.clientVersion ? ` ${p.note.clientVersion}` : "";
   return `${who}${version}${p.note?.folder ? ` in ${folderName(p.note.folder)}` : ""}`;
 }
