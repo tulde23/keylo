@@ -31,8 +31,13 @@ fn blocker() -> Option<String> {
 }
 
 #[tauri::command]
-pub async fn check_update() -> Res<UpdateInfo> {
+pub async fn check_update(automatic: Option<bool>) -> Res<UpdateInfo> {
     let manifest = tauri::async_runtime::spawn_blocking(updates::check).await.map_err(|e| e.to_string())?.map_err(err)?;
+    // Only the automatic check, once a day at most, in the background: counts the app as in use on
+    // keylo.dev/stats. Turning the automatic check off turns this off; Check now never sends it.
+    if automatic == Some(true) {
+        tauri::async_runtime::spawn_blocking(updates::checkin);
+    }
     let reason = blocker();
     Ok(UpdateInfo {
         current: updates::CURRENT.to_string(),

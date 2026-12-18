@@ -5,7 +5,7 @@ tableOfContents: true
 editUrl: false
 ---
 
-_Last updated: December 15, 2026_
+_Last updated: December 18, 2026_
 
 This policy covers the Keylo desktop app, the `keylo` command line, the Keylo mobile app ("Keylo
 Vault"), the Keylo browser extension and this website. "We" means Admonis LLC, the company that makes Keylo. Using Keylo is also
@@ -15,7 +15,9 @@ covered by the [Terms of use](/terms/).
 
 - Keylo has **no account and no server**. We don't collect, receive or store your secrets or any
   information about you.
-- Keylo has **no analytics, tracking, ads or crash reporting**.
+- Keylo has **no tracking, ads or crash reporting**. The only count is a once-a-day note from the
+  desktop app that it's in use, with its version and system and nothing else (see
+  [Update check](#update-check-desktop-only)).
 - Your secrets stay on your devices, encrypted. If you turn on sync, encrypted files go to a folder
   **you** choose in your own cloud storage. We can't read them and never receive them.
 
@@ -85,8 +87,17 @@ Keylo connects to the internet only in these cases:
 The desktop app checks for a new version a few seconds after it starts and every 6 hours. It
 downloads `https://github.com/tulde23/keylo/releases/latest/download/latest.json` from GitHub. It
 sends nothing about you or your secrets. GitHub sees the request like any download, including your
-IP address. You can turn the automatic check off in **Settings → About**. The mobile app doesn't
-check for updates; the app store does that.
+IP address.
+
+After its automatic check, at most once a day, the desktop app tells keylo.dev it's in use. It sends its
+version and system, like `2.5.144` and `windows-x86_64`, and nothing else: no ID, nothing about you
+or your secrets. keylo.dev counts it with the time and the country and state or region Cloudflare
+places the request in. We never see or keep your IP address, and nothing in the count tells one app
+apart from another. To know it already did this today, the app keeps a small file with only the
+date (`last-checkin` in its data folder). The totals are public on the [downloads page](/stats/).
+
+You can turn the automatic check off in **Settings → About**. That turns off the daily note too, and **Check now** never sends it.
+The mobile app doesn't check for updates; the app store does that.
 
 ### Leaked passwords (optional, desktop only)
 
@@ -168,14 +179,27 @@ There's nothing for us to sell or share.
 
 ## This website
 
-keylo.dev is a website hosted by Cloudflare. It doesn't use cookies, analytics or trackers, and
-its fonts are served from keylo.dev itself. Cloudflare handles the requests and may keep standard
+keylo.dev is a website hosted by Cloudflare. It doesn't use cookies, ads or trackers, and its fonts
+are served from keylo.dev itself. It counts downloads, as below, and nothing else you do there. Cloudflare handles the requests and may keep standard
 server logs, under [Cloudflare's privacy policy](https://www.cloudflare.com/privacypolicy/).
 
 When you click a download button, keylo.dev counts the download, then sends your browser to the
-file on GitHub. The count holds only which file, the time, and the country and state or region
-Cloudflare places the request in. We never see or keep your IP address, and nothing in the count
-tells you apart from anyone else. The totals are public on the [downloads page](/stats/).
+file on GitHub. The count holds only:
+
+- which file, and the time
+- the country and state or region Cloudflare places the request in
+- the keylo.dev page the button was on
+- the name of the other website that sent you to keylo.dev, if one did (like `reddit.com`, never
+  the page), and the tag of a tagged link you came in on (like `keylo.dev/?ref=reddit`)
+- the kind of system and browser (like "Windows" and "Edge"), not their versions
+- the first language your browser asks for
+- whether the request came from a cloud or data center network
+
+To know where you came from, the site keeps that website's name and the tag in your browser for
+the current tab only (session storage, not a cookie), and adds them to the download link when you
+click it. They're gone when you close the tab. We never see or keep your IP address, and nothing in
+the count tells you apart from anyone else. The totals are public on the
+[downloads page](/stats/).
 
 ## Children
 

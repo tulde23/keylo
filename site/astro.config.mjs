@@ -1,6 +1,10 @@
 // keylo.dev: the marketing pages (src/pages) and the docs (src/content/docs, built by Starlight).
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
+import { readFileSync } from 'node:fs';
+
+// Where a download started (see the file), on every docs page.
+const downloadSource = readFileSync(new URL('./src/scripts/download-source.js', import.meta.url), 'utf8');
 
 export default defineConfig({
   site: 'https://keylo.dev',
@@ -29,6 +33,7 @@ export default defineConfig({
         { tag: 'meta', attrs: { property: 'og:image:width', content: '1024' } },
         { tag: 'meta', attrs: { property: 'og:image:height', content: '500' } },
         { tag: 'meta', attrs: { name: 'twitter:card', content: 'summary_large_image' } },
+        { tag: 'script', content: downloadSource },
       ],
       lastUpdated: false,
       sidebar: [

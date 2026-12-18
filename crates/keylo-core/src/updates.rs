@@ -89,6 +89,52 @@ pub fn check() -> Result<Manifest> {
     serde_json::from_str(&text).map_err(|e| Error::msg(format!("The update information isn't readable: {e}")))
 }
 
+/// Where the desktop app says it checked for updates, at most once a day, so keylo.dev can count the
+/// apps in use (by version, system, and the country and region Cloudflare places the request in).
+pub const CHECKIN_URL: &str = "https://keylo.dev/api/checkin";
+
+/// The file that holds the day (UTC) of the last check-in. Only a date: nothing that tells this
+/// computer apart is kept or sent.
+const CHECKIN_FILE: &str = "last-checkin";
+
+/// This system as the check-in names it: "windows-x86_64", "macos-aarch64", "linux-x86_64".
+pub fn checkin_platform() -> String {
+    let os = match std::env::consts::OS {
+        "macos" => "macos",
+        "windows" => "windows",
+        "linux" => "linux",
+        _ => "other",
+    };
+    format!("{os}-{}", std::env::consts::ARCH)
+}
+
+/// The check-in address: the version and system, nothing else.
+pub fn checkin_url() -> String {
+    format!("{CHECKIN_URL}?version={CURRENT}&platform={}", checkin_platform())
+}
+
+/// Whether a check-in is due: none yet today (UTC), per the date in `file`.
+fn checkin_due(file: &Path, today: &str) -> bool {
+    std::fs::read_to_string(file).map(|day| day.trim() != today).unwrap_or(true)
+}
+
+/// Tells keylo.dev the desktop app is in use, once a day at most. Called after the app checks for
+/// updates, so turning off the automatic check turns this off too. Never in a development build.
+/// Errors are ignored: it never delays or breaks the update check.
+pub fn checkin() {
+    if cfg!(debug_assertions) {
+        return;
+    }
+    let file = crate::paths::data_dir().join(CHECKIN_FILE);
+    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    if !checkin_due(&file, &today) {
+        return;
+    }
+    if agent(10).get(&checkin_url()).call().is_ok() {
+        let _ = std::fs::write(&file, &today);
+    }
+}
+
 /// Downloads an update and returns it only if its signature matches [`PUBLIC_KEY`].
 pub fn download_verified(download: &Download) -> Result<Vec<u8>> {
     let mut response = agent(600).get(&download.url).call().map_err(|e| Error::msg(format!("Couldn't download the update: {e}")))?;
@@ -232,6 +278,25 @@ mod tests {
         assert!(!is_newer("1.2.9", "1.2.9"));
         assert!(!is_newer("1.2.8", "1.2.9"));
         assert!(!is_newer("not a version", "1.2.0"));
+    }
+
+    #[test]
+    fn checkin_sends_only_the_version_and_system() {
+        let url = checkin_url();
+        assert_eq!(url, format!("https://keylo.dev/api/checkin?version={CURRENT}&platform={}", checkin_platform()));
+        let platform = checkin_platform();
+        assert!(["windows-", "macos-", "linux-", "other-"].iter().any(|p| platform.starts_with(p)), "{platform}");
+    }
+
+    #[test]
+    fn checkin_is_due_once_a_day() {
+        let file = std::env::temp_dir().join(format!("keylo-checkin-{}", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        assert!(checkin_due(&file, "2026-12-18"), "no file yet");
+        std::fs::write(&file, "2026-12-18").unwrap();
+        assert!(!checkin_due(&file, "2026-12-18"), "already today");
+        assert!(checkin_due(&file, "2026-12-19"), "a new day");
+        let _ = std::fs::remove_file(&file);
     }
 
     // Made with `tauri signer generate` and `tauri signer sign` and a throwaway key (not Keylo's).

@@ -1272,7 +1272,8 @@ export interface PolicyReview {
 
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
-  checkUpdate: () => invoke<UpdateInfo>("check_update"),
+  /** `automatic`: the background check, which also tells keylo.dev the app is in use (once a day). */
+  checkUpdate: (automatic = false) => invoke<UpdateInfo>("check_update", { automatic }),
   installUpdate: () => invoke<void>("install_update"),
   openReleases: () => invoke<void>("open_releases"),
   cliStatus: () => invoke<CliStatus>("cli_status"),
