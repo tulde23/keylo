@@ -281,6 +281,30 @@ on the card, the expiry date and the security code.
   stops filling the cards it saved itself. Add those cards to Keylo first.
 - Card filling is on Android for now.
 
+#### Google Pay and Google's saved cards
+
+Keylo doesn't change how you pay with Google Pay or Google Wallet. A **Google Pay** button in an
+app or on a checkout page doesn't go through autofill, so it works the same with Keylo turned on.
+
+What changes is Chrome. Chrome fills forms from one place at a time:
+
+| In Chrome's settings | Passwords and cards in forms | Passkeys |
+|---|---|---|
+| **Autofill using another service** | from Keylo. Cards saved in Chrome or your Google Account don't show. | Keylo and Google |
+| **Autofill with Google** | from Google. Keylo's logins and cards don't show in Chrome. | Keylo and Google |
+
+To keep both, pick one way:
+
+- **Move your cards to Keylo.** Add the cards you use online as **Credit card** secrets, and choose
+  **Autofill using another service** in Chrome. Keylo fills your logins and cards everywhere.
+- **Leave Chrome on Google.** Chrome keeps filling your Google cards and passwords. Keylo still fills
+  in your other apps, and Android still offers it for passkeys in Chrome: tap **Save another way** or
+  **Sign in another way** and choose **Keylo**.
+
+In Android's **Passwords & passkeys** settings, you can also turn on **Google** under **Additional
+services** while Keylo is your preferred service. Google's passkeys and saved sign-ins then show
+next to Keylo's when an app or website asks for them.
+
 #### Fill names and addresses
 
 Keep your name, email, phone and address in a [Web profile](/docs/organize/#web-profile). When you
@@ -328,6 +352,8 @@ Keylo fills it. To use another login, tap the key above the keyboard, choose **K
   never gives iOS a password, and leaves out [app-only](/docs/app-only/) secrets. To turn this off,
   open **Settings → Suggest before unlocking**. Then choose Keylo from the key each time.
 - The iPhone doesn't let other apps save new logins as you sign in. Add them in Keylo.
+- Apple Pay works the same with Keylo turned on: it doesn't go through AutoFill. Safari keeps
+  filling the cards it saved, since Keylo fills cards on Android only for now.
 - Open Keylo once after you update it, before you use AutoFill.
 
 ### When a login isn't offered
@@ -354,7 +380,9 @@ and later and iOS 17 and later.
 **On Android**
 
 1. Choose Keylo as your autofill service ([On Android](#on-android) above). On Android 14 and later,
-   that one setting, Android's **Preferred service**, covers passkeys too.
+   that one setting, Android's **Preferred service**, covers passkeys too. To keep another service
+   as your preferred one (like Google, to keep Chrome filling your Google cards), turn on Keylo under
+   **Additional services** instead: Keylo then offers passkeys, but doesn't fill passwords or cards.
 2. When a website or app offers to make a passkey, choose **Keylo**. Confirm it's you, pick a folder
    (**Passkeys** unless you change it) and tap **Save passkey**.
 3. Next time you sign in, Android lists your passkeys for that site, like **ada@example.com · Keylo**.
