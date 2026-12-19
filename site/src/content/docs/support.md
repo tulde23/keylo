@@ -17,7 +17,7 @@ never anything from your vault.
 
 - **Desktop app:** **Settings → About → Send feedback**.
 - **Phone or tablet:** **Settings → About**, under **Send feedback**.
-- **Browser extension:** **Feedback** at the top of Keylo's toolbar menu opens this page.
+- **Browser extension:** click the Keylo button in the toolbar, then **⋯** and **Send feedback**.
 - **Command line:** `keylo feedback` prints the links.
 
 Choose what fits:
