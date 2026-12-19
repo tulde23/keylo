@@ -21,6 +21,8 @@ export default function FolderRail(props: {
   categories: CategorySummary[];
   totalSecrets: number;
   selected: string | null;              // the scoped folder path, or null for "All secrets"
+  /** "All secrets" (the full list) is open. */
+  allActive?: boolean;
   onSelect: (path: string | null) => void;
   /** Opens the Folders page at a folder ("" for all of them), optionally starting a rename or a new subfolder. */
   onManage: (path: string, action?: "new" | "rename") => void;
@@ -135,7 +137,7 @@ export default function FolderRail(props: {
         <button className="rail-icon" title="Expand folders" aria-label="Expand folders" onClick={props.onToggleCollapse}>
           <PanelLeft size={17} />
         </button>
-        <button className={`rail-icon${selected === null ? " active" : ""}`} title="All secrets" aria-label="All secrets" onClick={() => props.onSelect(null)}>
+        <button className={`rail-icon${props.allActive ? " active" : ""}`} title="All secrets" aria-label="All secrets" onClick={() => props.onSelect(null)}>
           <Star size={16} />
         </button>
         <div className="rail-strip">
@@ -171,7 +173,7 @@ export default function FolderRail(props: {
       <div ref={treeRef} className={`rail-tree${fade.top ? " fade-top" : ""}${fade.bottom ? " fade-bottom" : ""}`}
         onScroll={measure} onKeyDown={rowKeys}>
         {!q && (
-          <button className={`frow${selected === null && !selectedTag ? " active" : ""}`} onClick={() => props.onSelect(null)}>
+          <button className={`frow${props.allActive ? " active" : ""}`} onClick={() => props.onSelect(null)}>
             <span className="frow-tw" />
             <span className="frow-chip" style={tint(null).box}><Star size={14} style={{ color: tint(null).fg }} /></span>
             <span className="frow-name">All secrets</span>

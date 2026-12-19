@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 
-/** Wide enough to show a secret beside the list instead of over it. */
-const DOCK_QUERY = "(min-width: 1100px)";
+/** Wide enough to show a secret beside the list instead of over it, with the list still roomy. */
+const DOCK_QUERY = "(min-width: 1280px)";
 const WIDTH_KEY = "keylo.detailWidth";
 const DEFAULT_WIDTH = 520;
 const MIN_WIDTH = 380;
@@ -27,7 +27,39 @@ const clamp = (w: number) => Math.min(maxWidth(), Math.max(MIN_WIDTH, Math.round
  * so choosing another secret just shows it here. Drag the left edge to resize (Keylo remembers the
  * width); double-click it, or press Home/End/arrows on it, to change it with the keyboard. Esc closes.
  */
-export default function DetailDock({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+/**
+ * When the panel closes, focus goes back to the open secret's row in the list (or wherever it was
+ * when the panel opened), so the keyboard picks up where it left off.
+ */
+function useFocusBack(name: string) {
+  const nameRef = useRef(name);
+  nameRef.current = name;
+  useEffect(() => {
+    const back = document.activeElement as HTMLElement | null;
+    return () => {
+      requestAnimationFrame(() => {
+        const now = document.activeElement;
+        if (now && now !== document.body && now.isConnected) return;
+        const row = document.querySelector<HTMLElement>(`[data-secret="${CSS.escape(nameRef.current)}"]`);
+        (row ?? (back?.isConnected ? back : null))?.focus();
+      });
+    };
+  }, []);
+}
+
+/** A secret's details over the page (narrow windows, and pages other than Secrets). */
+export function DetailSlideover({ name, children, onClose }: { name: string; children: ReactNode; onClose: () => void }) {
+  useFocusBack(name);
+  return (
+    <aside className="detail-slideover" aria-label="Secret details">
+      <button className="detail-close icon-button" onClick={onClose} aria-label="Close the details" title="Close (Esc)"><X size={18} /></button>
+      {children}
+    </aside>
+  );
+}
+
+export default function DetailDock({ name, children, onClose }: { name: string; children: ReactNode; onClose: () => void }) {
+  useFocusBack(name);
   const [width, setWidth] = useState(() => clamp(Number(localStorage.getItem(WIDTH_KEY)) || DEFAULT_WIDTH));
   const dragging = useRef(false);
   const save = (w: number) => { const c = clamp(w); setWidth(c); localStorage.setItem(WIDTH_KEY, String(c)); };

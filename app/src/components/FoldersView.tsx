@@ -15,14 +15,14 @@ import ContextMenu, { type MenuItem } from "./ContextMenu";
 import FolderEgress from "./FolderEgress";
 import { describeReferences } from "./MoveDialog";
 import { PAGE_PURPOSE } from "./TopBar";
-import { ColorPicker, IconPicker, IconView, IS_MAC, SecretIcon, shortcut, useToast } from "./ui";
+import { ColorPicker, IconPicker, IconView, IS_MAC, SecretIcon, shortcut, TabPanel, Tabs, useToast } from "./ui";
 
 /** The drag types inside the Folders screen: a folder, or a JSON list of secrets. */
 const FOLDER_DRAG = "application/x-keylo-folder";
 const SECRETS_DRAG = "application/x-keylo-secrets";
 
 /** Opens Folders at a folder ("" is All folders), optionally starting a rename or a new subfolder there. */
-export type FoldersFocus = { path: string; action?: "new" | "rename"; nonce: number };
+export type FoldersFocus = { path: string; action?: "new" | "rename" | "rules"; nonce: number };
 
 type Drag = { kind: "folder"; path: string } | { kind: "secrets"; names: string[] };
 type Picker = { kind: "folder"; path: string } | { kind: "secrets"; names: string[] };
@@ -83,7 +83,9 @@ export default function FoldersView(props: {
   const [over, setOver] = useState<string | null>(null);
   const [picker, setPicker] = useState<Picker | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>("look");
+  const [tab, setTab] = useState<Tab>(props.focus?.action === "rules" ? "rules" : "look");
+  // Narrow windows: Look and Rules open over the page instead of squeezing the tree and list.
+  const [panelOpen, setPanelOpen] = useState(props.focus?.action === "rules");
   const [busy, setBusy] = useState(false);
   const undos = useRef<Undo[]>([]);
   const rowRefs = useRef(new Map<string, HTMLDivElement>());
@@ -126,6 +128,7 @@ export default function FoldersView(props: {
     select(props.focus.path);
     if (props.focus.action === "rename" && props.focus.path) setRenaming({ path: props.focus.path, draft: leaf(props.focus.path), isNew: false });
     if (props.focus.action === "new") void createFolder(props.focus.path);
+    if (props.focus.action === "rules") { setTab("rules"); setPanelOpen(true); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.focus?.nonce]);
 
@@ -502,6 +505,11 @@ export default function FoldersView(props: {
     );
   };
 
+  // Opening Look and rules over the page (narrow windows) takes focus to its tabs.
+  useEffect(() => {
+    if (panelOpen) document.querySelector<HTMLElement>('.fm-panel [role="tab"][tabindex="0"]')?.focus();
+  }, [panelOpen]);
+
   // ------------------------------------------------------------------ middle
 
   const node = sel ? nodeOf(sel) : null;
@@ -512,6 +520,8 @@ export default function FoldersView(props: {
     for (const r of props.recent) if (!m.has(r.name.toLowerCase())) m.set(r.name.toLowerCase(), r.time);
     return m;
   }, [props.recent]);
+  // In a new vault nothing's been used: no column of dashes then.
+  const anyUsed = here.some((s) => lastUsed.has(s.name.toLowerCase()));
   const crumbs = [{ name: "All folders", path: "" }, ...(sel ? [...ancestors(sel), sel].map((p) => ({ name: leaf(p), path: p })) : [])];
   const allChecked = here.length > 0 && here.every((s) => checked.has(s.name));
   const toggle = (name: string) => setChecked((c) => { const n = new Set(c); if (n.has(name)) n.delete(name); else n.add(name); return n; });
@@ -529,7 +539,7 @@ export default function FoldersView(props: {
     : [plural(nodes.size, "folder"), plural(secrets.length, "secret")].join(" · ");
 
   return (
-    <div className={`folders-view${drag ? " is-dragging" : ""}`}>
+    <div className={`folders-view${drag ? " is-dragging" : ""}${panelOpen ? " panel-open" : ""}`}>
       <header className="fm-page-head">
         <h1><FolderTree size={18} aria-hidden /> Folders</h1>
         <p className="page-purpose">{PAGE_PURPOSE.folders}</p>
@@ -601,6 +611,11 @@ export default function FoldersView(props: {
             <span className="muted small-text">{meta}{summaryOf(sel)?.appOnly ? " · Keylo app only" : ""}</span>
           </div>
           <span className="toolbar-gap" />
+          {sel && (
+            <button type="button" className="button small fm-panel-toggle" aria-expanded={panelOpen} onClick={() => setPanelOpen(true)}>
+              <Palette size={14} /> Look and rules
+            </button>
+          )}
           <button type="button" className="button small" onClick={() => void createFolder(sel)} disabled={busy}><FolderPlus size={14} /> {sel ? "Add a sub-folder" : "New folder"}</button>
           {sel && (
             <>
@@ -641,8 +656,8 @@ export default function FoldersView(props: {
                 )}
               </span>
               <span role="columnheader">Name</span>
-              <span role="columnheader">Kind</span>
-              <span role="columnheader">Used</span>
+              <span role="columnheader">Type</span>
+              <span role="columnheader">{anyUsed ? "Used" : ""}</span>
             </div>
             {subs.map((f) => {
               const t = tint(f.color);
@@ -655,9 +670,10 @@ export default function FoldersView(props: {
                   <span role="cell" className="fm-name">
                     <span className="frow-chip" style={t.box}><IconView icon={f.icon} size={14} fallback={Folder} style={{ color: t.fg }} /></span>
                     <button type="button" className="linklike plain" onClick={() => select(f.path)} title={`Open ${f.path}`}>{f.name}</button>
+                    <span className="muted small-text fm-name-count">{[plural(f.total, "secret"), f.children.length ? plural(f.children.length, "subfolder") : ""].filter(Boolean).join(" · ")}</span>
                   </span>
-                  <span role="cell" className={showDrop ? "fm-drop-label" : "muted"}>{showDrop ? dropText(drag!, f.path) : plural(f.total, "secret")}</span>
-                  <span role="cell" className="muted">{f.children.length ? plural(f.children.length, "subfolder") : ""}</span>
+                  <span role="cell" className={showDrop ? "fm-drop-label" : "muted"}>{showDrop ? dropText(drag!, f.path) : "Folder"}</span>
+                  <span role="cell" />
                 </div>
               );
             })}
@@ -675,7 +691,7 @@ export default function FoldersView(props: {
                     <button type="button" className="linklike plain" onClick={() => props.onOpenSecret(s.name)} title={`Open ${s.name}`}>{leaf(s.name)}</button>
                   </span>
                   <span role="cell" className="muted">{props.typeOf(s)?.name ?? "Secret"}</span>
-                  <span role="cell" className="muted">{used ? timeAgo(used) : "—"}</span>
+                  <span role="cell" className="muted">{used ? timeAgo(used) : anyUsed ? "—" : ""}</span>
                 </div>
               );
             })}
@@ -684,7 +700,9 @@ export default function FoldersView(props: {
         {drag && <div className="fm-drag-hint" role="status">{drag.kind === "secrets" ? `Moving ${plural(drag.names.length, "secret")}: drop on a folder` : `Moving ${leaf(drag.path)}: drop on a folder`}</div>}
       </section>
 
-      <aside className="fm-panel" aria-label="Folder settings">
+      <aside className="fm-panel" aria-label="Folder settings"
+        onKeyDown={(e) => { if (e.key === "Escape" && panelOpen && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); setPanelOpen(false); } }}>
+        <button type="button" className="icon-button fm-panel-close" onClick={() => setPanelOpen(false)} aria-label="Close look and rules" title="Close (Esc)"><X size={16} /></button>
         {!sel ? (
           <div className="fm-panel-empty muted">
             <Palette size={22} />
@@ -692,16 +710,13 @@ export default function FoldersView(props: {
           </div>
         ) : (
           <>
-            <div className="fm-tabs" role="tablist" aria-label="Folder settings">
-              {(["look", "rules"] as const).map((t) => (
-                <button key={t} type="button" role="tab" id={`fm-tab-${t}`} aria-selected={tab === t} aria-controls="fm-tabpanel"
-                  className={`fm-tab${tab === t ? " active" : ""}`} onClick={() => setTab(t)}>
-                  {t === "look" ? "Look" : "Rules"}
-                  {t === "rules" && heldFor(sel) && <span className="fm-held-dot" aria-label="A change is waiting" />}
-                </button>
-              ))}
-            </div>
-            <div className="fm-tabpanel" role="tabpanel" id="fm-tabpanel" aria-labelledby={`fm-tab-${tab}`}>
+            <Tabs id="fm" label="Folder settings" className="fm-tabs" value={tab} onChange={setTab}
+              tabs={[
+                { id: "look", label: "Look" },
+                { id: "rules", label: "Rules", badge: heldFor(sel) ? <span className="fm-held-dot" aria-hidden="true" /> : undefined,
+                  ariaLabel: heldFor(sel) ? "Rules, a change is waiting" : undefined },
+              ]} />
+            <TabPanel id="fm" value={tab} className="fm-tabpanel">
               {tab === "look" && (
                 <LookTab key={sel} path={sel} summary={summaryOf(sel)} node={node ?? null} run={run}
                   sites={[...new Set([
@@ -720,14 +735,14 @@ export default function FoldersView(props: {
                   {heldFor(sel) && <HeldCard folder={sel} held={held!} rules={heldFor(sel)!.rules} busy={busy} onDecide={(a) => void decideHeld(a)} />}
                   <FolderEgress folder={summaryOf(sel) ?? syntheticSummary(sel, categories)} run={run}
                     onChanged={(cats) => { props.onCategoriesChanged(cats); void run(refresh); }}
-                    categories={categories} onOpenFolder={select} stacked />
+                    categories={categories} onOpenFolder={select} />
                   <p className="muted small-text fm-rules-foot">
                     Rules apply to everything inside {leaf(sel)}. A secret can add sites or commands, never remove these.
                     Changing a rule asks for {props.info.verifierName}.
                   </p>
                 </>
               )}
-            </div>
+            </TabPanel>
           </>
         )}
       </aside>

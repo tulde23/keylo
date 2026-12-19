@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect } from "react";
+import { MenuButton } from "./ContextMenu";
 import { AppWindow, Bot, ChevronDown, Command, FileDown, FolderDown, FolderTree, KeyRound, Link2, Lock, Plus, Settings, ShieldCheck } from "lucide-react";
 import { IS_MAC, shortcut } from "./ui";
 
@@ -45,11 +46,6 @@ export default function TopBar(props: {
   lockTitle: string;
 }) {
   const { onNew, onLock } = props;
-  // The Import menu: Files / Folder / Link from a vault are one idea (bring secrets in), so they live
-  // under one button instead of three.
-  const [importOpen, setImportOpen] = useState(false);
-  const importRef = useRef<HTMLDivElement>(null);
-
   // Ctrl+N (⌘N) adds a secret; Ctrl+L locks. (Search focus lives on the Secrets page.) With Shift
   // they're someone else's (Ctrl+Shift+N is a new folder on the Folders page).
   useEffect(() => {
@@ -62,16 +58,6 @@ export default function TopBar(props: {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [onNew, onLock]);
-
-  // Close the Import menu on an outside click or Escape.
-  useEffect(() => {
-    if (!importOpen) return;
-    const down = (e: MouseEvent) => importRef.current && !importRef.current.contains(e.target as Node) && setImportOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setImportOpen(false);
-    window.addEventListener("mousedown", down);
-    window.addEventListener("keydown", esc);
-    return () => { window.removeEventListener("mousedown", down); window.removeEventListener("keydown", esc); };
-  }, [importOpen]);
 
   return (
     <header className="topbar">
@@ -90,27 +76,15 @@ export default function TopBar(props: {
         <button className="tile accent" onClick={props.onNew} title={`New secret (${shortcut("N")})`} aria-label="New secret">
           <Plus size={16} /><span className="tile-label">New</span>
         </button>
-        <div className="topbar-menu" ref={importRef}>
-          <button className="tile" onClick={() => setImportOpen((o) => !o)} aria-haspopup="menu" aria-expanded={importOpen}
-            title="Bring secrets in from files, a folder, or another vault" aria-label="Import">
-            <FileDown size={16} /><span className="tile-label">Import</span><ChevronDown size={14} className="muted" />
-          </button>
-          {importOpen && (
-            <div className="menu-pop" role="menu" aria-label="Import">
-              <button className="menu-item" role="menuitem" onClick={() => { setImportOpen(false); props.onImport(false); }}>
-                <FileDown size={16} /><span>Files…</span>
-              </button>
-              <button className="menu-item" role="menuitem" onClick={() => { setImportOpen(false); props.onImport(true); }}>
-                <FolderDown size={16} /><span>Folder…</span>
-              </button>
-              {props.usage !== "passwords" && (
-                <button className="menu-item" role="menuitem" onClick={() => { setImportOpen(false); props.onLink(); }}>
-                  <Link2 size={16} /><span>From a vault…</span>
-                </button>
-              )}
-            </div>
-          )}
-        </div>
+        {/* Files, Folder and Link from a vault are one idea (bring secrets in), so they share one button. */}
+        <MenuButton className="tile" label="Import" title="Import: bring secrets in from files, a folder, or another vault"
+          items={[
+            { label: "Files…", icon: <FileDown size={16} />, run: () => props.onImport(false) },
+            { label: "Folder…", icon: <FolderDown size={16} />, run: () => props.onImport(true) },
+            ...(props.usage !== "passwords" ? [{ label: "From a vault…", icon: <Link2 size={16} />, run: props.onLink }] : []),
+          ]}>
+          <FileDown size={16} /><span className="tile-label">Import</span><ChevronDown size={14} className="muted tile-label" />
+        </MenuButton>
         <div className="tile-bar" role="group" aria-label="Session">
           <button className="tile quiet" onClick={props.onLock} title={`${props.lockTitle} (${shortcut("L")})`} aria-label="Lock">
             <Lock size={16} /><span className="tile-label">Lock</span>

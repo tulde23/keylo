@@ -76,3 +76,40 @@ export default function ContextMenu({ x, y, label, items, onClose }: {
     document.body,
   );
 }
+
+/**
+ * A button that opens a menu under it (Import, More). The same menu as a right-click: arrow keys,
+ * Enter, Esc, and focus back on the button when it closes.
+ */
+export function MenuButton({ label, items, className = "button", title, children, align = "left" }: {
+  /** The menu's accessible name, and the button's unless `title` is given. */
+  label: string;
+  items: MenuItem[];
+  className?: string;
+  title?: string;
+  children: ReactNode;
+  /** Which edge of the button the menu lines up with. */
+  align?: "left" | "right";
+}) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const open = () => {
+    const r = button.current?.getBoundingClientRect();
+    if (!r) return;
+    // Lined up with the button's edge; ContextMenu keeps it on screen.
+    setAt({ x: align === "right" ? r.right - 210 : r.left, y: r.bottom + 4 });
+  };
+  return (
+    <>
+      <button ref={button} type="button" className={className} aria-haspopup="menu" aria-expanded={!!at}
+        title={title ?? label} aria-label={label}
+        // While it's open, a press on the button closes it (rather than the menu closing, then reopening).
+        onMouseDown={(e) => { if (at) e.stopPropagation(); }}
+        onClick={() => (at ? setAt(null) : open())}
+        onKeyDown={(e) => { if (e.key === "ArrowDown") { e.preventDefault(); open(); } }}>
+        {children}
+      </button>
+      {at && <ContextMenu x={at.x} y={at.y} label={label} items={items} onClose={() => setAt(null)} />}
+    </>
+  );
+}

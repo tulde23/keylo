@@ -109,18 +109,76 @@ export const useToast = () => useContext(ToastContext);
 
 // ---------------------------------------------------------------------------- modal
 
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+/** The open dialogs, newest last: only the top one answers Esc and keeps focus. */
+const dialogStack: HTMLElement[] = [];
+
+/**
+ * Keeps keyboard focus inside a dialog while it's open: focuses it when it opens (unless a field in
+ * it took focus already, such as an `autoFocus` button), wraps Tab at its ends, closes on Esc (only
+ * the top dialog, so one Esc never closes two layers) and puts focus back where it was on close.
+ */
+export function useDialogFocus(ref: React.RefObject<HTMLElement | null>, onEscape: () => void) {
+  const escape = useRef(onEscape);
+  escape.current = onEscape;
+
+  const handle = useCallback((e: KeyboardEvent | React.KeyboardEvent) => {
+    const el = ref.current;
+    if (!el || dialogStack[dialogStack.length - 1] !== el) return;
+    if (e.key === "Escape") {
+      // A field or menu inside that handled Esc itself keeps it.
+      if (e.defaultPrevented) return;
+      e.preventDefault();
+      // Nothing under the dialog (a drawer, the details panel, the page) sees this Esc.
+      e.stopPropagation();
+      escape.current();
+    } else if (e.key === "Tab") {
+      const all = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.offsetParent !== null);
+      if (all.length === 0) { e.preventDefault(); el.focus(); return; }
+      const first = all[0], last = all[all.length - 1];
+      const at = document.activeElement;
+      const inside = el.contains(at);
+      if (e.shiftKey && (!inside || at === first || at === el)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (!inside || at === last)) { e.preventDefault(); first.focus(); }
+    }
+  }, [ref]);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const back = document.activeElement as HTMLElement | null;
+    dialogStack.push(el);
+    if (!el.contains(document.activeElement)) {
+      (el.querySelector<HTMLElement>("[data-autofocus]") ?? el.querySelector<HTMLElement>(`.modal-body ${FOCUSABLE}, .drawer-body ${FOCUSABLE}`) ?? el).focus();
+    }
+    // Focus that slipped out (a click on the page behind): keys still belong to the top dialog.
+    const stray = (e: KeyboardEvent) => { if (!el.contains(e.target as Node)) handle(e); };
+    window.addEventListener("keydown", stray);
+    return () => {
+      window.removeEventListener("keydown", stray);
+      const i = dialogStack.lastIndexOf(el);
+      if (i >= 0) dialogStack.splice(i, 1);
+      const now = document.activeElement;
+      if (back && back.isConnected && (!now || now === document.body || el.contains(now) || !now.isConnected)) back.focus();
+    };
+  }, [ref, handle]);
+
+  return handle as (e: React.KeyboardEvent) => void;
+}
+
+/** Whether a dialog (Modal or Drawer) is open over the page: Esc is theirs then. */
+export const dialogOpen = () => dialogStack.length > 0;
+
 export function Modal({ title, onClose, children, footer, wide }: {
   title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean;
 }) {
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [onClose]);
+  const ref = useRef<HTMLDivElement>(null);
+  const onKeyDown = useDialogFocus(ref, onClose);
   // Rendered on the page itself, so the pane it's opened from can't clip or size it.
   return createPortal(
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`modal${wide ? " modal-wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
+      <div ref={ref} tabIndex={-1} className={`modal${wide ? " modal-wide" : ""}`} role="dialog" aria-modal="true" aria-label={title} onKeyDown={onKeyDown}>
         <header className="modal-header">
           <h2>{title}</h2>
           <button className="icon-button" onClick={onClose} aria-label="Close"><X size={18} /></button>
@@ -146,17 +204,10 @@ export function Drawer({ title, onClose, children, footer, dirty = false }: {
   const [confirming, setConfirming] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const requestClose = useCallback(() => (dirty ? setConfirming(true) : onClose()), [dirty, onClose]);
-
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      if (confirming) setConfirming(false);
-      else requestClose();
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [confirming, requestClose]);
+  const confirmingRef = useRef(confirming);
+  confirmingRef.current = confirming;
+  // Focus stays inside while it's open and goes back when it closes; Esc asks first when there are changes.
+  const onKeyDown = useDialogFocus(panel, () => (confirmingRef.current ? setConfirming(false) : requestClose()));
 
   // Focus the first field when it opens.
   useEffect(() => {
@@ -165,7 +216,7 @@ export function Drawer({ title, onClose, children, footer, dirty = false }: {
 
   return (
     <div className="drawer-backdrop" onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
-      <aside ref={panel} className="drawer" role="dialog" aria-modal="true" aria-label={title}>
+      <aside ref={panel} tabIndex={-1} className="drawer" role="dialog" aria-modal="true" aria-label={title} onKeyDown={onKeyDown}>
         <header className="drawer-header">
           <h2>{title}</h2>
           <button className="icon-button" onClick={requestClose} aria-label="Close"><X size={18} /></button>
@@ -364,6 +415,65 @@ export function NumberTile({ label, unit, value, min, max, step = 1, zeroLabel, 
       </div>
       <span className="number-tile-unit">{value === 0 && zeroLabel ? " " : unit(value)}</span>
       <small id={`${id}-range`} className="muted number-tile-range">{note ?? `${min}–${max}`}</small>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------- tabs
+
+export interface TabItem<T extends string> {
+  id: T;
+  label: ReactNode;
+  /** Something small after the label: a count, a dot. */
+  badge?: ReactNode;
+  /** Its accessible name when the label alone isn't enough (a count or a warning in the badge). */
+  ariaLabel?: string;
+}
+
+/**
+ * A row of tabs that switch the panel under them (see TabPanel). A proper tablist: one tab stop
+ * (the selected tab), arrow keys, Home and End move between tabs and select them. `quiet` tabs
+ * after the first read as secondary (muted, lighter underline).
+ */
+export function Tabs<T extends string>({ id, label, tabs, value, onChange, className }: {
+  /** Prefix for the tab and panel ids; TabPanel takes the same one. */
+  id: string;
+  label: string;
+  tabs: TabItem<T>[];
+  value: T;
+  onChange: (tab: T) => void;
+  className?: string;
+}) {
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const key = (e: React.KeyboardEvent, i: number) => {
+    const n = tabs.length;
+    const next = e.key === "ArrowRight" ? (i + 1) % n : e.key === "ArrowLeft" ? (i - 1 + n) % n
+      : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    onChange(tabs[next].id);
+    refs.current[next]?.focus();
+  };
+  return (
+    <div className={`tabs${className ? ` ${className}` : ""}`} role="tablist" aria-label={label}>
+      {tabs.map((t, i) => (
+        <button key={t.id} ref={(el) => { refs.current[i] = el; }} type="button" role="tab"
+          id={`${id}-tab-${t.id}`} aria-controls={`${id}-panel`} aria-selected={value === t.id} aria-label={t.ariaLabel}
+          tabIndex={value === t.id ? 0 : -1}
+          className={`tab${value === t.id ? " active" : ""}`}
+          onClick={() => onChange(t.id)} onKeyDown={(e) => key(e, i)}>
+          {t.label}{t.badge}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The panel a Tabs row controls: give it the same `id` and the selected tab. */
+export function TabPanel<T extends string>({ id, value, className, children }: { id: string; value: T; className?: string; children: ReactNode }) {
+  return (
+    <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-tab-${value}`} tabIndex={-1} className={className}>
+      {children}
     </div>
   );
 }
