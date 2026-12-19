@@ -174,11 +174,11 @@ export default function SettingsScreen() {
   const toggleBiometrics = async (want?: boolean) => {
     const on = want ?? !strict;
     if (!on) {
-      showAlert('Let your passcode open Keylo?', Platform.OS === 'ios'
+      showAlert(`Let your ${words.lock} open Keylo?`, Platform.OS === 'ios'
         ? `Keylo will open with ${words.unlock}. Confirm with ${words.biometric} to change it.`
         : `Keylo will open with ${words.unlock}. Confirm with ${words.biometric} to change it.`, [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Allow passcode', onPress: () => void changeKey(false) },
+        { text: `Allow ${words.lock}`, onPress: () => void changeKey(false) },
       ]);
       return;
     }
@@ -390,7 +390,7 @@ export default function SettingsScreen() {
           onPress={changingKey ? undefined : () => void toggleBiometrics()} />
       </Group>
       <Group title="ONE-TIME CODES" footer={s.keepCodesSeparate
-        ? 'Keylo won’t save a one-time code in a login that has a password. Codes you already saved stay: Check passwords lists the important ones.'
+        ? 'Keylo won’t save a one-time code in a login that has a password. Codes you already saved stay: Passwords lists the important ones.'
         : 'Keeping a code with its password is handy, but anyone who gets into Keylo then has both. For email, banking and other key accounts, a passkey or a separate authenticator app is safer.'}>
         <Row first icon="shieldCheck" label="Keep one-time codes separate" testID="keep-codes-separate"
           checked={!!s.keepCodesSeparate}

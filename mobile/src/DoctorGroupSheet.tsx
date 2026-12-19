@@ -69,7 +69,7 @@ export default function DoctorGroupSheet({ group: g, busy, onClose, onCombine, o
         `Keep ${keeper}. ${otherText} ${others.length === 1 ? 'is' : 'are'} deleted.`,
         ...(valueDiffers && !keeperIsLink ? [`The older password is kept in ${keeper}’s history.`] : []),
         ...(valueDiffers && keeperIsLink ? ['The saved copy is deleted; the link keeps reading the live value.'] : []),
-        ...(!keeperIsLink ? ['Fields only the other has (like 2FA codes) are copied over. Websites and notes add up.'] : []),
+        ...(!keeperIsLink ? ['Fields only the other has (like one-time codes) are copied over. Websites and notes add up.'] : []),
         `Agent, app and sync rules that named ${others.length === 1 ? 'it' : 'them'} now point to ${keeper}.`,
       ];
   const action = apart ? (g.renames.length === 2 ? 'Rename both' : 'Rename them') : keeperIsLink && g.kind === 'linkCopy' ? 'Use the link only' : `Combine into ${keeper}`;

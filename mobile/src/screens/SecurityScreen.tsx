@@ -122,7 +122,7 @@ function Overview({ onPage }: { onPage: (p: Page) => void }) {
       <View style={[styles.card, styles.profile, { backgroundColor: t.surface, borderColor: t.border }]}>
         <Icon name="shieldCheck" size={26} color={t.accent} />
         <Text style={{ color: t.text, fontSize: 15, flex: 1, lineHeight: 21 }}>Find weak, reused and old passwords, and logins without a one-time code.</Text>
-        <TextButton title="Check passwords" primary onPress={() => onPage('passwords')} />
+        <TextButton title="Open Passwords" primary onPress={() => onPage('passwords')} />
       </View>
     </ScrollView>
   );

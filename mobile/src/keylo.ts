@@ -256,7 +256,7 @@ export async function setRequireBiometrics(on: boolean): Promise<AuthResult> {
     const problem = await biometricsProblem();
     if (problem) return { ok: false, canceled: false, message: problem };
   }
-  const auth = await authenticate(on ? 'Require your fingerprint or face for Keylo' : 'Let your passcode open Keylo too', true);
+  const auth = await authenticate(on ? 'Require your fingerprint or face for Keylo' : Platform.OS === 'ios' ? 'Let your passcode open Keylo too' : 'Let your screen lock open Keylo too', true);
   if (!auth.ok) return auth;
   let prepared = false;
   try {
