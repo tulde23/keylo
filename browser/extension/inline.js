@@ -41,10 +41,26 @@
             cursor: pointer; border-radius: 6px; display: none; place-items: center; line-height: 0; box-shadow: 0 1px 2px rgba(0,0,0,.12); box-sizing: border-box; }
     .icon:hover { background: #f1ebfd; border-color: #c4b5fd; }
     .icon img { pointer-events: none; }
+    .icon.faint { opacity: 0.6; box-shadow: none; }
+    .icon.faint:hover { opacity: 1; }
+    .icon .dot { position: absolute; right: -3px; bottom: -3px; width: 9px; height: 9px; border-radius: 50%; background: #c58a1a;
+                 border: 2px solid #fff; box-sizing: border-box; display: none; }
+    .icon.off .dot { display: block; }
     .icon.warn { background: #fee2e2; border: 2px solid #c2410c; }
     .icon.warn:hover { background: #fecaca; }
     .menu { position: fixed; width: ${WIDTH}px; height: 260px; border: 0; border-radius: 14px; display: none;
             box-shadow: 0 14px 34px rgba(29, 27, 38, 0.16), 0 2px 6px rgba(29, 27, 38, 0.08); color-scheme: normal; background: transparent; }
+    .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); max-width: min(380px, calc(100vw - 32px)); padding: 10px 14px;
+             border-radius: 10px; background: #1d1b26; color: #fff; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+             box-shadow: 0 8px 24px rgba(0,0,0,.25); display: none; box-sizing: border-box; }
+    @media (prefers-color-scheme: dark) {
+      .icon { background: #26242e; border-color: #34313e; box-shadow: 0 1px 2px rgba(0,0,0,.4); }
+      .icon:hover { background: #2a2540; border-color: #a78bfa; }
+      .icon .dot { border-color: #26242e; }
+      .icon.warn { background: #3b1414; border-color: #f87171; }
+      .icon.warn:hover { background: #4c1d1d; }
+      .toast { background: #f4f2fa; color: #1d1b26; }
+    }
   `;
   root.append(style);
   const menu = document.createElement("iframe");
@@ -52,6 +68,19 @@
   menu.setAttribute("title", "Keylo");
   menu.setAttribute("allowtransparency", "true");
   root.append(menu);
+  // A short note at the bottom of the page, when a shortcut can't act (see "keylo-toast").
+  const toast = document.createElement("div");
+  toast.className = "toast";
+  toast.setAttribute("role", "status");
+  root.append(toast);
+  let toastTimer = 0;
+  function showToast(text) {
+    if (!host.isConnected) document.documentElement.append(host);
+    toast.textContent = text;
+    toast.style.display = "block";
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toast.style.display = "none"; }, 4500);
+  }
 
   const icons = new Map();      // input → its mark
   const modes = new Map();      // input → "login", "suggest" or "both"
@@ -64,12 +93,15 @@
   let lastField = null;    // the field you last clicked in
   let contextField = null; // the field you last right-clicked
   let clickedAt = 0;       // when you were last in a sign-in or new-password field here
+  let focusedField = null; // the field you're in now, if Keylo knows it
 
+  // A field Keylo works with: shown, and not a hidden trap (tiny fields some sites use against bots).
+  // Fields under 60 x 16 px get their mark just outside, while you're in them (see markSpot).
   const usable = (el) => {
     if (!el || el.disabled || el.readOnly || !el.isConnected) return false;
     const r = el.getBoundingClientRect();
     const s = getComputedStyle(el);
-    return r.width >= 60 && r.height >= 16 && s.visibility !== "hidden" && s.display !== "none" && s.opacity !== "0";
+    return r.width >= 20 && r.height >= 10 && s.visibility !== "hidden" && s.display !== "none" && s.opacity !== "0";
   };
   const isPassword = (el) => el.type === "password" || passwords.has(el);
   const typable = (el) => el instanceof HTMLInputElement && /^(text|password|email|tel|search|url|)$/.test(el.type || "") && !el.disabled && !el.readOnly;
@@ -137,14 +169,19 @@
       if (!scopes.has(sc)) scopes.set(sc, []);
       scopes.get(sc).push(e);
     }
+    // A field of normal size comes before a small one of the same kind (small ones get their mark
+    // only while you're in them).
+    const roomy = (e) => { const r = e.getBoundingClientRect(); return r.width >= 60 && r.height >= 16; };
+    const pick = (list, test) => list.find((e) => test(e) && roomy(e)) || list.find(test);
     for (const [, fields] of scopes) {
       const scopePws = fields.filter(isPassword);
-      const pw = scopePws.find((p) => kinds.get(p) === "current") || scopePws.find((p) => kinds.get(p) === "unsure");
+      const pw = pick(scopePws, (p) => kinds.get(p) === "current") || pick(scopePws, (p) => kinds.get(p) === "unsure");
       if (pw) found.set(pw, kinds.get(pw) === "unsure" ? "both" : "login");
       let user = null;
       if (pw) {
-        user = fields.find((e) => textish(e) && /\busername\b/.test(e.getAttribute("autocomplete") || ""))
-          || fields.filter((e) => textish(e) && e.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING).pop();
+        const before = fields.filter((e) => textish(e) && e.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING);
+        user = pick(fields, (e) => textish(e) && /\busername\b/.test(e.getAttribute("autocomplete") || ""))
+          || before.filter(roomy).pop() || before.pop();
       } else if (!scopePws.length) {
         // A username-first form (the password comes on the next step), or a code-only step.
         user = fields.find((e) => textish(e) && /\b(username|webauthn)\b/.test(e.getAttribute("autocomplete") || ""))
@@ -161,33 +198,133 @@
 
   // ------------------------------------------------------------------ the mark and the popover
 
-  function shows(mode) {
+  /** Whether Keylo has something for this page's sign-in fields (else their mark shows faintly, only while you're in one). */
+  const hasLogins = () => !!state && (state.count > 0 || state.passkeys > 0 || state.locked || state.offline || !!state.warning);
+
+  function shows(mode, input) {
     if (!state) return false;
     if (state.fillable === false && !state.warning) return false; // plain http on the internet
-    if (mode === "login") return state.count > 0 || state.passkeys > 0 || state.locked || state.offline || !!state.warning;
+    if (mode === "login") return hasLogins() || input === focusedField;
     return true; // a suggestion needs no saved login
   }
 
-  function place() {
-    for (const [input, icon] of icons) {
-      if (!usable(input) || !shows(modes.get(input))) {
-        icon.style.display = "none";
-        continue;
-      }
-      const r = input.getBoundingClientRect();
-      icon.style.display = "grid";
-      icon.classList.toggle("warn", !!(state && state.warning));
-      icon.title = state && state.warning ? `Keylo: ${state.warning.message}` : "Keylo";
-      icon.style.left = `${Math.round(r.right - 30)}px`;
-      icon.style.top = `${Math.round(r.top + (r.height - 22) / 2)}px`;
+  /** What the mark does, for screen readers and its tooltip. */
+  function markLabel(mode) {
+    const what = { login: "Keylo: fill a login", suggest: "Keylo: suggest a password", both: "Keylo: fill a login or suggest a password" }[mode] || "Keylo";
+    if (!state) return what;
+    if (state.warning) return `${what}. ${state.warning.message}`;
+    if (state.offline) return `${what}. ${{ unlinked: "This browser isn't linked to Keylo yet.", unreachable: "Keylo isn't set up in this browser yet." }[state.why] || "Keylo isn't open."}`;
+    if (state.locked) return `${what}. Keylo is locked.`;
+    if (mode === "login" && !hasLogins()) return `${what}. No saved logins for this site.`;
+    return what;
+  }
+
+  const parentOf = (n) => n.parentElement || (n.parentNode instanceof ShadowRoot ? n.parentNode.host : null);
+
+  /** The part of the window where `el` can be seen: the window, cut by any scroll box around it. */
+  function clipOf(el) {
+    const box = { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
+    for (let n = parentOf(el); n && n !== document.documentElement && n !== document.body; n = parentOf(n)) {
+      const s = getComputedStyle(n);
+      if (s.overflowX === "visible" && s.overflowY === "visible") continue;
+      const b = n.getBoundingClientRect();
+      if (s.overflowX !== "visible") { box.left = Math.max(box.left, b.left); box.right = Math.min(box.right, b.right); }
+      if (s.overflowY !== "visible") { box.top = Math.max(box.top, b.top); box.bottom = Math.min(box.bottom, b.bottom); }
     }
+    return box;
+  }
+
+  /** A control the site put over its own field at (x, y), like a show/hide button. */
+  function controlAt(input, r, x, y) {
+    const rootNode = input.getRootNode();
+    const hits = (rootNode.elementsFromPoint ? rootNode : document).elementsFromPoint(x, y);
+    for (const hit of hits) {
+      if (hit === host || /^KEYLO-/.test(hit.tagName)) continue; // Keylo's own
+      if (hit === input || hit.contains(input) || input.contains(hit)) return null;
+      const b = hit.getBoundingClientRect();
+      // Something as wide as the field is a frame or an overlay, not a control in it.
+      if (b.width >= r.width * 0.6) return null;
+      return hit;
+    }
+    return null;
+  }
+
+  /**
+   * Where the mark goes in `input`, or null when it shouldn't show: at the end of the field (the
+   * right, or the left on a right-to-left page), next to any control the site put there, and just
+   * outside a field too small to hold it. Hidden when the field is scrolled out of view.
+   */
+  function markSpot(input) {
+    const r = input.getBoundingClientRect();
+    const rtl = getComputedStyle(input).direction === "rtl";
+    const top = Math.round(r.top + (r.height - 22) / 2);
+    const outside = rtl ? Math.round(r.left - 26) : Math.round(r.right + 4);
+    let left;
+    let top2 = top;
+    if (r.width < 60 || r.height < 16) {
+      if (input !== focusedField) return null;
+      // Beside the field, on whichever side has no button or field of the site's; else above it.
+      const spots = [[outside, top], [rtl ? Math.round(r.right + 4) : Math.round(r.left - 26), top], [rtl ? Math.round(r.left) : Math.round(r.right - 22), Math.round(r.top - 25)]];
+      [left, top2] = spots.find(([x, y]) => !takenAt(input, x + 11, y + 11)) || spots[0];
+    } else {
+      left = rtl ? Math.round(r.left + 8) : Math.round(r.right - 30);
+      for (let i = 0; i < 3; i++) {
+        const c = [4, 11, 18].map((dx) => controlAt(input, r, left + dx, top + 11)).find(Boolean);
+        if (!c) break;
+        const b = c.getBoundingClientRect();
+        left = rtl ? Math.round(b.right + 4) : Math.round(b.left - 26);
+      }
+      // No room left in the field for what you type: just outside it.
+      if (rtl ? left + 22 > r.right - r.width / 3 : left < r.left + r.width / 3) left = outside;
+    }
+    const clip = clipOf(input);
+    const cx = left + 11;
+    const cy = top2 + 11;
+    const fy = r.top + r.height / 2;
+    if (cx < clip.left || cx > clip.right || cy < clip.top || cy > clip.bottom || fy < clip.top || fy > clip.bottom) return null;
+    return { left, top: top2, right: left + 22, bottom: top2 + 22 };
+  }
+
+  /** Whether the site has a button, link or field at (x, y), outside `input`. */
+  function takenAt(input, x, y) {
+    if (x < 0 || y < 0 || x > window.innerWidth || y > window.innerHeight) return true;
+    const rootNode = input.getRootNode();
+    const hit = (rootNode.elementsFromPoint ? rootNode : document).elementsFromPoint(x, y).find((h) => h !== host && !/^KEYLO-/.test(h.tagName));
+    return !!hit && hit !== input && !!hit.closest('input, button, a, select, textarea, label, [role="button"]');
+  }
+
+  const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+  function place() {
+    // The popover first: marks it would cover are hidden while it's open (they'd open another one).
+    let menuBox = null;
     if (openFor && !inFrame) {
       if (!openFor.isConnected) return closeMenu();
       const r = openFor.getBoundingClientRect();
       const below = r.bottom + 6 + menuHeight <= window.innerHeight;
+      const left = Math.round(Math.min(Math.max(8, r.left), window.innerWidth - WIDTH - 8));
+      const top = Math.round(below ? r.bottom + 6 : Math.max(8, r.top - menuHeight - 6));
       menu.style.height = `${menuHeight}px`;
-      menu.style.left = `${Math.round(Math.min(Math.max(8, r.left), window.innerWidth - WIDTH - 8))}px`;
-      menu.style.top = `${Math.round(below ? r.bottom + 6 : Math.max(8, r.top - menuHeight - 6))}px`;
+      menu.style.left = `${left}px`;
+      menu.style.top = `${top}px`;
+      menuBox = { left, top, right: left + WIDTH, bottom: top + menuHeight };
+    }
+    for (const [input, icon] of icons) {
+      const mode = modes.get(input);
+      const spot = usable(input) && shows(mode, input) ? markSpot(input) : null;
+      if (!spot || (menuBox && overlaps(spot, menuBox))) {
+        icon.style.display = "none";
+        continue;
+      }
+      icon.style.display = "grid";
+      icon.classList.toggle("warn", !!(state && state.warning));
+      icon.classList.toggle("off", !!(state && !state.warning && (state.offline || state.locked)));
+      icon.classList.toggle("faint", mode === "login" && !hasLogins());
+      const label = markLabel(mode);
+      icon.title = label;
+      icon.setAttribute("aria-label", label);
+      icon.style.left = `${spot.left}px`;
+      icon.style.top = `${spot.top}px`;
     }
   }
 
@@ -217,8 +354,14 @@
     window.__keyloAnchor = input;
     const info = fieldInfo(input);
     if (inFrame) {
-      // Keylo's window opens at the top right of the page, for this frame.
-      chrome.runtime.sendMessage({ type: "frame-open", mode, field: info }, () => void chrome.runtime.lastError);
+      // Keylo's window opens on the page, beside this frame when there's room. The page finds the
+      // frame by the window this note comes from (never by anything the note says), and matches it
+      // to Keylo's request by the random `anchor`.
+      const anchor = crypto.randomUUID();
+      if (window.parent === window.top) {
+        try { window.parent.postMessage({ "keylo-frame-here": anchor }, "*"); } catch { /* placed at the top right */ }
+      }
+      chrome.runtime.sendMessage({ type: "frame-open", mode, field: info, anchor }, () => void chrome.runtime.lastError);
       return;
     }
     const q = new URLSearchParams({ mode, min: info.minLength, max: info.maxLength, rules: info.rules, pattern: info.pattern });
@@ -258,8 +401,9 @@
       const icon = document.createElement("button");
       icon.className = "icon";
       icon.type = "button";
-      icon.setAttribute("aria-label", "Keylo");
-      icon.append(mark());
+      icon.tabIndex = -1; // out of the page's tab order: ↓ in the field opens the popover
+      icon.setAttribute("aria-label", markLabel(mode));
+      icon.append(mark(), Object.assign(document.createElement("span"), { className: "dot" }));
       icon.addEventListener("mousedown", (e) => e.preventDefault()); // keep focus in the field
       icon.addEventListener("click", (e) => {
         e.preventDefault();
@@ -268,7 +412,7 @@
         if (openFor === input) closeMenu();
         else openMenu(input, modes.get(input) || "login", false);
       });
-      root.append(icon);
+      root.insertBefore(icon, menu); // the popover stays above every mark (and isn't moved: that would reload it)
       icons.set(input, icon);
     }
     if (found.size && !asked) askState();
@@ -370,6 +514,10 @@
         sendResponse({ ok: true });
         return false;
       }
+      case "keylo-toast":
+        // A shortcut couldn't act (from the background worker, to the page itself only).
+        if (!inFrame && typeof msg.text === "string") showToast(msg.text.slice(0, 200));
+        return false;
       case "keylo-find-form": {
         // The toolbar button opened: say so if this frame has a form (see findForm in background.js).
         const fields = [...findFields().keys()];
@@ -410,9 +558,19 @@
     const el = target(e);
     if (!el || !typable(el)) return;
     lastField = el;
-    if (modes.has(el)) clickedAt = Date.now();
+    if (modes.has(el)) {
+      clickedAt = Date.now();
+      focusedField = el;
+      schedulePlace(); // a faint mark, or a small field's mark, shows while you're in it
+    }
     // Not known yet, or Keylo wasn't reachable: ask again (Keylo may have started since).
     if ((!state || state.offline) && modes.has(el) && Date.now() - askedAt > 3000) askState();
+  }, true);
+  document.addEventListener("focusout", (e) => {
+    if (focusedField && target(e) === focusedField) {
+      focusedField = null;
+      schedulePlace();
+    }
   }, true);
   document.addEventListener("contextmenu", (e) => { contextField = target(e); }, true);
 

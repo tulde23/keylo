@@ -22,17 +22,20 @@ if (typeof keylo === "undefined" && typeof importScripts === "function") {
 const LINKING = "keyloLinking";
 const LINK_FOR_MS = 5 * 60 * 1000;
 let linking = null; // the running link attempt, so a second click joins it
+let linkCancelled = false;
 
 async function startLink() {
   if (linking) return linking;
+  linkCancelled = false;
   linking = (async () => {
     const code = keylo.newCode();
     try {
       const { pending } = await keylo.raw("link", { code });
       const started = Date.now();
-      await chrome.storage.local.set({ [LINKING]: { code, started, state: "waiting" } });
+      await chrome.storage.local.set({ [LINKING]: { code, started, expires: started + LINK_FOR_MS, state: "waiting" } });
       while (Date.now() - started < LINK_FOR_MS) {
         await new Promise((r) => setTimeout(r, 1500));
+        if (linkCancelled) return { ok: false };
         const r = await keylo.raw("link-poll", { pending });
         if (r.state === "linked" && r.token) {
           await chrome.storage.local.set({ [keylo.TOKEN]: r.token });
@@ -40,9 +43,11 @@ async function startLink() {
           return { ok: true };
         }
       }
-      throw new Error("Linking timed out. Try again.");
+      const e = new Error("The code expired before it was approved in Keylo.");
+      e.expired = true;
+      throw e;
     } catch (e) {
-      await chrome.storage.local.set({ [LINKING]: { code, state: "failed", error: e.message } });
+      if (!linkCancelled) await chrome.storage.local.set({ [LINKING]: { code, state: "failed", expired: !!e.expired, error: e.message } });
       throw e;
     } finally {
       linking = null;
@@ -51,9 +56,25 @@ async function startLink() {
   return linking;
 }
 
+/** Stops waiting for the link approval. An approval Keylo still shows does nothing once this stops. */
+async function cancelLink() {
+  linkCancelled = true;
+  await chrome.storage.local.remove(LINKING);
+  return { ok: true };
+}
+
 function toTop(tab, message) {
   return chrome.tabs.sendMessage(tab.id, message, { frameId: 0 });
 }
+
+/** A short note at the bottom of the page, for a shortcut that couldn't act. */
+const toast = (tab, text) => toTop(tab, { type: "keylo-toast", text }).catch(() => {});
+
+// Fixed pages Keylo's popover can open, and nothing else.
+const PAGES = {
+  feedback: "https://keylo.dev/support/#send-feedback",
+  install: "https://keylo.dev/docs/install/",
+};
 
 /** A request's target (see keylo.target): the page itself, or the frame a message came from. */
 const topTarget = (tab) => keylo.target(tab);
@@ -66,7 +87,8 @@ chrome.commands.onCommand.addListener(async (command, commandTab) => {
   if (!tab || !tab.url) return;
   if (command === "suggest-password") {
     // Every frame hears it; the one with the focused field opens.
-    chrome.tabs.sendMessage(tab.id, { type: "keylo-open", mode: "suggest", where: "focus" }).catch(() => {});
+    const r = await chrome.tabs.sendMessage(tab.id, { type: "keylo-open", mode: "suggest", where: "focus" }).catch(() => null);
+    if (!r || !r.ok) toast(tab, "Click in a password field first, then press the shortcut again.");
     return;
   }
   if (command !== "fill-login") return;
@@ -79,8 +101,12 @@ chrome.commands.onCommand.addListener(async (command, commandTab) => {
   } catch {
     // Locked, not linked, flagged, or several or no logins: the popup explains and lets you choose.
   }
-  if (chrome.action.openPopup) {
-    try { await chrome.action.openPopup(); } catch { /* not allowed here */ }
+  try {
+    if (!chrome.action.openPopup) throw new Error("no popup");
+    await chrome.action.openPopup();
+  } catch {
+    // The browser didn't let it open the popup here.
+    toast(tab, "Click the Keylo button in the toolbar to choose a login.");
   }
 });
 
@@ -88,8 +114,9 @@ chrome.commands.onCommand.addListener(async (command, commandTab) => {
 function addContextMenus() {
   chrome.contextMenus.removeAll(() => {
     const where = { contexts: ["editable"], documentUrlPatterns: ["https://*/*", "http://*/*"] };
-    chrome.contextMenus.create({ id: "keylo-suggest", title: "Keylo: Suggest a password", ...where });
-    chrome.contextMenus.create({ id: "keylo-fill", title: "Keylo: Fill a login", ...where });
+    // The browser puts them under "Keylo" in the menu.
+    chrome.contextMenus.create({ id: "keylo-suggest", title: "Suggest a password", ...where });
+    chrome.contextMenus.create({ id: "keylo-fill", title: "Fill a login", ...where });
   });
 }
 chrome.runtime.onInstalled.addListener(addContextMenus);
@@ -99,7 +126,9 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (!tab || (info.menuItemId !== "keylo-suggest" && info.menuItemId !== "keylo-fill")) return;
   const mode = info.menuItemId === "keylo-suggest" ? "suggest" : "login";
   // The frame you right-clicked in (0: the page itself).
-  chrome.tabs.sendMessage(tab.id, { type: "keylo-open", mode, where: "context" }, { frameId: info.frameId || 0 }).catch(() => {});
+  chrome.tabs.sendMessage(tab.id, { type: "keylo-open", mode, where: "context" }, { frameId: info.frameId || 0 })
+    .then((r) => { if (!r || !r.ok) toast(tab, "Keylo can't work in that field. Try the Keylo button in the toolbar."); })
+    .catch(() => toast(tab, "Keylo can't work on this page yet. Reload it, then try again."));
 });
 
 // The menu's requests are only accepted from that frame; the page itself can't send any.
@@ -213,7 +242,7 @@ async function useNewPassword(t, which, password, consent) {
     draft = await keylo.ask("draft", { url: t.url, password, username: look.username || undefined, formActions: look.formActions, consent });
   } catch (e) {
     if (e.flagged || e.needsConsent) return { ok: false, error: e.message, flagged: true, needsConsent: !!e.needsConsent };
-    draft = { error: e.message };
+    draft = { error: e.message, locked: !!e.locked };
   }
   // Over plain http a password goes out unprotected: only with Keylo's consent (your own network).
   if (!(draft && draft.ok) && /^http:/i.test(t.url) && !/^http:\/\/(localhost|127\.|\[::1\])/i.test(t.url)) {
@@ -221,7 +250,15 @@ async function useNewPassword(t, which, password, consent) {
   }
   const r = await toFrame(t, { type: "keylo-fill-new", which, password, origin: at });
   if (!r || !r.ok) return r || { ok: false, error: "The page didn't respond." };
-  return { ok: true, draft: !!(draft && draft.ok), draftError: draft && draft.error };
+  return { ok: true, draft: !!(draft && draft.ok), draftError: draft && draft.error, draftLocked: !!(draft && draft.locked) };
+}
+
+/** Saves a suggested password you already filled as a draft, after the first try failed (Keylo was locked). */
+async function saveDraft(t, which, password) {
+  const look = await toFrame(t, { type: "keylo-fill-new", which, password: "", origin: origin(t.url), dryRun: true });
+  if (!look || !look.ok) return look || { ok: false, error: "The page didn't respond." };
+  await keylo.ask("draft", { url: t.url, password, username: look.username || undefined, formActions: look.formActions });
+  return { ok: true };
 }
 
 /** Asks Keylo's window for consent to act on a flagged page; resolves with the consent id. */
@@ -235,6 +272,14 @@ async function askConsent(t, which, name, action) {
   }
   const r = await keylo.ask("consent", { url: t.url, name, action, formActions });
   return { ok: true, consent: r.consent || null };
+}
+
+/** Opens one of Keylo's fixed pages (PAGES) in a new tab. */
+async function openPage(which) {
+  const url = Object.hasOwn(PAGES, which) ? PAGES[which] : null;
+  if (!url) throw new Error("Keylo doesn't know that page.");
+  await chrome.tabs.create({ url });
+  return { ok: true };
 }
 
 async function openKeylo() {
@@ -262,11 +307,14 @@ const pkClear = (tabId, which) => chrome.storage.session.remove(pkKey(tabId, whi
 const passkeyPage = (url) => /^https:\/\//.test(url) || /^http:\/\/(localhost|[^/?#]*\.localhost)(:\d+)?([/?#]|$)/.test(url);
 
 /** Ends a request on the page: Keylo's answer, the browser's own window, or an error. */
-async function pkFinish(tabId, which, payload) {
+async function pkFinish(tabId, which, payload, linger = 0) {
   const req = await pkGet(tabId, which);
   if (!req) return;
   await pkClear(tabId, which);
-  chrome.tabs.sendMessage(tabId, { type: "keylo-passkey-reply", id: req.id, ...payload }, { frameId: req.frameId || 0 }).catch(() => {});
+  chrome.tabs.sendMessage(tabId, { type: "keylo-passkey-reply", id: req.id, linger: !!linger, ...payload }, { frameId: req.frameId || 0 }).catch(() => {});
+  // The answer goes to the site at once. Keylo's window is on the page itself: it closes there, after
+  // a moment to say it worked (`linger`), also when the request came from a frame.
+  if (linger || req.frameId) chrome.tabs.sendMessage(tabId, { type: "keylo-passkey-done", id: req.id, ms: linger }, { frameId: 0 }).catch(() => {});
 }
 const NOT_ALLOWED = { name: "NotAllowedError", message: "The operation either timed out or was not allowed." };
 
@@ -336,14 +384,19 @@ async function passkeyAct(msg, tab, close) {
   switch (msg.action) {
     case "passkey-info": {
       const req = await pkFor(tab, "modal");
-      const r = await keylo.ask("passkeys", { url: req.url, kind: req.kind, options: req.options });
-      return { ...r, kind: req.kind, site: siteOf(req.url) };
+      try {
+        const r = await keylo.ask("passkeys", { url: req.url, kind: req.kind, options: req.options });
+        return { ...r, kind: req.kind, site: siteOf(req.url) };
+      } catch (e) {
+        if (e.locked && !e.verifier) e.verifier = (await keylo.raw("status").catch(() => ({}))).verifier;
+        throw e;
+      }
     }
     case "passkey-create": {
       const req = await pkFor(tab, "modal");
       try {
         const r = await keylo.ask("passkey-create", { url: req.url, options: req.options });
-        await pkFinish(tab.id, "modal", { credential: r.credential });
+        await pkFinish(tab.id, "modal", { credential: r.credential }, 1600);
         return { ok: true, name: r.name };
       } catch (e) {
         if (e.exists) await pkFinish(tab.id, "modal", { error: { name: "InvalidStateError", message: e.message } });
@@ -388,6 +441,12 @@ async function sessionGet(k) {
   return (await chrome.storage.session.get(k))[k] || null;
 }
 const NEVER = "keyloNeverSave"; // sites you said never to offer for (chrome.storage.local)
+
+/** Lets Keylo offer to save on `site` again (Undo, or Remove in the toolbar popup's settings). */
+async function forgetNever(site) {
+  const never = (await chrome.storage.local.get(NEVER))[NEVER] || [];
+  if (never.includes(site)) await chrome.storage.local.set({ [NEVER]: never.filter((s) => s !== site) });
+}
 
 async function loginSent(msg, sender) {
   const url = sender.url || sender.tab.url;
@@ -448,7 +507,13 @@ async function saveAct(msg, tab) {
       const site = sent ? siteOf(sent.url) : siteOf(tab.url);
       // Nothing from a private window is kept once it closes.
       if (site && !never.includes(site) && !tab.incognito) await chrome.storage.local.set({ [NEVER]: [...never, site].slice(-500) });
-      await done();
+      // The window stays a moment, with Undo; it closes itself (save-dismiss).
+      await chrome.storage.session.remove(sentKey(tab.id));
+      return { ok: true, site };
+    }
+    case "save-never-undo": {
+      const site = String(msg.site || "");
+      await forgetNever(site);
       return { ok: true };
     }
     case "save-dismiss":
@@ -500,14 +565,21 @@ function act(msg, t, which, close) {
     case "use-password":
       return (async () => {
         const r = await useNewPassword(t, which, String(msg.password || ""), msg.consent || undefined);
-        if (r.ok && which === "anchor") setTimeout(close, 1800);
+        // Closes once it's filled and saved. Not saved: it stays, so you can copy the password.
+        if (r.ok && r.draft && which === "anchor") setTimeout(close, 1800);
         return r;
       })();
+    case "save-draft":
+      return saveDraft(t, which, String(msg.password || ""));
     case "open":
       return openKeylo();
+    case "open-page":
+      return openPage(msg.page);
     case "link-start":
       startLink().catch(() => {}); // the page follows chrome.storage
       return Promise.resolve({ ok: true });
+    case "link-cancel":
+      return cancelLink();
     case "size":
       toTop(tab, { type: "keylo-menu-size", height: Number(msg.height) || 0 }).catch(() => {});
       return Promise.resolve({ ok: true });
@@ -524,6 +596,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     promise.then(sendResponse, (e) => sendResponse({
       error: e.message, locked: !!e.locked, unlinked: !!e.unlinked, notRunning: !!e.notRunning, unreachable: !!e.unreachable,
       flagged: !!e.flagged, needsConsent: !!e.needsConsent, refused: !!e.refused, frameCheck: !!e.frameCheck,
+      noSite: !!e.noSite, expired: !!e.expired, verifier: typeof e.verifier === "string" ? e.verifier : undefined,
     }));
     return true;
   };
@@ -546,7 +619,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (e.notRunning || e.unlinked || e.unreachable) {
           const u = new URL(t.url);
           const fillable = u.protocol === "https:" || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname);
-          return { count: 0, locked: false, offline: true, fillable };
+          return { count: 0, locked: false, offline: true, why: e.unreachable ? "unreachable" : e.unlinked ? "unlinked" : "notRunning", fillable };
         }
         throw e;
       }
@@ -570,7 +643,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const mode = ["login", "suggest", "both"].includes(msg.mode) ? msg.mode : "login";
     return reply((async () => {
       await chrome.storage.session.set({ [sheetKey(tab.id)]: { frameId: sender.frameId, url: sender.url } });
-      await toTop(tab, { type: "keylo-sheet", id: `frame-${Date.now()}`, mode, field, frame: true });
+      const anchor = typeof msg.anchor === "string" ? msg.anchor.slice(0, 64) : "";
+      await toTop(tab, { type: "keylo-sheet", id: `frame-${Date.now()}`, mode, field, frame: true, anchor });
       return { ok: true };
     })());
   }
@@ -600,6 +674,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (sender.frameId !== 0 && origin(sender.url) !== origin(sender.tab.url)) return reply(Promise.resolve({ fallback: true }));
     return reply(passkeyRequest(msg, sender));
   }
+  // Esc on the page while Keylo's passkey window is open: the same as closing it.
+  if (msg.type === "passkey-dismiss" && fromContent && sender.frameId === 0) {
+    return reply(pkFinish(sender.tab.id, "modal", { error: NOT_ALLOWED }).then(() => ({ ok: true })));
+  }
   if (msg.type === "passkey-cancel" && fromContent) {
     const tabId = sender.tab.id;
     return reply((async () => {
@@ -624,10 +702,28 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   // The toolbar popup: the active tab it was opened over, and the field last clicked there.
   if (msg.type === "popup" && fromPopup(sender)) {
     // Send feedback: a fixed page with every way to reach us, from any tab.
-    if (msg.action === "feedback") return reply(chrome.tabs.create({ url: "https://keylo.dev/support/#send-feedback" }).then(() => ({ ok: true })));
+    if (msg.action === "feedback") return reply(openPage("feedback"));
+    if (msg.action === "open-page") return reply(openPage(msg.page));
+    if (msg.action === "never-forget") return reply(forgetNever(String(msg.site || "")).then(() => ({ ok: true })));
     return reply((async () => {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (!tab || !tab.url) throw new Error("Open a website first.");
+      if (!tab || !tab.url || !/^https?:/i.test(tab.url)) {
+        // Not a website (a new tab, the browser's own pages): search and copy still work, for no site.
+        switch (msg.action) {
+          case "search": return keylo.ask("search", { query: String(msg.query || "").slice(0, 200) });
+          case "copy": return keylo.ask("copy", { url: "", name: String(msg.name || ""), field: msg.field === "password" ? "password" : "username", consent: msg.consent || undefined });
+          case "copy-text": return keylo.ask("copy", { text: String(msg.text || "") });
+          case "generate": return generate(msg.field || {});
+          case "open": return openKeylo();
+          case "link-start": startLink().catch(() => {}); return { ok: true };
+          case "link-cancel": return cancelLink();
+          case "unlock": await keylo.ask("unlock"); return { ok: true };
+          case "field": return { ok: true, hasField: false };
+        }
+        const e = new Error("Keylo works on websites. Open a site to see its logins.");
+        e.noSite = true;
+        throw e;
+      }
       return act(msg, await popupTarget(tab, msg.action === "logins"), "last", () => {});
     })());
   }

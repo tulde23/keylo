@@ -59,6 +59,21 @@ const keyloFields = (() => {
     return "Weak";
   }
 
+  /** How full the strength bar is, from 0 to 1, for the label strength() gives. */
+  function strengthLevel(label) {
+    return { "Very strong": 1, Strong: 0.75, Fair: 0.5 }[label] || 0.25;
+  }
+
+  /**
+   * A saved item's path ("Work/github.com") as people read it: its own name ("github.com") and the
+   * folder it's in ("Work", or "" at the top). Keylo's pages show the name, and the folder only where
+   * it tells two apart.
+   */
+  function nameParts(path) {
+    const parts = String(path || "").split("/").filter(Boolean);
+    return { leaf: parts.pop() || "", folder: parts.join("/") };
+  }
+
   /** A login's avatar color, the same for the same title. */
   function color(text) {
     const colors = ["#15803d", "#0e7490", "#6d28d9", "#b45309", "#be185d", "#1d4ed8", "#4d7c0f", "#9333ea"];
@@ -67,7 +82,7 @@ const keyloFields = (() => {
     return colors[h % colors.length];
   }
 
-  return { classify, patternOk, strength, color, SIGN_UP, SIGN_IN };
+  return { classify, patternOk, strength, strengthLevel, nameParts, color, SIGN_UP, SIGN_IN };
 })();
 
 if (typeof module !== "undefined") module.exports = keyloFields;

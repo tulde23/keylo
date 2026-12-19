@@ -34,6 +34,7 @@ What it does
 • Save after you sign in: when you sign in with a password Keylo doesn't have yet, it offers to save or update it.
 • Passkeys: save and use passkeys on sites that support them, kept in Keylo.
 • Search all your logins from the toolbar and copy a username or password.
+• Logins and passkeys only, for now: credit cards stay in the Keylo app, where you can copy them.
 
 How it keeps you safe
 • Your passwords stay in the Keylo app on your computer, encrypted. The extension doesn't keep them.
