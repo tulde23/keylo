@@ -3,7 +3,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useState } from 'react';
-import { AppState, Linking, Platform, View } from 'react-native';
+import { AppState, Linking, Platform, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { IntroProvider } from './src/brand/Intro';
@@ -69,6 +69,14 @@ function ScreenFrame({ route, children }: { route: { name: string }; children: R
   );
 }
 const readableWidth = (props: { route: { name: string }; children: React.ReactElement }) => <ScreenFrame {...props} />;
+
+/** Android's native header title keeps one size whatever the font size setting: a Text title
+ *  grows with it, as the rest of the screen does. iOS's own titles already follow Dynamic Type. */
+function HeaderTitle({ children, tintColor }: { children: string; tintColor?: string }) {
+  const t = useTheme();
+  return <Text accessibilityRole="header" numberOfLines={1} style={{ color: tintColor === t.accent ? t.text : (tintColor ?? t.text), fontSize: 20, fontWeight: '500' }}>{children}</Text>;
+}
+const androidTitle = Platform.OS === 'android' ? (props: { children: string; tintColor?: string }) => <HeaderTitle {...props} /> : undefined;
 
 const Stack = createNativeStackNavigator<Routes>();
 const nav = createNavigationContainerRef<Routes>();
@@ -167,7 +175,7 @@ function Main() {
       <StatusBar style={t.dark ? 'light' : 'dark'} />
       {unlocked ? (
         <NavigationContainer ref={nav} theme={navTheme} onReady={() => setNavReady(true)}>
-          <Stack.Navigator initialRouteName={justCreated || setupInProgress() ? 'Setup' : 'List'} screenOptions={{ headerTintColor: t.accent, headerTitleStyle: { color: t.text }, headerShadowVisible: false }} screenLayout={readableWidth}>
+          <Stack.Navigator initialRouteName={justCreated || setupInProgress() ? 'Setup' : 'List'} screenOptions={{ headerTintColor: t.accent, headerTitleStyle: { color: t.text }, headerShadowVisible: false, headerTitle: androidTitle }} screenLayout={readableWidth}>
             <Stack.Screen name="List" component={ListScreen} options={{ title: 'Keylo', headerLargeTitle: true }} />
             <Stack.Screen name="Detail" component={DetailScreen} options={{ title: '' }} />
             <Stack.Screen name="Edit" component={EditScreen} options={{ presentation: 'modal' }} />

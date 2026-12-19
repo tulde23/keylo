@@ -8,7 +8,7 @@ import { FlatList, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from './theme';
-import { Icon } from './ui';
+import { Icon, SheetHeader } from './ui';
 
 export type FolderRow = { path: string; count: number };
 
@@ -84,12 +84,8 @@ export default function FolderSheet({
   );
 
   const header = (
-    <View style={[styles.header, { borderBottomColor: t.border }]}>
-      <Text style={[styles.title, { color: t.text }]}>{choosing ? 'Choose a folder' : 'Folders'}</Text>
-      <Pressable accessibilityRole="button" onPress={onClose} hitSlop={10} style={styles.close}>
-        <Text style={{ color: t.accent, fontSize: 17 }}>{ios ? 'Cancel' : 'Close'}</Text>
-      </Pressable>
-    </View>
+    <SheetHeader title={choosing ? 'Choose a folder' : 'Folders'} onClose={onClose}
+      style={{ paddingLeft: 20, paddingRight: 4, paddingTop: 4, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border }} />
   );
 
   const filterBox = (
@@ -131,7 +127,6 @@ export default function FolderSheet({
       <Pressable accessibilityLabel="Close" style={styles.scrim} onPress={onClose} />
       {/* A fixed height, so filtering doesn't make it jump, and the filter box stays above the keyboard. */}
       <View style={[styles.sheet, { backgroundColor: t.bg }]}>
-        <View style={[styles.grabber, { backgroundColor: t.border }]} />
         {header}
         {filterBox}
         {list}
@@ -152,5 +147,4 @@ const styles = StyleSheet.create({
   none: { textAlign: 'center', fontSize: 15, paddingVertical: 32 },
   scrim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.45)' },
   sheet: { height: '75%', marginTop: 'auto', width: '100%', maxWidth: 640, alignSelf: 'center', borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: 'hidden' },
-  grabber: { alignSelf: 'center', width: 36, height: 5, borderRadius: 3, marginTop: 8 },
 });
