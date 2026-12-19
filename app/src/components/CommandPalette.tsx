@@ -23,7 +23,8 @@ interface Item {
   icon: React.ReactNode;
   title: string;
   sub?: string;
-  tag?: "Change" | "Secret";
+  /** "Asks first": it changes your vault, so it asks for the identity check. */
+  tag?: "Asks first" | "Secret";
   run: () => void | Promise<void>;
 }
 
@@ -60,13 +61,13 @@ export default function CommandPalette({ secrets, actions, verifier, onClose }: 
       const host = words[2];
       if (s && host) {
         out.push({
-          key: "allow", icon: <Globe size={16} />, tag: "Change",
+          key: "allow", icon: <Globe size={16} />, tag: "Asks first",
           title: `Let ${s.name} be sent to ${host}`,
           sub: s.egress.length ? `Adds ${host} to ${s.egress.join(", ")}. Asks for ${verifier}.` : `It may then only be sent to ${host} (it can go anywhere now). Asks for ${verifier}.`,
           run: () => actions.allow(s.name, host),
         });
       } else if (!s) {
-        out.push({ key: "allow-hint", icon: <Globe size={16} />, title: `No secret called '${words[1]}'`, sub: "allow NAME HOST", run: () => {} });
+        out.push({ key: "allow-hint", icon: <Globe size={16} />, title: `No secret called '${words[1]}'`, sub: "Type allow, then the secret's name, then the site", run: () => {} });
       }
     }
     if ((first === "sandbox" || first === "run") && words.length >= 2) {
@@ -81,16 +82,17 @@ export default function CommandPalette({ secrets, actions, verifier, onClose }: 
       }
     }
 
+    // In order of everyday use.
     const commands: (Item & { words: string })[] = [
-      { key: "new-sandbox", words: "sandbox new start run agent claude shell", icon: <Box size={16} />, title: "New sandbox…", sub: "Run an agent with only the secrets you pick", run: () => actions.newSandbox() },
-      { key: "agents", words: "agents ai connect claude desktop code cursor revoke keys sandboxes", icon: <Bot size={16} />, title: "Go to Agents", sub: "What each AI app may use; connect Claude Desktop", run: actions.showAgents },
-      { key: "apps", words: "apps launch start program sign in login password code shortcut trading", icon: <AppWindow size={16} />, title: "Go to Apps", sub: "Programs that sign in with your secrets", run: actions.showApps },
-      { key: "allow", words: "allow egress limit send host network", icon: <Globe size={16} />, title: "Limit where a secret may be sent…", sub: "Type: allow NAME HOST", tag: "Change", run: () => setQ("allow ") },
-      { key: "new-secret", words: "add new secret create", icon: <Plus size={16} />, title: "Add a secret…", sub: shortcut("N"), tag: "Change", run: actions.newSecret },
+      { key: "new-secret", words: "add new secret create password", icon: <Plus size={16} />, title: "Add a secret…", sub: shortcut("N"), run: actions.newSecret },
       { key: "lock", words: "lock", icon: <Lock size={16} />, title: "Lock Keylo now", sub: shortcut("L"), run: actions.lock },
-      { key: "activity", words: "activity audit log history uses", icon: <Activity size={16} />, title: "Open Activity", sub: "Every use, by you, the CLI or an agent", run: actions.activity },
-      { key: "security", words: "security score passwords audit generator tools activity", icon: <ShieldCheck size={16} />, title: "Open Security", run: actions.security },
+      { key: "security", words: "security score passwords audit generator tools activity", icon: <ShieldCheck size={16} />, title: "Open Security", sub: "Your score and password checks", run: actions.security },
+      { key: "activity", words: "activity audit log history uses", icon: <Activity size={16} />, title: "Open Activity", sub: "Every use, by you, the command line or an agent", run: actions.activity },
       { key: "settings", words: "settings preferences keys access", icon: <Settings size={16} />, title: "Open Settings", run: actions.settings },
+      { key: "apps", words: "apps launch start program sign in login password code shortcut trading", icon: <AppWindow size={16} />, title: "Go to Apps", sub: "Programs that sign in with your secrets", run: actions.showApps },
+      { key: "agents", words: "agents ai connect claude desktop code cursor revoke keys sandboxes", icon: <Bot size={16} />, title: "Go to Agents", sub: "What each AI app may use", run: actions.showAgents },
+      { key: "new-sandbox", words: "sandbox new start run agent claude shell", icon: <Box size={16} />, title: "New sandbox…", sub: "Run an agent with only the secrets you pick", run: () => actions.newSandbox() },
+      { key: "allow", words: "allow egress limit send host network site", icon: <Globe size={16} />, title: "Limit where a secret may be sent…", sub: "Type allow, the secret's name, then the site", tag: "Asks first", run: () => setQ("allow ") },
     ];
     const matches = (c: { words: string; title: string }) => !first || c.words.includes(first) || c.title.toLowerCase().includes(first);
     out.push(...commands.filter(matches));
@@ -144,7 +146,7 @@ export default function CommandPalette({ secrets, actions, verifier, onClose }: 
                 <span>{it.title}</span>
                 {it.sub && <span className="muted small-text">{it.sub}</span>}
               </span>
-              {it.tag && <span className={`palette-tag${it.tag === "Change" ? " change" : ""}`}>{it.tag}</span>}
+              {it.tag && <span className={`palette-tag${it.tag === "Asks first" ? " change" : ""}`} title={it.tag === "Asks first" ? `Changes your vault, so it asks for ${verifier}` : undefined}>{it.tag}</span>}
             </li>
           ))}
           {items.length === 0 && <li className="palette-empty muted">Nothing matches. Try "allow", "sandbox" or a secret's name.</li>}
@@ -152,7 +154,6 @@ export default function CommandPalette({ secrets, actions, verifier, onClose }: 
         <footer className="palette-foot muted small-text">
           <span>↑↓ to choose · Enter to run</span>
           <span>Changes ask for {verifier}</span>
-          <span>Agents use MCP, not this</span>
         </footer>
       </div>
     </div>,

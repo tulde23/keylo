@@ -268,12 +268,11 @@ export default function SecretEditor(props: {
         <label className="form-row">
           <span>Name</span>
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="github-token" spellCheck={false} />
-          <small className="muted">
-            What agents and commands use to refer to it.
-            {name.trim() && (
-              <> Referenced as <code>{name.includes("/") ? name.trim() : category ? `${category}/${name.trim()}` : name.trim()}</code>.</>
-            )}
-          </small>
+          {name.trim() && (
+            <small className="muted">
+              Its full name: <code>{name.includes("/") ? name.trim() : category ? `${category}/${name.trim()}` : name.trim()}</code>
+            </small>
+          )}
         </label>
 
         {formFields.filter((f) => f.kind !== "Image").map((f) => {
@@ -284,7 +283,7 @@ export default function SecretEditor(props: {
             return (
               <div className={`form-row${dropping ? " file-drop-active" : ""}`} key={f.id}
                 onDragOver={(e) => { e.preventDefault(); setDropping(true); }} onDragLeave={() => setDropping(false)} onDrop={dropFile}>
-                <span>{f.label}<em className="muted"> · main value</em></span>
+                <span>{f.label}</span>
                 <div className="binary-value">
                   <span className="binary-summary">
                     <span className="chip">{file ? (file.binary ? "Binary file" : "Text file") : "Binary"}</span>
@@ -368,7 +367,7 @@ export default function SecretEditor(props: {
                 onDragLeave: () => setDropping(false),
                 onDrop: dropFile,
               } : {})}>
-              <span>{f.label}{f.main && <em className="muted"> · main value</em>}</span>
+              <span>{f.label}</span>
               <div className="input-group">
                 {isMultiline(f, value) ? (
                   // Hidden, it's masked like a password box (-webkit-text-security) but keeps its

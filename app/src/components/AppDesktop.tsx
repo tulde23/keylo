@@ -265,14 +265,40 @@ function AppPanel({ a, uses, log, secrets, verifier, onClose, onLaunch, onChange
 }
 
 /** The first visit: no apps yet. A few programs from this computer to start from. */
-export function AppsEmpty({ verifier, onPick, onBrowse }: {
+/** Programs that never sign in to anything: system tools, installers, runtimes and readme links. */
+const NOT_AN_APP = /\b(tools?|uninstall\w*|readme|help|manual|documentation|control panel|command prompt|powershell|terminal|7-zip|notepad|calculator|paint|setup|installer|updater?|redistributable|runtime|sdk|driver|debugger|console|character map|recovery|disk|defragment\w*|task manager|registry|odbc|services|event viewer|system|windows)\b/i;
+
+/**
+ * Apps most likely to need a sign-in first: ones you have a secret for (by name or website), then
+ * other programs, with system tools and installers last.
+ */
+function rankApps(apps: InstalledApp[], secretWords: Set<string>): InstalledApp[] {
+  const score = (a: InstalledApp) => {
+    const word = a.name.toLowerCase().split(/[^a-z0-9]+/).find((w) => w.length > 2) ?? "";
+    return (word && secretWords.has(word) ? 2 : 0) - (NOT_AN_APP.test(a.name) ? 2 : 0);
+  };
+  return [...apps].map((a, i) => ({ a, i, s: score(a) })).sort((x, y) => y.s - x.s || x.i - y.i).map((x) => x.a);
+}
+
+export function AppsEmpty({ verifier, onPick, onBrowse, secrets = [] }: {
   verifier: string;
   onPick: (a: InstalledApp) => void;
   onBrowse: () => void;
+  /** Your secrets: an app named like one of them comes first. */
+  secrets?: Secret[];
 }) {
   const [installed, setInstalled] = useState<InstalledApp[] | null>(null);
   useEffect(() => { api.installedApps().then(setInstalled).catch(() => setInstalled([])); }, []);
-  const some = useMemo(() => (installed ?? []).slice(0, 7), [installed]);
+  const secretWords = useMemo(() => {
+    const words = new Set<string>();
+    for (const s of secrets) {
+      for (const text of [s.name, s.fields?.url ?? ""]) {
+        for (const w of text.toLowerCase().split(/[^a-z0-9]+/)) if (w.length > 2 && !["www", "com", "app", "login"].includes(w)) words.add(w);
+      }
+    }
+    return words;
+  }, [secrets]);
+  const some = useMemo(() => rankApps(installed ?? [], secretWords).slice(0, 7), [installed, secretWords]);
   return (
     <div className="apps-empty">
       <div className="apps-empty-intro">

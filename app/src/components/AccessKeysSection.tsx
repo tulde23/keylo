@@ -20,6 +20,9 @@ export default function AccessKeysSection({ keys, claude, platform, verifierName
   const own = keys.filter((k) => !isTemporary(k));
   const temporary = keys.filter(isTemporary);
   const claudeOk = !!(claude?.registered && claude.keyName && claude.pointsAt);
+  // Claude Code set up for another Keylo (another install, or a test copy) with a key this vault
+  // doesn't have: not a problem with this vault, so no warning.
+  const claudeElsewhere = !!(claude?.registered && !claude.keyName && !claude.pointsAt);
 
   return (
     <>
@@ -32,14 +35,16 @@ export default function AccessKeysSection({ keys, claude, platform, verifierName
               Agents never see the values, and they never reach secrets set to Keylo app only.
             </p>
           </div>
-          <button className="button primary" onClick={onNew}><Plus size={16} /> New key</button>
+          {own.length > 0 && <button className="button primary" onClick={onNew}><Plus size={16} /> New key</button>}
         </div>
-        {claude && (
-          <div className={`status-strip ${claudeOk ? "ok" : "warn"}`}>
-            {claudeOk ? <CheckCircle2 size={16} aria-hidden /> : <AlertTriangle size={16} aria-hidden />}
+        {claude && claude.registered && (
+          <div className={`status-strip ${claudeOk || claudeElsewhere ? "ok" : "warn"}`}>
+            {claudeOk || claudeElsewhere ? <CheckCircle2 size={16} aria-hidden /> : <AlertTriangle size={16} aria-hidden />}
             <span>
-              <strong>Claude Code:</strong> {claude.summary}{claude.keyCovers && ` (${claude.keyCovers}, run only)`}.
-              {!claudeOk && " Create a key and choose Add to Claude Code."}
+              {claudeElsewhere
+                ? <><strong>Claude Code</strong> is set up for another Keylo install, not this one.</>
+                : <><strong>Claude Code:</strong> {claude.summary}{claude.keyCovers && ` (${claude.keyCovers}, run only)`}.</>}
+              {!claudeOk && !claudeElsewhere && " Create a key and choose Add to Claude Code."}
             </span>
             {onOpenAgents && <button className="button small" onClick={onOpenAgents}>Open Agents</button>}
           </div>

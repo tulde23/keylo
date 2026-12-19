@@ -62,10 +62,9 @@ export default function PasswordReview({ leaks, onLeaks, health, checking, onChe
       </div>
       <label className="switch-row card pw-leaks">
         <span className="switch-text">
-          <strong>Look for leaked passwords too</strong>
+          <strong>Look for leaked passwords too <InfoTip topic="security.leaks" /></strong>
           <span className="muted small-text">
-            Asks Have I Been Pwned, a free service, if a password is in a known data breach. Keylo never sends your passwords,
-            usernames or sites: only the first 5 of 40 characters of each password's hash. The service sees those and your IP address.
+            Checks known data breaches. Your passwords never leave this device.
             {health && leaks && !health.leaksChecked ? " Choose Check again to look now." : ""}
           </span>
         </span>
