@@ -264,10 +264,10 @@ export function IconButton({ name, onPress, label, color, testID, size, disabled
  * The top of every bottom sheet, one way everywhere: its title on the left and an X on the right that
  * closes it (Back, and a tap above the sheet, close it too). No grabber: these sheets don't drag.
  */
-export function SheetHeader({ title, onClose, right }: { title: string; onClose: () => void; right?: React.ReactNode }) {
+export function SheetHeader({ title, onClose, right, style }: { title: string; onClose: () => void; right?: React.ReactNode; style?: ViewStyle }) {
   const t = useTheme();
   return (
-    <View style={styles.sheetHeader}>
+    <View style={[styles.sheetHeader, style]}>
       <Text style={{ flex: 1, color: t.text, fontSize: 18, fontWeight: '600' }} accessibilityRole="header" numberOfLines={2}>{title}</Text>
       {right}
       <IconButton name="close" label="Close" color={t.muted} onPress={onClose} />
@@ -457,5 +457,5 @@ const styles = StyleSheet.create({
   buttonText: { fontSize: 16, fontWeight: '600' },
   textButton: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 14, borderRadius: 9, borderWidth: StyleSheet.hairlineWidth },
   iconButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  sheetHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 20, paddingRight: 8, paddingTop: 8, minHeight: 56 },
+  sheetHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 4, paddingTop: 8, minHeight: 56 },
 });
