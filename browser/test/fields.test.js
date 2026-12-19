@@ -48,4 +48,14 @@ assert.equal(f.strength(55), "Fair");
 assert.equal(f.strength(20), "Weak");
 assert.equal(f.color("Northwind"), f.color("Northwind"));
 
-console.log(`fields: ${cases.length + 9} checks passed`);
+// The strength bar fills with the strength.
+assert.equal(f.strengthLevel("Very strong"), 1);
+assert.equal(f.strengthLevel("Weak"), 0.25);
+
+// Paths read as a name and a folder; the path itself never shows on its own.
+assert.deepEqual(f.nameParts("Work/github.com"), { leaf: "github.com", folder: "Work" });
+assert.deepEqual(f.nameParts("Passkeys/sub/site.example"), { leaf: "site.example", folder: "Passkeys/sub" });
+assert.deepEqual(f.nameParts("localhost"), { leaf: "localhost", folder: "" });
+assert.deepEqual(f.nameParts(""), { leaf: "", folder: "" });
+
+console.log(`fields: ${cases.length + 15} checks passed`);
