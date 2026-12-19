@@ -125,12 +125,12 @@ type Score = { current: number; with: number; without: number };
 
 /** What setting, changing or removing the passphrase does to the security score. */
 function impactText(mode: "set" | "change" | "remove", score: Score, helloOn: boolean, verifier: string): string {
-  if (mode === "change") return `Your security score stays at ${score.current}.`;
+  if (mode === "change") return `Your setup score stays at ${score.current}.`;
   if (mode === "set") {
-    return score.with > score.current ? `Your security score goes from ${score.current} to ${score.with}.` : `Your security score stays at ${score.current}.`;
+    return score.with > score.current ? `Your setup score goes from ${score.current} to ${score.with}.` : `Your setup score stays at ${score.current}.`;
   }
   const hello = helloOn ? ` Unlocking with ${verifier} turns off too, since it needs the passphrase.` : "";
-  return score.without < score.current ? `Your security score drops from ${score.current} to ${score.without}.${hello}` : `Your security score stays at ${score.current}.${hello}`;
+  return score.without < score.current ? `Your setup score drops from ${score.current} to ${score.without}.${hello}` : `Your setup score stays at ${score.current}.${hello}`;
 }
 
 function ScoreImpact({ score, has, helloOn, verifier }: { score: Score; has: boolean; helloOn: boolean; verifier: string }) {
@@ -141,12 +141,12 @@ function ScoreImpact({ score, has, helloOn, verifier }: { score: Score; has: boo
       <span className="score-impact-number">{score.current}</span>
       {has ? (
         loss > 0
-          ? <>Your security score is {score.current}. Removing the passphrase drops it to <b>{score.without}</b>{helloOn ? ` and turns off unlocking with ${verifier}` : ""}. Changing it keeps the score the same.</>
-          : <>Your security score is {score.current}. Changing or removing the passphrase doesn't change it.</>
+          ? <>Your setup score is {score.current}. Removing the passphrase drops it to <b>{score.without}</b>{helloOn ? ` and turns off unlocking with ${verifier}` : ""}. Changing it keeps the score the same.</>
+          : <>Your setup score is {score.current}. Changing or removing the passphrase doesn't change it.</>
       ) : (
         gain > 0
-          ? <>Your security score is {score.current}. Setting a passphrase raises it to <b>{score.with}</b> (+{gain}).</>
-          : <>Your security score is {score.current}.</>
+          ? <>Your setup score is {score.current}. Setting a passphrase raises it to <b>{score.with}</b> (+{gain}).</>
+          : <>Your setup score is {score.current}.</>
       )}
     </p>
   );

@@ -86,7 +86,7 @@ export default function CommandPalette({ secrets, actions, verifier, onClose }: 
     const commands: (Item & { words: string })[] = [
       { key: "new-secret", words: "add new secret create password", icon: <Plus size={16} />, title: "Add a secret…", sub: shortcut("N"), run: actions.newSecret },
       { key: "lock", words: "lock", icon: <Lock size={16} />, title: "Lock Keylo now", sub: shortcut("L"), run: actions.lock },
-      { key: "security", words: "security score passwords audit generator tools activity", icon: <ShieldCheck size={16} />, title: "Open Security", sub: "Your score and password checks", run: actions.security },
+      { key: "security", words: "security score passwords audit generator tools activity", icon: <ShieldCheck size={16} />, title: "Open Security", sub: "Your setup score and password checks", run: actions.security },
       { key: "activity", words: "activity audit log history uses", icon: <Activity size={16} />, title: "Open Activity", sub: "Every use, by you, the command line or an agent", run: actions.activity },
       { key: "settings", words: "settings preferences keys access", icon: <Settings size={16} />, title: "Open Settings", run: actions.settings },
       { key: "apps", words: "apps launch start program sign in login password code shortcut trading", icon: <AppWindow size={16} />, title: "Go to Apps", sub: "Programs that sign in with your secrets", run: actions.showApps },
