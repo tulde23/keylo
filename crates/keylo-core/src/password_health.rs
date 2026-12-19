@@ -365,7 +365,7 @@ mod tests {
     fn card_and_bank_numbers_are_not_rated() {
         let dir = testing::setup();
         let store = SecretStore::new(Some(&dir), Some(&testing::prefix()));
-        let types = SecretTypeCatalog::in_dir(&store.data_dir());
+        let types = SecretTypeCatalog::in_dir(store.data_dir());
         let card = types.find(Some("credit_card")).unwrap().unwrap();
         let fields: BTreeMap<String, String> =
             [("number", "4111111111111111"), ("cvv", "123"), ("pin", "1234")].into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
