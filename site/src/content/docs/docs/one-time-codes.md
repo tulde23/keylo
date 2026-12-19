@@ -66,13 +66,14 @@ For those accounts, the better choices, best first:
 
 [Doctor](/docs/doctor/#2fa-codes-next-to-passwords) lists important logins that keep their code next
 to their password. A login that already has a passkey for its site isn't listed. On your phone,
-**Settings → Check passwords** lists them too.
+**Settings → Passwords** lists them too.
 
 ### Remove a code
 
 - **App:** in Doctor, choose **Remove the code from Keylo**. Keylo reminds you to set up the other app
   first.
-- **Mobile:** in **Check passwords**, tap the login under **2FA code next to the password**.
+- **Mobile:** in **Settings → Passwords**, tap **Remove** beside the login under **One-time code next
+  to the password**.
 - **Terminal:** `keylo otp github --remove`.
 
 The password, website and everything else stay. Earlier copies of the code in the login's history go

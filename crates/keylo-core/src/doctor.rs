@@ -140,8 +140,8 @@ pub struct Group {
     pub kind: Kind,
     pub section: String,
     pub members: Vec<Member>,
-    /// The suggested one to keep: the link for a link copy, else the one with the most rules, then the
-    /// most used, then the most recently used, then the most recently changed.
+    /// The suggested one to keep: the link for a link copy, else one whose name doesn't say it's a copy
+    /// ([`named_like_a_copy`]), then the one with the most rules, then the most used, then the most recently used, then the most recently changed.
     pub keeper: String,
     /// One line: why they matched.
     pub why: String,
@@ -517,8 +517,11 @@ fn build_group(
         .iter()
         .max_by(|a, b| {
             let link = |m: &Member| kind == Kind::LinkCopy && m.linked;
+            // A name that says it's a copy ("wifi-guest-copy", "netflix (2)") goes, the original stays.
+            let original = |m: &Member| !named_like_a_copy(&m.name);
             link(a)
                 .cmp(&link(b))
+                .then(original(a).cmp(&original(b)))
                 .then(a.rules.cmp(&b.rules))
                 .then(a.uses.cmp(&b.uses))
                 .then(a.last_used.cmp(&b.last_used))
@@ -1186,6 +1189,15 @@ impl Matcher {
 
 pub mod websites;
 pub use websites::{add_website, add_websites, no_website, NoWebsite};
+
+/// Whether a secret's name says it's a copy of another: its last part ends in "copy" ("wifi-guest-copy",
+/// "Netflix copy", "copy of netflix"), "(conflict …)", or a number in brackets ("netflix (2)").
+pub fn named_like_a_copy(name: &str) -> bool {
+    let leaf = name.rsplit('/').next().unwrap_or(name).trim().to_lowercase();
+    let words: Vec<&str> = leaf.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let numbered = leaf.ends_with(')') && leaf.rfind('(').is_some_and(|i| leaf[i + 1..leaf.len() - 1].chars().all(|c| c.is_ascii_digit()) && i + 2 < leaf.len());
+    words.last().is_some_and(|w| *w == "copy") || words.first().is_some_and(|w| *w == "copy") && words.get(1) == Some(&"of") || leaf.contains("(conflict") || numbered
+}
 
 #[cfg(test)]
 mod tests;

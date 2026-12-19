@@ -30,7 +30,7 @@ export const HELP = {
     doc: 'mobile-app#back-up-and-restore',
   },
   Health: {
-    title: 'Check passwords',
+    title: 'Passwords',
     text: 'Finds passwords that are easy to guess, used in more than one place, or not changed in a year, logins without a one-time code, and logins with no website, which AutoFill never offers. The check runs on this device.',
     doc: 'mobile-app#check-your-passwords',
   },
@@ -53,6 +53,21 @@ export const HELP = {
     title: 'Rule changes',
     text: 'Another device made the rules for a secret or folder looser. Keylo keeps the stricter rules here until you review the change.',
     doc: 'mobile-app#review-rule-changes-from-your-other-devices',
+  },
+  Doctor: {
+    title: 'Doctor',
+    text: 'Finds secrets saved twice, old copies and look-alikes, and helps you keep one of each. Nothing changes until you choose.',
+    doc: 'mobile-app#clean-up-duplicates',
+  },
+  Folders: {
+    title: 'Folders',
+    text: 'Make, rename, move and delete folders. Tap a folder to open it; the pencil changes its name, icon, color and pin.',
+    doc: 'mobile-app#folders',
+  },
+  Panic: {
+    title: 'Panic button',
+    text: 'Think an account, a device or your vault was exposed? Say what, and Keylo lists the passwords to change, most important first. Check each one off as you go.',
+    doc: 'panic-button',
   },
   Types: {
     title: 'Secret types',

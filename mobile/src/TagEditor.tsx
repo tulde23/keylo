@@ -35,10 +35,10 @@ export default function TagEditor({ tags, onSave, onOpen }: {
       <View style={styles.tags}>
         {tags.map((tag) => (
           <View key={tag} style={[styles.tag, { backgroundColor: t.accentSoft }]}>
-            <Pressable accessibilityRole="button" accessibilityLabel={`Show secrets tagged ${tag}`} onPress={() => onOpen(tag)} hitSlop={4}>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Show secrets tagged ${tag}`} onPress={() => onOpen(tag)} hitSlop={{ top: 10, bottom: 10, left: 6 }}>
               <Text style={[styles.tagText, { color: t.accent }]}>#{tag}</Text>
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={`Remove the tag ${tag}`} hitSlop={8}
+            <Pressable accessibilityRole="button" accessibilityLabel={`Remove the tag ${tag}`} hitSlop={{ top: 10, bottom: 10, left: 4, right: 10 }}
               onPress={() => void onSave(tags.filter((x) => x !== tag))} style={styles.tagX}>
               <Icon name="close" size={13} color={t.muted} />
             </Pressable>
@@ -72,9 +72,9 @@ export default function TagEditor({ tags, onSave, onOpen }: {
 
 const styles = StyleSheet.create({
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  tag: { flexDirection: 'row', alignItems: 'center', borderRadius: 14, paddingLeft: 10, paddingRight: 4, paddingVertical: 4 },
+  tag: { flexDirection: 'row', alignItems: 'center', borderRadius: 16, paddingLeft: 12, paddingRight: 4, paddingVertical: 4, minHeight: 32 },
   tagText: { fontSize: 13, fontWeight: '600' },
-  tagX: { marginLeft: 4, width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  input: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, height: 42, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth },
-  inputText: { flex: 1, fontSize: 15, paddingVertical: 0 },
+  tagX: { marginLeft: 4, width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  input: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, minHeight: 44, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth },
+  inputText: { flex: 1, minWidth: 0, fontSize: 15, paddingVertical: 8 },
 });

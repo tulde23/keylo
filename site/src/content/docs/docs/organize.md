@@ -16,7 +16,7 @@ in the list. See [Folders](/docs/desktop-app/#folders).
 When you delete a folder, you can keep what's inside: its secrets and subfolders move up one level,
 into the folder above. Or delete everything in it.
 
-On your phone or tablet, open a folder from **Folders**, tap **Edit folder**, then **Icon and
+On your phone or tablet, open a folder from **Folders**, tap **Folder settings**, then **Icon and
 color**. See [Icons and colors](/docs/mobile-app/#icons-and-colors).
 
 ## Icons

@@ -35,6 +35,15 @@ const SessionContext = createContext<Session | undefined>(undefined);
  * which shares this JS runtime and this vault with the app: it locks (or not) on its own way out, and
  * its AppState events are the whole app's.
  */
+/** Locked with Lock now (not by time running out): the lock screen then waits for a tap on Unlock
+ *  instead of asking at once. Read once by the lock screen. */
+let lockedByHand = false;
+export function takeLockedByHand(): boolean {
+  const was = lockedByHand;
+  lockedByHand = false;
+  return was;
+}
+
 export function SessionProvider({ children, autoLock = true }: { children: React.ReactNode; autoLock?: boolean }) {
   const [unlocked, setUnlocked] = useState(() => getVault().status().unlocked);
   const [revision, setRevision] = useState(0);
@@ -50,10 +59,15 @@ export function SessionProvider({ children, autoLock = true }: { children: React
     setSettings((cur) => (cur.theme === next.theme ? cur : { ...cur, theme: next.theme }));
   }), []);
 
-  const lock = useCallback(() => {
+  const autoLock_ = useCallback(() => {
     lockVault();
     setUnlocked(false);
   }, []);
+  // What screens call (Lock now, or a lock found while using it): on screen, so it was done by hand.
+  const lock = useCallback(() => {
+    lockedByHand = AppState.currentState === 'active';
+    autoLock_();
+  }, [autoLock_]);
 
   // The lock time ran out while Keylo was away: drop the key now, not when it's next opened. (The
   // native side fires this from a timer or alarm, or on iPhone just before iOS suspends the app.)
@@ -61,9 +75,9 @@ export function SessionProvider({ children, autoLock = true }: { children: React
     if (!autoLock) return;
     return onBackgroundLockDue(() => {
       if (AppState.currentState === 'active') return;
-      if (getVault().status().unlocked) lock();
+      if (getVault().status().unlocked) autoLock_();
     });
-  }, [autoLock, lock]);
+  }, [autoLock, autoLock_]);
 
   useEffect(() => {
     if (!autoLock) return;
@@ -73,7 +87,7 @@ export function SessionProvider({ children, autoLock = true }: { children: React
       if (state === 'background') {
         leftAt.current ??= Date.now();
         markUsed();
-        if (settings.lockAfterSeconds === 0) lock();
+        if (settings.lockAfterSeconds === 0) autoLock_();
         else scheduleBackgroundLock(settings.lockAfterSeconds);
       } else if (state === 'active') {
         cancelBackgroundLock();
@@ -87,7 +101,7 @@ export function SessionProvider({ children, autoLock = true }: { children: React
           setUnlocked(true);
           return;
         }
-        if (away >= 0 && getVault().status().unlocked && away >= settings.lockAfterSeconds * 1000) lock();
+        if (away >= 0 && getVault().status().unlocked && away >= settings.lockAfterSeconds * 1000) autoLock_();
         // The vault is shared with the autofill fill screen, which may have locked it, or left it
         // unlocked while this showed the lock screen. Agree with it, never by unlocking.
         setUnlocked((shown) => {
@@ -99,7 +113,7 @@ export function SessionProvider({ children, autoLock = true }: { children: React
       }
     });
     return () => sub.remove();
-  }, [autoLock, lock, settings.lockAfterSeconds]);
+  }, [autoLock, autoLock_, settings.lockAfterSeconds]);
 
   const value = useMemo<Session>(
     () => ({

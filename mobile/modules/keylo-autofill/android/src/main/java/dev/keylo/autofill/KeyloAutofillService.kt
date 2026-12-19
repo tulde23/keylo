@@ -72,12 +72,15 @@ class KeyloAutofillService : AutofillService() {
     // which asks it's the person, and answers with the login as a Dataset that Android fills at once.
     // (Locking the whole response instead would need a new FillResponse back, and another tap.)
     val matches = AutofillIndex.matches(this, form.webDomain, form.packageName, cert)
+    // Titles that two logins share ("github" in two folders): those say which folder each is in.
+    val shared = matches.groupingBy { it.login.title.lowercase() }.eachCount().filterValues { it > 1 }.keys
     for (m in matches) {
-      // As Chrome shows a saved password: the username first, then which login it is.
+      // The login's name first, so two logins for one account can be told apart; the username under it.
       val user = m.login.username?.takeIf { it.isNotBlank() }
-      val title = user ?: m.login.title
+      val folder = m.login.name.substringBeforeLast('/', "").takeIf { it.isNotBlank() && m.login.title.lowercase() in shared }
+      val title = if (folder != null) "${m.login.title} ($folder)" else m.login.title
       // A guess from the package name: any app can take one, so it says so.
-      val sub = if (m.possible) "Possible match: ${m.login.title}" else if (user != null) m.login.title else null
+      val sub = if (m.possible) listOfNotNull("Possible match", user).joinToString(" · ") else user
       response.addDataset(locked(form.ids.toList(), title, sub, AutofillActivity.fillIntent(this, form, m.login.name, cert)))
     }
     val other = if (matches.isEmpty()) "Fill with Keylo" else "Another login from Keylo"

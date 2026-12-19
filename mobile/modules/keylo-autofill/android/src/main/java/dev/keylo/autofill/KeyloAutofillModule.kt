@@ -71,6 +71,16 @@ class KeyloAutofillModule : Module() {
     Function("isEnabled") { manager?.hasEnabledAutofillServices() == true }
 
     /**
+     * Ends the autofill session on Keylo's own screen without saving, so Android's autofill service
+     * (Google's, say) never offers to save a password typed into Keylo's editor. True when it ran.
+     */
+    Function("cancelSession") {
+      val m = appContext.currentActivity?.getSystemService(AutofillManager::class.java) ?: return@Function false
+      m.cancel()
+      true
+    }
+
+    /**
      * Opens Android's screen to choose Keylo as the autofill service. False if the phone has none.
      *
      * The picker must be started for a result: it checks the calling package against the one in

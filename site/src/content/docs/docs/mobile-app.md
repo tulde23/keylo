@@ -36,31 +36,35 @@ Updates arrive through Google Play and TestFlight like any other app.
 Your phone or tablet needs a screen lock (a PIN, pattern, password or passcode). Keylo keeps its key behind it,
 so it won't open without one. If you don't have one, Keylo shows you how to set it up.
 
-Then a short setup asks four things. Skip any of them; they're all in **Settings** later, and
+Then a short setup asks four things. Tap **Not now** to skip a step, or **Back** (or Android's Back)
+to return to the one before. **Finish later** leaves setup: everything is in **Settings**, and
 **Settings → Set up Keylo again** runs it again.
 
-- **Unlock with a touch.** Keylo unlocks with your fingerprint or face whenever the phone has one set
-  up, and with your screen lock otherwise. If there's none yet, this step shows you where to add it.
+- **Unlock with your fingerprint or face** (Face ID or Touch ID on iPhone and iPad). Keylo unlocks with
+  it whenever your device has one set up, and with your screen lock otherwise. If there's none yet,
+  this step shows you where to add it.
 - **How careful should Keylo be?** Relaxed or Balanced: when Keylo locks and when a copied
   password is cleared. Careful and Paranoid are in Settings. See [Security profile](/docs/security-profile/#on-your-phone).
 - **Fill passwords in other apps.** Opens the phone's AutoFill setting so you can choose Keylo, and
   shows when it's on. On Android, if Chrome still uses Google's password manager, setup asks you to
   change one setting in Chrome too.
 - **Where are your passwords now?** In Keylo on your computer ([sync](/docs/sync/)), in another
-  password manager ([import](#import-from-another-password-manager)), or nowhere yet (add your first
-  one). It also reminds you to make a [backup](#back-up-and-restore): nobody can recover a lost vault.
+  password manager ([import](#import-from-another-password-manager), straight from the app or from a
+  file), or nowhere yet (add your first one). It also reminds you to make a [backup](#back-up-and-restore): nobody can recover a lost vault.
 
 ## What you can do
 
-- **Add secrets** with **+**. Pick a type (Login, API key, Credit card and the rest), a name, a
+- **Add secrets** with **+** (in an empty vault, tap **Add your first secret**). Pick a type (Login, API key, Credit card and the rest), a name, a
   folder, the fields and notes. Tap **Folder** to choose one from your folder tree, or type a new
   name like `work/billing` to make it.
 - **Make a strong password**: under a password field, tap **Make a strong one**. Choose a random
-  password (with or without symbols) or a passphrase of words, and how long. Tap the preview for
-  another.
+  password (with or without symbols) or a passphrase of words, and how long. Tap the dice for
+  another. To make one without saving a secret, go to **Settings → Password generator**.
 - **Search** names, folders, websites, usernames and other non-secret fields from the box at the top.
   Values are never searched. Folders that match show first: tap one to open it. Search is forgiving,
-  the same as on your computer: see [Search](/docs/concepts/#search).
+  the same as on your computer: see [Search](/docs/concepts/#search). One or two letters match only
+  names and fields that contain them. A match that's spelled a little differently says
+  **similar spelling**.
 - **Browse folders** with **Folders**. A panel opens from the bottom with all your folders and how many
   secrets each holds. Type in its box to filter them. Tap the **×** on the folder button to see
   everything again.
@@ -79,7 +83,8 @@ Then a short setup asks four things. Skip any of them; they're all in **Settings
   [Tags](/docs/organize/#tags).
 - **Pinned and recent**: open a secret and tap the pin at the top to keep it at the top of your list.
   The secrets you opened last show under **Recent**. Both are kept on this device only.
-- **Open a secret** to see its fields. Secret fields stay hidden until you choose **Reveal**.
+- **Open a secret** to see its fields. Secret fields stay hidden until you choose **Reveal**. A
+  website has **Open** beside **Copy**.
 - **Copy** a field. A copied password or code is removed from the clipboard after 30 seconds, if
   it's still there, and never goes to your other devices.
 - **One-time codes**: a login with a one-time code shows the current code and a countdown.
@@ -88,13 +93,17 @@ Then a short setup asks four things. Skip any of them; they're all in **Settings
   history**: each earlier password with when it was replaced. They stay hidden until you tap
   **Reveal**, and you can copy one like any password.
 - **ID photos**: an Identity shows its photos (a driver's license front and back, a passport, a Social
-  Security card) as cards. Tap **Show** to see them. To add one, edit the secret and tap a photo card:
+  Security card) as cards. Tap **Show** to see them, then tap a photo to see it full screen: pinch or
+  double-tap to zoom. To add one, edit the secret and tap a photo card:
   take a photo with the camera or choose one from your photos. Tap **Change** to replace or remove it.
   Photos are shrunk to a size that's easy to read and quick to sync.
-- **App only**: open a secret and turn **Keylo app only** on or off under **Who can use it**. Keylo
-  asks for your fingerprint, face or screen lock first. You still open and copy an app-only secret
+- **App only**: when your vault syncs with a computer, open a secret and turn **Keylo app only** on or
+  off under **Who can use it**. Keylo asks for your fingerprint, face or screen lock first. You still open and copy an app-only secret
   here as usual. See [App only](/docs/app-only/).
-- **Edit** or **Delete** a secret.
+- **Edit** or **Delete** a secret. When you edit, a saved password stays as it is unless you type a
+  new one. Tap **Show current** to see it.
+- **Lock** Keylo at any time with the lock at the top of your list, or **Lock now** at the top of
+  **Settings**. Keylo then waits for you to tap **Unlock**.
 
 ## On a tablet
 
@@ -122,7 +131,7 @@ uses the phone layout.
 ### Folders
 
 **Folders** shows the folder you picked on the left, with the folders and secrets inside it. Tap a
-secret to see it on the right. Tap **Edit folder**, or the **›** beside a folder, to open its panel:
+secret to see it on the right. Tap **Folder settings**, or the pencil beside a folder, to open its panel:
 
 - **Rename** it, or **Move to…** another folder.
 - **Icon and color**: pick its look. Folders inside it use the same look until you give them their own.
@@ -139,15 +148,15 @@ secret to see it on the right. Tap **Edit folder**, or the **›** beside a fold
   renaming, as on your computer. See [Doctor](/docs/doctor/#combine-rename-or-leave-them).
 - **Activity**: every use and change, with search, filters, a chart of the last days, and a timeline
   you can group by day, secret or who. See [Activity](#activity).
-- **Tools**: make a random password or a passphrase, pick its length, and copy it.
+- **Password generator**: make a random password or a passphrase, pick its length, and copy it.
 - **Panic button**: when something was exposed, the passwords to change, most important first. See
-  [Panic button](/docs/panic-button/#on-a-tablet).
+  [Panic button](/docs/panic-button/#on-a-phone-or-tablet).
 
 ### Settings
 
 **Settings** lists its sections on the left, in the same order as on your computer: **Security
 profile**, **Unlock & locking**, **Appearance**, **Secret types**, **Autofill**, **Sync**, **Backup &
-import** and **About**.
+import** and **Feedback & about**.
 
 - **Security profile** shows the four levels side by side and a table of what the chosen one sets.
   Tap **Fine-tune** to change a setting yourself. See [Security profile](/docs/security-profile/#on-your-phone).
@@ -159,12 +168,12 @@ Secrets show the same icons and colors as on your computer: a secret's own, or e
 (see [Organize your vault](/docs/organize/)), or else its type's.
 
 - **A secret**: open it and tap its icon, or **Icon and color**.
-- **A folder**: open the folder from **Folders**, tap **Edit folder**, then **Icon and color**.
+- **A folder**: open the folder from **Folders**, tap **Folder settings**, then **Icon and color**.
   Folders inside it use the same look until you give them their own.
 - **A type**: see [Secret types](#secret-types).
 
-Pick an icon and a color, or **Default** to show the folder's or type's again. Or use your own
-picture, as on your computer:
+Pick an icon and a color, or **Default** to show the folder's or type's again, then tap **Save** at
+the top. Or use your own picture, as on your computer:
 
 - **Choose a picture** from your photos, and crop it square.
 - **Use the website's icon**: for a secret with a web address, or a folder whose secrets have one.
@@ -196,17 +205,18 @@ Keylo can fill sign-in forms in other apps and in your browser.
 
 ### On Android
 
-1. Open **Settings → Fill passwords in other apps** (or tap **Choose Keylo** during setup). Android
+1. Open **Settings → Autofill → Fill passwords in other apps** (or tap **Choose Keylo** during setup). Android
    asks which autofill service to use.
 2. Choose **Keylo**. If Android opens its Settings app instead, find **Autofill service** (under
    **Passwords** or **System**, depending on your phone) and choose Keylo there.
 3. If you use Chrome: Chrome fills with Google's password manager until you tell it otherwise, even
-   with Keylo chosen in Android. Tap **Use Keylo in Chrome** in Keylo's Settings (or **Open Chrome
+   with Keylo chosen in Android. Tap **Use Keylo in Chrome** in **Settings → Autofill** (or **Open Chrome
    settings** during setup), then choose **Autofill using another service**. Or, in Chrome, open
    **Settings → Autofill services**.
 
 Then, when you tap a username or password field, the logins saved for that website or app show
-under it: the username, with the login's name below. On a keyboard that shows suggestions (like
+under it: the login's name, with the username below. When two logins have the same name, the
+folder shows too. On a keyboard that shows suggestions (like
 Gboard on Android 11 and later), they show in the keyboard's suggestion strip instead. Tap one: Keylo
 fills it. To use another login, tap **Fill with Keylo** (or **Another login from Keylo**)
 and search. Keylo remembers your choice for that site or app next time. A login saved for
@@ -246,7 +256,10 @@ saved for one is offered on the others too, below logins saved for that site.
 - To show logins by name before you unlock, Keylo keeps their names, usernames and websites on this
   phone, encrypted with a key from the phone's secure hardware. It never keeps passwords there, and
   leaves out [app-only](/docs/app-only/) secrets: those show only after you unlock.
-  To turn this off, open **Settings → Suggest before unlocking**. Then only **Fill with Keylo** shows.
+  To turn this off, open **Settings → Autofill** and turn off **Suggest before unlocking**. Then only
+  **Fill with Keylo** shows.
+- When Keylo is locked, its fill screen says so and names the site. Confirm it's you to see your
+  logins for it.
 - After you sign in somewhere new, Android may offer to **save** the login to Keylo (Android 9 and
   later). You can name it and choose a folder. A login from an `http://` page, like your router's,
   is saved with `http://`, so it's offered there again. Android doesn't tell apps the page's port,
@@ -263,7 +276,8 @@ saved for one is offered on the others too, below logins saved for that site.
   one-time code, or are named like one and take 6 to 8 characters.
 - When nothing is saved for the site or app, Keylo's list shows the logins closest to it by name
   instead of an empty list. Pick one on a website and Keylo offers to save that website to the login,
-  so it shows up right under the form next time.
+  so it shows up right under the form next time. Or tap **New login for** the site: give it a name and
+  username, keep the strong password Keylo made (or make another), and tap **Save and fill**.
 - In Chrome, choose **Autofill using another service** in Chrome's settings, so Chrome lets Keylo
   fill (step 3 above).
 
@@ -322,13 +336,15 @@ you don't know can't read your name, email and address from the suggestions.
   on this phone.
 - Its **Private notes** are never filled.
 - Profiles in an [app-only](/docs/app-only/) folder aren't offered.
-- **Settings → Suggest before unlocking** turns this off, along with the logins shown by name.
+- **Suggest before unlocking** in **Settings → Autofill** turns this off, along with the logins shown
+  by name.
 - Only on Android for now. The iPhone fills logins only.
 
 ### On iPhone and iPad
 
-1. Open the Settings app, then **General → AutoFill & Passwords**. In Keylo, **Settings → Fill
-   passwords in other apps** takes you there.
+1. Open the Settings app, then **General → AutoFill & Passwords** (on iOS 17, **Passwords →
+   Password Options**). In Keylo, **Settings → Autofill → Fill passwords in other apps** takes you
+   there.
 2. Turn on **Keylo**.
 
 Then, when you tap a sign-in field in an app or in Safari, your logins for that website show above
@@ -351,7 +367,8 @@ Keylo fills it. To use another login, tap the key above the keyboard, choose **K
 - Only **Login** and **Password** secrets are offered.
 - To show your logins above the keyboard, Keylo gives iOS each login's username and website. It
   never gives iOS a password, and leaves out [app-only](/docs/app-only/) secrets. To turn this off,
-  open **Settings → Suggest before unlocking**. Then choose Keylo from the key each time.
+  open **Settings → Autofill** and turn off **Suggest before unlocking**. Then choose Keylo from the
+  key each time.
 - The iPhone doesn't let other apps save new logins as you sign in. Add them in Keylo.
 - Apple Pay works the same with Keylo turned on: it doesn't go through AutoFill. Safari keeps
   filling the cards it saved, since Keylo fills cards on Android only for now.
@@ -362,7 +379,7 @@ Keylo fills it. To use another login, tap the key above the keyboard, choose **K
 If you know you have a login but Keylo doesn't offer it:
 
 - **It has no website.** Autofill matches by website, so a login saved without one is never
-  offered. **Settings → Check passwords** lists these and suggests a website from the name, like
+  offered. **Settings → Passwords** lists these and suggests a website from the name, like
   `chase.com` for "Chase". Tap **Add suggested websites** to add them all at once. On your computer,
   [Doctor](/docs/doctor/#logins-with-no-website) does the same.
 - **It's saved for another address.** Edit the login and tap **Add another website**, or pick it from
@@ -438,19 +455,29 @@ or code back. Assistants can't read your secrets.
 
 ## Check your passwords
 
-**Settings → Check passwords** (on a tablet, **Security → Passwords**) looks for weak passwords, passwords you use for more than one secret,
-passwords you haven't changed in over a year, and logins that don't have a
-[one-time code](/docs/one-time-codes/). It also lists secrets you haven't used in over a year, in case
-you no longer need them. Under **2FA code next to the password**, it lists important accounts, such as
-email and banks, whose code is in the same login as the password. Tap one to remove the code, after
-you've set it up in an authenticator app. See
-[Where to keep 2FA codes](/docs/one-time-codes/#where-to-keep-2fa-codes). It reads every password, so it asks for your fingerprint, face
-or screen lock first. The check runs on your device, and nothing is sent anywhere. Tap a result to
-open that secret.
+**Settings → Passwords** (on a tablet, **Security → Passwords**) looks for weak passwords, passwords you use for more than one secret,
+and passwords you haven't changed in over a year. These are the ones **to fix**. Card numbers,
+security codes, PINs and bank account numbers aren't rated as passwords.
 
-It also lists logins with **no website**, which autofill never offers. Keylo suggests a website from
+It also makes **suggestions**: logins that don't have a [one-time code](/docs/one-time-codes/), and
+secrets you haven't used in over a year, in case you no longer need them. Under **One-time code next
+to the password**, it lists important accounts, such as email and banks, whose code is in the same
+login as the password. Tap one to open it, or **Remove** to remove the code, after you've set it up in
+an authenticator app. See [Where to keep 2FA codes](/docs/one-time-codes/#where-to-keep-2fa-codes).
+
+It reads every password, so it asks for your fingerprint, face or screen lock first. One check covers
+**Passwords** and **Doctor** for a couple of minutes while Keylo stays unlocked. The check runs on
+your device, and nothing is sent anywhere. Tap a result to open that secret.
+
+It also suggests a website for logins with **no website**, which autofill never offers. Keylo suggests a website from
 each name or folder ("Chase" becomes `chase.com`). Tap **Add suggested websites** to add them all, or
 tap a login to set its website yourself.
+
+## Clean up duplicates
+
+**Settings → Doctor** (on a tablet, **Security → Doctor**) finds secrets saved more than once, old
+copies and look-alikes. For each group, keep one: Keylo suggests the original over a name like
+`wifi-copy`. Nothing changes until you choose. See [Doctor](/docs/doctor/).
 
 ## Back up and restore
 
@@ -458,7 +485,7 @@ If Keylo is only on your phone, a backup is how you get your secrets back when y
 **Settings → Backup** makes one encrypted file with all your secrets, locked with a password you
 choose. Then pick where it goes:
 
-- **Save to this phone** (on iPhone and iPad, **Save to Files**) asks you to pick a folder, like
+- **Save to this device** (on iPhone and iPad, **Save to Files**) asks you to pick a folder, like
   Downloads or a folder in Files, and saves the file there.
 - **Share** opens your phone's share sheet: Google Drive, iCloud Drive, email or another app.
 
@@ -467,7 +494,8 @@ one somewhere else too. After you make a backup, Keylo shows it under **The back
 so you can save or share it again. It's the same kind of backup as on your computer, so it restores
 there too. See [Backups](/docs/import-export-backup/#backups).
 
-- The password needs at least 10 characters. Keylo can't recover it, so write it down.
+- The password needs at least 10 characters. Keylo can't recover it, so write it down. Until both
+  password fields match, the buttons are dimmed and say what's missing.
 - Making a backup asks for your fingerprint, face or screen lock.
 - **Restore a backup** opens a backup file, from this device or your computer. Keylo shows what's in it
   first. It adds what's missing, and replaces what you already have only if you choose to.
@@ -475,10 +503,15 @@ there too. See [Backups](/docs/import-export-backup/#backups).
 
 ## Import from another password manager
 
-**Settings → Import from another app** brings in passwords from another app on your phone (see
-[Move between apps](#move-between-apps-on-your-phone)), or an export file from 1Password, Bitwarden, LastPass,
-KeePassXC, Apple Passwords, Chrome, Edge, Brave or Firefox, or a KeePass database. Choose the file, check the list, then
-tap the import button at the bottom of the screen, like **Add 12 secrets**.
+**Settings → Import from another app** has two ways in:
+
+- **From an app**: straight from another password manager on your phone (see
+  [Move between apps](#move-between-apps-on-your-phone)).
+- **From a file**: tap **Choose a file** for an export from 1Password, Bitwarden, LastPass,
+  KeePassXC, Apple Passwords, Chrome, Edge, Brave or Firefox, or a KeePass database. **Which files
+  work?** lists the kinds.
+
+Check the list, then tap the import button at the bottom of the screen, like **Add 12 secrets**.
 
 - Items keep the export's folders. From 1Password, export as **1PUX**: each vault becomes a folder,
   and cards, notes and other items keep their kind.
@@ -487,7 +520,8 @@ tap the import button at the bottom of the screen, like **Add 12 secrets**.
   one-time codes and KeePassXC's passkeys come along. See
   [KeePass databases](/docs/import-export-backup/#import-from-another-password-manager).
 - If the export has no folders, logins go in a folder for their kind of site, like Banking or Email.
-  To put everything without a folder in one place instead, choose a folder before you pick the file.
+  To put everything without a folder in one place instead, choose **Folder for items that don't
+  have one** before you pick the file.
 - A row with only notes, like a 1Password secure note in a CSV export, comes in as a note. A row
   with a website or username but no password comes in as a login without a password, so you can
   add the password later.
@@ -548,21 +582,21 @@ computer.
 **Join devices that already sync**
 
 1. On a device that syncs, open **Settings → Sync**, choose **Add a device**, then show the code.
-2. On your phone or tablet, open **Settings → Sync your devices** and choose **Join my other
+2. On your phone or tablet, open **Settings → Sync** and choose **Join my other
    devices**. Scan the QR code, or type the code. Choose the same folder and tap **Join**.
 3. Your phone shows **Waiting for approval**. The device that showed the code asks you to approve
    it. Once you do, your phone notices within seconds and your secrets arrive.
 
 **Start syncing on your phone**
 
-1. Open **Settings → Sync your devices** and choose **Start syncing here**.
+1. Open **Settings → Sync** and choose **Start syncing here**.
 2. Choose an empty folder: in Google Drive on Android, or in the Files app (iCloud Drive or Google
    Drive) on iPhone and iPad. On Android you can make a new folder from the picker.
 3. Give the phone a name and tap **Start syncing**.
 
 **Add a device from your phone**
 
-1. On your phone, open **Settings → Sync your devices**, then **Add a device → Join code**. Confirm
+1. On your phone, open **Settings → Sync**, then **Add a device → Join code**. Confirm
    with your fingerprint, face or screen lock. The phone shows a QR code and the code as text, with
    **Copy**.
 2. On the new device, scan the QR code or type the code, and choose the same folder.
@@ -593,7 +627,7 @@ When another device makes the rules for a secret or folder looser (it lets a sec
 or tools, or turns off **only in the Keylo app**), your phone doesn't apply that on its own. It keeps
 the stricter rules and waits for you. A secret whose rules wait is blocked here until you choose.
 
-**Settings → Sync with your computer** shows a red count, and the sync screen shows **Rule changes to
+**Settings → Sync** shows how many changes wait, and the sync screen shows **Rule changes to
 review**. Tap **Review** to see each change: which secret or folder, what changes, which device sent
 it, and when. Then:
 
@@ -616,8 +650,9 @@ version, then **Keep this** on the one you want. The other is deleted on every d
 ## Locking
 
 Keylo is always locked when it starts. It locks again when it leaves the screen for longer than
-you chose in **Settings → Lock Keylo**: immediately, or after 1, 5 or 15 minutes (1 minute by
-default). **Lock now** in Settings locks it at once.
+you chose in **Settings → Unlock & locking → Lock Keylo**: immediately, or after 1, 5 or 15 minutes
+(1 minute by default). The lock at the top of your list, or **Lock now** at the top of Settings, locks
+it at once. Then Keylo waits for you to tap **Unlock** instead of asking right away.
 
 - Keylo locks on time even if you don't go back to it: the key is dropped from memory while it's in
   the background.
@@ -638,7 +673,7 @@ your screen lock) can open it too. Keep your screen lock private, and use a long
 
 ### Require biometrics
 
-Turn on **Settings → Require biometrics** to close that gap. Keylo then opens only with your
+Turn on **Require biometrics** in **Settings → Unlock & locking** to close that gap. Keylo then opens only with your
 fingerprint or face (Face ID or Touch ID on iPhone and iPad), never your screen lock or passcode.
 Keylo makes a new key in the device's secure hardware that only biometrics can open, so the setting
 holds even if someone knows your passcode.
@@ -666,7 +701,7 @@ The old vault file is kept on the phone as `keylo.db.damaged-<time>`, never dele
 
 ## How it protects your secrets
 
-- The vault's key is kept in the device's secure hardware: the **Android Keystore** (hardware-backed)
+- The vault's key is kept in the device's security chip: the **Android Keystore** (hardware-backed)
   or the iPhone's **Secure Enclave**. It's released only after your fingerprint, face or screen lock.
 - Secrets are encrypted with AES-256-GCM: the values, and the name, folder, type, username, notes
   and other fields too.
@@ -680,9 +715,9 @@ The old vault file is kept on the phone as `keylo.db.damaged-<time>`, never dele
 
 ## Activity
 
-**Settings → Activity** (on a tablet, **Security → Activity**) lists what happened on this phone, newest first: each secret you showed,
-copied, filled or signed in with, each one you added, edited or deleted, and each setting. It shows
-names only, never values.
+**Settings → Activity** (on a tablet, **Security → Activity**) lists what happened on this phone, newest first, in plain sentences like "You added
+personal/home": each secret you showed, copied, filled or signed in with, each one you added, edited
+or deleted, and each setting. It shows names only, never values.
 
 If you [sync](/docs/sync/), you can choose **This phone** or **All devices**. All devices adds what
 your other devices shared, marked with each device's name. An entry from an AI agent on another
@@ -696,8 +731,15 @@ phone already shared, at the next sync. See [Shared activity](/docs/sync/#shared
 
 ## Settings
 
-Settings, Activity, Sync, Backup, Check passwords, Import, Secret types, Sync conflicts and Rule changes each have an **ⓘ** at the top
-right. Tap it for a short note on what the screen is for, with a link to its part of this guide.
+On a phone, **Settings** opens on a short list. At the top, **Lock now**. Then **Your secrets**:
+Passwords, Doctor, Activity, Folders, Secret types, **Password generator** and **Panic button**. Then
+one row for each group of settings: **Security profile**, **Unlock & locking**, **Autofill**,
+**Appearance**, **Sync**, **Backup**, **Import from another app**, **Set up Keylo again** and
+**Feedback & about**. On a tablet, the sections are on the left.
+
+Settings, Activity, Sync, Backup, Passwords, Doctor, Folders, Panic button, Import, Secret types, Sync
+conflicts and Rule changes each have an **ⓘ** at the top right. Tap it for a short note on what the
+screen is for, with a link to its part of this guide.
 
 | Setting | What it does |
 |---|---|
@@ -705,20 +747,23 @@ right. Tap it for a short note on what the screen is for, with a link to its par
 | Lock Keylo | How long Keylo can be off screen before it locks |
 | Clear copied values | 10 seconds, 15 seconds, 30 seconds (the default), 1 minute or 2 minutes |
 | Require biometrics | Open Keylo with your fingerprint or face only, never your screen lock. Off by default. See [Require biometrics](#require-biometrics) |
-| Keep 2FA codes separate | Don't save a one-time code in a login that has a password. Off by default; on at Paranoid. See [Where to keep 2FA codes](/docs/one-time-codes/#keep-2fa-codes-separate) |
+| Keep one-time codes separate | Don't save a one-time code in a login that has a password. Off by default; on at Paranoid. See [Where to keep 2FA codes](/docs/one-time-codes/#keep-2fa-codes-separate) |
 | Fill passwords in other apps | Android: choose Keylo as the phone's autofill service. iPhone: turn on Keylo in AutoFill & Passwords |
 | Use Keylo in Chrome | Android, once Keylo fills: whether Chrome lets it. Opens Chrome's autofill settings, where you choose **Autofill using another service** |
 | Suggest before unlocking | Show your logins under a form (Android) or above the keyboard (iPhone), and offer your Web profiles in your browser and apps you've filled before (Android), before you unlock. On by default |
-| Check passwords | Weak, reused and old passwords, logins without a one-time code, important logins with the code next to the password, and logins with no website |
+| Passwords | Weak, reused and old passwords, logins without a one-time code, important logins with the code next to the password, and logins with no website. See [Check your passwords](#check-your-passwords) |
+| Doctor | Secrets saved twice, old copies and look-alikes. See [Clean up duplicates](#clean-up-duplicates) |
+| Password generator | Make a random password or passphrase and copy it. Nothing is saved |
+| Panic button | Something was exposed? The passwords to change, most important first. See [Panic button](/docs/panic-button/#on-a-phone-or-tablet) |
 | Activity | What happened on this phone, and with sync on your other devices. See [Activity](#activity) |
 | Backup | Make an encrypted backup, or restore one. Shows when you last made one |
-| Import from another app | Bring in passwords from another app on your phone, or a CSV export |
+| Import from another app | Bring in passwords from another app on your phone, or from an export file |
 | Secret types | Make your own types, change their fields, and change any type's icon and color. See [Secret types](#secret-types) |
 | Send to another app | iOS 26 and later: send your logins, passkeys and notes to another password manager |
 | Sync conflicts | Shows when a secret changed in two places (only when there are some) |
 | Theme | The desktop app's color themes: Quiet violet (the default), Graphite, Ocean, Evergreen, Ember, Rose, Teal, Gold, Plum or Sand. With sync, it applies on all your devices. |
 | Light or dark | Match your device (the default), light or dark |
-| Sync your devices | Start [sync](/docs/sync/) or join it, show a code to add a device, see your devices, approve or remove them, review rule changes, see the password for copies of deleted secrets. A red count means rule changes wait for review |
+| Sync | Start [sync](/docs/sync/) or join it, show a code to add a device, see your devices, approve or remove them, review rule changes, see the password for copies of deleted secrets. A red count means rule changes wait for review |
 | Vault key | Shows where the key is kept on this device |
 | Version | Under **About**: Keylo's version and, in brackets, its build number, like `0.1.0 (19)`. Give both when you report a problem |
 | Send feedback | Under **About**: report a problem, suggest an idea, ask a question or email us, with your version and device filled in. On Android, **Rate Keylo** opens Keylo's page in Google Play. See [Support](/support/) |

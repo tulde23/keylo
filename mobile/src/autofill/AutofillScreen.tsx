@@ -25,6 +25,9 @@ import { refreshAutofillIndex } from './autofillIndex';
 import { exportSummary, leftOutText } from '../exchange';
 import { useTheme } from '../theme';
 import { Button, Icon, IconButton, SecretIcon } from '../ui';
+import { useDeviceWords } from '../deviceWords';
+import { FormScroll } from '../FormScroll';
+import { generatePassword } from 'keylo-rn';
 
 export default function AutofillApp() {
   return (
@@ -202,8 +205,20 @@ onBackgroundLockDue(() => {
   }
 });
 
+/** What the locked screen says it's waiting for: "Keylo is locked. Unlock it to see your logins for github.com." */
+function lockedText(r: AutofillRequest, locked: boolean): string {
+  const what = r.mode === 'fill' ? `your logins for ${asking(r)}`
+    : r.mode === 'card' ? 'your cards'
+      : r.mode === 'profile' ? 'your profiles'
+        : r.mode === 'code' ? `your one-time codes for ${asking(r)}`
+          : undefined;
+  const lead = locked ? 'Keylo is locked. Unlock it' : 'Confirm it’s you';
+  return what ? `${lead} to see ${what}.` : `${lead} to go on.`;
+}
+
 function AutofillScreen() {
   const t = useTheme();
+  const words = useDeviceWords();
   const [request] = useState(() => KeyloAutofill?.request() ?? null);
   const [site] = useState(() => (request && isPasskey(request) ? passkeySite(request)?.rpId : undefined));
   // Whether the vault was locked when this opened. It stays unlocked afterwards for the app's usual
@@ -288,7 +303,7 @@ function AutofillScreen() {
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
       <View style={[styles.header, { borderBottomColor: t.border }]}>
         <View style={{ flex: 1 }}>
-          <Text style={[styles.title, { color: t.text }]} numberOfLines={2}>{heading(request, site)}</Text>
+          <Text style={[styles.title, { color: t.text }]} numberOfLines={2} accessibilityRole="header">{heading(request, site)}</Text>
           <Text style={{ color: t.muted, fontSize: 14 }} numberOfLines={1}>
             {request.webDomain ? `${asking(request)} in ${request.appLabel}` : request.appLabel}
           </Text>
@@ -305,8 +320,9 @@ function AutofillScreen() {
           ) : (
             <>
               <Icon name="lock" size={36} color={t.accent} />
-              {error && <Text style={[styles.body, { color: t.danger }]}>{error}</Text>}
-              <Button title={wasLocked.current ? 'Unlock Keylo' : 'Confirm it’s you'} icon="fingerprint" onPress={() => void confirm()} />
+              <Text style={[styles.body, { color: t.text }]} accessibilityRole="header">{lockedText(request, wasLocked.current)}</Text>
+              {error && <Text style={[styles.body, { color: t.danger }]} accessibilityLiveRegion="polite">{error}</Text>}
+              <Button title={wasLocked.current ? 'Unlock Keylo' : 'Confirm it’s you'} icon={words.icon} onPress={() => void confirm()} />
             </>
           )}
         </View>
@@ -376,6 +392,8 @@ function PickLogin({ request, onFilled, hidden, onShow, fromQuiet, problem }: {
   // A login picked from the closest matches or a search, on a website: offer to save the site to it
   // so it's offered here next time. (An app's pick is remembered for that app already.)
   const [offer, setOffer] = useState<SecretSummary>();
+  /** Making a new login for this site or app, from the fill screen. */
+  const [making, setMaking] = useState(false);
   const fits = (s: SecretSummary) => matches.some((m) => m.summary.name === s.name);
   const choose = (s: SecretSummary) => {
     if (request.webDomain && !fits(s)) setOffer(s);
@@ -461,6 +479,9 @@ function PickLogin({ request, onFilled, hidden, onShow, fromQuiet, problem }: {
     : matches.length
       ? matches.map((m) => ({ s: m.summary, sub: m.reason, warn: isPossible(m) }))
       : closest.map((s) => ({ s, sub: undefined as string | undefined, warn: false }));
+  if (making) {
+    return <NewLogin request={request} onBack={() => setMaking(false)} onFilled={onFilled} />;
+  }
   if (offer) {
     const site = request.webDomain ?? '';
     return (
@@ -485,6 +506,10 @@ function PickLogin({ request, onFilled, hidden, onShow, fromQuiet, problem }: {
           importantForAutofill="no" accessibilityLabel="Search all secrets" />
       </View>
       {error && <Text style={[styles.body, { color: t.danger, marginHorizontal: 16 }]}>{error}</Text>}
+      {!searching && !matches.length && (
+        <Button title={`New login for ${asking(request)}`} icon="add" kind="secondary" onPress={() => setMaking(true)}
+          style={{ marginHorizontal: 16, marginTop: 12 }} testID="autofill-new-login" />
+      )}
       <Text style={[styles.group, { color: t.muted }]}>
         {searching ? 'RESULTS' : matches.length ? `FOR ${asking(request).toUpperCase()}` : closest.length ? 'NO SAVED LOGIN FOR THIS. CLOSEST MATCHES' : 'NO SAVED LOGIN FOR THIS'}
       </Text>
@@ -496,11 +521,70 @@ function PickLogin({ request, onFilled, hidden, onShow, fromQuiet, problem }: {
         renderItem={({ item }) => row(item.s, item.sub, item.warn)}
         ListEmptyComponent={
           <Text style={[styles.body, { color: t.muted, marginHorizontal: 16 }]}>
-            {searching ? 'Nothing matches.' : 'Search for the login to use. Keylo remembers your choice for next time.'}
+            {searching ? 'Nothing matches.' : 'Search for the login to use, or make a new one. Keylo remembers your choice for next time.'}
           </Text>
         }
       />
     </View>
+  );
+}
+
+/**
+ * A new login for the site or app being filled, made here and filled at once: a name, a username and
+ * a password (one Keylo makes, or your own). It's saved for this site or app, so it's offered next time.
+ */
+function NewLogin({ request, onBack, onFilled }: { request: AutofillRequest; onBack: () => void; onFilled: () => void }) {
+  const t = useTheme();
+  const [title, setTitle] = useState(asking(request));
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState(() => generatePassword(20, true));
+  const [shown, setShown] = useState(false);
+  const [folder, setFolder] = useState('');
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const site = request.pageAddress ?? request.webDomain ?? undefined;
+
+  const save = () => {
+    if (busy) return;
+    if (!title.trim()) return setError('Give it a name.');
+    if (!password) return setError('Enter a password, or make one.');
+    setError(undefined);
+    setBusy(true);
+    try {
+      const saved = getVault().autofillSave(title.trim(), username || undefined, password, site, request.packageName, request.appCert ?? undefined, folder || undefined);
+      getVault().autofillRemember(saved.name, request.webDomain ?? undefined, request.packageName, request.appCert ?? undefined);
+      refreshAutofillIndex();
+      vaultChangedElsewhere();
+      KeyloAutofill?.fill(saved.title, username || null, password);
+      onFilled();
+    } catch (e) {
+      setBusy(false);
+      setError(errorText(e));
+    }
+  };
+
+  const input = [styles.input, { color: t.text, backgroundColor: t.surface, borderColor: t.border }];
+  return (
+    <FormScroll contentContainerStyle={{ padding: 16, gap: 8 }}>
+      <Text style={[styles.rowTitle, { color: t.text }]} accessibilityRole="header">New login for {asking(request)}</Text>
+      <Text style={[styles.label, { color: t.muted }]}>Name</Text>
+      <TextInput style={input} value={title} onChangeText={setTitle} importantForAutofill="no" autoCorrect={false} accessibilityLabel="Name" />
+      <Text style={[styles.label, { color: t.muted }]}>Username</Text>
+      <TextInput style={input} value={username} onChangeText={setUsername} autoCapitalize="none" autoCorrect={false} spellCheck={false}
+        keyboardType={Platform.OS === 'android' ? 'visible-password' : 'default'} importantForAutofill="no" accessibilityLabel="Username" />
+      <Text style={[styles.label, { color: t.muted }]}>Password</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+        <TextInput style={[input, { flex: 1 }]} value={password} onChangeText={setPassword} secureTextEntry={!shown} autoCapitalize="none" autoCorrect={false}
+          spellCheck={false} importantForAutofill="no" accessibilityLabel="Password" />
+        <IconButton name={shown ? 'eyeOff' : 'eye'} label={shown ? 'Hide password' : 'Show password'} color={t.muted} onPress={() => setShown(!shown)} />
+        <IconButton name="dice" label="Make a new password" color={t.accent} onPress={() => setPassword(generatePassword(20, true))} />
+      </View>
+      <Text style={[styles.label, { color: t.muted }]}>Folder</Text>
+      <FolderField value={folder} onChange={setFolder} />
+      {error && <Text style={[styles.body, { color: t.danger }]} accessibilityLiveRegion="polite">{error}</Text>}
+      <Button title="Save and fill" icon="check" busy={busy} onPress={save} style={{ marginTop: 8 }} testID="autofill-new-save" />
+      <Button title="Back" kind="secondary" onPress={onBack} />
+    </FormScroll>
   );
 }
 

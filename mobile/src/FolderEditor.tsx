@@ -3,11 +3,13 @@
  *  with its secrets) isn't here: neither runs on a phone or tablet. Rules still sync, and the
  *  computer keeps applying them. */
 import type { FolderDetails, ItemStyle } from 'keylo-rn';
-import React, { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+
+import { FormScroll } from './FormScroll';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { showAlert } from './Dialog';
+import { DialogHost, showAlert } from './Dialog';
 import { errorText, getVault, isLockedError } from './keylo';
 import { useSession } from './session';
 import StylePicker from './StylePicker';
@@ -92,12 +94,14 @@ export function FolderEditor({ path, wide, problem, onClose, onRename, onMove, o
   };
 
   const label = (text: string) => <Text style={[styles.label, { color: t.muted }]}>{text}</Text>;
+  // Agents read a folder's description on a computer: only worth saying when this vault syncs with one.
+  const synced = useMemo(() => {
+    try { return !!getVault().syncStatus(); } catch { return false; }
+  }, []);
 
-  return (
-    <>
-      <Pressable accessibilityRole="button" accessibilityLabel="Close folder settings" onPress={onClose} style={styles.backdrop} />
-      <View style={[styles.panel, !wide && styles.full, { backgroundColor: t.bg, borderLeftColor: t.border }]} testID="folder-editor">
-        <View style={[styles.head, { paddingTop: insets.top + 12, borderBottomColor: t.border, backgroundColor: t.surface }]}>
+  const panel = (
+      <View style={[wide ? styles.panel : styles.sheet, { backgroundColor: t.bg, borderLeftColor: t.border }]} testID="folder-editor">
+        <View style={[styles.head, { paddingTop: wide ? insets.top + 12 : 12, borderBottomColor: t.border, backgroundColor: t.surface }]}>
           <FolderChip look={looks.get(path.toLowerCase())} size={40} />
           <View style={{ flex: 1 }}>
             <Text accessibilityRole="header" style={{ color: t.text, fontSize: 17, fontWeight: '700' }} numberOfLines={1}>{leaf(path)}</Text>
@@ -105,7 +109,7 @@ export function FolderEditor({ path, wide, problem, onClose, onRename, onMove, o
           </View>
           <IconButton name="close" label="Close" onPress={onClose} color={t.muted} />
         </View>
-        <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        <FormScroll inModal={!wide} contentInsetAdjustmentBehavior="never" contentContainerStyle={styles.body}>
               {label('Name')}
               <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
                 <TextInput value={name} onChangeText={setName} onSubmitEditing={saveName} returnKeyType="done" accessibilityLabel="Folder name" testID="folder-edit-name"
@@ -119,7 +123,7 @@ export function FolderEditor({ path, wide, problem, onClose, onRename, onMove, o
                 placeholder="What's in this folder" placeholderTextColor={t.muted} accessibilityLabel="Description" testID="folder-edit-description"
                 style={[styles.input, styles.area, { color: t.text, borderColor: t.border, backgroundColor: t.surface }]} />
               <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                <Text style={{ color: t.muted, fontSize: 12 }}>Agents can read this. Don't put secrets in it.</Text>
+                <Text style={{ color: t.muted, fontSize: 12, flex: 1 }}>{synced ? 'Agents on your computer can read this. ' : ''}Don't put secrets in it.</Text>
                 <Text style={{ color: t.muted, fontSize: 12 }}>{desc.length}/{d?.descriptionMax ?? 280}</Text>
               </View>
 
@@ -128,13 +132,31 @@ export function FolderEditor({ path, wide, problem, onClose, onRename, onMove, o
                 <Row first icon="palette" label="Icon and color" value={d?.icon || d?.color ? 'Its own' : 'Default'} onPress={openStyle} testID="folder-edit-style" />
                 <SwitchRow icon="pin" label="Pin to the top of Secrets" value={!!d?.pinned} onValueChange={pin} testID="folder-edit-pin" />
               </Group>
-        </ScrollView>
+        </FormScroll>
         <View style={[styles.foot, { paddingBottom: Math.max(insets.bottom, 12), borderTopColor: t.border, backgroundColor: t.surface }]}>
           <TextButton title="Move to…" icon="folder" onPress={() => onMove(path)} testID="folder-edit-move" />
           <View style={{ flex: 1 }} />
           <TextButton title="Delete…" icon="trash" danger onPress={() => onDelete(path)} testID="folder-edit-delete" />
         </View>
       </View>
+  );
+
+  return (
+    <>
+      {wide ? (
+        <>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close folder settings" onPress={onClose} style={styles.backdrop} />
+          {panel}
+        </>
+      ) : (
+        // A phone: a sheet over the whole screen, header included, that Back closes.
+        <Modal visible transparent animationType="slide" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close folder settings" onPress={onClose} style={styles.backdrop} />
+          {panel}
+          {/* Delete…'s question and errors show over the sheet, not behind it. */}
+          <DialogHost />
+        </Modal>
+      )}
       <StylePicker visible={!!style} title={`Icon and color for ${leaf(path)}`} icon={style?.icon} color={style?.color}
         fallbackIcon={style?.defaultIcon} fallbackColor={style?.defaultColor} note="Secrets in this folder show it, unless they have their own."
         sites={style ? folderSites(path, d?.egress) : []}
@@ -147,7 +169,7 @@ const styles = StyleSheet.create({
   backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(6,6,10,0.42)' },
   panel: { position: 'absolute', top: 0, right: 0, bottom: 0, width: '62%', minWidth: 460, maxWidth: 760, borderLeftWidth: StyleSheet.hairlineWidth,
     elevation: 12, shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 24, shadowOffset: { width: -8, height: 0 } },
-  full: { width: '100%', minWidth: 0, maxWidth: undefined },
+  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '92%', borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: 'hidden' },
   head: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth },
   mark: { width: 40, height: 40, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   body: { padding: 18, gap: 6, paddingBottom: 40 },

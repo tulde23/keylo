@@ -10,6 +10,9 @@ import type { PanicKind, PanicPlanView } from 'keylo-rn';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { FormScroll } from './FormScroll';
+import { useLayout } from './layout';
+
 import { showAlert } from './Dialog';
 import { authenticate, errorText, getVault, isLockedError } from './keylo';
 import type { Routes } from './navigation';
@@ -106,10 +109,15 @@ export function PanicPage() {
   const open = (name: string) => nav.navigate('Detail', { name });
 
   const card = [styles.card, { backgroundColor: t.surface, borderColor: t.border }];
+  const { wide } = useLayout();
+  // The computer's steps (agents' keys, a new vault key) only matter when this vault syncs with one.
+  const synced = useMemo(() => {
+    try { return !!getVault().syncStatus(); } catch { return false; }
+  }, []);
   const exposedWords = plan && (plan.exposure === 'email' ? `the email account ${plan.value}` : plan.exposure === 'password' ? `the password of ${plan.value}` : plan.exposure === 'device' ? 'a phone or computer' : 'your whole vault');
 
   return (
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <FormScroll contentContainerStyle={[styles.content, !wide && { padding: 16 }]}>
       <Text style={{ color: t.muted, fontSize: 15, lineHeight: 21 }}>
         Think an account, a device or your vault was exposed? Change the passwords that matter most, in order.
       </Text>
@@ -118,20 +126,20 @@ export function PanicPage() {
         <>
           <View style={[card, { gap: 14 }]}>
             <Text style={{ color: t.text, fontSize: 17, fontWeight: '600' }}>What do you think was exposed?</Text>
-            <View accessibilityRole="radiogroup" style={styles.choices}>
+            <View accessibilityRole="radiogroup" style={[styles.choices, !wide && styles.choicesPhone]}>
               {CHOICES.map((c) => {
                 const on = choice === c.id;
                 return (
                   <Pressable key={c.id} accessibilityRole="radio" accessibilityState={{ checked: on }} testID={`panic-${c.id}`}
                     onPress={() => { setChoice(c.id); setValue(''); setPreview(null); }}
-                    style={[styles.choice, { borderColor: on ? t.danger : t.border, borderWidth: on ? 2 : 1, backgroundColor: on ? `${t.danger}14` : t.surface }]}>
+                    style={[styles.choice, !wide && styles.choicePhone, { borderColor: on ? t.danger : t.border, borderWidth: on ? 2 : 1, backgroundColor: on ? `${t.danger}14` : t.surface }]}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                       <Icon name={c.icon} size={22} color={on ? t.danger : t.muted} />
                       {on && <Icon name="check" size={16} color={t.danger} />}
                     </View>
                     <Text style={{ color: t.text, fontSize: 15, fontWeight: '700' }}>{c.label}</Text>
                     <Text style={{ color: t.muted, fontSize: 12, lineHeight: 17 }}>{c.hint}</Text>
-                    <Text style={{ color: t.text, fontSize: 12, fontWeight: '600', marginTop: 'auto' }}>{c.reach}</Text>
+                    <Text style={{ color: t.text, fontSize: 12, fontWeight: '600', marginTop: wide ? 'auto' : 2 }}>{c.reach}</Text>
                   </Pressable>
                 );
               })}
@@ -139,7 +147,7 @@ export function PanicPage() {
             {needsValue && (
               <View style={{ gap: 8 }}>
                 <Text style={{ color: t.muted, fontSize: 13, fontWeight: '600' }}>{choice === 'email' ? 'Which email address?' : "Which secret's password?"}</Text>
-                <TextInput value={value} onChangeText={(v) => { setValue(v); setPreview(null); }} autoCapitalize="none" autoCorrect={false}
+                <TextInput accessibilityLabel={choice === 'email' ? 'Email address' : 'Secret'} value={value} onChangeText={(v) => { setValue(v); setPreview(null); }} autoCapitalize="none" autoCorrect={false}
                   placeholder={choice === 'email' ? 'you@gmail.com' : 'Start typing a name'} placeholderTextColor={t.muted}
                   keyboardType={choice === 'email' ? 'email-address' : 'default'} testID="panic-value"
                   style={[styles.input, { color: t.text, borderColor: t.border, backgroundColor: t.bg }]} />
@@ -155,10 +163,12 @@ export function PanicPage() {
                 )}
               </View>
             )}
-            <Text style={{ color: t.muted, fontSize: 13, lineHeight: 19 }}>
-              On your computer, the panic button also cuts off every agent's access and gives the vault a new key when it
-              locks. If your computer may be affected, press it there too.
-            </Text>
+            {synced && (
+              <Text style={{ color: t.muted, fontSize: 13, lineHeight: 19 }}>
+                On your computer, the panic button also cuts off every agent's access and gives the vault a new key when it
+                locks. If your computer may be affected, press it there too.
+              </Text>
+            )}
             <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
               <TextButton title="Start the plan" icon="panic" danger primary onPress={() => void run('start')} testID="panic-start" />
               <TextButton title="Preview the plan" icon="eye" onPress={() => void run('preview')} testID="panic-preview" />
@@ -189,7 +199,7 @@ export function PanicPage() {
             <Icon name="panic" size={22} color={t.danger} />
             <Text style={{ flex: 1, color: t.text, fontSize: 14, lineHeight: 20 }}>
               Plan started {plan.started ? new Date(plan.started).toLocaleString() : ''} for {exposedWords}. Lock Keylo on any
-              device you're worried about, and press the panic button on your computer if it may be affected.
+              device you're worried about{synced ? ', and press the panic button on your computer if it may be affected' : ''}.
             </Text>
             <TextButton title="Lock now" icon="lock" onPress={session.lock} testID="panic-lock" />
           </View>
@@ -231,7 +241,7 @@ export function PanicPage() {
           </ScrollView>
         </View>
       </Modal>
-    </ScrollView>
+    </FormScroll>
   );
 }
 
@@ -244,7 +254,7 @@ function PlanList({ plan, onMark, onKind, onOpen }: {
 }) {
   const t = useTheme();
   const box = (name: string, done: boolean) => onMark && (
-    <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: done }} accessibilityLabel={`Done: ${name}`} hitSlop={8}
+    <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: done }} accessibilityLabel={`Done: ${name}`} hitSlop={11}
       onPress={() => onMark(name, !done)} testID={`panic-done-${name}`}>
       <Icon name={done ? 'boxChecked' : 'box'} size={22} color={done ? t.accent : t.muted} />
     </Pressable>
@@ -304,11 +314,14 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   h2: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  choice: { flexGrow: 1, flexBasis: '22%', minWidth: 170, minHeight: 150, gap: 6, padding: 14, borderRadius: 12 },
+  choice: { flexGrow: 1, flexBasis: '22%', minWidth: 150, minHeight: 150, gap: 6, padding: 14, borderRadius: 12 },
+  // Phones: one card per row. The wrapped percentage columns don't resolve there and overlap what follows.
+  choicesPhone: { flexDirection: 'column', flexWrap: 'nowrap' },
+  choicePhone: { flexGrow: 0, flexBasis: 'auto', minWidth: 0, minHeight: 0 },
   input: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
-  chip: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, borderWidth: 1 },
+  chip: { paddingHorizontal: 12, minHeight: 36, justifyContent: 'center', borderRadius: 999, borderWidth: 1 },
   item: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 12, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth },
   scrim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.45)' },
   sheet: { position: 'absolute', alignSelf: 'center', top: '18%', width: 420, maxWidth: '90%', padding: 16, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
-  kind: { paddingVertical: 11, paddingHorizontal: 8, borderRadius: 8 },
+  kind: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8, borderRadius: 8 },
 });

@@ -15,7 +15,28 @@ import { useTheme } from '../theme';
 import { Group, Icon, Para, Row, Segmented } from '../ui';
 import { showAlert } from '../Dialog';
 import { useLayout } from '../layout';
-import { WideActivity } from '../WideActivity';
+import { actorName, folderOf, isYou, parse, WideActivity } from '../WideActivity';
+import { useDeviceWords } from '../deviceWords';
+
+/** A field's id as words: "address_line1" → "Address line 1", "cvv" → "CVV". Keylo's own fields (_…) aren't shown. */
+const ACRONYMS = new Set(['cvv', 'ssn', 'url', 'pin', 'id', 'api', 'ip', 'otp', 'puk', 'iban', 'bic', 'ssh']);
+const fieldWords = (id: string) => {
+  const w = id.replace(/_/g, ' ').replace(/([a-z])(\d)/gi, '$1 $2').trim()
+    .split(' ').map((x) => (ACRONYMS.has(x.toLowerCase()) ? x.toUpperCase() : x)).join(' ');
+  return w.charAt(0).toUpperCase() + w.slice(1);
+};
+
+/** One entry as a sentence ("You added personal/home") and a second line (fields, time, device). */
+export function sentence(entry: ActivityEntry): { line: string; sub: string[] } {
+  const x = parse(entry);
+  const who = isYou(x.actor) ? 'You' : actorName(x.actor).replace(/^./, (c) => c.toUpperCase());
+  const names = x.subjects.map((n) => folderOf(n) ?? n);
+  const more = x.count && x.count > names.length ? ` and ${x.count - names.length} more` : '';
+  const verb = x.verb === x.op ? x.op : x.verb.charAt(0).toLowerCase() + x.verb.slice(1);
+  const line = `${who} ${verb}${names.length ? ` ${names.join(', ')}` : ''}${more}`;
+  const fields = x.fields.filter((f) => !f.startsWith('_')).map(fieldWords);
+  return { line, sub: fields.length ? [fields.join(', ')] : [] };
+}
 
 type Where = 'phone' | 'all';
 
@@ -42,6 +63,7 @@ export default function ActivityScreen() {
   const session = useSession();
   const vault = getVault();
   const { wide } = useLayout();
+  const words = useDeviceWords();
   const syncing = useMemo(() => {
     try {
       return !!vault.syncStatus();
@@ -94,7 +116,7 @@ export default function ActivityScreen() {
     try {
       vault.setActivityLocalOnly(next);
       setLocalOnly(next);
-      if (next) showAlert('Activity', 'Your other devices won’t see what happens on this phone. What it already shared is taken out of the sync folder at the next sync.');
+      if (next) showAlert('Activity', `Your other devices won’t see what happens on this ${words.device}. What it already shared is taken out of the sync folder at the next sync.`);
     } catch (e) {
       showAlert('Activity', errorText(e));
     }
@@ -106,7 +128,7 @@ export default function ActivityScreen() {
         <Segmented<Where>
           value={where}
           onChange={setWhere}
-          options={[{ value: 'phone', label: 'This phone' }, { value: 'all', label: 'All devices' }]}
+          options={[{ value: 'phone', label: `This ${words.device}` }, { value: 'all', label: 'All devices' }]}
         />
       )}
       {alerts.map((a) => (
@@ -124,10 +146,10 @@ export default function ActivityScreen() {
       <Group
         title="SHARING"
         footer={localOnly
-          ? 'Your other devices don’t see what happens on this phone. It still shows theirs.'
-          : 'When you sync, your other devices see this phone’s activity under All devices, encrypted so only your devices can read it.'}
+          ? `Your other devices don’t see what happens on this ${words.device}. It still shows theirs.`
+          : `When you sync, your other devices see this ${words.device}’s activity under All devices, encrypted so only your devices can read it.`}
       >
-        <Row first icon="shield" label="Keep activity on this phone" value={localOnly ? 'On' : 'Off'} onPress={toggleLocalOnly} testID="activity-local-only" />
+        <Row first icon="shield" label={`Keep activity on this ${words.device}`} checked={localOnly} onPress={toggleLocalOnly} testID="activity-local-only" />
       </Group>
     </View>
   ) : null;
@@ -154,7 +176,10 @@ export default function ActivityScreen() {
       ListEmptyComponent={!error ? <Para>Nothing yet. Each time you add, change or delete a secret, it shows here.</Para> : null}
       stickySectionHeadersEnabled={false}
       renderSectionHeader={({ section }) => <Text style={[styles.day, { color: t.muted }]}>{section.title}</Text>}
-      renderItem={({ item, index, section }) => (
+      renderItem={({ item, index, section }) => {
+        const { line, sub } = sentence(item);
+        const from = item.device ? `${item.device}${item.deviceRemoved ? ' (removed)' : ''}` : undefined;
+        return (
         <View
           style={[styles.row, { backgroundColor: t.surface, borderColor: t.border },
             index === 0 && styles.top, index === section.data.length - 1 && styles.bottom, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth }]}
@@ -162,14 +187,14 @@ export default function ActivityScreen() {
         >
           <Icon name={item.kind === 'change' ? 'edit' : 'key'} size={18} color={t.muted} />
           <View style={{ flex: 1, gap: 2 }}>
-            <Text style={{ color: t.text, fontSize: 15 }} numberOfLines={2}>{item.text}</Text>
-            <Text style={{ color: t.muted, fontSize: 13 }}>
-              {clock(item.time)}
-              {item.device ? ` · ${item.device}${item.deviceRemoved ? ' (removed)' : ''}` : ''}
+            <Text style={{ color: t.text, fontSize: 15 }} numberOfLines={3}>{line}</Text>
+            <Text style={{ color: t.muted, fontSize: 13 }} numberOfLines={2}>
+              {[clock(item.time), ...sub, from].filter(Boolean).join(' · ')}
             </Text>
           </View>
         </View>
-      )}
+        );
+      }}
     />
   );
 }

@@ -75,9 +75,18 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
   private var closest: [SecretSummary] = []
   private var query = ""
   private var started = false
+  /// Whether the vault has any logins at all: an empty one says so, instead of offering a search.
+  private var hasLogins = true
   private var finished = false
 
-  private let background = UIColor(red: 0x14 / 255, green: 0x12 / 255, blue: 0x1B / 255, alpha: 1)
+  /// Keylo's dark background in dark mode; the system's grouped background in light mode.
+  private let background = UIColor { traits in
+    traits.userInterfaceStyle == .dark
+      ? UIColor(red: 0x14 / 255, green: 0x12 / 255, blue: 0x1B / 255, alpha: 1)
+      : .systemGroupedBackground
+  }
+  /// Turns while Keylo unlocks.
+  private let spinner = UIActivityIndicatorView(style: .medium)
   private let table = UITableView(frame: .zero, style: .insetGrouped)
   private let search = UISearchBar()
   private let message = UILabel()
@@ -291,12 +300,13 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
   override func viewDidLoad() {
     super.viewDidLoad()
     view.backgroundColor = background
-    overrideUserInterfaceStyle = .dark
 
     let title = UILabel()
     title.text = "Keylo"
     title.font = .preferredFont(forTextStyle: .headline)
-    title.textColor = .white
+    title.adjustsFontForContentSizeCategory = true
+    title.textColor = .label
+    title.accessibilityTraits = .header
     let cancel = UIButton(type: .system)
     cancel.setTitle("Cancel", for: .normal)
     cancel.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
@@ -319,11 +329,13 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     message.textColor = .secondaryLabel
     message.font = .preferredFont(forTextStyle: .body)
     message.text = "Unlocking…"
+    message.adjustsFontForContentSizeCategory = true
+    spinner.hidesWhenStopped = true
     retry.setTitle("Try again", for: .normal)
     retry.addTarget(self, action: #selector(retryTapped), for: .touchUpInside)
     retry.isHidden = true
 
-    for v in [title, cancel, search, table, message, retry] as [UIView] {
+    for v in [title, cancel, search, table, message, retry, spinner] as [UIView] {
       v.translatesAutoresizingMaskIntoConstraints = false
       view.addSubview(v)
     }
@@ -339,12 +351,15 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
       table.topAnchor.constraint(equalTo: search.bottomAnchor),
       table.leadingAnchor.constraint(equalTo: view.leadingAnchor),
       table.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-      table.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+      // Above the keyboard while searching, so the results aren't under it.
+      table.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
       message.centerYAnchor.constraint(equalTo: g.centerYAnchor, constant: -30),
       message.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 32),
       message.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -32),
       retry.topAnchor.constraint(equalTo: message.bottomAnchor, constant: 16),
       retry.centerXAnchor.constraint(equalTo: g.centerXAnchor),
+      spinner.bottomAnchor.constraint(equalTo: message.topAnchor, constant: -16),
+      spinner.centerXAnchor.constraint(equalTo: g.centerXAnchor),
     ])
   }
 
@@ -363,7 +378,8 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
 
   // MARK: - Unlock
 
-  private func show(_ text: String, canRetry: Bool) {
+  private func show(_ text: String, canRetry: Bool, busy: Bool = false) {
+    if busy { spinner.startAnimating() } else { spinner.stopAnimating() }
     message.text = text
     message.isHidden = false
     retry.isHidden = !canRetry
@@ -374,9 +390,9 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
   @objc private func retryTapped() { unlock() }
 
   private func unlock() {
-    show("Unlocking…", canRetry: false)
+    show("Unlocking…", canRetry: false, busy: true)
     guard KeyloHardwareKey.isDeviceSecure else {
-      show("Keylo keeps its key behind your iPhone's passcode. Set one in the Settings app → Face ID & Passcode.", canRetry: false)
+      show(CredentialProviderViewController.passcodeHelp(), canRetry: false)
       return
     }
     guard let dir = hardwareKey.extensionDir() else {
@@ -434,8 +450,15 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
       // While unlocked: bring iOS's suggestions up to date, so logins added or fixed on another
       // device are suggested without opening the app.
       CredentialProviderViewController.refreshSuggestions(from: v)
+      spinner.stopAnimating()
       message.isHidden = true
       retry.isHidden = true
+      hasLogins = !matches.isEmpty || !closest.isEmpty || !((try? v.list())?.isEmpty ?? true)
+      search.isHidden = !hasLogins
+      if !hasLogins {
+        show("No logins in Keylo yet. Add one in the Keylo app.", canRetry: false)
+        return
+      }
       search.isHidden = false
       table.isHidden = false
       table.reloadData()
@@ -444,9 +467,31 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     }
   }
 
+  /// Keylo's own errors are written to be read; anything else (a Swift or internal error) never
+  /// reaches the screen as it is.
   static func words(_ error: Error) -> String {
-    if let e = error as? LocalizedError, let d = e.errorDescription, !d.isEmpty { return d }
-    return "\(error)"
+    if let e = error as? KeyloError, let d = e.errorDescription, !d.isEmpty { return d }
+    if let k = error as? KeyloKeyError {
+      switch k {
+      case .unavailable(let m) where !m.isEmpty, .failed(let m) where !m.isEmpty: return m
+      default: break
+      }
+    }
+    return "Something went wrong. Try again, or open the Keylo app."
+  }
+
+  /// Where to set a passcode, in this device's words: iPhone or iPad, Face ID or Touch ID.
+  static func passcodeHelp() -> String {
+    let device = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+    let context = LAContext()
+    _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+    let screen: String
+    switch context.biometryType {
+    case .faceID: screen = "Face ID & Passcode"
+    case .touchID: screen = "Touch ID & Passcode"
+    default: screen = "Passcode"
+    }
+    return "Keylo keeps its key behind your \(device)'s passcode. Set one in the Settings app → \(screen), then try again."
   }
 
   // MARK: - Finish
@@ -542,7 +587,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     if !query.isEmpty { return results.isEmpty ? "Nothing matches" : "Results" }
     if matches.isEmpty {
       if !closest.isEmpty { return domain.map { "No logins for \($0). Closest matches:" } ?? "Closest matches" }
-      return domain.map { "No logins for \($0) yet. Search above." } ?? "Search above."
+      return domain.map { "No logins for \($0) yet. Search above." } ?? "Search above for a login."
     }
     return domain.map { "For \($0)" } ?? "Logins"
   }

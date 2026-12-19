@@ -98,8 +98,9 @@ export function DialogHost() {
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, justifyContent: 'flex-end', padding: 12, backgroundColor: 'rgba(0,0,0,0.35)' },
-  card: { borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, padding: 18, gap: 12 },
+  // On a tablet the card keeps a dialog's width, centered, instead of stretching across the screen.
+  backdrop: { flex: 1, justifyContent: 'flex-end', alignItems: 'center', padding: 12, backgroundColor: 'rgba(0,0,0,0.35)' },
+  card: { width: '100%', maxWidth: 480, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, padding: 18, gap: 12 },
   title: { fontSize: 17, fontWeight: '600' },
   text: { fontSize: 15, lineHeight: 21 },
   buttons: { gap: 8, marginTop: 4 },

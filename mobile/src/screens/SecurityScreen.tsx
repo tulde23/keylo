@@ -5,7 +5,7 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { generatePassphrase, generatePassword } from 'keylo-rn';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { biometricsOnly, copySecret, getVault } from '../keylo';
 import type { Routes } from '../navigation';
@@ -15,7 +15,9 @@ import { useTheme } from '../theme';
 import { TopBar } from '../TabletShell';
 import { PanicPage } from '../PanicPage';
 import { useLayout } from '../layout';
-import { Icon, TextButton, type IconName } from '../ui';
+import { Icon, TextButton, ThemedSwitch, type IconName } from '../ui';
+import { breakable } from '../Generator';
+import { useDeviceWords } from '../deviceWords';
 import { dateLabel } from '../dates';
 import ActivityScreen from './ActivityScreen';
 import DoctorScreen from './DoctorScreen';
@@ -27,7 +29,7 @@ const PAGES: { id: Page; label: string; hint: string; icon: IconName }[] = [
   { id: 'passwords', label: 'Passwords', hint: 'Weak, reused and old', icon: 'shieldCheck' },
   { id: 'doctor', label: 'Doctor', hint: 'Duplicates and stale copies', icon: 'doctor' },
   { id: 'activity', label: 'Activity', hint: 'Every use and change', icon: 'activity' },
-  { id: 'tools', label: 'Tools', hint: 'Password generator', icon: 'tools' },
+  { id: 'tools', label: 'Password generator', hint: 'Make a strong password', icon: 'dice' },
   { id: 'panic', label: 'Panic button', hint: 'Something was exposed', icon: 'panic' },
 ];
 
@@ -79,6 +81,7 @@ function Overview({ onPage }: { onPage: (p: Page) => void }) {
   const t = useTheme();
   const nav = useNavigation<NativeStackNavigationProp<Routes>>();
   const { settings } = useSession();
+  const words = useDeviceWords();
   const level = levelOf(settings, biometricsOnly());
   const info = LEVELS.find((l) => l.id === level);
   const v = getVault();
@@ -88,7 +91,7 @@ function Overview({ onPage }: { onPage: (p: Page) => void }) {
   const facts: { label: string; value: string; action: string; onPress: () => void }[] = [
     { label: 'Locks', value: lock, action: 'Change', onPress: () => nav.navigate('Settings') },
     { label: 'Copied passwords clear', value: `After ${settings.clipboardClearSeconds} seconds`, action: 'Change', onPress: () => nav.navigate('Settings') },
-    { label: 'Unlock with', value: Platform.OS === 'ios' ? (biometricsOnly() ? 'Face ID or Touch ID only' : 'Face ID, Touch ID or your passcode') : biometricsOnly() ? 'Fingerprint or face only' : 'Fingerprint, face or screen lock', action: 'Change', onPress: () => nav.navigate('Settings') },
+    { label: 'Unlock with', value: biometricsOnly() ? `${cap(words.biometric)} only` : cap(words.unlock), action: 'Change', onPress: () => nav.navigate('Settings') },
     { label: 'Backup', value: lastBackup === undefined ? 'Never made' : `Last made ${dateLabel(Number(lastBackup)).toLowerCase()}`, action: 'Back up', onPress: () => nav.navigate('Backup') },
     { label: 'Sync', value: sync ? `On, with ${sync.location}` : 'Off', action: sync ? 'Open' : 'Set up', onPress: () => nav.navigate('Sync') },
   ];
@@ -119,17 +122,20 @@ function Overview({ onPage }: { onPage: (p: Page) => void }) {
       <View style={[styles.card, styles.profile, { backgroundColor: t.surface, borderColor: t.border }]}>
         <Icon name="shieldCheck" size={26} color={t.accent} />
         <Text style={{ color: t.text, fontSize: 15, flex: 1, lineHeight: 21 }}>Find weak, reused and old passwords, and logins without a one-time code.</Text>
-        <TextButton title="Check passwords" primary onPress={() => onPage('passwords')} />
+        <TextButton title="Open Passwords" primary onPress={() => onPage('passwords')} />
       </View>
     </ScrollView>
   );
 }
 
-/** Tools, as on the desktop: make a password or a passphrase and copy it. Nothing is saved. */
-function Tools() {
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** The password generator, as on the desktop: make a password or a passphrase and copy it. Nothing is
+ *  saved. A tablet's Security tab shows it; on a phone it's its own screen, from Settings. */
+export function Tools() {
   const t = useTheme();
   return (
-    <ScrollView contentContainerStyle={styles.content}>
+    <ScrollView style={{ backgroundColor: 'transparent' }} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
       <Text style={{ color: t.muted, fontSize: 15, lineHeight: 21 }}>Make a strong password or passphrase. Nothing here is saved unless you paste it into a secret.</Text>
       <MakeOne kind="password" />
       <MakeOne kind="passphrase" />
@@ -153,7 +159,8 @@ function MakeOne({ kind }: { kind: 'password' | 'passphrase' }) {
   useEffect(make, [make]);
   const step = (d: number) => setSize((n) => Math.max(min, Math.min(max, n + d)));
   const stepButton = (d: number) => (
-    <Pressable accessibilityRole="button" accessibilityLabel={d < 0 ? 'Fewer' : 'More'} disabled={d < 0 ? size <= min : size >= max}
+    <Pressable accessibilityRole="button" accessibilityLabel={`${d < 0 ? 'Fewer' : 'More'} ${isPassword ? 'characters' : 'words'}`}
+      accessibilityState={{ disabled: d < 0 ? size <= min : size >= max }} disabled={d < 0 ? size <= min : size >= max}
       onPress={() => step(d)} onLongPress={() => step(d * (isPassword ? 8 : 2))} testID={`tools-${kind}-${d < 0 ? 'less' : 'more'}`}
       style={[styles.step, { borderColor: t.border, opacity: (d < 0 ? size <= min : size >= max) ? 0.4 : 1 }]}>
       <Icon name={d < 0 ? 'minus' : 'add'} size={16} color={t.text} />
@@ -165,20 +172,20 @@ function MakeOne({ kind }: { kind: 'password' | 'passphrase' }) {
       <Text style={{ color: t.muted, fontSize: 13 }}>
         {isPassword ? "Random characters: best where you'll paste it." : 'Random words: easier to type and remember, just as hard to guess when it\'s long.'}
       </Text>
-      <Text selectable accessibilityLiveRegion="polite" testID={`tools-${kind}-value`}
-        style={[styles.value, { color: t.text, borderColor: t.border, backgroundColor: t.bg }]}>{value}</Text>
+      <Text selectable accessible accessibilityLabel={`${isPassword ? 'Password' : 'Passphrase'}: ${value}`} accessibilityLiveRegion="polite" testID={`tools-${kind}-value`}
+        style={[styles.value, { color: t.text, borderColor: t.border, backgroundColor: t.bg }]}>{isPassword ? value : breakable(value)}</Text>
       <View style={styles.controls}>
         {stepButton(-1)}
         <Text style={{ color: t.text, fontSize: 14, minWidth: 100, textAlign: 'center' }}>{isPassword ? `${size} characters` : `${size} words`}</Text>
         {stepButton(1)}
         {isPassword && (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 12 }}>
-            <Switch value={symbols} onValueChange={setSymbols} accessibilityLabel="Symbols" trackColor={{ true: t.accent, false: t.border }} />
+            <ThemedSwitch value={symbols} onValueChange={setSymbols} accessibilityLabel="Symbols" />
             <Text style={{ color: t.text, fontSize: 14 }}>Symbols</Text>
           </View>
         )}
         <View style={{ flex: 1 }} />
-        <TextButton title="New" icon="sync" onPress={make} testID={`tools-${kind}-new`} />
+        <TextButton title="New" label={`Make another ${kind}`} icon="sync" onPress={make} testID={`tools-${kind}-new`} />
         <TextButton title={copied ? 'Copied' : 'Copy'} icon="copy" primary onPress={() => {
           copySecret(value, settings.clipboardClearSeconds);
           setCopied(true);
@@ -198,6 +205,6 @@ const styles = StyleSheet.create({
   profile: { flexDirection: 'row', alignItems: 'center', gap: 16, padding: 18 },
   value: { fontFamily: 'monospace', fontSize: 17, padding: 14, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth },
   controls: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  step: { width: 36, height: 36, borderRadius: 9, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
+  step: { width: 44, height: 44, borderRadius: 9, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
   fact: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, minHeight: 56 },
 });

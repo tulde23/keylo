@@ -1,14 +1,12 @@
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import type { ConflictCopy, ItemStyle, SecretSummary, TagCount } from 'keylo-rn';
+import type { ConflictCopy, SecretSummary, TagCount } from 'keylo-rn';
 import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import FolderSheet, { type FolderRow } from '../FolderSheet';
 import TypeSheet from '../TypeSheet';
-import StylePicker from '../StylePicker';
-import { folderSites } from '../iconImages';
 import { authenticate, biometricsOnly, errorText, getVault, isLockedError } from '../keylo';
 import { levelOf } from '../profile';
 import type { Routes } from '../navigation';
@@ -19,7 +17,7 @@ import { TabletHome } from '../TabletHome';
 import { SecretView } from './DetailScreen';
 import { useTheme } from '../theme';
 import { showAlert } from '../Dialog';
-import { Icon, IconButton, SecretIcon, type IconName } from '../ui';
+import { Button, Icon, IconButton, SecretIcon, type IconName } from '../ui';
 
 /** Ask phone-only people to make a backup once they have this many secrets and none in this long. */
 const NUDGE_SECRETS = 5;
@@ -73,8 +71,6 @@ export default function ListScreen() {
   const [selecting, setSelecting] = useState(false);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [moving, setMoving] = useState(false);
-  /** The open folder's own icon and colour, while choosing new ones. */
-  const [folderStyle, setFolderStyle] = useState<ItemStyle>();
   const [error, setError] = useState<string>();
   const [pinned, setPinned] = useState<string[]>([]);
   const [recent, setRecent] = useState<string[]>([]);
@@ -102,14 +98,14 @@ export default function ListScreen() {
       headerShown: !wide, // a tablet has the desktop's top bar instead
       headerRight: () => (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-          {folder && <IconButton name="palette" label={`Icon and color for ${folder}`} onPress={() => styleFolder(folder)} />}
+          <IconButton name="lock" label="Lock Keylo" onPress={() => session.lock()} />
           <IconButton name="settings" label="Settings" onPress={() => nav.navigate('Settings')} />
           {Platform.OS === 'ios' && <IconButton name="add" label="Add a secret" onPress={() => nav.navigate('Edit', { folder })} />}
         </View>
       ),
       headerSearchBarOptions: undefined, // the search field is on the page, as on the desktop
     });
-  }, [nav, folder, wide]);
+  }, [nav, folder, wide, session]);
 
   useEffect(() => {
     try {
@@ -130,7 +126,11 @@ export default function ListScreen() {
         }
       }
       const wanted = tag?.toLowerCase();
-      const found = v.search(q || undefined, folder).filter((s) => !wanted || s.tags.some((x) => x.toLowerCase() === wanted));
+      // A search of one or two letters matches by spelling only (a fuzzy match of "ex" is everything).
+      const short = query.trim().length > 0 && query.trim().length < 3 ? query.trim().toLowerCase() : undefined;
+      const found = v.search(q || undefined, folder)
+        .filter((s) => !wanted || s.tags.some((x) => x.toLowerCase() === wanted))
+        .filter((s) => !short || shownText(s).includes(short));
       setItems(found);
       // Its own try: a failed count mustn't leave the list filtered by a tag with no chip to clear.
       try {
@@ -243,27 +243,6 @@ export default function ListScreen() {
       .slice(0, 4);
   }, [searching, query, folders, folder]);
 
-  const styleFolder = (path: string) => {
-    try {
-      setFolderStyle(getVault().folderStyle(path));
-    } catch (e) {
-      if (isLockedError(e)) session.lock();
-      else showAlert('Keylo', errorText(e));
-    }
-  };
-
-  const saveFolderStyle = (icon: string | undefined, color: string | undefined) => {
-    setFolderStyle(undefined);
-    if (!folder) return;
-    try {
-      getVault().setFolderStyle(folder, icon, color);
-      session.changed();
-    } catch (e) {
-      if (isLockedError(e)) session.lock();
-      else showAlert("Couldn't save", errorText(e));
-    }
-  };
-
   const openFolder = (path: string | undefined) => {
     setFolder(path);
     setQuery('');
@@ -276,6 +255,7 @@ export default function ListScreen() {
       accessibilityRole="button"
       accessibilityState={{ selected: on }}
       onPress={onPress}
+      hitSlop={{ top: 2, bottom: 2 }}
       style={({ pressed }) => [styles.chip, { backgroundColor: on ? t.accent : pressed ? t.accentSoft : t.surface, borderColor: on ? t.accent : t.border }]}
     >
       {icon && <Icon name={icon} size={15} color={on ? t.onAccent : t.muted} />}
@@ -284,7 +264,7 @@ export default function ListScreen() {
       </Text>
       {trailing && <Icon name={trailing} size={15} color={on ? t.onAccent : t.muted} />}
       {onClear && (
-        <Pressable accessibilityRole="button" accessibilityLabel={clearLabel ?? `Show all folders, not just ${label}`} hitSlop={8} onPress={onClear} style={styles.chipClear}>
+        <Pressable accessibilityRole="button" accessibilityLabel={clearLabel ?? `Show all folders, not just ${label}`} hitSlop={{ top: 6, bottom: 6, right: 8 }} onPress={onClear} style={styles.chipClear}>
           <Icon name="close" size={14} color={t.onAccent} />
         </Pressable>
       )}
@@ -307,17 +287,19 @@ export default function ListScreen() {
           accessibilityLabel="Search secrets"
           style={[styles.searchInput, { color: t.text }]}
         />
+        {/* Its own 44-point square beside the field (never under it), so a tap on the X clears. */}
         {query !== '' && (
-          <Pressable accessibilityRole="button" accessibilityLabel="Clear search" hitSlop={10} onPress={() => setQuery('')}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setQuery('')} style={styles.searchClear}>
             <Icon name="close" size={18} color={t.muted} />
           </Pressable>
         )}
       </View>
-      <View style={styles.chips}>
+      {/* Nothing to filter in an empty vault: the chips come with the first secret. */}
+      {all.length > 0 && <View style={styles.chips}>
         {!wide && chip(folder ? folder.split('/').pop()! : 'Folders', !!folder, () => setBrowsing(true), 'folder', 'chevronDown', folder ? () => setFolder(undefined) : undefined)}
         {chip(typeName ?? 'Types', !!typeId, () => setChoosingType(true), 'filter', 'chevronDown', typeId ? () => setTypeId(undefined) : undefined, `Show every type, not just ${typeName}`)}
         {!typeId && topTypes.map((ty) => chip(ty.name, false, () => setTypeId(ty.id)))}
-      </View>
+      </View>}
       {(tags.length > 0 || !!tag) && (
         // Filter by tag: every tag with its count, or the chosen one (tap it again for all). The
         // chosen tag always shows, so it can always be cleared, whatever the tag list holds.
@@ -327,7 +309,7 @@ export default function ListScreen() {
             return (
               <Pressable key={x.tag} accessibilityRole="button" accessibilityState={{ selected: on }} testID={`tag-${x.tag}`}
                 accessibilityLabel={on ? `Showing secrets tagged ${x.tag}. Show all` : `Show secrets tagged ${x.tag}, ${x.count}`}
-                onPress={() => setTag(on ? undefined : x.tag)}
+                onPress={() => setTag(on ? undefined : x.tag)} hitSlop={{ top: 4, bottom: 4 }}
                 style={({ pressed }) => [styles.tagChip, { backgroundColor: on ? t.accent : pressed ? t.border : t.accentSoft }]}>
                 <Text style={{ color: on ? t.onAccent : t.accent, fontSize: 13, fontWeight: '600' }} numberOfLines={1}>#{x.tag}</Text>
                 {on ? <Icon name="close" size={13} color={t.onAccent} /> : <Text style={{ color: t.muted, fontSize: 12 }}>{x.count}</Text>}
@@ -335,7 +317,7 @@ export default function ListScreen() {
             );
           })}
           {tag && !tags.some((x) => x.tag.toLowerCase() === tag.toLowerCase()) && (
-            <Pressable accessibilityRole="button" accessibilityLabel={`Showing secrets tagged ${tag}. Show all`} onPress={() => setTag(undefined)}
+            <Pressable accessibilityRole="button" accessibilityLabel={`Showing secrets tagged ${tag}. Show all`} onPress={() => setTag(undefined)} hitSlop={{ top: 4, bottom: 4 }}
               style={[styles.tagChip, { backgroundColor: t.accent }]}>
               <Text style={{ color: t.onAccent, fontSize: 13, fontWeight: '600' }}>#{tag}</Text>
               <Icon name="close" size={13} color={t.onAccent} />
@@ -415,7 +397,7 @@ export default function ListScreen() {
             {filtered ? (items.length === 1 ? '1 SECRET' : `${items.length} SECRETS`) : 'ALL SECRETS'}
           </Text>
           {!wide && !selecting && (
-            <Pressable accessibilityRole="button" accessibilityHint="Select several secrets to move them together" testID="select" hitSlop={8}
+            <Pressable accessibilityRole="button" accessibilityHint="Select several secrets to move them together" testID="select" hitSlop={{ top: 12, bottom: 6, left: 8, right: 8 }}
               onPress={() => setSelecting(true)} style={styles.groupAction}>
               <Text style={{ color: t.accent, fontSize: 14, fontWeight: '600' }}>Select</Text>
             </Pressable>
@@ -432,7 +414,7 @@ export default function ListScreen() {
             <Text style={{ color: t.text, fontSize: 15, fontWeight: '600', flex: 1 }}>
               {checked.size === 0 ? 'Select secrets to move' : `${checked.size} selected`}
             </Text>
-            <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setChecked(allChecked ? new Set() : new Set(items.map((s) => s.name)))}>
+            <Pressable accessibilityRole="button" hitSlop={12} onPress={() => setChecked(allChecked ? new Set() : new Set(items.map((s) => s.name)))}>
               <Text style={{ color: t.accent, fontSize: 15, fontWeight: '600' }}>{allChecked ? 'Select none' : 'Select all'}</Text>
             </Pressable>
           </View>
@@ -489,7 +471,7 @@ export default function ListScreen() {
                 {item.title}
               </Text>
               <Text style={[styles.rowSub, { color: t.muted }]} numberOfLines={1}>
-                {[item.username ?? item.subtitle ?? item.typeName, item.folder].filter(Boolean).join('  ·  ')}
+                {[item.username ?? item.subtitle ?? item.typeName, item.folder, searching && !spelledIn(item, query) ? 'similar spelling' : undefined].filter(Boolean).join('  ·  ')}
               </Text>
             </View>
             {item.hasTotp && <Icon name="timer" size={18} color={t.muted} />}
@@ -500,8 +482,11 @@ export default function ListScreen() {
             <View style={styles.empty}>
               <Text style={[styles.emptyTitle, { color: t.text }]}>{error ? "Couldn't load" : filtered ? 'Nothing matches' : 'No secrets yet'}</Text>
               <Text style={[styles.emptyBody, { color: t.muted }]}>
-                {error ?? (filtered ? 'Try another search, type, folder or tag.' : 'Tap + to add a login, an API key or a note.')}
+                {error ?? (filtered ? 'Try another search, type, folder or tag.' : 'Keep a login, an API key, a card or a note here.')}
               </Text>
+              {!error && !filtered && (
+                <Button title="Add your first secret" icon="add" onPress={() => nav.navigate('Edit', { folder })} style={{ marginTop: 14, alignSelf: 'stretch' }} testID="add-first" />
+              )}
               {!error && suggestion && (
                 <Pressable accessibilityRole="button" onPress={() => setQuery(suggestion)} hitSlop={8}>
                   <Text style={[styles.emptyBody, { color: t.accent }]}>Did you mean “{suggestion}”?</Text>
@@ -512,7 +497,7 @@ export default function ListScreen() {
         }
       />
       {selectBar}
-      {Platform.OS === 'android' && !wide && !selecting && (
+      {Platform.OS === 'android' && !wide && !selecting && all.length > 0 && (
         <Pressable
           testID="add"
           accessibilityRole="button"
@@ -523,18 +508,6 @@ export default function ListScreen() {
           <Icon name="add" size={28} color={t.onAccent} />
         </Pressable>
       )}
-      <StylePicker
-        visible={!!folderStyle}
-        title={`Icon and color for ${folder?.split('/').pop() ?? ''}`}
-        icon={folderStyle?.icon}
-        color={folderStyle?.color}
-        fallbackIcon={folderStyle?.defaultIcon}
-        fallbackColor={folderStyle?.defaultColor}
-        note="Secrets in this folder show it, unless they have their own."
-        sites={folderStyle && folder ? folderSites(folder) : []}
-        onSave={saveFolderStyle}
-        onClose={() => setFolderStyle(undefined)}
-      />
       <FolderSheet visible={browsing} folders={folders} total={all.length} current={folder} onPick={openFolder} onClose={() => setBrowsing(false)} />
       {selectSheets}
     </View>
@@ -621,17 +594,18 @@ const styles = StyleSheet.create({
   banner: { flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 16, marginTop: 14, paddingLeft: 14, paddingRight: 8, paddingVertical: 12, borderRadius: 14, borderWidth: 1 },
   bannerMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
   recent: { gap: 8, paddingHorizontal: 16 },
-  recentChip: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 6, paddingRight: 12, height: 38, borderRadius: 19, borderWidth: StyleSheet.hairlineWidth },
-  search: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 16, paddingHorizontal: 14, height: 50, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
-  searchInput: { flex: 1, fontSize: 17, paddingVertical: 0 },
+  recentChip: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 8, paddingRight: 14, minHeight: 44, paddingVertical: 6, borderRadius: 22, borderWidth: StyleSheet.hairlineWidth },
+  search: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 16, paddingLeft: 14, paddingRight: 4, minHeight: 50, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
+  searchInput: { flex: 1, minWidth: 0, fontSize: 17, paddingVertical: 10 },
+  searchClear: { width: 44, height: 44, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingTop: 12 },
   tagRow: { gap: 6, paddingHorizontal: 16, paddingTop: 10 },
-  tagChip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, height: 28, borderRadius: 14, maxWidth: 200 },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, height: 34, borderRadius: 17, borderWidth: StyleSheet.hairlineWidth, maxWidth: 220 },
-  chipClear: { marginLeft: 2, paddingLeft: 6, borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: 'rgba(255,255,255,0.5)' },
+  tagChip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, minHeight: 36, paddingVertical: 4, borderRadius: 18, maxWidth: 200 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, minHeight: 40, paddingVertical: 6, borderRadius: 20, borderWidth: StyleSheet.hairlineWidth, maxWidth: 220 },
+  chipClear: { marginLeft: 2, paddingLeft: 8, minHeight: 28, justifyContent: 'center', borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: 'rgba(255,255,255,0.5)' },
   group: { fontSize: 12, fontWeight: '600', letterSpacing: 0.6, marginHorizontal: 18, marginTop: 20, marginBottom: 8 },
   groupRow: { flexDirection: 'row', alignItems: 'flex-end' },
-  groupAction: { marginRight: 18, marginBottom: 6, paddingHorizontal: 4 },
+  groupAction: { marginRight: 14, paddingHorizontal: 8, minHeight: 32, justifyContent: 'flex-end', paddingBottom: 6 },
   tick: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   selectBar: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 12, gap: 12, borderTopWidth: StyleSheet.hairlineWidth },
   selectTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
@@ -652,3 +626,14 @@ const styles = StyleSheet.create({
   backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(6,6,10,0.42)' },
   fab: { position: 'absolute', right: 20, width: 58, height: 58, borderRadius: 29, alignItems: 'center', justifyContent: 'center', elevation: 4, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 6, shadowOffset: { width: 0, height: 3 } },
 });
+
+/** What a row shows of a secret, in lower case: what a short search matches against. */
+function shownText(s: SecretSummary): string {
+  return [s.title, s.name, s.username, s.subtitle, s.typeName, s.folder, ...s.tags].filter(Boolean).join(' ').toLowerCase();
+}
+
+/** Whether every word of the search is spelled out in what the row shows (else it's a fuzzy match). */
+function spelledIn(s: SecretSummary, query: string): boolean {
+  const text = shownText(s);
+  return query.toLowerCase().split(/\s+/).filter(Boolean).every((w) => text.includes(w));
+}
