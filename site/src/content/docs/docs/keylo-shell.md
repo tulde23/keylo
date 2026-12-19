@@ -204,7 +204,7 @@ Keylo does; Node 22.21 and 24.5 or later honor it.) Another program on your comp
 `407 Proxy Authentication Required`. On Linux the proxy's socket is also private to you.
 
 The proxy decides by site and port, and checks the address each site points to, the same way as for
-[a secret's site rules](/docs/egress-and-command-rules/#egress-rules). It can't see inside an HTTPS
+[a secret's site rules](/docs/egress-and-command-rules/#site-rules). It can't see inside an HTTPS
 connection, so it can't check paths or methods. A rule like `GET api.github.com/repos/my-org/`
 lets the sandbox send **any** request to `api.github.com`, such as creating a gist. Paths and
 methods are checked only when an agent sends a request through Keylo (`call_with_secrets`). Treat

@@ -206,8 +206,8 @@ Adding an app doesn't override anything:
   goes only to the programs on that list. That includes the app reading it itself. To let the app
   read it, its program has to be on the list. **Add an app** offers to add it, or use
   `--allow-commands`.
-- **Egress rules.** `keylo call` only sends a secret to the sites its
-  [egress rule](/docs/egress-and-command-rules/#egress-rules) allows.
+- **Site rules.** `keylo call` only sends a secret to the sites its
+  [site rules](/docs/egress-and-command-rules/#site-rules) allow.
 - **Changes.** An API call that changes something follows the app's setting: allow, ask or block.
 - **Keylo app only** secrets stay out of reach.
 - **"Always ask" environments** still ask every time.
