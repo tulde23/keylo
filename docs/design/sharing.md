@@ -1,6 +1,6 @@
 # Design: sharing secrets with other people
 
-Status: proposal, for review. Issue: [#192](https://github.com/tulde23/keylo/issues/192).
+Status: proposal, parked. The nearby steps (Wi-Fi QR code, then new-device setup without a cloud folder) come first. Issue: [#192](https://github.com/tulde23/keylo/issues/192).
 
 ## Goal
 
@@ -147,6 +147,56 @@ For the threat model page (`site/src/content/docs/docs/security/`):
   first. The owner would see an unexpected request; verifying makes it detectable even when it's
   approved.
 - **A reader can't change anything**, but has everything they need to read it, forever.
+
+## Nearby, without a cloud folder (comes first)
+
+Added 2026-12-19. Two smaller steps that need no shared cloud folder and no Keylo server. They come
+before shares, in this order.
+
+**Why not NFC or Bluetooth.** Phones don't let apps pass data to each other over NFC (only the
+system wallet and payments can), and most computers have no NFC reader. Bluetooth would need four
+separate builds (Windows, macOS, Android, iOS), pairs unreliably, and has no Tauri support. Neither
+adds security: the protection comes from end-to-end encryption, whatever carries the bytes. So the
+two steps start with a QR code, which every device with a camera or a screen can do.
+
+### A. Wi-Fi QR code
+
+The existing Wireless router type (`wireless_router`: network name, Wi-Fi password, security) shows a QR code in its details. A guest
+points their phone camera at it and joins: no Keylo needed on their side. It uses the standard
+`WIFI:T:WPA;S:<name>;P:<password>;;` format that iOS and Android cameras read.
+
+- Desktop, phone and tablet show the code behind a **Show QR code** button, never by default, with
+  the same identity check as showing a password.
+- The code hides again when the details close or the app locks.
+- Nothing leaves the device; the guest reads it from the screen.
+- Small: no new type or fields, just a QR renderer and the button. The router admin password is never in the code.
+
+### B. Set up a new device without a cloud folder
+
+Today a new phone or computer joins your vault through sync, which needs a cloud folder both devices
+can open. This adds a direct path for people who don't want a cloud service at all.
+
+1. The trusted device shows a QR code that holds a one-time key, its address on the local network
+   and a short expiry (minutes).
+2. The new device scans it, connects over the local Wi-Fi, and both sides agree on a session key
+   from the one in the QR code (the same X25519 + ML-KEM-768 envelope as sync).
+3. Both screens show a short safety code to compare. The trusted device asks for the identity check
+   before sending anything.
+4. The vault goes across encrypted. When the network blocks local connections (guest and hotel
+   Wi-Fi often do), fall back to an encrypted file sent by AirDrop, Quick Share or a USB cable, with
+   the QR code holding its key.
+
+What it reuses: the sync envelope keys, the device roster (the new device is added as if it had
+joined through sync), and the backup file format for the fallback.
+
+Open points: the firewall prompt on Windows and macOS for the listening side; whether to keep the
+devices in step afterwards over local Wi-Fi (probably not in the first version: it's a one-time copy,
+and sync stays the way to stay in step); iOS needs the local network permission.
+
+### Then
+
+**Send a copy** of one secret to someone nearby (same QR + local Wi-Fi path as B, into their vault)
+only if people ask for it. Shares, below, stay parked.
 
 ## Build order
 
