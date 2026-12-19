@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Check, Lock, Search } from "lucide-react";
 import { api, type CategorySummary, type AwsChoices, type LinkedItem, type LinkProposal, type LinkScope, type VaultProvider } from "../api";
 import type { Run } from "../App";
@@ -19,7 +19,8 @@ export default function LinkPanel({ categories, run, onClose, onLinked }: {
 }) {
   const toast = useToast();
   const [providers, setProviders] = useState<VaultProvider[]>([]);
-  const [providerId, setProviderId] = useState("1password");
+  // Nothing is picked or searched until you choose: asking a vault can make it prompt you.
+  const [providerId, setProviderId] = useState("");
   const [aws, setAws] = useState<AwsChoices | null>(null);
   const [choice, setChoice] = useState(0);
   const [region, setRegion] = useState<string>("");
@@ -44,13 +45,17 @@ export default function LinkPanel({ categories, run, onClose, onLinked }: {
 
   useEffect(() => {
     run(() => api.vaultProviders()).then((p) => p && setProviders(p));
+  }, [run]);
+  // AWS's profiles are read only once AWS is picked.
+  useEffect(() => {
+    if (!isAws || aws) return;
     run(() => api.awsChoices()).then((a) => {
       if (!a) return;
       setAws(a);
       setChoice(a.initial);
       setRegion(a.initialRegion ?? "");
     });
-  }, [run]);
+  }, [isAws, aws, run]);
 
   // A provider's default environment is where linking starts.
   useEffect(() => setEnvironment(isAws ? "" : provider?.defaultEnvironment ?? ""), [providerId, provider, isAws]);
@@ -77,18 +82,10 @@ export default function LinkPanel({ categories, run, onClose, onLinked }: {
     }
   }, [providerId, scope]);
 
-  // Search when the vault or where to look changes (typing searches on Enter). Only when they
-  // really change: each search can make 1Password ask for approval.
+  // Another vault, or another place in it: the old results don't apply. Searching waits for you
+  // (Search or Enter), since each search can make the vault ask for approval.
   const scopeKey = isAws || otherEnvironments.length > 0 ? JSON.stringify(scope) : "";
-  const lastAuto = useRef<string | null>(null);
-  useEffect(() => {
-    if (isAws && !aws) return;
-    const key = `${providerId}|${scopeKey}`;
-    if (lastAuto.current === key) return;
-    lastAuto.current = key;
-    search(query);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [providerId, scopeKey, aws]);
+  useEffect(() => { setItems(null); setSelected([]); setProposal(null); setProblem(null); }, [providerId, scopeKey]);
 
   const severalLocations = useMemo(() => new Set((items ?? []).map((i) => i.location)).size > 1, [items]);
   const chosen = (items ?? []).filter((i) => selected.includes(i.itemId));
@@ -224,9 +221,9 @@ export default function LinkPanel({ categories, run, onClose, onLinked }: {
 
       <form className="link-search" onSubmit={(e) => { e.preventDefault(); search(query); }}>
         <Search size={16} />
-        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={`Search ${provider?.name ?? "the vault"}…`}
-          aria-label="Search the vault" spellCheck={false} autoFocus />
-        <button className="button small" type="submit" disabled={searching}>Search</button>
+        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={provider ? `Search ${provider.name}, or leave empty to list everything` : "Pick a vault first"}
+          aria-label="Search the vault" spellCheck={false} disabled={!provider} />
+        <button className="button small" type="submit" disabled={searching || !provider || (isAws && !aws)}>Search</button>
       </form>
 
       {waiting && <p className="muted small-text">Waiting for {provider?.name ?? "the vault"}… approve it if it asks.</p>}

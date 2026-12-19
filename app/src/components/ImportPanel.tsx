@@ -35,7 +35,9 @@ export default function ImportPanel({ initialPaths, types, categories, run, onCl
     setExportFormat(null);
     if (paths.length !== 1 || !/\.(csv|json|1pux|kdbx|kdb)$/i.test(paths[0])) return;
     let current = true;
-    api.passwordExportFormat(paths[0]).then((f) => current && setExportFormat(f)).catch(() => {});
+    // A password manager's export goes straight to the logins import: stored whole, it would be
+    // one secret nobody can use. Closing that leaves this list, with a way back to it.
+    api.passwordExportFormat(paths[0]).then((f) => { if (current) { setExportFormat(f); if (f) setPasswordImport(true); } }).catch(() => {});
     return () => { current = false; };
   }, [paths]);
 
@@ -160,7 +162,7 @@ export default function ImportPanel({ initialPaths, types, categories, run, onCl
             <div className="form-row">
               <span>Folder for everything</span>
               <CategoryDropdown value={category} onChange={setCategory} categories={categories}
-                noneLabel={subfolders ? "From subfolders" : "None"} />
+                noneLabel={subfolders && items.some((i) => i.category) ? "From subfolders" : "No folder"} />
             </div>
           </div>
           <label className="check">
@@ -177,10 +179,13 @@ export default function ImportPanel({ initialPaths, types, categories, run, onCl
                     <td>
                       <input value={nameOf(i.sourcePath, i.name)} aria-label={`Name for ${fileName(i.sourcePath)}`} maxLength={128}
                         onChange={(e) => setNames({ ...names, [i.sourcePath]: e.target.value })} />
-                      <small className="muted" title={i.sourcePath}>
-                        {fileName(i.sourcePath)}
-                        {i.exists && (overwrite ? " · replaces the existing one" : " · exists, skipped")}
-                      </small>
+                      {/* The file only when it isn't what the name already says. */}
+                      {(baseName(i.sourcePath) !== nameOf(i.sourcePath, i.name).split("/").pop() || i.exists) && (
+                        <small className="muted" title={i.sourcePath}>
+                          {[baseName(i.sourcePath) !== nameOf(i.sourcePath, i.name).split("/").pop() ? `From ${fileName(i.sourcePath)}` : "",
+                            i.exists ? (overwrite ? "replaces the existing one" : "exists, skipped") : ""].filter(Boolean).join(" · ")}
+                        </small>
+                      )}
                     </td>
                     <td>
                       <select value={typeOf(i.sourcePath, i.type)} aria-label={`Type for ${fileName(i.sourcePath)}`}
@@ -189,7 +194,7 @@ export default function ImportPanel({ initialPaths, types, categories, run, onCl
                         {types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                       </select>
                     </td>
-                    <td className="muted">{i.category ?? "None"}</td>
+                    <td className="muted">{i.category ?? "No folder"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -222,6 +227,11 @@ export default function ImportPanel({ initialPaths, types, categories, run, onCl
       )}
     </Drawer>
   );
+}
+
+/** The file's name without its extension: what a secret made from it is called by default. */
+function baseName(path: string) {
+  return fileName(path).replace(/\.[^.]+$/, "");
 }
 
 function fileName(path: string) {

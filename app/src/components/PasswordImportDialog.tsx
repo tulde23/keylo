@@ -42,7 +42,8 @@ export default function PasswordImportDialog({ initialPath, categories, run, onC
   const toast = useToast();
   const [path, setPath] = useState<string | null>(initialPath);
   const [category, setCategory] = useState("");
-  const [deleteFile, setDeleteFile] = useState(true);
+  // Off by default, as for files: deleting is your call, made in plain sight beside Import.
+  const [deleteFile, setDeleteFile] = useState(false);
   const [plan, setPlan] = useState<PasswordImport | null>(null);
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState<ImportStatus | "all">("all");
@@ -159,7 +160,15 @@ export default function PasswordImportDialog({ initialPath, categories, run, onC
   return (
     <Modal title={plan ? `Import from ${plan.format}` : "Import from another password manager"} onClose={onClose} wide
       footer={<>
-        {plan && <span className="import-summary muted small-text">{summary ? `${summary[0].toUpperCase()}${summary.slice(1)}.` : "Nothing to import."} Nothing of yours is written over.</span>}
+        {plan && <span className="import-summary muted small-text">
+          {summary ? `${summary[0].toUpperCase()}${summary.slice(1)}${deleteFile && !isKeePass ? ", then deletes the export file" : ""}.` : "Nothing to import."} Nothing of yours is written over.
+        </span>}
+        {plan && !isKeePass && (
+          <label className="check import-delete" title="The export holds every password in plain text">
+            <input type="checkbox" checked={deleteFile} onChange={(e) => setDeleteFile(e.target.checked)} />
+            <span>Delete the export file</span>
+          </label>
+        )}
         <button className="button" onClick={onClose}>Cancel</button>
         {isKeePass && !keepass ? (
           <button className="button primary" disabled={!kpPassword && !kpKeyFile} onClick={unlock}><LockOpen size={15} /> Open</button>
@@ -315,10 +324,7 @@ export default function PasswordImportDialog({ initialPath, categories, run, onC
           )}
 
           {!isKeePass && (
-            <label className="check">
-              <input type="checkbox" checked={deleteFile} onChange={(e) => setDeleteFile(e.target.checked)} />
-              <span>Delete the export file afterwards: it holds every password in plain text</span>
-            </label>
+            <p className="muted small-text">The export file holds every password in plain text. Delete it once you've checked the import, or tick "Delete the export file" below.</p>
           )}
         </>
       )}
