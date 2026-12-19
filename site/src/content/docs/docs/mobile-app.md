@@ -1,5 +1,5 @@
 ---
-title: The mobile app
+title: 'Keylo Vault: the mobile app'
 description: Keylo Vault for Android, iPhone and iPad. Your secrets on your phone or tablet, behind your fingerprint or face.
 ---
 
@@ -22,8 +22,9 @@ The Android app is on Google Play. The iPhone and iPad app is still in beta. See
 ## Get the app
 
 - **Android:** install [Keylo from Google Play](https://play.google.com/store/apps/details?id=dev.keylo.app).
-- **iPhone and iPad:** the beta runs through Apple's **TestFlight** app. Ask for an invite on the
-  [Support](/support/) page. When it arrives, open it on your device and choose **Accept**, then **Install**.
+- **iPhone and iPad:** the beta runs through Apple's **TestFlight** app. To ask for an invite, email
+  [support@keylo.dev](mailto:support@keylo.dev?subject=iPhone%20beta%20invite) with your Apple
+  account's email address. When it arrives, open it on your device and choose **Accept**, then **Install**.
 
 Updates arrive through Google Play and TestFlight like any other app.
 

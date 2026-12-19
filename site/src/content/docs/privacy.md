@@ -1,11 +1,11 @@
 ---
 title: Privacy
-description: What Keylo collects (nothing), what leaves your devices, and when.
+description: What Keylo collects (nothing), what leaves your devices and when, and what this website counts.
 tableOfContents: true
 editUrl: false
 ---
 
-_Last updated: December 18, 2026_
+_Last updated: December 19, 2026_
 
 This policy covers the Keylo desktop app, the `keylo` command line, the Keylo mobile app ("Keylo
 Vault"), the Keylo browser extension and this website. "We" means Admonis LLC, the company that makes Keylo. Using Keylo is also
@@ -15,7 +15,10 @@ covered by the [Terms of use](/terms/).
 
 - Keylo has **no account and no server**. We don't collect, receive or store your secrets or any
   information about you.
-- Keylo has **no analytics, tracking, ads or crash reporting**.
+- The Keylo apps have **no analytics, tracking, ads or crash reporting**.
+- This website **counts downloads**, without cookies and without your IP address. A count notes
+  the file, roughly where you are, the site that sent you here, and your kind of system and
+  browser. Nothing in it tells you apart from anyone else. See [This website](#this-website).
 - Your secrets stay on your devices, encrypted. If you turn on sync, encrypted files go to a folder
   **you** choose in your own cloud storage. We can't read them and never receive them.
 
@@ -163,14 +166,15 @@ keeps a small file on your device with when it last asked. It holds nothing abou
 ## What we never get
 
 We don't run any service that Keylo connects to, so we never receive your secrets, your secrets'
-names, your sync files, your Google or Apple account details, your IP address, or any usage data.
+names, your sync files, your Google or Apple account details, your IP address, or any data on how
+you use the apps. We see only download counts, from this website, GitHub and the app stores.
 There's nothing for us to sell or share.
 
 ## This website
 
-keylo.dev is a website hosted by Cloudflare. It doesn't use cookies, analytics or trackers, and its
-fonts are served from keylo.dev itself. It counts downloads, as below, and nothing else you do
-there. Cloudflare handles the requests and may keep standard
+keylo.dev is a website hosted by Cloudflare. It doesn't use cookies, trackers or anyone else's
+analytics, and its fonts are served from keylo.dev itself. It counts downloads, as below, and
+nothing else you do there. Cloudflare handles the requests and may keep standard
 server logs, under [Cloudflare's privacy policy](https://www.cloudflare.com/privacypolicy/).
 
 When you click a download button, keylo.dev counts the download, then sends your browser to the
@@ -189,7 +193,7 @@ To know where you came from, the site keeps that website's name and the tag in y
 the current tab only (session storage, not a cookie), and adds them to the download link when you
 click it. They're gone when you close the tab. We never see or keep your IP address, and nothing in
 the count tells you apart from anyone else. The totals are public on the
-[downloads page](/stats/).
+[download stats page](/stats/).
 
 ## Children
 

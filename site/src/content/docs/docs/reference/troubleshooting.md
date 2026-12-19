@@ -15,7 +15,7 @@ Start with these two commands:
 | An agent's Keylo tools don't appear | Restart the app (in Claude Code, run `/mcp`). Check the **Agents** page, or run `keylo mcp` in a terminal. |
 | "The access key … isn't valid" | The key was revoked, expired or replaced. Make a new one on the **Agents** page and connect the app again. |
 | An approval window never appeared | It may be behind other windows. Without the app installed, it's a system dialog; on Linux that needs `zenity` or `kdialog` and a desktop session. |
-| A secret is refused for a command or site | It has [egress or command rules](/docs/egress-and-command-rules/) that don't include it. Widen them, or use the allowed program on its own (no pipes or `&&`). |
+| A secret is refused for a command or site | It has [site or command rules](/docs/egress-and-command-rules/) that don't include it. Widen them, or use the allowed program on its own (no pipes or `&&`). |
 | "Keylo's settings were changed outside Keylo" | Something edited Keylo's files directly on this device. (Changes you make in Keylo on your other devices don't cause this.) The last approved version is in effect. Run `keylo policy review NAME`, or choose **Review** in the app, then accept or discard the change. See [Signed policy](/docs/security/signed-policy/). |
 | Sync says **Sync held** | Many secrets, or all of them, are missing on one device. Choose **Review and delete everywhere…** or **Restore them**. See [Sync](/docs/sync/#when-many-secrets-are-deleted-at-once). |
 | "Keylo's vault is missing" | See [Keylo's vault is missing](#keylos-vault-is-missing). |

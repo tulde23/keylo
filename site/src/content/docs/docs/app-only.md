@@ -88,7 +88,7 @@ Moving a secret out of an app-only folder asks too.
 
 ## Why it's safe
 
-The setting is part of each secret's [signed policy](/docs/security/signed-policy/), like its egress
+The setting is part of each secret's [signed policy](/docs/security/signed-policy/), like its site
 and command rules. A program running as you can't quietly make a secret reachable by editing Keylo's
 files. If a secret's signed rules don't check out, Keylo treats it as app only.
 

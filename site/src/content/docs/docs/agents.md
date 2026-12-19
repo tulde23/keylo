@@ -142,7 +142,7 @@ Hiding values in output catches **accidents**, not a program that's trying to le
 receives a secret has the real value, and could send it somewhere or scramble it so Keylo doesn't
 recognize it. That's why Keylo also limits **where** a secret can go:
 
-- [Egress and command rules](/docs/egress-and-command-rules/) say which sites and programs a secret
+- [Site and command rules](/docs/egress-and-command-rules/) say which sites and programs a secret
   may be given to. Anything else is refused before the value is read.
 - [Keylo shell](/docs/keylo-shell/) runs an agent in a sandbox with only the secrets it needs.
 
