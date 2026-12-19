@@ -7,12 +7,14 @@
 import type { DoctorGroup, DoctorMergePreview } from 'keylo-rn';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+
+import { FormScroll } from './FormScroll';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { errorText, getVault } from './keylo';
 import { useLayout } from './layout';
 import { useTheme } from './theme';
-import { Icon, IconButton, SecretIcon, TextButton } from './ui';
+import { Icon, IconButton, SecretIcon, SheetHeader, TextButton } from './ui';
 
 export type Choices = Record<string, string>;
 
@@ -108,7 +110,7 @@ export default function DoctorGroupSheet({ group: g, busy, onClose, onCombine, o
           <Text style={[styles.name, { color: t.text }]} numberOfLines={2}>{name}</Text>
         ) : (
           <Pressable accessibilityRole="radio" accessibilityState={{ checked: keeper === name }} accessibilityLabel={`Keep ${name}`}
-            onPress={() => setKeeper(name)} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            onPress={() => setKeeper(name)} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 }}>
             <Icon name={keeper === name ? 'boxChecked' : 'box'} size={18} color={keeper === name ? t.accent : t.muted} />
             <View style={{ flex: 1 }}>
               <Text style={[styles.name, { color: t.text }]} numberOfLines={2}>{name}</Text>
@@ -129,7 +131,7 @@ export default function DoctorGroupSheet({ group: g, busy, onClose, onCombine, o
         {field && !apart && (
           <Pressable accessibilityRole="button" accessibilityState={{ selected: using }}
             accessibilityLabel={using ? `${keeper} gets this ${label.toLowerCase()}` : `Give ${keeper} this ${label.toLowerCase()}`}
-            onPress={() => setChoices((c) => ({ ...c, [field]: name }))}
+            onPress={() => setChoices((c) => ({ ...c, [field]: name }))} hitSlop={6}
             style={[styles.use, { borderColor: using ? t.accent : t.border, backgroundColor: using ? t.accentSoft : 'transparent' }]}>
             {using && <Icon name="check" size={12} color={t.accent} />}
             <Text style={{ color: using ? t.accent : t.text, fontSize: 12, fontWeight: '600' }}>{using ? 'Using' : 'Use this'}</Text>
@@ -206,7 +208,8 @@ export default function DoctorGroupSheet({ group: g, busy, onClose, onCombine, o
 
   const label = (s: string) => <Text style={[styles.label, { color: t.muted }]}>{s}</Text>;
   const body = (
-    <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]} keyboardShouldPersistTaps="handled">
+    // The rename field opens with the keyboard: the form scroll keeps it above it (a Modal doesn't resize).
+    <FormScroll inModal contentInsetAdjustmentBehavior="never" contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}>
       <Text style={[styles.chip, { color: t.accent, backgroundColor: t.accentSoft }]}>{TAG[g.kind] ?? g.section}</Text>
       <View style={{ gap: 4 }}>
         {label('Why Keylo matched them')}
@@ -240,13 +243,12 @@ export default function DoctorGroupSheet({ group: g, busy, onClose, onCombine, o
         {!!previewError && <Text style={{ color: t.danger, fontSize: 13 }}>{previewError}</Text>}
         {preview && <PreviewView p={preview} />}
       </View>
-    </ScrollView>
+    </FormScroll>
   );
 
   const header = (
     <View style={[styles.header, { borderBottomColor: t.border }]}>
-      <Text style={[styles.title, { color: t.text }]} numberOfLines={1}>{g.members.map((m) => m.title).join(' · ')}</Text>
-      <IconButton name="close" label="Close" color={t.muted} onPress={onClose} />
+      <SheetHeader title={g.members.map((m) => m.title).join(' · ')} onClose={onClose} style={{ paddingHorizontal: 12 }} />
     </View>
   );
   if (Platform.OS === 'ios' || !wide) {
@@ -298,10 +300,10 @@ function PreviewView({ p }: { p: DoctorMergePreview }) {
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 20, paddingRight: 10, minHeight: 52, borderBottomWidth: StyleSheet.hairlineWidth },
-  title: { flex: 1, fontSize: 17, fontWeight: '600' },
+  header: { borderBottomWidth: StyleSheet.hairlineWidth, paddingBottom: 4 },
   content: { padding: 20, gap: 18 },
-  label: { fontSize: 12, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
+  // Sentence case, as every heading in the app.
+  label: { fontSize: 13, fontWeight: '600' },
   chip: { alignSelf: 'flex-start', fontSize: 12, fontWeight: '700', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, overflow: 'hidden' },
   table: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, overflow: 'hidden', flexGrow: 1 },
   tr: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'transparent' },
@@ -311,7 +313,7 @@ const styles = StyleSheet.create({
   cardRow: { paddingHorizontal: 12, paddingVertical: 8, gap: 4, borderTopWidth: StyleSheet.hairlineWidth },
   name: { fontSize: 15, fontWeight: '600' },
   input: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, fontSize: 15 },
-  use: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3 },
+  use: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderRadius: 6, paddingHorizontal: 10, minHeight: 36 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
   pRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 12, paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth },
   scrim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center', padding: 32 },

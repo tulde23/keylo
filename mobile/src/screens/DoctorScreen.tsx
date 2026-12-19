@@ -11,6 +11,7 @@ import DoctorGroupSheet, { type Choices } from '../DoctorGroupSheet';
 import { showAlert } from '../Dialog';
 import { authenticate, errorText, getVault, isLockedError } from '../keylo';
 import { paint } from './BackupScreen';
+import { confirmToCheck } from './HealthScreen';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
 import { SecretIcon, TextButton } from '../ui';
@@ -36,7 +37,7 @@ export default function DoctorScreen() {
   const scan = useCallback(async (ask = true) => {
     setError(undefined);
     if (ask) {
-      const auth = await authenticate('Look for duplicates');
+      const auth = await confirmToCheck('Look for duplicates');
       if (!auth.ok) {
         setError(auth.canceled ? 'Confirm it’s you to look for duplicates.' : auth.message);
         return;
@@ -148,9 +149,10 @@ export default function DoctorScreen() {
         <Text style={{ color: t.text, fontSize: 15, flex: 1, lineHeight: 21 }}>
           {report
             ? `Checked ${report.checked} secrets. ${report.groups.length ? `${report.extra} could go by combining duplicates.` : 'No duplicates.'}${report.dismissed ? ` ${report.dismissed} you said to leave are hidden.` : ''}`
-            : 'Find secrets saved twice, old copies and look-alikes, and clean them up.'}
+            : 'Find duplicates and old copies, and clean them up.'}
         </Text>
-        <TextButton title={report ? 'Check again' : 'Look for duplicates'} primary onPress={() => void scan()} testID="doctor-scan" />
+        {/* The main button only until there's a report: then each group's own action leads. */}
+        <TextButton title={report ? 'Check again' : 'Look for duplicates'} primary={!report} onPress={() => void scan()} testID="doctor-scan" />
       </View>
       {busy && <ActivityIndicator color={t.accent} />}
       {error && <Text style={{ color: t.danger, fontSize: 14 }}>{error}</Text>}
@@ -181,8 +183,8 @@ export default function DoctorScreen() {
                   <View key={m.name} style={[styles.member, { borderTopColor: t.border }]}>
                     <SecretIcon icon={m.icon} color={m.color} size={30} />
                     <View style={{ flex: 1 }}>
-                      <Text style={{ color: t.text, fontSize: 15, fontWeight: '600' }} numberOfLines={1}>{m.name}</Text>
-                      <Text style={{ color: t.muted, fontSize: 12 }} numberOfLines={1}>
+                      <Text style={{ color: t.text, fontSize: 15, fontWeight: '600' }} numberOfLines={2}>{m.name}</Text>
+                      <Text style={{ color: t.muted, fontSize: 13, lineHeight: 18 }}>
                         {[m.typeName, m.username, `changed ${dateLabel(Number(m.changedMs)).toLowerCase()}`, m.lastUsedMs !== undefined ? `used ${dateLabel(Number(m.lastUsedMs)).toLowerCase()}` : 'never used'].filter(Boolean).join('  ·  ')}
                       </Text>
                     </View>
@@ -193,11 +195,15 @@ export default function DoctorScreen() {
                 ))}
                 {g.rows.some((r) => r.differs) && (
                   <View style={[styles.rows, { borderTopColor: t.border }]}>
-                    {g.rows.filter((r) => r.differs).map((r) => (
-                      <Text key={r.label} style={{ color: t.muted, fontSize: 13 }}>
-                        <Text style={{ color: t.text, fontWeight: '600' }}>{r.label}: </Text>{r.values.join('  /  ')}
-                      </Text>
-                    ))}
+                    {g.rows.filter((r) => r.differs).map((r) => {
+                      const folders = r.label === 'Folder';
+                      const values = folders ? r.values.map((v) => v.replace(/\/+$/, '') || 'No folder') : r.values;
+                      return (
+                        <Text key={r.label} style={{ color: t.muted, fontSize: 13, lineHeight: 18 }}>
+                          <Text style={{ color: t.text, fontWeight: '600' }}>{folders ? 'Folders' : r.label}: </Text>{values.join(folders ? ', ' : '  ·  ')}
+                        </Text>
+                      );
+                    })}
                   </View>
                 )}
                 <View style={[styles.actions, { borderTopColor: t.border }]}>

@@ -1,5 +1,6 @@
 //! **Password health**: a check over every stored password (the Password fields of typed secrets such
-//! as logins), and over how exposed the vault's secrets are to agents. Runs on this device only;
+//! as logins, but not the hidden numbers and codes of cards and bank accounts: see
+//! [`is_rated_password`]), and over how exposed the vault's secrets are to agents. Runs on this device only;
 //! nothing is sent anywhere, unless the person turned on the check for leaked passwords
 //! ([`crate::leaked`]), which sends 5 characters of each password's hash. Values are compared by hash
 //! in memory and never leave this module.
@@ -34,7 +35,7 @@ use crate::categories::CategoryCatalog;
 use crate::leaked;
 use crate::secrets::SecretInfo;
 use crate::store::SecretStore;
-use crate::types::{self, FieldKind, SecretTypeCatalog};
+use crate::types::{self, FieldDefinition, FieldKind, SecretTypeCatalog};
 use crate::visibility::{Visibility, DEFAULT_APP_ONLY_TYPES};
 use crate::Result;
 
@@ -167,7 +168,7 @@ pub fn check_with_leaks(
             }
         }
         let Some(t) = info.type_id.as_deref().and_then(|id| all_types.iter().find(|t| t.id.eq_ignore_ascii_case(id))) else { continue };
-        let password_fields: Vec<_> = t.fields.iter().filter(|f| f.kind == FieldKind::Password).collect();
+        let password_fields: Vec<_> = t.fields.iter().filter(|f| is_rated_password(f)).collect();
         // With "Keep 2FA codes separate" on, codes belong in an authenticator app: none here is fine.
         if let Some(totp) = t.fields.iter().find(|f| f.kind == FieldKind::Totp).filter(|_| !separate) {
             // Nor for one whose code the person moved to an authenticator app.
@@ -224,6 +225,29 @@ pub fn check_with_leaks(
     accounts.retain(|name, _| named.contains(name.as_str()));
     report.accounts = accounts;
     Ok(report)
+}
+
+/// Hidden fields that hold a number or code someone else set, not a password a person chose: a card
+/// number, a security code, a PIN, an account or routing number, an IBAN. They're kept hidden, but
+/// rating them as passwords is wrong ("16 characters of one kind") and they can't be "changed on the
+/// website". Matched by field id or label, so custom types with such fields are left out too.
+const NOT_PASSWORDS: &[&str] = &[
+    "number", "card number", "cardnumber", "card_number", "cvv", "cvc", "cvv2", "security code", "security_code",
+    "verification number", "pin", "pin code", "account number", "account_number", "routing number", "routing_number",
+    "sort code", "sort_code", "iban", "bsb", "swift", "bic",
+];
+
+/// Whether a field is a password to rate: a Password field, other than a card's or bank account's
+/// numbers and codes ([`NOT_PASSWORDS`]).
+pub fn is_rated_password(field: &FieldDefinition) -> bool {
+    if field.kind != FieldKind::Password {
+        return false;
+    }
+    let names = [field.id.trim().to_ascii_lowercase(), field.label.trim().to_ascii_lowercase()];
+    !names.iter().any(|n| {
+        // "Routing number / sort code": each part on its own.
+        n.split('/').map(str::trim).any(|part| NOT_PASSWORDS.contains(&part))
+    })
 }
 
 /// Agents could send it anywhere and hand it to any command: no allowlist on it or its folders.
@@ -335,6 +359,34 @@ mod tests {
         assert!(weakness("correcthorse").is_some());
         assert!(weakness("x7#Kp2!vQm9$Lr4z").is_none());
         assert!(weakness("correct-horse-battery-staple-orbit").is_none());
+    }
+
+    #[test]
+    fn card_and_bank_numbers_are_not_rated() {
+        let dir = testing::setup();
+        let store = SecretStore::new(Some(&dir), Some(&testing::prefix()));
+        let types = SecretTypeCatalog::in_dir(&store.data_dir());
+        let card = types.find(Some("credit_card")).unwrap().unwrap();
+        let fields: BTreeMap<String, String> =
+            [("number", "4111111111111111"), ("cvv", "123"), ("pin", "1234")].into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        store.save(&types::typed_draft(&card, "travel-card", &fields, None, None, None, None).unwrap(), None).unwrap();
+        let bank = types.find(Some("bank_account")).unwrap().unwrap();
+        let fields: BTreeMap<String, String> = [("account_number", "12345678"), ("pin", "0000")].into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        store.save(&types::typed_draft(&bank, "checking", &fields, None, None, None, None).unwrap(), None).unwrap();
+        login(&store, "site", "short");
+        let config = crate::config::KeyloConfig::default();
+        let v = Visibility::new(CategoryCatalog::in_dir(&dir), &config);
+        let r = check(&store, &types, &v, &CategoryCatalog::in_dir(&dir), &AccountSettings::load(&dir)).unwrap();
+        assert_eq!(r.checked, 1, "only the login's password is rated");
+        assert_eq!(r.weak.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), vec!["site"]);
+        assert!(r.reused.is_empty(), "the two PINs aren't reused passwords");
+
+        // Every built-in type: Password fields other than numbers and codes stay rated.
+        let rated = |type_id: &str| types.find(Some(type_id)).unwrap().unwrap().fields.iter().filter(|f| is_rated_password(f)).map(|f| f.id.clone()).collect::<Vec<_>>();
+        assert!(rated("credit_card").is_empty());
+        assert!(rated("bank_account").is_empty());
+        assert_eq!(rated("login"), vec!["password"]);
+        assert_eq!(rated("wireless_router"), vec!["password", "admin_password"]);
     }
 
     fn login(store: &SecretStore, name: &str, password: &str) {

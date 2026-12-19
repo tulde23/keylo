@@ -285,3 +285,24 @@ fn a_login_without_a_username_joins_the_sites_one_account_and_choices_pick_value
     assert_eq!(&*crate::history::value(&s, "shop", 0).unwrap(), "old-pass");
     assert_eq!(crate::history::list(&s, "shop").unwrap().len(), 1, "the chosen password isn't also in history");
 }
+
+#[test]
+fn keeps_the_original_over_a_copy() {
+    assert!(named_like_a_copy("home/wifi-guest-copy"));
+    assert!(named_like_a_copy("Netflix copy"));
+    assert!(named_like_a_copy("copy of netflix"));
+    assert!(named_like_a_copy("netflix (2)"));
+    assert!(named_like_a_copy("netflix (conflict 2026-01-02)"));
+    assert!(!named_like_a_copy("copyright-office"));
+    assert!(!named_like_a_copy("work/copy-machine"));
+    assert!(!named_like_a_copy("netflix"));
+
+    let (s, dir) = setup();
+    login(&s, "home/wifi-guest", "https://router.example.com", "guest", "pw-same", None);
+    // The copy is newer: the last tie-breaker alone would keep it.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    login(&s, "home/wifi-guest-copy", "https://router.example.com", "guest", "pw-same", None);
+    let r = scan_of(&s, &dir);
+    let g = r.groups.iter().find(|g| names(g) == ["home/wifi-guest", "home/wifi-guest-copy"]).expect("a group");
+    assert_eq!(g.keeper, "home/wifi-guest");
+}
