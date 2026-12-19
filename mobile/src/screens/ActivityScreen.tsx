@@ -18,9 +18,11 @@ import { useLayout } from '../layout';
 import { actorName, folderOf, isYou, parse, WideActivity } from '../WideActivity';
 import { useDeviceWords } from '../deviceWords';
 
-/** A field's id as words: "address_line1" → "Address line 1". Keylo's own fields (_…) aren't shown. */
+/** A field's id as words: "address_line1" → "Address line 1", "cvv" → "CVV". Keylo's own fields (_…) aren't shown. */
+const ACRONYMS = new Set(['cvv', 'ssn', 'url', 'pin', 'id', 'api', 'ip', 'otp', 'puk', 'iban', 'bic', 'ssh']);
 const fieldWords = (id: string) => {
-  const w = id.replace(/_/g, ' ').replace(/([a-z])(\d)/gi, '$1 $2').trim();
+  const w = id.replace(/_/g, ' ').replace(/([a-z])(\d)/gi, '$1 $2').trim()
+    .split(' ').map((x) => (ACRONYMS.has(x.toLowerCase()) ? x.toUpperCase() : x)).join(' ');
   return w.charAt(0).toUpperCase() + w.slice(1);
 };
 
