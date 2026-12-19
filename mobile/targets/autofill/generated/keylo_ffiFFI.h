@@ -966,14 +966,29 @@ RustBuffer uniffi_keylo_ffi_fn_method_vault_exchange_import(uint64_t ptr, RustBu
 RustBuffer uniffi_keylo_ffi_fn_method_vault_exchange_import_plan(uint64_t ptr, RustBuffer json, RustBuffer folder, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_IMPORT_NEEDS_KEY
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_IMPORT_NEEDS_KEY
+int8_t uniffi_keylo_ffi_fn_method_vault_import_needs_key(uint64_t ptr, RustBuffer path, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_IMPORT_PLAN
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_IMPORT_PLAN
 RustBuffer uniffi_keylo_ffi_fn_method_vault_import_plan(uint64_t ptr, RustBuffer path, RustBuffer folder, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_IMPORT_PLAN_KEEPASS
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_IMPORT_PLAN_KEEPASS
+RustBuffer uniffi_keylo_ffi_fn_method_vault_import_plan_keepass(uint64_t ptr, RustBuffer path, RustBuffer folder, RustBuffer password, RustBuffer key_file, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_IMPORT_RUN
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_IMPORT_RUN
 RustBuffer uniffi_keylo_ffi_fn_method_vault_import_run(uint64_t ptr, RustBuffer path, RustBuffer folder, int8_t replace, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_IMPORT_RUN_KEEPASS
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_IMPORT_RUN_KEEPASS
+RustBuffer uniffi_keylo_ffi_fn_method_vault_import_run_keepass(uint64_t ptr, RustBuffer path, RustBuffer folder, int8_t replace, RustBuffer password, RustBuffer key_file, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_LAST_BACKUP_MS
@@ -2118,15 +2133,33 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_exchange_import_plan(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_IMPORT_NEEDS_KEY
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_IMPORT_NEEDS_KEY
+uint16_t uniffi_keylo_ffi_checksum_method_vault_import_needs_key(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_IMPORT_PLAN
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_IMPORT_PLAN
 uint16_t uniffi_keylo_ffi_checksum_method_vault_import_plan(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_IMPORT_PLAN_KEEPASS
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_IMPORT_PLAN_KEEPASS
+uint16_t uniffi_keylo_ffi_checksum_method_vault_import_plan_keepass(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_IMPORT_RUN
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_IMPORT_RUN
 uint16_t uniffi_keylo_ffi_checksum_method_vault_import_run(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_IMPORT_RUN_KEEPASS
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_IMPORT_RUN_KEEPASS
+uint16_t uniffi_keylo_ffi_checksum_method_vault_import_run_keepass(void
     
 );
 #endif

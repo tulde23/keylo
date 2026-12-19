@@ -1981,6 +1981,12 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func exchangeImportPlan(json: String, folder: String?) throws  -> ImportPlan
     
     /**
+     * Whether the file is a KeePass database (`.kdbx` or `.kdb`): it opens only with its master
+     * password or key file, through [`Vault::import_plan_keepass`] and [`Vault::import_run_keepass`].
+     */
+    func importNeedsKey(path: String)  -> Bool
+    
+    /**
      * What importing a password manager's export (a CSV, Bitwarden's JSON or 1Password's 1PUX) would
      * do, without changing anything. Items keep the export's folders (1Password's vaults); the rest go
      * in `folder`, or with none, logins go in a folder for their kind of site ("Banking", "Email"…)
@@ -1989,10 +1995,21 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func importPlan(path: String, folder: String?) throws  -> ImportPlan
     
     /**
+     * [`Vault::import_plan`] for a KeePass database, opened with its master password, its key file
+     * (a path), or both. The database itself isn't changed.
+     */
+    func importPlanKeepass(path: String, folder: String?, password: String?, keyFile: String?) throws  -> ImportPlan
+    
+    /**
      * Imports it: adds the new ones and leaves the ones you have alone. With `replace`, a login you
      * have with another password ("newer") gets the export's; yours goes to its password history.
      */
     func importRun(path: String, folder: String?, replace: Bool) throws  -> ImportPlan
+    
+    /**
+     * [`Vault::import_run`] for a KeePass database (see [`Vault::import_plan_keepass`]).
+     */
+    func importRunKeepass(path: String, folder: String?, replace: Bool, password: String?, keyFile: String?) throws  -> ImportPlan
     
     /**
      * When a backup was last made on this phone (milliseconds since 1970), if ever.
@@ -3648,6 +3665,19 @@ open func exchangeImportPlan(json: String, folder: String?)throws  -> ImportPlan
 }
     
     /**
+     * Whether the file is a KeePass database (`.kdbx` or `.kdb`): it opens only with its master
+     * password or key file, through [`Vault::import_plan_keepass`] and [`Vault::import_run_keepass`].
+     */
+open func importNeedsKey(path: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_keylo_ffi_fn_method_vault_import_needs_key(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(path),$0
+    )
+})
+}
+    
+    /**
      * What importing a password manager's export (a CSV, Bitwarden's JSON or 1Password's 1PUX) would
      * do, without changing anything. Items keep the export's folders (1Password's vaults); the rest go
      * in `folder`, or with none, logins go in a folder for their kind of site ("Banking", "Email"…)
@@ -3664,6 +3694,22 @@ open func importPlan(path: String, folder: String?)throws  -> ImportPlan  {
 }
     
     /**
+     * [`Vault::import_plan`] for a KeePass database, opened with its master password, its key file
+     * (a path), or both. The database itself isn't changed.
+     */
+open func importPlanKeepass(path: String, folder: String?, password: String?, keyFile: String?)throws  -> ImportPlan  {
+    return try  FfiConverterTypeImportPlan_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_import_plan_keepass(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(path),
+        FfiConverterOptionString.lower(folder),
+        FfiConverterOptionString.lower(password),
+        FfiConverterOptionString.lower(keyFile),$0
+    )
+})
+}
+    
+    /**
      * Imports it: adds the new ones and leaves the ones you have alone. With `replace`, a login you
      * have with another password ("newer") gets the export's; yours goes to its password history.
      */
@@ -3674,6 +3720,22 @@ open func importRun(path: String, folder: String?, replace: Bool)throws  -> Impo
         FfiConverterString.lower(path),
         FfiConverterOptionString.lower(folder),
         FfiConverterBool.lower(replace),$0
+    )
+})
+}
+    
+    /**
+     * [`Vault::import_run`] for a KeePass database (see [`Vault::import_plan_keepass`]).
+     */
+open func importRunKeepass(path: String, folder: String?, replace: Bool, password: String?, keyFile: String?)throws  -> ImportPlan  {
+    return try  FfiConverterTypeImportPlan_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_import_run_keepass(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(path),
+        FfiConverterOptionString.lower(folder),
+        FfiConverterBool.lower(replace),
+        FfiConverterOptionString.lower(password),
+        FfiConverterOptionString.lower(keyFile),$0
     )
 })
 }
@@ -12313,10 +12375,19 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_exchange_import_plan() != 31224) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_keylo_ffi_checksum_method_vault_import_needs_key() != 51777) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_keylo_ffi_checksum_method_vault_import_plan() != 34739) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_keylo_ffi_checksum_method_vault_import_plan_keepass() != 13574) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_keylo_ffi_checksum_method_vault_import_run() != 22174) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_import_run_keepass() != 60799) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_last_backup_ms() != 20432) {

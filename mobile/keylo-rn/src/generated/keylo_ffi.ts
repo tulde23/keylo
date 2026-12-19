@@ -6693,6 +6693,11 @@ export interface VaultLike {
  */
     iconImage(name: string): string | undefined;
 /**
+ * Whether the file is a KeePass database (`.kdbx` or `.kdb`): it opens only with its master
+ * password or key file, through [`Vault::import_plan_keepass`] and [`Vault::import_run_keepass`].
+ */
+    importNeedsKey(path: string): boolean;
+/**
  * What importing a password manager's export (a CSV, Bitwarden's JSON or 1Password's 1PUX) would
  * do, without changing anything. Items keep the export's folders (1Password's vaults); the rest go
  * in `folder`, or with none, logins go in a folder for their kind of site ("Banking", "Email"…)
@@ -6700,10 +6705,19 @@ export interface VaultLike {
  */
     importPlan(path: string, folder: string | undefined) /*throws*/: ImportPlan;
 /**
+ * [`Vault::import_plan`] for a KeePass database, opened with its master password, its key file
+ * (a path), or both. The database itself isn't changed.
+ */
+    importPlanKeepass(path: string, folder: string | undefined, password: string | undefined, keyFile: string | undefined) /*throws*/: ImportPlan;
+/**
  * Imports it: adds the new ones and leaves the ones you have alone. With `replace`, a login you
  * have with another password ("newer") gets the export's; yours goes to its password history.
  */
     importRun(path: string, folder: string | undefined, replace: boolean) /*throws*/: ImportPlan;
+/**
+ * [`Vault::import_run`] for a KeePass database (see [`Vault::import_plan_keepass`]).
+ */
+    importRunKeepass(path: string, folder: string | undefined, replace: boolean, password: string | undefined, keyFile: string | undefined) /*throws*/: ImportPlan;
 /**
  * When a backup was last made on this phone (milliseconds since 1970), if ever.
  */
@@ -8135,6 +8149,22 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
+ * Whether the file is a KeePass database (`.kdbx` or `.kdb`): it opens only with its master
+ * password or key file, through [`Vault::import_plan_keepass`] and [`Vault::import_run_keepass`].
+ */
+    importNeedsKey(path: string): boolean {
+    return FfiConverterBool.lift(uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_import_needs_key(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+/**
  * What importing a password manager's export (a CSV, Bitwarden's JSON or 1Password's 1PUX) would
  * do, without changing anything. Items keep the export's folders (1Password's vaults); the rest go
  * in `folder`, or with none, logins go in a folder for their kind of site ("Banking", "Email"…)
@@ -8160,6 +8190,31 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
+ * [`Vault::import_plan`] for a KeePass database, opened with its master password, its key file
+ * (a path), or both. The database itself isn't changed.
+ */
+    importPlanKeepass(path: string, folder: string | undefined, password: string | undefined, keyFile: string | undefined): ImportPlan /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_import_plan_keepass(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(folder, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(password, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(keyFile, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeImportPlan.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
  * Imports it: adds the new ones and leaves the ones you have alone. With `replace`, a login you
  * have with another password ("newer") gets the export's; yours goes to its password history.
  */
@@ -8172,6 +8227,31 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
         FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
         FfiConverterOptionalString.lower(folder, nativeModule().rustbuffer_alloc),
         FfiConverterBool.lower(replace, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeImportPlan.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * [`Vault::import_run`] for a KeePass database (see [`Vault::import_plan_keepass`]).
+ */
+    importRunKeepass(path: string, folder: string | undefined, replace: boolean, password: string | undefined, keyFile: string | undefined): ImportPlan /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_import_run_keepass(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(path, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(folder, nativeModule().rustbuffer_alloc),
+        FfiConverterBool.lower(replace, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(password, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalString.lower(keyFile, nativeModule().rustbuffer_alloc),
                 callStatus);
             },
             /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
@@ -10165,11 +10245,20 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_icon_image() !== 3171) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_icon_image");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_import_needs_key() !== 51777) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_import_needs_key");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_import_plan() !== 34739) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_import_plan");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_import_plan_keepass() !== 13574) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_import_plan_keepass");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_import_run() !== 22174) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_import_run");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_import_run_keepass() !== 60799) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_import_run_keepass");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_last_backup_ms() !== 20432) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_last_backup_ms");

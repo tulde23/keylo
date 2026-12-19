@@ -7,7 +7,8 @@
 //! Bitwarden's JSON export (not the encrypted one) is read too: it's the only Bitwarden export that
 //! carries passkeys, and each becomes a Passkey secret beside its login. So is 1Password's 1PUX
 //! export ([`crate::onepux`]), which keeps each vault as a folder and each item's kind (card, bank
-//! account, server…).
+//! account, server…). And KeePass's own database ([`crate::kdbx`]), opened with its master password
+//! or key file: see [`plan_keepass_with`].
 //!
 //! Everything imported is tagged with where it came from ("1password", "bitwarden"…), and keeps the
 //! export's own tags.
@@ -272,6 +273,9 @@ pub fn import_with(path: &Path, category: Option<&str>, choices: &Choices, store
 
 /// Whether a file looks like a password manager's CSV export (by its header), and from which app.
 pub fn detect(path: &Path) -> Option<String> {
+    if crate::kdbx::is_keepass(path) {
+        return Some("KeePass".into());
+    }
     if crate::onepux::is_zip(path) {
         return crate::onepux::detect(path).then(|| "1Password".into());
     }
@@ -305,6 +309,23 @@ pub fn import_cxf(json: &str, category: Option<&str>, update_newer: bool, store:
 pub fn import_cxf_with(json: &str, category: Option<&str>, choices: &Choices, store: &SecretStore) -> Result<PasswordImport> {
     let _audit = crate::changes::Batch::begin(store.data_dir(), "import");
     run_entries(crate::cxf::read(json)?, category, choices, store, true)
+}
+
+/// Whether `path` is a KeePass database, which opens only with its master password or key file
+/// ([`plan_keepass_with`] and [`import_keepass_with`], not [`plan_with`]).
+pub fn needs_key(path: &Path) -> bool {
+    crate::kdbx::is_keepass(path)
+}
+
+/// What importing a KeePass database would do, without touching the store or the database.
+pub fn plan_keepass_with(path: &Path, key: &crate::kdbx::KeePassKey, category: Option<&str>, choices: &Choices, store: &SecretStore) -> Result<PasswordImport> {
+    run_entries(crate::kdbx::read(path, key)?, category, choices, store, false)
+}
+
+/// Imports a KeePass database with a choice per row. The database itself isn't changed.
+pub fn import_keepass_with(path: &Path, key: &crate::kdbx::KeePassKey, category: Option<&str>, choices: &Choices, store: &SecretStore) -> Result<PasswordImport> {
+    let _audit = crate::changes::Batch::begin(store.data_dir(), "import");
+    run_entries(crate::kdbx::read(path, key)?, category, choices, store, true)
 }
 
 fn choices_for(status: Status) -> Vec<Choice> {
@@ -864,6 +885,9 @@ impl Columns {
 }
 
 pub(crate) fn read(path: &Path) -> Result<(String, Vec<Entry>, Vec<SkippedRow>)> {
+    if crate::kdbx::is_keepass(path) {
+        bail!("This is a KeePass database: it opens with its master password or key file.");
+    }
     if is_json(path) {
         return read_bitwarden_json(path);
     }
@@ -1534,6 +1558,46 @@ mod tests {
 
         // Again: all there already.
         let again = plan(&path, None, &s).unwrap();
+        assert!(again.items.iter().all(|i| i.status == Status::Same), "{:?}", again.items.iter().map(|i| (&i.name, i.status)).collect::<Vec<_>>());
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_keepass_database_imports_with_its_password() {
+        use ::keepass::db::fields;
+        let s = store();
+        let path = std::env::temp_dir().join(format!("keylo-pm-{}.kdbx", uuid::Uuid::new_v4().simple()));
+        crate::kdbx::tests::sample(&path, "demo pass", |db| {
+            let mut root = db.root_mut();
+            let mut work = root.add_group();
+            work.name = "Work".into();
+            work.add_entry().edit(|e| {
+                e.set_unprotected(fields::TITLE, "GitHub");
+                e.set_unprotected(fields::USERNAME, "octo");
+                e.set_protected(fields::PASSWORD, "pw-1");
+                e.set_unprotected(fields::URL, "https://github.com");
+                e.set_protected("otp", "otpauth://totp/GitHub?secret=JBSWY3DPEHPK3PXP");
+            });
+            root.add_entry().edit(|e| {
+                e.set_unprotected(fields::TITLE, "Door code");
+                e.set_unprotected(fields::NOTES, "1234#");
+            });
+        });
+        assert_eq!(detect(&path).as_deref(), Some("KeePass"));
+        assert!(needs_key(&path));
+        assert!(plan(&path, None, &s).is_err(), "a KeePass database needs its key");
+
+        let key = |pw: &str| crate::kdbx::KeePassKey { password: Some(zeroize::Zeroizing::new(pw.into())), key_file: None };
+        assert!(plan_keepass_with(&path, &key("nope"), None, &Choices::default(), &s).is_err());
+        let r = import_keepass_with(&path, &key("demo pass"), Some("Imported"), &Choices::default(), &s).unwrap();
+        assert_eq!((r.format.as_str(), r.imported), ("KeePass", 2), "{:?}", r.skipped.iter().map(|x| &x.reason).collect::<Vec<_>>());
+        let gh = s.find("Imported/Work/GitHub").unwrap().unwrap();
+        assert_eq!(gh.type_id.as_deref(), Some("login"));
+        assert_eq!(gh.tags, vec!["keepass".to_string()]);
+        assert_eq!(gh.fields.get("totp").map(String::as_str), Some("on"), "the one-time code came along");
+        assert_eq!(s.find("Imported/Door code").unwrap().unwrap().type_id.as_deref(), Some("note"));
+
+        let again = plan_keepass_with(&path, &key("demo pass"), None, &Choices::default(), &s).unwrap();
         assert!(again.items.iter().all(|i| i.status == Status::Same), "{:?}", again.items.iter().map(|i| (&i.name, i.status)).collect::<Vec<_>>());
         let _ = std::fs::remove_file(&path);
     }

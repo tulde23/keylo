@@ -28,12 +28,12 @@ export default function ImportPanel({ initialPaths, types, categories, run, onCl
   const [chosenTypes, setChosenTypes] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<(ImportResult & { deleted: number }) | null>(null);
-  // One CSV (or Bitwarden JSON) exported from another password manager: offer to import its logins instead.
+  // One export from another password manager (or a KeePass database): offer to import its logins instead.
   const [exportFormat, setExportFormat] = useState<string | null>(null);
   const [passwordImport, setPasswordImport] = useState(false);
   useEffect(() => {
     setExportFormat(null);
-    if (paths.length !== 1 || !/\.(csv|json)$/i.test(paths[0])) return;
+    if (paths.length !== 1 || !/\.(csv|json|1pux|kdbx|kdb)$/i.test(paths[0])) return;
     let current = true;
     api.passwordExportFormat(paths[0]).then((f) => current && setExportFormat(f)).catch(() => {});
     return () => { current = false; };
@@ -143,7 +143,7 @@ export default function ImportPanel({ initialPaths, types, categories, run, onCl
             <div className="pm-hint">
               <AlertTriangle size={16} />
               <div>
-                <strong>This looks like a {exportFormat} export.</strong> Importing it here would store the whole file as one
+                <strong>{exportFormat === "KeePass" ? "This is a KeePass database." : `This looks like a ${exportFormat} export.`}</strong> Importing it here would store the whole file as one
                 secret. Import its logins one by one instead?
                 <div className="form-actions start">
                   <button className="button primary small" onClick={() => setPasswordImport(true)}>Import its logins…</button>

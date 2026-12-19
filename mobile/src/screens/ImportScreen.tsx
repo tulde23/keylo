@@ -1,6 +1,6 @@
 /**
  * Import: an export from another password manager (1Password's 1PUX or CSV, Bitwarden, LastPass,
- * Chrome, Apple Passwords, …), or straight from another app on the phone (FIDO Credential Exchange:
+ * Chrome, Apple Passwords, …), a KeePass database (opened with its master password or key file), or straight from another app on the phone (FIDO Credential Exchange:
  * Android asks which app; on iOS 26 the other app's export sheet opens this screen). Keylo shows
  * what it found first, then imports. The same reader as the desktop's: items keep the export's
  * folders (1Password's vaults) and kinds, and are tagged with where they came from ("1password").
@@ -8,7 +8,7 @@
 import { type RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import type { ImportPlan } from 'keylo-rn';
 import React, { useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import KeyloAutofill from '../../modules/keylo-autofill';
@@ -59,27 +59,38 @@ export default function ImportScreen() {
   const [replace, setReplace] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  // A KeePass database: it opens with its master password, its key file, or both. Kept in memory
+  // only while this screen is open.
+  const [keePass, setKeePass] = useState(false);
+  const [kpPassword, setKpPassword] = useState('');
+  const [kpKeyFile, setKpKeyFile] = useState<{ path: string; name: string; uri: string }>();
+  const unlocked = useRef<{ password?: string; keyFile?: string } | undefined>(undefined);
 
   // The picked copy holds passwords in the clear: remove it when leaving.
   const picked = useRef<string | undefined>(undefined);
-  useEffect(() => () => forget(picked.current), []);
+  const pickedKey = useRef<string | undefined>(undefined);
+  useEffect(() => () => { forget(picked.current); forget(pickedKey.current); }, []);
 
   const fail = (e: unknown) => {
     if (isLockedError(e)) session.lock();
     else setError(errorText(e));
   };
 
-  const read = async (f: { path: string } | undefined, into: string) => {
+  /** Reads the plan; false when it couldn't (the error is shown). */
+  const read = async (f: { path: string } | undefined, into: string): Promise<boolean> => {
     setBusy(true);
     setError(undefined);
     await paint();
     try {
       const folderName = into.trim() || undefined;
       if (fromApp.current) setPlan(getVault().exchangeImportPlan(fromApp.current, folderName));
+      else if (f && unlocked.current) setPlan(getVault().importPlanKeepass(f.path, folderName, unlocked.current.password, unlocked.current.keyFile));
       else if (f) setPlan(getVault().importPlan(f.path, folderName));
+      return true;
     } catch (e) {
       setPlan(undefined);
       fail(e);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -95,9 +106,37 @@ export default function ImportScreen() {
       fromApp.current = undefined;
       setAppSource(false);
       setFile(f);
-      await read(f, folder);
+      setPlan(undefined);
+      unlocked.current = undefined;
+      setKpPassword('');
+      const isKeePass = getVault().importNeedsKey(f.path);
+      setKeePass(isKeePass);
+      // A KeePass database waits for its master password.
+      if (!isKeePass) await read(f, folder);
     } catch (e) {
       fail(e);
+    }
+  };
+
+  const chooseKeyFile = async () => {
+    try {
+      const f = await pickFile(['*/*']);
+      if (!f) return;
+      forget(pickedKey.current);
+      pickedKey.current = f.uri;
+      setKpKeyFile(f);
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  const openKeePass = async () => {
+    if (!file || (!kpPassword && !kpKeyFile)) return;
+    unlocked.current = { password: kpPassword || undefined, keyFile: kpKeyFile?.path };
+    // The wrong password or key file: ask again.
+    if (!(await read(file, folder))) {
+      unlocked.current = undefined;
+      setKpPassword('');
     }
   };
 
@@ -111,6 +150,8 @@ export default function ImportScreen() {
       forget(picked.current);
       picked.current = undefined;
       setFile(undefined);
+      setKeePass(false);
+      unlocked.current = undefined;
       fromApp.current = json;
       setAppSource(true);
       await read(undefined, folder);
@@ -134,13 +175,19 @@ export default function ImportScreen() {
     try {
       const into = folder.trim() || undefined;
       const json = fromApp.current;
-      const done = json ? getVault().exchangeImport(json, into, replace) : getVault().importRun(file!.path, into, replace);
+      const key = unlocked.current;
+      const done = json
+        ? getVault().exchangeImport(json, into, replace)
+        : key
+          ? getVault().importRunKeepass(file!.path, into, replace, key.password, key.keyFile)
+          : getVault().importRun(file!.path, into, replace);
       const added = done.imported - done.updated;
       const parts = [`Added ${added === 1 ? '1 secret' : `${added} secrets`}`, done.updated > 0 && `updated ${done.updated === 1 ? '1 password' : `${done.updated} passwords`}`].filter(Boolean).join(', ');
       session.changed();
       if (file) forget(file.uri);
       picked.current = undefined;
       fromApp.current = undefined;
+      unlocked.current = undefined;
       const notes = [
         `${parts}.`,
         added > 0 && `New ones are tagged “${tag}” so you can find them (search for tag:${tag}).`,
@@ -148,7 +195,7 @@ export default function ImportScreen() {
       ].filter(Boolean).join(' ');
       showAlert(
         'Imported',
-        `${notes}${json ? '' : '\n\nNow delete the file you exported: it has your passwords in plain text.'}`,
+        `${notes}${json || key ? '' : '\n\nNow delete the file you exported: it has your passwords in plain text.'}`,
         [{ text: 'OK', onPress: () => { nav.goBack(); if (added > 0) void goodMoment(); } }],
       );
     } catch (e) {
@@ -186,20 +233,33 @@ export default function ImportScreen() {
 
         <Para>
           {canImportFromApp || iosExchange ? 'Or export' : 'Export'} your passwords from your old password manager or browser, then choose the file here. Keylo reads exports from 1Password, Bitwarden, LastPass, KeePassXC, Apple Passwords, Chrome, Edge,
-          Brave and Firefox. From 1Password, export as 1PUX to keep your vaults as folders and your cards, notes and other items as they are. To bring your passkeys from Bitwarden too, export as JSON (not the encrypted kind).
+          Brave and Firefox. From 1Password, export as 1PUX to keep your vaults as folders and your cards, notes and other items as they are. To bring your passkeys from Bitwarden too, export as JSON (not the encrypted kind). From KeePass, KeePassXC or KeePassDX, choose the database itself (the .kdbx file).
         </Para>
 
         <View style={{ gap: 6 }}>
           <Text style={[styles.label, { color: t.muted }]}>Folder for items the export doesn't put in one</Text>
           <FolderField value={folder} placeholder="Sort them by kind of site" onChange={(f) => {
             setFolder(f);
-            if (file || fromApp.current) void read(file, f);
+            if (fromApp.current || (file && (!keePass || unlocked.current))) void read(file, f);
           }} />
         </View>
 
         <Group>
           <Row first icon="import" label={file ? file.name : 'Choose an export file'} onPress={choose} testID="import-choose" />
         </Group>
+        {keePass && !plan && (
+          <View style={{ gap: 10 }}>
+            <Para small>This is a KeePass database. Open it with its master password, its key file, or both. Keylo only reads it: the database stays as it is.</Para>
+            <TextInput testID="import-keepass-password" value={kpPassword} onChangeText={setKpPassword} placeholder="Master password" placeholderTextColor={t.muted}
+              style={[styles.input, { color: t.text, backgroundColor: t.surface, borderColor: t.border }]}
+              secureTextEntry autoCapitalize="none" autoCorrect={false} onSubmitEditing={() => void openKeePass()} />
+            <Group>
+              <Row first icon="key" label={kpKeyFile ? kpKeyFile.name : 'Key file (if it has one)'} onPress={chooseKeyFile} testID="import-keepass-keyfile" />
+            </Group>
+            {kpKeyFile && <Button title="Remove the key file" kind="secondary" onPress={() => { forget(pickedKey.current); pickedKey.current = undefined; setKpKeyFile(undefined); }} />}
+            <Button title="Open" busy={busy} testID="import-keepass-open" onPress={() => void openKeePass()} style={!kpPassword && !kpKeyFile ? { opacity: 0.5 } : undefined} />
+          </View>
+        )}
         {error && <Para danger>{error}</Para>}
 
         {plan && (
@@ -248,5 +308,6 @@ export default function ImportScreen() {
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 20, paddingBottom: 48 },
   label: { fontSize: 13, marginLeft: 4 },
+  input: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 12, fontSize: 16 },
   bar: { paddingHorizontal: 16, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
 });

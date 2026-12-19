@@ -232,6 +232,7 @@ fn main() {
             transfer::password_export_format,
             transfer::password_import_plan,
             transfer::password_import,
+            transfer::pick_keepass_key_file,
             transfer::pick_password_export_save,
             transfer::export_passwords,
             cli_install::cli_status,

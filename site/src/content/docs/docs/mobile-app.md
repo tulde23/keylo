@@ -476,11 +476,15 @@ there too. See [Backups](/docs/import-export-backup/#backups).
 
 **Settings → Import from another app** brings in passwords from another app on your phone (see
 [Move between apps](#move-between-apps-on-your-phone)), or an export file from 1Password, Bitwarden, LastPass,
-KeePassXC, Apple Passwords, Chrome, Edge, Brave or Firefox. Choose the file, check the list, then
+KeePassXC, Apple Passwords, Chrome, Edge, Brave or Firefox, or a KeePass database. Choose the file, check the list, then
 tap the import button at the bottom of the screen, like **Add 12 secrets**.
 
 - Items keep the export's folders. From 1Password, export as **1PUX**: each vault becomes a folder,
   and cards, notes and other items keep their kind.
+- From KeePass, KeePassXC or KeePassDX, choose the database itself (the `.kdbx` file), then enter
+  its master password or choose its key file. Keylo only reads it. Groups become folders, and
+  one-time codes and KeePassXC's passkeys come along. See
+  [KeePass databases](/docs/import-export-backup/#import-from-another-password-manager).
 - If the export has no folders, logins go in a folder for their kind of site, like Banking or Email.
   To put everything without a folder in one place instead, choose a folder before you pick the file.
 - A row with only notes, like a 1Password secure note in a CSV export, comes in as a note. A row
