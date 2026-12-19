@@ -76,6 +76,8 @@ public class KeyloAutofillModule: Module {
     }
     Function("fill") { (_: String, _: String?, _: String?) -> Bool in false }
     Function("done") { false }
+    // Android only: iOS offers to save passwords only for fields marked as such, and Keylo's aren't.
+    Function("cancelSession") { false }
     Function("cancel") { false }
 
     // Moving between password managers (iOS 26, FIDO Credential Exchange).

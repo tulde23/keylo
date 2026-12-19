@@ -50,6 +50,8 @@ export interface AutofillRequest {
 interface KeyloAutofillNative {
   isSupported(): boolean;
   isEnabled(): boolean;
+  /** Android: ends the autofill session on Keylo's screen without saving (no "save password?" offer). */
+  cancelSession?(): boolean;
   /** False when there's no screen to open (iOS 16): say where the setting is instead. */
   openSettings(): boolean;
   /**

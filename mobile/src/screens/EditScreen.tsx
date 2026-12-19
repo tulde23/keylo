@@ -146,7 +146,7 @@ export default function EditScreen() {
     const go = () => {
       setLeaving(true);
       try {
-        (KeyloAutofill as { cancelSession?: () => void } | null)?.cancelSession?.();
+        KeyloAutofill?.cancelSession?.();
       } catch {
         // Older native module: the blank fields alone keep the save prompt away.
       }
