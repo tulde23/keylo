@@ -1,8 +1,18 @@
 /* Starlight theme for keylo.dev: the dark violet design, with a light mode that works.
    Starlight's own variables live in a cascade layer, so these unlayered rules win. */
 
+/* Arial, sized to Inter's metrics, stands in until Inter loads, so the text doesn't jump. */
+@font-face {
+  font-family: 'Inter Fallback';
+  src: local('Arial');
+  ascent-override: 90.49%;
+  descent-override: 22.56%;
+  line-gap-override: 0%;
+  size-adjust: 107.06%;
+}
+
 :root {
-  --sl-font: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --sl-font: 'Inter', 'Inter Fallback', ui-sans-serif, system-ui, sans-serif;
   --sl-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --keylo-display: 'Space Grotesk', 'Inter', ui-sans-serif, system-ui, sans-serif;
 }
@@ -77,13 +87,26 @@ h1#_top {
   color: var(--sl-color-white);
 }
 
-/* Links: violet, no underline until hover. */
+/* Links: violet, with a soft underline so they don't rely on color alone. */
 .sl-markdown-content a:not(:where(.not-content *)) {
   color: var(--sl-color-text-accent);
-  text-decoration: none;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
 }
 .sl-markdown-content a:not(:where(.not-content *)):hover {
-  text-decoration: underline;
+  text-decoration-color: currentColor;
+}
+
+/* A command in a heading (the CLI reference) reads as the heading, not as a code box. */
+.sl-markdown-content :is(h2, h3, h4) code:not(:where(.not-content *)) {
+  font-size: 0.85em;
+  font-weight: 600;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
 }
 
 /* The current sidebar page, as in the design. */
@@ -105,6 +128,25 @@ h1#_top {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--sl-color-gray-4);
+}
+:root[data-theme='light'] .sidebar-content details > summary .group-label .large {
+  color: var(--sl-color-gray-3);
+}
+
+/* The Download link in the docs header (src/components/SocialIcons.astro). */
+.keylo-dl {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #fff;
+  background: #6d28d9;
+  border-radius: 8px;
+  padding: 0.35rem 0.8rem;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.keylo-dl:hover {
+  background: #7c3aed;
+  color: #fff;
 }
 
 /* Inline code and code blocks. */
@@ -165,9 +207,25 @@ site-search button[data-open-modal] {
 .sl-markdown-content figure.diagram svg {
   display: block;
   width: 100%;
-  min-width: 560px;
+  min-width: 680px;
   height: auto;
   font-family: Inter, system-ui, sans-serif;
+}
+/* A diagram wider than the screen scrolls sideways: it says so, and takes keyboard focus
+   (set by the script in astro.config.mjs). */
+.sl-markdown-content figure.diagram.scrolls::before {
+  content: 'Scroll sideways to see all of it →';
+  position: sticky;
+  left: 0;
+  display: block;
+  margin-bottom: 8px;
+  font-size: 0.8rem;
+  color: #B8B2C8;
+}
+.sl-markdown-content figure.diagram.scrolls figcaption {
+  position: sticky;
+  left: 0;
+  max-width: calc(100vw - 4rem);
 }
 .sl-markdown-content figure.diagram figcaption {
   margin-top: 10px;
