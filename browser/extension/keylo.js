@@ -31,6 +31,7 @@ const keylo = (() => {
           e.refused = !!(reply && reply.refused);
           e.exists = !!(reply && reply.exists);
           e.frameCheck = !!(reply && reply.frameCheck);
+          if (reply && typeof reply.verifier === "string") e.verifier = reply.verifier; // "Windows Hello", when locked
           return reject(e);
         }
         resolve(reply);

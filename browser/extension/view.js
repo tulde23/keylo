@@ -14,22 +14,30 @@ const keyloView = (() => {
     sparkle: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/></svg>',
     open: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>',
     lock: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+    plug: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v4"/></svg>',
+    globe: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
     again: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>',
     back: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
+    more: '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
     user: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
     passkey: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="7" r="4"/><path d="M3 21v-1a6 6 0 0 1 9-5.2"/><circle cx="17.5" cy="15.5" r="2.5"/><path d="M19.3 17.3 22 20l-1.5 1.5M20.5 18.5l-1 1"/></svg>',
     key: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>',
   };
 
   let ctx = "menu"; // "menu": the frame under a field; "popup": the toolbar popup
+  const params = new URLSearchParams(location.search);
   // Keylo's window at the top right of the page, for a field inside a frame: it has a close button.
-  const inSheet = new URLSearchParams(location.search).get("frame") === "1";
-  let mode = "login"; // "login", "suggest" or "both" (the field could be either)
+  const inSheet = params.get("frame") === "1";
+  const passkeyKind = params.get("kind") === "create" ? "create" : "get"; // for mode "passkey"
+  let mode = "login"; // "login", "suggest" or "both" (the field could be either); "passkey", "save"
   let field = {}; // the field's rules for a suggested password
   let page = null; // the last answer to "logins"
   let busy = false;
+  let onSelect = null; // the current view's hook when a row is chosen
 
   const $ = (id) => document.getElementById(id);
+  const NEVER = "keyloNeverSave"; // see background.js
+  const verifierName = () => (page && page.verifier) || "your identity check";
 
   /** Our own icon markup (ICONS) as nodes. Never anything from a page. */
   function markup(html) {
@@ -41,12 +49,14 @@ const keyloView = (() => {
     for (const [k, v] of Object.entries(props)) {
       if (k === "html") e.append(...markup(v)); // only our own icon markup
       else if (k === "dataset") Object.assign(e.dataset, v);
+      else if (k === "attrs") for (const [a, x] of Object.entries(v)) e.setAttribute(a, x);
       else e[k] = v;
     }
     for (const c of children) if (c != null && c !== false) e.append(c);
     return e;
   }
   const icon = (name, cls = "ic") => el("span", { className: cls, html: ICONS[name], ariaHidden: "true" });
+  const button = (label, onclick, cls = "btn wide") => el("button", { className: cls, type: "button", textContent: label, onclick });
 
   function send(action, fields = {}) {
     return new Promise((resolve, reject) => {
@@ -54,7 +64,8 @@ const keyloView = (() => {
         if (chrome.runtime.lastError) return reject(new Error(chrome.runtime.lastError.message));
         if (!reply || reply.error) {
           const e = new Error((reply && reply.error) || "Keylo didn't answer.");
-          for (const k of ["locked", "unlinked", "notRunning", "unreachable", "flagged", "needsConsent", "refused", "frameCheck"]) e[k] = !!(reply && reply[k]);
+          for (const k of ["locked", "unlinked", "notRunning", "unreachable", "flagged", "needsConsent", "refused", "frameCheck", "noSite", "expired"]) e[k] = !!(reply && reply[k]);
+          if (reply && typeof reply.verifier === "string") e.verifier = reply.verifier;
           return reject(e);
         }
         resolve(reply);
@@ -86,6 +97,7 @@ const keyloView = (() => {
     return true;
   }
 
+  /** The status line under the view. Every new view starts with it empty (see header). */
   function say(text, error = false) {
     const m = $("message");
     m.textContent = text;
@@ -101,19 +113,45 @@ const keyloView = (() => {
 
   // ------------------------------------------------------------------ frame: header, banner, footer
 
-  function header(title) {
-    const pill = page && page.site
-      ? page.warning
-        ? el("span", { className: "site warn", title: page.warning.message }, icon("alert"), page.warning.pageSite || page.site)
-        : el("span", { className: "site", title: "The site Keylo checked" }, icon("shield", "ic ok"), page.site)
+  /** Closes Keylo's window on the page, by what it's for. */
+  function closeWindow() {
+    if (mode === "passkey") return send("passkey-close").catch(() => {});
+    if (mode === "save") return send("save-dismiss").catch(() => {});
+    if (ctx === "menu") return send("close").catch(() => {});
+    window.close();
+  }
+
+  /** The pill naming the site Keylo checked: green when it fills here, red when it won't. */
+  function sitePill() {
+    if (!page || !page.site) return null;
+    if (page.warning) return el("span", { className: "site warn", title: page.warning.message }, icon("alert"), page.warning.pageSite || page.site);
+    if (page.fillable === false) {
+      return page.insecure
+        ? el("span", { className: "site warn", title: "This page isn't secure" }, icon("alert"), page.site)
+        : el("span", { className: "site", title: "Keylo doesn't fill this page" }, page.site);
+    }
+    return el("span", { className: "site", title: "The site Keylo checked" }, icon("shield", "ic ok"), page.site);
+  }
+
+  /** A new view: its title, the site, and the buttons at the top. Clears the status line. */
+  function header(title, { pill = true } = {}) {
+    say("");
+    onSelect = null;
+    const name = title || "Keylo";
+    const close = ctx === "menu" && (inSheet || mode === "passkey" || mode === "save")
+      ? el("button", { className: "x", type: "button", title: "Close", ariaLabel: "Close", textContent: "×", onclick: closeWindow })
       : null;
-    const close = inSheet && ctx === "menu"
-      ? el("button", { className: "x", type: "button", title: "Close", ariaLabel: "Close", textContent: "×", onclick: () => send("close").catch(() => {}) })
+    const more = ctx === "popup"
+      ? el("button", { className: "x more", type: "button", title: "Settings and feedback", ariaLabel: "Settings and feedback", html: ICONS.more, onclick: () => showSettings() })
       : null;
-    const feedback = ctx === "popup"
-      ? el("button", { className: "fbk", type: "button", title: "Send feedback", textContent: "Feedback", onclick: () => send("feedback").catch(() => {}) })
-      : null;
-    $("head").replaceChildren(el("span", { className: "mark", html: ICONS.mark, ariaHidden: "true" }), el("strong", { textContent: title || "Keylo" }), ...(pill ? [pill] : []), ...(feedback ? [feedback] : []), ...(close ? [close] : []));
+    const p = pill ? sitePill() : null;
+    $("head").replaceChildren(el("span", { className: "mark", html: ICONS.mark, ariaHidden: "true" }),
+      el("strong", { className: "ttl", textContent: name, title: name }), ...[p, more, close].filter(Boolean));
+    // Keylo's windows on the page are dialogs; say what each is for.
+    if (ctx === "menu" && (inSheet || mode === "passkey" || mode === "save")) {
+      document.querySelector(".pop").setAttribute("role", "dialog");
+      document.querySelector(".pop").setAttribute("aria-label", name);
+    }
   }
 
   function banner() {
@@ -127,17 +165,22 @@ const keyloView = (() => {
   }
 
   function footer(...buttons) {
+    buttons = buttons.filter(Boolean);
     $("foot").hidden = !buttons.length;
     $("foot").replaceChildren(...buttons);
   }
   const footButton = (name, label, onclick) => el("button", { className: "fb", type: "button", onclick }, icon(name), label);
+  // A field's popover never offers New password: a sign-in field fills, and a sign-up field already
+  // shows one (or offers it in the list). The toolbar popup offers it for any field.
+  const newPasswordButton = () => (ctx === "popup" ? footButton("sparkle", "New password", () => showSuggest()) : null);
   const standardFooter = () => footer(
     footButton("search", "Search", () => showSearch()),
-    footButton("sparkle", "New password", () => showSuggest()),
+    newPasswordButton(),
     footButton("open", "Open Keylo", openKeylo));
 
   function main(...children) {
-    $("main").replaceChildren(...children);
+    $("main").replaceChildren(...children.filter(Boolean));
+    rove();
     resize();
   }
 
@@ -147,18 +190,30 @@ const keyloView = (() => {
     return el("span", { className: "av", textContent: (title || "?").trim().charAt(0).toUpperCase() || "?", style: `background:${keyloFields.color(title)}`, ariaHidden: "true" });
   }
 
-  /** A login row: avatar, title, username, tags. */
-  function row(login, { sub, onpick, trailing, selected } = {}) {
+  /**
+   * A login row: avatar, title, the line under it, tags. A row you can pick is an option in its list
+   * (↑/↓ move, Enter picks); `readOnly` rows only show what Keylo is about to act on.
+   */
+  function row(login, { sub, onpick, trailing, selected, readOnly, kbd = "↵", label = "" } = {}) {
     const title = login.title || login.name;
-    const r = el("div", { className: `row${login.blocked ? " blocked" : ""}${selected ? " on" : ""}`, tabIndex: 0, role: "option", title: login.name },
+    const under = sub != null ? sub : [login.username, login.site].filter(Boolean).join(" · ");
+    const tags = [
+      login.hasCode ? el("span", { className: "tag", textContent: "2FA", title: "Keylo fills the one-time code too" }) : null,
+      login.blocked ? el("span", { className: "tag warn", textContent: "Blocked" }) : null,
+    ].filter(Boolean);
+    const r = el("div", { className: `row${login.blocked ? " blocked" : ""}${selected ? " on" : ""}${readOnly ? " static" : ""}`, title: login.name || "", dataset: { name: login.name || "" } },
       avatar(title),
       el("span", { className: "tx" },
         el("strong", { textContent: title }),
-        el("span", { className: "us", textContent: sub != null ? sub : [login.username, login.site].filter(Boolean).join(" · ") })),
-      login.hasCode ? el("span", { className: "tag", textContent: "Code", title: "Keylo fills the one-time code too" }) : null,
-      login.blocked ? el("span", { className: "tag warn", textContent: "Blocked" }) : null,
+        el("span", { className: "us", textContent: under })),
+      ...tags,
       trailing || null,
-      el("span", { className: "kbd", textContent: "↵", ariaHidden: "true" }));
+      readOnly ? null : el("span", { className: `kbd${kbd.length > 1 ? " says" : ""}`, textContent: kbd, title: label, ariaHidden: "true" }));
+    if (readOnly) return r;
+    r.setAttribute("role", "option");
+    r.setAttribute("aria-selected", selected ? "true" : "false");
+    r.setAttribute("aria-label", [title, under, login.hasCode ? "fills the one-time code too" : "", login.blocked ? "blocked on this page" : "", label].filter(Boolean).join(", "));
+    r.tabIndex = selected ? 0 : -1;
     r.addEventListener("focus", () => select(r));
     if (onpick) {
       r.addEventListener("click", (e) => { if (!e.target.closest("button")) onpick(e); });
@@ -167,23 +222,39 @@ const keyloView = (() => {
     return r;
   }
 
+  const options = (scope = document) => [...scope.querySelectorAll('.row[role="option"]')];
+
   function select(r) {
-    for (const o of document.querySelectorAll(".row.on")) if (o !== r) o.classList.remove("on");
+    const list = r.closest(".list") || document;
+    for (const o of options(list)) {
+      if (o === r) continue;
+      o.classList.remove("on");
+      o.setAttribute("aria-selected", "false");
+      o.tabIndex = -1;
+    }
     r.classList.add("on");
+    r.setAttribute("aria-selected", "true");
+    r.tabIndex = 0;
+    if (onSelect) onSelect(r);
+  }
+
+  /** One Tab stop per list (its chosen row), like a list in an app. */
+  function rove(scope = document) {
+    for (const list of scope.querySelectorAll(".list")) {
+      const opts = options(list);
+      if (opts.length && !opts.some((o) => o.tabIndex === 0)) opts[0].tabIndex = 0;
+    }
   }
 
   // ↑/↓ move between rows, Enter acts on one (each row handles it), Esc closes.
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       e.preventDefault();
-      if (mode === "passkey") send("passkey-close").catch(() => {});
-      else if (mode === "save") send("save-dismiss").catch(() => {});
-      else if (ctx === "menu") send("close").catch(() => {});
-      else window.close();
+      closeWindow();
       return;
     }
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-    const rows = [...document.querySelectorAll(".row")];
+    const rows = options();
     if (!rows.length) return;
     e.preventDefault();
     const at = rows.indexOf(document.activeElement.closest?.(".row"));
@@ -196,29 +267,35 @@ const keyloView = (() => {
   function centered(...children) {
     return el("div", { className: "state" }, ...children);
   }
+  const badge = (name, cls = "badge") => el("span", { className: cls, html: ICONS[name], ariaHidden: "true" });
+
+  function passkeyTitle() {
+    return passkeyKind === "create" ? "Save a passkey" : "Sign in with a passkey";
+  }
 
   function showLocked(verifier) {
-    header();
+    if (verifier) page = { ...(page || {}), verifier };
+    header(mode === "passkey" ? passkeyTitle() : undefined);
     banner();
     footer();
-    const button = el("button", { className: "btn wide", type: "button", textContent: `Unlock with ${verifier || "your identity check"}` });
-    button.onclick = async (e) => {
+    const unlock = el("button", { className: "btn wide", type: "button", textContent: `Unlock with ${verifier || verifierName()}` });
+    unlock.onclick = async (e) => {
       if (!allowed(e)) return;
-      button.disabled = true;
+      unlock.disabled = true;
       say("The prompt appears in Keylo, not on this page.");
       try {
         await send("unlock");
         say("");
         load();
       } catch (err) {
-        button.disabled = false;
+        unlock.disabled = false;
         say(err.message, true);
       }
     };
-    main(centered(el("span", { className: "badge", html: ICONS.lock, ariaHidden: "true" }), el("strong", { textContent: "Keylo is locked" }),
-      el("span", { className: "us", textContent: mode === "passkey" ? "Unlock to use your Keylo passkeys." : "Unlock to see your logins for this site." }), button));
+    main(centered(badge("lock"), el("strong", { textContent: "Keylo is locked" }),
+      el("span", { className: "us", textContent: mode === "passkey" ? "Unlock to use your Keylo passkeys." : "Unlock to see your logins for this site." }), unlock));
     if (mode === "passkey") $("main").append(el("div", { className: "actions", style: "margin-top:8px" }, otherButton()));
-    if (ctx === "menu") button.focus();
+    if (ctx === "menu") unlock.focus();
   }
 
   function showNotRunning() {
@@ -226,8 +303,9 @@ const keyloView = (() => {
     header();
     banner();
     footer();
-    const button = el("button", { className: "btn wide", type: "button", textContent: "Open Keylo", onclick: openKeylo });
-    main(centered(el("strong", { textContent: "Keylo isn't running" }), el("span", { className: "us", textContent: "Your logins stay on this computer, in the Keylo app." }), button));
+    main(centered(badge("lock"), el("strong", { textContent: "Keylo isn't open" }),
+      el("span", { className: "us", textContent: "Your logins stay on this computer, in the Keylo app." }),
+      button("Open Keylo", openKeylo)));
     // You clicked Keylo to get here: start it once without a second click. The button stays for
     // when it doesn't start.
     if (!startedOnce) {
@@ -237,35 +315,74 @@ const keyloView = (() => {
   }
   let startedOnce = false;
 
+  /** The browser couldn't start Keylo's helper: Keylo isn't installed, or not set up for this browser. */
   function showUnreachable(e) {
     page = null;
     header();
     banner();
     footer();
-    main(centered(el("strong", { textContent: "The extension can't reach Keylo" }),
-      el("span", { className: "us", textContent: "Install Keylo and open it once: it sets up your browsers. Or run: keylo browser connect. Then restart the browser." }),
-      el("span", { className: "us mono", textContent: e.message })));
+    const get = button("Get Keylo", () => send("open-page", { page: "install" }).catch((err) => say(err.message, true)));
+    const again = button("Try again", () => load(), "btn2 wide");
+    main(centered(badge("plug"), el("strong", { textContent: "Keylo isn't set up in this browser yet" }),
+      el("span", { className: "us", textContent: "Install the Keylo app and open it once. Then restart your browser." }),
+      el("div", { className: "actions", style: "width:100%" }, get, again),
+      el("details", { className: "details" }, el("summary", { textContent: "Details" }), el("p", { className: "us mono", textContent: e.message }))));
+  }
+
+  /** Anything else that went wrong while loading: what happened, and Try again. */
+  function showError(message) {
+    header();
+    banner();
+    footer(footButton("open", "Open Keylo", openKeylo));
+    const again = button("Try again", () => load());
+    main(centered(badge("alert"), el("strong", { textContent: "Keylo couldn't load your logins" }),
+      el("span", { className: "us", textContent: message }), again));
+    if (ctx === "menu") again.focus();
+  }
+
+  /** The toolbar popup over a tab that isn't a website: search and new passwords still work. */
+  function showNoSite() {
+    page = null;
+    header();
+    banner();
+    standardFooter();
+    main(centered(badge("globe"), el("strong", { textContent: "Keylo works on websites" }),
+      el("span", { className: "us", textContent: "Open a site to see its logins. You can still search for a login and copy it." }),
+      button("Search your logins", () => showSearch(), "btn2 wide")));
   }
 
   function showLink(linking) {
     page = null;
-    header("Link this browser to Keylo");
+    header("Link this browser");
     banner();
     footer();
-    if (linking && linking.state === "waiting") {
-      main(centered(el("span", { className: "us", textContent: "Check that Keylo shows this code, then approve it there." }),
-        el("div", { className: "code", textContent: linking.code }),
-        el("span", { className: "us waiting" }, el("span", { className: "dot" }), "Waiting for you in Keylo…")));
-      return;
-    }
-    const button = el("button", { className: "btn wide", type: "button", textContent: "Link this browser" });
-    button.onclick = (e) => {
+    const start = (e) => {
       if (!allowed(e)) return;
       say("");
       send("link-start").catch((err) => say(err.message, true));
     };
-    main(centered(el("span", { className: "us", textContent: "Link this browser to Keylo to fill your logins here. You'll see a code here and in Keylo, and approve it in Keylo. Once per browser profile." }), button));
-    if (linking && linking.state === "failed") say(linking.error || "Linking didn't finish.", true);
+    if (linking && linking.state === "waiting") {
+      const left = linking.expires ? Math.max(1, Math.ceil((linking.expires - Date.now()) / 60000)) : 5;
+      const cancel = button("Cancel", async () => {
+        await send("link-cancel").catch(() => {});
+        showLink(null);
+      }, "btn2 wide");
+      main(centered(el("span", { className: "us", textContent: "Check that Keylo shows this same code. Then approve it there." }),
+        el("div", { className: "code", textContent: linking.code }),
+        el("span", { className: "us waiting" }, el("span", { className: "dot" }), "Waiting for you in Keylo…"),
+        el("span", { className: "us small", textContent: `The code expires in ${left} minute${left === 1 ? "" : "s"}.` }),
+        cancel));
+      return;
+    }
+    if (linking && linking.state === "failed") {
+      const expired = linking.expired || /timed out/i.test(linking.error || "");
+      main(centered(badge("alert"), el("strong", { textContent: expired ? "The code expired" : "Linking didn't finish" }),
+        el("span", { className: "us", textContent: expired ? "Approve the code in Keylo within 5 minutes. Try again for a new code." : linking.error || "Try again." }),
+        button("Try again", start)));
+      return;
+    }
+    main(centered(badge("plug"), el("span", { className: "us", textContent: "Approve a code in Keylo to fill your logins in this browser." }),
+      button("Link this browser", start)));
   }
 
   async function openKeylo(e) {
@@ -294,63 +411,78 @@ const keyloView = (() => {
     return el("p", { className: "hint frame-note", textContent: text });
   }
 
+  const titleOf = (login) => login.title || keyloFields.nameParts(login.name).leaf;
+
   function showLogins() {
     header();
     banner();
     standardFooter();
     const logins = page.logins || [];
+    const passkeys = ctx === "menu" ? page.passkeys || [] : [];
     const parts = [];
+    let after = null; // under the list
     const note = frameNote();
     if (note) parts.push(note);
     if (!page.fillable) {
       parts.push(el("p", { className: "empty", textContent: page.insecure ? "This page isn't secure (http). Keylo never fills passwords on insecure pages." : "Keylo doesn't fill this kind of page." }));
-    } else if (!logins.length && !(page.passkeys || []).length) {
-      parts.push(el("p", { className: "empty", textContent: `No logins for ${page.site || "this site"}. Keylo offers a login on the site it's saved for, and on sites that share its sign-in.` }));
+    } else if (page.warning && !page.warning.consentable) {
+      // Nothing here can be approved: no list of logins you can't use. The banner says why.
+      parts.push(el("p", { className: "empty", textContent: "Keylo won't fill on this page. If you think it should, check the address, or open the site from Keylo." }));
+    } else if (!logins.length && !passkeys.length) {
+      parts.push(el("p", { className: "empty", textContent: `No saved logins for ${page.site || "this site"}.` }));
+      after = el("div", { className: "actions pad" }, button("Search your logins", () => showSearch(), "btn2 wide"));
     } else {
-      parts.push(el("div", { className: "lbl", textContent: page.warning ? "Logins Keylo won't fill here" : "For this site" }));
+      if (logins.length) parts.push(el("div", { className: "lbl", role: "presentation", textContent: page.warning ? "Logins Keylo won't fill here" : "For this site" }));
       // A login saved for a site that shares its sign-in with this one (a Microsoft login on live.com) says so.
       const subOf = (login) => login.blocked || login.related
         ? [login.username, login.related ? `from ${login.site}` : login.site].filter(Boolean).join(" · ")
         : login.username || login.site || "";
-      logins.forEach((login, i) => parts.push(row(login, { sub: subOf(login), selected: i === 0, onpick: (e) => fill(login, e) })));
-      if (page.warning && page.warning.consentable) {
-        const anyway = el("button", { className: "btn2 anyway", type: "button", textContent: "Fill anyway…", title: "Keylo asks you in its own window first" });
-        anyway.onclick = (e) => {
-          const chosen = document.querySelector(".row.on") || document.querySelector(".row");
-          const login = logins[[...document.querySelectorAll(".row")].indexOf(chosen)] || logins[0];
-          fillAnyway(login, e);
-        };
-        parts.push(el("div", { className: "anyway-row" }, anyway));
+      let anyway = null;
+      const chosen = () => {
+        const r = document.querySelector(".row.on[data-name]");
+        return logins.find((l) => r && l.name === r.dataset.name) || logins[0];
+      };
+      logins.forEach((login, i) => parts.push(row(login, {
+        sub: subOf(login),
+        selected: i === 0,
+        // A blocked login is chosen here and filled with Fill anyway…, which asks you in Keylo.
+        onpick: login.blocked ? (e) => { if (anyway && e.isTrusted) anyway.focus(); } : (e) => fill(login, e),
+      })));
+      if (page.warning && page.warning.consentable && logins.length) {
+        anyway = el("button", { className: "btn2 anyway", type: "button", title: "Keylo asks you in its own window first" });
+        const label = () => { anyway.textContent = `Fill “${titleOf(chosen())}” anyway…`; };
+        label();
+        onSelect = label;
+        anyway.onclick = (e) => fillAnyway(chosen(), e);
+        after = el("div", { className: "anyway-row" }, anyway);
       }
     }
-    const passkeys = page.passkeys || [];
-    if (passkeys.length && ctx === "menu") {
-      parts.push(el("div", { className: "lbl", textContent: "Passkeys for this site" }));
-      for (const p of passkeys) parts.push(passkeyRow(p, (e) => usePasskey(p, e, "passkey-use")));
+    for (const p of passkeys) {
+      if (p === passkeys[0]) parts.push(el("div", { className: "lbl", role: "presentation", textContent: "Passkeys for this site" }));
+      parts.push(passkeyRow(p, (e) => usePasskey(p, e, "passkey-use"), page.site));
     }
     if (mode === "both") {
-      parts.push(el("div", { className: "lbl", textContent: "Or" }));
-      parts.push(row({ title: "Suggest a new password", name: "Suggest a new password" }, { sub: "For a sign-up or a password change", onpick: () => showSuggest() }));
-      const r = parts[parts.length - 1];
+      parts.push(el("div", { className: "lbl", role: "presentation", textContent: "Or" }));
+      const r = row({ title: "Suggest a new password", name: "" }, { sub: "For a sign-up or a password change", onpick: () => showSuggest() });
       r.querySelector(".av").replaceWith(el("span", { className: "av soft", html: ICONS.sparkle, ariaHidden: "true" }));
+      parts.push(r);
     }
-    main(el("div", { className: "list", role: "listbox" }, ...parts));
-    const first = document.querySelector(".row");
+    const hasRows = parts.some((p) => p.classList && p.classList.contains("row"));
+    main(hasRows ? el("div", { className: "list", role: "listbox", ariaLabel: `Logins for ${page.site || "this site"}` }, ...parts) : el("div", {}, ...parts), after);
+    const first = document.querySelector('.row[role="option"]');
     if (first && ctx === "menu") first.focus();
   }
 
-  /** Shows the row as waiting for Keylo: "Confirm with Windows Hello in Keylo…". */
-  function waiting(login) {
-    const rows = [...document.querySelectorAll(".row")];
-    const r = rows.find((x) => x.title === login.name);
+  /** Shows the row as waiting for Keylo, and says what to do in the status line. */
+  function waiting(login, text = `Confirm with ${verifierName()} in Keylo…`) {
+    const r = options().find((x) => x.dataset.name === login.name);
+    say(text);
     if (!r) return () => {};
-    const sub = r.querySelector(".us");
-    const before = sub.textContent;
-    sub.textContent = `Confirm with ${(page && page.verifier) || "your identity check"} in Keylo…`;
     const spin = el("span", { className: "spin", ariaHidden: "true" });
+    r.classList.add("busy");
     r.append(spin);
     select(r);
-    return () => { sub.textContent = before; spin.remove(); };
+    return () => { r.classList.remove("busy"); spin.remove(); };
   }
 
   async function fill(login, e, consent, frame) {
@@ -361,7 +493,6 @@ const keyloView = (() => {
     }
     if (askFrame() && !(frame && frame.ok)) return showFrameConfirm(login, consent);
     busy = true;
-    say("");
     const done = waiting(login);
     try {
       const r = await send("fill", { name: login.name, consent, frameOk: !!(frame && frame.ok), remember: !!(frame && frame.remember) });
@@ -389,14 +520,12 @@ const keyloView = (() => {
     const f = page.frame;
     header("Fill this sign-in form?");
     banner();
-    footer(footButton("back", "Back", () => showLogins()));
-    const r = row(login, { sub: login.username || login.site || "" });
-    r.removeAttribute("tabindex");
-    r.querySelector(".kbd")?.remove();
+    footer();
+    const r = row(login, { sub: login.username || login.site || "", readOnly: true });
     const remember = el("input", { type: "checkbox", id: "remember-frame" });
     const go = el("button", { className: "btn wide", type: "button", textContent: "Fill" });
     go.onclick = (e) => fill(login, e, consent, { ok: true, remember: remember.checked });
-    const cancel = el("button", { className: "btn2 wide", type: "button", textContent: "Cancel", onclick: () => showLogins() });
+    const cancel = button("Cancel", () => showLogins(), "btn2 wide");
     main(el("div", { className: "list" }, r),
       el("p", { className: "us", textContent: `The form is from ${f.site}, shown inside ${f.topSite}. Fill it only if you expect ${f.topSite} to use ${f.site} for signing in.` }),
       el("label", { className: "check", htmlFor: "remember-frame" }, remember, `Don't ask again for ${f.site} inside ${f.topSite}`),
@@ -407,7 +536,7 @@ const keyloView = (() => {
   /** On a flagged page: Keylo's window asks you (with your identity check), then it fills. */
   async function fillAnyway(login, e) {
     if (busy || !allowed(e)) return;
-    say(`Keylo is asking you in its window. Confirm with ${(page && page.verifier) || "your identity check"} there.`);
+    say(`Keylo is asking you in its window. Confirm with ${verifierName()} there.`);
     try {
       busy = true;
       const { consent } = await send("consent", { name: login.name, kind: "fill" });
@@ -425,16 +554,16 @@ const keyloView = (() => {
   function showSearch() {
     header();
     banner();
-    footer(footButton("back", "Back", () => showLogins()), footButton("sparkle", "New password", () => showSuggest()), footButton("open", "Open Keylo", openKeylo));
+    footer(footButton("back", "Back", () => (page ? showLogins() : load())), newPasswordButton(), footButton("open", "Open Keylo", openKeylo));
     const input = el("input", { type: "search", className: "search", placeholder: "Search your logins", ariaLabel: "Search your logins", autocomplete: "off", spellcheck: false });
-    const results = el("div", { className: "list", role: "listbox" });
+    const results = el("div", { className: "list", role: "listbox", ariaLabel: "Search results" });
     let timer;
     input.addEventListener("input", () => {
       clearTimeout(timer);
       timer = setTimeout(() => runSearch(input.value, results), 200);
     });
     input.addEventListener("keydown", (e) => { if (e.key === "ArrowDown") { const r = results.querySelector(".row"); if (r) { e.preventDefault(); r.focus(); } } });
-    main(input, el("p", { className: "hint", textContent: "Search finds any login to copy. Keylo fills only logins saved for this site." }), results);
+    main(input, el("p", { className: "hint", textContent: page && page.site ? "Find any login to copy. Enter copies its password. Keylo fills only logins saved for this site." : "Find any login to copy. Enter copies its password." }), results);
     input.focus();
   }
 
@@ -444,10 +573,13 @@ const keyloView = (() => {
       const { logins } = await send("search", { query });
       results.replaceChildren(...(logins.length ? logins.map((l) => row(l, {
         trailing: el("span", { className: "acts" },
-          el("button", { className: "mini", type: "button", title: "Copy the username", ariaLabel: `Copy the username of ${l.title}`, html: ICONS.user, onclick: (e) => copy(l, "username", e) }),
-          el("button", { className: "mini", type: "button", title: "Copy the password", ariaLabel: `Copy the password of ${l.title}`, html: ICONS.key, onclick: (e) => copy(l, "password", e) })),
+          el("button", { className: "mini", type: "button", title: "Copy the username", ariaLabel: `Copy the username of ${titleOf(l)}`, html: ICONS.user, tabIndex: -1, onclick: (e) => copy(l, "username", e) }),
+          el("button", { className: "mini", type: "button", title: "Copy the password", ariaLabel: `Copy the password of ${titleOf(l)}`, html: ICONS.key, tabIndex: -1, onclick: (e) => copy(l, "password", e) })),
         onpick: (e) => copy(l, "password", e),
+        kbd: "Copy ↵",
+        label: "Enter copies the password",
       })) : [el("p", { className: "empty", textContent: "No logins match." })]));
+      rove(results.parentNode);
       resize();
     } catch (err) {
       say(err.message, true);
@@ -486,18 +618,27 @@ const keyloView = (() => {
     header();
     banner();
     const back = mode !== "suggest" || ctx === "popup" ? footButton("back", "Back", () => (page ? showLogins() : load())) : null;
-    footer(...[back, footButton("search", "Search", () => showSearch()), footButton("open", "Open Keylo", openKeylo)].filter(Boolean));
+    footer(back, footButton("search", "Search", () => showSearch()), footButton("open", "Open Keylo", openKeylo));
     const value = el("span", { className: "pw mono", textContent: "…" });
     const again = el("button", { className: "btn2 square", type: "button", title: "Another password", ariaLabel: "Another password", html: ICONS.again });
-    const meter = el("span", { className: "meter" });
+    const bar = el("span", { className: "bar" });
+    const meter = el("span", { className: "meter", attrs: { role: "presentation" } }, bar);
     const strength = el("span", { className: "us" });
     const note = el("span", { className: "us" });
     const blocked = page && page.warning;
-    const use = el("button", { className: blocked ? "btn2 wide" : "btn wide", type: "button" });
-    const copyButton = ctx === "popup" ? el("button", { className: "btn2", type: "button", textContent: "Copy" }) : null;
-    if (ctx === "popup") use.textContent = "Fill into this field";
-    else use.textContent = blocked ? (blocked.consentable ? "Fill anyway…" : "Keylo won't fill here") : "Use this password";
-    if (blocked && !blocked.consentable) use.disabled = true;
+    // The toolbar popup fills the field you last clicked in on the page; without one, it only copies.
+    const canFill = ctx === "menu" || !!field.hasField;
+    let use = null;
+    if (canFill) {
+      use = el("button", { className: blocked ? "btn2 wide" : "btn wide", type: "button" });
+      if (ctx === "popup") use.textContent = "Fill into this field";
+      else use.textContent = blocked ? (blocked.consentable ? "Fill anyway…" : "Keylo won't fill here") : "Use this password";
+      if (blocked && !blocked.consentable) use.disabled = true;
+      use.onclick = (e) => useIt(e, use);
+    }
+    const copyButton = el("button", { className: canFill ? "btn2" : "btn wide", type: "button", textContent: "Copy", onclick: (e) => copyText(e) });
+    const extra = el("div", { className: "actions" });
+    extra.hidden = true;
 
     const generate = async () => {
       value.textContent = "…";
@@ -506,6 +647,7 @@ const keyloView = (() => {
         value.textContent = suggestion.password;
         const label = keyloFields.strength(suggestion.bits || 0);
         meter.className = `meter ${label === "Very strong" || label === "Strong" ? "good" : label === "Fair" ? "fair" : "weak"}`;
+        bar.style.width = `${keyloFields.strengthLevel(label) * 100}%`;
         strength.textContent = `${label} · ${suggestion.password.length} characters`;
         note.textContent = suggestion.patternMiss ? "This site's format couldn't be matched. Check its rules before you use it." : "";
       } catch (err) {
@@ -515,23 +657,27 @@ const keyloView = (() => {
       resize();
     };
     again.onclick = (e) => { if (e.isTrusted) generate(); };
-    use.onclick = (e) => useIt(e, use);
-    if (copyButton) copyButton.onclick = (e) => copyText(e);
+    const hint = ctx !== "popup" ? null
+      : canFill ? "Fills the field you last clicked in on this page, and saves it to Keylo as a draft."
+        : page && page.site ? "Click in a password field on the page, then open Keylo again to fill it there." : null;
     main(el("div", { className: "suggest" },
       el("div", { className: "lbl", textContent: "Suggested password" }),
       el("div", { className: "pwbox" }, value, again),
       el("div", { className: "strength" }, meter, strength),
       note,
       el("div", { className: "actions" }, use, copyButton),
-      ctx === "popup" ? el("span", { className: "us", textContent: "Fills the field you last clicked in on this page, and saves it to Keylo as a draft." }) : null));
+      extra,
+      hint ? el("span", { className: "us", textContent: hint }) : null));
+    suggestExtra = extra;
     await generate();
-    use.focus();
+    (use && !use.disabled ? use : copyButton).focus();
   }
+  let suggestExtra = null; // a row of buttons that shows after filling (Unlock and save)
 
-  async function useIt(e, button, consent) {
+  async function useIt(e, btn, consent) {
     if (busy || !suggestion || !allowed(e)) return;
     busy = true;
-    button.disabled = true;
+    btn.disabled = true;
     say("Saving to Keylo, then filling…");
     try {
       const r = await send("use-password", { password: suggestion.password, consent });
@@ -540,14 +686,35 @@ const keyloView = (() => {
           busy = false;
           say("This page is flagged. Keylo is asking you in its window.");
           const { consent: id } = await send("consent", { kind: "new-password" });
-          return useIt(e, button, id || undefined);
+          return useIt(e, btn, id || undefined);
         }
-        button.disabled = false;
+        btn.disabled = false;
         return say(r.error || "Couldn't fill.", true);
       }
-      say(r.draft ? "Filled. Saved to Keylo as a draft." : `Filled. Keylo couldn't save a draft${r.draftError ? `: ${r.draftError}` : "."} Copy it now so you don't lose it.`, !r.draft);
+      if (r.draft) return say("Filled. Saved to Keylo as a draft.");
+      // Filled, but not saved: keep the popover open, with Copy, so the password isn't lost.
+      say(r.draftLocked ? "Filled, but Keylo is locked, so it isn't saved yet. Unlock and save it, or copy it now." : `Filled, but Keylo couldn't save it${r.draftError ? `: ${r.draftError}` : "."} Copy it now so you don't lose it.`, true);
+      if (r.draftLocked && suggestExtra) {
+        const save = button("Unlock and save", async (ev) => {
+          if (!allowed(ev)) return;
+          save.disabled = true;
+          say("The prompt appears in Keylo, not on this page.");
+          try {
+            await send("unlock");
+            await send("save-draft", { password: suggestion.password });
+            say("Saved to Keylo as a draft.");
+            suggestExtra.hidden = true;
+          } catch (err) {
+            save.disabled = false;
+            say(err.message, true);
+          }
+        });
+        suggestExtra.replaceChildren(save);
+        suggestExtra.hidden = false;
+        resize();
+      }
     } catch (err) {
-      button.disabled = false;
+      btn.disabled = false;
       say(err.message, true);
     } finally {
       busy = false;
@@ -563,7 +730,7 @@ const keyloView = (() => {
       // Keylo isn't running or linked: copy from here (the browser can't clear it later).
       try {
         await navigator.clipboard.writeText(suggestion.password);
-        say("Copied. Keylo isn't running, so it can't clear the clipboard later: paste it soon.");
+        say("Copied. Keylo isn't open, so it can't clear the clipboard later. Paste it soon.");
       } catch (err) {
         say(err.message, true);
       }
@@ -574,9 +741,11 @@ const keyloView = (() => {
 
   let pk = null; // the site's passkey request, as Keylo read it
 
-  function passkeyRow(p, onpick) {
-    const title = p.userName || p.displayName || p.name;
-    const r = row({ title, name: p.name }, { sub: [p.displayName !== title ? p.displayName : "", p.name].filter(Boolean).join(" · "), onpick });
+  /** A passkey row: the account, and the person's name or the site under it (the folder only in its tooltip). */
+  function passkeyRow(p, onpick, site, readOnly) {
+    const title = p.userName || p.displayName || keyloFields.nameParts(p.name).leaf;
+    const sub = p.displayName && p.displayName !== title ? p.displayName : site || "";
+    const r = row({ title, name: p.name }, { sub, onpick, readOnly });
     r.querySelector(".av").replaceWith(el("span", { className: "av soft", html: ICONS.passkey, ariaHidden: "true" }));
     r.insertBefore(el("span", { className: "tag", textContent: "Passkey" }), r.querySelector(".kbd"));
     return r;
@@ -586,10 +755,10 @@ const keyloView = (() => {
   async function usePasskey(p, e, action) {
     if (busy || !allowed(e)) return;
     busy = true;
-    say("");
     const done = waiting({ name: p.name });
     try {
       await send(action, { name: p.name });
+      done();
       say("Signed in.");
     } catch (err) {
       done();
@@ -609,15 +778,21 @@ const keyloView = (() => {
     banner();
     footer();
     const who = pk.userName || pk.displayName || "your account";
-    const save = el("button", { className: "btn wide", type: "button", textContent: "Save in Keylo" });
+    const save = el("button", { className: "btn wide", type: "button", textContent: pk.existing ? "Save a new one" : "Save in Keylo" });
+    const other = otherButton();
+    const cancel = button("Cancel", closeWindow, "btn2 wide");
     save.onclick = async (e) => {
       if (busy || !allowed(e)) return;
       busy = true;
       save.disabled = true;
-      say(`Confirm with ${pk.verifier || "your identity check"} in Keylo…`);
+      say(`Confirm with ${verifierName()} in Keylo…`);
       try {
         await send("passkey-create");
-        say("Saved in Keylo.");
+        // Done: the window stays a moment to say so, then closes itself.
+        other.disabled = true;
+        cancel.disabled = true;
+        save.textContent = "Saved";
+        say(`Saved in Keylo. You can sign in to ${pk.rpId} with it on your other devices too.`);
       } catch (err) {
         save.disabled = false;
         say(err.message, true);
@@ -626,13 +801,13 @@ const keyloView = (() => {
       }
     };
     const parts = [
-      el("div", { className: "list" }, passkeyRow({ userName: who, displayName: pk.displayName, name: `Passkeys/${pk.rpId}` })),
-      el("p", { className: "us", textContent: `A passkey signs you in to ${pk.rpId} without a password. Keylo keeps it and syncs it to your other devices.` }),
+      el("div", { className: "list" }, passkeyRow({ userName: who, displayName: pk.displayName, name: `Passkeys/${pk.rpId}` }, null, pk.rpId, true)),
+      el("p", { className: "us", textContent: pk.existing
+        ? "Keylo already has a passkey for this account. Saving makes a new one, and the site may stop accepting the old one."
+        : `A passkey signs you in to ${pk.rpId} without a password. Keylo keeps it and syncs it to your other devices.` }),
     ];
-    if (pk.existing) parts.push(el("p", { className: "us", textContent: `Keylo already has a passkey for this account (${pk.existing}).` }));
-    parts.push(el("div", { className: "actions" }, save), el("div", { className: "actions" }, otherButton()));
+    parts.push(el("div", { className: "actions" }, save), el("div", { className: "actions" }, other, cancel));
     main(...parts);
-    document.querySelector(".list .row")?.removeAttribute("tabindex");
     save.focus();
   }
 
@@ -642,15 +817,19 @@ const keyloView = (() => {
     banner();
     footer();
     const passkeys = pk.passkeys || [];
-    const parts = [];
-    if (!passkeys.length) parts.push(el("p", { className: "empty", textContent: `No Keylo passkey for ${pk.rpId}.` }));
-    else {
-      parts.push(el("div", { className: "lbl", textContent: `Your passkeys for ${pk.rpId}` }));
-      passkeys.forEach((p, i) => parts.push(passkeyRow(p, (e) => usePasskey(p, e, "passkey-get"))));
+    const list = [];
+    if (passkeys.length) {
+      list.push(el("div", { className: "lbl", role: "presentation", textContent: `Your passkeys for ${pk.rpId}` }));
+      passkeys.forEach((p, i) => list.push(passkeyRow(p, (e) => usePasskey(p, e, "passkey-get"), pk.rpId)));
+      list[1].classList.add("on");
+      list[1].setAttribute("aria-selected", "true");
+      list[1].tabIndex = 0;
     }
-    parts.push(el("div", { className: "actions" }, otherButton()));
-    main(el("div", { className: "list", role: "listbox" }, ...parts));
-    document.querySelector(".row")?.focus();
+    main(passkeys.length
+      ? el("div", { className: "list", role: "listbox", ariaLabel: `Your passkeys for ${pk.rpId}` }, ...list)
+      : el("p", { className: "empty", textContent: `No Keylo passkey for ${pk.rpId}.` }),
+    el("div", { className: "actions pad" }, otherButton()));
+    document.querySelector('.row[role="option"]')?.focus();
   }
 
   async function loadPasskey() {
@@ -659,14 +838,20 @@ const keyloView = (() => {
       if (pk.kind === "create") showPasskeyCreate();
       else showPasskeyGet();
     } catch (e) {
-      if (e.locked) return showLocked();
-      header("Passkey");
+      if (e.locked) return showLocked(e.verifier);
+      header(passkeyTitle());
       footer();
-      main(el("p", { className: "empty", textContent: e.message }), el("div", { className: "actions" }, otherButton()));
+      main(el("p", { className: "empty", textContent: e.message }), el("div", { className: "actions pad" }, otherButton()));
     }
   }
 
   // ------------------------------------------------------------------ saving after you sign in
+
+  /** A saved item's name as people read it: “github.com”, or “github.com” in Work when it's in a folder. */
+  const named = (path) => {
+    const { leaf, folder } = keyloFields.nameParts(path);
+    return folder ? `“${leaf}” in ${folder}` : `“${leaf}”`;
+  };
 
   async function loadSave() {
     let o;
@@ -684,13 +869,15 @@ const keyloView = (() => {
     footer();
     const who = o.username || "No username";
     const lines = {
-      save: `Keylo saves it as “${o.name}”, for ${o.site}.`,
-      update: `“${o.name}” has another password. Keylo keeps the old one in its history.`,
-      confirm: `The password Keylo suggested worked. Keylo keeps it as “${o.to}” and removes the draft.`,
-      unknown: `Keylo is locked. Unlock it to save this login for ${o.site}.`,
+      save: `Keylo saves it as ${named(o.name)}.`,
+      update: `Your saved login ${named(o.name)} has a different password. Keylo keeps the old one in its history.`,
+      confirm: `The password Keylo suggested worked. Keylo keeps it as ${named(o.to)} and removes the draft.`,
+      unknown: "Keylo is locked. Unlock it to save this login.",
     };
     const verbs = { save: "Save", update: "Update", confirm: "Keep it", unknown: "Unlock and save" };
     const go = el("button", { className: "btn wide", type: "button", textContent: verbs[o.offer] || "Save" });
+    const later = button("Not now", () => send("save-dismiss").catch(() => {}), "btn2 wide");
+    const never = button("Never for this site", (e) => neverHere(e), "btn2 wide");
     go.onclick = async (e) => {
       if (busy || !allowed(e)) return;
       busy = true;
@@ -698,7 +885,11 @@ const keyloView = (() => {
       say(o.locked ? "The prompt appears in Keylo, not on this page." : "");
       try {
         const r = await send("save-confirm");
-        say(r.saved === false ? "Keylo already has this login." : `Saved in Keylo as “${r.name}”.`);
+        // Saved: nothing else to choose while the window says so (it closes itself).
+        later.disabled = true;
+        never.disabled = true;
+        go.textContent = "Saved";
+        say(r.saved === false ? "Keylo already has this login." : `Saved in Keylo as ${named(r.name)}.`);
       } catch (err) {
         go.disabled = false;
         say(err.message, true);
@@ -706,14 +897,65 @@ const keyloView = (() => {
         busy = false;
       }
     };
-    const later = el("button", { className: "btn2 wide", type: "button", textContent: "Not now", onclick: () => send("save-dismiss").catch(() => {}) });
-    const never = el("button", { className: "btn2 wide", type: "button", textContent: `Never for ${o.site}`, onclick: () => send("save-never").catch(() => {}) });
-    const r = row({ title: o.site, name: o.name || o.site }, { sub: who });
-    r.removeAttribute("tabindex");
-    r.querySelector(".kbd")?.remove();
+    const r = row({ title: o.site, name: o.name || o.site }, { sub: who, readOnly: true });
     main(el("div", { className: "list" }, r), el("p", { className: "us", textContent: lines[o.offer] || lines.save }),
       el("div", { className: "actions" }, go), el("div", { className: "actions" }, later, never));
-    go.focus();
+    // The page you just reached keeps the focus: Enter there doesn't save.
+  }
+
+  /** "Never for this site": says so, with Undo, then closes. Settings (⋯ in the toolbar popup) lists these sites. */
+  async function neverHere(e) {
+    if (busy || !allowed(e)) return;
+    let site = "";
+    try {
+      site = (await send("save-never")).site || (page && page.site) || "";
+    } catch (err) {
+      return say(err.message, true);
+    }
+    header("Keylo won't offer here");
+    footer();
+    const closeSoon = setTimeout(() => send("save-dismiss").catch(() => {}), 8000);
+    const undo = button("Undo", async (ev) => {
+      if (!allowed(ev)) return;
+      clearTimeout(closeSoon);
+      undo.disabled = true;
+      await send("save-never-undo", { site }).catch(() => {});
+      say(`Keylo will offer to save logins on ${site} again.`);
+      setTimeout(() => send("save-dismiss").catch(() => {}), 1800);
+    }, "btn2 wide");
+    main(el("p", { className: "us", textContent: `Keylo won't offer to save logins on ${site}. To change this later, click the Keylo button in the toolbar, then ⋯.` }),
+      el("div", { className: "actions" }, undo));
+  }
+
+  // ------------------------------------------------------------------ settings (toolbar popup)
+
+  async function showSettings() {
+    header("Settings", { pill: false });
+    $("banner").hidden = true;
+    footer(footButton("back", "Back", () => load()));
+    const { [NEVER]: never = [] } = await chrome.storage.local.get(NEVER);
+    const sites = el("div", { className: "list" });
+    if (!never.length) {
+      sites.append(el("p", { className: "empty", textContent: "None yet. When you choose Never for this site on Keylo's offer to save a login, the site shows here." }));
+    }
+    for (const site of never) {
+      const remove = button("Remove", async (e) => {
+        if (!allowed(e)) return;
+        remove.disabled = true;
+        try {
+          await send("never-forget", { site });
+          showSettings();
+        } catch (err) {
+          remove.disabled = false;
+          say(err.message, true);
+        }
+      }, "btn2 small");
+      remove.setAttribute("aria-label", `Remove ${site}`);
+      sites.append(el("div", { className: "setrow" }, el("span", { className: "tx", textContent: site }), remove));
+    }
+    main(el("div", { className: "lbl", textContent: "Sites Keylo won't offer to save on" }), sites,
+      el("div", { className: "lbl", textContent: "Help" }),
+      el("div", { className: "actions pad" }, button("Send feedback", () => send("feedback").catch((err) => say(err.message, true)), "btn2 wide")));
   }
 
   // ------------------------------------------------------------------ loading
@@ -733,11 +975,12 @@ const keyloView = (() => {
     } catch (e) {
       if (e.unreachable) return showUnreachable(e);
       if (e.notRunning) return showNotRunning();
+      if (e.noSite) return showNoSite();
       if (e.unlinked) {
         const { keyloLinking } = await chrome.storage.local.get("keyloLinking");
         return showLink(keyloLinking);
       }
-      say(e.message, true);
+      showError(e.message);
     }
   }
 
@@ -745,8 +988,7 @@ const keyloView = (() => {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
     if (changes.keyloToken && changes.keyloToken.newValue) {
-      say("Linked.");
-      load();
+      load().then(() => say("Linked."));
     } else if (changes.keyloLinking && changes.keyloLinking.newValue) {
       showLink(changes.keyloLinking.newValue);
     }
@@ -758,7 +1000,12 @@ const keyloView = (() => {
     mode = options.mode || "login";
     field = options.field || {};
     watchVisibility();
-    header();
+    header(mode === "passkey" ? passkeyTitle() : undefined);
+    // Keylo can take a moment (a prompt in the app, a slow start): say so after 3 seconds.
+    setTimeout(() => {
+      const t = $("loading-text");
+      if (t) t.textContent = "Waiting for Keylo…";
+    }, 3000);
     if (ctx === "popup") {
       // The field you last clicked in on the page, for "Fill into this field".
       try {
