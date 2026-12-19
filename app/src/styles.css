@@ -2455,6 +2455,11 @@ body, .detail-pane, .list-pane, .home, .page, .agents-view { background-image: v
 .score-ring-text strong { font-size: 40px; line-height: 1; font-weight: 700; }
 .score-ring-text span { margin-top: 4px; font-size: 13px; font-weight: 600; color: var(--level); }
 .score-ring-line { margin: 0; text-align: center; font-size: 13.5px; line-height: 20px; }
+/* Passwords, beside the setup score: checked apart, so the score never reads as "all fine" alone. */
+.score-ring-pw { margin: 0 0 4px; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 999px;
+  background: var(--row-hover); color: var(--text); }
+.score-ring-pw.bad { background: color-mix(in srgb, var(--danger) 14%, var(--surface)); }
+.score-ring-pw.unchecked { color: var(--muted); }
 .score-ring-line strong { color: var(--text); }
 .score-fixes { flex: 999 1 380px; min-width: 0; }
 .score-fixes h2, .score-guards h2 { margin: 0 0 10px; font-size: 16px; }
@@ -3075,3 +3080,5 @@ button.tag-chip-label:hover { text-decoration: underline; }
 .lock-form input[aria-invalid="true"] { border-color: var(--danger); }
 .lock-form .button { justify-content: center; }
 .lock-error { text-align: left; font-size: 13px; }
+
+.posture-actions { display: flex; flex-direction: column; gap: 6px; align-items: stretch; flex: none; }
