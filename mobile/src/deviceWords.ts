@@ -83,3 +83,9 @@ export function useDeviceWords(): DeviceWords {
 export function preloadDeviceWords(): Promise<DeviceWords> {
   return loadBiometry().then((b) => deviceWords(b));
 }
+
+/** Where Keylo is turned on for AutoFill in iOS's Settings app, by iOS version (it moved in iOS 18). */
+export function iosAutofillPath(): string {
+  const major = parseInt(String(Platform.Version), 10);
+  return major >= 18 ? 'General → AutoFill & Passwords' : 'Passwords → Password Options';
+}

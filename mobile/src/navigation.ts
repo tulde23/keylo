@@ -20,6 +20,10 @@ export type Routes = {
   Folders: { open?: string } | undefined;
   /** A tablet's Security tab: your profile, password checks, activity and the generator. */
   Security: undefined;
+  /** Something was exposed: what to change first (a tablet has it under Security). */
+  Panic: undefined;
+  /** Make a password or passphrase to copy (a tablet has it under Security). */
+  PasswordGenerator: undefined;
   /** Clean up: duplicates, stale copies and look-alikes. */
   Doctor: undefined;
   /** Secrets changed on two devices before they synced: choose a version. */

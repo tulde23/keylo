@@ -3,7 +3,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useState } from 'react';
-import { AppState, Linking, View } from 'react-native';
+import { AppState, Linking, Platform, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { IntroProvider } from './src/brand/Intro';
@@ -29,6 +29,8 @@ import FoldersScreen from './src/screens/FoldersScreen';
 import SecurityScreen from './src/screens/SecurityScreen';
 import { Ambient } from './src/Ambient';
 import DoctorScreen from './src/screens/DoctorScreen';
+import { PanicPage } from './src/PanicPage';
+import { Tools } from './src/screens/SecurityScreen';
 import { DialogHost } from './src/Dialog';
 import { SessionProvider, useSession } from './src/session';
 import { onSynced, useBackgroundSync } from './src/sync/engine';
@@ -49,13 +51,20 @@ const CONTENT = { flex: 1, width: '100%', maxWidth: 760, alignSelf: 'center' } a
 // The list stays full width so its rows line up with its large title, which the header places; on a
 // tablet it's the desktop's layout, edge to edge. Settings, on a tablet, has its sections on the left.
 const FULL_WIDTH = new Set(['List', 'Settings', 'Folders', 'Security']);
+// Screens whose header has a large title that collapses as the list scrolls (iOS).
+const LARGE_TITLE = new Set(['List']);
 // Every screen sits on the theme's background with the desktop's glow behind it.
 function ScreenFrame({ route, children }: { route: { name: string }; children: React.ReactElement }) {
   const t = useTheme();
+  const content = FULL_WIDTH.has(route.name) ? children : <View style={CONTENT}>{children}</View>;
+  // iOS collapses a large title only when the scroll view is first in the screen's chain of first
+  // subviews, so there the glow comes after the content (it's faint and takes no touches).
+  const glowLast = Platform.OS === 'ios' && LARGE_TITLE.has(route.name);
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
-      <Ambient />
-      {FULL_WIDTH.has(route.name) ? children : <View style={CONTENT}>{children}</View>}
+      {!glowLast && <Ambient />}
+      {content}
+      {glowLast && <Ambient />}
     </View>
   );
 }
@@ -165,15 +174,17 @@ function Main() {
             <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: 'Settings', headerRight: () => <HelpButton topic="Settings" /> }} />
             <Stack.Screen name="Sync" component={SyncScreen} options={{ title: 'Sync', headerRight: () => <HelpButton topic="Sync" /> }} />
             <Stack.Screen name="Backup" component={BackupScreen} options={{ title: 'Backup', headerRight: () => <HelpButton topic="Backup" /> }} />
-            <Stack.Screen name="Health" component={HealthScreen} options={{ title: 'Check passwords', headerRight: () => <HelpButton topic="Health" /> }} />
+            <Stack.Screen name="Health" component={HealthScreen} options={{ title: 'Passwords', headerRight: () => <HelpButton topic="Health" /> }} />
             <Stack.Screen name="Import" component={ImportScreen} options={{ title: 'Import', headerRight: () => <HelpButton topic="Import" /> }} />
             <Stack.Screen name="Setup" component={SetupScreen} options={{ headerShown: false, gestureEnabled: false }} />
             <Stack.Screen name="Conflicts" component={ConflictsScreen} options={{ title: 'Sync conflicts', headerRight: () => <HelpButton topic="Conflicts" /> }} />
             <Stack.Screen name="Activity" component={ActivityScreen} options={{ title: 'Activity', headerRight: () => <HelpButton topic="Activity" /> }} />
             <Stack.Screen name="HeldChanges" component={HeldChangesScreen} options={{ title: 'Rule changes', headerRight: () => <HelpButton topic="HeldChanges" /> }} />
-            <Stack.Screen name="Folders" component={FoldersScreen} options={{ title: 'Folders' }} />
+            <Stack.Screen name="Folders" component={FoldersScreen} options={{ title: 'Folders', headerRight: () => <HelpButton topic="Folders" /> }} />
             <Stack.Screen name="Security" component={SecurityScreen} options={{ title: 'Security' }} />
-            <Stack.Screen name="Doctor" component={DoctorScreen} options={{ title: 'Clean up duplicates' }} />
+            <Stack.Screen name="Doctor" component={DoctorScreen} options={{ title: 'Doctor', headerRight: () => <HelpButton topic="Doctor" /> }} />
+            <Stack.Screen name="Panic" component={PanicPage} options={{ title: 'Panic button', headerRight: () => <HelpButton topic="Panic" /> }} />
+            <Stack.Screen name="PasswordGenerator" component={Tools} options={{ title: 'Password generator' }} />
             <Stack.Screen name="Types" component={TypesScreen} options={{ title: 'Secret types', headerRight: () => <HelpButton topic="Types" /> }} />
             <Stack.Screen name="TypeEdit" component={TypeEditScreen} options={{ presentation: 'modal' }} />
           </Stack.Navigator>
