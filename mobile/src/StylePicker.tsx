@@ -9,11 +9,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { showAlert } from './Dialog';
+import { DialogHost, showAlert } from './Dialog';
 import { iconFromAddress, iconFromPhotos, iconFromSite } from './iconImages';
 import { errorText } from './keylo';
 import { useTheme } from './theme';
-import { Button, COLOR_CHOICES, ICON_CHOICES, Icon, SecretIcon, isImageIcon, type IconName } from './ui';
+import { COLOR_CHOICES, ICON_CHOICES, Icon, SecretIcon, isImageIcon, type IconName } from './ui';
 
 export default function StylePicker({
   visible,
@@ -179,46 +179,58 @@ export default function StylePicker({
         {COLOR_CHOICES.map((c) => tile(c, same(pickedColor, c), c, () => setPickedColor(c),
           <View style={[styles.swatch, { backgroundColor: c }]}>{same(pickedColor, c) && <Icon name="check" size={20} color="#FFFFFF" />}</View>))}
       </View>
-
-      <Button title="Save" onPress={() => onSave(pickedIcon, pickedColor)} style={{ marginTop: 20 }} testID="style-save" />
     </ScrollView>
   );
 
+  // Leaving with a new pick unsaved (Cancel, Back, a swipe down) asks first.
+  const changed = !same(pickedIcon, icon) || !same(pickedColor, color);
+  const cancel = () => {
+    if (!changed) return onClose();
+    showAlert('Discard changes?', 'The icon and color you picked aren’t saved.', [
+      { text: 'Keep editing', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: onClose },
+    ]);
+  };
   const header = (
     <View style={[styles.header, { borderBottomColor: t.border }]}>
-      <Text style={[styles.title, { color: t.text }]} numberOfLines={1}>{title}</Text>
-      <Pressable accessibilityRole="button" onPress={onClose} hitSlop={10} style={styles.close}>
+      <Pressable accessibilityRole="button" onPress={cancel} style={styles.headButton} testID="style-cancel">
         <Text style={{ color: t.accent, fontSize: 17 }}>Cancel</Text>
+      </Pressable>
+      <Text style={[styles.title, { color: t.text }]} numberOfLines={1} accessibilityRole="header">{title}</Text>
+      <Pressable accessibilityRole="button" disabled={!!busy} onPress={() => onSave(pickedIcon, pickedColor)} style={[styles.headButton, { alignItems: 'flex-end' }]} testID="style-save">
+        <Text style={{ color: t.accent, fontSize: 17, fontWeight: '600' }}>Save</Text>
       </Pressable>
     </View>
   );
 
   if (ios) {
     return (
-      <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+      <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={cancel}>
         <View style={{ flex: 1, backgroundColor: t.bg }}>
           {header}
           {body}
         </View>
+        {/* Over a sheet, dialogs (Discard changes?, Which website?) need a host of their own. */}
+        {visible && <DialogHost />}
       </Modal>
     );
   }
   return (
-    <Modal visible={visible} animationType="slide" transparent statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
-      <Pressable accessibilityLabel="Close" style={styles.scrim} onPress={onClose} />
+    <Modal visible={visible} animationType="slide" transparent statusBarTranslucent navigationBarTranslucent onRequestClose={cancel}>
+      <Pressable accessibilityLabel="Close" style={styles.scrim} onPress={cancel} />
       <View style={[styles.sheet, { backgroundColor: t.bg }]}>
-        <View style={[styles.grabber, { backgroundColor: t.border }]} />
         {header}
         {body}
       </View>
+      {visible && <DialogHost />}
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  header: { height: 52, alignItems: 'center', justifyContent: 'center', borderBottomWidth: StyleSheet.hairlineWidth, paddingHorizontal: 90 },
-  title: { fontSize: 17, fontWeight: '600' },
-  close: { position: 'absolute', right: 16 },
+  header: { flexDirection: 'row', alignItems: 'center', minHeight: 56, borderBottomWidth: StyleSheet.hairlineWidth, paddingHorizontal: 16, gap: 8 },
+  title: { flex: 1, fontSize: 17, fontWeight: '600', textAlign: 'center' },
+  headButton: { minWidth: 72, minHeight: 44, justifyContent: 'center' },
   body: { padding: 16 },
   preview: { alignItems: 'center', gap: 10, paddingVertical: 8 },
   section: { fontSize: 13, marginTop: 16, marginBottom: 8, marginLeft: 4 },
@@ -231,5 +243,4 @@ const styles = StyleSheet.create({
   swatch: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   scrim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.45)' },
   sheet: { height: '80%', marginTop: 'auto', width: '100%', maxWidth: 640, alignSelf: 'center', borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: 'hidden' },
-  grabber: { alignSelf: 'center', width: 36, height: 5, borderRadius: 3, marginTop: 8 },
 });

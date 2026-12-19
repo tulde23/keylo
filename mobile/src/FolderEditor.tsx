@@ -9,7 +9,7 @@ import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-nativ
 import { FormScroll } from './FormScroll';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { showAlert } from './Dialog';
+import { DialogHost, showAlert } from './Dialog';
 import { errorText, getVault, isLockedError } from './keylo';
 import { useSession } from './session';
 import StylePicker from './StylePicker';
@@ -153,6 +153,8 @@ export function FolderEditor({ path, wide, problem, onClose, onRename, onMove, o
         <Modal visible transparent animationType="slide" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
           <Pressable accessibilityRole="button" accessibilityLabel="Close folder settings" onPress={onClose} style={styles.backdrop} />
           {panel}
+          {/* Delete…'s question and errors show over the sheet, not behind it. */}
+          <DialogHost />
         </Modal>
       )}
       <StylePicker visible={!!style} title={`Icon and color for ${leaf(path)}`} icon={style?.icon} color={style?.color}

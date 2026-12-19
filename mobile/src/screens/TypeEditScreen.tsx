@@ -2,10 +2,10 @@
  * Make or change one of your own secret types (its name, icon, color and fields), or change a
  * built-in type's icon and color. The same checks as Keylo on your computer (TypesSection.tsx).
  */
-import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import { useNavigation, usePreventRemove, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { FieldKind, type SecretType, type TypeFieldDraft } from 'keylo-rn';
-import React, { useLayoutEffect, useMemo, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { errorText, getVault, isLockedError } from '../keylo';
@@ -50,6 +50,26 @@ export default function TypeEditScreen() {
     ]);
   const [styling, setStyling] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Unsaved changes: leaving (Cancel, Back, a swipe down) asks first. Saving or deleting leaves freely.
+  const snapshot = JSON.stringify([name, icon, color, fields]);
+  const opened = useRef(snapshot);
+  const leaving = useRef(false);
+  const dirty = snapshot !== opened.current;
+  usePreventRemove(dirty, ({ data }) => {
+    // Saved or deleted: nothing to lose.
+    if (leaving.current) {
+      nav.dispatch(data.action);
+      return;
+    }
+    showAlert('Discard changes?', 'Your changes to this type aren’t saved.', [
+      { text: 'Keep editing', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: () => nav.dispatch(data.action) },
+    ]);
+  });
+  const leave = () => {
+    leaving.current = true;
+    nav.goBack();
+  };
 
   // The same checks Keylo makes when saving, shown before you try.
   const problem = builtIn ? undefined
@@ -75,7 +95,7 @@ export default function TypeEditScreen() {
     try {
       getVault().saveType(type?.id, { name: name.trim(), icon, color, fields: fields.map((f) => ({ ...f, label: f.label.trim() })) });
       session.changed();
-      nav.goBack();
+      leave();
     } catch (e) {
       fail("Couldn't save", e);
     } finally {
@@ -98,7 +118,7 @@ export default function TypeEditScreen() {
           try {
             getVault().deleteType(type.id);
             session.changed();
-            nav.goBack();
+            leave();
           } catch (e) {
             fail("Couldn't delete it", e);
           }
@@ -111,12 +131,12 @@ export default function TypeEditScreen() {
     nav.setOptions({
       title: !type ? 'New type' : builtIn ? type.name : `Edit ${type.name}`,
       headerLeft: () => (
-        <Pressable accessibilityRole="button" onPress={() => nav.goBack()} hitSlop={10} style={{ marginRight: Platform.OS === 'android' ? 20 : 0 }}>
+        <Pressable accessibilityRole="button" onPress={() => nav.goBack()} hitSlop={10} style={{ marginRight: Platform.OS === 'android' ? 20 : 0, minHeight: 44, justifyContent: 'center' }}>
           <Text style={{ color: t.accent, fontSize: 17 }}>Cancel</Text>
         </Pressable>
       ),
       headerRight: () => (
-        <Pressable testID="type-save" accessibilityRole="button" disabled={busy} onPress={save} hitSlop={10}>
+        <Pressable testID="type-save" accessibilityRole="button" disabled={busy} onPress={save} hitSlop={10} style={{ minHeight: 44, justifyContent: 'center' }}>
           <Text style={{ color: t.accent, fontSize: 17, fontWeight: '600' }}>{type ? 'Save' : 'Add'}</Text>
         </Pressable>
       ),
