@@ -14,7 +14,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useIsFocused, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { syncCodeFromText, type SyncDevice, type SyncPendingDeletions, type SyncReport } from 'keylo-rn';
 
@@ -30,6 +30,7 @@ import { Button, Icon } from '../ui';
 import { showAlert } from '../Dialog';
 import { heldCount } from './HeldChangesScreen';
 import { JoinQr } from '../JoinQr';
+import { deviceWords } from '../deviceWords';
 
 // --------------------------------------------------------------------------- small pieces
 
@@ -101,7 +102,9 @@ function ago(ms: number): string {
 
 const DEFAULT_NAME = Platform.OS === 'ios' ? (Platform.isPad ? 'iPad' : 'iPhone') : 'Android phone';
 /** What this device is, in a sentence ("approve this phone"). */
-const THIS_KIND = Platform.OS === 'ios' && Platform.isPad ? 'iPad' : 'phone';
+const THIS_KIND = deviceWords().device;
+/** The cloud drives this device can reach: Android only Google Drive; iOS whatever the Files app shows. */
+const DRIVES = Platform.OS === 'ios' ? 'iCloud Drive or Google Drive' : 'Google Drive';
 
 function day(ms: number): string {
   return new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
@@ -256,7 +259,7 @@ function SetUp({ initialCode, onJoined }: { initialCode?: string; onJoined: () =
       <View style={{ gap: 6 }}>
         <Text style={{ color: t.text, fontSize: 22, fontWeight: '700' }}>Sync your devices</Text>
         <Para t={t}>
-          Optional: Keylo works on its own. Sync shares your secrets between your phones, tablets and computers, through a folder in Google Drive or iCloud Drive.
+          Optional: Keylo works on its own. Sync shares your secrets between your phones, tablets and computers, through a folder in {DRIVES}.
           Everything in it is encrypted; only your devices can read it.
         </Para>
       </View>
@@ -287,7 +290,7 @@ function SetUp({ initialCode, onJoined }: { initialCode?: string; onJoined: () =
                 In Keylo, open Settings → Sync → Add a device. It shows a QR code and a code.
               </Para>
               <Para t={t} small>
-                This device can only reach a folder in Google Drive or iCloud Drive. If your devices sync through a folder somewhere else, this one can't join it.
+                This {THIS_KIND} can only reach a folder in {DRIVES}. If your devices sync through a folder somewhere else, this one can't join it.
               </Para>
             </Step>
             <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: t.border }} />
@@ -355,7 +358,7 @@ function SetUp({ initialCode, onJoined }: { initialCode?: string; onJoined: () =
           {mode === 'join' ? (
             <Para t={t} small>
               After you join, approve this {THIS_KIND} on the device that showed the code (Settings → Sync). Then secrets already on this device are kept and sent to
-              your other devices. If another device has a different secret with the same name, that one is used and this device's is kept as "… (conflict …)".
+              your other devices. If another device has a different secret with the same name, both are kept: this {THIS_KIND}'s gets "(conflict)" added to its name.
             </Para>
           ) : (
             <Para t={t} small>
@@ -369,7 +372,8 @@ function SetUp({ initialCode, onJoined }: { initialCode?: string; onJoined: () =
             onPress={go}
             busy={busy}
             testID={mode === 'join' ? 'sync-join' : 'sync-start'}
-            style={!ready ? { opacity: 0.5 } : undefined}
+            disabled={!ready}
+            disabledReason={mode === 'join' && !validCode ? 'Enter the code first.' : !loc ? 'Choose the folder first.' : undefined}
           />
         </>
       )}
@@ -847,6 +851,8 @@ function Scanner({ visible, onClose, onCode }: { visible: boolean; onClose: () =
                 : 'Keylo needs the camera to scan the QR code. It reads only the code.'}
             </Text>
             {permission && permission.canAskAgain && <Button title="Allow the camera" onPress={() => void requestPermission()} />}
+            {/* Asked before and refused: only the system's Settings can allow it now. */}
+            {permission && !permission.canAskAgain && <Button title="Open Settings" icon="settings" onPress={() => void Linking.openSettings()} testID="sync-scan-settings" />}
           </View>
         )}
         <View style={{ position: 'absolute', left: 16, right: 16, bottom: insets.bottom + 24, gap: 12 }}>
