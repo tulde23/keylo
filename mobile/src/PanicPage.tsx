@@ -126,20 +126,20 @@ export function PanicPage() {
         <>
           <View style={[card, { gap: 14 }]}>
             <Text style={{ color: t.text, fontSize: 17, fontWeight: '600' }}>What do you think was exposed?</Text>
-            <View accessibilityRole="radiogroup" style={styles.choices}>
+            <View accessibilityRole="radiogroup" style={[styles.choices, !wide && styles.choicesPhone]}>
               {CHOICES.map((c) => {
                 const on = choice === c.id;
                 return (
                   <Pressable key={c.id} accessibilityRole="radio" accessibilityState={{ checked: on }} testID={`panic-${c.id}`}
                     onPress={() => { setChoice(c.id); setValue(''); setPreview(null); }}
-                    style={[styles.choice, { borderColor: on ? t.danger : t.border, borderWidth: on ? 2 : 1, backgroundColor: on ? `${t.danger}14` : t.surface }]}>
+                    style={[styles.choice, !wide && styles.choicePhone, { borderColor: on ? t.danger : t.border, borderWidth: on ? 2 : 1, backgroundColor: on ? `${t.danger}14` : t.surface }]}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                       <Icon name={c.icon} size={22} color={on ? t.danger : t.muted} />
                       {on && <Icon name="check" size={16} color={t.danger} />}
                     </View>
                     <Text style={{ color: t.text, fontSize: 15, fontWeight: '700' }}>{c.label}</Text>
                     <Text style={{ color: t.muted, fontSize: 12, lineHeight: 17 }}>{c.hint}</Text>
-                    <Text style={{ color: t.text, fontSize: 12, fontWeight: '600', marginTop: 'auto' }}>{c.reach}</Text>
+                    <Text style={{ color: t.text, fontSize: 12, fontWeight: '600', marginTop: wide ? 'auto' : 2 }}>{c.reach}</Text>
                   </Pressable>
                 );
               })}
@@ -315,6 +315,9 @@ const styles = StyleSheet.create({
   h2: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   choice: { flexGrow: 1, flexBasis: '22%', minWidth: 150, minHeight: 150, gap: 6, padding: 14, borderRadius: 12 },
+  // Phones: one card per row. The wrapped percentage columns don't resolve there and overlap what follows.
+  choicesPhone: { flexDirection: 'column', flexWrap: 'nowrap' },
+  choicePhone: { flexGrow: 0, flexBasis: 'auto', minWidth: 0, minHeight: 0 },
   input: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
   chip: { paddingHorizontal: 12, minHeight: 36, justifyContent: 'center', borderRadius: 999, borderWidth: 1 },
   item: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 12, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth },
