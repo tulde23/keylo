@@ -7,6 +7,10 @@
 ---
 <div class="not-content stats" data-stats>
   <p class="stats-status" data-status>Loading the numbers…</p>
+  <p class="stats-retry" data-retry hidden>
+    <button type="button" data-retry-button>Try again</button>
+    <a href="https://github.com/tulde23/keylo/releases">See the download counts on GitHub</a>
+  </p>
   <noscript><p class="stats-status">This page needs JavaScript to load the numbers. They're also at <a href="/api/stats">/api/stats</a> as JSON.</p></noscript>
 
   <div class="stats-body" data-body hidden>
@@ -18,7 +22,7 @@
 
     <section>
       <h2>Update checks</h2>
-      <p class="note">How often desktop apps asked GitHub for the newest version while each release was the newest, per day. Every version counts here, old ones too. An app checks when it starts and every 6 hours, and <code>keylo update</code> checks too, so this is several times the number of apps.</p>
+      <p class="note">Checks per day for a newer version, while each release was the newest. Each app checks when it starts and every 6 hours, so this is several times the number of apps.</p>
       <div data-chart="checks"></div>
     </section>
 
@@ -96,7 +100,7 @@
 
 <script>
   type Release = { version: string; date: string; prerelease: boolean; downloads: Record<string, number>; updates: number; updateChecks: number };
-  type Row = { label: string; sub?: string; n: number };
+  type Row = { label: string; sub?: string; n: number; unit?: string };
   type Stats = {
     updated: string;
     days: number;
@@ -121,7 +125,8 @@
     return node;
   };
 
-  // One tooltip for every mark: value first, then what it is. Same on hover and keyboard focus.
+  // One tooltip for every mark, on hover: value first, then what it is. The marks aren't tab stops
+  // (a chart has dozens); every value is in text beside its bar or in the table view below it.
   function attachTip(mark: HTMLElement, value: string, label: string) {
     const show = () => {
       tip.replaceChildren(el('strong', '', value), el('span', '', label));
@@ -132,12 +137,8 @@
       tip.style.top = `${box.top - host.top}px`;
     };
     const hide = () => (tip.hidden = true);
-    mark.tabIndex = 0;
-    mark.setAttribute('aria-label', `${label}: ${value}`);
     mark.addEventListener('pointerenter', show);
     mark.addEventListener('pointerleave', hide);
-    mark.addEventListener('focus', show);
-    mark.addEventListener('blur', hide);
   }
 
   function table(rows: Row[], head: [string, string]) {
@@ -175,10 +176,11 @@
       const track = el('span', 'hbar-track');
       const fill = el('span', 'hbar-fill');
       // One scale for every row: the longest bar leaves room for its value.
-      fill.style.width = row.n > 0 ? `max(3px, calc((100% - 64px) * ${row.n / max}))` : '0';
-      track.append(fill, el('span', 'hbar-value', fmt.format(row.n)));
+      fill.style.width = row.n > 0 ? `max(3px, calc((100% - 72px) * ${row.n / max}))` : '0';
+      const value = fmt.format(row.n) + (row.unit ?? '');
+      track.append(fill, el('span', 'hbar-value', value));
       line.append(name, track);
-      attachTip(line, fmt.format(row.n), row.sub ? `${row.label}, ${row.sub}` : row.label);
+      attachTip(line, value, row.sub ? `${row.label}, ${row.sub}` : row.label);
       list.append(line);
     }
     host.append(list, table(rows, head));
@@ -190,6 +192,10 @@
     const byDay = new Map(days.map((d) => [d.day, d.n]));
     const all: Row[] = [];
     const today = new Date();
+    // Start at the first day anything was counted, so a new chart isn't mostly empty.
+    const todayUtc = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+    const counted = days.filter((d) => d.n > 0).map((d) => Date.parse(`${d.day}T00:00:00Z`)).filter((t) => !Number.isNaN(t));
+    if (counted.length) span = Math.min(span, Math.max(14, Math.round((todayUtc - Math.min(...counted)) / 86_400_000) + 1));
     for (let i = span - 1; i >= 0; i--) {
       const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - i));
       const key = d.toISOString().slice(0, 10);
@@ -291,11 +297,14 @@
     // Update checks per day while each release was the newest: latest.json is fetched from
     // releases/latest, so each check lands on the release that was newest then.
     const dated = releases.filter((r) => r.date).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+    // A release that's been the newest for under a day is left out: its rate isn't known yet.
     const checks: Row[] = [];
     dated.slice(0, 15).forEach((r, i) => {
       const until = i === 0 ? Date.now() : Date.parse(dated[i - 1].date);
-      const days = Math.max((until - Date.parse(r.date)) / 86_400_000, 1 / 24);
-      checks.push({ label: r.version, sub: `${fmt.format(r.updateChecks)} in ${fmt.format(days)} ${Math.round(days * 10) === 10 ? 'day' : 'days'}`, n: Math.round((r.updateChecks / days) * 10) / 10 });
+      const days = (until - Date.parse(r.date)) / 86_400_000;
+      if (days < 1) return;
+      const span = Math.round(days) === 1 ? '1 day' : `${fmt.format(Math.round(days))} days`;
+      checks.push({ label: r.version, sub: `${fmt.format(r.updateChecks)} checks in ${span}`, n: Math.round((r.updateChecks / days) * 10) / 10, unit: '/day' });
     });
     bars(root.querySelector('[data-chart="checks"]')!, checks, ['Release', 'Checks per day']);
 
@@ -310,12 +319,23 @@
     root.querySelector<HTMLElement>('[data-body]')!.hidden = false;
   }
 
-  fetch('/api/stats')
-    .then((res) => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
-    .then(render)
-    .catch(() => {
-      root.querySelector('[data-status]')!.textContent = "The numbers didn't load. Try again in a few minutes.";
-    });
+  // If the numbers don't load: say so, offer to try again, and point to GitHub's own counts.
+  const status = root.querySelector<HTMLElement>('[data-status]')!;
+  const retry = root.querySelector<HTMLElement>('[data-retry]')!;
+  function load() {
+    status.hidden = false;
+    status.textContent = 'Loading the numbers…';
+    retry.hidden = true;
+    fetch('/api/stats')
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
+      .then(render)
+      .catch(() => {
+        status.textContent = "The numbers didn't load. Try again in a minute.";
+        retry.hidden = false;
+      });
+  }
+  root.querySelector('[data-retry-button]')!.addEventListener('click', load);
+  load();
 </script>
 
 <style is:global>
@@ -396,6 +416,39 @@
   }
   .stats .hbar-sub {
     color: var(--sl-color-gray-3);
+  }
+  /* Phones: the label on its own line, so it isn't cut off. */
+  @media (max-width: 36rem) {
+    .stats .hbar {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 2px;
+    }
+    .stats .hbar-label {
+      white-space: normal;
+    }
+  }
+  .stats .stats-retry {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    font-size: 0.9rem;
+  }
+  .stats .stats-retry button {
+    font: inherit;
+    font-weight: 600;
+    color: #fff;
+    background: #6d28d9;
+    border: 0;
+    border-radius: 8px;
+    padding: 0.4rem 0.9rem;
+    cursor: pointer;
+  }
+  .stats .stats-retry button:hover {
+    background: #7c3aed;
+  }
+  .stats .stats-retry a {
+    color: var(--sl-color-text-accent);
   }
   .stats .hbar-track {
     display: flex;
