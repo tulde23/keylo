@@ -6,12 +6,12 @@ import { useToast } from "./ui";
 import EgressSuggest from "./EgressSuggest";
 
 /**
- * A folder's access control, in plain language: where agents can send its secrets (API control), and
- * which commands may use them (Command control). Both are "floors" — they apply to every secret in the
- * folder and its subfolders; a secret can add its own but can't remove these. Rules inherited from a
- * parent folder show as locked chips (edited on the parent). Adding or removing saves immediately.
+ * A folder's rules, in plain language: who can use its secrets, where agents can send them, and which
+ * commands may use them. The last two are "floors": they apply to every secret in the folder and its
+ * subfolders; a secret can add its own but can't remove these. Rules inherited from a parent folder
+ * show as locked chips (edited on the parent). Adding or removing saves immediately.
  */
-export default function FolderEgress({ folder, run, onChanged, categories, onOpenFolder, stacked }: {
+export default function FolderEgress({ folder, run, onChanged, categories, onOpenFolder }: {
   folder: CategorySummary;
   run: Run;
   onChanged: (cats: CategorySummary[]) => void;
@@ -19,47 +19,43 @@ export default function FolderEgress({ folder, run, onChanged, categories, onOpe
   categories?: CategorySummary[];
   /** Given with `categories`: the folder's name on an inherited rule links to it. */
   onOpenFolder?: (path: string) => void;
-  /** Both boxes one under the other (the Folders screen's Rules tab), not behind tabs. */
-  stacked?: boolean;
 }) {
-  const [tab, setTab] = useState<"api" | "command">("api");
   const source = { categories, onOpenFolder };
-  if (stacked) {
-    const ownOf = (k: "api" | "command") => (k === "api" ? folder.ownEgress ?? [] : folder.ownCommands ?? []);
-    const inheritedOf = (k: "api" | "command") => {
-      const own = ownOf(k);
-      return (k === "api" ? folder.inheritedEgress ?? [] : folder.inheritedCommands ?? []).filter((r) => !own.some((o) => o.toLowerCase() === r.toLowerCase()));
-    };
-    return (
-      <div className="folder-rules-stack">
-        <FolderVisibility folder={folder} run={run} onChanged={onChanged} source={source} />
-        {!folder.appOnly && (["api", "command"] as const).map((k) => (
-          <FolderBox key={k} kind={k} folder={folder} own={ownOf(k)} inherited={inheritedOf(k)} run={run} onChanged={onChanged} source={source} />
-        ))}
-      </div>
-    );
-  }
-  const own = tab === "api" ? folder.ownEgress ?? [] : folder.ownCommands ?? [];
-  const inheritedAll = tab === "api" ? folder.inheritedEgress ?? [] : folder.inheritedCommands ?? [];
-  const inherited = inheritedAll.filter((r) => !own.some((o) => o.toLowerCase() === r.toLowerCase()));
-  const apiOn = (folder.ownEgress?.length ?? 0) > 0 || (folder.inheritedEgress?.length ?? 0) > 0;
-  const cmdOn = (folder.ownCommands?.length ?? 0) > 0 || (folder.inheritedCommands?.length ?? 0) > 0;
-
+  const ownOf = (k: "api" | "command") => (k === "api" ? folder.ownEgress ?? [] : folder.ownCommands ?? []);
+  const inheritedOf = (k: "api" | "command") => {
+    const own = ownOf(k);
+    return (k === "api" ? folder.inheritedEgress ?? [] : folder.inheritedCommands ?? []).filter((r) => !own.some((o) => o.toLowerCase() === r.toLowerCase()));
+  };
   return (
-    <>
-    <FolderVisibility folder={folder} run={run} onChanged={onChanged} source={source} />
-    {!folder.appOnly && <div className="access-control">
-      <div className="access-tabs" role="tablist" aria-label="Folder access control">
-        <button role="tab" aria-selected={tab === "api"} className={`access-tab${tab === "api" ? " active" : ""}`} onClick={() => setTab("api")}>
-          <Globe size={14} /> API control {apiOn && <span className="access-dot" title="Limited" />}
-        </button>
-        <button role="tab" aria-selected={tab === "command"} className={`access-tab${tab === "command" ? " active" : ""}`} onClick={() => setTab("command")}>
-          <Terminal size={14} /> Command control {cmdOn && <span className="access-dot" title="Limited" />}
-        </button>
-      </div>
-      <FolderBox kind={tab} folder={folder} own={own} inherited={inherited} run={run} onChanged={onChanged} source={source} />
-    </div>}
-    </>
+    <div className="folder-rules-stack">
+      <FolderVisibility folder={folder} run={run} onChanged={onChanged} source={source} />
+      {!folder.appOnly && (["api", "command"] as const).map((k) => (
+        <FolderBox key={k} kind={k} folder={folder} own={ownOf(k)} inherited={inheritedOf(k)} run={run} onChanged={onChanged} source={source} />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * A folder's rules in one line, for the top of its list on the Secrets page: who can use its secrets,
+ * where agents can send them, which commands can get them. Editing happens on Folders → Rules.
+ */
+export function FolderRulesSummary({ folder, onEdit }: { folder: CategorySummary; onEdit: () => void }) {
+  const sites = new Set([...(folder.ownEgress ?? []), ...(folder.inheritedEgress ?? [])].map((r) => r.toLowerCase())).size;
+  const cmds = new Set([...(folder.ownCommands ?? []), ...(folder.inheritedCommands ?? [])].map((r) => r.toLowerCase())).size;
+  const parts = folder.appOnly
+    ? ["Keylo app only"]
+    : [
+        "Agents and command line",
+        sites ? `Sites: ${sites === 1 ? "1 allowed" : `${sites} allowed`}` : "Sites: anywhere",
+        cmds ? `Commands: ${cmds === 1 ? "1 allowed" : `${cmds} allowed`}` : "Commands: any",
+      ];
+  return (
+    <p className="folder-rules-line small-text">
+      {folder.appOnly ? <Monitor size={13} aria-hidden /> : <Bot size={13} aria-hidden />}
+      <span className="muted">{parts.join(" · ")}</span>
+      <button type="button" className="link-button" onClick={onEdit}>Edit rules</button>
+    </p>
   );
 }
 

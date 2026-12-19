@@ -37,7 +37,7 @@ export default function SecurityView({ run, version, tab, activitySearch, onTab,
   secrets: Secret[];
   status?: Status | null;
   onLock: () => Promise<void>;
-  onSettings: (tab: "general" | "about" | "sync" | "headless") => void;
+  onSettings: (tab: "profile" | "general" | "about" | "sync" | "headless") => void;
   onActivityFor: (q: string) => void;
   onEditKey: (keyId: string) => void;
   /** A search to start Activity with (from another page); a new nonce applies it again. */
@@ -118,7 +118,7 @@ export default function SecurityView({ run, version, tab, activitySearch, onTab,
         <ScoreTab report={report} health={health} checking={checking} onCheck={checkPasswords} onTab={onTab} run={run} secrets={secrets}
           onLock={onLock} onSettings={onSettings} onActivityFor={onActivityFor} onEditKey={onEditKey} onChanged={() => setScored((n) => n + 1)} />
       )}
-      {tab === "setup" && <SecuritySection run={run} />}
+      {tab === "setup" && <SecuritySection run={run} onSettings={onSettings} />}
       {tab === "passwords" && <PasswordReview leaks={leaks} onLeaks={chooseLeaks} health={health} checking={checking} onCheck={checkPasswords} onOpenSecret={onOpenSecret} onHealth={setHealth} run={run} />}
       {tab === "doctor" && (
         <DoctorTab run={run} report={doctor} scanning={scanning} onScan={scanDoctor} onReport={setDoctor} onOpenSecret={onOpenSecret} />

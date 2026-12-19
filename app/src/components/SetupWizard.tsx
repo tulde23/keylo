@@ -23,6 +23,8 @@ export function SetupWizard({ profile, verifierName, platform, run, onDone, onIm
   const [usage, setUsage] = useState<Usage>(profile.usage);
   const [level, setLevel] = useState<Level>(profile.level ?? profile.nearest);
   const [saved, setSaved] = useState<SecurityProfile | null>(null);
+  // The level's first few settings say what it means day to day; the rest wait behind "See all".
+  const [allSettings, setAllSettings] = useState(false);
   const idx = LEVELS.findIndex((l) => l.id === level);
   const cur = LEVELS[idx];
   const settings = profile.levels.find((l) => l.id === level)!.settings;
@@ -109,12 +111,15 @@ export function SetupWizard({ profile, verifierName, platform, run, onDone, onIm
                   </div>
                 </div>
                 <div className={`setup-rows lvl-${level}`}>
-                  {rows.map((r, i) => (
+                  {rows.map((r, i) => (allSettings || i < 4) && (
                     <div key={r.key} className={level !== "balanced" && r.value !== base[i].value ? "changed" : undefined}>
                       <span className="muted">{r.label}</span><b>{r.value}</b>
                     </div>
                   ))}
                 </div>
+                <button type="button" className="link-button small-text setup-all" aria-expanded={allSettings} onClick={() => setAllSettings((a) => !a)}>
+                  {allSettings ? "Show fewer settings" : `See all ${rows.length} settings`}
+                </button>
               </div>
             </div>
             <p className="muted small-text">Every level keeps your secrets encrypted, unlocks with {verifierName}, and asks you before an agent gets a secret it hasn't had.</p>
@@ -327,16 +332,22 @@ function PassphraseStep({ verifierName, platform, run, onDone }: {
         <form className="form" onSubmit={(e) => { e.preventDefault(); if (ready && !busy) save(); }}>
           <label className="form-row">
             <span>Passphrase</span>
-            <div style={{ display: "flex", gap: 6 }}>
-              <input style={{ flex: 1 }} type={show ? "text" : "password"} value={next} onChange={(e) => setNext(e.target.value)} autoFocus aria-label="Passphrase" autoComplete="new-password" />
-              <button type="button" className="icon-button" onClick={() => setShow(!show)} title={show ? "Hide" : "Show"} aria-label={show ? "Hide" : "Show"}>{show ? <EyeOff size={16} /> : <Eye size={16} />}</button>
-              <button type="button" className="icon-button" onClick={generate} title="Make a strong, memorable one" aria-label="Make a strong, memorable one"><Wand2 size={16} /></button>
+            {/* The buttons sit inside the field, so both fields line up at full width. */}
+            <div className="pass-input">
+              <input type={show ? "text" : "password"} value={next} onChange={(e) => setNext(e.target.value)} autoFocus aria-label="Passphrase" autoComplete="new-password" />
+              <span className="pass-input-actions">
+                <button type="button" className="icon-button small" onClick={() => setShow(!show)} title={show ? "Hide" : "Show"} aria-label={show ? "Hide" : "Show"}>{show ? <EyeOff size={15} /> : <Eye size={15} />}</button>
+                <button type="button" className="icon-button small" onClick={generate} title="Make a strong, memorable one" aria-label="Make a strong, memorable one"><Wand2 size={15} /></button>
+              </span>
             </div>
           </label>
           {short && <small className="muted">At least 10 characters. A few words work well, or use the wand.</small>}
           <label className="form-row">
             <span>Again</span>
-            <input type="password" value={again} onChange={(e) => setAgain(e.target.value)} aria-label="Confirm passphrase" autoComplete="new-password" />
+            <div className="pass-input">
+              <input type={show ? "text" : "password"} value={again} onChange={(e) => setAgain(e.target.value)} aria-label="Confirm passphrase" autoComplete="new-password"
+                aria-invalid={mismatch || undefined} />
+            </div>
           </label>
           {mismatch && <small className="bad">The passphrases don't match.</small>}
           {helloOk && (

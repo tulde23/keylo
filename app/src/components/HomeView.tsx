@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, FileBox, Folder, FolderCog, FolderInput, Hash, Pencil, Pin, Plus, Search, SquareCheck, Tag, Trash2, X } from "lucide-react";
+import { ChevronRight, FileBox, FileDown, Folder, FolderCog, FolderDown, FolderInput, Hash, Pencil, Pin, Plus, Search, SquareCheck, Tag, Trash2, X } from "lucide-react";
 import { api, dateLabel, type CategorySummary, type RecentUse, type SearchResult, type Secret, type SecretType } from "../api";
 import { isUnder, leaf } from "../categoryTree";
 import { IconView, IS_MAC, SecretIcon, shortcut, useToast } from "./ui";
 import { TagManageDialog, TagPickDialog } from "./TagEditor";
 import { hasTag, outcomeText, sameTag, tagCounts } from "../tags";
 import { PAGE_PURPOSE, TAGLINE } from "./TopBar";
-import FolderEgress from "./FolderEgress";
+import { FolderRulesSummary } from "./FolderEgress";
 import type { Run } from "../App";
 import { folderDates, saveSort, savedSort, SORTS, sortSecrets, type SortKey } from "../dates";
 
@@ -68,6 +68,10 @@ export default function HomeView(props: {
   onMoveSecrets: (names: string[]) => void;
   /** Opens the Folders page at this folder. */
   onManageFolder: (path: string) => void;
+  /** Opens the Folders page at this folder's Rules. */
+  onFolderRules: (path: string) => void;
+  /** Picks files (or a folder) to import. */
+  onImport: (folder: boolean) => void;
   /** Shows the secrets with a tag. */
   onOpenTag: (tag: string) => void;
   /** Tags changed (added, removed, renamed): reload the secrets. */
@@ -84,7 +88,9 @@ export default function HomeView(props: {
   const searching = !!query.trim();
   const folderView = props.view.startsWith("cat:") ? props.view.slice(4) : null;
   const tagView = props.view.startsWith("tag:") ? props.view.slice(4) : null;
-  const idle = !searching && !folderView && !tagView;
+  // "All secrets" in the rail: every secret in one sorted list (also the ones in no folder).
+  const allView = !searching && props.view === "all";
+  const idle = !searching && !folderView && !tagView && !allView;
   const toast = useToast();
   // Adding or removing a tag on the ticked secrets; renaming or deleting the shown tag.
   const [picking, setPicking] = useState<"add" | "remove" | null>(null);
@@ -148,7 +154,8 @@ export default function HomeView(props: {
 
   // Leaving a list (another folder, a new search) ends select mode.
   useEffect(() => { setSelecting(false); setChecked(new Set()); }, [props.view, query]);
-  const listed = searching ? matchKeys : tagView ? tagKeys : folderKeys;
+  const allKeys = useMemo(() => (allView ? sortSecrets(secrets, sort) : []), [allView, secrets, sort]);
+  const listed = searching ? matchKeys : tagView ? tagKeys : allView ? allKeys : folderKeys;
   const toggleChecked = (name: string) => setChecked((c) => {
     const next = new Set(c);
     if (next.has(name)) next.delete(name); else next.add(name);
@@ -211,7 +218,7 @@ export default function HomeView(props: {
 
   const keyRow = (s: Secret) => (
     <button key={s.name} className={`res-row${props.selected === s.name ? " active" : ""}${selecting && checked.has(s.name) ? " checked" : ""}`}
-      onClick={() => (selecting ? toggleChecked(s.name) : props.onSelectSecret(s.name))} title={s.name}
+      onClick={() => (selecting ? toggleChecked(s.name) : props.onSelectSecret(s.name))} title={s.name} data-secret={s.name}
       aria-pressed={selecting ? checked.has(s.name) : undefined}
       draggable
       onDragStart={(e) => {
@@ -245,7 +252,10 @@ export default function HomeView(props: {
       <IconView icon={f.icon} size={20} fallback={Folder} style={f.color ? { color: f.color } : undefined} />
       <span className="res-text">
         <span className="res-name">{leaf(f.path)}</span>
-        <span className="res-sub">{f.count === 1 ? "1 key" : `${f.count} keys`}</span>
+        <span className="res-sub">
+          {f.path.includes("/") && <>{f.path.slice(0, f.path.lastIndexOf("/")).split("/").join(" / ")} · </>}
+          {f.count === 1 ? "1 secret" : `${f.count} secrets`}
+        </span>
       </span>
       <ChevronRight size={16} className="res-chevron" />
     </button>
@@ -276,7 +286,7 @@ export default function HomeView(props: {
         <span className="home-tile-icon"><IconView icon={c.icon} size={18} fallback={Folder} style={c.color ? { color: c.color } : undefined} /></span>
         <span className="home-tile-text">
           <span className="home-tile-name">{leaf(c.name)}</span>
-          <span className="home-tile-sub">{total === 1 ? "1 key" : `${total} keys`}</span>
+          <span className="home-tile-sub">{total === 1 ? "1 secret" : `${total} secrets`}</span>
         </span>
       </button>
       <button className="home-tile-pin" onClick={() => props.onToggleFolderPin(c.name, false)}
@@ -285,12 +295,33 @@ export default function HomeView(props: {
     );
   };
 
+  // A new vault: add one, or bring them in from where they are now.
+  const emptyVault = (
+    <div className="home-empty home-start">
+      <p className="muted">No secrets yet.</p>
+      <div className="home-start-actions">
+        <div className="home-start-row">
+          <button className="button primary" onClick={props.onNew}><Plus size={16} /> New secret</button>
+          <span className="muted small-text">Add a password, an API key or a note.</span>
+        </div>
+        <div className="home-start-row">
+          <button className="button" onClick={() => props.onImport(false)}><FileDown size={16} /> Import from a password manager…</button>
+          <span className="muted small-text">Pick an export from 1Password, Bitwarden, LastPass, KeePass, a browser and more.</span>
+        </div>
+        <div className="home-start-row">
+          <button className="button" onClick={() => props.onImport(true)}><FolderDown size={16} /> Import a folder…</button>
+          <span className="muted small-text">Each file in it becomes a secret.</span>
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <div className={`home${idle ? " idle" : ""}`}>
       <div className="home-search-wrap">
         {idle && (
           <div className="home-mark">
-            <div className="home-mark-row"><img src="/keylo.svg" alt="" width={46} height={46} /><h1>keylo</h1></div>
+            <div className="home-mark-row"><img src="/keylo.svg" alt="" width={46} height={46} /><h1>Keylo</h1></div>
             <p className="home-tagline">{TAGLINE}</p>
             <p className="page-purpose">{PAGE_PURPOSE.secrets}</p>
           </div>
@@ -337,7 +368,7 @@ export default function HomeView(props: {
               )}
               {matchKeys.length > 0 && (
                 <>
-                  <h2 className="res-group">Keys {selectButton}</h2>
+                  <h2 className="res-group">Secrets {selectButton}</h2>
                   {selectBar}
                   {matchKeys.map(keyRow)}
                 </>
@@ -349,7 +380,7 @@ export default function HomeView(props: {
             <div className="home-folder-head tag-head">
               <button className="button small" onClick={props.onClearFolder}><ChevronRight size={14} className="flip" /> All secrets</button>
               <h2 className="home-tag-title"><Hash size={17} />{tagName}</h2>
-              <span className="muted">{tagKeys.length === 1 ? "1 key" : `${tagKeys.length} keys`}</span>
+              <span className="muted">{tagKeys.length === 1 ? "1 secret" : `${tagKeys.length} secrets`}</span>
               <span className="toolbar-gap" />
               <select className="button small sort-select" value={sort} aria-label="Sort by"
                 onChange={(e) => { const k = e.target.value as SortKey; setSort(k); saveSort(k); }}>
@@ -366,12 +397,29 @@ export default function HomeView(props: {
               ? <p className="home-empty muted">No secrets have this tag.</p>
               : <div className="res-card">{tagKeys.map(keyRow)}</div>}
           </div>
+        ) : allView ? (
+          <div className="home-folder">
+            <div className="home-folder-head">
+              <h2>All secrets</h2>
+              <span className="muted">{allKeys.length === 1 ? "1 secret" : `${allKeys.length} secrets`}</span>
+              <span className="toolbar-gap" />
+              <select className="button small sort-select" value={sort} aria-label="Sort by"
+                onChange={(e) => { const k = e.target.value as SortKey; setSort(k); saveSort(k); }}>
+                {SORTS.map((o) => <option key={o.key} value={o.key}>Sort: {o.label}</option>)}
+              </select>
+              {selectButton}
+            </div>
+            {selectBar}
+            {allKeys.length === 0
+              ? emptyVault
+              : <div className="res-card">{allKeys.map(keyRow)}</div>}
+          </div>
         ) : folderView ? (
           <div className="home-folder">
             <div className="home-folder-head">
               <button className="button small" onClick={props.onClearFolder}><ChevronRight size={14} className="flip" /> All secrets</button>
               <h2>{folderView}</h2>
-              <span className="muted">{folderKeys.length === 1 ? "1 key" : `${folderKeys.length} keys`}</span>
+              <span className="muted">{folderKeys.length === 1 ? "1 secret" : `${folderKeys.length} secrets`}</span>
               <span className="toolbar-gap" />
               <select className="button small sort-select" value={sort} aria-label="Sort by"
                 onChange={(e) => { const k = e.target.value as SortKey; setSort(k); saveSort(k); }}>
@@ -387,7 +435,7 @@ export default function HomeView(props: {
               return f ? (
                 <>
                   {f.description && <p className="home-folder-desc">{f.description}</p>}
-                  <FolderEgress folder={f} run={props.run} onChanged={props.onCategoriesChanged} />
+                  <FolderRulesSummary folder={f} onEdit={() => props.onFolderRules(f.name)} />
                 </>
               ) : null;
             })()}
@@ -423,12 +471,7 @@ export default function HomeView(props: {
                 <div className="res-card">{recentSecrets.map(keyRow)}</div>
               </div>
             )}
-            {secrets.length === 0 && (
-              <div className="home-empty">
-                <p className="muted">No secrets yet.</p>
-                <button className="button primary" onClick={props.onNew}><Plus size={16} /> New secret</button>
-              </div>
-            )}
+            {secrets.length === 0 && emptyVault}
           </>
         )}
       </div>

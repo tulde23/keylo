@@ -105,8 +105,8 @@ was issued, save it in Keylo, then delete the old one there.
 Keylo sorts accounts into a fixed set of kinds: email, password manager, banking, credit card,
 investing, phone carrier, government and ID, health, work, shopping, social, developer and other.
 Card and bank account secrets get their kind from their type. Logins get it from their website, using
-a built-in list of well-known sites, or from words in their name or folder. Each secret's page shows its kind
-under **Kind of account**, and where Keylo got it. If Keylo gets one wrong, pick the right kind there
+a built-in list of well-known sites, or from words in their name or folder. Each login's **Details** tab shows its kind
+under **Account**, and where Keylo got it. If Keylo gets one wrong, pick the right kind there
 or from the menu on a plan row. **Let Keylo decide** goes back to Keylo's choice. You can't add your
 own kinds: the ranking depends on knowing what each one is.
 

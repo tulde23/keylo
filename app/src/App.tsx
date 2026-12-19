@@ -17,7 +17,7 @@ import VaultRecovery from "./components/VaultRecovery";
 import VaultLoading from "./components/VaultLoading";
 import HomeView, { type View } from "./components/HomeView";
 import SecretDetail from "./components/SecretDetail";
-import DetailDock, { useDockable } from "./components/DetailDock";
+import DetailDock, { DetailSlideover, useDockable } from "./components/DetailDock";
 import SecretEditor from "./components/SecretEditor";
 import SettingsView from "./components/SettingsView";
 import { pendingText } from "./components/SyncSection";
@@ -32,7 +32,7 @@ import TopBar from "./components/TopBar";
 import MergeConflicts, { conflictPairs } from "./components/MergeConflicts";
 import { PolicyBanner } from "./components/PolicyReview";
 import { CliInstallCard } from "./components/CommandLineSection";
-import { AlertTriangle, X } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 import UpdateNotice from "./components/UpdateNotice";
 import RekeyDialog from "./components/RekeyDialog";
 import BrowserLinkPrompt from "./components/BrowserLinkPrompt";
@@ -98,7 +98,12 @@ function Shell() {
   // shows a splash instead of flashing an empty "no secrets" screen.
   const [loaded, setLoaded] = useState(false);
   // First run on an empty vault: the wizard. Someone already using Keylo: a card on the start page.
-  const setup = !profile || profile.setUp || setupClosed || !loaded ? null : secrets.length === 0 ? "wizard" : "card";
+  const shouldSetUp = !profile || profile.setUp || setupClosed || !loaded ? null : secrets.length === 0 ? "wizard" : "card";
+  // Once the wizard is open it stays until it's finished: its own steps save the profile (which
+  // marks it set up) and may import secrets, and neither should close it from under you.
+  const [wizardOpen, setWizardOpen] = useState(false);
+  useEffect(() => { if (shouldSetUp === "wizard") setWizardOpen(true); }, [shouldSetUp]);
+  const setup = wizardOpen && !setupClosed ? "wizard" : shouldSetUp;
   // Just after the first load: the splash stays on top of the app for a moment, fading out.
   const [introLeaving, setIntroLeaving] = useState(false);
 
@@ -415,7 +420,7 @@ function Shell() {
     setStatus(await api.status());
   };
 
-  const openFolders = (path: string, action?: "new" | "rename") => {
+  const openFolders = (path: string, action?: "new" | "rename" | "rules") => {
     setFoldersFocus({ path, action, nonce: Date.now() });
     setView("folders");
     setQuery("");
@@ -438,6 +443,7 @@ function Shell() {
       onMove={() => setMoving({ kind: "secrets", names: [current.name] })}
       allTags={tagList.map((t) => t.tag)}
       onOpenTag={(tag) => openTag(tag)}
+      onOpenKey={usage === "all" ? (keyId) => { setAgentsFocus({ keyId, nonce: Date.now() }); go("agents"); } : undefined}
       onChanged={async (name) => {
         await run(refresh);
         setSelected(name === undefined ? current.name : name);
@@ -454,7 +460,7 @@ function Shell() {
   };
   const newSecret = () => setEditing({ secret: null, values: null, folder: railFolder ?? undefined });
   const selectFolder = (path: string | null) => {
-    setView(path ? `cat:${path}` : "home");
+    setView(path ? `cat:${path}` : "all");
     setQuery("");
     setSelected(null);
   };
@@ -551,6 +557,7 @@ function Shell() {
             categories={categories}
             totalSecrets={secrets.length}
             selected={railFolder}
+            allActive={view === "all"}
             onSelect={selectFolder}
             onManage={openFolders}
             onTogglePin={toggleFolderPin}
@@ -575,7 +582,7 @@ function Shell() {
             selected={selected}
             onSelectSecret={setSelected}
             onOpenFolder={(path) => { setView(`cat:${path}`); setQuery(""); setSelected(null); }}
-            onClearFolder={() => { setView("home"); setQuery(""); }}
+            onClearFolder={() => { setView("all"); setQuery(""); }}
             onTogglePin={togglePin}
             onToggleFolderPin={toggleFolderPin}
             onNew={newSecret}
@@ -583,6 +590,8 @@ function Shell() {
             onCategoriesChanged={setCategories}
             onMoveSecrets={(names) => setMoving({ kind: "secrets", names })}
             onManageFolder={(path) => openFolders(path)}
+            onFolderRules={(path) => openFolders(path, "rules")}
+            onImport={async (folder) => { const picked = await run(() => api.pickImport(folder)); if (picked?.length) addImports(picked); }}
             onOpenTag={(tag) => openTag(tag)}
             onTagsChanged={async () => { await run(refresh); }}
             tagRequest={tagRequest}
@@ -628,15 +637,12 @@ function Shell() {
             initialTab={settingsTab}
           />
         ) : null}
-        {docked && current && !editing && <DetailDock onClose={closeDetail}>{detail}</DetailDock>}
+        {docked && current && !editing && <DetailDock name={current.name} onClose={closeDetail}>{detail}</DetailDock>}
       </div>
 
       {current && !editing && !docked && (
         <div className="detail-overlay" onMouseDown={(e) => e.target === e.currentTarget && setSelected(null)}>
-          <aside className="detail-slideover">
-            <button className="detail-close icon-button" onClick={() => setSelected(null)} aria-label="Close"><X size={18} /></button>
-            {detail}
-          </aside>
+          <DetailSlideover name={current.name} onClose={closeDetail}>{detail}</DetailSlideover>
         </div>
       )}
       {!setup && profile?.offer && status.unlocked && (

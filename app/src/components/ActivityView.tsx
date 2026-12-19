@@ -37,6 +37,28 @@ interface Entry {
   /** The program that asked: the first process in the chain, without its pid. */
   program: string;
   verb: string;
+  /** Changes of the same kind to the same thing, by the same one, within a minute, shown as one row. */
+  times?: number;
+}
+
+/**
+ * Rows in a day read better without a run of near-identical changes ("Changed the rules of X" four
+ * times in a minute as you added sites one by one): those become one row that says how many.
+ */
+function mergeBursts(entries: Entry[]): Entry[] {
+  const out: Entry[] = [];
+  const same = (a: Entry, b: Entry) => a.change && b.change && a.row.operation === b.row.operation && a.actor === b.actor
+    && a.row.secrets.join("\n") === b.row.secrets.join("\n") && a.row.folders.join("\n") === b.row.folders.join("\n")
+    && a.row.count == null && b.row.count == null;
+  for (const e of entries) {
+    const last = out[out.length - 1];
+    // Within a minute of the burst's newest row (they come newest first).
+    if (last && same(last, e) && Math.abs(last.t - e.t) <= 60_000) {
+      const fields = [...new Set([...last.row.fields, ...e.row.fields])];
+      out[out.length - 1] = { ...last, times: (last.times ?? 1) + 1, row: { ...last.row, fields } };
+    } else out.push(e);
+  }
+  return out;
 }
 
 const VERBS: Record<string, string> = {
@@ -386,7 +408,7 @@ function Timeline({ entries, group, actions, onSecret, onActor }: { entries: Ent
         {buckets.map((b) => (
           <section key={b.key} className="activity-day">
             <h2 className="activity-day-head"><span>{b.label}</span><span className="muted small-text">{b.entries.length} entr{b.entries.length === 1 ? "y" : "ies"}</span></h2>
-            {b.entries.map((e) => <Row key={e.i} e={e} actions={actions} onSecret={onSecret} onActor={onActor} />)}
+            {mergeBursts(b.entries).map((e) => <Row key={e.i} e={e} actions={actions} onSecret={onSecret} onActor={onActor} />)}
           </section>
         ))}
         {entries.length > limit && <button className="button activity-more" onClick={() => setLimit((l) => l + PAGE)}>Show {Math.min(PAGE, entries.length - limit)} more</button>}
@@ -459,6 +481,7 @@ function Row({ e, actions, onSecret, onActor, showDate }: { e: Entry; actions: A
           ))}
           {more > 0 && <span className="muted small-text">+{more} more</span>}
           {e.change && e.row.fields.length > 0 && <span className="muted small-text">({e.row.fields.slice(0, 4).join(", ")}{e.row.fields.length > 4 ? "…" : ""})</span>}
+          {e.times && <span className="muted small-text">· {e.times} changes in a minute</span>}
         </span>
         <span className="activity-program muted small-text" title={(e.row.processes?.length ? e.row.processes.map((p) => p.name) : e.row.chain).join(" ← ")}>
           {key === "revoked" && <span className="activity-revoked" title="This key has since been revoked">revoked</span>}

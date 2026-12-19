@@ -125,7 +125,8 @@ choice, and a login for a different account never replaces yours, even when the 
 
 :::caution
 The export file holds every password in plain text. Delete it when you're done, and empty the
-recycle bin. Keylo can delete it for you after importing. A KeePass database is encrypted, so Keylo
+recycle bin. Keylo can delete it for you after importing: tick **Delete the export file** next to
+the import button. It's off until you tick it. A KeePass database is encrypted, so Keylo
 never offers to delete it: keep it until you're sure everything came across.
 :::
 
@@ -134,7 +135,8 @@ never offers to delete it: keep it until you're sure everything came across.
 Turn files into secrets, one per file, named after the file. Use **Import → Files…** or
 **Import → Folder…** in the top bar, or drop files on the window. Keylo spots SSH keys, database
 addresses, API tokens and passwords, and lets you change each name, type and folder before
-importing. A file whose value you already have under another name is skipped, and the result says
+importing. An export from a password manager goes to the password import instead, so its logins come
+in one by one. A file whose value you already have under another name is skipped, and the result says
 which secret has it. Links (shortcuts and symbolic links) aren't followed: a folder you import can't
 pull in a file from somewhere else, such as your cloud credentials. They're listed as skipped.
 

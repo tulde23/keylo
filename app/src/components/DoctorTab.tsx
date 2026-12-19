@@ -93,6 +93,10 @@ export default function DoctorTab({ run, report, scanning, onScan, onReport, onO
   const [busy, setBusy] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [now, setNow] = useState(Date.now());
+  // 2FA codes beside passwords are only a problem when your profile says to keep them apart
+  // (Security profile → "2FA codes in logins"); otherwise Passwords suggests adding them here.
+  const [codesApart, setCodesApart] = useState(false);
+  useEffect(() => { api.securityProfile().then((p) => setCodesApart(p.current.keepCodesSeparate)).catch(() => {}); }, []);
   useEffect(() => {
     const t = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(t);
@@ -273,7 +277,7 @@ export default function DoctorTab({ run, report, scanning, onScan, onReport, onO
               }} />
           )}
 
-          {report.codesBeside?.length > 0 && (
+          {codesApart && report.codesBeside?.length > 0 && (
             <CodesBesideSection list={report.codesBeside} run={run} onOpenSecret={onOpenSecret}
               onRemoved={(name) => {
                 onReport({ ...report, codesBeside: report.codesBeside.filter((c) => c.name !== name) });

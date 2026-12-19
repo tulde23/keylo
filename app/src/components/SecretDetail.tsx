@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
-import { Bot, Check, Palette, Copy, Download, Expand, Eye, EyeOff, FileUp, FolderInput, Globe, Link2, Lock, Monitor, Pencil, Pin, PinOff, Plus, Send, ShieldAlert, Terminal, Trash2, X } from "lucide-react";
-import { api, dateLabel, formatBytes, POLICY_DENY_ALL, type AppInfo, type CategorySummary, type AccountKindInfo, type EarlierValue, type PushPreview, type Secret, type SecretType, type VaultProvider } from "../api";
+import { useEffect, useId, useRef, useState } from "react";
+import { Bot, Check, Palette, Copy, Download, Expand, Eye, EyeOff, FileUp, FolderInput, Globe, Link2, Lock, Monitor, MoreHorizontal, Pencil, Pin, PinOff, Plus, Send, ShieldAlert, Terminal, Trash2, X } from "lucide-react";
+import { api, dateLabel, formatBytes, POLICY_DENY_ALL, type AccessKey, type AppInfo, type CategorySummary, type AccountKindInfo, type EarlierValue, type PushPreview, type Secret, type SecretType, type VaultProvider } from "../api";
 import type { Run } from "../App";
-import { ColorPicker, IconPicker, Modal, SecretIcon, useToast, shortcut } from "./ui";
+import { ColorPicker, IconPicker, Modal, SecretIcon, TabPanel, Tabs, useToast, shortcut } from "./ui";
+import { MenuButton, type MenuItem } from "./ContextMenu";
 import { sitesOf } from "../iconImages";
 import { leaf } from "../categoryTree";
 import EgressSuggest from "./EgressSuggest";
@@ -107,6 +108,8 @@ export default function SecretDetail(props: {
   allTags?: string[];
   /** Shows the secrets with a tag. */
   onOpenTag?: (tag: string) => void;
+  /** Opens an access key on the Agents page. */
+  onOpenKey?: (keyId: string) => void;
 }) {
   const { secret, type, run } = props;
   const toast = useToast();
@@ -119,6 +122,15 @@ export default function SecretDetail(props: {
   const [providers, setProviders] = useState<VaultProvider[]>([]);
   const [pushing, setPushing] = useState<VaultProvider | null>(null);
   const [styling, setStyling] = useState(false);
+  // Details first, every time a secret opens (the panel is made anew for each secret).
+  const [tab, setTab] = useState<"details" | "rules">("details");
+  const tabsId = useId();
+  // Rules changed outside Keylo read as a deny-all marker: never shown. "Edit rules" loads them as
+  // stored, and saving them signs them again (with the user's approval).
+  const [tamperedRules, setTamperedRules] = useState<{ egress: string[]; commands: string[] } | null>(null);
+  // Focus moves to the secret's name when it opens, so the keyboard and screen readers follow.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
 
   // A photo or PDF shown inline: its object URL goes when it's hidden or the panel closes.
   const [preview, setPreview] = useState<{ mime: string; url: string } | null>(null);
@@ -226,6 +238,11 @@ export default function SecretDetail(props: {
     await props.onChanged();
   };
 
+  const editTampered = async () => {
+    const r = await run(() => api.policySecretReview(secret.name));
+    if (r) { setTamperedRules({ egress: r.egress, commands: r.commands }); setTab("rules"); }
+  };
+
   const remove = async () => {
     setConfirmDelete(false);
     const done = await run(async () => { await api.remove(secret.name); return true; });
@@ -235,8 +252,38 @@ export default function SecretDetail(props: {
     }
   };
 
+  // Rules: who can use it, where agents may send it, which commands may get it. Changing any of
+  // them asks for the identity check, so they live on their own tab; Details is what you came for.
+  const appOnlyFixed = !!secret.appOnly && secret.appOnly.kind !== "untrusted";
+  const showBroker = props.usage === "all" && !link && !appOnlyFixed;
+  const real = (rules: string[]) => rules.filter((r) => r !== POLICY_DENY_ALL);
+  const inheritedEgress = real(props.category?.inheritedEgress ?? []);
+  const inheritedCommands = real(props.category?.inheritedCommands ?? []);
+  const own = tamperedRules ?? { egress: real(secret.egress ?? []), commands: real(secret.commands ?? []) };
+  const union = (a: string[], b: string[]) => new Set([...a, ...b].map((r) => r.toLowerCase())).size;
+  const limits = showBroker ? union(own.egress, inheritedEgress) + union(own.commands, inheritedCommands) : 0;
+  const tampered = !!secret.policyTampered && !tamperedRules;
+  const rulesBadge = tampered
+    ? <span className="tab-badge warn" aria-hidden="true">!</span>
+    : secret.appOnly
+      ? <span className="tab-badge" aria-hidden="true">App only</span>
+      : limits > 0 ? <span className="tab-badge" aria-hidden="true">{limits}</span> : null;
+  const rulesName = tampered ? "Rules, changed outside Keylo" : secret.appOnly ? "Rules, Keylo app only" : limits > 0 ? `Rules, ${limits} limit${limits === 1 ? "" : "s"}` : undefined;
+  const hasPassword = link ? link.fields.some((f) => f.id === "password") : !!type?.fields.some((f) => f.id === "password");
+  // Earlier values live inside the encrypted value, so how many there are isn't known without the
+  // identity check: offer the list only where one can exist (a value that changed, or a login).
+  const mayHaveEarlier = !link && !!secret.type && (hasPassword || !secret.createdAt || (!!secret.secretChangedAt && secret.secretChangedAt !== secret.createdAt));
+
+  const moreItems: MenuItem[] = [
+    { label: "Move to folder…", icon: <FolderInput size={16} />, run: props.onMove },
+    ...providers.map((p) => ({ label: `Push to ${p.name}…`, icon: <Send size={16} />, run: () => setPushing(p) })),
+    "separator",
+    { label: "Delete…", icon: <Trash2 size={16} />, danger: true, run: () => setConfirmDelete(true) },
+  ];
+
   return (
-    <section className="detail-pane" aria-label={secret.name}>
+    <section className="detail-pane detail-tabbed" aria-label={secret.name}>
+      <div className="detail-top">
       <header className="detail-header">
         <button className="detail-icon-button" onClick={() => setStyling(true)}
           title="Change its icon and color" aria-label={`Change the icon and color of ${leaf(secret.name)}`}>
@@ -246,7 +293,7 @@ export default function SecretDetail(props: {
         <div className="detail-title">
           {secret.category && <div className="detail-crumb muted" title={secret.category}>{secret.category}</div>}
           <div className="detail-name">
-            <h1>{leaf(secret.name)}</h1>
+            <h1 ref={heading} tabIndex={-1}>{leaf(secret.name)}</h1>
             <button className="icon-button small" onClick={copyName} title={`Copy the full reference "${secret.name}"`}
               aria-label={`Copy the reference ${secret.name}`}>
               {copied === "name" ? <Check size={15} /> : <Copy size={15} />}
@@ -284,31 +331,38 @@ export default function SecretDetail(props: {
           </button>
         )}
         <button className="button" onClick={edit}><Pencil size={16} /> Edit</button>
-        <button className="button" onClick={props.onMove} title="Move it to another folder (grants and other references follow)">
-          <FolderInput size={16} /> Move to folder…
-        </button>
-        {providers.length > 0 && (
-          providers.length === 1 ? (
-            <button className="button" onClick={() => setPushing(providers[0])} title={`Copy it into ${providers[0].name}`}>
-              <Send size={16} /> Push to {providers[0].name}
-            </button>
-          ) : (
-            <select className="button" value="" aria-label="Push to another vault"
-              onChange={(e) => setPushing(providers.find((p) => p.id === e.target.value) ?? null)}>
-              <option value="" disabled>Push to…</option>
-              {providers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          )
-        )}
         <span className="toolbar-gap" />
         <button className="icon-button" onClick={togglePin} title={secret.pinned ? "Unpin" : "Pin to the top of Secrets"} aria-label={secret.pinned ? "Unpin" : "Pin"}>
           {secret.pinned ? <PinOff size={18} /> : <Pin size={18} />}
         </button>
-        <button className="icon-button danger" onClick={() => setConfirmDelete(true)} title="Delete" aria-label="Delete">
-          <Trash2 size={18} />
-        </button>
+        <MenuButton className="icon-button" label="More actions" title="More: move, push, delete" items={moreItems} align="right">
+          <MoreHorizontal size={18} />
+        </MenuButton>
       </div>
 
+      {secret.policyTampered && !tamperedRules && (
+        <div className="policy-secret-tampered" role="alert">
+          <ShieldAlert size={16} />
+          <div>
+            <b>This secret's rules were changed outside Keylo.</b> Agents and commands can't use it until you review the change.
+            <div className="policy-secret-actions">
+              <button className="button small" onClick={() => openPolicyReview({ secret: secret.name })}>Review</button>
+              <button className="button small ghost" onClick={editTampered}><Pencil size={14} /> Edit rules</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <Tabs id={tabsId} label="Secret" className="detail-tabs" value={tab} onChange={setTab}
+        tabs={[
+          { id: "details", label: "Details" },
+          { id: "rules", label: "Rules", badge: rulesBadge, ariaLabel: rulesName },
+        ]} />
+      </div>
+
+      <TabPanel id={tabsId} value={tab} className="detail-body">
+      {tab === "details" ? (
+      <>
       {link && (
         <div className="link-box">
           <Link2 size={16} />
@@ -430,11 +484,7 @@ export default function SecretDetail(props: {
         </div>
       )}
 
-      {!link && secret.type && <EarlierPasswords key={`earlier:${secret.name}`} name={secret.name} run={run} />}
-
-      <AccountKindBox key={`kind:${secret.name}`} name={secret.name} updatedAt={secret.updatedAt} run={run} />
-      {!secret.policyTampered && <VisibilityBox secret={secret} run={run} onChanged={props.onChanged} />}
-      {props.usage === "all" && !link && !(secret.appOnly && secret.appOnly.kind !== "untrusted") && <AccessControl secret={secret} inherited={props.category?.inheritedEgress ?? []} inheritedCommands={props.category?.inheritedCommands ?? []} run={run} onChanged={props.onChanged} />}
+      {mayHaveEarlier && <EarlierPasswords key={`earlier:${secret.name}`} name={secret.name} passwords={hasPassword} run={run} />}
 
       {props.usage !== "passwords" && <div className="use-box">
         <h3><Terminal size={15} /> Use it in a command</h3>
@@ -445,8 +495,8 @@ export default function SecretDetail(props: {
           </p>
         ) : (
           <p className="muted">
-            Keylo starts the program after <code>--</code> with the value in an environment variable; it never
-            appears on screen. These work the same in PowerShell, Command Prompt, bash and zsh.
+            Keylo starts the program after <code>--</code> with the value in an environment variable. It never
+            shows on screen. These work in PowerShell, Command Prompt, bash and zsh.
             {link?.perEnvironment && " Add @ENV to the name for another environment."}
           </p>
         )}
@@ -466,9 +516,8 @@ export default function SecretDetail(props: {
           </div>
         ))}
         <p className="muted small-text">
-          For your own program, replace everything after <code>--</code>; it reads the variable from its
-          environment. Don't write <code>$VAR</code> or <code>%VAR%</code> in the command itself: your shell
-          fills those in before Keylo runs, while the variable is still empty.
+          For your own program, replace everything after <code>--</code>. Don't put <code>$VAR</code> or <code>%VAR%</code> in
+          the command: your shell fills those in before Keylo runs, while they're still empty.
         </p>
       </div>}
 
@@ -476,6 +525,27 @@ export default function SecretDetail(props: {
       <p className="meta">
         {link ? `A link; values stay in ${link.providerName}.` : secret.fileBacked ? `Stored as a ${props.info.fileProtection}-encrypted file.` : `Stored in ${props.info.storeName}.`}
       </p>
+      {hasPassword && <AccountKindBox key={`kind:${secret.name}`} name={secret.name} updatedAt={secret.updatedAt} run={run} />}
+      </>
+      ) : (
+      <div className="rules-stack">
+        {tampered ? (
+          <p className="muted">Review the change above first. Until then, agents and commands can't use this secret.</p>
+        ) : (
+          <>
+            <VisibilityBox secret={secret} run={run} onChanged={props.onChanged} />
+            {showBroker && (
+              <>
+                <EgressBox secret={{ ...secret, egress: own.egress }} inherited={inheritedEgress} run={run} onChanged={props.onChanged} />
+                <CommandBox secret={{ ...secret, commands: own.commands }} inherited={inheritedCommands} run={run} onChanged={props.onChanged} />
+              </>
+            )}
+            {props.usage === "all" && !link && <KeysBox secret={secret} onOpenKey={props.onOpenKey} />}
+          </>
+        )}
+      </div>
+      )}
+      </TabPanel>
 
       {styling && (
         <StyleDialog secret={secret} type={type} category={props.category} run={run}
@@ -490,8 +560,9 @@ export default function SecretDetail(props: {
           onClose={() => setConfirmDelete(false)}
           footer={
             <>
-              <button className="button" onClick={() => setConfirmDelete(false)}>Cancel</button>
-              <button className="button danger-fill" onClick={remove} autoFocus>Delete</button>
+              {/* Focus starts on Cancel: Enter never deletes by accident. */}
+              <button className="button" onClick={() => setConfirmDelete(false)} autoFocus>Cancel</button>
+              <button className="button danger-fill" onClick={remove}>Delete</button>
             </>
           }
         >
@@ -501,6 +572,44 @@ export default function SecretDetail(props: {
         </Modal>
       )}
     </section>
+  );
+}
+
+/**
+ * The access keys that can use this secret: every key covering all secrets, its folder (or a
+ * parent), or it by name. Each opens on the Agents page. App-only secrets have none.
+ */
+function KeysBox({ secret, onOpenKey }: { secret: Secret; onOpenKey?: (keyId: string) => void }) {
+  const [keys, setKeys] = useState<AccessKey[] | null>(null);
+  useEffect(() => { api.keys().then(setKeys).catch(() => setKeys([])); }, []);
+  if (!keys) return null;
+  const lower = secret.name.toLowerCase();
+  const folder = (secret.category ?? "").toLowerCase();
+  const covers = (k: AccessKey) => k.scope === "all"
+    || k.secrets.some((n) => n.toLowerCase() === lower)
+    || (!!folder && k.categories.some((c) => { const f = c.toLowerCase(); return folder === f || folder.startsWith(`${f}/`); }));
+  const list = secret.appOnly ? [] : keys.filter((k) => !k.app && !k.sandboxed && covers(k));
+  return (
+    <div className="visibility-box keys-box">
+      <h3>Access keys that can use it</h3>
+      {secret.appOnly ? (
+        <p className="muted small-text">None. Only the Keylo app can use it.</p>
+      ) : list.length === 0 ? (
+        <p className="muted small-text">None. An agent asks you before it uses this secret.</p>
+      ) : (
+        <ul className="keys-list">
+          {list.map((k) => (
+            <li key={k.id}>
+              <button className="link-button" onClick={() => onOpenKey?.(k.id)} disabled={!onOpenKey}>{k.name}</button>
+              <span className="muted small-text">
+                {k.scope === "all" ? "every secret" : k.secrets.some((n) => n.toLowerCase() === lower) ? "this secret" : `folder ${k.categories.find((c) => folder === c.toLowerCase() || folder.startsWith(`${c.toLowerCase()}/`))}`}
+                {k.expired ? " · expired" : ""}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -543,9 +652,10 @@ function AccountKindBox({ name, updatedAt, run }: { name: string; updatedAt: str
   return (
     <div className="visibility-box account-kind-box">
       <div className="visibility-top">
-        <h3>Kind of account <InfoTip topic="secret.accountKind" /></h3>
+        <h3>Account <InfoTip topic="secret.accountKind" /></h3>
       </div>
       <div className="account-kind-row">
+        <span className="small-text">Kind:</span>
         <select aria-label="Kind of account" value={chosen ? info.kind : ""} onChange={(e) => pick(e.target.value)}>
           <option value="">{chosen ? `Let Keylo decide (${info.autoLabel})` : info.autoLabel}</option>
           {kinds.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
@@ -554,7 +664,7 @@ function AccountKindBox({ name, updatedAt, run }: { name: string; updatedAt: str
           {chosen ? "You picked this." : `Keylo worked this out ${FROM[info.source] ?? ""}.`}
         </span>
       </div>
-      <p className="muted small-text">The panic button ranks the passwords to change by kind: email, banking and cards come first.</p>
+      <p className="muted small-text">The panic button has you change email, bank and card passwords first.</p>
 
       <div className="account-kind-row">
         <span className="small-text">Change-password page:</span>
@@ -610,58 +720,6 @@ function VisibilityBox({ secret, run, onChanged }: { secret: Secret; run: Run; o
           ? <>{secret.appOnly!.reason} Agents, the command line and headless vaults can't see or use it.{byFolder && " Change it on the folder."}</>
           : "Agents and the command line can find it and use it, within the rules below."}
       </p>
-    </div>
-  );
-}
-
-/**
- * The two broker controls, tabbed: API control (egress — where call_with_secrets may send the value)
- * and Command control (which commands run_with_secrets may hand it to). A dot marks a tab whose
- * policy is set, so a locked-down secret reads at a glance.
- */
-function AccessControl({ secret: shown, inherited: inheritedAll, inheritedCommands: inheritedCommandsAll, run, onChanged }: { secret: Secret; inherited: string[]; inheritedCommands: string[]; run: Run; onChanged: (selectName?: string | null) => Promise<void> }) {
-  const [tab, setTab] = useState<"api" | "command">("api");
-  // Rules changed outside Keylo read as a deny-all sentinel: never show it. Editing starts from the
-  // rules as stored, and saving them signs them (with the user's approval).
-  const [stored, setStored] = useState<{ egress: string[]; commands: string[] } | null>(null);
-  useEffect(() => { setStored(null); }, [shown.name, shown.policyTampered]);
-  const real = (rules: string[]) => rules.filter((r) => r !== POLICY_DENY_ALL);
-  const inherited = real(inheritedAll);
-  const inheritedCommands = real(inheritedCommandsAll);
-  if (shown.policyTampered && !stored) {
-    const edit = async () => {
-      const r = await run(() => api.policySecretReview(shown.name));
-      if (r) setStored({ egress: r.egress, commands: r.commands });
-    };
-    return (
-      <div className="policy-secret-tampered" role="alert">
-        <ShieldAlert size={16} />
-        <div>
-          <b>This secret's rules were changed outside Keylo.</b> It can't be used by agents or commands until you review the change.
-          <div className="policy-secret-actions">
-            <button className="button small" onClick={() => openPolicyReview({ secret: shown.name })}>Review</button>
-            <button className="button small ghost" onClick={edit}><Pencil size={14} /> Edit rules</button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-  const secret: Secret = stored ? { ...shown, egress: stored.egress, commands: stored.commands } : { ...shown, egress: real(shown.egress ?? []), commands: real(shown.commands ?? []) };
-  const apiOn = (secret.egress?.length ?? 0) > 0 || inherited.length > 0;
-  const cmdOn = (secret.commands?.length ?? 0) > 0 || inheritedCommands.length > 0;
-  return (
-    <div className="access-control">
-      <div className="access-tabs" role="tablist" aria-label="Access control">
-        <button role="tab" aria-selected={tab === "api"} className={`access-tab${tab === "api" ? " active" : ""}`} onClick={() => setTab("api")}>
-          <Globe size={14} /> API control {apiOn && <span className="access-dot" title="Limited" />}
-        </button>
-        <button role="tab" aria-selected={tab === "command"} className={`access-tab${tab === "command" ? " active" : ""}`} onClick={() => setTab("command")}>
-          <Terminal size={14} /> Command control {cmdOn && <span className="access-dot" title="Limited" />}
-        </button>
-      </div>
-      {tab === "api"
-        ? <EgressBox secret={secret} inherited={inherited} run={run} onChanged={onChanged} />
-        : <CommandBox secret={secret} inherited={inheritedCommands} run={run} onChanged={onChanged} />}
     </div>
   );
 }
@@ -895,7 +953,8 @@ function StyleDialog({ secret, type, category, run, onClose, onSaved }: {
  * yet (a secret from before this version) says what's known: "before" the oldest date it has.
  */
 function SecretDates({ secret, type }: { secret: Secret; type: SecretType | undefined }) {
-  const isPassword = type?.fields.some((f) => f.kind === "Password") ?? false;
+  // A login's (or database's) password; an API key's secret is a value, not a password.
+  const isPassword = type?.fields.some((f) => f.id === "password") ?? false;
   const oldest = [secret.secretChangedAt, secret.updatedAt].filter((d): d is string => !!d).sort()[0];
   const exact = (iso: string) => new Date(iso).toLocaleString();
   const items: { label: string; value: string; title?: string }[] = [
@@ -1031,13 +1090,21 @@ function arg(v: string) {
   return /[\s"]/.test(v) ? `"${v.replace(/"/g, '\\"')}"` : v;
 }
 
-/** The variable most tools expect for a well-known secret, else one made from its name. */
+/** Types whose value is a password someone types, not a token a tool reads. */
+const PASSWORD_TYPES = new Set(["login", "password", "email_account", "database", "server", "wifi", "credit_card", "bank_account"]);
+
+/**
+ * The variable most tools expect for a well-known API key or token, else one made from its name. Only
+ * by type: a website login named GitHub holds a password, which `gh` can't use as a token.
+ */
 function variableFor(secret: Secret) {
+  const own = leaf(secret.name).toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_|_$/g, "") || "SECRET";
+  if (secret.type && PASSWORD_TYPES.has(secret.type)) return own.endsWith("PASSWORD") ? own : `${own}_PASSWORD`;
   const n = secret.name.toLowerCase();
   if (/anthropic|claude/.test(n)) return "ANTHROPIC_API_KEY";
   if (/openai/.test(n)) return "OPENAI_API_KEY";
   if (/github|(^|[^a-z])gh[-_]/.test(n)) return "GH_TOKEN";
-  return secret.name.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_|_$/g, "") || "SECRET";
+  return own;
 }
 
 /**
@@ -1090,12 +1157,13 @@ function commandsFor(secret: Secret, reference: string): { label: string; comman
 }
 
 /**
- * Earlier passwords: kept when Doctor combined duplicates or an import updated this one. Listed on
- * request (it reads the value, so it asks for the identity check); never shown, only copied.
+ * Earlier passwords (or values): kept when Doctor combined duplicates or an import updated this one.
+ * Listed on request (it reads the value, so it asks for the identity check); never shown, only copied.
  */
-function EarlierPasswords({ name, run }: { name: string; run: Run }) {
+function EarlierPasswords({ name, passwords, run }: { name: string; passwords: boolean; run: Run }) {
   const toast = useToast();
   const [list, setList] = useState<EarlierValue[] | null>(null);
+  const what = passwords ? "passwords" : "values";
   const show = async () => {
     const r = await run(() => api.secretHistory(name));
     if (r) setList(r);
@@ -1105,12 +1173,12 @@ function EarlierPasswords({ name, run }: { name: string; run: Run }) {
     if (seconds !== undefined) toast(`Copied. Clears in ${seconds}s.`);
   };
   if (list === null) {
-    return <p className="small-text"><button className="link-button" onClick={show}>Show earlier passwords</button></p>;
+    return <p className="small-text earlier"><button className="link-button" onClick={show}>Earlier {what}…</button></p>;
   }
-  if (list.length === 0) return <p className="muted small-text">No earlier passwords.</p>;
+  if (list.length === 0) return <p className="muted small-text earlier">No earlier {what} kept.</p>;
   return (
-    <div className="small-text">
-      <strong>Earlier passwords</strong>
+    <div className="small-text earlier">
+      <strong>Earlier {what} ({list.length})</strong>
       <ul className="health-list">
         {list.map((e, i) => (
           <li key={i}>

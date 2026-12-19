@@ -82,7 +82,7 @@ export default function BrowserSection({ run, verifierName }: { run: Run; verifi
           <div>
             <h2>Linked browsers</h2>
             <p className="muted">
-              The Keylo extension fills your logins in Chrome, Edge and Brave{IS_MAC ? ", and in Safari" : ""}. It offers a login only on the site it's saved
+              The Keylo extension fills your logins in Chrome, Edge, Brave and Firefox{IS_MAC ? ", and in Safari" : ""}. It offers a login only on the site it's saved
               for, fills only when you click, and asks Keylo each time. Keylo asks for {verifierName} when it's locked. Each
               fill shows in Activity.
             </p>
@@ -150,8 +150,8 @@ export default function BrowserSection({ run, verifierName }: { run: Run; verifi
                 <BrowserIcon id={b.id} />
                 <div className="key-text">
                   <strong>{b.name}</strong>
-                  <span className="muted">
-                    {b.connected ? "Ready: the extension can reach Keylo" : b.elsewhere ? `Set up for another copy of Keylo (${b.elsewhere})` : "Not set up"}
+                  <span className="muted" title={!b.connected && b.elsewhere ? b.elsewhere : undefined}>
+                    {b.connected ? "Ready: the extension can reach Keylo" : b.elsewhere ? "Set up for another Keylo install" : "Not set up"}
                   </span>
                 </div>
                 <button className={`button small${b.connected ? "" : " primary"}`} onClick={() => toggle(b)}>
