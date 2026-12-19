@@ -1,8 +1,11 @@
-import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import { useNavigation, usePreventRemove, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { FieldKind, type FieldDef } from 'keylo-rn';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+
+import KeyloAutofill from '../../modules/keylo-autofill';
+import { FormScroll } from '../FormScroll';
 
 import { Generator } from '../Generator';
 import { goodMoment } from '../feedback';
@@ -43,6 +46,11 @@ export default function EditScreen() {
   const [generating, setGenerating] = useState<string>();
   /** The form as it opened, to tell whether leaving would lose changes (set once it's loaded). */
   const opened = useRef<string | undefined>(editing ? undefined : snapshot('', '', params.folder ?? '', '', {}));
+  /** The secret's name as it opened, for the title ("Edit netflix"). */
+  const [title, setTitle] = useState('');
+  /** Why the name can't be saved, shown under the field. */
+  const [nameError, setNameError] = useState<string>();
+  const nameInput = useRef<TextInput>(null);
 
   useEffect(() => {
     if (!editing) return;
@@ -50,6 +58,7 @@ export default function EditScreen() {
       const d = getVault().secret(editing);
       setTypeId(d.summary.typeId ?? '');
       setName(d.summary.title);
+      setTitle(d.summary.title);
       setFolder(d.summary.folder ?? '');
       setNotes(d.notes ?? '');
       const v: Record<string, string> = {};
@@ -85,7 +94,8 @@ export default function EditScreen() {
     }
     const input = { name: name.trim(), folder: folder.trim() || undefined, typeId: type.id || undefined, fields, notes: notes.trim() || undefined };
     if (!input.name) {
-      showAlert('Keylo', 'Give it a name.');
+      setNameError('Give it a name.');
+      nameInput.current?.focus();
       return;
     }
     saving.current = true;
@@ -125,64 +135,74 @@ export default function EditScreen() {
   saveRef.current = save;
 
   // Leaving with unsaved changes (Cancel, Android's back, a swipe) asks first. Saving leaves freely.
-  const changed = useRef(false);
-  changed.current = opened.current !== undefined && opened.current !== snapshot(typeId, name, folder, notes, values);
-  // iOS offers to save a password into Apple's Passwords whenever a password field that still
-  // holds text leaves the screen. Keylo is the password manager, so the fields are emptied (on
-  // screen only: what's saved is already saved) for a moment before the screen goes.
+  const dirty = opened.current !== undefined && opened.current !== snapshot(typeId, name, folder, notes, values);
+  // The phone's own password manager (Google's on Android, Apple's Passwords on iOS) offers to save
+  // a password whenever a password field that still holds text leaves the screen. Keylo is the
+  // password manager, so before the screen goes the fields are emptied (on screen only: what's saved
+  // is already saved) and Android's autofill session is dropped.
+  const holdsPassword = type.fields.some((f) => f.kind === FieldKind.Password && !!values[f.id]);
   const [leaving, setLeaving] = useState(false);
-  const blanked = useRef(false);
-  useEffect(() => nav.addListener('beforeRemove', (e) => {
-    if (blanked.current) return;
-    const ask = changed.current && !saving.current;
-    if (!ask && Platform.OS !== 'ios') return;
-    e.preventDefault();
+  usePreventRemove(!leaving && (dirty || holdsPassword || busy), ({ data }) => {
     const go = () => {
-      blanked.current = true;
-      if (Platform.OS !== 'ios') return nav.dispatch(e.data.action);
       setLeaving(true);
-      void paint().then(() => nav.dispatch(e.data.action));
+      try {
+        (KeyloAutofill as { cancelSession?: () => void } | null)?.cancelSession?.();
+      } catch {
+        // Older native module: the blank fields alone keep the save prompt away.
+      }
+      void paint().then(() => nav.dispatch(data.action));
     };
-    if (!ask) return go();
+    if (!dirty || saving.current) return go();
     showAlert('Discard changes?', 'Your changes to this secret aren\u2019t saved.', [
       { text: 'Keep editing', style: 'cancel' },
       { text: 'Discard', style: 'destructive', onPress: go },
     ]);
-  }), [nav]);
+  });
 
   useLayoutEffect(() => {
     nav.setOptions({
-      title: editing ? 'Edit' : 'New secret',
+      title: editing ? (title ? `Edit ${title}` : 'Edit') : 'New secret',
       headerLeft: () => (
-        <Pressable accessibilityRole="button" disabled={busy} onPress={() => nav.goBack()} hitSlop={10} style={{ marginRight: Platform.OS === 'android' ? 20 : 0 }}>
+        <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => nav.goBack()} hitSlop={10}
+          style={{ marginRight: Platform.OS === 'android' ? 20 : 0, minHeight: 44, justifyContent: 'center' }}>
           <Text style={{ color: t.accent, fontSize: 17 }}>Cancel</Text>
         </Pressable>
       ),
       headerRight: () => (
         <Pressable testID="save" accessibilityRole="button" accessibilityLabel="Save" accessibilityState={{ disabled: busy, busy }} disabled={busy}
-          onPress={() => void saveRef.current()} hitSlop={10} style={{ minWidth: 44, alignItems: 'flex-end' }}>
+          onPress={() => void saveRef.current()} hitSlop={10} style={{ minWidth: 44, minHeight: 44, alignItems: 'flex-end', justifyContent: 'center' }}>
           {busy ? <ActivityIndicator color={t.accent} /> : <Text style={{ color: t.accent, fontSize: 17, fontWeight: '600' }}>Save</Text>}
         </Pressable>
       ),
     });
-  }, [nav, editing, busy, t.accent]);
+  }, [nav, editing, title, busy, t.accent]);
 
   const input = [styles.input, { color: t.text, backgroundColor: t.surface, borderColor: t.border }];
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: 'transparent' }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+    // Keylo's own form is never offered to the phone's password manager, for filling or for saving:
+    // every field says importantForAutofill="no" (React Native has no such switch for a whole view).
+    <View style={{ flex: 1, backgroundColor: 'transparent' }}>
+      <FormScroll contentContainerStyle={styles.content}>
         <Text style={[styles.section, { color: t.muted }]}>Type</Text>
         <TypeField value={type} onPress={() => setPicking(true)} />
 
         <Text style={[styles.section, { color: t.muted }]}>Name</Text>
-        <TextInput testID="name" style={input} value={name} onChangeText={setName} placeholder="GitHub" placeholderTextColor={t.muted} autoCapitalize="sentences" />
+        <TextInput testID="name" ref={nameInput} style={[input, !!nameError && { borderColor: t.danger, borderWidth: 1 }]} value={name}
+          onChangeText={(v) => {
+            setName(v);
+            if (nameError && v.trim()) setNameError(undefined);
+          }}
+          placeholder="GitHub" placeholderTextColor={t.muted} autoCapitalize="sentences"
+          importantForAutofill="no" autoComplete="off" textContentType="none"
+          accessibilityLabel="Name" accessibilityHint={nameError} />
+        {!!nameError && <Text style={{ color: t.danger, fontSize: 13, marginTop: 4 }} accessibilityLiveRegion="polite" accessibilityRole="alert">{nameError}</Text>}
         <Text style={[styles.section, { color: t.muted }]}>Folder</Text>
         <FolderField value={folder} onChange={setFolder} />
 
         {/* Values are kept by field id, so switching type keeps the ones the new type also has. */}
         {type.fields.filter((f) => f.kind !== FieldKind.Image).map((f) => (
-          <Field key={`${type.id}:${f.id}`} def={f} value={values[f.id] ?? ''} blank={leaving} wasSet={!!editing && !!isSet[f.id]} onChange={(v) => setValues({ ...values, [f.id]: v })}
+          <Field key={`${type.id}:${f.id}`} def={f} value={values[f.id] ?? ''} blank={leaving} wasSet={!!editing && !!isSet[f.id]} secretName={editing} onChange={(v) => setValues({ ...values, [f.id]: v })}
             onGenerate={f.kind === FieldKind.Password ? () => setGenerating(f.id) : undefined} />
         ))}
         {photoRows(type.fields.filter((f) => f.kind === FieldKind.Image)).map((row) => (
@@ -199,8 +219,9 @@ export default function EditScreen() {
         ))}
 
         <Text style={[styles.section, { color: t.muted }]}>Notes</Text>
-        <TextInput style={[input, { minHeight: 88, textAlignVertical: 'top' }]} value={notes} onChangeText={setNotes} multiline placeholder="Optional" placeholderTextColor={t.muted} />
-      </ScrollView>
+        <TextInput style={[input, { minHeight: 88, textAlignVertical: 'top' }]} value={notes} onChangeText={setNotes} multiline placeholder="Optional" placeholderTextColor={t.muted}
+          importantForAutofill="no" autoComplete="off" textContentType="none" accessibilityLabel="Notes" accessibilityHint="Optional" />
+      </FormScroll>
       <TypePicker
         visible={picking}
         // Passkeys come from signing up on a website or app, never by hand.
@@ -222,13 +243,26 @@ export default function EditScreen() {
       />
       {/* Shown as a sheet: on iPhone, dialogs from the app's root can't show over it. */}
       <DialogHost />
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 
-function Field({ def, value, blank, wasSet, onChange, onGenerate }: { def: FieldDef; value: string; blank?: boolean; wasSet: boolean; onChange: (v: string) => void; onGenerate?: () => void }) {
+function Field({ def, value, blank, wasSet, secretName, onChange, onGenerate }: {
+  def: FieldDef; value: string; blank?: boolean; wasSet: boolean; secretName?: string; onChange: (v: string) => void; onGenerate?: () => void;
+}) {
   const t = useTheme();
   const [shown, setShown] = useState(false);
+  /** The saved value of a secret field, read only when you ask to see it (Show current). */
+  const [current, setCurrent] = useState<string>();
+  const showCurrent = () => {
+    if (current !== undefined) return setCurrent(undefined);
+    if (!secretName) return;
+    try {
+      setCurrent(getVault().fieldValue(secretName, def.id) ?? '');
+    } catch (e) {
+      showAlert("Couldn't show it", errorText(e));
+    }
+  };
   const input = [styles.input, { color: t.text, backgroundColor: t.surface, borderColor: t.border }];
   const placeholder = wasSet
     ? 'Unchanged'
@@ -285,11 +319,12 @@ function Field({ def, value, blank, wasSet, onChange, onGenerate }: { def: Field
     <View>
       <Text style={[styles.section, { color: t.muted }]}>{def.label}</Text>
       {def.options.length > 0 ? (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }} accessibilityRole="radiogroup" accessibilityLabel={def.label}>
           {def.options.map((o) => {
             const on = o === value;
             return (
-              <Pressable key={o} onPress={() => onChange(on ? '' : o)} style={[styles.chip, { backgroundColor: on ? t.accent : t.surface, borderColor: on ? t.accent : t.border }]}>
+              <Pressable key={o} accessibilityRole="radio" accessibilityState={{ checked: on }} accessibilityLabel={o}
+                onPress={() => onChange(on ? '' : o)} style={[styles.chip, { backgroundColor: on ? t.accent : t.surface, borderColor: on ? t.accent : t.border }]}>
                 <Text style={{ color: on ? t.onAccent : t.text }}>{o}</Text>
               </Pressable>
             );
@@ -311,16 +346,31 @@ function Field({ def, value, blank, wasSet, onChange, onGenerate }: { def: Field
           keyboardType={keyboardFor(def)}
           textContentType="none"
           importantForAutofill="no"
+          autoComplete="off"
           accessibilityLabel={def.label}
+          accessibilityHint={wasSet ? 'Leave blank to keep the current one' : undefined}
         />
       )}
-      {onGenerate && (
+      {def.secret && wasSet && !value && !blank && current !== undefined && (
+        <Text selectable style={[styles.current, { color: t.text, backgroundColor: t.surface, borderColor: t.border }]} accessibilityLabel={`Current ${def.label.toLowerCase()}: ${current}`}>
+          {current || '(empty)'}
+        </Text>
+      )}
+      {(onGenerate || (def.secret && wasSet && !!secretName && def.options.length === 0 && def.kind !== FieldKind.Image)) && (
         <View style={styles.fieldActions}>
-          <Pressable testID={`generate-${def.id}`} accessibilityRole="button" onPress={onGenerate} hitSlop={6} style={styles.fieldAction}>
-            <Icon name="dice" size={16} color={t.accent} />
-            <Text style={{ color: t.accent, fontSize: 15, fontWeight: '600' }}>Make a strong one</Text>
-          </Pressable>
-          {!!value && (
+          {onGenerate && (
+            <Pressable testID={`generate-${def.id}`} accessibilityRole="button" onPress={onGenerate} hitSlop={6} style={styles.fieldAction}>
+              <Icon name="dice" size={16} color={t.accent} />
+              <Text style={{ color: t.accent, fontSize: 15, fontWeight: '600' }}>Make a strong one</Text>
+            </Pressable>
+          )}
+          {def.secret && wasSet && !value && !!secretName && (
+            <Pressable testID={`current-${def.id}`} accessibilityRole="button" onPress={showCurrent} hitSlop={6} style={styles.fieldAction}>
+              <Icon name={current !== undefined ? 'eyeOff' : 'eye'} size={16} color={t.muted} />
+              <Text style={{ color: t.muted, fontSize: 15 }}>{current !== undefined ? 'Hide current' : 'Show current'}</Text>
+            </Pressable>
+          )}
+          {!!value && onGenerate && (
             <Pressable accessibilityRole="button" onPress={() => setShown(!shown)} hitSlop={6} style={styles.fieldAction}>
               <Icon name={shown ? 'eyeOff' : 'eye'} size={16} color={t.muted} />
               <Text style={{ color: t.muted, fontSize: 15 }}>{shown ? 'Hide' : 'Show'}</Text>
@@ -432,11 +482,12 @@ const styles = StyleSheet.create({
   content: { padding: 16, gap: 6, paddingBottom: 48 },
   section: { fontSize: 13, marginTop: 12, marginBottom: 6 },
   input: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 12, fontSize: 16 },
-  fieldActions: { flexDirection: 'row', gap: 20, paddingTop: 8, paddingHorizontal: 2 },
+  fieldActions: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 20, paddingHorizontal: 2 },
+  current: { marginTop: 8, borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, fontFamily: 'monospace' },
   urlRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
-  fieldAction: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  fieldAction: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 },
   photo: { aspectRatio: 85.6 / 54, borderRadius: 10, borderWidth: 1, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  chip: { paddingHorizontal: 14, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth },
+  chip: { paddingHorizontal: 16, minHeight: 44, paddingVertical: 8, borderRadius: 22, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth },
 });
 
 /** A form's contents, compared to tell whether anything changed. Empty values count as unset. */
