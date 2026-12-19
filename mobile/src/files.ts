@@ -39,7 +39,7 @@ export function forget(uri: string | undefined): void {
 }
 
 /** What saving to the phone is called here: iOS keeps files in its Files app. */
-export const SAVE_TO_PHONE = Platform.OS === 'ios' ? 'Save to Files' : 'Save to this phone';
+export const SAVE_TO_PHONE = Platform.OS === 'ios' ? 'Save to Files' : 'Save to this device';
 
 /**
  * Saves a copy of a file Keylo made into a folder the person picks on the phone (Android's folder

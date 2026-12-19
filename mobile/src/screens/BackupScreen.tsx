@@ -6,7 +6,10 @@
 import { useNavigation } from '@react-navigation/native';
 import { backupPasswordProblem, type BackupPreview } from 'keylo-rn';
 import React, { useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
+
+import { FormScroll } from '../FormScroll';
+import { useDeviceWords } from '../deviceWords';
 
 import { cacheFile, forget, pickFile, SAVE_TO_PHONE, saveFile, shareFile } from '../files';
 import { authenticate, errorText, getVault, isLockedError } from '../keylo';
@@ -48,6 +51,9 @@ export default function BackupScreen() {
   useEffect(() => () => forget(madeUri.current), []);
   const problem = password ? backupPasswordProblem(password) : undefined;
   const mismatch = !!again && again !== password;
+  const words = useDeviceWords();
+  // Why Save and Share can't make a backup yet, in words, under the buttons.
+  const notReady = !password ? 'Pick a password first.' : problem ? problem : again !== password ? (again ? "The passwords don't match." : 'Type the password again.') : undefined;
 
   // Restoring one
   const [file, setFile] = useState<{ path: string; name: string; uri: string }>();
@@ -69,7 +75,7 @@ export default function BackupScreen() {
       if (to === 'phone') {
         const saved = await saveFile(b.uri, b.name);
         if (!saved) return;
-        showAlert('Backup saved', `${what}, saved as ${saved}. If you lose this phone, you lose that copy too: share one somewhere else as well. ${keep}`);
+        showAlert('Backup saved', `${what}, saved as ${saved}. If you lose this ${words.device}, you lose that copy too: share one somewhere else as well. ${keep}`);
       } else {
         await shareFile(b.uri, 'Save your Keylo backup');
         showAlert('Backup made', `${what}. Keep it somewhere other than this device. ${keep}`);
@@ -165,7 +171,7 @@ export default function BackupScreen() {
   const input = [styles.input, { color: t.text, backgroundColor: t.surface, borderColor: t.border }];
 
   return (
-    <ScrollView style={{ backgroundColor: 'transparent' }} contentInsetAdjustmentBehavior="automatic" automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+    <FormScroll contentContainerStyle={styles.content}>
       <Group footer={syncing ? 'Sync already keeps a copy on your computer. A backup is a second copy you control.' : "Your secrets are only on this device. If you lose it, a backup is how you get them back."}>
         <Row first label="Last backup" value={when(last)} />
       </Group>
@@ -173,15 +179,17 @@ export default function BackupScreen() {
       <View style={{ gap: 8 }}>
         <Text style={[styles.heading, { color: t.text }]}>Make a backup</Text>
         <Para small>Pick a password for the file. Keylo can't recover it, so write it down somewhere safe.</Para>
-        <TextInput testID="backup-password" style={input} value={password} onChangeText={setPassword} placeholder="Backup password" placeholderTextColor={t.muted}
+        <Text style={[styles.label, { color: t.muted }]} importantForAccessibility="no">Backup password</Text>
+        <TextInput testID="backup-password" accessibilityLabel="Backup password" style={input} value={password} onChangeText={setPassword} placeholder="Backup password" placeholderTextColor={t.muted}
           secureTextEntry autoCapitalize="none" autoCorrect={false} textContentType="newPassword" />
-        <TextInput testID="backup-again" style={input} value={again} onChangeText={setAgain} placeholder="Type it again" placeholderTextColor={t.muted}
+        <Text style={[styles.label, { color: t.muted }]} importantForAccessibility="no">Type it again</Text>
+        <TextInput testID="backup-again" accessibilityLabel="Type the backup password again" style={input} value={again} onChangeText={setAgain} placeholder="Type it again" placeholderTextColor={t.muted}
           secureTextEntry autoCapitalize="none" autoCorrect={false} textContentType="newPassword" />
         {(problem || mismatch) && <Para small danger>{problem ?? "The passwords don't match."}</Para>}
         <Button title={SAVE_TO_PHONE} icon="export" testID="backup-make" busy={making === 'phone'} onPress={() => void make('phone')}
-          style={!password || !!problem || again !== password ? { opacity: 0.5 } : undefined} />
+          disabled={!!notReady} />
         <Button title="Share" kind="secondary" icon="share" testID="backup-share" busy={making === 'share'} onPress={() => void make('share')}
-          style={!password || !!problem || again !== password ? { opacity: 0.5 } : undefined} />
+          disabled={!!notReady} disabledReason={problem || mismatch ? undefined : notReady} />
         {made && (
           <Group title="THE BACKUP YOU JUST MADE" footer="The same encrypted file, in another place. It opens with the password you picked.">
             <Row first icon="export" label={SAVE_TO_PHONE} sub={made.name} onPress={() => void deliver('phone', made)} testID="backup-made-save" />
@@ -198,10 +206,10 @@ export default function BackupScreen() {
         </Group>
         {file && !preview && (
           <>
-            <TextInput testID="restore-password" style={input} value={filePassword} onChangeText={setFilePassword} placeholder="The backup's password" placeholderTextColor={t.muted}
+            <TextInput testID="restore-password" accessibilityLabel="The backup's password" style={input} value={filePassword} onChangeText={setFilePassword} placeholder="The backup's password" placeholderTextColor={t.muted}
               secureTextEntry autoCapitalize="none" autoCorrect={false} onSubmitEditing={open} />
             {error && <Para small danger>{error}</Para>}
-            <Button title="Open" kind="secondary" busy={restoring} onPress={open} style={!filePassword ? { opacity: 0.5 } : undefined} />
+            <Button title="Open" kind="secondary" busy={restoring} onPress={open} disabled={!filePassword} disabledReason="Type the backup's password first." />
           </>
         )}
         {preview && (
@@ -212,7 +220,7 @@ export default function BackupScreen() {
               <Row label="Already on this device" value={String(preview.existing)} />
             </Group>
             <Button title={preview.existing === preview.secrets ? 'Nothing new to add' : `Add ${preview.secrets - preview.existing} missing`} busy={restoring}
-              onPress={() => preview.existing < preview.secrets && void restore(false)} style={preview.existing === preview.secrets ? { opacity: 0.5 } : undefined} />
+              onPress={() => void restore(false)} disabled={preview.existing >= preview.secrets} />
             {preview.existing > 0 && (
               <Button title={`Replace ${preview.existing} with the backup's`} kind="secondary" onPress={() =>
                 showAlert('Replace with the backup?', `${preview.existing === 1 ? '1 secret' : `${preview.existing} secrets`} on this device will be overwritten with the backup's versions.`, [
@@ -223,12 +231,13 @@ export default function BackupScreen() {
           </>
         )}
       </View>
-    </ScrollView>
+    </FormScroll>
   );
 }
 
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 28, paddingBottom: 48 },
   heading: { fontSize: 18, fontWeight: '700', marginHorizontal: 4 },
+  label: { fontSize: 13, fontWeight: '600', marginHorizontal: 4, marginTop: 4 },
   input: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 12, fontSize: 16 },
 });
