@@ -17,17 +17,19 @@ matches the current release.
 
 ## Secrets
 
+Guide: [Site and command rules](/docs/egress-and-command-rules/).
+
 ### `keylo list`
 
 ```
 keylo list [search...] [--category C] [--json]
 ```
 
-List secrets, best match first. Search matches name, website, username, notes and fields; case, spaces and punctuation don't matter, nicknames (amex, bofa) and small typos still find it (type:login, cat:dev, tag:1password narrow it)
+List secrets, best match first. Search matches name, website, username, notes and fields; case, spaces and punctuation don't matter, nicknames (amex, bofa) and small typos still find it (`type:login`, `cat:dev`, `tag:1password` narrow it).
 
 ### `keylo categories`
 
-List categories with counts
+List categories with counts.
 
 ### `keylo services`
 
@@ -35,7 +37,7 @@ List categories with counts
 keylo services [filter]
 ```
 
-List known services and their egress hosts (GitHub, Stripe, AWS…), for use with --service / --allow-service.
+List known services and the sites they use (GitHub, Stripe, AWS…), for use with `--service` / `--allow-service`.
 
 ### `keylo folder allow`
 
@@ -43,7 +45,7 @@ List known services and their egress hosts (GitHub, Stripe, AWS…), for use wit
 keylo folder allow PATH RULE... | --service ID... | --clear
 ```
 
-Egress allowlist for a whole folder: limits every secret in it (and its subfolders) to the listed sites. --service fills in a known service's hosts. 'keylo folder show PATH' prints what applies.
+Site rules for a whole folder: limits every secret in it (and its subfolders) to the listed sites. `--service` fills in a known service's hosts. `keylo folder show PATH` prints what applies.
 
 ### `keylo folder allow-command`
 
@@ -51,7 +53,15 @@ Egress allowlist for a whole folder: limits every secret in it (and its subfolde
 keylo folder allow-command PATH RULE... | --command-service ID... | --clear
 ```
 
-Command allowlist for a whole folder: limits every secret in it (and its subfolders) to the listed commands (run_with_secrets). --command-service fills in a known service's CLI. A floor its secrets can add to but not escape.
+Command rules for a whole folder: limits every secret in it (and its subfolders) to the listed commands (`run_with_secrets`). `--command-service` fills in a known service's CLI. A floor its secrets can add to but not escape.
+
+### `keylo folder show`
+
+```
+keylo folder show PATH
+```
+
+A folder's description, its own site and command rules, and the rules its secrets get from the folders above it.
 
 ### `keylo folder describe`
 
@@ -59,11 +69,11 @@ Command allowlist for a whole folder: limits every secret in it (and its subfold
 keylo folder describe PATH [TEXT] | --clear
 ```
 
-A short description of a folder (up to 280 characters), shown in the app and to agents: don't put secrets in it. Without TEXT, prints it
+A short description of a folder (up to 280 characters), shown in the app and to agents: don't put secrets in it. Without TEXT, prints it.
 
 ### `keylo types`
 
-List secret types and their fields
+List secret types and their fields.
 
 ### `keylo get`
 
@@ -71,15 +81,13 @@ List secret types and their fields
 keylo get NAME [--clip] [--out FILE] [--field F] [--both]
 ```
 
-Print the value (a typed secret's main field, or --field F)
-
-### `keylo get`
+Print the value (a typed secret's main field, or `--field F`).
 
 ```
 keylo get NAME NAME... --json
 ```
 
-Read several values with one approval (one prompt, not one each), printed as one JSON object keyed by the names as you gave them. Use name:field for a field and name@env for an environment
+Read several values with one approval (one prompt, not one each), printed as one JSON object keyed by the names as you gave them. Use `name:field` for a field and `name@env` for an environment.
 
 ### `keylo otp`
 
@@ -87,7 +95,7 @@ Read several values with one approval (one prompt, not one each), printed as one
 keylo otp NAME [--clip] | NAME --set | NAME --remove [--yes]
 ```
 
-A login's current two-factor code; --set stores its setup key; --remove deletes the code from the login and keeps everything else (set it up in your authenticator app first). With keep-codes-separate on, --set is refused for a login that has a password. An agent gets a code only if its key allows that login's code by name, and each use asks you
+A login's current two-factor code; `--set` stores its setup key; `--remove` deletes the code from the login and keeps everything else (set it up in your authenticator app first). With keep-codes-separate on, `--set` is refused for a login that has a password. An agent gets a code only if its key allows that login's code by name, and each use asks you.
 
 ### `keylo set`
 
@@ -95,15 +103,13 @@ A login's current two-factor code; --set stores its setup key; --remove deletes 
 keylo set NAME [--category C] [--username U] [--notes N] [--file FILE]
 ```
 
-Add or update (value is prompted, piped, or read from FILE)
-
-### `keylo set`
+Add or update (value is prompted, piped, or read from FILE).
 
 ```
 keylo set NAME --type T [--field F=V]... [--category C] [--notes N]
 ```
 
-Add a typed secret (the main secret field is prompted)
+Add a typed secret (the main secret field is prompted).
 
 ### `keylo edit`
 
@@ -117,15 +123,18 @@ keylo edit NAME [--rename NEW] [--category C] [--username U] [--notes N] [--fiel
 keylo set|edit NAME --allow RULE... | --allow-service ID... | --allow-clear
 ```
 
-Egress allowlist: limit where call_with_secrets may send the secret. RULE is host[/path] with optional methods, e.g. 'api.github.com', '*.github.com', 'GET,POST api.github.com/repos/'. --allow-service fills in a known service's hosts (see 'keylo services')
-
-### `keylo set|edit`
+Site rules: limit where `call_with_secrets` may send the secret. RULE is host[/path] with optional methods, e.g. `api.github.com`, `*.github.com`, `GET,POST api.github.com/repos/`. `--allow-service` fills in a known service's hosts (see `keylo services`).
 
 ```
 keylo set|edit NAME --allow-command RULE... | --command-service ID... | --allow-command-clear
 ```
 
-Command allowlist: limit which commands run_with_secrets may hand the secret to. RULE is a program name with optional leading args, e.g. 'aws', 'git push'. A limited secret only runs as a single command (no pipes or chaining), started directly rather than through a shell, by a program name on PATH. The program is pinned to where it resolved when you set the rule (a move asks you again), a copy planted ahead of it on PATH is refused, and options that make it run another program (git -c, ssh -o ProxyCommand, npm --script-shell…) are refused. --command-service fills in a known service's CLI (see 'keylo services')
+Command rules: limit which commands `run_with_secrets` may hand the secret to.
+
+- RULE is a program name with optional leading args, e.g. `aws`, `git push`.
+- A limited secret only runs as a single command (no pipes or chaining), started directly rather than through a shell, by a program name on PATH.
+- The program is pinned to where it resolved when you set the rule (a move asks you again), a copy planted ahead of it on PATH is refused, and options that make it run another program (`git -c`, `ssh -o ProxyCommand`, `npm --script-shell`…) are refused.
+- `--command-service` fills in a known service's CLI (see `keylo services`).
 
 ### `keylo mv`
 
@@ -133,15 +142,13 @@ Command allowlist: limit which commands run_with_secrets may hand the secret to.
 keylo mv FROM TO [--overwrite] [--dry-run]
 ```
 
-Move or rename a secret to a new full path (TO ending in '/' or naming a folder keeps its name). A FROM ending in '/' (or that is a folder) moves the folder and everything under it. Access-key grants, pins, the headless set, sandbox profiles and folder rules follow; refs outside Keylo (keylo: refs, fluxon.yaml) don't
-
-### `keylo mv`
+Move or rename a secret to a new full path (TO ending in `/` or naming a folder keeps its name). A FROM ending in `/` (or that is a folder) moves the folder and everything under it. Access-key grants, pins, the headless set, sandbox profiles and folder rules follow; refs outside Keylo (keylo: refs, fluxon.yaml) don't.
 
 ```
 keylo mv NAME... FOLDER/ [--overwrite] [--dry-run]
 ```
 
-Move several secrets into a folder. --dry-run lists the moves and the references they'd rewrite; --overwrite replaces a secret already at a new path
+Move several secrets into a folder. `--dry-run` lists the moves and the references they'd rewrite; `--overwrite` replaces a secret already at a new path.
 
 ### `keylo rm`
 
@@ -149,9 +156,11 @@ Move several secrets into a folder. --dry-run lists the moves and the references
 keylo rm NAME [--yes]
 ```
 
-Delete a secret
+Delete a secret.
 
 ## Tags
+
+Guide: [Organize your secrets](/docs/organize/).
 
 ### `keylo tag list`
 
@@ -159,7 +168,7 @@ Delete a secret
 keylo tag list [--json]
 ```
 
-Every tag with how many secrets have it (also: keylo tags). Find a tag's secrets with keylo list tag:NAME
+Every tag with how many secrets have it (also: keylo tags). Find a tag's secrets with `keylo list tag`:NAME.
 
 ### `keylo tag show`
 
@@ -167,7 +176,7 @@ Every tag with how many secrets have it (also: keylo tags). Find a tag's secrets
 keylo tag show NAME
 ```
 
-A secret's tags
+A secret's tags.
 
 ### `keylo tag add`
 
@@ -175,7 +184,7 @@ A secret's tags
 keylo tag add NAME TAG...
 ```
 
-Add tags to a secret. Tags ignore case (Work and work are one tag; the first spelling is kept). A secret has up to 16 tags of up to 40 characters, 256 bytes in all: they're stored together in one Windows Credential Manager attribute
+Add tags to a secret. Tags ignore case (Work and work are one tag; the first spelling is kept). A secret has up to 16 tags of up to 40 characters, 256 bytes in all: they're stored together in one Windows Credential Manager attribute.
 
 ### `keylo tag rm`
 
@@ -183,7 +192,7 @@ Add tags to a secret. Tags ignore case (Work and work are one tag; the first spe
 keylo tag rm NAME TAG...
 ```
 
-Remove tags from a secret
+Remove tags from a secret.
 
 ### `keylo tag add|rm`
 
@@ -191,7 +200,7 @@ Remove tags from a secret
 keylo tag add|rm TAG... --secret NAME... --category C...
 ```
 
-Add or remove tags on several secrets at once: each --secret, and every secret in each --category folder
+Add or remove tags on several secrets at once: each `--secret`, and every secret in each `--category` folder.
 
 ### `keylo tag set`
 
@@ -199,7 +208,7 @@ Add or remove tags on several secrets at once: each --secret, and every secret i
 keylo tag set NAME [TAG...]
 ```
 
-Replace a secret's tags (none: remove them all)
+Replace a secret's tags (none: remove them all).
 
 ### `keylo tag rename`
 
@@ -207,7 +216,7 @@ Replace a secret's tags (none: remove them all)
 keylo tag rename OLD NEW
 ```
 
-Rename a tag on every secret that has it (a secret that has both keeps one)
+Rename a tag on every secret that has it (a secret that has both keeps one).
 
 ### `keylo tag delete`
 
@@ -215,9 +224,11 @@ Rename a tag on every secret that has it (a secret that has both keeps one)
 keylo tag delete TAG [--yes]
 ```
 
-Remove a tag from every secret that has it. The secrets stay
+Remove a tag from every secret that has it. The secrets stay.
 
 ## Run a command
+
+Guide: [How agents use secrets](/docs/agents/).
 
 ### `keylo run`
 
@@ -225,21 +236,37 @@ Remove a tag from every secret that has it. The secrets stay
 keylo run --env VAR=NAME [--file VAR=NAME]... [--reveal] -- CMD [ARGS] | --check
 ```
 
-Run CMD with secrets as environment variables; --file writes one to a temp file and sets VAR to its path (use it for a file's contents, such as a PEM key or a service-account JSON: variables are inherited by every program CMD starts). Secret values are redacted from the output, as they are and base64-, hex-, URL- or JSON-encoded; --reveal shows them (warned and audited; never for an access key). --check confirms each value arrives without running anything. Started by an AI agent (or with no terminal), it asks for a fresh check instead of riding your unlock
+Run CMD with secrets as environment variables; `--file` writes one to a temp file and sets VAR to its path (use it for a file's contents, such as a PEM key or a service-account JSON: variables are inherited by every program CMD starts).
 
-NAME:FIELD maps one field (prod-db:password); NAME@ENV picks a per-environment link
+- Secret values are redacted from the output, as they are and base64-, hex-, URL- or JSON-encoded; `--reveal` shows them (warned and audited; never for an access key).
+- `--check` confirms each value arrives without running anything.
+- Started by an AI agent (or with no terminal), it asks for a fresh check instead of riding your unlock.
+
+`NAME:FIELD` maps one field (`prod-db:password`); `NAME@ENV` picks a per-environment link.
 
 ### `keylo shell`
+
+See [the Keylo shell guide](/docs/keylo-shell/) for what each protection does.
 
 ```
 keylo shell [--all | --secret S... --category C...] [--keep-env VAR...] [--no-scrub-env] [--no-shield-fs] [--no-isolate-fs] [--share PATH...] [--no-isolate-net] [--allow-host HOST...] [--profile NAME] [--save-profile NAME] [-- CMD [ARGS]]
 ```
 
-Run CMD (an agent, a build) as a sandboxed, use-only principal: a scoped ephemeral key in a sealed context that can't ride your unlock — use the listed secrets through the broker, never reveal/change them, can't lift the seal. Ambient credential env vars are stripped (--keep-env/--no-scrub-env); cloud CLIs see no ambient logins (--no-shield-fs); --isolate-fs hides your credential dirs via a kernel sandbox (bubblewrap on Linux, sandbox-exec on macOS; on Windows an AppContainer, opt-in with --isolate-fs, a preview that refuses AI agents, shells and PowerShell, which can't run inside yet); write protection keeps your shell startup files, agent settings and hooks, git hooks and config, PATH folders and Keylo's own files read-only (on even with --no-isolate-fs; a change it can't block is undone when the sandbox ends); --share PATH un-hides a path or lets the sandbox write it; the network is limited to the secrets' egress hosts plus --allow-host and a known agent's own API (a kernel boundary on Linux via bubblewrap, macOS via sandbox-exec and Windows with --isolate-fs via the AppContainer; otherwise a cooperative proxy on Windows). Both are ON by default (on Windows, file isolation needs --isolate-fs): --no-isolate-fs / --no-isolate-net turn one off (reported in red and audited); --isolate-fs / --isolate-net make a missing backend an error.
+Run CMD (an agent, a build) in a sandbox, with its own short-lived key that can use the listed secrets but never show or change them, and that never rides your unlock.
 
---save-profile NAME keeps these settings; --profile NAME (or a plain keylo shell in that folder) starts them again, running claude unless a command was saved
+- Its environment is cleaned of credentials such as cloud tokens (`--keep-env VAR` keeps one; `--no-scrub-env` keeps them all), and cloud tools see none of your logins (`--no-shield-fs`).
+- File isolation hides your credential folders (bubblewrap on Linux, sandbox-exec on macOS; on Windows an AppContainer, a preview you turn on with `--isolate-fs`, which can't run AI agents, shells or PowerShell yet).
+- Your shell startup files, agent settings and hooks, git hooks and config, PATH folders and Keylo's own files stay read-only, even with `--no-isolate-fs`; a change it can't block is undone when the sandbox ends.
+- `--share PATH` shows a hidden path, or lets the sandbox write to it.
+- Network isolation allows only the sites in the secrets' rules, `--allow-host` and a known agent's own API (enforced by the kernel on Linux, macOS, and Windows with `--isolate-fs`; otherwise a proxy a program can get around).
+- Both are on by default (on Windows, file isolation needs `--isolate-fs`).
+- `--no-isolate-fs` and `--no-isolate-net` turn one off, shown in red and logged; `--isolate-fs` and `--isolate-net` make a missing sandbox an error.
+
+`--save-profile NAME` keeps these settings; `--profile NAME` (or a plain `keylo shell` in that folder) starts them again, running claude unless a command was saved.
 
 ## Two-factor
+
+Guide: [One-time codes](/docs/one-time-codes/).
 
 ### `keylo mfa setup`
 
@@ -247,9 +274,11 @@ Run CMD (an agent, a build) as a sandboxed, use-only principal: a scoped ephemer
 keylo mfa setup NAME --provider aws
 ```
 
-Provision a login's one-time code via a provider (AWS IAM creates + enables an MFA device)
+Provision a login's one-time code via a provider (AWS IAM creates + enables an MFA device).
 
 ## Linked vaults
+
+Guide: [Linked vaults](/docs/linked-vaults/).
 
 ### `keylo link`
 
@@ -257,23 +286,19 @@ Provision a login's one-time code via a provider (AWS IAM creates + enables an M
 keylo link NAME --item ITEM [--provider ID] [--vault V] [--account A] [--field F] [--category C]
 ```
 
-Link to an item in another vault (read live, never copied). ID: 1password (default), bitwarden, aws, azure, gcp, vault (HashiCorp Vault) or doppler
-
-### `keylo link`
+Link to an item in another vault (read live, never copied). ID: 1password (default), bitwarden, aws, azure, gcp, vault (HashiCorp Vault) or doppler.
 
 ```
 keylo link --search QUERY [--provider ID] [--account A]
 ```
 
-Find items to link. Where to look comes from the provider settings, or from options for this search: aws --profile P --region R, azure --vault-name V, gcp --project P, vault --address URL --mount M, doppler --project P --config C
-
-### `keylo link`
+Find items to link. Where to look comes from the provider settings, or from options for this search: aws `--profile P` `--region R`, azure `--vault-name V`, gcp `--project P`, vault `--address URL` `--mount M`, doppler `--project P` `--config C`.
 
 ```
 keylo link NAME --provider aws|doppler --item SECRET --environment ENV [--env-name ENV=OTHER-NAME]...
 ```
 
-Link per environment: NAME@dev, NAME@prod… each from its own AWS account or Doppler config
+Link per environment: `NAME@dev`, `NAME@prod`… each from its own AWS account or Doppler config.
 
 ### `keylo push`
 
@@ -281,7 +306,7 @@ Link per environment: NAME@dev, NAME@prod… each from its own AWS account or Do
 keylo push PROVIDER [NAME...] [--category C] [--all] [--yes]
 ```
 
-Copy secrets into another vault (any provider above)
+Copy secrets into another vault (any provider above).
 
 ### `keylo provider`
 
@@ -289,7 +314,7 @@ Copy secrets into another vault (any provider above)
 keylo provider list | status ID | set ID KEY VALUE
 ```
 
-Inspect and configure providers
+Inspect and configure providers.
 
 ### `keylo provider env`
 
@@ -297,13 +322,15 @@ Inspect and configure providers
 keylo provider env aws|doppler [list | set ENV A B [--ask|--no-ask] | remove ENV | default ENV]
 ```
 
-Environments (dev, uat, prod…) for per-environment links. A and B: for aws a profile and region, for doppler a config and project (blank: the environment's name and the project setting)
+Environments (dev, uat, prod…) for per-environment links. A and B: for aws a profile and region, for doppler a config and project (blank: the environment's name and the project setting).
 
 ## Access keys
 
+Guide: [Access keys](/docs/access-keys/).
+
 ### `keylo keys`
 
-List access keys (let tools use secrets without your identity check)
+List access keys (let tools use secrets without your identity check).
 
 ### `keylo keys create`
 
@@ -311,7 +338,7 @@ List access keys (let tools use secrets without your identity check)
 keylo keys create NAME [--all | --category C... --secret S...] [--expires-days N] [--changes allow|ask|block] [--add-to-claude]
 ```
 
-Create an access key with a chosen scope. --changes sets what happens when an agent calls an API with any method but GET or HEAD: allow it (the default), ask you each time, showing the whole request, or block it (read-only)
+Create an access key with a chosen scope. `--changes` sets what happens when an agent calls an API with any method but GET or HEAD: allow it (the default), ask you each time, showing the whole request, or block it (read-only).
 
 ### `keylo keys changes`
 
@@ -319,7 +346,7 @@ Create an access key with a chosen scope. --changes sets what happens when an ag
 keylo keys changes NAME allow|ask|block
 ```
 
-Change what a key does with API calls that change something
+Change what a key does with API calls that change something.
 
 ### `keylo keys revoke`
 
@@ -327,9 +354,11 @@ Change what a key does with API calls that change something
 keylo keys revoke NAME
 ```
 
-Revoke an access key
+Revoke an access key.
 
 ## Apps keylo starts
+
+Guide: [Start apps with secrets](/docs/launch-apps/).
 
 ### `keylo apps`
 
@@ -337,7 +366,7 @@ Revoke an access key
 keylo apps [--json]
 ```
 
-List the apps Keylo starts with access to chosen secrets
+List the apps Keylo starts with access to chosen secrets.
 
 ### `keylo apps installed`
 
@@ -345,7 +374,7 @@ List the apps Keylo starts with access to chosen secrets
 keylo apps installed [FILTER] [--json]
 ```
 
-The apps installed on this computer, from the system's own list (Start menu and installed programs on Windows, Applications on macOS, desktop entries on Linux)
+The apps installed on this computer, from the system's own list (Start menu and installed programs on Windows, Applications on macOS, desktop entries on Linux).
 
 ### `keylo apps add`
 
@@ -353,7 +382,7 @@ The apps installed on this computer, from the system's own list (Start menu and 
 keylo apps add NAME --program PATH|APP [--all | --secret S... --category C...] [--changes allow|ask|block] [--allow-commands] [--shortcuts]
 ```
 
-Add an app: its program (a path, or the name of an installed app) is pinned by a fingerprint of the file. --allow-commands adds it to the command rules of its secrets that leave it out (otherwise it can't read those itself). --shortcuts changes its shortcuts to start it through Keylo
+Add an app: its program (a path, or the name of an installed app) is pinned by a fingerprint of the file. `--allow-commands` adds it to the command rules of its secrets that leave it out (otherwise it can't read those itself). `--shortcuts` changes its shortcuts to start it through Keylo.
 
 ### `keylo apps set`
 
@@ -361,7 +390,7 @@ Add an app: its program (a path, or the name of an installed app) is pinned by a
 keylo apps set NAME [--program PATH|APP] [--rename NEW] [--all | --secret S... --category C...] [--changes allow|ask|block] [--allow-commands]
 ```
 
-Change an app. Giving any of --all, --secret or --category replaces what it may use
+Change an app. Giving any of `--all`, `--secret` or `--category` replaces what it may use.
 
 ### `keylo apps shortcuts`
 
@@ -369,7 +398,7 @@ Change an app. Giving any of --all, --secret or --category replaces what it may 
 keylo apps shortcuts NAME [--rewrite | --restore]
 ```
 
-List the shortcuts that start an app; --rewrite starts them through Keylo (same icon and folder), --restore puts them back
+List the shortcuts that start an app; `--rewrite` starts them through Keylo (same icon and folder), `--restore` puts them back.
 
 ### `keylo apps approve`
 
@@ -377,7 +406,7 @@ List the shortcuts that start an app; --rewrite starts them through Keylo (same 
 keylo apps approve NAME
 ```
 
-Approve a new version of an app's program (after an update) without starting it
+Approve a new version of an app's program (after an update) without starting it.
 
 ### `keylo apps remove`
 
@@ -385,7 +414,7 @@ Approve a new version of an app's program (after an update) without starting it
 keylo apps remove NAME
 ```
 
-Remove an app: its shortcuts are put back, and a run in progress loses access
+Remove an app: its shortcuts are put back, and a run in progress loses access.
 
 ### `keylo launch`
 
@@ -393,7 +422,11 @@ Remove an app: its shortcuts are put back, and a run in progress loses access
 keylo launch NAME [-- ARGS]
 ```
 
-Start an app with a key for this run only (asks your identity check first; a changed program asks you to approve the new version). Starting it from the Keylo app doesn't ask: the click is your approval. The app reads values with keylo get / keylo otp, hands them to programs with keylo run and calls APIs with keylo call, without asking while Keylo is unlocked; once Keylo locks, the next one asks you to unlock. The key ends when the app closes
+Start an app with a key for this run only (asks your identity check first; a changed program asks you to approve the new version).
+
+- Starting it from the Keylo app doesn't ask: the click is your approval.
+- The app reads values with `keylo get` / `keylo otp`, hands them to programs with `keylo run` and calls APIs with `keylo call`, without asking while Keylo is unlocked; once Keylo locks, the next one asks you to unlock.
+- The key ends when the app closes.
 
 ### `keylo call`
 
@@ -401,9 +434,11 @@ Start an app with a key for this run only (asks your identity check first; a cha
 keylo call [METHOD] URL --auth SECRET [--scheme bearer|basic|header|query] [--auth-name NAME] [--username U] [--header 'Name: value']... [--query K=V]... [--use PLACEHOLDER=SECRET]... [--body TEXT|JSON] [--reason TEXT]
 ```
 
-Call an API with a secret Keylo adds (an app it started, or another holder of an access key). The caller never sees the secret; egress allowlists, the key's change setting and approvals apply, as for call_with_secrets
+Call an API with a secret Keylo adds (an app it started, or another holder of an access key). The caller never sees the secret; egress allowlists, the key's change setting and approvals apply, as for `call_with_secrets`.
 
 ## Backup
+
+Guide: [Import, export and backup](/docs/import-export-backup/).
 
 ### `keylo backup`
 
@@ -411,7 +446,7 @@ Call an API with a secret Keylo adds (an app it started, or another holder of an
 keylo backup FILE [--force] [--password-stdin]
 ```
 
-Encrypted, password-protected backup of everything
+Encrypted, password-protected backup of everything.
 
 ### `keylo restore`
 
@@ -419,7 +454,7 @@ Encrypted, password-protected backup of everything
 keylo restore FILE [--overwrite] [--dry-run] [--password-stdin]
 ```
 
-Restore a backup (existing secrets skipped unless --overwrite)
+Restore a backup (existing secrets skipped unless `--overwrite`).
 
 ### `keylo recover`
 
@@ -427,11 +462,13 @@ Restore a backup (existing secrets skipped unless --overwrite)
 keylo recover [--new-vault [--yes]]
 ```
 
-When the vault is missing, damaged or its key is gone: what happened and the ways back. --new-vault starts a new, empty vault and keeps the old file aside (never deleted); then 'keylo sync' or 'keylo restore FILE' brings your secrets back
+When the vault is missing, damaged or its key is gone: what happened and the ways back. `--new-vault` starts a new, empty vault and keeps the old file aside (never deleted); then `keylo sync` or `keylo restore FILE` brings your secrets back.
 
 Bulk import and plain-text export live in the Keylo app (behind its identity check), not the CLI.
 
 ## Sync
+
+Guide: [Sync](/docs/sync/).
 
 ### `keylo sync`
 
@@ -439,7 +476,25 @@ Bulk import and plain-text export live in the Keylo app (behind its identity che
 keylo sync [status | code]
 ```
 
-Sync now with your other devices (a shared folder; see status)
+Sync now with your other devices (a shared folder; see status).
+
+```
+keylo sync rename NAME | leave
+```
+
+Rename this device, or stop syncing on it.
+
+```
+keylo sync --delete-missing [--yes N]
+```
+
+Review secrets deleted here that sync holds back, then delete them everywhere.
+
+```
+keylo sync --restore-missing
+```
+
+Bring back secrets deleted here that aren't synced, from the sync folder.
 
 ### `keylo sync create`
 
@@ -447,7 +502,7 @@ Sync now with your other devices (a shared folder; see status)
 keylo sync create FOLDER [--name N]
 ```
 
-Start syncing: a new vault in a folder your devices share
+Start syncing: a new vault in a folder your devices share.
 
 ### `keylo sync join`
 
@@ -455,11 +510,11 @@ Start syncing: a new vault in a folder your devices share
 keylo sync join FOLDER [--name N]
 ```
 
-Join from another device (asks for the code), then wait for approval
+Join from another device (asks for the code), then wait for approval.
 
 ### `keylo sync code`
 
-Make a one-time join code for a new device (works for 24 hours)
+Make a one-time join code for a new device (works for 24 hours).
 
 ### `keylo sync approve`
 
@@ -467,7 +522,7 @@ Make a one-time join code for a new device (works for 24 hours)
 keylo sync approve [DEVICE]
 ```
 
-Approve a device that asked to join (your identity check)
+Approve a device that asked to join (your identity check).
 
 ### `keylo sync remove`
 
@@ -475,37 +530,15 @@ Approve a device that asked to join (your identity check)
 keylo sync remove DEVICE
 ```
 
-Remove a device, or turn one down; the others switch to a new key (your identity check)
-
-### `keylo sync`
-
-```
-keylo sync rename NAME | leave
-```
-
-Rename this device, or stop syncing on it
+Remove a device, or turn one down; the others switch to a new key (your identity check).
 
 ### `keylo sync backup-password`
 
-Show the password for the copies sync saves before deleting secrets; it changes when a device is removed (your identity check)
-
-### `keylo sync`
-
-```
-keylo sync --delete-missing [--yes N]
-```
-
-Review secrets deleted here that sync holds back, then delete them everywhere
-
-### `keylo sync`
-
-```
-keylo sync --restore-missing
-```
-
-Bring back secrets deleted here that aren't synced, from the sync folder
+Show the password for the copies sync saves before deleting secrets; it changes when a device is removed (your identity check).
 
 ## Browser
+
+Guide: [The browser extension](/docs/browser-extension/).
 
 ### `keylo browser`
 
@@ -513,7 +546,7 @@ Bring back secrets deleted here that aren't synced, from the sync folder
 keylo browser [status]
 ```
 
-Which browsers can start keylo for the Keylo extension, and which are linked
+Which browsers can start keylo for the Keylo extension, and which are linked.
 
 ### `keylo browser connect`
 
@@ -521,7 +554,7 @@ Which browsers can start keylo for the Keylo extension, and which are linked
 keylo browser connect [BROWSER...]
 ```
 
-Register keylo with browsers (chrome, edge, brave, chromium, firefox; default: every one installed). The Keylo app does this when it starts
+Register keylo with browsers (chrome, edge, brave, chromium, firefox; default: every one installed). The Keylo app does this when it starts.
 
 ### `keylo browser disconnect`
 
@@ -529,9 +562,11 @@ Register keylo with browsers (chrome, edge, brave, chromium, firefox; default: e
 keylo browser disconnect [BROWSER...]
 ```
 
-Remove it from browsers (default: all). Unlink a browser in the app: Settings > Browser
+Remove it from browsers (default: all). Unlink a browser in the app: Settings > Browser.
 
 ## Headless and SSH
+
+Guide: [Servers, WSL and containers](/docs/servers-and-containers/).
 
 ### `keylo headless`
 
@@ -539,7 +574,7 @@ Remove it from browsers (default: all). Unlink a browser in the app: Settings > 
 keylo headless [status]
 ```
 
-Secrets chosen for headless/SSH use, and whether each is current
+Secrets chosen for headless/SSH use, and whether each is current.
 
 ### `keylo headless add`
 
@@ -547,7 +582,7 @@ Secrets chosen for headless/SSH use, and whether each is current
 keylo headless add NAME... [--sync]
 ```
 
-Choose secrets, or folders (ending in '/': every secret in them), to publish to the headless vault (--sync: auto-update)
+Choose secrets, or folders (ending in `/`: every secret in them), to publish to the headless vault (`--sync`: auto-update).
 
 ### `keylo headless remove`
 
@@ -555,7 +590,7 @@ Choose secrets, or folders (ending in '/': every secret in them), to publish to 
 keylo headless remove NAME...
 ```
 
-Drop secrets from the headless set
+Drop secrets from the headless set.
 
 ### `keylo headless sync`
 
@@ -563,7 +598,7 @@ Drop secrets from the headless set
 keylo headless sync NAME [--off]
 ```
 
-Turn keep-in-sync on (or off) for a chosen secret
+Turn keep-in-sync on (or off) for a chosen secret.
 
 ### `keylo headless publish`
 
@@ -571,9 +606,15 @@ Turn keep-in-sync on (or off) for a chosen secret
 keylo headless publish [--to FOLDER | --ssh HOST [--port N] [--dir DIR] | --local] [--passphrase-file FILE] [--new-passphrase]
 ```
 
-Write the chosen secrets into the headless vault (asks a passphrase). --to writes it into a folder another machine reads (WSL, a container's mount); --ssh sends it to a server with your SSH keys (into ~/.local/share/Keylo, or --dir); either is remembered. --local goes back to this machine. --passphrase-file reads the passphrase from a file, for scripts; --new-passphrase replaces the vault with one under a new passphrase
+Write the chosen secrets into the headless vault (asks a passphrase).
+
+- `--to` writes it into a folder another machine reads (WSL, a container's mount); `--ssh` sends it to a server with your SSH keys (into ~/.local/share/Keylo, or `--dir`); either is remembered.
+- `--local` goes back to this machine.
+- `--passphrase-file` reads the passphrase from a file, for scripts; `--new-passphrase` replaces the vault with one under a new passphrase.
 
 ## Signed policy
+
+Guide: [Signed policy](/docs/security/signed-policy/).
 
 ### `keylo policy`
 
@@ -581,7 +622,7 @@ Write the chosen secrets into the headless vault (asks a passphrase). --to write
 keylo policy [status] [--json]
 ```
 
-What protects Keylo's settings, and any changed outside Keylo (those have no effect until approved)
+What protects Keylo's settings, and any changed outside Keylo (those have no effect until approved).
 
 ### `keylo policy review`
 
@@ -589,7 +630,7 @@ What protects Keylo's settings, and any changed outside Keylo (those have no eff
 keylo policy review DOCUMENT|SECRET
 ```
 
-Show an outside change: a diff for a settings file, the stored rules for a secret
+Show an outside change: a diff for a settings file, the stored rules for a secret.
 
 ### `keylo policy accept`
 
@@ -597,7 +638,7 @@ Show an outside change: a diff for a settings file, the stored rules for a secre
 keylo policy accept DOCUMENT|SECRET
 ```
 
-Approve an outside change (your identity check) so it takes effect
+Approve an outside change (your identity check) so it takes effect.
 
 ### `keylo policy discard`
 
@@ -605,7 +646,7 @@ Approve an outside change (your identity check) so it takes effect
 keylo policy discard DOCUMENT
 ```
 
-Drop an outside change and go back to the last approved version
+Drop an outside change and go back to the last approved version.
 
 ### `keylo policy protect`
 
@@ -613,7 +654,7 @@ Drop an outside change and go back to the last approved version
 keylo policy protect [--force]
 ```
 
-Sign Keylo's settings with your approval (your identity check)
+Sign Keylo's settings with your approval (your identity check).
 
 ### `keylo policy off`
 
@@ -621,13 +662,13 @@ Sign Keylo's settings with your approval (your identity check)
 keylo policy off [--yes]
 ```
 
-Turn settings protection off (your identity check); deleting its files or key doesn't
+Turn settings protection off (your identity check); deleting its files or key doesn't.
 
 ## Vault and session
 
 ### `keylo unlock | lock | status | version`
 
-Unlock or lock the vault, show status, print the version
+Unlock or lock the vault, show status, print the version.
 
 ### `keylo audit`
 
@@ -635,47 +676,37 @@ Unlock or lock the vault, show status, print the version
 keylo audit [--verbose] [--json]
 ```
 
-Security score: 0-100, with what helps and what to fix
-
-### `keylo audit`
+Security score: 0-100, with what helps and what to fix.
 
 ```
 keylo audit --log [--changes | --uses] [--devices] [--limit N] [--json]
 ```
 
-The audit log: every use of a secret and every change to the vault (add, edit, delete, import, folders, rules, access keys, settings, sync), newest last. Names only, never values. --devices adds your other synced devices' activity, as the last sync read it, each marked with its device
-
-### `keylo audit`
+The audit log: every use of a secret and every change to the vault (add, edit, delete, import, folders, rules, access keys, settings, sync), newest last. Names only, never values. `--devices` adds your other synced devices' activity, as the last sync read it, each marked with its device.
 
 ```
 keylo audit --verify [--json]
 ```
 
-Check that the audit log wasn't changed outside Keylo: each entry is sealed into a chain, so a changed, removed, reordered or added entry shows. Same as 'keylo log verify'
-
-### `keylo audit`
+Check that the audit log wasn't changed outside Keylo: each entry is sealed into a chain, so a changed, removed, reordered or added entry shows. Same as `keylo log verify`.
 
 ```
 keylo audit --readers [--secret NAME] [--days N] [--json]
 ```
 
-Which of your synced devices read secrets (or NAME) in the last N days (default 30), most reads first. Other devices' reads come from the activity they shared
-
-### `keylo audit`
+Which of your synced devices read secrets (or NAME) in the last N days (default 30), most reads first. Other devices' reads come from the activity they shared.
 
 ```
 keylo audit --alerts [--json]
 ```
 
-Bursts of reads, and reads at hours a device doesn't usually use, on your other synced devices this week
-
-### `keylo audit`
+Bursts of reads, and reads at hours a device doesn't usually use, on your other synced devices this week.
 
 ```
 keylo audit --explain TOPIC
 ```
 
-Read a help topic (overview, at-rest, presence-gate, agent-access, command-isolation, exposure, attack-vectors)
+Read a help topic (overview, at-rest, presence-gate, agent-access, command-isolation, exposure, attack-vectors).
 
 ### `keylo passphrase`
 
@@ -683,7 +714,7 @@ Read a help topic (overview, at-rest, presence-gate, agent-access, command-isola
 keylo passphrase set | change | remove
 ```
 
-Master passphrase for the vault, on top of your OS account (needed on a copied disk). Set and change also replace the vault key, and turn off Windows Hello / Touch ID unlock until you set it up again
+Master passphrase for the vault, on top of your OS account (needed on a copied disk). Set and change also replace the vault key, and turn off Windows Hello / Touch ID unlock until you set it up again.
 
 ### `keylo config`
 
@@ -691,7 +722,16 @@ Master passphrase for the vault, on top of your OS account (needed on a copied d
 keylo config hello session|always|never | session-minutes N | change-window-minutes N | app-read-minutes N | program-read-minutes N | clipboard-seconds N | audit-days N|forever | shortcut-start ask|no-ask | keep-codes-separate on|off
 ```
 
-Change settings. change-window-minutes: after you approve a change to a secret with your identity check, more changes to secrets go through without asking for N minutes (default 1, 0 asks every time). app-read-minutes: when an app you started from Keylo has to ask before it reads a secret (the Keylo app isn't running), approving one read lets that app read its own secrets without asking for N minutes, while Keylo stays unlocked (default 5, 0 asks every time). program-read-minutes: after you approve a program that wasn't started from Keylo, the same running program can use the same secrets without asking for N minutes, while Keylo stays unlocked (0 to 15, default 0: every use asks). Never for AI agents, shells, 2FA codes or "always ask" environments. Another program running as you could pose as the approved one in that time, so starting the app from Keylo is safer. shortcut-start: whether an app's shortcuts start it without asking while Keylo is unlocked and the Keylo app is open (default ask; with no-ask, any program on this computer could start your apps that way). keep-codes-separate: refuse to save a 2FA code in a login that has a password, everywhere (the app, phone, keylo and imports, which leave the code out and say so); codes already saved stay, and Doctor in the Keylo app lists the important ones (default off; on in the Paranoid profile). Changes to allowlists, access keys and settings always ask
+Change settings.
+
+- `change-window-minutes`: after you approve a change to a secret with your identity check, more changes to secrets go through without asking for N minutes (default 1, 0 asks every time).
+- `app-read-minutes`: when an app you started from Keylo has to ask before it reads a secret (the Keylo app isn't running), approving one read lets that app read its own secrets without asking for N minutes, while Keylo stays unlocked (default 5, 0 asks every time).
+- `program-read-minutes`: after you approve a program that wasn't started from Keylo, the same running program can use the same secrets without asking for N minutes, while Keylo stays unlocked (0 to 15, default 0: every use asks).
+- Never for AI agents, shells, 2FA codes or "always ask" environments.
+- Another program running as you could pose as the approved one in that time, so starting the app from Keylo is safer.
+- `shortcut-start`: whether an app's shortcuts start it without asking while Keylo is unlocked and the Keylo app is open (default ask; with no-ask, any program on this computer could start your apps that way).
+- `keep-codes-separate`: refuse to save a 2FA code in a login that has a password, everywhere (the app, phone, keylo and imports, which leave the code out and say so); codes already saved stay, and Doctor in the Keylo app lists the important ones (default off; on in the Paranoid profile).
+- Changes to allowlists, access keys and settings always ask.
 
 ### `keylo update`
 
@@ -699,7 +739,7 @@ Change settings. change-window-minutes: after you approve a change to a secret w
 keylo update [--check] [--yes]
 ```
 
-Check for a newer Keylo and install it
+Check for a newer Keylo and install it.
 
 ### `keylo log`
 
@@ -707,7 +747,7 @@ Check for a newer Keylo and install it
 keylo log [--lines N] [--level error|warn|info] [--follow] [--json] | --path | --clear
 ```
 
-Keylo's diagnostic log: recent errors and warnings from the app, this command and the MCP servers (never secret values). --follow keeps printing new entries
+Keylo's diagnostic log: recent errors and warnings from the app, this command and the MCP servers (never secret values). `--follow` keeps printing new entries.
 
 ### `keylo log verify`
 
@@ -715,13 +755,13 @@ Keylo's diagnostic log: recent errors and warnings from the app, this command an
 keylo log verify [--json]
 ```
 
-Check the audit log's seals: that no entry was changed, removed, reordered or added outside Keylo since it started sealing them (exit code 1 if one was)
+Check the audit log's seals: that no entry was changed, removed, reordered or added outside Keylo since it started sealing them (exit code 1 if one was).
 
 ### `keylo mcp`
 
-The MCP server for AI agents
+The MCP server for AI agents.
 
 ### `keylo feedback`
 
-Where to report a problem, suggest an idea, ask a question or email us, with links that fill in your Keylo version and system
+Where to report a problem, suggest an idea, ask a question or email us, with links that fill in your Keylo version and system.
 
