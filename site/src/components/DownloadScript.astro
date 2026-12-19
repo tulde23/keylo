@@ -1,7 +1,8 @@
 ---
-// The hero's main button offers the visitor's own platform. Download links are plain links to
-// keylo.dev/download/<os>, which redirects to the newest release's file (public/_redirects), so
-// nothing is fetched from GitHub's API.
+// The landing page's download buttons offer the visitor's own platform, and the browser button
+// its own browser's store. Download links are plain links to keylo.dev/download/<os>, which
+// redirects to the newest release's file (public/_redirects), so nothing is fetched from GitHub's
+// API. Also: the header menu, the code samples' Copy buttons, and the diagrams' scroll cue.
 ---
 <script>
   // The hero's main button offers the visitor's own platform (it says Windows until we know).
@@ -14,16 +15,132 @@
     : 'windows';
   const LABEL: Record<string, string> = {
     windows: 'Download for Windows', macos: 'Download for macOS', linux: 'Download for Linux',
-    ios: 'Get the iOS beta', android: 'Get it on Google Play',
+    ios: 'Get the iPhone beta', android: 'Get it on Google Play',
   };
+  // An ARM64 Linux browser says so ("aarch64"): give it the ARM64 package.
+  const linuxArm = os === 'linux' && /aarch64|arm64/i.test(ua);
   const main = document.querySelector<HTMLAnchorElement>('a[data-detect]');
   const match = document.querySelector<HTMLAnchorElement>(`.platforms a[data-os="${os}"]`);
   if (main && match && os !== 'windows') {
-    // An ARM64 Linux browser says so ("aarch64"): give it the ARM64 package.
-    main.href = os === 'linux' && /aarch64|arm64/i.test(ua) ? '/download/linux-arm64' : match.href;
+    main.href = linuxArm ? '/download/linux-arm64' : match.href;
     main.querySelector('svg')?.replaceWith(match.querySelector('svg')!.cloneNode(true));
     main.querySelector('svg')?.setAttribute('width', '18');
     main.querySelector('svg')?.setAttribute('height', '18');
     main.querySelector('span')!.textContent = LABEL[os];
   }
+
+  // The download section's buttons: the visitor's platform first, and the main one.
+  const buttons = document.querySelector<HTMLElement>('.dl-btns');
+  const mine = buttons?.querySelector<HTMLAnchorElement>(`a[data-os="${os}"]`);
+  if (buttons && mine) {
+    for (const a of buttons.querySelectorAll('a')) a.classList.replace('primary', 'ghost');
+    mine.classList.replace('ghost', 'primary');
+    buttons.prepend(mine);
+    if (linuxArm) mine.href = '/download/linux-arm64';
+  }
+
+  // What the computer needs, said before the download: the Mac app is for Apple silicon only, and
+  // there's no Windows on ARM build. Chromium browsers tell us the chip; Safari and Firefox don't.
+  const req = document.querySelector<HTMLElement>('[data-req]');
+  const say = (text: string) => {
+    if (!req) return;
+    req.textContent = text;
+    req.hidden = false;
+  };
+  if (os === 'macos') say('Needs a Mac with Apple silicon (M1 or later).');
+  type Hints = { platform?: string; getHighEntropyValues?: (h: string[]) => Promise<{ architecture?: string }> };
+  const hints = (navigator as Navigator & { userAgentData?: Hints }).userAgentData;
+  hints?.getHighEntropyValues?.(['architecture'])
+    .then(({ architecture }) => {
+      // Only when the hints agree on the system, so a changed user agent doesn't mislead it.
+      if (os === 'macos' && hints.platform === 'macOS' && architecture === 'x86') {
+        say("This looks like an Intel Mac. Keylo needs a Mac with Apple silicon (M1 or later), so it won't run here.");
+      }
+      if (os === 'windows' && hints.platform === 'Windows' && architecture === 'arm') {
+        say("This is the x64 version. There's no build for Windows on ARM yet.");
+      }
+    })
+    .catch(() => {});
+
+  // The browser button: straight to the store for the visitor's browser, where there is one.
+  const browserLink = document.querySelector<HTMLAnchorElement>('a[data-browser-link]');
+  const desktop = os === 'windows' || os === 'macos' || os === 'linux';
+  if (browserLink && desktop) {
+    const brave = 'brave' in navigator;
+    const browser = /Edg\//.test(ua) ? 'edge'
+      : /Firefox\//.test(ua) ? 'firefox'
+      : /OPR\/|Opera|Vivaldi/.test(ua) ? ''
+      : /Chrome\//.test(ua) ? 'chrome'
+      : /Safari\//.test(ua) ? 'safari'
+      : '';
+    const NAME: Record<string, string> = { chrome: brave ? 'Brave' : 'Chrome', firefox: 'Firefox', edge: 'Edge', safari: 'Safari' };
+    const href = browser ? browserLink.dataset[browser] : undefined;
+    if (href) {
+      browserLink.href = href;
+      browserLink.querySelector('span')!.textContent = `Keylo for ${NAME[browser]}`;
+    }
+  }
+
+  // The header menu closes after a choice, on Escape, or on a click outside it.
+  const menu = document.querySelector<HTMLDetailsElement>('details.menu');
+  if (menu) {
+    menu.addEventListener('click', (event) => {
+      if ((event.target as Element).closest('a')) menu.open = false;
+    });
+    document.addEventListener('click', (event) => {
+      if (menu.open && !menu.contains(event.target as Node)) menu.open = false;
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && menu.open) {
+        menu.open = false;
+        menu.querySelector('summary')?.focus();
+      }
+    });
+  }
+
+  // A Copy button on each code sample. It copies the commands, without the # comments.
+  for (const pre of document.querySelectorAll<HTMLPreElement>('pre.code')) {
+    const wrap = document.createElement('div');
+    wrap.className = 'code-wrap';
+    pre.replaceWith(wrap);
+    wrap.append(pre);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'copy';
+    button.textContent = 'Copy';
+    button.setAttribute('aria-label', 'Copy the commands');
+    button.addEventListener('click', async () => {
+      const text = (pre.textContent ?? '')
+        .split('\n')
+        .filter((line) => line.trim() && !line.trim().startsWith('#'))
+        .join('\n');
+      try {
+        await navigator.clipboard.writeText(text);
+        button.textContent = 'Copied';
+      } catch {
+        button.textContent = "Couldn't copy";
+      }
+      setTimeout(() => (button.textContent = 'Copy'), 2000);
+    });
+    wrap.append(button);
+  }
+
+  // A diagram wider than the screen scrolls sideways: it says so, and takes keyboard focus.
+  const markScrolling = () => {
+    for (const fig of document.querySelectorAll<HTMLElement>('figure[data-scroll]')) {
+      const scrolls = fig.scrollWidth > fig.clientWidth + 1;
+      fig.classList.toggle('scrolls', scrolls);
+      if (scrolls) {
+        fig.tabIndex = 0;
+        fig.setAttribute('role', 'region');
+        fig.setAttribute('aria-label', 'Diagram, scrolls sideways');
+      } else {
+        fig.removeAttribute('tabindex');
+        fig.removeAttribute('role');
+        fig.removeAttribute('aria-label');
+      }
+    }
+  };
+  markScrolling();
+  addEventListener('resize', markScrolling);
 </script>
