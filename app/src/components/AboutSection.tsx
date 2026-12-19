@@ -194,7 +194,7 @@ function UpdatesCard() {
       <label className="switch-row">
         <span className="switch-text">
           <strong>Check automatically</strong>
-          <small className="muted">A few seconds after Keylo starts, then every 6 hours. Keylo always asks before installing. Once a day, it also tells keylo.dev it's in use: its version and system, nothing else.</small>
+          <small className="muted">A few seconds after Keylo starts, then every 6 hours. Keylo always asks before installing.</small>
         </span>
         <input type="checkbox" role="switch" className="switch" checked={auto}
           onChange={(e) => { setAuto(e.target.checked); setAutoCheck(e.target.checked); }} />

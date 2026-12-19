@@ -31,7 +31,7 @@ export default function UpdateNotice() {
   useEffect(() => {
     const check = () => {
       if (import.meta.env.DEV || !autoCheck()) return;
-      api.checkUpdate(true)
+      api.checkUpdate()
         .then((u) => { if (u.available && dismissed() !== u.latest) setUpdate(u); })
         .catch(() => { /* offline or GitHub unreachable: try again later */ });
     };

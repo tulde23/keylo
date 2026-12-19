@@ -10,18 +10,15 @@
 //                     the main language, and whether it came from a cloud or data center network.
 //                     No IP address, no full user agent, no cookie, nothing that tells two visitors
 //                     apart.
-//   /api/checkin      The desktop app says it's in use, at most once a day (keylo_core::updates::
-//                     checkin): its version and system. Counted with the country and region, and
-//                     the time; no IP address, no ID. Nothing comes back but 204.
 //   /api/stats        The numbers the /stats page shows, as JSON: GitHub's download counts for
-//                     every release plus the downloads and check-ins counted above.
+//                     every release plus the downloads counted above.
 //
 // Settings (Cloudflare dashboard → Workers → keylo → Settings → Variables and Secrets):
 //   CF_ACCOUNT_ID       the account id, for the Analytics Engine SQL API
 //   CF_ANALYTICS_TOKEN  an API token with Account Analytics: Read (secret)
 //   GITHUB_TOKEN        optional, read-only; raises GitHub's API limit (secret)
-// Without the first two, /api/stats still returns GitHub's numbers; the site's and the apps' parts
-// say which setting is missing, and the answer isn't cached.
+// Without the first two, /api/stats still returns GitHub's numbers; the site's part says
+// which setting is missing, and the answer isn't cached.
 // These are the Worker's own settings; the ones under Settings → Build reach only the build.
 //
 // When GitHub or Analytics Engine doesn't answer, the last numbers that loaded are served instead,
@@ -31,7 +28,6 @@ import redirectsText from '../public/_redirects';
 
 const REPO = 'tulde23/keylo';
 const DATASET = 'keylo_downloads';
-const CHECKINS = 'keylo_checkins';
 const DAYS = 90;
 const CACHE_SECONDS = 3600;
 /** How long numbers that loaded are kept, to show when GitHub or Cloudflare doesn't answer. */
@@ -64,9 +60,6 @@ export default {
     }
     if (path === '/api/stats') {
       return stats(request, env, ctx);
-    }
-    if (path === '/api/checkin') {
-      return checkin(request, env);
     }
     return env.ASSETS.fetch(request);
   },
@@ -150,36 +143,6 @@ export function systemAndBrowser(ua) {
   return { system, browser };
 }
 
-/** A release version, like 2.5.143 or 2.6.0-beta.1. */
-const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}(-[0-9A-Za-z.]{1,20})?$/;
-/** keylo_core::updates::checkin_platform(). */
-const PLATFORM = /^(windows|macos|linux|other)-(x86_64|aarch64|x86|arm)$/;
-
-export function checkinFields(url) {
-  const version = url.searchParams.get('version') ?? '';
-  const platform = url.searchParams.get('platform') ?? '';
-  return VERSION.test(version) && PLATFORM.test(platform) ? { version, platform } : null;
-}
-
-function checkin(request, env) {
-  if (request.method !== 'GET') {
-    return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET' } });
-  }
-  const fields = checkinFields(new URL(request.url));
-  if (!fields) {
-    return new Response('Bad request', { status: 400 });
-  }
-  if (env.CHECKINS && !BOT.test(request.headers.get('user-agent') ?? '')) {
-    const cf = request.cf ?? {};
-    env.CHECKINS.writeDataPoint({
-      indexes: [fields.platform],
-      blobs: [fields.version, fields.platform, String(cf.country ?? ''), String(cf.region ?? '')],
-      doubles: [1],
-    });
-  }
-  return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
-}
-
 async function stats(request, env, ctx) {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, HEAD' } });
@@ -191,13 +154,12 @@ async function stats(request, env, ctx) {
     return hit;
   }
 
-  const [github, site, apps] = await Promise.all([
+  const [github, site] = await Promise.all([
     orLast('github', request, ctx, () => githubStats(env)),
     orLast('site', request, ctx, () => siteStats(env)),
-    orLast('apps', request, ctx, () => appStats(env)),
   ]);
-  const whole = [github, site, apps].every((part) => !part?.error && !part?.stale);
-  const body = JSON.stringify({ updated: new Date().toISOString(), days: DAYS, github, site, apps });
+  const whole = [github, site].every((part) => !part?.error && !part?.stale);
+  const body = JSON.stringify({ updated: new Date().toISOString(), days: DAYS, github, site });
   const response = new Response(body, {
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
@@ -369,28 +331,6 @@ async function siteStats(env) {
     systems: num(systems),
     languages: num(languages),
     networks: num(networks),
-  };
-}
-
-/** The desktop apps in use: check-ins per day, version, system, country and region. */
-async function appStats(env) {
-  needAnalytics(env);
-  const since = `timestamp > NOW() - INTERVAL '${DAYS}' DAY`;
-  const n = 'SUM(_sample_interval) AS n';
-  const [days, versions, platforms, countries, regions] = await Promise.all([
-    sql(env, `SELECT toStartOfInterval(timestamp, INTERVAL '1' DAY) AS day, ${n} FROM ${CHECKINS} WHERE ${since} GROUP BY day ORDER BY day`),
-    sql(env, `SELECT blob1 AS version, ${n} FROM ${CHECKINS} WHERE timestamp > NOW() - INTERVAL '7' DAY GROUP BY version ORDER BY n DESC LIMIT 30`),
-    sql(env, `SELECT blob2 AS platform, ${n} FROM ${CHECKINS} WHERE timestamp > NOW() - INTERVAL '7' DAY GROUP BY platform ORDER BY n DESC`),
-    sql(env, `SELECT blob3 AS country, ${n} FROM ${CHECKINS} WHERE timestamp > NOW() - INTERVAL '7' DAY GROUP BY country ORDER BY n DESC LIMIT 50`),
-    sql(env, `SELECT blob3 AS country, blob4 AS region, ${n} FROM ${CHECKINS} WHERE timestamp > NOW() - INTERVAL '7' DAY AND blob4 != '' GROUP BY country, region ORDER BY n DESC LIMIT 50`),
-  ]);
-  const num = (rows) => rows.map((row) => ({ ...row, n: Number(row.n) }));
-  return {
-    days: num(days).map((row) => ({ day: String(row.day).slice(0, 10), n: row.n })),
-    versions: num(versions),
-    platforms: num(platforms),
-    countries: num(countries).filter((row) => row.country),
-    regions: num(regions),
   };
 }
 

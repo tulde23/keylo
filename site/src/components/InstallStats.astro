@@ -1,7 +1,7 @@
 ---
 // The /stats page's numbers, drawn in the browser from /api/stats (site/worker/index.js): GitHub's
 // download counts for every release, plus the downloads keylo.dev counted itself (link, country,
-// region; no IP) and the desktop app's daily check-ins (version, system, country, region; no IP). Every chart has a table view, and every value is in text, not only in a bar.
+// region, source; no IP). Every chart has a table view, and every value is in text, not only in a bar.
 // The styles are global, under .stats: the script builds the charts, and Astro's scoped styles
 // only reach elements written in this template.
 ---
@@ -14,38 +14,7 @@
       <div class="tile"><span class="tile-n" data-tile="installs">–</span><span class="tile-l">installs downloaded, all versions</span></div>
       <div class="tile"><span class="tile-n" data-tile="updates">–</span><span class="tile-l">updates downloaded by the desktop app</span></div>
       <div class="tile"><span class="tile-n" data-tile="site">–</span><span class="tile-l">downloads from keylo.dev, last <span data-days>90</span> days</span></div>
-      <div class="tile" data-apps><span class="tile-n" data-tile="apps">–</span><span class="tile-l">desktop apps in use each day, average of the last 7 days</span></div>
     </div>
-
-    <section data-apps>
-      <h2>Desktop apps in use</h2>
-      <p class="note">Each desktop app tells keylo.dev it's in use at most once a day, after it checks for updates: its version and system, nothing else. So each day's count is about how many apps were used that day. Older versions don't check in, so this grows as people update. Turning off the automatic update check turns this off too.</p>
-      <div data-chart="app-days"></div>
-    </section>
-
-    <section data-apps>
-      <h2>Apps in use by version</h2>
-      <p class="note">Average per day, last 7 days.</p>
-      <div data-chart="app-versions"></div>
-    </section>
-
-    <section data-apps>
-      <h2>Apps in use by system</h2>
-      <p class="note">Average per day, last 7 days.</p>
-      <div data-chart="app-platforms"></div>
-    </section>
-
-    <section data-apps>
-      <h2>Apps in use by country</h2>
-      <p class="note">Average per day, last 7 days. Cloudflare places each check-in in a country; we never see or keep the IP address.</p>
-      <div data-chart="app-countries"></div>
-    </section>
-
-    <section data-apps>
-      <h2>Apps in use by state or region</h2>
-      <p class="note">Average per day, last 7 days, where Cloudflare can tell.</p>
-      <div data-chart="app-regions"></div>
-    </section>
 
     <section>
       <h2>Update checks</h2>
@@ -132,18 +101,12 @@
     updated: string;
     days: number;
     github: { releases?: Release[]; error?: string; stale?: boolean; asOf?: string };
-    apps?: null | { error?: string; stale?: boolean; days?: { day: string; n: number }[]; versions?: { version: string; n: number }[]; platforms?: { platform: string; n: number }[]; countries?: { country: string; n: number }[]; regions?: { country: string; region: string; n: number }[] };
     site: null | { error?: string; sources?: { source: string; n: number }[]; tags?: { tag: string; n: number }[]; pages?: { page: string; n: number }[]; systems?: { system: string; browser: string; n: number }[]; languages?: { language: string; n: number }[]; networks?: { network: string; n: number }[]; links?: { name: string; n: number }[]; countries?: { country: string; n: number }[]; regions?: { country: string; region: string; n: number }[]; days?: { day: string; n: number }[] };
   };
 
   const root = document.querySelector<HTMLElement>('[data-stats]')!;
   const tip = root.querySelector<HTMLElement>('[data-tip]')!;
   const fmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
-  const systemName = (p: string) => {
-    const [os, arch] = p.split('-');
-    const name = ({ windows: 'Windows', macos: 'macOS', linux: 'Linux' } as Record<string, string>)[os] ?? 'Other';
-    return { label: name, sub: ({ x86_64: 'Intel or AMD', aarch64: 'ARM' } as Record<string, string>)[arch] ?? arch };
-  };
   const countryName = (code: string) => {
     try {
       return new Intl.DisplayNames(['en'], { type: 'region' }).of(code) ?? code;
@@ -335,23 +298,6 @@
       checks.push({ label: r.version, sub: `${fmt.format(r.updateChecks)} in ${fmt.format(days)} ${Math.round(days * 10) === 10 ? 'day' : 'days'}`, n: Math.round((r.updateChecks / days) * 10) / 10 });
     });
     bars(root.querySelector('[data-chart="checks"]')!, checks, ['Release', 'Checks per day']);
-
-    // Apps in use: check-ins are at most one per app per day, so a day's count is about the apps
-    // used that day. The breakdowns cover 7 days, averaged over the days that have check-ins.
-    const apps = data.apps;
-    const appsOk = Boolean(apps && !apps.error && (apps.days ?? []).length);
-    for (const node of root.querySelectorAll<HTMLElement>('[data-apps]')) node.hidden = !appsOk;
-    if (appsOk && apps) {
-      const week = (apps.days ?? []).slice(-7);
-      const spread = Math.max(week.length, 1);
-      const avg = (n: number) => Math.round((n / spread) * 10) / 10;
-      root.querySelector('[data-tile="apps"]')!.textContent = fmt.format(avg(week.reduce((a, d) => a + d.n, 0)));
-      columns(root.querySelector('[data-chart="app-days"]')!, apps.days ?? [], data.days, 'Apps in use');
-      bars(root.querySelector('[data-chart="app-versions"]')!, (apps.versions ?? []).slice(0, 15).map((r) => ({ label: r.version, n: avg(r.n) })), ['Version', 'Apps per day']);
-      bars(root.querySelector('[data-chart="app-platforms"]')!, (apps.platforms ?? []).map((r) => ({ ...systemName(r.platform), n: avg(r.n) })), ['System', 'Apps per day']);
-      bars(root.querySelector('[data-chart="app-countries"]')!, (apps.countries ?? []).slice(0, 15).map((r) => ({ label: countryName(r.country), n: avg(r.n) })), ['Country', 'Apps per day']);
-      bars(root.querySelector('[data-chart="app-regions"]')!, (apps.regions ?? []).slice(0, 15).map((r) => ({ label: r.region, sub: countryName(r.country), n: avg(r.n) })), ['State or region', 'Apps per day']);
-    }
 
     root.querySelector('[data-updated]')!.textContent = new Date(data.updated).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
     const status = root.querySelector<HTMLElement>('[data-status]')!;

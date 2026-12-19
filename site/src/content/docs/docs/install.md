@@ -203,7 +203,3 @@ on the [releases page](https://github.com/tulde23/keylo/releases).
 
 Every update is signed with Keylo's own update key, and the app installs only an update whose
 signature matches. You can turn off automatic checks in **Settings → About**.
-
-Once a day, the automatic check also tells keylo.dev the app is in use: its version and system,
-nothing else. That's how the [downloads page](/stats/) counts the apps in use. Turning off
-automatic checks turns this off too. See the [privacy policy](/privacy/#update-check-desktop-only).
