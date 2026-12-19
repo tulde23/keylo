@@ -2865,8 +2865,10 @@ body.resizing { cursor: col-resize; user-select: none; }
 .setup-stop { height: 44px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
 .setup-stop:hover { border-color: var(--lvl); }
 .setup-stop.on { border: 2px solid var(--lvl); background: color-mix(in srgb, var(--lvl) 12%, var(--surface)); color: color-mix(in srgb, var(--lvl) 75%, var(--text)); }
-.setup-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 28px; }
+.setup-rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .setup-rows div { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; border-bottom: 1px solid var(--border); padding: 5px 0; }
+.setup-rows b { text-align: right; }
+.setup-all { margin-top: -10px; align-self: flex-start; }
 .setup-rows div.changed b { color: color-mix(in srgb, var(--lvl) 75%, var(--text)); }
 .setup-nav { display: flex; justify-content: space-between; }
 .setup-pill { padding: 6px 12px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 13px; }
@@ -3061,3 +3063,15 @@ button.tag-chip-label:hover { text-decoration: underline; }
 .home-start-row { display: grid; grid-template-columns: minmax(0, 260px) minmax(0, 320px); gap: 12px; align-items: center; text-align: left; }
 .home-start-row .button { justify-content: flex-start; }
 @media (max-width: 760px) { .home-start-row { grid-template-columns: 1fr; gap: 4px; } }
+
+/* A password field with its buttons inside it (show, generate). */
+.pass-input { position: relative; display: flex; }
+.pass-input input { flex: 1; min-width: 0; padding-right: 64px; }
+.pass-input-actions { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: flex; gap: 2px; }
+
+/* The unlock form: the field as wide as the button, its error right under it. */
+.lock-form { width: 100%; align-items: stretch; }
+.lock-form input { width: 100%; }
+.lock-form input[aria-invalid="true"] { border-color: var(--danger); }
+.lock-form .button { justify-content: center; }
+.lock-error { text-align: left; font-size: 13px; }

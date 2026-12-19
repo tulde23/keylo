@@ -98,7 +98,12 @@ function Shell() {
   // shows a splash instead of flashing an empty "no secrets" screen.
   const [loaded, setLoaded] = useState(false);
   // First run on an empty vault: the wizard. Someone already using Keylo: a card on the start page.
-  const setup = !profile || profile.setUp || setupClosed || !loaded ? null : secrets.length === 0 ? "wizard" : "card";
+  const shouldSetUp = !profile || profile.setUp || setupClosed || !loaded ? null : secrets.length === 0 ? "wizard" : "card";
+  // Once the wizard is open it stays until it's finished: its own steps save the profile (which
+  // marks it set up) and may import secrets, and neither should close it from under you.
+  const [wizardOpen, setWizardOpen] = useState(false);
+  useEffect(() => { if (shouldSetUp === "wizard") setWizardOpen(true); }, [shouldSetUp]);
+  const setup = wizardOpen && !setupClosed ? "wizard" : shouldSetUp;
   // Just after the first load: the splash stays on top of the app for a moment, fading out.
   const [introLeaving, setIntroLeaving] = useState(false);
 

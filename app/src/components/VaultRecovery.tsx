@@ -104,7 +104,11 @@ export default function VaultRecovery({ info, reason, onDone, onBack }: {
 
         {step === "choose" && (
           <>
-            <p className="muted">{what.body}</p>
+            <p className="muted">
+              {reason.kind === "forgot" && !reason.canRestoreFromSync
+                ? "Without the master passphrase the vault can't be opened, not even by Keylo. You can still get your secrets back from a backup, or start over."
+                : what.body}
+            </p>
             <p className="muted">Choose a way back. Each one keeps your old vault file aside. Nothing is deleted.</p>
             <div className="recovery-options">
               {reason.canRestoreFromSync && (
