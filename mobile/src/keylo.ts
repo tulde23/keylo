@@ -85,8 +85,6 @@ export function screenLockHelp(): string {
 // Read the biometric kind early, so the words above are right by the time they're shown.
 void preloadDeviceWords().catch(() => {});
 
-/** @deprecated The words as they were when Keylo started; use screenLockHelp(), which knows the device's biometrics. */
-export const SCREEN_LOCK_HELP = screenLockHelp();
 
 /**
  * Opens the system screen to set a screen lock (Android; true when it opened). iOS offers no
