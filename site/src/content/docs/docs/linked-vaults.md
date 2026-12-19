@@ -243,7 +243,7 @@ keylo push 1password github-token
 keylo push aws --category prod --yes
 ```
 
-In the app, open a secret and choose **Push to…**. Keylo shows where it will go before anything is
+In the app, open a secret and choose **More** (**…**), then **Push to…**. Keylo shows where it will go before anything is
 sent. Pushing again updates the item Keylo created, and never touches one it didn't create.
 
 | Vault | Where pushed secrets go |
