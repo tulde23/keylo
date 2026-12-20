@@ -30,9 +30,28 @@ add a new secret, you can pick them under **Icon and color**. A folder's is on t
   send to. With just one site, there's nothing to pick.
 - **Paste an image address**: an `https://` address of a picture.
 
-Keylo contacts a site only when you click, and only that one site. It never fetches icons on its
-own, on import or for a whole list. It uses `https://` only, and it won't connect to your own
-computer or your local network. It accepts PNG, JPEG, GIF, WebP and ICO pictures, but not SVG.
+Keylo contacts a site only when you ask. It never fetches icons on its own or on import. It uses
+`https://` only, and it won't connect to your own computer or your local network. It accepts PNG,
+JPEG, GIF, WebP and ICO pictures, but not SVG. Keylo opens each picture itself and redraws it as a
+new, plain picture, so nothing else a site puts in the file reaches the app.
+
+### Icons for many secrets at once
+
+In the app, **Settings › Website icons** gets the site's icon for every secret that
+has a website and no icon yet. Secrets that already have an icon keep it. After an import, the app offers this
+for just the secrets it added.
+
+1. Click **Get website icons…**. Keylo shows how many secrets will get one.
+2. Addresses that look unusual are held back: a bare network address, a name with letters that
+   can imitate another name, an unusual port, or a user name built in. Tick **Include** to add one.
+3. Keylo asks four sites at a time, and shows what's done, what's left and what it couldn't get.
+   You can pause, stop, or close Settings while it works.
+4. Look the new icons over. Click any that look wrong to leave them out, then **Keep**. Nothing
+   changes until you do. An icon that matches another secret's but came from a different site is
+   left out until you click it, so a look-alike login can't borrow a real one's icon.
+
+Each site sees a visit from you, so it can tell you have an account there. Nothing about your
+secrets is sent. Agents can't start it.
 
 Your choice stays until you change it. To go back, pick another icon, or **Auto** to use the
 folder's or type's.

@@ -37,6 +37,9 @@ minisign-verify = "0.3"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 # KeePass import (kdbx.rs): reads .kdbx and .kdb databases.
 keepass = { version = "0.18", default-features = false }
+# Website and pasted icons (site_icon.rs): decoded here, in memory-safe Rust, and redrawn as a fresh
+# PNG, so the web view never decodes a picture a website sent.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "ico"] }
 
 # The Landlock fallback for `keylo shell` (sandbox_landlock.rs) when bubblewrap isn't installed.
 [target.'cfg(target_os = "linux")'.dependencies]

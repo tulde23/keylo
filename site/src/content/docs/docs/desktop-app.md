@@ -92,6 +92,11 @@ has its earlier passwords and its activity: each use and change, and who made it
 - see when it was added, when its password last changed, and when it was last used (see
   [Dates](/docs/organize/#dates)).
 
+**New secret** (Ctrl+N, or ⌘N on a Mac) opens the editor, with a preview of the secret at the top. Pick a type from
+the tiles (or **Something else?** for the rest), name it, and fill in its fields. A password field
+shows how strong it is and has **Generate**, and a saved one-time code shows its current code.
+The bottom of the editor says where it will be saved.
+
 ## Folders
 
 The **Folders** page is where you organize folders. It has three parts:
@@ -331,6 +336,7 @@ Settings' sections are grouped under **You**, **Data**, **Connections** and **He
 | Security profile | Your [security profile](/docs/security-profile/) (Relaxed to Paranoid) and what it sets, **How will you use Keylo?**, and under **Fine-tune**: when to check it's you, session length, how long changes from the keylo command go through without asking, clipboard timeout, how long to keep the activity log, and whether shortcuts start apps without asking |
 | Passphrase & unlock (Windows, macOS) | The master passphrase and what it does to your score, and unlocking with Windows Hello or Touch ID instead of typing it |
 | Appearance | Light, dark or match your system, and one of ten color themes. With [sync](/docs/sync/), the color theme applies on all your devices; light or dark stays per device. |
+| Website icons | Gets the site's own icon for every secret that has a website and no icon yet. You look them over before any is kept. See [Icons for many secrets at once](/docs/organize/#icons-for-many-secrets-at-once). |
 | Access keys | Keys that let agents use secrets, and how keys work |
 | Secret types | Your own types, icons and colors for built-in ones, and which types are [app only](/docs/app-only/) |
 | Vault providers | Connect another vault (1Password, Bitwarden, AWS, Azure, Google Cloud, HashiCorp Vault, Doppler), and set up AWS or Doppler environments |

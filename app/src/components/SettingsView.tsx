@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { PAGE_PURPOSE } from "./TopBar";
-import { ShieldHalf, LockKeyhole, Check, Clock, Fingerprint, Folder, FolderSync, Globe, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Settings2, Shapes, ShieldCheck, ShieldOff, Stethoscope, Terminal, TerminalSquare, type LucideIcon } from "lucide-react";
+import { ShieldHalf, LockKeyhole, Check, Images, Clock, Fingerprint, Folder, FolderSync, Globe, Search, Copy, HelpCircle, Info, KeyRound, Link2, Palette, Settings2, Shapes, ShieldCheck, ShieldOff, Stethoscope, Terminal, TerminalSquare, type LucideIcon } from "lucide-react";
 import InfoTip from "./InfoTip";
 import { api, type SecurityProfile, type CategorySummary, type ClaudeStatus, type AccessKey, type AppInfo, type ChangePolicy, type KeyInput, type KeyScope, type Secret, type SecretType, type Settings } from "../api";
 import { buildCategoryTree, isUnder, visibleNodes } from "../categoryTree";
@@ -13,6 +13,7 @@ import VaultsSection from "./VaultsSection";
 import VaultSecuritySection from "./VaultSecuritySection";
 import HelpSection from "./HelpSection";
 import AppearanceSection from "./AppearanceSection";
+import WebsiteIconsSection from "./WebsiteIconsSection";
 import DiagnosticsSection from "./DiagnosticsSection";
 import AccessKeysSection from "./AccessKeysSection";
 import AboutSection from "./AboutSection";
@@ -22,7 +23,7 @@ import { risksOf, showsAgents, showsDeveloper } from "../profile";
 import type { Run } from "../App";
 import { Drawer, IconTile, Modal, NumberTile, SecretIcon, useToast } from "./ui";
 
-type Tab = "profile" | "general" | "appearance" | "agents" | "types" | "vaults" | "browser" | "sync" | "headless" | "command" | "backup" | "diagnostics" | "help" | "about";
+type Tab = "profile" | "general" | "appearance" | "icons" | "agents" | "types" | "vaults" | "browser" | "sync" | "headless" | "command" | "backup" | "diagnostics" | "help" | "about";
 
 /** Settings' sections, in small groups so the list reads at a glance. */
 const GROUPS = ["You", "Data", "Connections", "Help"] as const;
@@ -30,6 +31,7 @@ const TABS: { id: Tab; label: string; icon: LucideIcon; group: (typeof GROUPS)[n
   { id: "profile", label: "Security profile", icon: ShieldHalf, group: "You" },
   { id: "general", label: "Passphrase & unlock", icon: LockKeyhole, group: "You" },
   { id: "appearance", label: "Appearance", icon: Palette, group: "You" },
+  { id: "icons", label: "Website icons", icon: Images, group: "You" },
   { id: "types", label: "Secret types", icon: Shapes, group: "Data" },
   { id: "backup", label: "Backup & import", icon: ShieldCheck, group: "Data" },
   { id: "sync", label: "Sync", icon: FolderSync, group: "Data" },
@@ -78,6 +80,13 @@ export default function SettingsView(props: {
   version: number;
   /** Which section to open first (e.g. "about" when arriving from the version number). */
   initialTab?: Tab;
+  /** Bumped when the app asks for `initialTab` again (switches even while Settings is open). */
+  tabAsk?: number;
+  /** An import finished here (Backup & import): the app may offer website icons for what it added. */
+  onImported?: () => void;
+  /** Website icons for just these secrets, or null for all; and how to go back to all. */
+  iconScope?: string[] | null;
+  onClearIconScope?: () => void;
 }) {
   const { info, run } = props;
   // Command line is macOS's: elsewhere the installer puts keylo on your PATH.
@@ -93,6 +102,7 @@ export default function SettingsView(props: {
     && (!["vaults", "headless", "command"].includes(t.id) || showsDeveloper(usage)));
   const hiddenTabs = onPlatform.length - tabs.length;
   const [tab, setTab] = useState<Tab>(props.initialTab ?? "profile");
+  useEffect(() => { if (props.tabAsk && props.initialTab) setTab(props.initialTab); }, [props.tabAsk]); // eslint-disable-line react-hooks/exhaustive-deps
   const loadProfile = () => {
     api.securityProfile().then(setProfile).catch(() => {});
     api.securityPosture().then((r) => setScore(r.score)).catch(() => {});
@@ -262,6 +272,9 @@ export default function SettingsView(props: {
 
       {tab === "appearance" && <AppearanceSection run={run} />}
 
+      {tab === "icons" && <WebsiteIconsSection secrets={props.secrets} types={props.types} run={run} onDataChanged={props.onDataChanged}
+        only={props.iconScope} onShowAll={props.onClearIconScope} />}
+
       {tab === "agents" && (
         <AccessKeysSection keys={keys} claude={claude} platform={info.platform} verifierName={info.verifierName}
           onNew={() => setKeyEditor("new")} onEdit={(k) => setKeyEditor(k)} onRevoke={revoke} onOpenAgents={props.onOpenAgents} />
@@ -301,7 +314,8 @@ export default function SettingsView(props: {
 
       {tab === "command" && <CommandLineSection run={run} />}
 
-      {tab === "backup" && <BackupSection run={run} verifierName={info.verifierName} categories={props.categories} onRestored={props.onDataChanged} />}
+      {tab === "backup" && <BackupSection run={run} verifierName={info.verifierName} categories={props.categories} onRestored={props.onDataChanged}
+        onImported={props.onImported ?? props.onDataChanged} />}
 
       {tab === "diagnostics" && <DiagnosticsSection run={run} />}
 

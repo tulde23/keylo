@@ -71,6 +71,8 @@ code, .mono { font-family: "Cascadia Mono", "SF Mono", Consolas, monospace; font
 .button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .button.primary:hover:not(:disabled) { background: var(--accent-hover); }
 .button.danger-fill { background: var(--danger); border-color: var(--danger); color: var(--on-accent); }
+/* Hover darkens the red, instead of the plain button's gray (which turned Discard and Delete black). */
+.button.danger-fill:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 85%, #000); border-color: color-mix(in srgb, var(--danger) 85%, #000); }
 .button.large { height: 40px; padding: 0 20px; font-size: 15px; }
 .button.small { height: 28px; padding: 0 10px; font-size: 13px; }
 .icon-button {
@@ -987,7 +989,6 @@ select {
   border-bottom: 1px solid var(--border); background: var(--accent-soft);
 }
 .dropdown-subparent strong { color: var(--accent); }
-.dropdown-indent { flex: none; }
 .dropdown-cat-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dropdown-addsub {
   display: inline-flex; align-items: center; justify-content: center;
@@ -3216,3 +3217,121 @@ button.tag-chip-label:hover { text-decoration: underline; }
 .life-sub { font-size: 11.5px; font-weight: 400; color: var(--muted); }
 .life-tile.old .life-sub { color: var(--danger); font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .life-tile { transition: none; } }
+
+/* The secret editor (SecretEditor.tsx): a live preview on top, then soft section cards (what it is, what it
+   holds, extras), type tiles for a new secret, a strength meter, a live one-time code, and a footer
+   that says where it saves. */
+.ed-hero { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 14px;
+  background: radial-gradient(120% 140% at 0% 0%, var(--accent-soft), transparent 70%), var(--surface); border: 1px solid var(--border); }
+.ed-hero-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ed-hero-crumb { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-hero-name { font-size: 18px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-hero-type { align-self: flex-start; margin-top: 2px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+  color: var(--accent); background: var(--accent-soft); }
+.ed-section { display: flex; flex-direction: column; gap: 14px; padding: 14px 16px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.ed-types { display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 8px; }
+.ed-type { display: flex; align-items: center; gap: 8px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--bg); color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; transition: border-color 0.12s, background 0.12s; }
+.ed-type:hover { border-color: var(--accent); }
+.ed-type.on { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 600; }
+.ed-type svg, .ed-type img { flex: none; }
+.ed-type-more { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+.ed-generate { flex: none; display: inline-flex; align-items: center; gap: 5px; height: auto; align-self: stretch; }
+.ed-strength { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.ed-strength-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; width: 140px; }
+.ed-strength-bar span { height: 4px; border-radius: 2px; background: var(--border); transition: background 0.2s; }
+.ed-strength.s1 .on { background: var(--danger); }
+.ed-strength.s2 .on { background: color-mix(in srgb, var(--danger) 45%, #EAB308); }
+.ed-strength.s3 .on { background: color-mix(in srgb, var(--accent) 55%, #22C55E); }
+.ed-strength.s4 .on { background: #22C55E; }
+.ed-strength.s1 .ed-strength-label { color: var(--danger); font-weight: 600; }
+.ed-strength-label { color: var(--muted); }
+.ed-otp { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; padding: 4px 10px; border-radius: 999px; background: var(--accent-soft); }
+.ed-otp-code { font-size: 15px; font-weight: 650; letter-spacing: 0.06em; color: var(--accent); }
+.ed-otp-ring { width: 14px; height: 14px; border-radius: 50%; background: conic-gradient(var(--accent) calc(var(--left) * 360deg), color-mix(in srgb, var(--accent) 20%, transparent) 0); }
+.ed-url { position: relative; }
+.ed-url input { padding-left: 32px; }
+.ed-url-glyph { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; transition: color 0.15s; }
+.ed-url:has(.icon-button) .ed-url-glyph { top: 17px; }
+.ed-url-glyph.ok { color: var(--accent); }
+.ed-saves { margin-right: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-saves code { font-size: 12px; }
+@media (prefers-reduced-motion: reduce) { .ed-type, .ed-strength-bar span, .ed-url-glyph { transition: none; } }
+
+/* The folder chooser (CategoryDropdown): a tree. Only the label stretches (the blanket "span: flex 1"
+   above also caught icons); each level is indented one 16 px step with a faint guide line per level. */
+.type-dropdown-item .dropdown-none-icon, .type-dropdown-item .secret-icon, .type-dropdown-item .icon-tile { flex: none; }
+.type-dropdown-item.nested { position: relative; padding-left: calc(8px + var(--depth) * 16px); }
+.type-dropdown-item.nested::before { content: ""; position: absolute; left: 8px; top: 0; bottom: 0; width: calc(var(--depth) * 16px);
+  background: repeating-linear-gradient(90deg, transparent 0 8px, var(--border) 8px 9px, transparent 9px 16px); pointer-events: none; }
+.dropdown-cat-label { display: flex; align-items: baseline; gap: 6px; }
+.dropdown-cat-label > span { flex: none; }
+.dropdown-leaf { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto !important; }
+.dropdown-in { font-size: 12px; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto !important; }
+.type-dropdown-item small { flex: none; min-width: 1.5em; text-align: right; }
+.type-dropdown-button .dropdown-in { font-weight: 400; }
+.dropdown-new { flex: none !important; padding: 0 6px; border-radius: 999px; font-size: 10.5px; font-weight: 600; color: var(--accent); background: var(--accent-soft); }
+
+/* Settings › Website icons (WebsiteIconsSection.tsx). */
+.wi-idle, .wi-run, .wi-review { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.wi-stats { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--muted); }
+.wi-stats b { color: var(--text); }
+.wi-stats.big { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+.wi-stats.big span { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; display: flex; flex-direction: column; }
+.wi-stats.big b { font-size: 22px; }
+.wi-held-count b, .wi-bad b { color: var(--danger); }
+.wi-run { align-items: stretch; }
+.wi-run-head { display: flex; justify-content: space-between; align-items: baseline; }
+.wi-bar { display: flex; gap: 2px; height: 8px; border-radius: 4px; background: var(--row-hover); overflow: hidden; }
+.wi-bar span { transition: width 0.3s; }
+.wi-bar .ok { background: var(--accent); }
+.wi-bar .bad { background: var(--danger); }
+.wi-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 10px; }
+.wi-list li { display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-top: 1px solid var(--border); }
+.wi-list li:first-child { border-top: none; }
+.wi-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.wi-name strong, .wi-name small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wi-state { font-size: 12.5px; color: var(--muted); flex: none; }
+.wi-state.working { color: var(--accent); }
+.wi-state.failed { color: var(--danger); }
+.wi-state.done { color: var(--text); }
+.wi-actions { display: flex; gap: 8px; align-items: center; align-self: stretch; justify-content: flex-end; }
+.wi-retry { margin-right: auto; display: inline-flex; align-items: center; gap: 5px; }
+.wi-grid { align-self: stretch; display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; max-height: 340px; overflow-y: auto; padding: 2px; }
+.wi-tile { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 12px 6px 9px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; cursor: pointer; min-width: 0; }
+.wi-tile:hover { border-color: var(--accent); }
+.wi-tile.off { border-style: dashed; background: var(--bg); }
+.wi-tile.off .icon-tile, .wi-tile.off .secret-icon { opacity: 0.45; }
+.wi-tile-name { font-size: 12px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wi-keep { display: inline-flex; align-items: center; gap: 3px; color: var(--accent); font-size: 11px; }
+.wi-left { color: var(--muted); font-size: 11px; }
+.wi-warn, .wi-held-head { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; line-height: 1.45; }
+.wi-warn { align-self: stretch; padding: 9px 12px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border)); background: color-mix(in srgb, var(--danger) 6%, var(--surface)); }
+.wi-warn svg, .wi-held-head svg { flex: none; color: var(--danger); margin-top: 1px; }
+.wi-confirm { display: flex; flex-direction: column; gap: 14px; }
+.wi-held { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.wi-held-head { padding: 8px 12px; font-weight: 600; background: var(--sidebar); border-bottom: 1px solid var(--border); }
+.wi-held label { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 12px; font-size: 13px; border-top: 1px solid var(--border); cursor: pointer; }
+.wi-held-head + label { border-top: none; }
+.wi-include { display: inline-flex; align-items: center; gap: 6px; flex: none; font-size: 12.5px; }
+.wi-note { display: flex; gap: 10px; padding: 11px 12px; border-radius: 10px; background: var(--accent-soft); font-size: 12.5px; line-height: 1.5; }
+.wi-note svg { flex: none; color: var(--accent); margin-top: 2px; }
+@media (prefers-reduced-motion: reduce) { .wi-bar span { transition: none; } }
+
+/* A picture icon that's a dark mark on a clear background (iconImages.ts isDarkMark) gets a soft
+   light backing in dark mode, so it doesn't vanish. Every other picture stays bare. */
+@media (prefers-color-scheme: dark) { :root:not([data-mode="light"]) .icon-image.dark-mark { background: #F4F2F7; padding: 12%; border-radius: 22%; box-sizing: border-box; object-fit: contain; } }
+:root[data-mode="dark"] .icon-image.dark-mark { background: #F4F2F7; padding: 12%; border-radius: 22%; box-sizing: border-box; object-fit: contain; }
+.wi-scope { display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 12.5px; font-weight: 600; }
+
+/* An offer across the top of the window (App.tsx: website icons after an import). Stays until taken or closed. */
+.offer-banner { display: flex; align-items: center; gap: 12px; padding: 10px 14px 10px 18px; border-bottom: 1px solid var(--border);
+  background: linear-gradient(90deg, var(--accent-soft), var(--surface) 70%); font-size: 13px; animation: offer-in 0.25s ease-out; }
+.offer-banner-icon { flex: none; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); }
+.offer-banner-text { flex: 1; min-width: 0; line-height: 1.4; }
+.offer-banner .button { flex: none; }
+@keyframes offer-in { from { transform: translateY(-6px); opacity: 0.4; } }
+@media (prefers-reduced-motion: reduce) { .offer-banner { animation: none; } }
+.offer-banner-bar { display: inline-block; vertical-align: middle; width: 160px; height: 6px; margin-left: 10px; border-radius: 3px; background: var(--row-hover); overflow: hidden; }
+.offer-banner-bar span { display: block; height: 100%; background: var(--accent); transition: width 0.3s; }
+.offer-banner .button.small { display: inline-flex; align-items: center; gap: 5px; }

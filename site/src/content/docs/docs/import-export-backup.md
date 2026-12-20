@@ -130,6 +130,15 @@ the import button. It's off until you tick it. A KeePass database is encrypted, 
 never offers to delete it: keep it until you're sure everything came across.
 :::
 
+### Icons for what you imported
+
+Importing never contacts a website. In the app, if the import added logins with a website, a
+banner at the top of the window offers to get their icons. Click **Get website icons** and Keylo
+starts right away, showing its progress in the banner. When it's done, click **Review icons**, leave
+out any that look wrong, and click **Keep**. Nothing is kept before that. Addresses that look unusual
+are left out; you can include them from **Settings › Website icons**. Or close the banner to skip it.
+See [Icons for many secrets at once](/docs/organize/#icons-for-many-secrets-at-once).
+
 ## Import files
 
 Turn files into secrets, one per file, named after the file. Use **Import → Files…** or

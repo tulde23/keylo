@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ChevronDown, Copy, Eye, EyeOff, FileUp, KeyRound, Plus, ShieldCheck, Wand2, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, Copy, Eye, EyeOff, FileUp, Globe, KeyRound, Plus, ShieldCheck, Wand2, X } from "lucide-react";
 import ContextMenu, { type MenuItem } from "./ContextMenu";
 import { api, formatBytes, message, type StagedFile, type CategorySummary, type Field, type MfaProvider, type MfaReady, type Secret, type SecretType } from "../api";
 import type { Run } from "../App";
 import CategoryDropdown from "./CategoryDropdown";
 import EgressSuggest from "./EgressSuggest";
-import TypeDropdown from "./TypeDropdown";
-import { ColorPicker, Drawer, IconPicker, Modal, SecretIcon, useToast } from "./ui";
+import TypeDropdown, { COMMON } from "./TypeDropdown";
+import { ColorPicker, Drawer, IconPicker, IconView, Modal, SecretIcon, useToast } from "./ui";
 import { leaf } from "../categoryTree";
-import { sitesOf } from "../iconImages";
+import { hostOf, sitesOf } from "../iconImages";
 import { PhotoInput, photoRows } from "./PhotoCard";
 
 const PLAIN = "";
@@ -19,6 +19,53 @@ const PLAIN_FIELDS: Field[] = [
   { id: "username", label: "Username", kind: "Username", secret: false, main: false, options: null },
   { id: "value", label: "Value", kind: "SecretText", secret: true, main: true, options: null },
 ];
+
+/**
+ * A rough strength for a password as it's typed: length and the kinds of characters, with common
+ * patterns pulled down. A guide while choosing one, not the vault's password check (Passwords and
+ * Doctor do that against your other secrets and known leaks).
+ */
+function strengthOf(pw: string): { score: 0 | 1 | 2 | 3 | 4; label: string } {
+  if (!pw) return { score: 0, label: "" };
+  const kinds = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9]/].filter((r) => r.test(pw)).length;
+  let bits = pw.length * Math.log2([0, 26, 36, 62, 94][kinds] || 26);
+  if (/^(.)\1+$/.test(pw) || /^(password|qwerty|letmein|admin|welcome|iloveyou|123456)/i.test(pw)) bits = Math.min(bits, 20);
+  if (/(19|20)\d\d!?$/.test(pw) && pw.length < 14) bits -= 15;
+  const score = bits < 36 ? 1 : bits < 60 ? 2 : bits < 90 ? 3 : 4;
+  return { score, label: ["", "Weak", "Fair", "Strong", "Very strong"][score] };
+}
+
+/** The strength bar under a password field. */
+function StrengthMeter({ value }: { value: string }) {
+  const { score, label } = strengthOf(value);
+  if (!score) return null;
+  return (
+    <div className={`ed-strength s${score}`} role="status" aria-live="polite">
+      <span className="ed-strength-bar" aria-hidden="true">{[1, 2, 3, 4].map((i) => <span key={i} className={i <= score ? "on" : undefined} />)}</span>
+      <span className="ed-strength-label">{label}</span>
+    </div>
+  );
+}
+
+/** A saved one-time code, live: the current code and the seconds it has left. */
+function LiveCode({ name, field }: { name: string; field: string }) {
+  const [code, setCode] = useState<{ code: string; secondsLeft: number; period: number } | null>(null);
+  useEffect(() => {
+    let live = true;
+    const tick = () => api.otpCode(name, field).then((c) => { if (live) setCode(c); }).catch(() => { if (live) setCode(null); });
+    tick();
+    const t = setInterval(tick, 1000);
+    return () => { live = false; clearInterval(t); };
+  }, [name, field]);
+  if (!code) return null;
+  return (
+    <div className="ed-otp" aria-label={`Current code ${code.code}, ${code.secondsLeft} seconds left`}>
+      <span className="ed-otp-code mono">{code.code.replace(/(\d{3})(?=\d)/, "$1 ")}</span>
+      <span className="ed-otp-ring" style={{ "--left": code.secondsLeft / code.period } as React.CSSProperties} aria-hidden="true" />
+      <span className="muted small-text">{code.secondsLeft}s</span>
+    </div>
+  );
+}
 
 /** Adds or edits a secret. `values` are the revealed fields of the secret being edited. */
 export default function SecretEditor(props: {
@@ -160,6 +207,10 @@ export default function SecretEditor(props: {
   };
 
   const mainField = formFields.find((f) => f.main);
+  // Its full name as it will be saved, and how it will look (for the header and the footer).
+  const fullName = name.trim() ? (name.includes("/") ? name.trim() : category ? `${category}/${name.trim()}` : name.trim()) : "";
+  const preview = { ...(editing ?? ({} as Secret)), name: fullName || "new", category: category || null, icon, color, type: typeId || null } as Secret;
+  const commonTypes = COMMON.map((id) => props.types.find((t) => t.id === id)).filter((t): t is SecretType => !!t);
   const initial = useMemo(() => JSON.stringify([props.values ?? {}, leaf(editing?.name ?? ""), editing?.category ?? "", editing?.notes ?? ""]), [props.values, editing]);
   const nonEmpty = (f: Record<string, string>) => Object.fromEntries(Object.entries(f).filter(([, v]) => v !== ""));
   const dirty = file !== null || (editing
@@ -240,13 +291,49 @@ export default function SecretEditor(props: {
       dirty={dirty && !busy}
       footer={
         <>
+          {/* What saving does, in a line: where it goes (or that it's renamed). */}
+          {fullName && (
+            <span className="ed-saves small-text muted">
+              {editing && fullName !== editing.name ? "Renames it to" : "Saves to"} <code>{fullName}</code>
+            </span>
+          )}
           <button className="button" onClick={props.onClose}>Cancel</button>
           <button className="button primary" onClick={save} disabled={!canSave || busy}>{editing ? "Save" : "Add secret"}</button>
         </>
       }
     >
       <form className="form" onSubmit={(e) => { e.preventDefault(); if (canSave) save(); }}>
-        {!linked && (
+        {/* As it will look: icon, name and folder, updating as you type. */}
+        <div className="ed-hero">
+          <SecretIcon secret={preview} type={type} category={category ? props.categoryOf({ category } as Secret) : undefined} size={52} />
+          <div className="ed-hero-text">
+            <span className="ed-hero-crumb">{category || "No folder"}</span>
+            <span className={`ed-hero-name${name.trim() ? "" : " muted"}`}>{name.trim() || (editing ? leaf(editing.name) : "Name it below")}</span>
+            <span className="ed-hero-type">{linked ? "Link" : type?.name ?? "Plain value"}</span>
+          </div>
+        </div>
+
+        <section className="ed-section">
+        {!linked && !editing && (
+          // A new secret: the common types as tiles, the rest in the menu beside them.
+          <div className="form-row">
+            <span id="ed-type-label">Type</span>
+            <div className="ed-types" role="radiogroup" aria-labelledby="ed-type-label">
+              {commonTypes.map((t) => (
+                <button key={t.id} type="button" role="radio" aria-checked={typeId === t.id}
+                  className={`ed-type${typeId === t.id ? " on" : ""}`} onClick={() => changeType(t.id)}>
+                  <IconView icon={t.icon} size={18} style={t.color ? { color: t.color } : undefined} />
+                  <span>{t.name}</span>
+                </button>
+              ))}
+            </div>
+            <div className="ed-type-more">
+              <span className="muted small-text">{commonTypes.some((t) => t.id === typeId) ? "Something else?" : "Type:"}</span>
+              <TypeDropdown types={props.types} value={typeId} onChange={changeType} />
+            </div>
+          </div>
+        )}
+        {!linked && editing && (
           <div className="form-row">
             <span>Type</span>
             <TypeDropdown types={props.types} value={typeId} onChange={changeType} />
@@ -268,12 +355,16 @@ export default function SecretEditor(props: {
         <label className="form-row">
           <span>Name</span>
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="github-token" spellCheck={false} />
-          {name.trim() && (
-            <small className="muted">
-              Its full name: <code>{name.includes("/") ? name.trim() : category ? `${category}/${name.trim()}` : name.trim()}</code>
-            </small>
-          )}
         </label>
+
+        <div className="form-row">
+          <span>Folder</span>
+          <CategoryDropdown value={category} onChange={setCategory} categories={props.categories} />
+        </div>
+        </section>
+
+        {formFields.length > 0 && (
+        <section className="ed-section">
 
         {formFields.filter((f) => f.kind !== "Image").map((f) => {
           const value = fields[f.id] ?? "";
@@ -314,7 +405,9 @@ export default function SecretEditor(props: {
               <div className="form-row" key={f.id}>
                 <span>{f.label}{rows.length > 1 ? "s" : ""}</span>
                 {rows.map((r, i) => (
-                  <div className="input-group" key={i}>
+                  <div className="input-group ed-url" key={i}>
+                    {/* The globe lights up once it reads as a website (no icon is fetched while you type). */}
+                    <Globe size={15} className={`ed-url-glyph${hostOf(r)?.includes(".") ? " ok" : ""}`} aria-hidden="true" />
                     <input type="text" value={r} onChange={(e) => setRows(rows.map((x, j) => (j === i ? e.target.value : x)))}
                       spellCheck={false} autoComplete="off" placeholder="https://"
                       aria-label={i === 0 ? f.label : `${f.label} ${i + 1}`} autoFocus={i > 0 && i === rows.length - 1 && r === ""} />
@@ -406,8 +499,8 @@ export default function SecretEditor(props: {
                       {shown[f.id] ? <EyeOff size={16} /> : <Eye size={16} />}
                     </button>
                     {f.kind === "Password" && (
-                      <button type="button" className="icon-button" onClick={() => generate(f.id)} title="Generate a password" aria-label="Generate">
-                        <Wand2 size={16} />
+                      <button type="button" className="button small ed-generate" onClick={() => generate(f.id)} title="Make a strong random password">
+                        <Wand2 size={14} /> Generate
                       </button>
                     )}
                   </>
@@ -420,6 +513,8 @@ export default function SecretEditor(props: {
                   </select>
                 )}
               </div>
+              {f.kind === "Password" && <StrengthMeter value={value} />}
+              {f.kind === "Totp" && editing && value !== "" && value === (props.values?.[f.id] ?? "") && <LiveCode name={editing.name} field={f.id} />}
               {pemNotes[f.id]?.value === value && value !== "" && (
                   pemNotes[f.id].state === "repaired" ? (
                     <small className="muted pem-note"><ShieldCheck size={13} /> Line breaks restored: this PEM block arrived on one line, so it was re-wrapped the way OpenSSL expects.</small>
@@ -467,12 +562,10 @@ export default function SecretEditor(props: {
             <small className="muted">Photos are encrypted. Everything else here can be searched.</small>
           </div>
         )}
+        </section>
+        )}
 
-        <div className="form-row">
-          <span>Folder</span>
-          <CategoryDropdown value={category} onChange={setCategory} categories={props.categories} />
-        </div>
-
+        <section className="ed-section">
         {/* Icon and color: chosen here only for a new secret. An existing one is restyled from its
             view (click its icon), so Edit stays about what the secret holds. */}
         {!editing && (
@@ -536,6 +629,7 @@ export default function SecretEditor(props: {
             />
           </div>
         </div>}
+        </section>
         <button type="submit" hidden />
       </form>
       {otpKey && (

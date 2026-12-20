@@ -100,6 +100,11 @@ export const HELP = {
     text: "Theme, text size and how lists look.",
     doc: "desktop-app",
   },
+  "settings.icons": {
+    title: "Website icons",
+    text: "Get each site's own icon for secrets that don't have one. Runs only when you ask, and you look the icons over before any is kept.",
+    doc: "organize",
+  },
   "settings.agents": {
     title: "Access keys",
     text: "Every key that lets an app or script use your secrets. Each key covers only what you chose, and you can revoke it any time.",

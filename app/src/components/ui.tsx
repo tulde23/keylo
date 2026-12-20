@@ -6,7 +6,7 @@ import {
 } from "lucide-react";
 import type { CategorySummary, Secret, SecretType } from "../api";
 import { createPortal } from "react-dom";
-import { importImageFile, importImageUrl, importSiteIcon, isImageIcon, useIconImage } from "../iconImages";
+import { importImageFile, importImageUrl, importSiteIcon, isImageIcon, useIconImageInfo } from "../iconImages";
 
 // Secrets store Fluent icon names ("Person24"); these are the lucide equivalents. The mobile app has
 // the same map (SECRET_ICONS in mobile/src/ui.tsx): keep the two in step.
@@ -45,10 +45,10 @@ export function SecretIcon({ secret, type, category, size = 36 }: {
 export function IconView({ icon, size, fallback, style }: {
   icon: string | null | undefined; size: number; fallback?: LucideIcon; style?: React.CSSProperties;
 }) {
-  const image = useIconImage(icon);
+  const { url: image, dark } = useIconImageInfo(icon);
   if (isImageIcon(icon)) {
     return image
-      ? <img src={image} alt="" width={size} height={size} className="icon-image" style={style} />
+      ? <img src={image} alt="" width={size} height={size} className={`icon-image${dark ? " dark-mark" : ""}`} style={style} />
       : <span style={{ width: size, height: size, display: "inline-block", ...style }} />;
   }
   const Icon = icon ? iconFor(icon) : fallback ?? KeyRound;
