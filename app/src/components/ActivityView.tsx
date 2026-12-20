@@ -21,7 +21,7 @@ type Group = "day" | "secret" | "who" | "program";
 type Where = "this" | "all";
 
 /** A log line, with the things people filter and group by worked out once. */
-interface Entry {
+export interface Entry {
   i: number;
   row: AuditRow;
   t: number;
@@ -45,7 +45,7 @@ interface Entry {
  * Rows in a day read better without a run of near-identical changes ("Changed the rules of X" four
  * times in a minute as you added sites one by one): those become one row that says how many.
  */
-function mergeBursts(entries: Entry[]): Entry[] {
+export function mergeBursts(entries: Entry[]): Entry[] {
   const out: Entry[] = [];
   const same = (a: Entry, b: Entry) => a.change && b.change && a.row.operation === b.row.operation && a.actor === b.actor
     && a.row.secrets.join("\n") === b.row.secrets.join("\n") && a.row.folders.join("\n") === b.row.folders.join("\n")
@@ -86,7 +86,7 @@ function subjectsOf(row: AuditRow): string[] {
   ];
 }
 
-function toEntry(row: AuditRow, i: number): Entry {
+export function toEntry(row: AuditRow, i: number): Entry {
   const via = row.via.toLowerCase();
   const change = row.kind === "change";
   const kind: Entry["kind"] = via.startsWith("you") ? "you" : via.startsWith("approved") ? "approved" : change && !row.key ? "other" : "agent";

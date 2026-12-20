@@ -269,7 +269,8 @@ kbd { font-size: 11px; border: 1px solid var(--border); border-radius: 4px; padd
   position: absolute; right: -4px; bottom: -4px; display: grid; place-items: center;
   width: 20px; height: 20px; border-radius: 50%;
   background: var(--surface); color: var(--muted); border: 1px solid var(--border);
-  opacity: 0; transition: opacity 0.12s;
+  /* Always shown (faintly), so the icon reads as something you can change; full on hover. */
+  opacity: 0.75; transition: opacity 0.12s, color 0.12s;
 }
 .detail-icon-button:hover .detail-icon-badge, .detail-icon-button:focus-visible .detail-icon-badge { opacity: 1; color: var(--accent); }
 .detail-title { min-width: 0; }
@@ -307,11 +308,6 @@ kbd { font-size: 11px; border: 1px solid var(--border); border-radius: 4px; padd
 .code-line code { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .meta { color: var(--muted); font-size: 12px; margin-top: 18px; }
 /* A secret's dates, under its details: four small label/value pairs in a row that wraps. */
-.secret-dates { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 16px; margin: 22px 0 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
-.secret-dates > div { min-width: 0; }
-.secret-dates dt { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
-.secret-dates dd { margin: 2px 0 0; font-size: 13px; }
-.secret-dates + .meta { margin-top: 8px; }
 
 /* ------------------------------------------------------------------ pages */
 .page { overflow-y: auto; padding: 28px 36px; display: flex; flex-direction: column; gap: 16px; }
@@ -1143,7 +1139,9 @@ select {
 .home-hint { margin-top: 13px; font-size: 12.5px; color: var(--muted); }
 .home-hint code { font-family: ui-monospace, Menlo, monospace; background: var(--row-hover); padding: 1px 6px; border-radius: 5px; }
 
-.home-body { width: 100%; max-width: 760px; margin-top: 26px; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 40px; }
+/* The list scrolls, which clips anything drawn outside it, so a 6 px gutter (taken back by the
+   negative margin) leaves room for focus rings (2 px outline + 2 px offset) at the top and the sides. */
+.home-body { width: calc(100% + 12px); max-width: 772px; margin: 20px -6px 0; padding: 6px 6px 40px; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; }
 .home-plabel { font-size: 12px; color: var(--muted); margin: 10px 4px 12px; }
 .home-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
 .home-tile {
@@ -1629,6 +1627,14 @@ select {
 
 /* Drop secrets on a folder in the rail */
 .folder-rail .frow.drop-over { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
+/* While secrets are dragged (HomeView sets body.dragging-secrets): a hint at the top of the folder
+   list, and every row in it outlined as a place to drop. The drag itself carries a small label. */
+.rail-drop-hint { display: none; }
+body.dragging-secrets .rail-drop-hint { display: block; margin: 2px 6px 6px; padding: 6px 10px; border-radius: 8px; text-align: center;
+  font-size: 12px; font-weight: 600; color: var(--accent); background: var(--accent-soft); }
+body.dragging-secrets .folder-rail .frow:not(.drop-over) { outline: 1px dashed color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: -2px; }
+.drag-label { position: fixed; top: -1000px; left: -1000px; padding: 6px 12px; border-radius: 8px; white-space: nowrap;
+  font-size: 13px; font-weight: 600; line-height: 1.2; color: var(--on-accent); background: var(--accent); box-shadow: 0 4px 14px rgba(0,0,0,0.2); }
 
 /* Folder descriptions */
 .home-folder-desc { margin: -8px 0 14px; color: var(--muted); font-size: 13px; white-space: pre-wrap; max-width: 70ch; }
@@ -2263,7 +2269,7 @@ button.score-card:hover { border-color: var(--accent); }
 .inline-icon { vertical-align: -2px; color: var(--accent); }
 
 /* A fainter lattice (the lock screen's 7% × 0.45) for the blank screen while Keylo starts. Only the
-   lock screens, the splash and the Apps desktop show the lattice; the rest of the app has the glow below. */
+   lock screens, the splash, the setup wizard and the Apps desktop show the lattice; the rest of the app has the glow below. */
 :root { --lattice:
   repeating-linear-gradient(60deg, color-mix(in srgb, var(--text) 3.2%, transparent) 0 1px, transparent 1px 22px),
   repeating-linear-gradient(-60deg, color-mix(in srgb, var(--text) 3.2%, transparent) 0 1px, transparent 1px 22px); }
@@ -2585,9 +2591,6 @@ body, .detail-pane, .list-pane, .home, .page, .agents-view { background-image: v
 .panic-note { border-color: color-mix(in srgb, var(--danger) 35%, var(--border)); }
 
 /* Secret page → Kind of account */
-.account-kind-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
-.account-kind-row .inline-form { display: flex; gap: 6px; flex: 1; min-width: 260px; }
-.account-kind-row .inline-form input { flex: 1; }
 .account-kind-box .warn-text { color: var(--danger); }
 .account-kind-box { margin-top: 12px; }
 
@@ -2767,7 +2770,10 @@ body, .detail-pane, .list-pane, .home, .page, .agents-view { background-image: v
 .import-folders li.off input[type="text"] { opacity: 0.55; }
 
 /* A folder's list on the Secrets page: its sort menu and its dates. */
-.sort-select { width: auto; }
+/* Sort (HomeView): the app's menu button; in its menu the current order has a check, the rest a gap. */
+.sort-button { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.context-icon-gap { flex: none; width: 15px; }
+.context-item svg.lucide-check { color: var(--accent); }
 .home-folder-dates { margin: 4px 0 10px; }
 
 /* A secret beside the Secrets list (wide windows): resizable from its left edge. */
@@ -2854,13 +2860,54 @@ body.resizing { cursor: col-resize; user-select: none; }
 .profile-pop-actions { display: flex; gap: 8px; }
 
 /* First-run setup (components/SetupWizard.tsx). */
-.setup-backdrop { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 24px; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(6px); }
-.setup-card { width: min(900px, 100%); max-height: calc(100vh - 48px); overflow: auto; box-sizing: border-box; display: flex; flex-direction: column; gap: 22px; padding: 32px 40px; border-radius: 16px; border: 1px solid var(--border); background: var(--surface); box-shadow: 0 10px 40px rgba(20,20,40,0.14); }
+.setup-backdrop { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 24px;
+  /* The lock screen's lattice on a solid page, not a blurred view of the empty app behind it. */
+  background-color: var(--bg); background-image: var(--lattice), var(--ambient); background-attachment: fixed; }
+.setup-card { width: min(900px, 100%); height: min(700px, calc(100vh - 48px)); overflow: hidden; box-sizing: border-box; display: flex; flex-direction: column; gap: 22px; padding: 32px 40px; border-radius: 16px; border: 1px solid var(--border); background: var(--surface); box-shadow: 0 10px 40px rgba(20,20,40,0.14); }
 .setup-card h1 { margin: 0; font-size: 26px; font-weight: 650; }
 .setup-card p { margin: 0; }
-.setup-steps { display: flex; gap: 6px; }
-.setup-steps span { height: 4px; flex: 1; border-radius: 2px; background: var(--border); }
-.setup-steps span.on { background: var(--accent); }
+/* The stepper: numbered stops on a track. The track's accent fill slides to the current stop
+   (--fill, set by SetupWizard), done stops turn into checks, and the current one has a soft pulse. */
+.setup-steps { --dot: 32px; --half: 36px; position: relative; display: flex; justify-content: space-between; list-style: none;
+  margin: 0 0 4px; padding: 0; }
+.setup-steps::before, .setup-steps::after { content: ""; position: absolute; top: calc(var(--dot) / 2 - 1.5px);
+  left: var(--half); height: 3px; border-radius: 2px; }
+.setup-steps::before { right: var(--half); background: var(--border); }
+.setup-steps::after { width: calc((100% - 2 * var(--half)) * var(--fill, 0));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 55%, #22D3EE), var(--accent));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 45%, transparent);
+  transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1); }
+.setup-steps li { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; width: 72px; }
+.setup-dot { width: var(--dot); height: var(--dot); border-radius: 50%; display: grid; place-items: center; box-sizing: border-box;
+  font-size: 12px; font-weight: 650; color: var(--muted); background: var(--surface); border: 2px solid var(--border);
+  transition: background 0.3s, border-color 0.3s, color 0.3s, transform 0.3s, box-shadow 0.3s; }
+.setup-label { font-size: 12px; color: var(--muted); transition: color 0.3s; white-space: nowrap; }
+.setup-steps li.done .setup-dot { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.setup-steps li.done .setup-dot svg { animation: setup-check 0.35s ease-out; }
+.setup-steps li.now .setup-dot { border-color: var(--accent); color: var(--accent); transform: scale(1.12);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); animation: setup-pulse 2.4s ease-in-out infinite; }
+.setup-steps li.now .setup-label { color: var(--text); font-weight: 600; }
+@keyframes setup-pulse {
+  0%, 100% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
+  50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--accent) 8%, transparent), 0 0 16px color-mix(in srgb, var(--accent) 35%, transparent); } }
+@keyframes setup-check { from { transform: scale(0.3) rotate(-20deg); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .setup-steps::after, .setup-dot, .setup-label { transition: none; }
+  .setup-steps li.now .setup-dot, .setup-steps li.done .setup-dot svg { animation: none; } }
+/* Each step fades in and drifts a little from the side you're heading to (SetupWizard keys it by step). */
+/* The card keeps one height through every step (no jumping): the step fills it and scrolls inside if
+   it runs long, short steps sit in the middle, and Back / Continue stay at the bottom. The padding
+   leaves room for focus rings; the negative margin keeps the edges where they were. */
+.setup-stage { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 4px; margin: -4px;
+  display: flex; flex-direction: column; gap: 22px; animation: setup-in 0.38s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.setup-stage.back { animation-name: setup-in-back; }
+.setup-stage > .setup-center { margin-block: auto; }
+@keyframes setup-in { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: none; } }
+@keyframes setup-in-back { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .setup-stage, .setup-stage.back { animation: setup-fade 0.2s ease both; }
+  @keyframes setup-fade { from { opacity: 0; } to { opacity: 1; } } }
+@media (max-width: 560px) { .setup-steps { --half: 14px; } .setup-label { display: none; } .setup-steps li { width: auto; } }
 .setup-center { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 14px; padding: 18px 0 6px; }
 .setup-center > p { max-width: 520px; font-size: 15px; }
 .setup-list { margin: 0; padding-left: 20px; text-align: left; display: flex; flex-direction: column; gap: 6px; }
@@ -2888,7 +2935,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 .setup-rows b { text-align: right; }
 .setup-all { margin-top: -10px; align-self: flex-start; }
 .setup-rows div.changed b { color: color-mix(in srgb, var(--lvl) 75%, var(--text)); }
-.setup-nav { display: flex; justify-content: space-between; }
+.setup-nav { display: flex; justify-content: space-between; margin-top: auto; }
 .setup-pill { padding: 6px 12px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 13px; }
 .setup-pill.lvl { background: color-mix(in srgb, var(--lvl) 12%, var(--surface)); color: color-mix(in srgb, var(--lvl) 75%, var(--text)); }
 @media (max-width: 760px) { .setup-slider-wrap { flex-direction: column; } .setup-rows { grid-template-columns: 1fr; } }
@@ -3038,6 +3085,9 @@ button.tag-chip-label:hover { text-decoration: underline; }
   border-bottom: 2px solid transparent; margin-bottom: -1px; display: inline-flex; align-items: center; gap: 6px; }
 .tab:hover { color: var(--text); }
 .tab.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+/* A tab's glyph (TabItem.icon) is muted, and takes the accent on the selected tab. */
+.tab > svg { flex: none; opacity: 0.8; }
+.tab.active > svg { color: var(--accent); opacity: 1; }
 .tab-badge { font-size: 11px; font-weight: 600; line-height: 16px; min-width: 16px; padding: 0 5px; border-radius: 999px;
   background: var(--row-hover); color: var(--muted); text-align: center; }
 .tab-badge.warn { background: color-mix(in srgb, #f59e0b 22%, var(--surface)); color: var(--text); }
@@ -3077,10 +3127,8 @@ button.tag-chip-label:hover { text-decoration: underline; }
 
 /* The empty vault's first steps. */
 .home-start { align-items: center; }
-.home-start-actions { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; align-items: stretch; }
-.home-start-row { display: grid; grid-template-columns: minmax(0, 260px) minmax(0, 320px); gap: 12px; align-items: center; text-align: left; }
-.home-start-row .button { justify-content: flex-start; }
-@media (max-width: 760px) { .home-start-row { grid-template-columns: 1fr; gap: 4px; } }
+.home-start-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); width: min(760px, 100%); margin-top: 14px; }
+@media (max-width: 760px) { .home-start-tiles { grid-template-columns: 1fr; } }
 
 /* A password field with its buttons inside it (show, generate). */
 .pass-input { position: relative; display: flex; }
@@ -3097,3 +3145,74 @@ button.tag-chip-label:hover { text-decoration: underline; }
 .posture-actions { display: flex; flex-direction: column; gap: 6px; align-items: stretch; flex: none; }
 
 .import-delete { margin: 0 4px 0 0; white-space: nowrap; }
+
+/* The empty vault's picture (EmptyVaultArt.tsx): the cards float a little, the sparkles breathe. */
+.home-start-title { margin: 4px 0 0; font-size: 20px; font-weight: 650; }
+.home-start-sub { margin: 0; max-width: 420px; }
+.empty-art { display: block; margin-bottom: -6px; }
+.empty-art-cards { animation: empty-float 5s ease-in-out infinite; transform-origin: 110px 80px; }
+.empty-art-plus { animation: empty-breathe 2.8s ease-in-out infinite; transform-origin: 162px 46px; transform-box: view-box; }
+@keyframes empty-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@keyframes empty-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+@media (prefers-reduced-motion: reduce) { .empty-art-cards, .empty-art-plus { animation: none; } }
+
+/* The bulk delete confirmation lists what goes (HomeView), scrolling past a dozen or so. */
+.bulk-delete-list { margin: 10px 0 0; padding-left: 18px; max-height: 220px; overflow: auto; font-size: 13px; color: var(--muted); }
+
+/* A secret's History tab (SecretDetail): earlier values, then its own activity, newest first. */
+.history-stack { display: flex; flex-direction: column; gap: 14px; }
+.history-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; }
+.history-list li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 7px 0; font-size: 13px; border-top: 1px solid var(--border); }
+.history-list li:first-child { border-top: 0; }
+.history-list li.refused .history-what { color: var(--danger); }
+.history-what { min-width: 0; overflow-wrap: anywhere; }
+.history-list time { flex: none; font-size: 12px; white-space: nowrap; }
+
+/* The Use tab's command builder (CommandBuilder.tsx): program, arguments, field and variable,
+   then the finished `keylo run` line to copy. The program picker is the one from Add an app. */
+.use-sub { margin: 14px 0 6px; font-size: 13px; font-weight: 600; }
+.cmd-builder { display: flex; flex-direction: column; gap: 10px; }
+.cmd-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+@media (max-width: 700px) { .cmd-grid { grid-template-columns: 1fr; } }
+.cmd-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); min-width: 0; }
+.cmd-field input, .cmd-field select { width: 100%; }
+.cmd-program { display: flex; align-items: center; gap: 6px; }
+.cmd-program input { flex: 1; min-width: 0; }
+.cmd-field input[aria-invalid="true"] { border-color: var(--danger); }
+.cmd-picker { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
+.cmd-picker-head { display: flex; align-items: center; justify-content: space-between; font-weight: 600; font-size: 13px; }
+.cmd-out code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.cmd-note { margin: -4px 0 0; }
+.cmd-warn { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin: 0; color: var(--danger); }
+
+/* A program's own icon in the program picker (ProgramPicker.tsx), sized like the glyph it replaces. */
+.program-glyph { flex: none; object-fit: contain; border-radius: 4px; }
+.app-pick-chosen { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+
+/* The Account box on a login's Details (SecretDetail: AccountKindBox): label on the left, value and
+   a short note on the right, like the fields above it. */
+.acct-list { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px 14px; margin: 10px 0 0; align-items: start; }
+.acct-list dt { font-size: 12px; color: var(--muted); padding-top: 5px; }
+.acct-list dd { margin: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
+.acct-kind { display: inline-flex; align-items: center; gap: 6px; }
+.acct-note { font-size: 12px; color: var(--muted); }
+.acct-page { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; min-height: 28px; font-size: 13px; }
+.acct-url { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acct-list .inline-form { display: flex; gap: 6px; width: 100%; }
+.acct-list .inline-form input { flex: 1; min-width: 0; }
+@media (max-width: 640px) { .acct-list { grid-template-columns: 1fr; gap: 4px; } .acct-list dd { margin-bottom: 8px; } }
+
+/* A secret's dates (SecretDetail: SecretDates): a tile per date; a password over a year old is red. */
+.life { margin: 22px 0 0; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.life + .meta { margin-top: 8px; }
+.life-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 0; }
+.life-tile { display: flex; align-items: flex-start; gap: 9px; min-width: 0; padding: 8px 10px; border-radius: 9px; transition: background 0.15s; }
+.life-tile:hover { background: var(--row-hover); }
+.life-icon { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); }
+.life-tile.old .life-icon { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
+.life-text { min-width: 0; }
+.life-text dt { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+.life-text dd { margin: 2px 0 0; font-size: 13px; font-weight: 600; display: flex; flex-direction: column; }
+.life-sub { font-size: 11.5px; font-weight: 400; color: var(--muted); }
+.life-tile.old .life-sub { color: var(--danger); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .life-tile { transition: none; } }

@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, FileBox, FileDown, Folder, FolderCog, FolderDown, FolderInput, Hash, Pencil, Pin, Plus, Search, SquareCheck, Tag, Trash2, X } from "lucide-react";
+import { ArrowDownUp, Check, ChevronDown, ChevronRight, Copy, FileBox, FileDown, Folder, FolderCog, FolderDown, FolderInput, Hash, Pencil, Pin, Plus, Search, SquareCheck, Tag, Trash2, X } from "lucide-react";
 import { api, dateLabel, type CategorySummary, type RecentUse, type SearchResult, type Secret, type SecretType } from "../api";
 import { isUnder, leaf } from "../categoryTree";
-import { IconView, IS_MAC, SecretIcon, shortcut, useToast } from "./ui";
+import { IconView, IS_MAC, Modal, SecretIcon, shortcut, useToast } from "./ui";
 import { TagManageDialog, TagPickDialog } from "./TagEditor";
 import { hasTag, outcomeText, sameTag, tagCounts } from "../tags";
-import { PAGE_PURPOSE, TAGLINE } from "./TopBar";
+import { TAGLINE } from "./TopBar";
 import { FolderRulesSummary } from "./FolderEgress";
+import { MenuButton } from "./ContextMenu";
+import EmptyVaultArt from "./EmptyVaultArt";
 import type { Run } from "../App";
 import { folderDates, saveSort, savedSort, SORTS, sortSecrets, type SortKey } from "../dates";
 
@@ -66,6 +68,8 @@ export default function HomeView(props: {
   onCategoriesChanged: (cats: CategorySummary[]) => void;
   /** Opens the folder picker to move these secrets. */
   onMoveSecrets: (names: string[]) => void;
+  /** After secrets were deleted from the select bar: refresh, and close any that was open. */
+  onSecretsDeleted: (names: string[]) => Promise<void>;
   /** Opens the Folders page at this folder. */
   onManageFolder: (path: string) => void;
   /** Opens the Folders page at this folder's Rules. */
@@ -161,6 +165,32 @@ export default function HomeView(props: {
     if (next.has(name)) next.delete(name); else next.add(name);
     return next;
   });
+  // Copy names: the full names (folder path included), one per line, for an agent's access list or
+  // `keylo run`. Names only: values never go to the clipboard in bulk.
+  const copyNames = async () => {
+    const names = listed.map((s) => s.name).filter((n) => checked.has(n));
+    try {
+      await navigator.clipboard.writeText(names.join("\n"));
+      toast(names.length === 1 ? "Copied 1 name." : `Copied ${names.length} names.`);
+    } catch {
+      toast("Couldn't copy the names.");
+    }
+  };
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const deleteChecked = async () => {
+    setConfirmBulkDelete(false);
+    const names = [...checked];
+    const gone: string[] = [];
+    // One at a time; the identity check is asked once, then the session covers the rest. A failure
+    // stops there and says how far it got.
+    const ok = await props.run(async () => { for (const n of names) { await api.remove(n); gone.push(n); } return true; });
+    if (gone.length) {
+      toast(ok ? `Deleted ${gone.length === 1 ? "1 secret" : `${gone.length} secrets`}.` : `Deleted ${gone.length} of ${names.length}.`);
+      setChecked(new Set());
+      setSelecting(false);
+      await props.onSecretsDeleted(gone);
+    }
+  };
   const selectBar = selecting ? (
     <div className="select-bar" role="toolbar" aria-label="Selected secrets">
       <span className="select-count">{checked.size === 0 ? "Select secrets to move or tag" : `${checked.size} selected`}</span>
@@ -170,17 +200,22 @@ export default function HomeView(props: {
       <button className="button small primary" disabled={checked.size === 0} onClick={() => props.onMoveSecrets([...checked])}>
         <FolderInput size={14} /> Move to folder…
       </button>
-      <button className="button small" disabled={checked.size === 0} onClick={() => setPicking("add")} title="Add a tag to the selected secrets">
-        <Hash size={14} /> Add tag…
-      </button>
-      <button className="button small" disabled={checked.size === 0} onClick={() => setPicking("remove")} title="Remove a tag from the selected secrets">
-        <X size={14} /> Remove tag…
-      </button>
+      {/* Move is the common one; the rest wait in a menu so the bar stays one short row. */}
+      <MenuButton className="button small" label="More actions for the selected secrets" title="More: tags, copy names, delete" align="right"
+        items={checked.size === 0 ? [{ label: "Select secrets first", disabled: true, run: () => {} }] : [
+          { label: "Add tag…", icon: <Hash size={15} />, run: () => setPicking("add") },
+          { label: "Remove tag…", icon: <X size={15} />, run: () => setPicking("remove") },
+          { label: "Copy names", icon: <Copy size={15} />, run: copyNames },
+          "separator",
+          { label: `Delete ${checked.size === 1 ? "1 secret" : `${checked.size} secrets`}…`, icon: <Trash2 size={15} />, danger: true, run: () => setConfirmBulkDelete(true) },
+        ]}>
+        More <ChevronDown size={14} className="muted" aria-hidden />
+      </MenuButton>
       <button className="button small" onClick={() => { setSelecting(false); setChecked(new Set()); }}>Done</button>
     </div>
   ) : null;
   const selectButton = !selecting && listed.length > 0 ? (
-    <button className="button small" onClick={() => setSelecting(true)} title="Select several secrets to move or tag them together">
+    <button className="button small" onClick={() => setSelecting(true)} title="Select several secrets to move, tag, copy names of or delete together">
       <SquareCheck size={14} /> Select
     </button>
   ) : null;
@@ -227,7 +262,17 @@ export default function HomeView(props: {
         e.dataTransfer.effectAllowed = "move";
         e.dataTransfer.setData(SECRETS_DRAG_TYPE, JSON.stringify(names));
         e.dataTransfer.setData("text/plain", names.join("\n"));
-      }}>
+        // A small label for what's moving, not the browser's faded copy of the whole row.
+        const label = document.createElement("div");
+        label.className = "drag-label";
+        label.textContent = names.length === 1 ? leaf(names[0]) : `${names.length} secrets`;
+        document.body.appendChild(label);
+        e.dataTransfer.setDragImage(label, 14, 14);
+        setTimeout(() => label.remove(), 0);
+        // The folder list lights up its drop targets while this is set (styles: body.dragging-secrets).
+        document.body.classList.add("dragging-secrets");
+      }}
+      onDragEnd={() => document.body.classList.remove("dragging-secrets")}>
       {selecting && <input type="checkbox" className="res-check" checked={checked.has(s.name)} readOnly tabIndex={-1} aria-hidden="true" />}
       <SecretIcon secret={s} type={props.typeOf(s)} category={props.categoryOf(s)} size={22} />
       <span className="res-text">
@@ -295,23 +340,38 @@ export default function HomeView(props: {
     );
   };
 
+  // Sort: the app's own menu button (not the browser's dropdown), the current order checked.
+  const sortMenu = (
+    <MenuButton className="button small sort-button" label="Sort by" title="Sort the list" align="right"
+      items={SORTS.map((o) => ({ label: o.label, icon: o.key === sort ? <Check size={15} /> : <span className="context-icon-gap" />,
+        run: () => { setSort(o.key); saveSort(o.key); } }))}>
+      <ArrowDownUp size={14} aria-hidden /> {SORTS.find((o) => o.key === sort)?.label} <ChevronDown size={14} className="muted" aria-hidden />
+    </MenuButton>
+  );
+
   // A new vault: add one, or bring them in from where they are now.
   const emptyVault = (
     <div className="home-empty home-start">
-      <p className="muted">No secrets yet.</p>
-      <div className="home-start-actions">
-        <div className="home-start-row">
-          <button className="button primary" onClick={props.onNew}><Plus size={16} /> New secret</button>
-          <span className="muted small-text">Add a password, an API key or a note.</span>
-        </div>
-        <div className="home-start-row">
-          <button className="button" onClick={() => props.onImport(false)}><FileDown size={16} /> Import from a password manager…</button>
-          <span className="muted small-text">Pick an export from 1Password, Bitwarden, LastPass, KeePass, a browser and more.</span>
-        </div>
-        <div className="home-start-row">
-          <button className="button" onClick={() => props.onImport(true)}><FolderDown size={16} /> Import a folder…</button>
-          <span className="muted small-text">Each file in it becomes a secret.</span>
-        </div>
+      <EmptyVaultArt />
+      <h2 className="home-start-title">Your vault is empty</h2>
+      <p className="muted home-start-sub">Add your first secret, or bring everything over from where you keep it now.</p>
+      {/* The same tiles as Backup and Sync in Settings: icon, title, one line on what it does. */}
+      <div className="action-tiles home-start-tiles">
+        <button className="action-tile primary" onClick={props.onNew}>
+          <span className="action-tile-icon"><Plus size={22} aria-hidden /></span>
+          <strong>New secret</strong>
+          <small>Add a password, an API key or a note.</small>
+        </button>
+        <button className="action-tile" onClick={() => props.onImport(false)}>
+          <span className="action-tile-icon"><FileDown size={22} aria-hidden /></span>
+          <strong>Import from a password manager…</strong>
+          <small>Pick an export from 1Password, Bitwarden, LastPass, KeePass, a browser and more.</small>
+        </button>
+        <button className="action-tile" onClick={() => props.onImport(true)}>
+          <span className="action-tile-icon"><FolderDown size={22} aria-hidden /></span>
+          <strong>Import a folder…</strong>
+          <small>Each file in it becomes a secret.</small>
+        </button>
       </div>
     </div>
   );
@@ -323,7 +383,6 @@ export default function HomeView(props: {
           <div className="home-mark">
             <div className="home-mark-row"><img src="/keylo.svg" alt="" width={46} height={46} /><h1>Keylo</h1></div>
             <p className="home-tagline">{TAGLINE}</p>
-            <p className="page-purpose">{PAGE_PURPOSE.secrets}</p>
           </div>
         )}
         <div className="home-search">
@@ -382,10 +441,7 @@ export default function HomeView(props: {
               <h2 className="home-tag-title"><Hash size={17} />{tagName}</h2>
               <span className="muted">{tagKeys.length === 1 ? "1 secret" : `${tagKeys.length} secrets`}</span>
               <span className="toolbar-gap" />
-              <select className="button small sort-select" value={sort} aria-label="Sort by"
-                onChange={(e) => { const k = e.target.value as SortKey; setSort(k); saveSort(k); }}>
-                {SORTS.map((o) => <option key={o.key} value={o.key}>Sort: {o.label}</option>)}
-              </select>
+              {sortMenu}
               {selectButton}
               {tagKeys.length > 0 && <>
                 <button className="button small" onClick={() => setManaging("rename")} title="Rename this tag on every secret that has it"><Pencil size={14} /> Rename tag</button>
@@ -403,10 +459,7 @@ export default function HomeView(props: {
               <h2>All secrets</h2>
               <span className="muted">{allKeys.length === 1 ? "1 secret" : `${allKeys.length} secrets`}</span>
               <span className="toolbar-gap" />
-              <select className="button small sort-select" value={sort} aria-label="Sort by"
-                onChange={(e) => { const k = e.target.value as SortKey; setSort(k); saveSort(k); }}>
-                {SORTS.map((o) => <option key={o.key} value={o.key}>Sort: {o.label}</option>)}
-              </select>
+              {sortMenu}
               {selectButton}
             </div>
             {selectBar}
@@ -421,10 +474,7 @@ export default function HomeView(props: {
               <h2>{folderView}</h2>
               <span className="muted">{folderKeys.length === 1 ? "1 secret" : `${folderKeys.length} secrets`}</span>
               <span className="toolbar-gap" />
-              <select className="button small sort-select" value={sort} aria-label="Sort by"
-                onChange={(e) => { const k = e.target.value as SortKey; setSort(k); saveSort(k); }}>
-                {SORTS.map((o) => <option key={o.key} value={o.key}>Sort: {o.label}</option>)}
-              </select>
+              {sortMenu}
               {selectButton}
               <button className="button small" onClick={() => props.onManageFolder(folderView)} title="Rename, move, delete or restyle this folder on the Folders page">
                 <FolderCog size={14} /> Manage folder
@@ -475,6 +525,17 @@ export default function HomeView(props: {
           </>
         )}
       </div>
+      {confirmBulkDelete && (
+        <Modal title={checked.size === 1 ? "Delete 1 secret?" : `Delete ${checked.size} secrets?`} onClose={() => setConfirmBulkDelete(false)}
+          footer={<>
+            {/* Focus starts on Cancel: Enter never deletes by accident. */}
+            <button className="button" onClick={() => setConfirmBulkDelete(false)} autoFocus>Cancel</button>
+            <button className="button danger-fill" onClick={deleteChecked}>Delete</button>
+          </>}>
+          <p>Commands and agents using them will stop working. This can't be undone.</p>
+          <ul className="bulk-delete-list">{[...checked].sort().map((n) => <li key={n}>{n}</li>)}</ul>
+        </Modal>
+      )}
       {picking && (
         <TagPickDialog mode={picking} count={checked.size} onClose={() => setPicking(null)}
           suggestions={picking === "add" ? allTags : tagCounts(secrets.filter((s) => checked.has(s.name))).map((t) => t.tag)}

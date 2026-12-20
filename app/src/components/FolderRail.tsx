@@ -41,6 +41,8 @@ export default function FolderRail(props: {
 }) {
   const { categories, selected, collapsed, selectedTag } = props;
   const [filter, setFilter] = useState("");
+  // A drag of secrets is over "All secrets" (it takes them out of their folder).
+  const [overAll, setOverAll] = useState(false);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   // "Show more folders", remembered between visits.
   const [showAll, setShowAllState] = useState(() => localStorage.getItem("keylo.rail.showAll") === "1");
@@ -172,8 +174,22 @@ export default function FolderRail(props: {
 
       <div ref={treeRef} className={`rail-tree${fade.top ? " fade-top" : ""}${fade.bottom ? " fade-bottom" : ""}`}
         onScroll={measure} onKeyDown={rowKeys}>
+        <p className="rail-drop-hint" aria-hidden="true">Drop on a folder to move</p>
         {!q && (
-          <button className={`frow${props.allActive ? " active" : ""}`} onClick={() => props.onSelect(null)}>
+          // Also a drop target: secrets dropped here leave their folder for the top level.
+          <button className={`frow${props.allActive ? " active" : ""}${overAll ? " drop-over" : ""}`} onClick={() => props.onSelect(null)}
+            title="All secrets. Drop secrets here to take them out of their folder."
+            onDragOver={(e) => { if (e.dataTransfer.types.includes(SECRETS_DRAG_TYPE)) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; setOverAll(true); } }}
+            onDragLeave={() => setOverAll(false)}
+            onDrop={(e) => {
+              setOverAll(false);
+              if (!e.dataTransfer.types.includes(SECRETS_DRAG_TYPE)) return;
+              e.preventDefault();
+              try {
+                const names = JSON.parse(e.dataTransfer.getData(SECRETS_DRAG_TYPE));
+                if (Array.isArray(names) && names.length) props.onDropSecrets(names.map(String), "");
+              } catch { /* not ours */ }
+            }}>
             <span className="frow-tw" />
             <span className="frow-chip" style={tint(null).box}><Star size={14} style={{ color: tint(null).fg }} /></span>
             <span className="frow-name">All secrets</span>

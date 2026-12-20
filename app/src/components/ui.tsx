@@ -424,6 +424,8 @@ export function NumberTile({ label, unit, value, min, max, step = 1, zeroLabel, 
 export interface TabItem<T extends string> {
   id: T;
   label: ReactNode;
+  /** A small glyph before the label. */
+  icon?: ReactNode;
   /** Something small after the label: a count, a dot. */
   badge?: ReactNode;
   /** Its accessible name when the label alone isn't enough (a count or a warning in the badge). */
@@ -462,7 +464,7 @@ export function Tabs<T extends string>({ id, label, tabs, value, onChange, class
           tabIndex={value === t.id ? 0 : -1}
           className={`tab${value === t.id ? " active" : ""}`}
           onClick={() => onChange(t.id)} onKeyDown={(e) => key(e, i)}>
-          {t.label}{t.badge}
+          {t.icon}{t.label}{t.badge}
         </button>
       ))}
     </div>

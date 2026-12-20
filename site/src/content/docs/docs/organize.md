@@ -21,8 +21,8 @@ color**. See [Icons and colors](/docs/mobile-app/#icons-and-colors).
 
 ## Icons
 
-In the app, click a secret's icon at the top of its page to change its icon and color. It's also
-under **Icon and color** when you edit it. A folder's is on the **Look** tab of the Folders page. Pick one of Keylo's icons, or use a picture:
+In the app, click a secret's icon at the top of its page to change its icon and color. When you
+add a new secret, you can pick them under **Icon and color**. A folder's is on the **Look** tab of the Folders page. Pick one of Keylo's icons, or use a picture:
 
 - **Upload image**: choose a picture on your computer, or paste one.
 - **Use the website's icon**: Keylo gets the site's own icon. It shows when the secret has a
@@ -37,6 +37,17 @@ computer or your local network. It accepts PNG, JPEG, GIF, WebP and ICO pictures
 Your choice stays until you change it. To go back, pick another icon, or **Auto** to use the
 folder's or type's.
 
+## Several secrets at once
+
+Choose **Select** on the Secrets page and pick the secrets (or **Select all**). **Move to folder…**
+is on the bar; the rest are under **More**:
+
+- **Add tag…** and **Remove tag…**.
+- **Copy names**: their full names, folder included, one per line. Paste them into an agent's
+  access list or a `keylo run` command. Only the names are copied, never the values.
+- **Delete…**: Keylo lists what will go and asks you to confirm. Commands and agents that use them
+  stop working, and it can't be undone.
+
 ## Moving and renaming
 
 A secret's full name includes its folder, so moving a secret and renaming it are the same thing.
@@ -47,7 +58,8 @@ A secret's full name includes its folder, so moving a secret and renaming it are
 - Choose **Select** on the Secrets page, pick several secrets, then **Move to folder…**.
 - On your phone, tap **Select** above the list, tick the secrets (or **Select all**), then **Move to
   folder…**. To gather every passkey in one folder, filter by **Types → Passkey** first.
-- Drag secrets onto a folder in the folder list.
+- Drag secrets onto a folder in the folder list, or onto **All secrets** to take them out of their
+  folder.
 - On the **Folders** page, drag secrets or folders onto any folder, or choose **Move to…**. Press
   **F2** to rename. **Ctrl+Z** undoes a move or a rename.
 
@@ -90,7 +102,7 @@ with the app it came from, like `1password` (see
   Click one to show only those secrets.
 - On a tag's page, **Rename tag** changes it on every secret that has it, and **Delete tag** removes
   it from all of them. The secrets stay. You can also right-click a tag in the list.
-- Choose **Select**, pick several secrets, then **Add tag…** or **Remove tag…**. A secret that has
+- Choose **Select**, pick several secrets, then **More** → **Add tag…** or **Remove tag…**. A secret that has
   no room for another tag is skipped, and Keylo tells you which.
 
 **On your phone:** open a secret to add or remove its tags. Tap a tag to see the secrets that have

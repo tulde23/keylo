@@ -16,7 +16,8 @@ export default function ImportPanel({ initialPaths, types, categories, run, onCl
   categories: CategorySummary[];
   run: Run;
   onClose: () => void;
-  onImported: () => void;
+  /** How many were imported, and the folder they went into if you chose one. */
+  onImported: (count: number, folder: string | null) => void;
 }) {
   const [paths, setPaths] = useState<string[]>(initialPaths);
   const [category, setCategory] = useState("");
@@ -79,7 +80,7 @@ export default function ImportPanel({ initialPaths, types, categories, run, onCl
     setBusy(false);
     if (result) {
       setDone(result);
-      onImported();
+      onImported(result.imported.length, category.trim() || null);
     }
   };
 
@@ -155,7 +156,7 @@ export default function ImportPanel({ initialPaths, types, categories, run, onCl
           )}
           {passwordImport && (
             <PasswordImportDialog initialPath={paths[0]} categories={categories} run={run}
-              onClose={() => setPasswordImport(false)} onImported={() => { onImported(); onClose(); }} />
+              onClose={() => setPasswordImport(false)} onImported={(n, f) => { onImported(n, f); onClose(); }} />
           )}
 
           <div className="form-grid">

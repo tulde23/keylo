@@ -1,6 +1,8 @@
-import { useEffect, useId, useRef, useState } from "react";
-import { Bot, Check, Palette, Copy, Download, Expand, Eye, EyeOff, FileUp, FolderInput, Globe, Link2, Lock, Monitor, MoreHorizontal, Pencil, Pin, PinOff, Plus, Send, ShieldAlert, Terminal, Trash2, X } from "lucide-react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Bot, Check, ChevronDown, Palette, Copy, Download, Expand, ExternalLink, Eye, EyeOff, FileText, FileUp, FolderInput, Globe, History, KeyRound, Link2, ListChecks, Lock, Monitor, MoreHorizontal, Pencil, Pin, PinOff, Plus, RotateCcw, Send, ShieldAlert, Sparkles, Terminal, Trash2, X, Zap } from "lucide-react";
 import { api, dateLabel, formatBytes, POLICY_DENY_ALL, type AccessKey, type AppInfo, type CategorySummary, type AccountKindInfo, type EarlierValue, type PushPreview, type Secret, type SecretType, type VaultProvider } from "../api";
+import CommandBuilder, { type CommandPreset } from "./CommandBuilder";
+import { mergeBursts, toEntry, type Entry } from "./ActivityView";
 import type { Run } from "../App";
 import { ColorPicker, IconPicker, Modal, SecretIcon, TabPanel, Tabs, useToast, shortcut } from "./ui";
 import { MenuButton, type MenuItem } from "./ContextMenu";
@@ -110,6 +112,8 @@ export default function SecretDetail(props: {
   onOpenTag?: (tag: string) => void;
   /** Opens an access key on the Agents page. */
   onOpenKey?: (keyId: string) => void;
+  /** Opens Security → Activity searched for this secret (History's "See all"). */
+  onActivityFor?: (q: string) => void;
 }) {
   const { secret, type, run } = props;
   const toast = useToast();
@@ -123,7 +127,9 @@ export default function SecretDetail(props: {
   const [pushing, setPushing] = useState<VaultProvider | null>(null);
   const [styling, setStyling] = useState(false);
   // Details first, every time a secret opens (the panel is made anew for each secret).
-  const [tab, setTab] = useState<"details" | "rules">("details");
+  const [tab, setTab] = useState<"details" | "use" | "rules" | "history">("details");
+  // "Passwords only" has no Use tab: back to Details if it was open.
+  useEffect(() => { if (props.usage === "passwords" && tab === "use") setTab("details"); }, [props.usage, tab]);
   const tabsId = useId();
   // Rules changed outside Keylo read as a deny-all marker: never shown. "Edit rules" loads them as
   // stored, and saving them signs them again (with the user's approval).
@@ -165,7 +171,6 @@ export default function SecretDetail(props: {
   const mainIsPhoto = type?.fields.find((f) => f.main)?.kind === "Image";
   const env = link?.perEnvironment ? environment : null;
   const reference = `${secret.name}${env && env !== link?.defaultEnvironment ? `@${env}` : ""}`;
-  const commands = binaryKind ? fileCommandsFor(secret, reference) : commandsFor(secret, reference);
   const mainLabel = link
     ? link.fields.find((f) => f.id === link.mainField)?.label.toLowerCase() ?? "value"
     : type?.fields.find((f) => f.main)?.label.toLowerCase() ?? "value";
@@ -355,8 +360,11 @@ export default function SecretDetail(props: {
 
       <Tabs id={tabsId} label="Secret" className="detail-tabs" value={tab} onChange={setTab}
         tabs={[
-          { id: "details", label: "Details" },
-          { id: "rules", label: "Rules", badge: rulesBadge, ariaLabel: rulesName },
+          { id: "details", label: "Details", icon: <FileText size={15} aria-hidden /> },
+          // Use: how programs get it (the command examples). Not with "passwords only".
+          ...(props.usage !== "passwords" ? [{ id: "use" as const, label: "Use", icon: <Terminal size={15} aria-hidden /> }] : []),
+          { id: "rules", label: "Rules", icon: <ListChecks size={15} aria-hidden />, badge: rulesBadge, ariaLabel: rulesName },
+          { id: "history", label: "History", icon: <History size={15} aria-hidden /> },
         ]} />
       </div>
 
@@ -484,9 +492,18 @@ export default function SecretDetail(props: {
         </div>
       )}
 
-      {mayHaveEarlier && <EarlierPasswords key={`earlier:${secret.name}`} name={secret.name} passwords={hasPassword} run={run} />}
 
-      {props.usage !== "passwords" && <div className="use-box">
+      <SecretDates secret={secret} type={type} />
+      <p className="meta">
+        {link ? `A link; values stay in ${link.providerName}.` : secret.fileBacked ? `Stored as a ${props.info.fileProtection}-encrypted file.` : `Stored in ${props.info.storeName}.`}
+      </p>
+      {hasPassword && <AccountKindBox key={`kind:${secret.name}`} name={secret.name} updatedAt={secret.updatedAt} run={run} />}
+      </>
+      ) : tab === "history" ? (
+        <SecretHistory key={`history:${secret.name}`} name={secret.name} earlier={mayHaveEarlier} passwords={hasPassword}
+          run={run} onActivityFor={props.onActivityFor} />
+      ) : tab === "use" ? (
+      <div className="use-box">
         <h3><Terminal size={15} /> Use it in a command</h3>
         {binaryKind ? (
           <p className="muted">
@@ -500,33 +517,25 @@ export default function SecretDetail(props: {
             {link?.perEnvironment && " Add @ENV to the name for another environment."}
           </p>
         )}
-        {commands.map((c) => (
-          <div className="use-command" key={c.label}>
-            <div className="use-label">{c.label}</div>
-            <div className="code-line">
-              <code>{c.command}</code>
-              <button
-                className="icon-button small"
-                aria-label={`Copy: ${c.label}`}
-                onClick={() => navigator.clipboard.writeText(c.command).then(() => toast("Command copied."))}
-              >
-                <Copy size={15} />
-              </button>
-            </div>
-          </div>
-        ))}
+        <CommandBuilder reference={reference} binary={!!binaryKind} presets={binaryKind ? [] : presetsFor(secret)} defaultVariable={variableFor(secret)} run={run}
+          hints={[leaf(secret.name), secret.name, secret.category ?? "", secret.type ?? ""]}
+          fields={link
+            ? link.fields.map((f) => ({ id: f.id, label: f.label, main: f.id === link.mainField }))
+            : (type?.fields ?? []).filter((f) => f.kind !== "Image").map((f) => ({ id: f.id, label: f.label, main: f.main }))}
+          rules={showBroker ? [...own.commands, ...inheritedCommands] : []}
+          onOpenRules={showBroker ? () => setTab("rules") : undefined} />
+        {binaryKind && <WriteToFile reference={reference} name={leaf(secret.name)} />}
         <p className="muted small-text">
-          For your own program, replace everything after <code>--</code>. Don't put <code>$VAR</code> or <code>%VAR%</code> in
+          Don't put <code>$VAR</code> or <code>%VAR%</code> in
           the command: your shell fills those in before Keylo runs, while they're still empty.
         </p>
-      </div>}
-
-      <SecretDates secret={secret} type={type} />
-      <p className="meta">
-        {link ? `A link; values stay in ${link.providerName}.` : secret.fileBacked ? `Stored as a ${props.info.fileProtection}-encrypted file.` : `Stored in ${props.info.storeName}.`}
-      </p>
-      {hasPassword && <AccountKindBox key={`kind:${secret.name}`} name={secret.name} updatedAt={secret.updatedAt} run={run} />}
-      </>
+        {showBroker && (
+          <p className="muted small-text">
+            To limit which commands can use it, or where agents can send it, see{" "}
+            <button type="button" className="linklike" onClick={() => setTab("rules")}>Rules</button>.
+          </p>
+        )}
+      </div>
       ) : (
       <div className="rules-stack">
         {tampered ? (
@@ -654,38 +663,48 @@ function AccountKindBox({ name, updatedAt, run }: { name: string; updatedAt: str
       <div className="visibility-top">
         <h3>Account <InfoTip topic="secret.accountKind" /></h3>
       </div>
-      <div className="account-kind-row">
-        <span className="small-text">Kind:</span>
-        <select aria-label="Kind of account" value={chosen ? info.kind : ""} onChange={(e) => pick(e.target.value)}>
-          <option value="">{chosen ? `Let Keylo decide (${info.autoLabel})` : info.autoLabel}</option>
-          {kinds.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
-        </select>
-        <span className={`muted small-text${info.source === "default" ? " warn-text" : ""}`}>
-          {chosen ? "You picked this." : `Keylo worked this out ${FROM[info.source] ?? ""}.`}
-        </span>
-      </div>
-      <p className="muted small-text">The panic button has you change email, bank and card passwords first.</p>
+      <dl className="acct-list">
+        <dt>Kind</dt>
+        <dd>
+          <MenuButton className="button small acct-kind" label="Kind of account" title="What kind of account this is"
+            items={[
+              { label: `Let Keylo decide (${info.autoLabel})`, icon: chosen ? <span className="context-icon-gap" /> : <Check size={15} />, run: () => pick("") },
+              "separator",
+              ...kinds.map((k) => ({ label: k.label, icon: chosen && k.id === info.kind ? <Check size={15} /> : <span className="context-icon-gap" />, run: () => pick(k.id) })),
+            ]}>
+            {chosen ? info.kindLabel : info.autoLabel} <ChevronDown size={13} className="muted" aria-hidden />
+          </MenuButton>
+          <span className={`acct-note${info.source === "default" ? " warn-text" : ""}`}>
+            {chosen ? "You picked this." : info.source === "default" ? `${FROM.default}.` : `Keylo worked this out ${FROM[info.source] ?? ""}.`}
+          </span>
+        </dd>
 
-      <div className="account-kind-row">
-        <span className="small-text">Change-password page:</span>
-        {editing ? (
-          <form className="inline-form" onSubmit={(e) => { e.preventDefault(); saveUrl(url.trim() || null); }}>
-            <input autoFocus value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/account/password" />
-            <button className="button small" type="submit">Save</button>
-            <button className="button small" type="button" onClick={() => setEditing(false)}>Cancel</button>
-          </form>
-        ) : (
-          <>
-            {page
-              ? <button className="link-button small-text" onClick={() => run(() => api.panicOpenChange(name))}>{page}</button>
-              : <span className="muted small-text">None. Add the website to this secret, or enter the page.</span>}
-            <button className="link-button small-text" onClick={() => { setUrl(info.changeUrl ?? ""); setEditing(true); }}>
-              {info.changeUrl ? "Change" : "Set your own"}
-            </button>
-            {info.changeUrl && <button className="link-button small-text" onClick={() => saveUrl(null)}>Use the usual one</button>}
-          </>
-        )}
-      </div>
+        <dt>Change password at</dt>
+        <dd>
+          {editing ? (
+            <form className="inline-form" onSubmit={(e) => { e.preventDefault(); saveUrl(url.trim() || null); }}>
+              <input autoFocus value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/account/password" />
+              <button className="button small primary" type="submit">Save</button>
+              <button className="button small" type="button" onClick={() => setEditing(false)}>Cancel</button>
+            </form>
+          ) : (
+            <span className="acct-page">
+              {page
+                ? <button className="link-button acct-url" title={`Open ${page}`} onClick={() => run(() => api.panicOpenChange(name))}>
+                    {page.replace(/^https?:\/\//, "")} <ExternalLink size={12} aria-hidden />
+                  </button>
+                : <span className="muted">None yet. Add its website, or enter the page.</span>}
+              <button className="icon-button small" title={info.changeUrl ? "Change the page" : "Set your own page"} aria-label={info.changeUrl ? "Change the page" : "Set your own page"}
+                onClick={() => { setUrl(info.changeUrl ?? ""); setEditing(true); }}><Pencil size={13} /></button>
+              {info.changeUrl && (
+                <button className="icon-button small" title="Use the usual page" aria-label="Use the usual page" onClick={() => saveUrl(null)}><RotateCcw size={13} /></button>
+              )}
+            </span>
+          )}
+          {info.changeUrl && !editing && <span className="acct-note">Your own page.</span>}
+        </dd>
+      </dl>
+      <p className="muted small-text">In a panic, Keylo has you change email, bank and card passwords first.</p>
     </div>
   );
 }
@@ -949,35 +968,52 @@ function StyleDialog({ secret, type, category, run, onClose, onSaved }: {
 }
 
 /**
- * Its dates: added, when its value last changed, last used and last updated. A date Keylo didn't keep
- * yet (a secret from before this version) says what's known: "before" the oldest date it has.
+ * Its dates, a tile each: added, when its value last changed (with its age; a password over a year
+ * old is red), last used and last updated. A date Keylo didn't keep yet (a secret from before this
+ * version) says what's known: "before" the oldest date it has.
  */
 function SecretDates({ secret, type }: { secret: Secret; type: SecretType | undefined }) {
   // A login's (or database's) password; an API key's secret is a value, not a password.
   const isPassword = type?.fields.some((f) => f.id === "password") ?? false;
   const oldest = [secret.secretChangedAt, secret.updatedAt].filter((d): d is string => !!d).sort()[0];
   const exact = (iso: string) => new Date(iso).toLocaleString();
-  const items: { label: string; value: string; title?: string }[] = [
+  const now = Date.now();
+  const DAY = 86_400_000;
+  const days = (iso: string) => Math.max(0, Math.floor((now - new Date(iso).getTime()) / DAY));
+  const ageText = (d: number) => (d === 0 ? "today" : d === 1 ? "1 day old" : d < 60 ? `${d} days old` : d < 730 ? `${Math.round(d / 30.4)} months old` : `${Math.round(d / 365)} years old`);
+
+  const valueSince = secret.secretChangedAt ?? secret.createdAt ?? null;
+  const age = valueSince ? days(valueSince) : null;
+  const items: { key: string; icon: ReactNode; label: string; value: string; at: string | null; title?: string; sub?: string; old?: boolean }[] = [
     secret.createdAt
-      ? { label: "Added", value: dateLabel(secret.createdAt), title: exact(secret.createdAt) }
-      : { label: "Added", value: `before ${dateLabel(oldest)}`, title: "Added before Keylo kept this date" },
-    secret.secretChangedAt
-      ? { label: isPassword ? "Password changed" : "Value changed", value: dateLabel(secret.secretChangedAt), title: exact(secret.secretChangedAt) }
-      : { label: isPassword ? "Password changed" : "Value changed", value: "not since it was added", title: "Keylo hasn't seen it change" },
+      ? { key: "added", icon: <Sparkles size={14} />, label: "Added", value: dateLabel(secret.createdAt), at: secret.createdAt, title: exact(secret.createdAt) }
+      : { key: "added", icon: <Sparkles size={14} />, label: "Added", value: `before ${dateLabel(oldest)}`, at: null, title: "Added before Keylo kept this date" },
+    {
+      key: "changed", icon: <KeyRound size={14} />, label: isPassword ? "Password changed" : "Value changed",
+      value: secret.secretChangedAt ? dateLabel(secret.secretChangedAt) : "not since added",
+      at: secret.secretChangedAt ?? null, title: secret.secretChangedAt ? exact(secret.secretChangedAt) : "Keylo hasn't seen it change",
+      sub: age !== null && age > 0 ? ageText(age) : undefined, old: isPassword && age !== null && age > 365,
+    },
     secret.lastUsedAt
-      ? { label: "Last used", value: dateLabel(secret.lastUsedAt), title: exact(secret.lastUsedAt) }
-      : { label: "Last used", value: "no use on record" },
-    { label: "Updated", value: dateLabel(secret.updatedAt), title: exact(secret.updatedAt) },
+      ? { key: "used", icon: <Zap size={14} />, label: "Last used", value: dateLabel(secret.lastUsedAt), at: secret.lastUsedAt, title: exact(secret.lastUsedAt) }
+      : { key: "used", icon: <Zap size={14} />, label: "Last used", value: "never", at: null, sub: "no use on record" },
+    { key: "updated", icon: <Pencil size={14} />, label: "Updated", value: dateLabel(secret.updatedAt), at: secret.updatedAt, title: exact(secret.updatedAt) },
   ];
+
   return (
-    <dl className="secret-dates" aria-label="Dates">
-      {items.map((i) => (
-        <div key={i.label} title={i.title}>
-          <dt>{i.label}</dt>
-          <dd>{i.value}</dd>
-        </div>
-      ))}
-    </dl>
+    <section className="life" aria-label="Dates">
+      <dl className="life-tiles">
+        {items.map((i) => (
+          <div key={i.key} className={`life-tile k-${i.key}${i.old ? " old" : ""}`} title={i.title}>
+            <span className="life-icon">{i.icon}</span>
+            <div className="life-text">
+              <dt>{i.label}</dt>
+              <dd>{i.value}{i.sub && <span className="life-sub">{i.sub}</span>}</dd>
+            </div>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 
@@ -1113,46 +1149,46 @@ function variableFor(secret: Secret) {
  * password or token from the environment. None of them prints the value (and `keylo run` redacts
  * output anyway). No $ or ! in them, so PowerShell, cmd, bash and zsh all pass them through unchanged.
  */
-/** For a binary secret: delivered as a file, never a variable. */
-function fileCommandsFor(secret: Secret, reference: string): { label: string; command: string }[] {
-  const ref = arg(reference);
-  const v = `${variableFor(secret)}_FILE`;
-  return [
-    { label: "Give it to a program as a file", command: `keylo run --file ${v}=${ref} -- your-program` },
-    { label: "Write it to a file", command: `keylo get ${ref} --out ${arg(leaf(secret.name))}` },
-  ];
+/** A binary secret's other use: write it to a file (keylo get --out), not a `keylo run`. */
+function WriteToFile({ reference, name }: { reference: string; name: string }) {
+  const toast = useToast();
+  const command = `keylo get ${arg(reference)} --out ${arg(name)}`;
+  return (
+    <div className="use-command">
+      <div className="use-label">Or write it to a file</div>
+      <div className="code-line">
+        <code>{command}</code>
+        <button className="icon-button small" aria-label="Copy: write it to a file"
+          onClick={() => navigator.clipboard.writeText(command).then(() => toast("Command copied."))}>
+          <Copy size={15} />
+        </button>
+      </div>
+    </div>
+  );
 }
 
-function commandsFor(secret: Secret, reference: string): { label: string; command: string }[] {
-  const ref = arg(reference);
-  const v = variableFor(secret);
-  const out: { label: string; command: string }[] = [];
+/**
+ * One-click starting points for the Use tab's command builder: a database's own client, GitHub's
+ * gh. Each fills the builder (program, arguments, field, variable), where it can still be changed.
+ */
+function presetsFor(secret: Secret): CommandPreset[] {
+  const out: CommandPreset[] = [];
   const f = secret.fields ?? {};
   const host = f.host ? arg(f.host) : null;
   if (secret.type === "database" && host) {
-    const r = arg(`${reference}:password`);
     const port = f.port ? arg(f.port) : null;
     const user = f.username ? arg(f.username) : null;
     const db = f.database ? arg(f.database) : null;
     const parts = (...p: (string | false | null)[]) => p.filter(Boolean).join(" ");
+    const pw = (label: string, program: string, variable: string, args: string) => out.push({ label, program, args, field: "password", variable });
     switch ((f.engine ?? "").toLowerCase()) {
-      case "postgres":
-        out.push({ label: "Connect with psql", command: parts(`keylo run --env PGPASSWORD=${r} -- psql -h ${host}`, port && `-p ${port}`, user && `-U ${user}`, db && `-d ${db}`) });
-        break;
-      case "mysql":
-        out.push({ label: "Connect with mysql", command: parts(`keylo run --env MYSQL_PWD=${r} -- mysql -h ${host}`, port && `-P ${port}`, user && `-u ${user}`, db) });
-        break;
-      case "redis":
-        out.push({ label: "Connect with redis-cli", command: parts(`keylo run --env REDISCLI_AUTH=${r} -- redis-cli -h ${host}`, port && `-p ${port}`) });
-        break;
-      case "sqlserver":
-        out.push({ label: "Connect with sqlcmd", command: parts(`keylo run --env SQLCMDPASSWORD=${r} -- sqlcmd -S ${port ? `${host},${port}` : host}`, user && `-U ${user}`, db && `-d ${db}`) });
-        break;
+      case "postgres": pw("Connect with psql", "psql", "PGPASSWORD", parts(`-h ${host}`, port && `-p ${port}`, user && `-U ${user}`, db && `-d ${db}`)); break;
+      case "mysql": pw("Connect with mysql", "mysql", "MYSQL_PWD", parts(`-h ${host}`, port && `-P ${port}`, user && `-u ${user}`, db)); break;
+      case "redis": pw("Connect with redis-cli", "redis-cli", "REDISCLI_AUTH", parts(`-h ${host}`, port && `-p ${port}`)); break;
+      case "sqlserver": pw("Connect with sqlcmd", "sqlcmd", "SQLCMDPASSWORD", parts(`-S ${port ? `${host},${port}` : host}`, user && `-U ${user}`, db && `-d ${db}`)); break;
     }
   }
-  if (v === "GH_TOKEN") out.push({ label: "Check the token with GitHub's gh", command: `keylo run --env GH_TOKEN=${ref} -- gh auth status` });
-  // Resolves the value exactly as a run would and reports only its length — never any of it.
-  out.push({ label: "Check it arrives", command: `keylo run --check --env ${v}=${ref}` });
+  if (variableFor(secret) === "GH_TOKEN") out.push({ label: "Check the token with GitHub's gh", program: "gh", args: "auth status" });
   return out;
 }
 
@@ -1160,6 +1196,61 @@ function commandsFor(secret: Secret, reference: string): { label: string; comman
  * Earlier passwords (or values): kept when Doctor combined duplicates or an import updated this one.
  * Listed on request (it reads the value, so it asks for the identity check); never shown, only copied.
  */
+/**
+ * History: what this secret used to hold (earlier passwords, behind a click and the identity check)
+ * and what happened to it: each use and change from the activity log, newest first, with who did
+ * it. The full log, with filters, is in Security → Activity.
+ */
+function SecretHistory({ name, earlier, passwords, run, onActivityFor }: {
+  name: string; earlier: boolean; passwords: boolean; run: Run; onActivityFor?: (q: string) => void;
+}) {
+  const SHOWN = 40;
+  const [entries, setEntries] = useState<Entry[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.audit(2000).then((rows) => {
+      if (!live) return;
+      const mine = rows.filter((r) => r.secrets.includes(name) || r.moves.some(([a, b]) => a === name || b === name));
+      setEntries(mergeBursts(mine.map(toEntry)));
+    }).catch(() => live && setEntries([]));
+    return () => { live = false; };
+  }, [name]);
+  return (
+    <div className="history-stack">
+      {earlier && (
+        <div className="visibility-box">
+          <h3>Earlier {passwords ? "passwords" : "values"}</h3>
+          <EarlierPasswords name={name} passwords={passwords} run={run} />
+        </div>
+      )}
+      <div className="visibility-box">
+        <div className="visibility-top">
+          <h3>Activity</h3>
+          {onActivityFor && entries && entries.length > 0 && (
+            <button type="button" className="linklike small-text" onClick={() => onActivityFor(name)}>See all in Activity</button>
+          )}
+        </div>
+        {entries === null ? <p className="muted small-text">Loading…</p>
+          : entries.length === 0 ? <p className="muted small-text">Nothing yet. Uses and changes show here.</p>
+          : (
+            <ul className="history-list">
+              {entries.slice(0, SHOWN).map((e) => (
+                <li key={e.i} className={e.row.operation.startsWith("refused") ? "refused" : undefined}>
+                  <span className="history-what">
+                    {e.verb}{e.times ? ` (${e.times} times)` : ""}
+                    <span className="muted"> · {e.actor}{e.agent ? ` · ${e.agent}` : ""}{e.program && e.kind !== "you" ? ` · ${e.program}` : ""}</span>
+                  </span>
+                  <time className="muted" dateTime={e.row.time} title={new Date(e.row.time).toLocaleString()}>{dateLabel(e.row.time)}</time>
+                </li>
+              ))}
+            </ul>
+          )}
+        {entries && entries.length > SHOWN && <p className="muted small-text">Showing the newest {SHOWN} of {entries.length}.</p>}
+      </div>
+    </div>
+  );
+}
+
 function EarlierPasswords({ name, passwords, run }: { name: string; passwords: boolean; run: Run }) {
   const toast = useToast();
   const [list, setList] = useState<EarlierValue[] | null>(null);

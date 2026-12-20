@@ -444,6 +444,7 @@ function Shell() {
       allTags={tagList.map((t) => t.tag)}
       onOpenTag={(tag) => openTag(tag)}
       onOpenKey={usage === "all" ? (keyId) => { setAgentsFocus({ keyId, nonce: Date.now() }); go("agents"); } : undefined}
+      onActivityFor={showActivityFor}
       onChanged={async (name) => {
         await run(refresh);
         setSelected(name === undefined ? current.name : name);
@@ -589,6 +590,7 @@ function Shell() {
             run={run}
             onCategoriesChanged={setCategories}
             onMoveSecrets={(names) => setMoving({ kind: "secrets", names })}
+            onSecretsDeleted={async (names) => { if (selected && names.includes(selected)) setSelected(null); await run(refresh); }}
             onManageFolder={(path) => openFolders(path)}
             onFolderRules={(path) => openFolders(path, "rules")}
             onImport={async (folder) => { const picked = await run(() => api.pickImport(folder)); if (picked?.length) addImports(picked); }}
@@ -694,7 +696,8 @@ function Shell() {
           categories={categories}
           run={run}
           onClose={() => setImporting(null)}
-          onImported={() => run(refresh)}
+          // After an import, show what came in: the folder it went into, else All secrets.
+          onImported={(n, folder) => { run(refresh); if (n > 0) go(folder ? `cat:${folder}` : "all"); }}
         />
       )}
       {linking && (

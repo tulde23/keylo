@@ -473,27 +473,31 @@ export default function SecretEditor(props: {
           <CategoryDropdown value={category} onChange={setCategory} categories={props.categories} />
         </div>
 
-        <div className="form-row">
-          <span>Icon and color</span>
-          <div className="style-preview">
-            {/* As it will show: its own choice, else its category's, else its type's. */}
-            <SecretIcon
-              secret={{ ...(editing ?? ({} as Secret)), name, category: category || null, icon, color, type: typeId || null }}
-              type={type}
-              category={category ? props.categoryOf({ category } as Secret) : undefined}
-              size={36}
-            />
-            <span className="muted small-text">{icon || color ? "Its own" : "From its folder or type"}</span>
-            <button type="button" className="button small" onClick={() => setStyling(!styling)}>{styling ? "Done" : "Change"}</button>
-          </div>
-          {styling && (
-            <div className="style-pickers">
-              <IconPicker value={icon} allowDefault onChange={setIcon}
-                sites={sitesOf(formFields.filter((f) => f.kind === "Url").map((f) => fields[f.id]))} />
-              <ColorPicker value={color} onChange={setColor} />
+        {/* Icon and color: chosen here only for a new secret. An existing one is restyled from its
+            view (click its icon), so Edit stays about what the secret holds. */}
+        {!editing && (
+          <div className="form-row">
+            <span>Icon and color</span>
+            <div className="style-preview">
+              {/* As it will show: its own choice, else its category's, else its type's. */}
+              <SecretIcon
+                secret={{ ...(editing ?? ({} as Secret)), name, category: category || null, icon, color, type: typeId || null }}
+                type={type}
+                category={category ? props.categoryOf({ category } as Secret) : undefined}
+                size={36}
+              />
+              <span className="muted small-text">{icon || color ? "Its own" : "From its folder or type"}</span>
+              <button type="button" className="button small" onClick={() => setStyling(!styling)}>{styling ? "Done" : "Change"}</button>
             </div>
-          )}
-        </div>
+            {styling && (
+              <div className="style-pickers">
+                <IconPicker value={icon} allowDefault onChange={setIcon}
+                  sites={sitesOf(formFields.filter((f) => f.kind === "Url").map((f) => fields[f.id]))} />
+                <ColorPicker value={color} onChange={setColor} />
+              </div>
+            )}
+          </div>
+        )}
 
         <label className="form-row">
           <span>Notes</span>

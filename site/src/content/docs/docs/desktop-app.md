@@ -76,17 +76,21 @@ can choose another secret without closing them. Drag the panel's left edge to ma
 narrower; Keylo remembers the width. Double-click the edge to reset it, and press Esc to close the
 panel. In a narrower window, the details slide in over the list.
 
-A secret opens on its **Details** tab: its fields, notes, tags, dates and how to use it. The
+A secret opens on its **Details** tab: its fields, notes, tags and dates. The **Use** tab builds
+a `keylo run` command for you to copy: pick the program (an installed app, a program file, or a
+tool like `aws`), add its arguments, and choose the field and variable name. It warns you if the
+secret's command rules would refuse that program. Some secrets offer a one-click start, like **Connect with psql** for a database. With no program picked, it shows a command that checks the value arrives. (The
+tab isn't there if you use Keylo for passwords only.) The
 **Rules** tab holds who can use it, where agents can send it, which commands can use it, and which
-access keys cover it. Its label shows how many limits it has, or **App only**. From the details you can:
+access keys cover it. Its label shows how many limits it has, or **App only**. The **History** tab
+has its earlier passwords and its activity: each use and change, and who made it. From the details you can:
 
 - copy the main value or any field (the clipboard clears itself after 30 seconds);
 - show values, edit or pin it. **More** (**…**) has move, push to another vault and delete;
 - click its icon to change its icon and color;
 - add or remove its tags;
 - see when it was added, when its password last changed, and when it was last used (see
-  [Dates](/docs/organize/#dates));
-- copy ready-made `keylo run` commands under **Use it in a command**.
+  [Dates](/docs/organize/#dates)).
 
 ## Folders
 
@@ -315,7 +319,7 @@ sure you don't lose either password along the way:
 </figure>
 
 If the password was shared with other important logins, Keylo offers the next one. To see earlier
-passwords, open the secret and choose **Earlier passwords…**. To use a different
+passwords, open the secret and choose **History** → **Earlier passwords…**. To use a different
 change-password page for a login, set it on the secret's page.
 
 ## Settings

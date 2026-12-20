@@ -37,7 +37,8 @@ export default function PasswordImportDialog({ initialPath, categories, run, onC
   categories: CategorySummary[];
   run: Run;
   onClose: () => void;
-  onImported: () => void;
+  /** How many were added or updated, and the folder they went into if you chose one. */
+  onImported: (count: number, folder: string | null) => void;
 }) {
   const toast = useToast();
   const [path, setPath] = useState<string | null>(initialPath);
@@ -152,7 +153,7 @@ export default function PasswordImportDialog({ initialPath, categories, run, onC
       const added = r.imported - r.updated;
       const parts = [`Added ${added}`, r.updated ? `updated ${r.updated}` : "", r.skipped.length ? `${r.skipped.length} couldn't be imported` : ""].filter(Boolean);
       toast(`${parts.join(", ")}.${deleteFile && !isKeePass && r.imported ? " The export file was deleted." : ""}`);
-      onImported();
+      onImported(r.imported, category.trim() || null);
       onClose();
     }
   };

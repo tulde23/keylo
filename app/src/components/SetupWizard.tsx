@@ -1,9 +1,15 @@
-import { useEffect, useState } from "react";
-import { Eye, EyeOff, Wand2 } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { Check, Eye, EyeOff, KeyRound, MonitorSmartphone, PartyPopper, ShieldCheck, Sparkles, Wand2, type LucideIcon } from "lucide-react";
 import { api, type SecurityProfile } from "../api";
 import type { Run } from "../App";
 import { describe, dismissSetup, LEVELS, levelInfo, USAGES, usageInfo, type Level, type Usage } from "../profile";
 import Shield from "./Shield";
+
+/** The wizard's stops, each with a glyph; the passphrase stop only where the vault asks for one. */
+const stops = (askPass: boolean): [string, LucideIcon][] => [
+  ["Welcome", Sparkles], ["Use", MonitorSmartphone], ["Protection", ShieldCheck],
+  ...(askPass ? [["Passphrase", KeyRound] as [string, LucideIcon]] : []), ["Done", PartyPopper],
+];
 
 /**
  * First run, on an empty vault: welcome → "How will you use Keylo?" → "How careful should Keylo
@@ -20,6 +26,9 @@ export function SetupWizard({ profile, verifierName, platform, run, onDone, onIm
   onImport: () => void;
 }) {
   const [step, setStep] = useState(0);
+  // The step before this one, so the next step drifts in from the side you're heading to.
+  const prevStep = useRef(0);
+  useEffect(() => { prevStep.current = step; }, [step]);
   const [usage, setUsage] = useState<Usage>(profile.usage);
   const [level, setLevel] = useState<Level>(profile.level ?? profile.nearest);
   const [saved, setSaved] = useState<SecurityProfile | null>(null);
@@ -49,10 +58,21 @@ export function SetupWizard({ profile, verifierName, platform, run, onDone, onIm
   return (
     <div className="setup-backdrop" role="dialog" aria-modal="true" aria-label="Set up Keylo">
       <div className="setup-card">
-        <div className="setup-steps" aria-label={`Step ${step + 1} of ${steps}`}>
-          {Array.from({ length: steps }, (_, i) => <span key={i} className={i <= step ? "on" : undefined} />)}
-        </div>
+        {/* Stops on a track that fills as you go: each has a glyph, done ones show a check, the current one glows. */}
+        <ol className="setup-steps" aria-label={`Step ${step + 1} of ${steps}`}
+          style={{ "--fill": step / (steps - 1) } as CSSProperties}>
+          {stops(askPass).map(([label, Icon], i) => (
+            <li key={label} className={i < step ? "done" : i === step ? "now" : undefined} aria-current={i === step ? "step" : undefined}>
+              <span className="setup-dot" aria-hidden="true">
+                {i < step ? <Check size={15} strokeWidth={3} /> : <Icon size={15} strokeWidth={2.2} />}
+              </span>
+              <span className="setup-label">{label}</span>
+            </li>
+          ))}
+        </ol>
 
+        {/* Keyed by step, so each step fades in, drifting from the side you're heading to. */}
+        <div key={step} className={`setup-stage${step < prevStep.current ? " back" : ""}`}>
         {step === 0 && (
           <div className="setup-center">
             <Shield level={level} size={64} />
@@ -154,6 +174,7 @@ export function SetupWizard({ profile, verifierName, platform, run, onDone, onIm
             <button type="button" className="button primary" onClick={() => (step === 1 ? setStep(2) : finish())}>Continue</button>
           </div>
         )}
+        </div>
       </div>
     </div>
   );
