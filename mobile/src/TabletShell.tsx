@@ -47,10 +47,11 @@ export function TopBar({ folder, active = 'List' }: { folder?: string; active?: 
       </View>
       <View style={styles.actions}>
         <TextButton title="New" icon="add" primary onPress={() => nav.navigate('Edit', { folder })} testID="add" />
-        <TextButton title="Import" icon="import" onPress={() => nav.navigate('Import')} testID="top-import" />
-        <TextButton title="Lock" icon="lock" onPress={session.lock} testID="top-lock" />
+        {/* New is the one filled button; the rest stay quiet, as on the desktop. */}
+        <TextButton title="Import" icon="import" quiet onPress={() => nav.navigate('Import')} testID="top-import" />
+        <TextButton title="Lock" icon="lock" quiet onPress={session.lock} testID="top-lock" />
         <SyncTextButton />
-        <TextButton title="Settings" icon="settings" onPress={() => nav.navigate('Settings')} testID="top-settings" />
+        <TextButton title="Settings" icon="settings" quiet onPress={() => nav.navigate('Settings')} testID="top-settings" />
       </View>
     </View>
   );

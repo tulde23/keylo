@@ -73,7 +73,7 @@ export function SyncTextButton() {
   if (!on) return null;
   return (
     <View>
-      <TextButton title={busy ? 'Syncing' : done ? 'Synced' : 'Sync'} icon={done ? 'check' : 'sync'} disabled={busy}
+      <TextButton title={busy ? 'Syncing' : done ? 'Synced' : 'Sync'} icon={done ? 'check' : 'sync'} quiet disabled={busy}
         label={busy ? 'Syncing' : 'Sync now'} onPress={() => void run()} testID="top-sync" />
     </View>
   );

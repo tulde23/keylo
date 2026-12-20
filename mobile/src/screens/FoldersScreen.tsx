@@ -487,28 +487,15 @@ function FolderPanel({ path, paths, all, onClose, onOpen, onOpenSecret, onNewSec
 
   return (
     <View style={{ flex: 1 }}>
-      <View style={styles.panelBar}>
-        <View style={{ flex: 1 }} />
-        {path && <IconButton name={pinned ? 'unpin' : 'pin'} label={pinned ? 'Unpin from the top of Secrets' : 'Pin to the top of Secrets'}
-          color={pinned ? t.accent : t.muted} onPress={() => act(() => getVault().setFolderPinned(path, !pinned))} testID="folder-pin" />}
-        {path && <MenuButton label={`More for ${leaf(path)}`} testID="folder-more" items={[
-          { label: 'Add a sub-folder', icon: 'add', onPress: onNewFolder, testID: 'folder-new-sub' },
-          { label: 'Rename', icon: 'edit', onPress: () => onRename(path), testID: 'folder-rename' },
-          { label: 'Move to…', icon: 'folder', onPress: () => onMove(path), testID: 'folder-move' },
-          'separator',
-          { label: 'Delete…', icon: 'trash', danger: true, onPress: () => onDelete(path), testID: 'folder-delete' },
-        ]} />}
-        <IconButton name="close" label="Close the folder" onPress={onClose} color={t.muted} testID="folder-close" />
-      </View>
       <ScrollView contentContainerStyle={styles.panelBody} keyboardShouldPersistTaps="handled">
         <View style={styles.head}>
           {path ? (
             <Pressable accessibilityRole="button" accessibilityLabel={`Change the icon and color of ${leaf(path)}`} hitSlop={6} testID="folder-style"
               onPress={() => { try { setStyle(getVault().folderStyle(path)); } catch (e) { fail(e); } }}>
-              <FolderChip look={looks.get(path.toLowerCase())} size={52} />
+              <FolderChip look={looks.get(path.toLowerCase())} size={48} />
               <View style={[styles.badge, { backgroundColor: t.surface, borderColor: t.border }]}><Icon name="palette" size={12} color={t.accent} /></View>
             </Pressable>
-          ) : <FolderChip glyph="folder" size={52} />}
+          ) : <FolderChip glyph="folder" size={48} />}
           <View style={{ flex: 1 }}>
             {ups.length > 0 && (
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' }}>
@@ -527,6 +514,17 @@ function FolderPanel({ path, paths, all, onClose, onOpen, onOpenSecret, onNewSec
               {path ? [plural(total, 'secret'), plural(below, 'subfolder')].join('  ·  ') : `${plural(total, 'secret')}. Move them into a folder from their ⋯ menu.`}
             </Text>
           </View>
+          {/* The pin, … and close sit on its name line, as in the secret panel. */}
+          {path && <IconButton name={pinned ? 'unpin' : 'pin'} label={pinned ? 'Unpin from the top of Secrets' : 'Pin to the top of Secrets'}
+            color={pinned ? t.accent : t.muted} onPress={() => act(() => getVault().setFolderPinned(path, !pinned))} testID="folder-pin" />}
+          {path && <MenuButton label={`More for ${leaf(path)}`} testID="folder-more" items={[
+            { label: 'Add a sub-folder', icon: 'add', onPress: onNewFolder, testID: 'folder-new-sub' },
+            { label: 'Rename', icon: 'edit', onPress: () => onRename(path), testID: 'folder-rename' },
+            { label: 'Move to…', icon: 'folder', onPress: () => onMove(path), testID: 'folder-move' },
+            'separator',
+            { label: 'Delete…', icon: 'trash', danger: true, onPress: () => onDelete(path), testID: 'folder-delete' },
+          ]} />}
+          <IconButton name="close" label="Close the folder" onPress={onClose} color={t.muted} testID="folder-close" />
         </View>
         {path && (
           <TextInput value={desc} onChangeText={setDesc} multiline maxLength={d?.descriptionMax ?? 280}
@@ -628,8 +626,7 @@ const styles = StyleSheet.create({
   treeRow: { flexDirection: 'row', alignItems: 'center', minHeight: 54 },
   treeMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 54, paddingRight: 14 },
   dock: { width: 460, borderLeftWidth: StyleSheet.hairlineWidth },
-  panelBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingTop: 8 },
-  panelBody: { paddingHorizontal: 22, paddingBottom: 40, gap: 16 },
+  panelBody: { paddingHorizontal: 22, paddingTop: 18, paddingBottom: 40, gap: 16 },
   badge: { position: 'absolute', right: -5, bottom: -5, width: 22, height: 22, borderRadius: 11, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
   desc: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, fontSize: 15, minHeight: 44, textAlignVertical: 'top' },
   section: { fontSize: 12, fontWeight: '600', letterSpacing: 0.4, marginLeft: 4 },

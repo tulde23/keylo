@@ -300,10 +300,22 @@ export function SecretView({ name, pane }: { name: string; pane?: PaneProps }) {
           const gone = e.nativeEvent.contentOffset.y > 70;
           if (gone !== titleGone) setTitleGone(gone);
         }}>
+        {/* As on the desktop: who it is first (icon, name, close), then a quiet row of actions. */}
+        <View style={styles.head}>
+          {/* The icon changes the look, with the palette badge that says so. */}
+          <Pressable accessibilityRole="button" accessibilityLabel="Change its icon and color" onPress={() => setStyling(true)} hitSlop={6} testID="detail-style">
+            <SecretIcon icon={s.icon} color={s.color} size={pane ? 48 : 56} />
+            <View style={[styles.badge, { backgroundColor: t.surface, borderColor: t.border }]}><Icon name="palette" size={12} color={t.accent} /></View>
+          </Pressable>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.title, { color: t.text }]} accessibilityRole="header" numberOfLines={2}>{s.title}</Text>
+            <Text style={{ color: t.muted, fontSize: 14 }} numberOfLines={1}>{[s.typeName, s.folder].filter(Boolean).join('  ·  ')}</Text>
+          </View>
+          {pane && <IconButton name="close" label="Close details" onPress={pane.onClose} color={t.muted} />}
+        </View>
         {pane && (
           <View style={styles.paneBar}>
-            {/* As on the desktop: Edit, then the pin and a … menu for the rest. */}
-            <TextButton title="Edit" icon="edit" primary onPress={() => nav.navigate('Edit', { name })} testID="pane-edit" />
+            <TextButton title="Edit" icon="edit" onPress={() => nav.navigate('Edit', { name })} testID="pane-edit" />
             <View style={{ flex: 1 }} />
             <IconButton name={pinned ? 'unpin' : 'pin'} label={pinned ? 'Unpin' : 'Pin to the top of Secrets'} onPress={togglePin} color={pinned ? t.accent : t.muted} testID="pane-pin" />
             <MenuButton label="More actions" testID="pane-more" items={[
@@ -311,22 +323,10 @@ export function SecretView({ name, pane }: { name: string; pane?: PaneProps }) {
               'separator',
               { label: 'Delete…', icon: 'trash', danger: true, onPress: remove, testID: 'pane-delete' },
             ]} />
-            <IconButton name="close" label="Close details" onPress={pane.onClose} color={t.muted} />
           </View>
         )}
-        <View style={styles.head}>
-          {/* The icon changes the look, with the palette badge that says so, as on the desktop. */}
-          <Pressable accessibilityRole="button" accessibilityLabel="Change its icon and color" onPress={() => setStyling(true)} hitSlop={6} testID="detail-style">
-            <SecretIcon icon={s.icon} color={s.color} size={56} />
-            <View style={[styles.badge, { backgroundColor: t.surface, borderColor: t.border }]}><Icon name="palette" size={12} color={t.accent} /></View>
-          </Pressable>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.title, { color: t.text }]} accessibilityRole="header">{s.title}</Text>
-            <Text style={{ color: t.muted, fontSize: 14 }}>{[s.typeName, s.folder].filter(Boolean).join('  ·  ')}</Text>
-          </View>
-        </View>
 
-        <Segmented label="Secret" value={tab} onChange={setTab}
+        <Segmented label="Secret" value={tab} onChange={setTab} tabs={!!pane}
           options={[{ value: 'details', label: 'Details' }, { value: 'rules', label: 'Rules' }, { value: 'history', label: 'History' }]} />
 
         {tab === 'details' && (<>

@@ -319,16 +319,18 @@ export function ThemedSwitch({ value, onValueChange, disabled, ...rest }: React.
 }
 
 /** A small button with words (and an icon, if given): for a tablet, where a bare icon has no hover to name it. */
-export function TextButton({ title, onPress, label, icon, primary, danger, testID, disabled }: {
+export function TextButton({ title, onPress, label, icon, primary, danger, quiet, testID, disabled }: {
   title: string; onPress: () => void; label?: string; icon?: IconName; primary?: boolean; danger?: boolean; testID?: string; disabled?: boolean;
+  /** No box until pressed, like the desktop's ghost buttons: for a row of secondary actions. */
+  quiet?: boolean;
 }) {
   const t = useTheme();
   // Primary and danger together: filled red, like the desktop's danger-fill button.
   const fill = primary ? (danger ? t.danger : t.accent) : undefined;
-  const fg = primary ? (danger ? '#FFFFFF' : t.onAccent) : danger ? t.danger : t.text;
+  const fg = primary ? (danger ? '#FFFFFF' : t.onAccent) : danger ? t.danger : quiet ? t.muted : t.text;
   return (
     <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label ?? title} onPress={onPress} disabled={disabled} accessibilityState={{ disabled: !!disabled }}
-      style={({ pressed }) => [styles.textButton, { backgroundColor: fill ?? (pressed ? t.accentSoft : t.surface), borderColor: fill ?? t.border, opacity: disabled ? 0.45 : pressed && primary ? 0.8 : 1 }]}>
+      style={({ pressed }) => [styles.textButton, quiet && styles.quietButton, { backgroundColor: fill ?? (pressed ? t.accentSoft : quiet ? 'transparent' : t.surface), borderColor: fill ?? (quiet ? 'transparent' : t.border), opacity: disabled ? 0.45 : pressed && primary ? 0.8 : 1 }]}>
       {icon && <Icon name={icon} size={16} color={fg} />}
       <Text style={{ color: fg, fontSize: 14, fontWeight: '600' }}>{title}</Text>
     </Pressable>
@@ -450,15 +452,30 @@ export function Para({ children, small, danger }: { children: React.ReactNode; s
 }
 
 /** A two-or-more way switch, as pills: "Password | Passphrase". */
-export function Segmented<T extends string>({ options, value, onChange, compact, label }: {
+export function Segmented<T extends string>({ options, value, onChange, compact, label, tabs }: {
   options: { value: T; label: string }[];
   value: T;
   onChange: (v: T) => void;
   /** Sized to its labels, as in the desktop's toolbars, instead of filling the row. */
   compact?: boolean;
   label?: string;
+  /** Text tabs with an underline, as the desktop's secret tabs, instead of a filled block. */
+  tabs?: boolean;
 }) {
   const t = useTheme();
+  if (tabs) return (
+    <View accessibilityRole="tablist" accessibilityLabel={label} style={[styles.underTabs, { borderBottomColor: t.border }]}>
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <Pressable key={o.value} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => onChange(o.value)}
+            style={[styles.underTab, { borderBottomColor: on ? t.accent : 'transparent' }]}>
+            <Text style={{ color: on ? t.accent : t.muted, fontWeight: on ? '600' : '500', fontSize: 15 }}>{o.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
   return (
     <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.segments, compact && styles.segmentsCompact, { backgroundColor: t.surface, borderColor: t.border }]}>
       {options.map((o) => {
@@ -479,6 +496,8 @@ const styles = StyleSheet.create({
   footer: { fontSize: 13, marginHorizontal: 16, lineHeight: 18 },
   card: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, minHeight: 50 },
+  underTabs: { flexDirection: 'row', gap: 22, borderBottomWidth: StyleSheet.hairlineWidth },
+  underTab: { minHeight: 44, justifyContent: 'center', borderBottomWidth: 2, marginBottom: -StyleSheet.hairlineWidth },
   segments: { flexDirection: 'row', borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, padding: 3, gap: 3 },
   segment: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 44, paddingVertical: 6, borderRadius: 9 },
   segmentsCompact: { borderRadius: 9, padding: 2, gap: 2 },
@@ -487,6 +506,7 @@ const styles = StyleSheet.create({
   buttonInner: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   buttonText: { fontSize: 16, fontWeight: '600' },
   textButton: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 14, borderRadius: 9, borderWidth: StyleSheet.hairlineWidth },
+  quietButton: { paddingHorizontal: 10 },
   iconButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   sheetHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 4, paddingTop: 8, minHeight: 56 },
 });
