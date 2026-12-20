@@ -122,7 +122,7 @@ you're in), or right-click a folder in the list on the Secrets page.
 
 | To | Do this |
 | --- | --- |
-| Make a folder | **New folder**, or **Ctrl+Shift+N**. It goes inside the open folder. Type its name. |
+| Make a folder | **New folder**, or **Ctrl+Shift+N**. Name it, choose where it goes (the open folder to start) and a color if you like, then **Create folder**. |
 | Rename a folder | Double-click it, or press **F2**. Press Enter to save, Esc to cancel. |
 | Move a folder or secrets | Drag them onto any folder, in the tree or the middle. The folder you hover over says what will happen, such as "Move 3 secrets here" or "Can't go inside itself". Or choose **Move to…** (**Ctrl+Shift+M**). |
 | Delete a folder | **Delete…**, or the **Delete** key. |

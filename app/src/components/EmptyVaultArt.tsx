@@ -1,7 +1,8 @@
 // The picture on an empty vault: a stack of blank cards on a patch of the lock screen's lattice,
 // the front one with a key, and two small sparkles. Drawn in the theme's colors
 // (CSS variables), so it fits every theme in light and dark. Decorative: hidden from screen readers.
-export default function EmptyVaultArt() {
+/** `glyph`: what the front card shows, a key (an empty vault) or a folder (no folders yet). */
+export default function EmptyVaultArt({ glyph = "key" }: { glyph?: "key" | "folder" }) {
   return (
     <svg className="empty-art" viewBox="0 0 220 160" width="220" height="160" aria-hidden="true" focusable="false">
       <defs>
@@ -37,8 +38,12 @@ export default function EmptyVaultArt() {
         <rect x="56" y="46" width="108" height="70" rx="10" fill="var(--surface)" stroke="var(--border)" />
         <rect x="68" y="60" width="26" height="26" rx="7" fill="var(--accent)" fillOpacity="0.14" />
         <g stroke="var(--accent)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" fill="none">
-          <circle cx="77" cy="73" r="4.5" />
-          <path d="M81 73 H89 M86 73 V77 M89 73 V76" />
+          {glyph === "folder"
+            ? <path d="M73 67.5 H78 L80.5 70 H87 Q88.5 70 88.5 71.5 V78.5 Q88.5 80 87 80 H73 Q71.5 80 71.5 78.5 V69 Q71.5 67.5 73 67.5 Z" />
+            : <>
+              <circle cx="77" cy="73" r="4.5" />
+              <path d="M81 73 H89 M86 73 V77 M89 73 V76" />
+            </>}
         </g>
         <rect x="102" y="63" width="48" height="6" rx="3" fill="var(--text)" fillOpacity="0.16" />
         <rect x="102" y="76" width="32" height="6" rx="3" fill="var(--text)" fillOpacity="0.09" />

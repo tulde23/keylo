@@ -13,9 +13,11 @@ import { ruleHosts, sitesOf } from "../iconImages";
 import { ancestors, buildCategoryTree, isUnder, leaf, parentPath, visibleNodes, type CatNode } from "../categoryTree";
 import ContextMenu, { type MenuItem } from "./ContextMenu";
 import FolderEgress from "./FolderEgress";
+import EmptyVaultArt from "./EmptyVaultArt";
 import { describeReferences } from "./MoveDialog";
 import { PAGE_PURPOSE } from "./TopBar";
-import { ColorPicker, IconPicker, IconView, IS_MAC, SecretIcon, shortcut, TabPanel, Tabs, useToast } from "./ui";
+import { ColorPicker, IconPicker, IconTile, IconView, IS_MAC, Modal, SecretIcon, shortcut, TabPanel, Tabs, useToast } from "./ui";
+import CategoryDropdown from "./CategoryDropdown";
 
 /** The drag types inside the Folders screen: a folder, or a JSON list of secrets. */
 const FOLDER_DRAG = "application/x-keylo-folder";
@@ -77,6 +79,9 @@ export default function FoldersView(props: {
   });
   const [filter, setFilter] = useState("");
   const [renaming, setRenaming] = useState<Renaming | null>(null);
+  // The New folder dialog: name it (and where it goes, and a color) before it exists, so there's
+  // never an unnamed folder half-made in the tree while its details show on the right.
+  const [newFolder, setNewFolder] = useState<{ parent: string; name: string; color: string | null } | null>(null);
   const [menu, setMenu] = useState<{ path: string; x: number; y: number } | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -191,19 +196,21 @@ export default function FoldersView(props: {
     return api.deleteCategory(path, null, false);
   };
 
-  async function createFolder(parent: string, name?: string) {
-    let n = name?.trim() || "New folder";
-    if (!name) for (let i = 2; childrenOf(parent).some((c) => eq(c.name, n)); i++) n = `New folder ${i}`;
+  /** New folder: with a name (typed in the filter), made at once; without one, the dialog asks first. */
+  async function createFolder(parent: string, name?: string, color: string | null = null) {
+    if (!name?.trim()) { setNewFolder({ parent, name: "", color: null }); return; }
+    const n = name.trim();
     const problem = nameProblem(parent, n);
     if (problem) { toast(problem, true); return; }
     const path = join(parent, n);
-    const cats = await change(() => api.createCategory(path, null, null));
+    const cats = await change(() => api.createCategory(path, null, color));
     if (!cats) return;
     props.onCategoriesChanged(cats);
+    setNewFolder(null);
     select(path);
     setFilter("");
     setTab("look");
-    if (!name) setRenaming({ path, draft: n, isNew: true });
+    focusRow(path);
     done(`Added ${nice(path)}.`, () => removeIfEmpty(path));
   }
 
@@ -297,7 +304,7 @@ export default function FoldersView(props: {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
-      if (picker || deleting || menu) return; // their own keys
+      if (picker || deleting || menu || newFolder) return; // their own keys
       const typing = typingIn(e.target);
       const k = e.key.toLowerCase();
       if (modKey(e) && e.shiftKey && k === "n") { e.preventDefault(); void createFolder(sel); return; }
@@ -546,16 +553,17 @@ export default function FoldersView(props: {
       </header>
       <section className="fm-tree" aria-label="Folder tree">
         <div className="fm-tree-head">
-          <div className="fm-filter">
+          {/* With no folders yet, the welcome's New folder tile is the one way in: no filter or button here. */}
+          {nodes.size > 0 && <div className="fm-filter">
             <Search size={13} />
             <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter folders…" aria-label="Filter folders" spellCheck={false}
               onKeyDown={(e) => { if (e.key === "Escape" && filter) { e.preventDefault(); e.stopPropagation(); setFilter(""); } }} />
             {filter && <button type="button" className="rail-filter-clr" aria-label="Clear filter" onClick={() => setFilter("")}><X size={13} /></button>}
-          </div>
-          <button type="button" className="button small primary" onClick={() => void createFolder(sel)} disabled={busy}
+          </div>}
+          {nodes.size > 0 && <button type="button" className="button small primary" onClick={() => void createFolder(sel)} disabled={busy}
             title={`New folder ${sel ? `inside ${leaf(sel)}` : "at the top level"} (${shortcut("Shift+N")})`}>
             <FolderPlus size={14} /> New folder
-          </button>
+          </button>}
         </div>
         <div className="fm-tree-body" role="tree" aria-label="Folders">
           {!q && (
@@ -616,7 +624,7 @@ export default function FoldersView(props: {
               <Palette size={14} /> Look and rules
             </button>
           )}
-          <button type="button" className="button small" onClick={() => void createFolder(sel)} disabled={busy}><FolderPlus size={14} /> {sel ? "Add a sub-folder" : "New folder"}</button>
+          {nodes.size > 0 && <button type="button" className="button small" onClick={() => void createFolder(sel)} disabled={busy}><FolderPlus size={14} /> {sel ? "Add a sub-folder" : "New folder"}</button>}
           {sel && (
             <>
               <button type="button" className="button small" onClick={() => setRenaming({ path: sel, draft: leaf(sel), isNew: false })}><Pencil size={14} /> Rename</button>
@@ -635,7 +643,27 @@ export default function FoldersView(props: {
           </div>
         )}
 
-        {subs.length === 0 && here.length === 0 ? (
+        {!sel && nodes.size === 0 && !q && (
+          // No folders at all: the same welcome as an empty vault on the Secrets page.
+          <div className="home-empty home-start fm-start">
+            <EmptyVaultArt glyph="folder" />
+            <h2 className="home-start-title">No folders yet</h2>
+            <p className="muted home-start-sub">Folders keep secrets apart and give them shared rules, like where agents can send them.</p>
+            <div className="action-tiles home-start-tiles">
+              <button className="action-tile primary" onClick={() => void createFolder("")}>
+                <span className="action-tile-icon"><FolderPlus size={22} aria-hidden /></span>
+                <strong>New folder</strong>
+                <small>Name it, then drag secrets onto it.</small>
+              </button>
+              <button className="action-tile" onClick={() => props.onNewSecret(undefined)}>
+                <span className="action-tile-icon"><Plus size={22} aria-hidden /></span>
+                <strong>New secret</strong>
+                <small>Add a password, an API key or a note.</small>
+              </button>
+            </div>
+          </div>
+        )}
+        {!sel && nodes.size === 0 && !q && here.length === 0 ? null : subs.length === 0 && here.length === 0 ? (
           <div className={`fm-empty${dropState(sel)}`}>
             <FolderTree size={28} className="muted" />
             <p><b>{sel ? `Nothing in ${leaf(sel)} yet.` : "No folders or secrets yet."}</b></p>
@@ -748,6 +776,45 @@ export default function FoldersView(props: {
       </aside>
 
       {menu && <ContextMenu x={menu.x} y={menu.y} label={`Folder ${leaf(menu.path)}`} items={menuItems(menu.path)} onClose={() => setMenu(null)} />}
+      {newFolder && (() => {
+        const problem = newFolder.name.trim() ? nameProblem(newFolder.parent, newFolder.name) : null;
+        const ok = !!newFolder.name.trim() && !problem;
+        const create = () => { if (ok) void createFolder(newFolder.parent, newFolder.name, newFolder.color); };
+        return (
+          <Modal title={newFolder.parent ? `New folder in ${leaf(newFolder.parent)}` : "New folder"} onClose={() => setNewFolder(null)}
+            footer={<>
+              <button type="button" className="button" onClick={() => setNewFolder(null)}>Cancel</button>
+              <button type="button" className="button primary" disabled={!ok || busy} onClick={create}>Create folder</button>
+            </>}>
+            <form className="form nf-form" onSubmit={(e) => { e.preventDefault(); create(); }}>
+              <div className="nf-preview">
+                <IconTile icon={null} color={newFolder.color} size={44} fallback={Folder} />
+                <span className="nf-preview-text">
+                  <small className="muted">{newFolder.parent ? newFolder.parent.split("/").join(" / ") : "Top level"}</small>
+                  <strong className={newFolder.name.trim() ? undefined : "muted"}>{newFolder.name.trim() || "Name it below"}</strong>
+                </span>
+              </div>
+              <label className="form-row">
+                <span>Name</span>
+                <input autoFocus value={newFolder.name} maxLength={64} spellCheck={false} placeholder="Work, Banking, Side project…"
+                  aria-invalid={!!problem} onChange={(e) => setNewFolder({ ...newFolder, name: e.target.value })} />
+                {problem && <small className="nf-problem">{problem}</small>}
+              </label>
+              <div className="form-row">
+                <span>Inside</span>
+                <CategoryDropdown value={newFolder.parent} noneLabel="Top level"
+                  categories={categories} onChange={(parent) => setNewFolder({ ...newFolder, parent })} />
+              </div>
+              <div className="form-row">
+                <span>Color</span>
+                <ColorPicker value={newFolder.color} onChange={(color) => setNewFolder({ ...newFolder, color })} />
+                <small className="muted">Pick an icon and its rules after it's made, on the right.</small>
+              </div>
+              <button type="submit" hidden />
+            </form>
+          </Modal>
+        );
+      })()}
       {picker && (
         <FolderPicker subject={picker} roots={roots} cannot={(t) => cannot(picker, t)}
           onClose={() => setPicker(null)}

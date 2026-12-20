@@ -3335,3 +3335,12 @@ button.tag-chip-label:hover { text-decoration: underline; }
 .offer-banner-bar { display: inline-block; vertical-align: middle; width: 160px; height: 6px; margin-left: 10px; border-radius: 3px; background: var(--row-hover); overflow: hidden; }
 .offer-banner-bar span { display: block; height: 100%; background: var(--accent); transition: width 0.3s; }
 .offer-banner .button.small { display: inline-flex; align-items: center; gap: 5px; }
+/* The no-folders welcome on the Folders page (same as the empty vault), above any top-level secrets. */
+.fm-start { padding: 28px 16px 12px; margin: 0 auto; }
+.fm-start .home-start-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); width: min(520px, 100%); }
+/* The New folder dialog (FoldersView). */
+.nf-preview { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border);
+  background: radial-gradient(120% 140% at 0% 0%, var(--accent-soft), transparent 70%), var(--surface); }
+.nf-preview-text { display: flex; flex-direction: column; min-width: 0; }
+.nf-preview-text strong { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nf-problem { color: var(--danger); }
