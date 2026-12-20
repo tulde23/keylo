@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDownUp, Check, ChevronDown, ChevronRight, Copy, FileBox, FileDown, Folder, FolderCog, FolderDown, FolderInput, Hash, Pencil, Pin, Plus, Search, SquareCheck, Tag, Trash2, X } from "lucide-react";
-import { api, dateLabel, type CategorySummary, type RecentUse, type SearchResult, type Secret, type SecretType } from "../api";
+import { ArrowDownUp, Check, ChevronDown, ChevronRight, Copy, FileBox, FileDown, Folder, FolderCog, FolderDown, FolderInput, Hash, Merge, Pencil, Pin, Plus, Search, SquareCheck, Tag, Trash2, X } from "lucide-react";
+import { api, dateLabel, type CategorySummary, type DoctorGroup, type RecentUse, type SearchResult, type Secret, type SecretType } from "../api";
+import { GroupPanel } from "./DoctorTab";
 import { isUnder, leaf } from "../categoryTree";
 import { IconView, IS_MAC, Modal, SecretIcon, shortcut, useToast } from "./ui";
 import { TagManageDialog, TagPickDialog } from "./TagEditor";
@@ -176,6 +177,29 @@ export default function HomeView(props: {
       toast("Couldn't copy the names.");
     }
   };
+  // Merge: the picked secrets side by side, as the Doctor shows duplicates, to combine into one.
+  const [merging, setMerging] = useState<DoctorGroup | null>(null);
+  const [mergeBusy, setMergeBusy] = useState(false);
+  const startMerge = async () => {
+    const g = await props.run(() => api.doctorGroupOf([...checked]));
+    if (g) setMerging(g);
+  };
+  const merge = async (keeper: string, choices: Record<string, string>) => {
+    if (!merging) return;
+    const others = merging.members.map((m) => m.name).filter((n) => n !== keeper);
+    setMergeBusy(true);
+    try {
+      const r = await props.run(() => api.doctorMerge(keeper, others, choices));
+      if (!r) return;
+      setMerging(null);
+      setChecked(new Set());
+      setSelecting(false);
+      toast(`Combined into ${r.keeper}.${r.keptInHistory ? " The other password is in its history." : ""}`);
+      await props.onSecretsDeleted(others);
+    } finally {
+      setMergeBusy(false);
+    }
+  };
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
   const deleteChecked = async () => {
     setConfirmBulkDelete(false);
@@ -201,11 +225,14 @@ export default function HomeView(props: {
         <FolderInput size={14} /> Move to folder…
       </button>
       {/* Move is the common one; the rest wait in a menu so the bar stays one short row. */}
-      <MenuButton className="button small" label="More actions for the selected secrets" title="More: tags, copy names, delete" align="right"
+      <MenuButton className="button small" label="More actions for the selected secrets" title="More: tags, copy names, merge, delete" align="right"
         items={checked.size === 0 ? [{ label: "Select secrets first", disabled: true, run: () => {} }] : [
           { label: "Add tag…", icon: <Hash size={15} />, run: () => setPicking("add") },
           { label: "Remove tag…", icon: <X size={15} />, run: () => setPicking("remove") },
           { label: "Copy names", icon: <Copy size={15} />, run: copyNames },
+          checked.size < 2
+            ? { label: "Merge (select 2 or more)", icon: <Merge size={15} />, disabled: true, run: () => {} }
+            : { label: `Merge ${checked.size} secrets…`, icon: <Merge size={15} />, run: startMerge },
           "separator",
           { label: `Delete ${checked.size === 1 ? "1 secret" : `${checked.size} secrets`}…`, icon: <Trash2 size={15} />, danger: true, run: () => setConfirmBulkDelete(true) },
         ]}>
@@ -215,8 +242,8 @@ export default function HomeView(props: {
     </div>
   ) : null;
   const selectButton = !selecting && listed.length > 0 ? (
-    <button className="button small" onClick={() => setSelecting(true)} title="Select several secrets to move, tag, copy names of or delete together">
-      <SquareCheck size={14} /> Select
+    <button className="button small" aria-label="Select" onClick={() => setSelecting(true)} title="Select several secrets to move, tag, copy names of or delete together">
+      <SquareCheck size={14} aria-hidden /> <span className="btn-label">Select</span>
     </button>
   ) : null;
 
@@ -251,9 +278,16 @@ export default function HomeView(props: {
     return out;
   }, [props.recent, secrets, props.typeOf]);
 
+  // A div acting as a button, not a <button>: the Pin button inside it can't sit in another button.
   const keyRow = (s: Secret) => (
-    <button key={s.name} className={`res-row${props.selected === s.name ? " active" : ""}${selecting && checked.has(s.name) ? " checked" : ""}`}
+    <div key={s.name} className={`res-row${props.selected === s.name ? " active" : ""}${selecting && checked.has(s.name) ? " checked" : ""}`}
+      role="button" tabIndex={0}
       onClick={() => (selecting ? toggleChecked(s.name) : props.onSelectSecret(s.name))} title={s.name} data-secret={s.name}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+        e.preventDefault();
+        e.currentTarget.click();
+      }}
       aria-pressed={selecting ? checked.has(s.name) : undefined}
       draggable
       onDragStart={(e) => {
@@ -289,7 +323,7 @@ export default function HomeView(props: {
           <Pin size={13} />
         </button>
       </span>
-    </button>
+    </div>
   );
 
   const folderResultRow = (f: { path: string; icon: string | null; color: string | null; count: number }) => (
@@ -345,7 +379,7 @@ export default function HomeView(props: {
     <MenuButton className="button small sort-button" label="Sort by" title="Sort the list" align="right"
       items={SORTS.map((o) => ({ label: o.label, icon: o.key === sort ? <Check size={15} /> : <span className="context-icon-gap" />,
         run: () => { setSort(o.key); saveSort(o.key); } }))}>
-      <ArrowDownUp size={14} aria-hidden /> {SORTS.find((o) => o.key === sort)?.label} <ChevronDown size={14} className="muted" aria-hidden />
+      <ArrowDownUp size={14} aria-hidden /> <span className="btn-label">{SORTS.find((o) => o.key === sort)?.label}</span> <ChevronDown size={14} className="muted" aria-hidden />
     </MenuButton>
   );
 
@@ -470,14 +504,16 @@ export default function HomeView(props: {
         ) : folderView ? (
           <div className="home-folder">
             <div className="home-folder-head">
-              <button className="button small" onClick={props.onClearFolder}><ChevronRight size={14} className="flip" /> All secrets</button>
-              <h2>{folderView}</h2>
-              <span className="muted">{folderKeys.length === 1 ? "1 secret" : `${folderKeys.length} secrets`}</span>
+              <button className="button small" onClick={props.onClearFolder} aria-label="All secrets" title="Back to all secrets">
+                <ChevronRight size={14} className="flip" aria-hidden /> <span className="btn-label">All secrets</span>
+              </button>
+              <h2 title={folderView}>{folderView}</h2>
+              <span className="muted home-folder-count">{folderKeys.length === 1 ? "1 secret" : `${folderKeys.length} secrets`}</span>
               <span className="toolbar-gap" />
               {sortMenu}
               {selectButton}
-              <button className="button small" onClick={() => props.onManageFolder(folderView)} title="Rename, move, delete or restyle this folder on the Folders page">
-                <FolderCog size={14} /> Manage folder
+              <button className="button small" onClick={() => props.onManageFolder(folderView)} aria-label="Manage folder" title="Rename, move, delete or restyle this folder on the Folders page">
+                <FolderCog size={14} aria-hidden /> <span className="btn-label">Manage folder</span>
               </button>
             </div>
             {(() => {
@@ -525,6 +561,10 @@ export default function HomeView(props: {
           </>
         )}
       </div>
+      {merging && (
+        <GroupPanel g={merging} picked busy={mergeBusy} onClose={() => setMerging(null)}
+          onOpenSecret={(n) => { setMerging(null); props.onSelectSecret(n); }} onCombine={merge} />
+      )}
       {confirmBulkDelete && (
         <Modal title={checked.size === 1 ? "Delete 1 secret?" : `Delete ${checked.size} secrets?`} onClose={() => setConfirmBulkDelete(false)}
           footer={<>

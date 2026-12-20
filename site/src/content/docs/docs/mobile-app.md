@@ -68,14 +68,18 @@ to return to the one before. **Finish later** leaves setup: everything is in **S
 - **Browse folders** with **Folders**. A panel opens from the bottom with all your folders and how many
   secrets each holds. Type in its box to filter them. Tap the **×** on the folder button to see
   everything again.
-- **Filter by type**: tap **Types** under the search box to show one type, like every passkey. Your
-  three most used types also sit beside it. Tap the **×** on the type button to see every type again.
+- **Filter by type**: tap **Types** under the search box to show one type, like every passkey. The
+  types you have the most of come first. Tap the **×** on the type button to see every type again.
+  On a tablet, your three most used types also sit beside it.
   You can also type `type:passkey` in the search box.
 - **Move several secrets at once**: tap **Select** above the list (or press and hold a secret), tick
   the ones you want, or tap **Select all**. Then tap **Move to folder…** and choose a folder, or type
   a new one. They keep their names. For example, show every passkey with **Types**, select all, and
   move them into one folder. If a rule for agents names one of them, Keylo asks for your
   fingerprint, face or screen lock first.
+- **Merge secrets**: tick two or more that are really one account, then tap **Merge**. They show side
+  by side: pick the one to keep, then **Combine**. See
+  [Combine secrets you pick](/docs/doctor/#combine-secrets-you-pick).
 - **Filter by tag**: your tags are listed under the types, each with how many secrets have it. Tap
   one to show only those secrets, and tap it again to clear it.
 - **Tags**: open a secret to add tags under **Tags**. Type one and tap Done (a comma works too), or
@@ -83,22 +87,25 @@ to return to the one before. **Finish later** leaves setup: everything is in **S
   [Tags](/docs/organize/#tags).
 - **Pinned and recent**: open a secret and tap the pin at the top to keep it at the top of your list.
   The secrets you opened last show under **Recent**. Both are kept on this device only.
-- **Open a secret** to see its fields. Secret fields stay hidden until you choose **Reveal**. A
-  website has **Open** beside **Copy**.
+- **Open a secret** to see its fields. It has three tabs, as on your computer: **Details** (its
+  fields, notes, tags and dates), **Rules** (who can use it) and **History** (its earlier passwords
+  and what happened to it). Secret fields stay hidden until you choose **Reveal**. A website has
+  **Open** beside **Copy**.
 - **Copy** a field. A copied password or code is removed from the clipboard after 30 seconds, if
   it's still there, and never goes to your other devices.
 - **One-time codes**: a login with a one-time code shows the current code and a countdown.
 - **Password history**: when a login's password changes (you update it after signing in, or an
-  import brings a newer one), the old one is kept. Open the login and look under **Password
-  history**: each earlier password with when it was replaced. They stay hidden until you tap
+  import brings a newer one), the old one is kept. Open the login's **History** tab: each earlier
+  password with when it was replaced, then each time it was used or changed. They stay hidden until you tap
   **Reveal**, and you can copy one like any password.
 - **ID photos**: an Identity shows its photos (a driver's license front and back, a passport, a Social
   Security card) as cards. Tap **Show** to see them, then tap a photo to see it full screen: pinch or
   double-tap to zoom. To add one, edit the secret and tap a photo card:
   take a photo with the camera or choose one from your photos. Tap **Change** to replace or remove it.
   Photos are shrunk to a size that's easy to read and quick to sync.
-- **App only**: when your vault syncs with a computer, open a secret and turn **Keylo app only** on or
-  off under **Who can use it**. Keylo asks for your fingerprint, face or screen lock first. You still open and copy an app-only secret
+- **App only**: when your vault syncs with a computer, open a secret's **Rules** tab and turn
+  **Keylo app only** on or off. The tab also lists the sites and commands it's limited to, which you
+  set on your computer. Keylo asks for your fingerprint, face or screen lock first. You still open and copy an app-only secret
   here as usual. See [App only](/docs/app-only/).
 - **Edit** or **Delete** a secret. When you edit, a saved password stays as it is unless you type a
   new one. Tap **Show current** to see it.
@@ -125,18 +132,26 @@ uses the phone layout.
   to show its secrets.
 - **In the middle:** search, your **Pinned** and **Recent** secrets, and your list. Search finds
   folders too: tap one to open it.
-- **On the right:** the secret you tapped, with labeled buttons: **Edit**, **Pin**, **Delete**, and
-  **Show** and **Copy** on each field. Tap **×** to close it.
+- **On the right:** the secret you tapped, as on your computer: **Edit**, the pin, and **⋯** for
+  **Move to folder…** and **Delete…**. Each field has **Show** and **Copy**. Tap its icon to change
+  its icon and color. Tap **×** to close it.
 
 ### Folders
 
-**Folders** shows the folder you picked on the left, with the folders and secrets inside it. Tap a
-secret to see it on the right. Tap **Folder settings**, or the pencil beside a folder, to open its panel:
+**Folders** lists all your folders, with folders inside others indented under them. Tap **⌄** to hide
+what's inside one, type in **Filter folders** to find one, or tap **New folder**. Secrets that aren't
+in any folder are under **Not in a folder**.
 
-- **Rename** it, or **Move to…** another folder.
-- **Icon and color**: pick its look. Folders inside it use the same look until you give them their own.
-- **Pin to the top of Secrets**.
-- **New secret here**, or **Delete…** the folder.
+Tap a folder to open its panel, on the right (or over the list, when the tablet is upright):
+
+- **Its icon**: tap it to pick an icon and color. Folders inside it use the same look until you give
+  them their own.
+- **Description**: type a note about what the folder holds.
+- **The pin**: pin it to the top of Secrets.
+- **⋯**: **Add a sub-folder**, **Rename**, **Move to…** or **Delete…**.
+- **What's in it**: its folders and secrets. Tap one to open it.
+
+With a folder open, **New** adds the secret to that folder.
 
 ### Security
 
@@ -167,9 +182,10 @@ import** and **Feedback & about**.
 Secrets show the same icons and colors as on your computer: a secret's own, or else its folder's
 (see [Organize your vault](/docs/organize/)), or else its type's.
 
-- **A secret**: open it and tap its icon, or **Icon and color**.
-- **A folder**: open the folder from **Folders**, tap **Folder settings**, then **Icon and color**.
-  Folders inside it use the same look until you give them their own.
+- **A secret**: open it and tap its icon.
+- **A folder**: on a tablet, open it from **Folders** and tap its icon. On a phone, open it, tap
+  **Folder settings**, then **Icon and color**. Folders inside it use the same look until you give
+  them their own.
 - **A type**: see [Secret types](#secret-types).
 
 Pick an icon and a color, or **Default** to show the folder's or type's again, then tap **Save** at
@@ -519,7 +535,8 @@ Check the list, then tap the import button at the bottom of the screen, like **A
   its master password or choose its key file. Keylo only reads it. Groups become folders, and
   one-time codes and KeePassXC's passkeys come along. See
   [KeePass databases](/docs/import-export-backup/#import-from-another-password-manager).
-- If the export has no folders, logins go in a folder for their kind of site, like Banking or Email.
+- If the export has no folders, logins go in a folder for their kind of site, like Banking or Email,
+  each with an icon for its kind.
   To put everything without a folder in one place instead, choose **Folder for items that don't
   have one** before you pick the file.
 - A row with only notes, like a 1Password secure note in a CSV export, comes in as a note. A row
@@ -731,11 +748,16 @@ phone already shared, at the next sync. See [Shared activity](/docs/sync/#shared
 
 ## Settings
 
-On a phone, **Settings** opens on a short list. At the top, **Lock now**. Then **Your secrets**:
-Passwords, Doctor, Activity, Folders, Secret types, **Password generator** and **Panic button**. Then
-one row for each group of settings: **Security profile**, **Unlock & locking**, **Autofill**,
-**Appearance**, **Sync**, **Backup**, **Import from another app**, **Set up Keylo again** and
-**Feedback & about**. On a tablet, the sections are on the left.
+On a phone, **Settings** opens with **Lock now** at the top, then short groups:
+
+- **Check**: Passwords, Doctor and Activity.
+- **Organize**: Folders, Secret types and the Password generator.
+- **You**: Security profile, Unlock & locking, Autofill and Appearance.
+- **Data**: Sync, Backup, Import from another app, and Send to another app.
+- **Help**: Feedback & about, and Set up Keylo again.
+
+The **Panic button** sits on its own, in red, at the bottom. When secrets changed in two places,
+**Sync conflicts** shows first. On a tablet, the sections are on the left.
 
 Settings, Activity, Sync, Backup, Passwords, Doctor, Folders, Panic button, Import, Secret types, Sync
 conflicts and Rule changes each have an **ⓘ** at the top right. Tap it for a short note on what the

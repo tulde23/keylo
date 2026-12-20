@@ -1518,6 +1518,7 @@ export const api = {
   /** Combines `others` into `keeper`: fields copied, old passwords kept in history, rules repointed, others deleted. */
   doctorMerge: (keeper: string, others: string[], choices?: Record<string, string>) => invoke<MergeOutcome>("doctor_merge", { keeper, others, choices: choices ?? null }),
   /** What combining would leave, without changing anything. */
+  doctorGroupOf: (names: string[]) => invoke<DoctorGroup>("doctor_group_of", { names }),
   doctorMergePreview: (keeper: string, others: string[], choices?: Record<string, string>) => invoke<MergePreview>("doctor_merge_preview", { keeper, others, choices: choices ?? null }),
   /** "Not duplicates" / "Leave as is": remembered for this set of secrets. */
   doctorDismiss: (names: string[]) => invoke<void>("doctor_dismiss", { names }),
@@ -1661,6 +1662,8 @@ export interface HealthReport {
   old: HealthFinding[];
   /** Not used in over a year: candidates to delete (not counted as a problem). */
   unused: HealthFinding[];
+  /** Tokens that have expired or will within two weeks (not counted as a problem). */
+  expiring: HealthFinding[];
   noCodes: string[];
   reachableDocuments: string[];
   unlimited: string[];

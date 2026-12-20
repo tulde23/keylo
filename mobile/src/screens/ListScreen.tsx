@@ -1,11 +1,15 @@
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import { SyncIconButton } from '../SyncButton';
+import { KeyloMark } from '../brand/KeyloMark';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import type { ConflictCopy, SecretSummary, TagCount } from 'keylo-rn';
+import type { ConflictCopy, DoctorGroup, SecretSummary, TagCount } from 'keylo-rn';
 import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import DoctorGroupSheet, { type Choices } from '../DoctorGroupSheet';
 import FolderSheet, { type FolderRow } from '../FolderSheet';
+import { confirmToCheck } from './HealthScreen';
 import TypeSheet from '../TypeSheet';
 import { authenticate, biometricsOnly, errorText, getVault, isLockedError } from '../keylo';
 import { levelOf } from '../profile';
@@ -96,16 +100,25 @@ export default function ListScreen() {
   useLayoutEffect(() => {
     nav.setOptions({
       headerShown: !wide, // a tablet has the desktop's top bar instead
+      // The mark beside the name, as on the desktop (a custom title, so no large title on iOS).
+      headerLargeTitle: false,
+      headerTitle: () => (
+        <View style={styles.brand} accessibilityRole="header" accessibilityLabel="Keylo">
+          <KeyloMark size={30} />
+          <Text style={[styles.brandName, { color: t.text }]}>Keylo</Text>
+        </View>
+      ),
       headerRight: () => (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
           <IconButton name="lock" label="Lock Keylo" onPress={() => session.lock()} />
+          <SyncIconButton />
           <IconButton name="settings" label="Settings" onPress={() => nav.navigate('Settings')} />
           {Platform.OS === 'ios' && <IconButton name="add" label="Add a secret" onPress={() => nav.navigate('Edit', { folder })} />}
         </View>
       ),
       headerSearchBarOptions: undefined, // the search field is on the page, as on the desktop
     });
-  }, [nav, folder, wide, session]);
+  }, [nav, folder, wide, session, t]);
 
   useEffect(() => {
     try {
@@ -187,6 +200,46 @@ export default function ListScreen() {
   const allChecked = items.length > 0 && items.every((s) => checked.has(s.name));
 
   /** Moves the ticked secrets into `dest` ("": no folder), after asking, as the desktop does. */
+  // Merge: the picked secrets side by side, as the Doctor shows duplicates, to combine into one.
+  const [merging, setMerging] = useState<DoctorGroup>();
+  const [mergeBusy, setMergeBusy] = useState(false);
+  const startMerge = async () => {
+    const auth = await confirmToCheck('Compare secrets');
+    if (!auth.ok) {
+      if (!auth.canceled) showAlert('Keylo', auth.message);
+      return;
+    }
+    try {
+      setMerging(getVault().doctorGroupOf([...checked]));
+    } catch (e) {
+      if (isLockedError(e)) return session.lock();
+      showAlert("Couldn't compare them", errorText(e));
+    }
+  };
+  const merge = (keeper: string, others: string[], choices: Choices) => {
+    showAlert(`Combine into ${keeper}?`, `${others.join(', ')} ${others.length === 1 ? 'is' : 'are'} merged into it and deleted. Fields both have are combined, websites and notes add up, and rules and pins follow. Different passwords are kept in its earlier passwords.`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Combine', onPress: async () => {
+        const auth = await authenticate('Combine secrets');
+        if (!auth.ok) return;
+        setMergeBusy(true);
+        try {
+          const done = getVault().doctorMerge(keeper, others, new Map(Object.entries(choices)));
+          setMerging(undefined);
+          setChecked(new Set());
+          setSelecting(false);
+          session.changed();
+          const notes = [done.copied.length ? `Copied in: ${done.copied.join(', ')}.` : '', done.keptInHistory ? `${done.keptInHistory} earlier password${done.keptInHistory === 1 ? '' : 's'} kept.` : '', ...done.warnings].filter(Boolean);
+          showAlert(`Combined into ${keeper}`, notes.join('\n') || undefined);
+        } catch (e) {
+          if (isLockedError(e)) return session.lock();
+          showAlert("Couldn't combine them", errorText(e));
+        } finally {
+          setMergeBusy(false);
+        }
+      } },
+    ]);
+  };
   const moveTo = (dest: string) => {
     setMoving(false);
     const names = items.filter((s) => checked.has(s.name)).map((s) => s.name);
@@ -294,16 +347,16 @@ export default function ListScreen() {
           </Pressable>
         )}
       </View>
-      {/* Nothing to filter in an empty vault: the chips come with the first secret. */}
-      {all.length > 0 && <View style={styles.chips}>
-        {!wide && chip(folder ? folder.split('/').pop()! : 'Folders', !!folder, () => setBrowsing(true), 'folder', 'chevronDown', folder ? () => setFolder(undefined) : undefined)}
-        {chip(typeName ?? 'Types', !!typeId, () => setChoosingType(true), 'filter', 'chevronDown', typeId ? () => setTypeId(undefined) : undefined, `Show every type, not just ${typeName}`)}
-        {!typeId && topTypes.map((ty) => chip(ty.name, false, () => setTypeId(ty.id)))}
-      </View>}
-      {(tags.length > 0 || !!tag) && (
-        // Filter by tag: every tag with its count, or the chosen one (tap it again for all). The
-        // chosen tag always shows, so it can always be cleared, whatever the tag list holds.
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tagRow} keyboardShouldPersistTaps="handled">
+      {/* One row of filters, scrolling sideways: Folders and Types, then your tags. Nothing to filter
+          in an empty vault: the row comes with the first secret. */}
+      {(all.length > 0 || !!tag) && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} keyboardShouldPersistTaps="handled">
+          {!wide && chip(folder ? folder.split('/').pop()! : 'Folders', !!folder, () => setBrowsing(true), 'folder', 'chevronDown', folder ? () => setFolder(undefined) : undefined)}
+          {chip(typeName ?? 'Types', !!typeId, () => setChoosingType(true), 'filter', 'chevronDown', typeId ? () => setTypeId(undefined) : undefined, `Show every type, not just ${typeName}`)}
+          {/* Quick type chips only on a tablet, as on the desktop. On a phone, Types lists the most used first. */}
+          {wide && !typeId && topTypes.map((ty) => chip(ty.name, false, () => setTypeId(ty.id)))}
+          {/* Filter by tag: every tag with its count, or the chosen one (tap it again for all). The
+              chosen tag always shows, so it can always be cleared, whatever the tag list holds. */}
           {(tag ? tags.filter((x) => x.tag.toLowerCase() === tag.toLowerCase()) : tags).map((x) => {
             const on = !!tag;
             return (
@@ -331,7 +384,7 @@ export default function ListScreen() {
           body="Choose which version to keep." onPress={() => nav.navigate('Conflicts')} />
       )}
       {nudge && !filtered && conflicts.length === 0 && (
-        <Banner icon="backup" testID="backup-nudge" title="Back up your secrets"
+        <Banner icon="warning" tone="warn" testID="backup-nudge" title="Back up your secrets"
           body="They're only on this device. Save an encrypted copy somewhere safe."
           onPress={() => nav.navigate('Backup')} onClose={() => { nudgeDismissed = true; setNudge(false); }} />
       )}
@@ -412,7 +465,7 @@ export default function ListScreen() {
         <View style={[styles.selectBar, { backgroundColor: t.surface, borderTopColor: t.border, paddingBottom: insets.bottom + 12 }]}>
           <View style={styles.selectTop}>
             <Text style={{ color: t.text, fontSize: 15, fontWeight: '600', flex: 1 }}>
-              {checked.size === 0 ? 'Select secrets to move' : `${checked.size} selected`}
+              {checked.size === 0 ? 'Select secrets to move or merge' : `${checked.size} selected`}
             </Text>
             <Pressable accessibilityRole="button" hitSlop={12} onPress={() => setChecked(allChecked ? new Set() : new Set(items.map((s) => s.name)))}>
               <Text style={{ color: t.accent, fontSize: 15, fontWeight: '600' }}>{allChecked ? 'Select none' : 'Select all'}</Text>
@@ -424,6 +477,12 @@ export default function ListScreen() {
               <Icon name="folder" size={18} color={t.onAccent} />
               <Text style={{ color: t.onAccent, fontSize: 16, fontWeight: '600' }}>Move to folder…</Text>
             </Pressable>
+            <Pressable accessibilityRole="button" testID="merge-selected" accessibilityLabel="Merge the selected secrets" disabled={checked.size < 2}
+              onPress={() => void startMerge()}
+              style={({ pressed }) => [styles.selectDone, { borderColor: t.border, opacity: checked.size < 2 ? 0.4 : 1, backgroundColor: pressed ? t.accentSoft : 'transparent', flexDirection: 'row', gap: 6 }]}>
+              <Icon name="merge" size={18} color={t.text} />
+              <Text style={{ color: t.text, fontSize: 16, fontWeight: '600' }}>Merge</Text>
+            </Pressable>
             <Pressable accessibilityRole="button" onPress={() => { setSelecting(false); setChecked(new Set()); }}
               style={({ pressed }) => [styles.selectDone, { borderColor: t.border, backgroundColor: pressed ? t.accentSoft : 'transparent' }]}>
               <Text style={{ color: t.text, fontSize: 16, fontWeight: '600' }}>Done</Text>
@@ -434,6 +493,7 @@ export default function ListScreen() {
   );
   const selectSheets = (
     <>
+      <DoctorGroupSheet group={merging} picked busy={mergeBusy} onClose={() => setMerging(undefined)} onCombine={merge} />
       <FolderSheet visible={moving} choosing folders={folders} total={all.length} onPick={(f) => moveTo(f ?? '')} onClose={() => setMoving(false)} />
       <TypeSheet visible={choosingType} types={allTypes} total={all.length} current={typeId}
         onPick={(id) => { setTypeId(id); setChoosingType(false); }} onClose={() => setChoosingType(false)} />
@@ -517,7 +577,7 @@ export default function ListScreen() {
   // A tablet, as on the desktop: tabs along the top, folders on the left, the list, and the chosen
   // secret's details docked on the right (landscape) or sliding over the list (portrait).
   const close = () => setSelected(undefined);
-  const pane = selected && <SecretView key={selected} name={selected} pane={{ onClose: close, onDeleted: close }} />;
+  const pane = selected && <SecretView key={selected} name={selected} pane={{ onClose: close, onDeleted: close, onMoved: setSelected }} />;
   return (
     <View style={{ flex: 1, backgroundColor: 'transparent' }}>
       <TopBar folder={folder} />
@@ -538,7 +598,7 @@ export default function ListScreen() {
                   body="Choose which version to keep." onPress={() => nav.navigate('Conflicts')} />
               )}
               {nudge && conflicts.length === 0 && (
-                <Banner icon="backup" testID="backup-nudge" title="Back up your secrets"
+                <Banner icon="warning" tone="warn" testID="backup-nudge" title="Back up your secrets"
                   body="They're only on this device. Save an encrypted copy somewhere safe."
                   onPress={() => nav.navigate('Backup')} onClose={() => { nudgeDismissed = true; setNudge(false); }} />
               )}
@@ -569,15 +629,26 @@ export default function ListScreen() {
 }
 
 /** A tappable notice above the list: sync conflicts to settle, a backup to make. */
-function Banner({ icon, title, body, onPress, onClose, testID }: { icon: IconName; title: string; body: string; onPress: () => void; onClose?: () => void; testID?: string }) {
+/**
+ * Amber for "needs your attention, nothing's wrong yet" (no backup). Not red, which means a real
+ * problem or something that can't be undone, and not the accent, which reads as a tip. Text keeps
+ * the theme's colors; only the tint, border and icon are amber (contrast checked in both modes).
+ */
+const WARN = {
+  light: { tint: '#FFF7E6', border: '#D97706', icon: '#B45309' },
+  dark: { tint: 'rgba(245,158,11,0.12)', border: '#F59E0B', icon: '#FBBF24' },
+};
+
+function Banner({ icon, title, body, onPress, onClose, testID, tone = 'accent' }: { icon: IconName; title: string; body: string; onPress: () => void; onClose?: () => void; testID?: string; tone?: 'accent' | 'warn' }) {
   const t = useTheme();
+  const warn = tone === 'warn' ? WARN[t.dark ? 'dark' : 'light'] : null;
   // The close button sits beside the banner's button, not inside it: one button inside another is
   // hidden from VoiceOver (and from UI tests), so the banner could be opened but never dismissed.
   return (
-    <View style={[styles.banner, { backgroundColor: t.surface, borderColor: t.accent }]}>
+    <View style={[styles.banner, { backgroundColor: warn ? warn.tint : t.surface, borderColor: warn ? warn.border : t.accent }]}>
       <Pressable testID={testID} accessibilityRole="button" onPress={onPress}
         style={({ pressed }) => [styles.bannerMain, { opacity: pressed ? 0.6 : 1 }]}>
-        <Icon name={icon} size={22} color={t.accent} />
+        <Icon name={icon} size={22} color={warn ? warn.icon : t.accent} />
         <View style={styles.rowText}>
           <Text style={[styles.rowTitle, { color: t.text, fontSize: 15 }]}>{title}</Text>
           <Text style={[styles.rowSub, { color: t.muted }]}>{body}</Text>
@@ -598,8 +669,9 @@ const styles = StyleSheet.create({
   search: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 16, paddingLeft: 14, paddingRight: 4, minHeight: 50, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
   searchInput: { flex: 1, minWidth: 0, fontSize: 17, paddingVertical: 10 },
   searchClear: { width: 44, height: 44, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingTop: 12 },
-  tagRow: { gap: 6, paddingHorizontal: 16, paddingTop: 10 },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  brandName: { fontSize: 22, fontWeight: '700' },
+  chips: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 12 },
   tagChip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, minHeight: 36, paddingVertical: 4, borderRadius: 18, maxWidth: 200 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, minHeight: 40, paddingVertical: 6, borderRadius: 20, borderWidth: StyleSheet.hairlineWidth, maxWidth: 220 },
   chipClear: { marginLeft: 2, paddingLeft: 8, minHeight: 28, justifyContent: 'center', borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: 'rgba(255,255,255,0.5)' },

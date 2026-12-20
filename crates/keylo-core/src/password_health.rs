@@ -13,6 +13,10 @@
 //!   before Keylo kept that, its last update).
 //! - **Unused**: not used in over a year, and added over a year ago (by the uses Keylo has seen).
 //!   Candidates to delete; not counted as a problem.
+//! - **Expiring**: tokens that have expired or will within [`crate::jwt::EXPIRING_WITHIN_DAYS`]: a
+//!   JWT in any field this check reads, or a secret whose Expires field holds a date. Not counted as a
+//!   problem (an expired token is useless, not dangerous), and JWTs aren't rated as passwords: a
+//!   service made them, no one chose them.
 //! - **No one-time codes**: a login type that can hold a two-factor setup key, without one (unless
 //!   "Keep 2FA codes separate" is on: then codes belong in an authenticator app).
 //! - **Reachable documents**: identity, card or bank secrets that agents can still use.
@@ -89,6 +93,8 @@ pub struct HealthReport {
     pub old: Vec<Finding>,
     /// Secrets of any kind not used in over a year: candidates to delete. Not counted in `issues`.
     pub unused: Vec<Finding>,
+    /// Tokens that have expired or soon will. Not counted in `issues`.
+    pub expiring: Vec<Finding>,
     pub no_codes: Vec<String>,
     pub reachable_documents: Vec<String>,
     pub unlimited: Vec<String>,
@@ -132,7 +138,8 @@ pub fn check_with_leaks(
     let mut accounts: BTreeMap<String, Account> = BTreeMap::new();
     let mut by_hash: BTreeMap<[u8; 32], Vec<Finding>> = BTreeMap::new();
     let mut by_leak_hash: BTreeMap<String, Vec<Finding>> = BTreeMap::new();
-    let old_before = Utc::now() - Duration::days(OLD_AFTER_DAYS);
+    let now = Utc::now();
+    let old_before = now - Duration::days(OLD_AFTER_DAYS);
     let separate = crate::two_factor::keep_separate_in(store.data_dir());
     for info in store.list()? {
         if crate::links::is_linked(&info) {
@@ -168,6 +175,15 @@ pub fn check_with_leaks(
             }
         }
         let Some(t) = info.type_id.as_deref().and_then(|id| all_types.iter().find(|t| t.id.eq_ignore_ascii_case(id))) else { continue };
+        // An Expires field (a JWT's, filled in from its token, or a custom type's) is read as it is.
+        let dated = t.field(crate::jwt::EXPIRES_FIELD).filter(|f| !f.is_secret()).and_then(|f| {
+            let at = crate::jwt::parse_expiry(info.fields.get(&f.id)?)?;
+            Some((f.label.clone(), at))
+        });
+        if let Some(note) = dated.as_ref().and_then(|(_, at)| crate::jwt::expiry_note(*at, now)) {
+            report.expiring.push(Finding { name: info.name.clone(), field: dated.map(|(l, _)| l).unwrap_or_default(), note });
+        }
+        let is_jwt_type = t.id.eq_ignore_ascii_case(crate::jwt::TYPE_ID);
         let password_fields: Vec<_> = t.fields.iter().filter(|f| is_rated_password(f)).collect();
         // With "Keep 2FA codes separate" on, codes belong in an authenticator app: none here is fine.
         if let Some(totp) = t.fields.iter().find(|f| f.kind == FieldKind::Totp).filter(|_| !separate) {
@@ -183,6 +199,17 @@ pub fn check_with_leaks(
         let values = types::read_fields(t, &info, &secret.value, false);
         for f in password_fields {
             let Some(v) = values.get(&f.id).filter(|v| !v.is_empty()) else { continue };
+            // A token isn't a password: no strength, age or reuse to rate. Its expiry is what matters.
+            if let Some(claims) = crate::jwt::claims(v) {
+                let note = claims.expires.and_then(|at| crate::jwt::expiry_note(at, now));
+                if let Some(note) = note.filter(|_| !report.expiring.iter().any(|e| e.name == info.name)) {
+                    report.expiring.push(Finding { name: info.name.clone(), field: f.label.clone(), note });
+                }
+                continue;
+            }
+            if is_jwt_type {
+                continue; // an opaque token kept as a JWT secret: not a password either
+            }
             report.checked += 1;
             let finding = |note: String| Finding { name: info.name.clone(), field: f.label.clone(), note };
             if let Some(note) = weakness(v) {
@@ -219,6 +246,7 @@ pub fn check_with_leaks(
         .chain(report.reused.iter().flatten())
         .chain(&report.old)
         .chain(&report.unused)
+        .chain(&report.expiring)
         .map(|f| f.name.as_str())
         .chain(report.no_codes.iter().chain(&report.reachable_documents).chain(&report.unlimited).map(String::as_str))
         .collect();
@@ -437,5 +465,47 @@ mod tests {
         assert_eq!(r.leaked.iter().map(|f| (f.name.as_str(), f.note.as_str())).collect::<Vec<_>>(), vec![("a", "Seen 1,234,567 times in leaks"), ("b", "Seen 1,234,567 times in leaks")]);
         assert!(r.leaks_checked && r.leaks_error.as_deref() == Some("offline"));
         assert_eq!((seen(1).as_str(), seen(999).as_str(), seen(1000).as_str()), ("Seen once in leaks", "Seen 999 times in leaks", "Seen 1,000 times in leaks"));
+    }
+
+    /// A made-up, unsigned token that expires `days` from now.
+    fn token(days: i64) -> String {
+        use base64::Engine;
+        let b = |s: &str| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(s);
+        let exp = (Utc::now() + Duration::days(days)).timestamp();
+        format!("{}.{}.c2ln", b(r#"{"alg":"HS256"}"#), b(&format!(r#"{{"iss":"https://login.example.com","aud":"api","exp":{exp}}}"#)))
+    }
+
+    #[test]
+    fn tokens_warn_before_they_expire_and_are_not_rated() {
+        let dir = testing::setup();
+        let store = SecretStore::new(Some(&dir), Some(&testing::prefix()));
+        let types = SecretTypeCatalog::in_dir(store.data_dir());
+        let jwt = types.find(Some(crate::jwt::TYPE_ID)).unwrap().unwrap();
+        let save = |t: &types::SecretTypeDefinition, name: &str, field: &str, value: String| {
+            let fields: BTreeMap<String, String> = [(field.to_string(), value)].into();
+            let draft = types::typed_draft(t, name, &fields, None, None, None, None).unwrap();
+            store.save(&draft, None).unwrap();
+            draft
+        };
+        // A JWT secret: its token's issuer, audience and expiry show without unlocking.
+        let soon = save(&jwt, "ci/deploy-token", "token", token(3));
+        assert_eq!(soon.fields.get("issuer").map(String::as_str), Some("https://login.example.com"));
+        assert_eq!(soon.fields.get("audience").map(String::as_str), Some("api"));
+        assert!(soon.fields.get("expires").is_some_and(|e| e.ends_with(" UTC")));
+        save(&jwt, "ci/fresh-token", "token", token(90));
+        save(&jwt, "ci/opaque-token", "token", "short".into());
+        // A JWT kept in an API key's secret, already expired.
+        let api = types.find(Some("api_key")).unwrap().unwrap();
+        save(&api, "svc/old-token", "secret", token(-2));
+        let config = crate::config::KeyloConfig::default();
+        let v = Visibility::new(CategoryCatalog::in_dir(&dir), &config);
+        let r = check(&store, &types, &v, &CategoryCatalog::in_dir(&dir), &AccountSettings::load(&dir)).unwrap();
+        let expiring: Vec<(&str, &str)> = r.expiring.iter().map(|f| (f.name.as_str(), f.note.as_str())).collect();
+        assert_eq!(expiring.len(), 2, "{expiring:?}");
+        assert!(expiring.contains(&("svc/old-token", "Expired 2 days ago")));
+        assert!(expiring.iter().any(|(n, note)| *n == "ci/deploy-token" && note.starts_with("Expires in")));
+        assert_eq!(r.checked, 0, "tokens aren't rated as passwords");
+        assert!(r.weak.is_empty() && r.old.is_empty() && r.reused.is_empty());
+        assert_eq!(r.issues(), 0, "an expiring token isn't counted as a problem");
     }
 }

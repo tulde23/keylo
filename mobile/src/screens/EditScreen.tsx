@@ -90,7 +90,7 @@ export default function EditScreen() {
         continue;
       }
       // Editing: a blank secret field keeps its value; a non-secret field is always sent (so it can be cleared).
-      if (f.secret ? !!v : v !== undefined || !editing) fields.set(f.id, v ?? '');
+      if (f.secret ? !!v : v !== undefined || !editing) fields.set(f.id, f.kind === FieldKind.Url && !f.secret ? withHttps(v ?? '') : v ?? '');
     }
     const input = { name: name.trim(), folder: folder.trim() || undefined, typeId: type.id || undefined, fields, notes: notes.trim() || undefined };
     if (!input.name) {
@@ -494,4 +494,20 @@ const styles = StyleSheet.create({
 function snapshot(typeId: string, name: string, folder: string, notes: string, values: Record<string, string>): string {
   const kept = Object.entries(values).filter(([, v]) => v !== '').sort(([a], [b]) => a.localeCompare(b));
   return JSON.stringify([typeId, name.trim(), folder.trim(), notes.trim(), kept]);
+}
+
+/** Hosts on your own network: a router, a printer, a local tool. */
+const LOCAL_HOST = /^(localhost|\[.*\]|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)|\.(local|lan|home|internal|home\.arpa)$/i;
+
+/** A website typed without its scheme ("netflix.com") gets https:// when saved, line by line. Addresses
+ *  that have one (http://, https://, androidapp://, mailto:), addresses on your own network and text
+ *  that isn't an address stay as typed. */
+function withHttps(value: string): string {
+  return value.split('\n').map((line) => {
+    const a = line.trim();
+    if (!a || /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(a)) return line; // empty, or already has a scheme ("host:8080" doesn't count)
+    const m = /^(\[[0-9a-f:]+\]|[^\s/:@]+\.[^\s/:@]+|localhost)(:\d+)?(\/\S*)?$/i.exec(a);
+    // Something on your own network (a router, a local tool) may only answer on http://: leave it as typed.
+    return m && !LOCAL_HOST.test(m[1]) ? `https://${a}` : line;
+  }).join('\n');
 }

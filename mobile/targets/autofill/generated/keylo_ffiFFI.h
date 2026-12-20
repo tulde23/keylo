@@ -406,6 +406,11 @@ RustBuffer uniffi_keylo_ffi_fn_method_vault_folders(uint64_t ptr, RustCallStatus
 RustBuffer uniffi_keylo_ffi_fn_method_vault_icon_image(uint64_t ptr, RustBuffer name, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_ICON_IS_DARK_MARK
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_ICON_IS_DARK_MARK
+int8_t uniffi_keylo_ffi_fn_method_vault_icon_is_dark_mark(uint64_t ptr, RustBuffer name, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_LIST
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_LIST
 RustBuffer uniffi_keylo_ffi_fn_method_vault_list(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -579,6 +584,11 @@ RustBuffer uniffi_keylo_ffi_fn_method_vault_autofill_values(uint64_t ptr, RustBu
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_DOCTOR_DISMISS
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_DOCTOR_DISMISS
 void uniffi_keylo_ffi_fn_method_vault_doctor_dismiss(uint64_t ptr, RustBuffer names, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_DOCTOR_GROUP_OF
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_DOCTOR_GROUP_OF
+RustBuffer uniffi_keylo_ffi_fn_method_vault_doctor_group_of(uint64_t ptr, RustBuffer names, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_DOCTOR_MERGE
@@ -1461,6 +1471,12 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_icon_image(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_ICON_IS_DARK_MARK
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_ICON_IS_DARK_MARK
+uint16_t uniffi_keylo_ffi_checksum_method_vault_icon_is_dark_mark(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_LIST
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_LIST
 uint16_t uniffi_keylo_ffi_checksum_method_vault_list(void
@@ -1668,6 +1684,12 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_autofill_values(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_DOCTOR_DISMISS
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_DOCTOR_DISMISS
 uint16_t uniffi_keylo_ffi_checksum_method_vault_doctor_dismiss(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_DOCTOR_GROUP_OF
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_DOCTOR_GROUP_OF
+uint16_t uniffi_keylo_ffi_checksum_method_vault_doctor_group_of(void
     
 );
 #endif

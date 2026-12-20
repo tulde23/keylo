@@ -40,7 +40,8 @@ function useFocusBack(name: string) {
       requestAnimationFrame(() => {
         const now = document.activeElement;
         if (now && now !== document.body && now.isConnected) return;
-        const row = document.querySelector<HTMLElement>(`[data-secret="${CSS.escape(nameRef.current)}"]`);
+        const id = CSS.escape(nameRef.current);
+        const row = document.querySelector<HTMLElement>(`[data-secret="${id}"], [data-folder="${id}"]`);
         (row ?? (back?.isConnected ? back : null))?.focus();
       });
     };
@@ -48,17 +49,17 @@ function useFocusBack(name: string) {
 }
 
 /** A secret's details over the page (narrow windows, and pages other than Secrets). */
-export function DetailSlideover({ name, children, onClose }: { name: string; children: ReactNode; onClose: () => void }) {
+export function DetailSlideover({ name, children, onClose, label = "Secret details" }: { name: string; children: ReactNode; onClose: () => void; label?: string }) {
   useFocusBack(name);
   return (
-    <aside className="detail-slideover" aria-label="Secret details">
+    <aside className="detail-slideover" aria-label={label}>
       <button className="detail-close icon-button" onClick={onClose} aria-label="Close the details" title="Close (Esc)"><X size={18} /></button>
       {children}
     </aside>
   );
 }
 
-export default function DetailDock({ name, children, onClose }: { name: string; children: ReactNode; onClose: () => void }) {
+export default function DetailDock({ name, children, onClose, label = "Secret details" }: { name: string; children: ReactNode; onClose: () => void; label?: string }) {
   useFocusBack(name);
   const [width, setWidth] = useState(() => clamp(Number(localStorage.getItem(WIDTH_KEY)) || DEFAULT_WIDTH));
   const dragging = useRef(false);
@@ -67,7 +68,8 @@ export default function DetailDock({ name, children, onClose }: { name: string; 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       // Esc closes the panel, unless something on top of it (a dialog, a menu) takes it first.
-      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector(".modal-backdrop, .drawer-backdrop")) onClose();
+      // A secret open over the page (from a folder's panel) closes first.
+      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector(".modal-backdrop, .drawer-backdrop, .detail-overlay, .context-menu")) onClose();
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
@@ -97,7 +99,7 @@ export default function DetailDock({ name, children, onClose }: { name: string; 
   };
 
   return (
-    <aside className="detail-dock" style={{ width }}>
+    <aside className="detail-dock" style={{ width }} aria-label={label}>
       <div className="dock-resizer" role="separator" aria-orientation="vertical" aria-label="Resize the details panel"
         aria-valuenow={width} aria-valuemin={MIN_WIDTH} aria-valuemax={maxWidth()} tabIndex={0}
         title="Drag to resize. Double-click to reset."

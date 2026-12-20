@@ -67,6 +67,10 @@ pub struct SecretVisibility {
     /// When it can't be changed here, why, in words: a folder decides, its type always is, or its
     /// rules wait for review. None when it can be changed.
     pub locked: Option<String>,
+    /// Its own site rules (where agents may send it), set on a computer; shown, not changed, here.
+    pub sites: Vec<String>,
+    /// Its own command rules (which programs may get it), set on a computer; shown here.
+    pub commands: Vec<String>,
 }
 
 fn core_kind(k: FieldKind) -> CoreKind {
@@ -236,6 +240,8 @@ impl Vault {
             choice: visibility::normalize(info.visibility.as_deref()).unwrap_or_default().to_string(),
             type_app_only: info.type_id.as_deref().is_some_and(|t| v.type_is_app_only(t)),
             locked,
+            sites: if info.policy_tampered { Vec::new() } else { info.egress.clone() },
+            commands: if info.policy_tampered { Vec::new() } else { info.commands.clone() },
         })
     }
 

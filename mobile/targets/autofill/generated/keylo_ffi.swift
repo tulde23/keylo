@@ -1320,6 +1320,12 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func iconImage(name: String)  -> String?
     
     /**
+     * Whether an icon picture is a dark mark on a clear background (it gets a light backing in
+     * dark mode, so it doesn't vanish). False when it isn't a stored picture.
+     */
+    func iconIsDarkMark(name: String)  -> Bool
+    
+    /**
      * Every secret, sorted by path. No values.
      */
     func list() throws  -> [SecretSummary]
@@ -1533,6 +1539,12 @@ public protocol VaultProtocol: AnyObject, Sendable {
      * "Not duplicates" / "Leave as is": not suggested again while it's the same set of secrets.
      */
     func doctorDismiss(names: [String]) throws 
+    
+    /**
+     * Secrets the person picked in the list, compared side by side like a duplicate group, so they
+     * can be combined with doctor_merge.
+     */
+    func doctorGroupOf(names: [String]) throws  -> DoctorGroup
     
     /**
      * Combines `others` into `keeper`: fields only they have are copied in, websites and notes
@@ -2204,6 +2216,19 @@ open func iconImage(name: String) -> String?  {
 }
     
     /**
+     * Whether an icon picture is a dark mark on a clear background (it gets a light backing in
+     * dark mode, so it doesn't vanish). False when it isn't a stored picture.
+     */
+open func iconIsDarkMark(name: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+    uniffi_keylo_ffi_fn_method_vault_icon_is_dark_mark(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(name),$0
+    )
+})
+}
+    
+    /**
      * Every secret, sorted by path. No values.
      */
 open func list()throws  -> [SecretSummary]  {
@@ -2670,6 +2695,19 @@ open func doctorDismiss(names: [String])throws   {try rustCallWithError(FfiConve
         FfiConverterSequenceString.lower(names),$0
     )
 }
+}
+    
+    /**
+     * Secrets the person picked in the list, compared side by side like a duplicate group, so they
+     * can be combined with doctor_merge.
+     */
+open func doctorGroupOf(names: [String])throws  -> DoctorGroup  {
+    return try  FfiConverterTypeDoctorGroup_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_doctor_group_of(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceString.lower(names),$0
+    )
+})
 }
     
     /**
@@ -6506,6 +6544,10 @@ public struct HealthReport: Equatable, Hashable {
      */
     public var unused: [HealthFinding]
     /**
+     * Tokens that have expired or will within two weeks (not counted as a problem).
+     */
+    public var expiring: [HealthFinding]
+    /**
      * Logins with no one-time code set up.
      */
     public var noCodes: [String]
@@ -6523,6 +6565,9 @@ public struct HealthReport: Equatable, Hashable {
          * Not used in over a year: candidates to delete (not a problem as such).
          */unused: [HealthFinding], 
         /**
+         * Tokens that have expired or will within two weeks (not counted as a problem).
+         */expiring: [HealthFinding], 
+        /**
          * Logins with no one-time code set up.
          */noCodes: [String]) {
         self.checked = checked
@@ -6530,6 +6575,7 @@ public struct HealthReport: Equatable, Hashable {
         self.reused = reused
         self.old = old
         self.unused = unused
+        self.expiring = expiring
         self.noCodes = noCodes
     }
 
@@ -6554,6 +6600,7 @@ public struct FfiConverterTypeHealthReport: FfiConverterRustBuffer {
                 reused: FfiConverterSequenceSequenceTypeHealthFinding.read(from: &buf), 
                 old: FfiConverterSequenceTypeHealthFinding.read(from: &buf), 
                 unused: FfiConverterSequenceTypeHealthFinding.read(from: &buf), 
+                expiring: FfiConverterSequenceTypeHealthFinding.read(from: &buf), 
                 noCodes: FfiConverterSequenceString.read(from: &buf)
         )
     }
@@ -6564,6 +6611,7 @@ public struct FfiConverterTypeHealthReport: FfiConverterRustBuffer {
         FfiConverterSequenceSequenceTypeHealthFinding.write(value.reused, into: &buf)
         FfiConverterSequenceTypeHealthFinding.write(value.old, into: &buf)
         FfiConverterSequenceTypeHealthFinding.write(value.unused, into: &buf)
+        FfiConverterSequenceTypeHealthFinding.write(value.expiring, into: &buf)
         FfiConverterSequenceString.write(value.noCodes, into: &buf)
     }
 }
@@ -8772,6 +8820,14 @@ public struct SecretVisibility: Equatable, Hashable {
      * rules wait for review. None when it can be changed.
      */
     public var locked: String?
+    /**
+     * Its own site rules (where agents may send it), set on a computer; shown, not changed, here.
+     */
+    public var sites: [String]
+    /**
+     * Its own command rules (which programs may get it), set on a computer; shown here.
+     */
+    public var commands: [String]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -8791,12 +8847,20 @@ public struct SecretVisibility: Equatable, Hashable {
         /**
          * When it can't be changed here, why, in words: a folder decides, its type always is, or its
          * rules wait for review. None when it can be changed.
-         */locked: String?) {
+         */locked: String?, 
+        /**
+         * Its own site rules (where agents may send it), set on a computer; shown, not changed, here.
+         */sites: [String], 
+        /**
+         * Its own command rules (which programs may get it), set on a computer; shown here.
+         */commands: [String]) {
         self.appOnly = appOnly
         self.reason = reason
         self.choice = choice
         self.typeAppOnly = typeAppOnly
         self.locked = locked
+        self.sites = sites
+        self.commands = commands
     }
 
     
@@ -8819,7 +8883,9 @@ public struct FfiConverterTypeSecretVisibility: FfiConverterRustBuffer {
                 reason: FfiConverterOptionString.read(from: &buf), 
                 choice: FfiConverterString.read(from: &buf), 
                 typeAppOnly: FfiConverterBool.read(from: &buf), 
-                locked: FfiConverterOptionString.read(from: &buf)
+                locked: FfiConverterOptionString.read(from: &buf), 
+                sites: FfiConverterSequenceString.read(from: &buf), 
+                commands: FfiConverterSequenceString.read(from: &buf)
         )
     }
 
@@ -8829,6 +8895,8 @@ public struct FfiConverterTypeSecretVisibility: FfiConverterRustBuffer {
         FfiConverterString.write(value.choice, into: &buf)
         FfiConverterBool.write(value.typeAppOnly, into: &buf)
         FfiConverterOptionString.write(value.locked, into: &buf)
+        FfiConverterSequenceString.write(value.sites, into: &buf)
+        FfiConverterSequenceString.write(value.commands, into: &buf)
     }
 }
 
@@ -12039,6 +12107,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_keylo_ffi_checksum_method_vault_icon_image() != 3171) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_keylo_ffi_checksum_method_vault_icon_is_dark_mark() != 33271) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_keylo_ffi_checksum_method_vault_list() != 37925) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -12142,6 +12213,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_doctor_dismiss() != 30548) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_doctor_group_of() != 7297) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_doctor_merge() != 45146) {

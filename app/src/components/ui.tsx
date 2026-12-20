@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useRef, useSt
 import {
   Building2, ChevronDown, Cloud, CreditCard, Database, FileText, Fingerprint, Globe, IdCard, ImagePlus, KeyRound, LayoutGrid, Link2, Lock, Mail, Server,
   Shield, Smartphone, StickyNote, Terminal, User, Wallet, Wifi, X, type LucideIcon,
+  Briefcase, HeartPulse, Landmark, Scale, ShoppingCart, TrendingUp, Users,
 } from "lucide-react";
 import type { CategorySummary, Secret, SecretType } from "../api";
 import { createPortal } from "react-dom";
@@ -15,12 +16,14 @@ const ICONS: Record<string, LucideIcon> = {
   Payment: CreditCard, Wallet, Document: FileText, Code: Terminal, WindowConsole: Terminal, Link: Link2,
   Apps: LayoutGrid, LockClosed: Lock, Building: Building2, Phone: Smartphone, Wifi1: Wifi, Wifi,
   ContactCard: IdCard, Fingerprint,
+  BuildingBank: Landmark, BuildingGovernment: Scale, ArrowTrending: TrendingUp, Heart: HeartPulse, Briefcase, Cart: ShoppingCart, People: Users,
 };
 
 /** Icons to choose from, by their stored Fluent names. */
 export const ICON_CHOICES = [
   "Key24", "Person24", "Database24", "Server24", "Cloud24", "Globe24", "Mail24", "LockClosed24", "Shield24",
   "Payment24", "Wallet24", "ContactCard24", "Document24", "Code24", "Building24", "Phone24", "Wifi24", "Note24", "Apps24",
+  "BuildingBank24", "BuildingGovernment24", "ArrowTrending24", "Heart24", "Briefcase24", "Cart24", "People24",
 ];
 
 /** Accent colours to choose from (stored as #RRGGBB). */
@@ -48,7 +51,8 @@ export function IconView({ icon, size, fallback, style }: {
   const { url: image, dark } = useIconImageInfo(icon);
   if (isImageIcon(icon)) {
     return image
-      ? <img src={image} alt="" width={size} height={size} className={`icon-image${dark ? " dark-mark" : ""}`} style={style} />
+      ? <img src={image} alt="" width={size} height={size} className={`icon-image${dark ? " dark-mark" : ""}`}
+          style={dark ? { ["--mark-pad" as string]: `${Math.max(2, Math.round(size * 0.12))}px`, ...style } : style} />
       : <span style={{ width: size, height: size, display: "inline-block", ...style }} />;
   }
   const Icon = icon ? iconFor(icon) : fallback ?? KeyRound;

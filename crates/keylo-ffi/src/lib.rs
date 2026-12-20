@@ -647,6 +647,12 @@ impl Vault {
         keylo_core::icons::load(&name).map(|png| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
     }
 
+    /// Whether an icon picture is a dark mark on a clear background (it gets a light backing in
+    /// dark mode, so it doesn't vanish). False when it isn't a stored picture.
+    pub fn icon_is_dark_mark(&self, name: String) -> bool {
+        keylo_core::icons::load(&name).is_some_and(|png| keylo_core::icons::is_dark_mark(&png))
+    }
+
     /// This phone's settings. The color theme is the one shared by all devices (synced), when one
     /// was chosen; light or dark is this phone's own.
     pub fn settings(&self) -> MobileSettings {

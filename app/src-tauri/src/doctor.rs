@@ -2,7 +2,7 @@
 //! value to compare them, so it asks for the identity check; values never leave core. Combining
 //! asks for the approval signed changes need when grants or allowlists name the secrets it removes.
 
-use keylo_core::doctor::{self, MergeOutcome, MergePreview, Report};
+use keylo_core::doctor::{self, Group, MergeOutcome, MergePreview, Report};
 use keylo_core::history::EarlierValue;
 use keylo_core::paths;
 use keylo_core::relocate;
@@ -19,6 +19,17 @@ use crate::AppState;
 pub async fn doctor_scan(window: WebviewWindow, state: State<'_, AppState>) -> Res<Report> {
     ensure(&window, &state, "Keylo: check for duplicates", true).await?;
     tauri::async_runtime::spawn_blocking(|| doctor::scan(&SecretStore::default(), &SecretTypeCatalog::default(), &paths::data_dir()))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(err)
+}
+
+/// Secrets the person picked in a list, compared side by side like a duplicate group, so they can
+/// be combined. Reads their values (in memory, to compare), so it asks for the identity check.
+#[tauri::command]
+pub async fn doctor_group_of(window: WebviewWindow, state: State<'_, AppState>, names: Vec<String>) -> Res<Group> {
+    ensure(&window, &state, "Keylo: compare secrets to combine", true).await?;
+    tauri::async_runtime::spawn_blocking(move || doctor::group_of(&SecretStore::default(), &SecretTypeCatalog::default(), &paths::data_dir(), &names))
         .await
         .map_err(|e| e.to_string())?
         .map_err(err)

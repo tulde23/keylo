@@ -169,9 +169,10 @@ A phone or tablet that syncs can add your other devices, as a computer does.
 ## When it syncs
 
 - **Desktop:** every 30 seconds while Keylo is unlocked, and within seconds when another device's
-  file changes. **Sync now** (or `keylo sync`) syncs at once.
+  file changes. **Sync** in the top bar, beside Settings, syncs at once (so does `keylo sync`). It
+  spins while a sync runs and its tooltip says when the last one was.
 - **Mobile:** when you unlock, when Keylo comes back on screen, and while it's open. It doesn't sync
-  in the background.
+  in the background. The sync button beside Settings syncs at once.
 - Keylo never syncs while locked.
 
 ## The sync status

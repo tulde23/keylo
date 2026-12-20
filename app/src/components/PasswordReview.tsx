@@ -11,7 +11,7 @@ import { useToast } from "./ui";
 import { api, type HealthAccount, type HealthFinding, type HealthReport } from "../api";
 import type { Run } from "../App";
 
-type IssueTab = "leaked" | "reused" | "weak" | "codes" | "old" | "agents" | "unused";
+type IssueTab = "leaked" | "reused" | "weak" | "codes" | "old" | "agents" | "expiring" | "unused";
 type IssueKey = "leaked" | "reused" | "weak" | "codes" | "docs" | "old" | "unlimited";
 type Tone = "bad" | "warn" | "soft";
 interface Issue { key: IssueKey; label: string; tone: Tone }
@@ -218,6 +218,7 @@ function Results({ health, view, onView, onOpenSecret, onHealth, run }: {
     { id: "codes", label: "No one-time codes", count: health.noCodes.filter(visible).length, tone: "warn", hint: codesHint },
     { id: "old", label: "Old", count: health.old.filter((f) => visible(f.name)).length, tone: "soft", hint: "Not changed in over a year. Change the ones that matter most." },
     { id: "agents", label: "Open to agents", count: agents.filter((a) => visible(a.name)).length, tone: "soft", hint: "ID documents are safest set to Keylo app only. Other secrets here have no limit on where agents can send them or which commands get them: fine for some; for the rest, add a limit." },
+    ...(health.expiring.length ? [{ id: "expiring" as const, label: "Expiring tokens", count: health.expiring.filter((f) => visible(f.name)).length, tone: "warn" as const, hint: "Tokens that have expired or will within two weeks. Get a new one from the service and paste it in, or delete the ones you no longer use. Not counted as a problem." }] : []),
     { id: "unused", label: "Not used", count: health.unused.filter((f) => visible(f.name)).length, tone: "soft", hint: "Not used in over a year. Delete the ones you no longer need. Not counted as a problem." },
   ];
   const current = tabs.find((t) => t.id === tab) ?? tabs[0];
@@ -239,6 +240,7 @@ function Results({ health, view, onView, onOpenSecret, onHealth, run }: {
     : tab === "weak" ? findingRows(health.weak, change)
     : tab === "old" ? findingRows(health.old, change)
     : tab === "unused" ? findingRows(health.unused, (f) => open("Open")(f.name))
+    : tab === "expiring" ? findingRows(health.expiring, (f) => open("Open")(f.name))
     : tab === "codes" ? nameRows(health.noCodes, "The site offers codes; Keylo has no setup key", open("Add codes"))
     : tab === "agents" ? agents.filter((a) => visible(a.name) && matches(a.name)).sort((a, b) => Number(b.doc) - Number(a.doc) || byWeight(a.name, b.name)).map((a) => ({
         key: a.name,

@@ -166,6 +166,8 @@ pub struct ProposedFolder {
     pub exists: bool,
     /// Ticked: false when its logins stay at the top level.
     pub included: bool,
+    /// The icon a new folder gets ([`kind_icon`]): one you have keeps its own.
+    pub icon: String,
 }
 
 /// The folder name for logins of a kind of site, or none (for "Other").
@@ -186,6 +188,27 @@ pub fn kind_folder(kind: crate::account_kind::AccountKind) -> Option<&'static st
         K::Developer => "Developer",
         K::Other => return None,
     })
+}
+
+/// The icon a folder made for logins of a kind of site starts with (a stored icon name both apps
+/// draw), so "Banking" and "Shopping" don't all look like plain folders. Change it like any other.
+pub fn kind_icon(kind: crate::account_kind::AccountKind) -> &'static str {
+    use crate::account_kind::AccountKind as K;
+    match kind {
+        K::Bank => "BuildingBank24",
+        K::CreditCard => "Payment24",
+        K::Investing => "ArrowTrending24",
+        K::Email => "Mail24",
+        K::PasswordManager => "LockClosed24",
+        K::Carrier => "Phone24",
+        K::Government => "BuildingGovernment24",
+        K::Health => "Heart24",
+        K::Work => "Briefcase24",
+        K::Shopping => "Cart24",
+        K::Social => "People24",
+        K::Developer => "Code24",
+        K::Other => "Globe24",
+    }
 }
 
 /// What a row becomes (no passwords).
@@ -788,7 +811,27 @@ fn run_entries(read: (String, Vec<Entry>, Vec<SkippedRow>), category: Option<&st
         items.push(item);
     }
     let folders = organizer.map(Organizer::proposed).unwrap_or_default();
+    if write {
+        style_new_folders(&folders, store);
+    }
     Ok(PasswordImport { format, items, skipped, imported, updated, has_folders, folders })
+}
+
+/// Gives each folder the import made (new, ticked, and now holding secrets) its kind's icon, unless
+/// it already has a look. Best effort: an icon that can't be saved leaves a plain folder, not a failed import.
+fn style_new_folders(folders: &[ProposedFolder], store: &SecretStore) {
+    let fresh: Vec<&ProposedFolder> = folders.iter().filter(|f| f.included && !f.exists).collect();
+    if fresh.is_empty() {
+        return;
+    }
+    let Ok(listed) = store.list() else { return };
+    let mut catalog = crate::categories::CategoryCatalog::in_dir(store.data_dir());
+    for f in fresh {
+        let used = listed.iter().any(|i| i.category.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(&f.folder)));
+        if used && catalog.style_of(&f.folder).is_none_or(|st| st.icon.is_none() && st.color.is_none()) {
+            let _ = catalog.set_style(&f.folder, Some(&f.icon), None);
+        }
+    }
 }
 
 /// "Update mine": the import's password goes into the login you have; yours is kept in its earlier
@@ -1198,8 +1241,8 @@ struct Organizer {
     skip: Vec<String>,
     /// The folders you have, to reuse their spelling.
     existing: Vec<String>,
-    /// By kind id: (suggested name, folder, rows, exists, included), in first-seen order.
-    found: Vec<(String, String, String, usize, bool, bool)>,
+    /// By kind id: (suggested name, folder, rows, exists, included, icon), in first-seen order.
+    found: Vec<(String, String, String, usize, bool, bool, &'static str)>,
 }
 
 impl Organizer {
@@ -1236,14 +1279,14 @@ impl Organizer {
             Some(e) => (e.clone(), true),
             None => (wanted, false),
         };
-        self.found.push((id, suggested.to_string(), folder.clone(), 1, exists, included));
+        self.found.push((id, suggested.to_string(), folder.clone(), 1, exists, included, kind_icon(kind)));
         included.then_some(folder)
     }
 
     fn proposed(self) -> Vec<ProposedFolder> {
         self.found
             .into_iter()
-            .map(|(kind, suggested, folder, count, exists, included)| ProposedFolder { kind, suggested, folder, count, exists, included })
+            .map(|(kind, suggested, folder, count, exists, included, icon)| ProposedFolder { kind, suggested, folder, count, exists, included, icon: icon.into() })
             .collect()
     }
 }
@@ -1330,6 +1373,11 @@ mod tests {
         // A site the catalog doesn't know, or no site at all, stays at the top level: no guessing.
         assert!(s.exists("my-little-blog.example").unwrap());
         assert!(s.exists("nourl").unwrap());
+        // The folders it made start with their kind's icon, not a plain folder.
+        let catalog = crate::categories::CategoryCatalog::in_dir(s.data_dir());
+        let icon = |f: &str| catalog.style_of(f).and_then(|st| st.icon.clone());
+        assert_eq!((icon("Banking"), icon("Developer"), icon("Email")), (Some("BuildingBank24".into()), Some("Code24".into()), Some("Mail24".into())));
+        assert_eq!(p.folders[0].icon, "BuildingBank24", "the review shows it too");
     }
 
     #[test]

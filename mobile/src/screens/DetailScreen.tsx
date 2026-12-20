@@ -1,6 +1,6 @@
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { FieldKind, type EarlierValue, type FieldInfo, type ItemStyle, type SecretDetail, type SecretVisibility, type TotpCode } from 'keylo-rn';
+import { FieldKind, type ActivityEntry, type EarlierValue, type FieldInfo, type ItemStyle, type SecretDetail, type SecretVisibility, type TotpCode } from 'keylo-rn';
 import React, { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -11,9 +11,12 @@ import { authenticate, copySecret, errorText, getVault, isLockedError } from '..
 import type { Routes } from '../navigation';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
-import { Button, Group, IconButton, Row, SecretIcon, SwitchRow, TextButton, TotpRing, type IconName } from '../ui';
+import { Button, Group, Icon, IconButton, Row, SecretIcon, Segmented, SwitchRow, TextButton, TotpRing, type IconName } from '../ui';
+import { sentence } from './ActivityScreen';
 import { showAlert } from '../Dialog';
 import StylePicker from '../StylePicker';
+import FolderSheet, { type FolderRow } from '../FolderSheet';
+import { MenuButton } from '../Menu';
 import { hostOf } from '../iconImages';
 import TagEditor from '../TagEditor';
 import { dateLabel } from '../dates';
@@ -30,6 +33,8 @@ export default function DetailScreen() {
 export interface PaneProps {
   onClose: () => void;
   onDeleted: () => void;
+  /** It moved to another folder: its new name, so the pane follows it. */
+  onMoved?: (name: string) => void;
 }
 
 /** A secret's details: a screen on a phone, or with `pane`, the details pane on a tablet. */
@@ -54,6 +59,23 @@ export function SecretView({ name, pane }: { name: string; pane?: PaneProps }) {
   const [titleGone, setTitleGone] = useState(false);
   /** A revealed photo open full screen. */
   const [viewing, setViewing] = useState<{ uri: string; title: string }>();
+  /**
+   * The desktop's tabs, minus Use (a terminal command builder, with no terminal here): Details is
+   * what you came for; Rules holds who can use it; History its earlier passwords and activity.
+   */
+  const [tab, setTab] = useState<'details' | 'rules' | 'history'>('details');
+  /** This secret's activity, newest first: loaded when History opens. */
+  const [activity, setActivity] = useState<ActivityEntry[]>();
+  useEffect(() => { setTab('details'); setActivity(undefined); }, [name]);
+  useEffect(() => {
+    if (tab !== 'history') return;
+    try {
+      const key = name.toLowerCase();
+      setActivity(getVault().activity(2000, true).filter((e) => e.secrets.some((n) => n.toLowerCase() === key)));
+    } catch {
+      setActivity([]);
+    }
+  }, [tab, name, session.revision]);
 
   const fail = useCallback(
     (e: unknown) => {
@@ -165,6 +187,33 @@ export function SecretView({ name, pane }: { name: string; pane?: PaneProps }) {
     }
   };
 
+  // Move to folder… (the pane's … menu): every folder, with its count, to pick from.
+  const [moveRows, setMoveRows] = useState<FolderRow[]>();
+  const startMove = () => {
+    try {
+      const v = getVault();
+      const list = v.list();
+      const under = (f: string | undefined, p: string) => !!f && (f.toLowerCase() === p.toLowerCase() || f.toLowerCase().startsWith(`${p.toLowerCase()}/`));
+      setMoveRows(v.folders().map((path) => ({ path, count: list.filter((x) => under(x.folder, path)).length })));
+    } catch (e) {
+      fail(e);
+    }
+  };
+  const moveTo = (folder: string | undefined) => {
+    setMoveRows(undefined);
+    if ((folder ?? '').toLowerCase() === (detail?.summary.folder ?? '').toLowerCase()) return;
+    try {
+      getVault().moveSecrets([name], folder ?? '');
+      session.changed();
+      const leafName = name.split('/').pop() ?? name;
+      const to = folder ? `${folder}/${leafName}` : leafName;
+      if (pane) pane.onMoved?.(to);
+      else nav.replace('Detail', { name: to });
+    } catch (e) {
+      fail(e);
+    }
+  };
+
   const remove = () =>
     showAlert(`Delete "${detail?.summary.title}"?`, 'It is removed from this device. This can’t be undone.', [
       { text: 'Cancel', style: 'cancel' },
@@ -253,16 +302,23 @@ export function SecretView({ name, pane }: { name: string; pane?: PaneProps }) {
         }}>
         {pane && (
           <View style={styles.paneBar}>
+            {/* As on the desktop: Edit, then the pin and a … menu for the rest. */}
             <TextButton title="Edit" icon="edit" primary onPress={() => nav.navigate('Edit', { name })} testID="pane-edit" />
-            <TextButton title={pinned ? 'Unpin' : 'Pin'} icon={pinned ? 'unpin' : 'pin'} onPress={togglePin} testID="pane-pin" />
-            <TextButton title="Delete" icon="trash" danger onPress={remove} testID="pane-delete" />
             <View style={{ flex: 1 }} />
+            <IconButton name={pinned ? 'unpin' : 'pin'} label={pinned ? 'Unpin' : 'Pin to the top of Secrets'} onPress={togglePin} color={pinned ? t.accent : t.muted} testID="pane-pin" />
+            <MenuButton label="More actions" testID="pane-more" items={[
+              { label: 'Move to folder…', icon: 'folder', onPress: startMove, testID: 'pane-move' },
+              'separator',
+              { label: 'Delete…', icon: 'trash', danger: true, onPress: remove, testID: 'pane-delete' },
+            ]} />
             <IconButton name="close" label="Close details" onPress={pane.onClose} color={t.muted} />
           </View>
         )}
         <View style={styles.head}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Change its icon and color" onPress={() => setStyling(true)} hitSlop={6}>
+          {/* The icon changes the look, with the palette badge that says so, as on the desktop. */}
+          <Pressable accessibilityRole="button" accessibilityLabel="Change its icon and color" onPress={() => setStyling(true)} hitSlop={6} testID="detail-style">
             <SecretIcon icon={s.icon} color={s.color} size={56} />
+            <View style={[styles.badge, { backgroundColor: t.surface, borderColor: t.border }]}><Icon name="palette" size={12} color={t.accent} /></View>
           </Pressable>
           <View style={{ flex: 1 }}>
             <Text style={[styles.title, { color: t.text }]} accessibilityRole="header">{s.title}</Text>
@@ -270,6 +326,10 @@ export function SecretView({ name, pane }: { name: string; pane?: PaneProps }) {
           </View>
         </View>
 
+        <Segmented label="Secret" value={tab} onChange={setTab}
+          options={[{ value: 'details', label: 'Details' }, { value: 'rules', label: 'Rules' }, { value: 'history', label: 'History' }]} />
+
+        {tab === 'details' && (<>
         <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border }]}>
           {shown.length === 0 && <Text style={{ color: t.muted, padding: 16 }}>No fields are filled in.</Text>}
           {shown.map((f, i) => (
@@ -331,7 +391,9 @@ export function SecretView({ name, pane }: { name: string; pane?: PaneProps }) {
           </View>
         ))}
 
-        {earlier.length > 0 && (
+        </>)}
+
+        {tab === 'history' && earlier.length > 0 && (
           <View style={{ gap: 6 }}>
             <Text style={[styles.label, { color: t.muted, marginLeft: 4 }]}>Password history</Text>
             <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border }]} testID="detail-history">
@@ -355,6 +417,29 @@ export function SecretView({ name, pane }: { name: string; pane?: PaneProps }) {
           </View>
         )}
 
+        {tab === 'history' && (
+          <View style={{ gap: 6 }} testID="detail-activity">
+            <Text style={[styles.label, { color: t.muted, marginLeft: 4 }]}>Activity</Text>
+            <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border }]}>
+              {activity === undefined ? <Text style={{ color: t.muted, padding: 16 }}>Loading…</Text>
+                : activity.length === 0 ? <Text style={{ color: t.muted, padding: 16 }}>Nothing yet. Uses and changes show here.</Text>
+                : activity.slice(0, 40).map((e, i) => {
+                  const { line, sub } = sentence(e);
+                  return (
+                    <View key={`${e.time}:${i}`} style={[styles.field, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border }]}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ color: t.text, fontSize: 15 }}>{line}</Text>
+                        <Text style={{ color: t.muted, fontSize: 13 }}>{[...sub, dateLabel(new Date(e.time).getTime()), e.device ?? undefined].filter(Boolean).join('  ·  ')}</Text>
+                      </View>
+                    </View>
+                  );
+                })}
+            </View>
+            {!!activity && activity.length > 40 && <Text style={{ color: t.muted, fontSize: 13, marginLeft: 4 }}>Showing the newest 40 of {activity.length}. See them all in Settings → Activity.</Text>}
+          </View>
+        )}
+
+        {tab === 'details' && (<>
         {!!detail.notes && (
           <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border, padding: 16 }]}>
             <Text style={[styles.label, { color: t.muted }]}>Notes</Text>
@@ -369,13 +454,25 @@ export function SecretView({ name, pane }: { name: string; pane?: PaneProps }) {
           <TagEditor tags={s.tags} onSave={saveTags} onOpen={(tag) => nav.navigate('List', { tag })} />
         </View>
 
-        <Group title="Look">
-          <Row first icon="palette" label="Icon and color" value={style?.icon || style?.color ? 'Its own' : 'Default'} onPress={() => setStyling(true)} testID="detail-style" />
-        </Group>
+
+        </>)}
 
         {/* Agents and the command line only exist on a computer: the choice shows once this vault
             syncs with one (or when it's already been made). */}
-        {access && (withComputer || access.choice === 'app') && (
+        {tab === 'rules' && !!access && (access.sites.length > 0 || access.commands.length > 0) && (
+          <Group title="Its own rules" footer="Set in Keylo on your computer. Agents can only send it to these sites, and only these programs get it.">
+            {access.sites.length > 0 && <Row first label="Sites" value={access.sites.join(', ')} />}
+            {access.commands.length > 0 && <Row first={access.sites.length === 0} label="Commands" value={access.commands.join(', ')} />}
+          </Group>
+        )}
+        {tab === 'rules' && !(access && (withComputer || access.choice === 'app')) && (
+          <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border, padding: 16 }]} testID="detail-rules-none">
+            <Text style={{ color: t.text, fontSize: 15, lineHeight: 21 }}>
+              Rules decide which AI agents, commands and websites can use this secret. They're set in Keylo on your computer, and show here once this vault syncs with one.
+            </Text>
+          </View>
+        )}
+        {tab === 'rules' && access && (withComputer || access.choice === 'app') && (
           <Group title="Who can use it"
             footer={access.locked ?? (access.appOnly
               ? `${access.reason ?? ''} Only the Keylo app shows it: on your computer and here. AI agents, the command line and servers can't use it.`.trim()
@@ -385,6 +482,7 @@ export function SecretView({ name, pane }: { name: string; pane?: PaneProps }) {
           </Group>
         )}
 
+        {tab === 'details' && (
         <Group title="Dates">
           {(() => {
             const isPassword = detail.fields.some((f) => f.def.kind === FieldKind.Password);
@@ -401,9 +499,12 @@ export function SecretView({ name, pane }: { name: string; pane?: PaneProps }) {
             );
           })()}
         </Group>
+        )}
         {!pane && <Button title="Delete" kind="danger" onPress={remove} />}
       </FormScroll>
       <PhotoViewer uri={viewing?.uri} title={viewing?.title ?? ''} onClose={() => setViewing(undefined)} />
+      <FolderSheet visible={!!moveRows} choosing folders={moveRows ?? []} total={0} current={detail?.summary.folder ?? undefined}
+        onPick={moveTo} onClose={() => setMoveRows(undefined)} />
       <StylePicker
         visible={styling}
         title={`Icon and color for ${s.title}`}
@@ -474,6 +575,7 @@ function TotpField({ name, field, onCopy, onError, words }: { name: string; fiel
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 16, paddingBottom: 48 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 4 },
+  badge: { position: 'absolute', right: -5, bottom: -5, width: 22, height: 22, borderRadius: 11, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
   paneBar: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
   title: { fontSize: 22, fontWeight: '700' },
   card: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },

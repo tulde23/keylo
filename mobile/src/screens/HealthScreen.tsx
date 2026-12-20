@@ -132,7 +132,7 @@ export default function HealthScreen() {
 
   // To fix: weak, reused and old passwords. Suggestions: the rest, which are worth a look but optional.
   const issues = report.weak.length + report.reused.length + report.old.length;
-  const suggestions = report.unused.length + report.noCodes.length + codesBeside.length + noWebsite.length;
+  const suggestions = report.expiring.length + report.unused.length + report.noCodes.length + codesBeside.length + noWebsite.length;
   const suggestionText = suggestions === 0 ? '' : suggestions === 1 ? '1 suggestion' : `${suggestions} suggestions`;
   return (
     <ScrollView style={{ backgroundColor: 'transparent' }} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
@@ -163,6 +163,11 @@ export default function HealthScreen() {
       {report.old.length > 0 && (
         <Group title={`Not changed in a year  ·  ${report.old.length}`} footer="Worth a fresh password, especially for email and banking.">
           {report.old.map((f, i) => findingRow(f, i))}
+        </Group>
+      )}
+      {report.expiring.length > 0 && (
+        <Group title={`Suggestion: tokens expiring  ·  ${report.expiring.length}`} footer="These have expired or will within two weeks. Get a new one from the service and paste it in, or delete the ones you no longer use.">
+          {report.expiring.map((f, i) => findingRow(f, i))}
         </Group>
       )}
       {report.unused.length > 0 && (

@@ -292,6 +292,7 @@ fn main() {
             doctor::doctor_scan,
             doctor::doctor_remove_code,
             doctor::doctor_merge,
+            doctor::doctor_group_of,
             doctor::doctor_merge_preview,
             doctor::doctor_dismiss,
             doctor::doctor_rename,

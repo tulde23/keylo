@@ -1,6 +1,7 @@
 /** A tablet's frame around the list, laid out like Keylo on a computer: tabs and buttons along the
  *  top, folders on the left, counts and the version along the bottom. Every button has words: a
  *  finger has no hover to name an icon. */
+import { SyncTextButton } from './SyncButton';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useState } from 'react';
@@ -48,6 +49,7 @@ export function TopBar({ folder, active = 'List' }: { folder?: string; active?: 
         <TextButton title="New" icon="add" primary onPress={() => nav.navigate('Edit', { folder })} testID="add" />
         <TextButton title="Import" icon="import" onPress={() => nav.navigate('Import')} testID="top-import" />
         <TextButton title="Lock" icon="lock" onPress={session.lock} testID="top-lock" />
+        <SyncTextButton />
         <TextButton title="Settings" icon="settings" onPress={() => nav.navigate('Settings')} testID="top-settings" />
       </View>
     </View>

@@ -124,8 +124,48 @@ pub struct DoctorMerged {
     pub warnings: Vec<String>,
 }
 
+/// A core duplicate group as the phone sees it.
+fn group_out(g: doctor::Group) -> DoctorGroup {
+    DoctorGroup {
+        id: g.id,
+        kind: serde_json::to_value(g.kind).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default(),
+        section: g.section,
+        members: g
+            .members
+            .into_iter()
+            .map(|m| DoctorMember {
+                name: m.name,
+                title: m.leaf,
+                folder: m.folder,
+                type_name: m.type_name,
+                site: m.site,
+                username: m.username,
+                icon: m.icon,
+                color: m.color,
+                linked: m.linked,
+                changed_ms: m.changed.timestamp_millis(),
+                last_used_ms: m.last_used.map(|d| d.timestamp_millis()),
+                uses: m.uses as u32,
+                rules: m.rules as u32,
+            })
+            .collect(),
+        keeper: g.keeper,
+        why: g.why,
+        detail: g.detail,
+        rows: g.rows.into_iter().map(|r| DoctorRow { label: r.label, values: r.values, differs: r.differs, field: r.field }).collect(),
+        renames: g.renames.into_iter().map(|r| DoctorRename { from: r.from, to: r.to }).collect(),
+    }
+}
+
 #[uniffi::export]
 impl Vault {
+    /// Secrets the person picked in the list, compared side by side like a duplicate group, so they
+    /// can be combined with doctor_merge.
+    pub fn doctor_group_of(&self, names: Vec<String>) -> Result<DoctorGroup> {
+        ensure_unlocked()?;
+        Ok(group_out(doctor::group_of(&self.store, &SecretTypeCatalog::in_dir(&self.dir), &self.dir, &names)?))
+    }
+
     /// Looks for duplicates and stale copies across the vault.
     pub fn doctor_scan(&self) -> Result<DoctorReport> {
         ensure_unlocked()?;
@@ -133,35 +173,7 @@ impl Vault {
         let groups = r
             .groups
             .into_iter()
-            .map(|g| DoctorGroup {
-                id: g.id,
-                kind: serde_json::to_value(g.kind).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default(),
-                section: g.section,
-                members: g
-                    .members
-                    .into_iter()
-                    .map(|m| DoctorMember {
-                        name: m.name,
-                        title: m.leaf,
-                        folder: m.folder,
-                        type_name: m.type_name,
-                        site: m.site,
-                        username: m.username,
-                        icon: m.icon,
-                        color: m.color,
-                        linked: m.linked,
-                        changed_ms: m.changed.timestamp_millis(),
-                        last_used_ms: m.last_used.map(|d| d.timestamp_millis()),
-                        uses: m.uses as u32,
-                        rules: m.rules as u32,
-                    })
-                    .collect(),
-                keeper: g.keeper,
-                why: g.why,
-                detail: g.detail,
-                rows: g.rows.into_iter().map(|r| DoctorRow { label: r.label, values: r.values, differs: r.differs, field: r.field }).collect(),
-                renames: g.renames.into_iter().map(|r| DoctorRename { from: r.from, to: r.to }).collect(),
-            })
+            .map(group_out)
             .collect();
         Ok(DoctorReport {
             groups,

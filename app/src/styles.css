@@ -864,7 +864,7 @@ select {
 .type-dropdown-button span { flex: 1; font-weight: 600; }
 /* The folder picker's empty-folder icon keeps its size, so "None" sits left beside it as in Type. */
 .type-dropdown-button .dropdown-none-icon, .type-dropdown-button .secret-icon { flex: none; }
-.type-dropdown-list { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 5; margin: 0; padding: 6px; list-style: none; max-height: 340px; overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); }
+.type-dropdown-list { position: absolute; top: calc(100% + 4px); left: 0; right: 0; min-width: 240px; z-index: 5; margin: 0; padding: 6px; list-style: none; max-height: 340px; overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); }
 .type-dropdown-list ul { list-style: none; margin: 0; padding: 0; }
 .type-dropdown-group { padding: 8px 8px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .type-dropdown-item { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 7px; cursor: pointer; }
@@ -1182,13 +1182,23 @@ select {
   width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 7px; background: transparent;
   color: var(--muted); cursor: pointer; opacity: 0;
 }
-.res-row:hover .res-pin, .res-pin.on { opacity: 1; }
+.res-row:hover .res-pin, .res-row:focus-visible .res-pin, .res-pin:focus-visible, .res-pin.on { opacity: 1; }
+.res-row[role="button"] { box-sizing: border-box; font: inherit; }
 .res-pin:hover { background: var(--border); color: var(--text); }
 .res-pin.on { color: var(--accent); }
 
 .home-folder-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
 .home-folder-head h1, .home-folder-head h2 { font-size: 18px; margin: 0; }
 .home-folder-head .flip { transform: rotate(180deg); }
+/* A narrow folder page: the header stays one line. The folder name gives way first, then the buttons
+   go icon-only (each keeps its name as a tooltip and accessible name), as the top bar's tiles do. */
+.home-folder { container-type: inline-size; }
+.home-folder-head h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-folder-head > .button, .home-folder-head .sort-button, .home-folder-count { flex: none; white-space: nowrap; }
+@container (max-width: 640px) {
+  .home-folder-head .btn-label { display: none; }
+  .home-folder-head { gap: 8px; }
+}
 
 /* ---------------------------------------------------------------- Detail slide-over */
 .detail-overlay { position: fixed; inset: 0; background: rgba(6,6,10,0.42); z-index: 60; display: flex; justify-content: flex-end; }
@@ -2609,23 +2619,59 @@ body, .detail-pane, .list-pane, .home, .page, .agents-view { background-image: v
 .danger-link { color: var(--danger); }
 
 /* ------------------------------------------------------------------ Folders page */
-.folders-view { display: grid; grid-template-columns: minmax(230px, 280px) minmax(0, 1fr) minmax(360px, 440px);
-  grid-template-rows: auto minmax(0, 1fr); min-height: 0; height: 100%; }
-.fm-page-head { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 12px; padding: 12px 18px 10px; border-bottom: 1px solid var(--border); }
+/* One centered list (like Secrets); the open folder docks beside it (DetailDock) or slides over it. */
+.folders-view { display: flex; min-height: 0; height: 100%; position: relative; }
+.folders-view > .detail-dock { flex: 0 0 auto; }
+.fm-list-pane { flex: 1; min-width: 0; overflow-y: auto; display: flex; justify-content: center; padding: 0 24px; }
+.fm-list-col { width: 100%; max-width: 760px; display: flex; flex-direction: column; padding: 22px 0 40px; }
+.fm-page-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 16px; }
+.fm-toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+.fm-toolbar .fm-filter { padding-top: 3px; padding-bottom: 3px; }
+.fm-toolbar .fm-filter input { font-size: 13.5px; }
+.fm-toolbar .button { flex: none; white-space: nowrap; }
+.fm-list { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); padding: 6px; display: flex; flex-direction: column; gap: 1px; }
+.fm-list .fm-row { min-height: 42px; padding: 6px 8px; }
+.fm-list .frow-chip { width: 28px; height: 28px; border-radius: 8px; }
+.frow-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.frow-text .frow-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.frow-desc { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fm-loose { margin-top: 4px; border-top: 1px dashed var(--border); border-radius: 0 0 8px 8px; }
+.fm-root-drop { margin-bottom: 8px; padding: 10px 12px; border: 1px dashed var(--border); border-radius: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+.fm-root-drop.drop-ok { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.fm-root-drop.drop-no { border-color: var(--danger); color: var(--danger); }
+.fm-list-col .fm-keys { border-top: 0; padding: 10px 4px 0; }
+.fm-pane { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.fm-pane-head { display: flex; gap: 14px; align-items: center; padding: 22px 56px 16px 24px; }
+.fm-pane-head .fm-head-chip { width: 46px; height: 46px; border-radius: 12px; }
+.fm-pane-head h2 { margin: 0; font-size: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fm-pane-head h2:focus { outline: none; }
+.fm-pane-head .fm-crumbs { margin: 0 0 1px; font-size: 12px; }
+.fm-desc-box { padding: 0 24px 12px; margin-top: -6px; display: flex; flex-direction: column; gap: 4px; }
+.fm-desc-box textarea { width: 100%; resize: none; overflow: hidden; font: inherit; font-size: 13.5px; line-height: 1.45; color: var(--muted);
+  background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 5px 8px; margin-left: -8px; width: calc(100% + 16px); }
+.fm-desc-box textarea:hover { border-color: var(--border); }
+.fm-desc-box.editing textarea { color: var(--text); background: var(--surface); border-color: var(--accent); }
+.fm-desc-box textarea::placeholder { color: var(--muted); opacity: 0.7; }
+.fm-pane-head .detail-icon-button { border-radius: 12px; }
+.fm-style-note { margin: 4px 0 0; }
+.fm-pane-head .fm-head-text { flex: 1; }
+.fm-pane-tools { display: flex; gap: 2px; flex: none; align-self: flex-start; margin-top: -4px; }
+.fm-pane-tools .icon-button { width: 34px; height: 34px; }
+.fm-pane-tools .icon-button.on { color: var(--accent); }
+.fm-pane .fm-tabs { padding: 0 24px; }
+.fm-pane .fm-tabpanel { padding: 16px 24px 24px; }
+.fm-pane .fm-tr { grid-template-columns: 30px minmax(0, 1fr) 100px 84px; }
 .fm-page-head h1 { display: flex; align-items: center; gap: 8px; font-size: 17px; margin: 0; }
 .fm-page-head h1 svg { color: var(--accent); }
 .page-purpose { margin: 0; color: var(--muted); font-size: 12.5px; }
 .security-nav .page-purpose, .settings-tabs .page-purpose { padding: 0 10px 12px; margin-top: -6px; }
 .home-mark .page-purpose { text-align: center; margin-top: 4px; }
 
-.fm-tree { display: flex; flex-direction: column; min-height: 0; background: var(--sidebar); border-right: 1px solid var(--border); }
-.fm-tree-head { display: flex; gap: 6px; padding: 10px; align-items: center; }
 .fm-filter { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; background: var(--surface); border: 1px solid var(--border);
   border-radius: 8px; padding: 0 8px; color: var(--muted); }
 .fm-filter:focus-within { border-color: var(--accent); }
 .fm-filter input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); padding: 6px 0; font: inherit; font-size: 12.5px; }
 .fm-filter input:focus, .fm-filter input:focus-visible { outline: none; box-shadow: none; border: 0; }
-.fm-tree-body { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 6px 10px; }
 .fm-row { display: flex; align-items: center; gap: 7px; padding: 5px 6px; border-radius: 8px; cursor: pointer; min-height: 34px;
   position: relative; outline-offset: -2px; }
 .fm-row:hover { background: var(--row-hover); }
@@ -2656,7 +2702,6 @@ body, .detail-pane, .list-pane, .home, .page, .agents-view { background-image: v
 .fm-keys kbd, .fm-select-bar kbd, .context-item kbd { font: 11px/1.4 inherit; color: var(--muted); border: 1px solid var(--border); border-radius: 5px; padding: 0 5px; white-space: nowrap; }
 .fm-select-bar .button.primary kbd { color: inherit; border-color: color-mix(in srgb, currentColor 40%, transparent); }
 
-.fm-main { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; padding: 12px 18px 24px; position: relative; }
 .fm-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 12.5px; margin-bottom: 8px; }
 .fm-crumb { display: inline-flex; align-items: center; gap: 4px; }
 .linklike.plain { text-decoration: none; color: inherit; text-align: left; }
@@ -2693,8 +2738,6 @@ body, .detail-pane, .list-pane, .home, .page, .agents-view { background-image: v
 .fm-drag-hint { position: sticky; bottom: 0; align-self: center; margin-top: 12px; padding: 6px 12px; border-radius: 999px;
   background: var(--surface); border: 1px solid var(--border); font-size: 12px; color: var(--muted); box-shadow: var(--shadow); }
 
-.fm-panel { border-left: 1px solid var(--border); background: var(--sidebar); display: flex; flex-direction: column; min-height: 0; }
-.fm-panel-empty { margin: auto; text-align: center; padding: 20px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .fm-tabs { padding: 8px 10px 0; }
 .fm-tabpanel { flex: 1; min-height: 0; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 14px; }
 .fm-look { display: flex; flex-direction: column; gap: 16px; }
@@ -2742,24 +2785,10 @@ body, .detail-pane, .list-pane, .home, .page, .agents-view { background-image: v
   background: none; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
 .rail-more:hover { background: var(--row-hover); }
 
-/* Look and rules: a column on wide windows; below 1280px they open over the list from the right
-   ("Look and rules" in the folder's header), so the tree and the list keep their full height. */
-.folders-view { position: relative; }
-.fm-panel-toggle, .fm-panel-close { display: none; }
 .fm-name-count { margin-left: 8px; flex: none; }
-@media (max-width: 1279px) {
-  .folders-view { grid-template-columns: minmax(240px, 280px) minmax(0, 1fr); }
-  .fm-panel-toggle { display: inline-flex; }
-  .fm-panel { display: none; position: absolute; top: 0; right: 0; bottom: 0; z-index: 20; width: min(440px, 100%);
-    box-shadow: -18px 0 48px rgba(0, 0, 0, 0.28); }
-  .folders-view.panel-open .fm-panel { display: flex; }
-  .fm-panel-close { display: inline-grid; position: absolute; top: 6px; right: 8px; z-index: 1; }
-  .fm-panel .fm-tabs { padding-right: 48px; }
-}
 @media (max-width: 900px) {
-  .folders-view { grid-template-columns: 240px minmax(0, 1fr); }
   .fm-keys { display: none; }
-  .fm-tr { grid-template-columns: 34px minmax(0, 1fr) 110px 80px; }
+  .fm-list-pane { padding: 0 14px; }
 }
 
 /* password import: organize into folders by kind of site */
@@ -3236,6 +3265,8 @@ button.tag-chip-label:hover { text-decoration: underline; }
 .ed-type.on { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 600; }
 .ed-type svg, .ed-type img { flex: none; }
 .ed-type-more { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+/* The menu beside "Something else?" would otherwise shrink to the chosen type's name. */
+.ed-type-more .type-dropdown { flex: 0 1 260px; min-width: 200px; }
 .ed-generate { flex: none; display: inline-flex; align-items: center; gap: 5px; height: auto; align-self: stretch; }
 .ed-strength { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .ed-strength-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; width: 140px; }
@@ -3319,9 +3350,10 @@ button.tag-chip-label:hover { text-decoration: underline; }
 @media (prefers-reduced-motion: reduce) { .wi-bar span { transition: none; } }
 
 /* A picture icon that's a dark mark on a clear background (iconImages.ts isDarkMark) gets a soft
-   light backing in dark mode, so it doesn't vanish. Every other picture stays bare. */
-@media (prefers-color-scheme: dark) { :root:not([data-mode="light"]) .icon-image.dark-mark { background: #F4F2F7; padding: 12%; border-radius: 22%; box-sizing: border-box; object-fit: contain; } }
-:root[data-mode="dark"] .icon-image.dark-mark { background: #F4F2F7; padding: 12%; border-radius: 22%; box-sizing: border-box; object-fit: contain; }
+   light backing in dark mode, so it doesn't vanish. Every other picture stays bare. The padding is
+   set in pixels from the icon's size (IconView): a percentage would follow the row's width. */
+@media (prefers-color-scheme: dark) { :root:not([data-mode="light"]) .icon-image.dark-mark { background: #F4F2F7; padding: var(--mark-pad, 4px); border-radius: 22%; box-sizing: border-box; object-fit: contain; } }
+:root[data-mode="dark"] .icon-image.dark-mark { background: #F4F2F7; padding: var(--mark-pad, 4px); border-radius: 22%; box-sizing: border-box; object-fit: contain; }
 .wi-scope { display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 12.5px; font-weight: 600; }
 
 /* An offer across the top of the window (App.tsx: website icons after an import). Stays until taken or closed. */

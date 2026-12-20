@@ -50,9 +50,62 @@ pub fn load(icon: &str) -> Option<Vec<u8>> {
     fs::read(path_of(icon)).ok()
 }
 
+/// Whether a stored icon picture is a dark mark on a clear background: most of its edge is
+/// see-through and what it draws is dark, so it would vanish on a dark screen. The apps give those a
+/// light backing in dark mode (the desktop checks the same in iconImages.ts). False for anything that
+/// isn't a readable PNG.
+pub fn is_dark_mark(png: &[u8]) -> bool {
+    let Ok(img) = image::load_from_memory_with_format(png, image::ImageFormat::Png) else { return false };
+    let img = img.into_rgba8();
+    let (w, h) = img.dimensions();
+    if w == 0 || h == 0 || w > 1024 || h > 1024 {
+        return false;
+    }
+    // A 32×32 sample, like the desktop's check.
+    const N: u32 = 32;
+    let (mut edge, mut edge_clear, mut inked, mut light) = (0u32, 0u32, 0u32, 0f32);
+    for y in 0..N {
+        for x in 0..N {
+            let p = img.get_pixel(x * w / N, y * h / N);
+            let a = p[3];
+            if x == 0 || y == 0 || x == N - 1 || y == N - 1 {
+                edge += 1;
+                if a < 40 {
+                    edge_clear += 1;
+                }
+            }
+            if a >= 40 {
+                inked += 1;
+                light += 0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32;
+            }
+        }
+    }
+    inked > 0 && edge_clear as f32 / edge as f32 > 0.6 && light / (inked as f32) < 90.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn png(fill: [u8; 4], bg: [u8; 4]) -> Vec<u8> {
+        let mut img = image::RgbaImage::from_pixel(64, 64, image::Rgba(bg));
+        for y in 16..48 {
+            for x in 16..48 {
+                img.put_pixel(x, y, image::Rgba(fill));
+            }
+        }
+        let mut out = Vec::new();
+        image::DynamicImage::ImageRgba8(img).write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+        out
+    }
+
+    #[test]
+    fn dark_marks_on_clear_backgrounds_are_spotted() {
+        assert!(is_dark_mark(&png([20, 20, 20, 255], [0, 0, 0, 0])), "black logo, clear edge");
+        assert!(!is_dark_mark(&png([250, 250, 250, 255], [0, 0, 0, 0])), "white logo");
+        assert!(!is_dark_mark(&png([20, 20, 20, 255], [255, 255, 255, 255])), "dark logo on its own white square");
+        assert!(!is_dark_mark(b"not a png"));
+    }
 
     #[test]
     fn names_are_img_plus_32_hex() {

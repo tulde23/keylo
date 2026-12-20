@@ -40,6 +40,7 @@ agents whose key covers the secret can see them. Don't put a secret in a non-sec
 |---|---|
 | Login | username, **password**, websites (one or more), **one-time code** |
 | API key | key_id, **secret**, endpoint |
+| JWT | **token**, **refresh_token**, issuer, audience, expires, endpoint |
 | Password | **password**, url |
 | Database | engine, host, port, database, username, **password**, **connection_string** |
 | SSH key | username, **private_key**, **passphrase**, host, public_key |
@@ -58,7 +59,13 @@ agents whose key covers the secret can see them. Don't put a secret in a non-sec
 - The first secret field is the **main** one. `prod-db` on its own means that field.
 - A database secret without its own connection string gets one built from its fields (for
   postgres, mysql, sqlserver, mongodb and redis).
+- A JWT secret fills in its issuer, audience and expiry from the token when you save it, so you can
+  see when it runs out without unlocking it. Keylo reads these without checking the token's signature.
+  The password check lists tokens that have expired or will within two weeks.
 - A secret with no type has one value and an optional username.
+- A website or endpoint typed without `https://` (like `api.example.com`) gets it when you save.
+  Addresses on your own network, like `192.168.1.1` or `localhost:8080`, are kept as you typed them,
+  since many only work over `http://`.
 - You can make your own types in **Settings → Secret types**, on your computer or your phone. They
   sync to your other devices.
 
