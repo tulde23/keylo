@@ -51,7 +51,7 @@ title.
 - The **ⓘ** beside a page or section title says what it's for, with a link to its guide here.
 - On the right: the command palette (**Ctrl+K**, or **⌘K** on a Mac), **New**, **Import** (files, a
   folder, or items from another vault), **Lock** (**Ctrl+L**) and **Settings** (how Keylo locks,
-  syncs and looks).
+  syncs and looks). On a Mac, **⌘,** opens Settings.
 
 ## Secrets
 
@@ -361,6 +361,7 @@ never ask.
 - **Ctrl+N** (**⌘N**): new secret.
 - **Ctrl+K** (**⌘K**): command palette and search.
 - **Ctrl+L** (**⌘L**): lock.
+- **Ctrl+,** (**⌘,**): open Settings.
 - **F5** or **Ctrl+R** (**⌘R**): refresh the screen. Keylo also picks up changes by itself, such as
   when you come back to its window or a sync finishes.
 - **Esc**: close a panel or dialog.

@@ -94,7 +94,7 @@ export default function TopBar(props: {
             <Lock size={16} /><span className="tile-label">Lock</span>
           </button>
           <button className={`tile quiet${props.settingsActive ? " active" : ""}`} onClick={props.onSettings}
-            aria-current={props.settingsActive ? "page" : undefined} title={`Settings: ${PAGE_PURPOSE.settings}`} aria-label="Settings" aria-description={PAGE_PURPOSE.settings}>
+            aria-current={props.settingsActive ? "page" : undefined} title={`Settings: ${PAGE_PURPOSE.settings} (${shortcut(",")})`} aria-label="Settings" aria-description={PAGE_PURPOSE.settings}>
             <Settings size={16} /><span className="tile-label">Settings</span>
           </button>
         </div>
