@@ -4,6 +4,7 @@ import InfoTip from "./InfoTip";
 import { api, bandClass, message, type PolicyStatus, type PostureCheck, type PostureLevel, type PostureReport } from "../api";
 import type { Run } from "../App";
 import { openPolicyReview } from "./PolicyReview";
+import { PLAIN_CHECK, scoreWords } from "../posture";
 
 /** The "Settings protection" row: whether Keylo's signed policy is on, how strong, and any outside change. */
 function protectionCheck(p: PolicyStatus): PostureCheck {
@@ -29,13 +30,20 @@ function protectionCheck(p: PolicyStatus): PostureCheck {
 const LEVEL: Record<PostureLevel, { label: string; icon: LucideIcon }> = {
   strong: { label: "Strong", icon: ShieldCheck },
   reasonable: { label: "Worth a look", icon: ShieldQuestion },
-  consider: { label: "Consider", icon: ShieldAlert },
+  consider: { label: "Fix this", icon: ShieldAlert },
+};
+
+type SettingsTab = "profile" | "general" | "about" | "sync" | "headless";
+/** Where each check's setting lives. */
+const SETTING_OF: Record<string, SettingsTab> = {
+  "presence-gate": "profile", "session-window": "profile", "program-reads": "profile", "ambient-unlock": "profile",
+  clipboard: "profile", "audit-log": "profile", "master-passphrase": "general", headless: "headless", sync: "sync",
 };
 
 const TOPICS: { slug: string; label: string; desc: string; icon: LucideIcon }[] = [
   { slug: "overview", label: "Overview", desc: "The layers, together", icon: BookOpen },
   { slug: "at-rest", label: "At rest", desc: "Sealing a cold disk", icon: HardDrive },
-  { slug: "presence-gate", label: "Presence gate", desc: "The identity check", icon: Fingerprint },
+  { slug: "presence-gate", label: "Identity check", desc: "Asking it's you", icon: Fingerprint },
   { slug: "agent-access", label: "Agent access", desc: "Keys, scopes, approvals", icon: Bot },
   { slug: "exposure", label: "Where secrets travel", desc: "Sync, headless, env", icon: Share2 },
   { slug: "attack-vectors", label: "Attack vectors", desc: "Threats & what stops them", icon: Crosshair },
@@ -47,7 +55,7 @@ const TOPICS: { slug: string; label: string; desc: string; icon: LucideIcon }[] 
  * advisory findings as `keylo audit` — and, inline, the per-OS security help topics. Advisory, not a
  * verdict: Keylo's deliberate choices stay "Strong".
  */
-export default function SecuritySection({ run }: { run: Run }) {
+export default function SecuritySection({ run, onSettings }: { run: Run; onSettings?: (tab: SettingsTab) => void }) {
   const [report, setReport] = useState<PostureReport | null>(null);
   const [topic, setTopic] = useState<string | null>(null);
   const [policy, setPolicy] = useState<PolicyStatus | null>(null);
@@ -65,8 +73,8 @@ export default function SecuritySection({ run }: { run: Run }) {
         <div>
           <h1 className="page-title"><ShieldCheck size={22} /> Setup <InfoTip topic="security.setup" /></h1>
           <p className="muted">
-            How this install is set up, scored 0–100. Advice, not a verdict — Keylo's choices (OS‑key vs passphrase,
-            the identity check vs always‑ask) are legitimate, so a lower score means a wider attack surface, not a mistake.
+            How this install is set up, scored 0 to 100. It's advice, not a verdict: each choice here is a fair one.
+            A lower score means more ways in for an attacker, not a mistake.
           </p>
         </div>
         <button className="button" onClick={() => setTopic("overview")}><BookOpen size={16} /> Security models</button>
@@ -74,17 +82,20 @@ export default function SecuritySection({ run }: { run: Run }) {
 
       {report ? (
         <>
-          <div className={`posture-score ${bandClass(report.score)}`}>
-            <div className="posture-number"><strong>{report.score}</strong><span>/100</span></div>
-            <div className="posture-band">
-              <strong>{report.band}</strong>
-              <small className="muted">
-                {report.checks.filter((c) => c.level === "consider").length} to consider ·{" "}
-                {report.checks.filter((c) => c.level === "reasonable").length} worth a look ·{" "}
-                {report.checks.filter((c) => c.level === "strong").length} strong
-              </small>
-            </div>
-          </div>
+          {(() => {
+            // Every card counts, the rules card too, so the line matches what's listed.
+            const all = [...(policy ? [protectionCheck(policy)] : []), ...report.checks];
+            const n = (l: PostureLevel) => all.filter((c) => c.level === l).length;
+            return (
+              <div className={`posture-score ${bandClass(report.score)}`}>
+                <div className="posture-number"><strong>{report.score}</strong><span>/100</span></div>
+                <div className="posture-band">
+                  <strong>{scoreWords(report.score)}</strong>
+                  <small className="muted">{n("consider")} to fix · {n("reasonable")} worth a look · {n("strong")} strong</small>
+                </div>
+              </div>
+            );
+          })()}
 
           <ul className="posture-list">
             {policy && (() => {
@@ -92,7 +103,10 @@ export default function SecuritySection({ run }: { run: Run }) {
               const review = policy.tampered.length + policy.tamperedSecrets.length > 0;
               return <CheckRow key={c.id} check={c} onLearn={review ? () => openPolicyReview() : () => setTopic(c.helpTopic)} action={review ? "Review" : undefined} />;
             })()}
-            {report.checks.map((c) => <CheckRow key={c.id} check={c} onLearn={() => setTopic(c.helpTopic)} />)}
+            {report.checks.map((c) => (
+              <CheckRow key={c.id} check={c} onLearn={() => setTopic(c.helpTopic)}
+                onFix={c.level !== "strong" && SETTING_OF[c.id] && onSettings ? () => onSettings(SETTING_OF[c.id]) : undefined} />
+            ))}
           </ul>
         </>
       ) : (
@@ -102,21 +116,26 @@ export default function SecuritySection({ run }: { run: Run }) {
   );
 }
 
-function CheckRow({ check, onLearn, action }: { check: PostureCheck; onLearn: () => void; action?: string }) {
+function CheckRow({ check, onLearn, action, onFix }: { check: PostureCheck; onLearn: () => void; action?: string; onFix?: () => void }) {
   const { label, icon: Icon } = LEVEL[check.level];
+  // A command-line fix is for the terminal; here the button opens the setting instead.
+  const suggestion = check.suggestion && !(onFix && /^keylo\s/.test(check.suggestion)) ? check.suggestion : null;
   return (
     <li className={`posture-check ${check.level}`}>
       <Icon size={18} className="posture-icon" aria-hidden />
       <div className="posture-text">
         <div className="posture-head">
-          <strong>{check.title}</strong>
+          <strong>{PLAIN_CHECK[check.id] ?? check.title}</strong>
           <span className={`posture-chip ${check.level}`}>{label}</span>
         </div>
         <span className="posture-finding">{check.finding}</span>
         <small className="muted posture-tradeoff">{check.tradeoff}</small>
-        {check.suggestion && <code className="posture-suggestion">{check.suggestion}</code>}
+        {suggestion && (/^keylo\s/.test(suggestion) ? <code className="posture-suggestion">{suggestion}</code> : <small className="posture-tradeoff">{suggestion}</small>)}
       </div>
-      <button className="button small posture-why" onClick={onLearn}>{action ?? "Learn more"}</button>
+      <span className="posture-actions">
+        {onFix && <button className="button small primary" onClick={onFix}>Open the setting</button>}
+        <button className="button small posture-why" onClick={onLearn}>{action ?? "Learn more"}</button>
+      </span>
     </li>
   );
 }

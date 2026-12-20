@@ -10,7 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useLayout } from './layout';
 import { useTheme } from './theme';
-import { Icon, IconButton, TextButton } from './ui';
+import { Icon, SheetHeader, TextButton } from './ui';
 
 /** A folder often says which app a secret is for, so the same value in two folders can be meant. */
 function acrossFolders(g: DoctorGroup): boolean {
@@ -64,28 +64,25 @@ export default function DoctorBatchSheet({ groups, busy, onClose, onCombine }: {
 
   const header = (
     <View style={[styles.header, { borderBottomColor: t.border }]}>
-      <Text style={[styles.title, { color: t.text }]} numberOfLines={1}>Combine the safe ones</Text>
-      <IconButton name="close" label="Close" color={t.muted} onPress={close} />
+      <SheetHeader title="Combine the safe ones" onClose={close} style={{ paddingHorizontal: 12 }} />
     </View>
   );
   const body = (
     <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={styles.content}>
       <Text style={{ color: t.text, fontSize: 14, lineHeight: 20 }}>
-        Each group below holds the same value more than once. Keylo’s rules move to the one you keep, but a script that asks for a deleted name stops finding it. There’s no undo.
+        Each group below is the same secret saved more than once. Keylo keeps one and deletes the others. Their settings move to the one kept. This can’t be undone.
       </Text>
       {section('In the same folder', near)}
-      {section('In different folders', across, 'Left out unless you tick them. The same value in two folders is often on purpose, such as one for each app.')}
+      {section('In different folders', across, 'Left out unless you check them. The same secret in two folders is often on purpose, like one for each app.')}
       <Text style={{ color: t.muted, fontSize: 13 }}>To keep a different one, close this and open the group from the list.</Text>
     </ScrollView>
   );
   const footer = (pad: number) => (
     <View style={[styles.footer, { borderTopColor: t.border, paddingBottom: 12 + pad }]}>
       {busy && <ActivityIndicator color={t.accent} />}
-      <TextButton title="Cancel" onPress={close} />
-      {chosen.length > 0 && (
-        <TextButton title={busy ? 'Combining…' : `Combine ${chosen.length} and delete ${gone} secret${gone === 1 ? '' : 's'}`} primary
-          onPress={() => { if (!busy) onCombine(chosen); }} testID="doctor-batch-combine" />
-      )}
+      {chosen.length === 0 && <Text style={{ color: t.muted, fontSize: 13, flexShrink: 1 }}>Check a group to combine it.</Text>}
+      <TextButton title={busy ? 'Combining…' : chosen.length ? `Combine ${chosen.length} and delete ${gone} secret${gone === 1 ? '' : 's'}` : 'Combine'} primary
+        disabled={busy || chosen.length === 0} onPress={() => onCombine(chosen)} testID="doctor-batch-combine" />
     </View>
   );
 
@@ -110,10 +107,9 @@ export default function DoctorBatchSheet({ groups, busy, onClose, onCombine }: {
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 20, paddingRight: 10, minHeight: 52, borderBottomWidth: StyleSheet.hairlineWidth },
-  title: { flex: 1, fontSize: 17, fontWeight: '600' },
+  header: { borderBottomWidth: StyleSheet.hairlineWidth, paddingBottom: 4 },
   content: { padding: 20, gap: 18 },
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, padding: 12, borderRadius: 12, borderWidth: 1 },
+  row: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, padding: 12, minHeight: 48, borderRadius: 12, borderWidth: 1 },
   footer: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 8, paddingHorizontal: 20, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
   scrim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center', padding: 32 },
   dialog: { width: '100%', maxWidth: 720, maxHeight: '100%', flexShrink: 1, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },

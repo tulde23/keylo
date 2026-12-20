@@ -105,8 +105,8 @@ was issued, save it in Keylo, then delete the old one there.
 Keylo sorts accounts into a fixed set of kinds: email, password manager, banking, credit card,
 investing, phone carrier, government and ID, health, work, shopping, social, developer and other.
 Card and bank account secrets get their kind from their type. Logins get it from their website, using
-a built-in list of well-known sites, or from words in their name or folder. Each secret's page shows its kind
-under **Kind of account**, and where Keylo got it. If Keylo gets one wrong, pick the right kind there
+a built-in list of well-known sites, or from words in their name or folder. Each login's **Details** tab shows its kind
+under **Account**, and where Keylo got it. If Keylo gets one wrong, pick the right kind there
 or from the menu on a plan row. **Let Keylo decide** goes back to Keylo's choice. You can't add your
 own kinds: the ranking depends on knowing what each one is.
 
@@ -124,12 +124,13 @@ Replacing keys stops access from now on. It can't take back what was already cop
 
 That's why step 3 matters most. When you're done, make a new backup and choose **I'm done**.
 
-## On a tablet
+## On a phone or tablet
 
-Keylo on an iPad or Android tablet has the panic button too, under **Security → Panic button**. Pick
+Keylo on your phone has the panic button too, under **Settings → Panic button**. On an iPad or Android
+tablet, it's under **Security → Panic button**. Pick
 what was exposed, then **Preview the plan** or **Start the plan**. You get the same ranked list of
 passwords to change, with the same account kinds and **Change password** links, and **Lock now**. Check
 each one off as you go, and choose **I'm done** at the end.
 
-The tablet doesn't do steps 1 and 2: cutting off agents and replacing the vault key happen on your
-computer. If your computer may be affected, press the panic button there too.
+A phone or tablet doesn't do steps 1 and 2: cutting off agents and replacing the vault key happen on
+your computer. If your computer may be affected, press the panic button there too.

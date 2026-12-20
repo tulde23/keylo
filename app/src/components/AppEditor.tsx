@@ -1,15 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, AppWindow, Check, Copy, FileSearch, Folder, KeyRound, Link2, Loader2, Play, Search, SlidersHorizontal, Trash2 } from "lucide-react";
-import { api, timeAgo, type AppPlan, type AuditRow, type CategorySummary, type ChangePolicy, type ConnectedApp, type InstalledApp, type KeyScope, type Secret, type SecretType } from "../api";
+import { AlertTriangle, Copy, Folder, KeyRound, Link2, Loader2, Play, SlidersHorizontal, Trash2 } from "lucide-react";
+import { api, timeAgo, type AppPlan, type AuditRow, type CategorySummary, type ChangePolicy, type ConnectedApp, type KeyScope, type Secret, type SecretType } from "../api";
 import { isUnder } from "../categoryTree";
 import type { Run } from "../App";
 import { ChangesPicker, ScopePicker } from "./SettingsView";
 import UsesChart from "./UsesChart";
 import { ConnectedAppIcon } from "./AppIcon";
 import { Drawer, useToast } from "./ui";
+import ProgramPicker, { fileOf } from "./ProgramPicker";
 
-/** The file name of a program path, for people. */
-const fileOf = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
 /**
  * Add (or change) an app Keylo launches, on one screen: the app from the installed list (with a
@@ -30,8 +29,6 @@ export function AppEditor(props: {
 }) {
   const e = props.existing;
   const toast = useToast();
-  const [installed, setInstalled] = useState<InstalledApp[] | null>(null);
-  const [filter, setFilter] = useState("");
   const [name, setName] = useState(e?.name ?? props.initial?.name ?? "");
   const [program, setProgram] = useState(e?.program ?? props.initial?.program ?? "");
   const [scope, setScope] = useState<KeyScope>(e?.scope ?? "selected");
@@ -42,11 +39,6 @@ export function AppEditor(props: {
   const [allowCommands, setAllowCommands] = useState(true);
   const [shortcuts, setShortcuts] = useState(e ? e.shortcuts.length > 0 : true);
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    if (e) return;
-    api.installedApps().then(setInstalled).catch(() => setInstalled([]));
-  }, [e]);
 
   const input = useMemo(() => ({
     id: e?.id ?? null, name: name.trim(), program, scope, categories: cats, secrets: names, changes, allowCommands, shortcuts,
@@ -59,19 +51,8 @@ export function AppEditor(props: {
     return () => clearTimeout(t);
   }, [input, program]);
 
-  const shown = useMemo(() => {
-    const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return (installed ?? []).filter((a) => {
-      const hay = `${a.name} ${a.publisher ?? ""} ${a.program}`.toLowerCase();
-      return words.every((w) => hay.includes(w));
-    });
-  }, [installed, filter]);
-
-  const choose = (a: InstalledApp) => { setProgram(a.program); if (!name.trim() || (installed ?? []).some((x) => x.name === name)) setName(a.name); };
-  const browse = async () => {
-    const p = await props.run(() => api.pickProgram());
-    if (p) { setProgram(p); if (!name.trim()) setName(fileOf(p).replace(/\.(exe|cmd|bat)$/i, "")); }
-  };
+  // The name the last pick filled in: a later pick may replace it, but not a name you typed.
+  const [autoName, setAutoName] = useState(name);
 
   const save = async () => {
     setSaving(true);
@@ -110,35 +91,13 @@ export function AppEditor(props: {
             <h4>App</h4>
             {program && <span className="muted small-text mono" title={program}>{fileOf(program)}</span>}
           </div>
-          {!e && (
-            <>
-              <div className="pick-search">
-                <Search size={14} className="muted" />
-                <input value={filter} onChange={(ev) => setFilter(ev.target.value)} placeholder="Filter installed apps" aria-label="Filter installed apps" spellCheck={false} />
-              </div>
-              <ul className="pick-list scroll app-pick">
-                {installed === null && <li className="muted small-text pick-empty"><Loader2 size={14} className="spin" /> Reading the apps installed on this computer…</li>}
-                {shown.slice(0, 200).map((a) => {
-                  const on = program === a.program;
-                  return (
-                    <li key={a.program}>
-                      <button type="button" className={`pick-row app-row${on ? " on" : ""}`} onClick={() => choose(a)} title={a.program} aria-pressed={on}>
-                        <AppWindow size={18} className="muted" />
-                        <span className="pick-name">{a.name}</span>
-                        <small className="muted">{a.publisher ?? fileOf(a.program)}</small>
-                        {on && <Check size={15} />}
-                      </button>
-                    </li>
-                  );
-                })}
-                {installed !== null && shown.length === 0 && <li className="muted small-text pick-empty">No installed app matches.</li>}
-              </ul>
-            </>
-          )}
-          <div className="app-pick-foot">
-            {program ? <span className="small-text mono app-path" title={program}>{program}</span> : <span className="muted small-text">Not in the list?</span>}
-            <button type="button" className="button small" onClick={browse}><FileSearch size={14} /> {e ? "Change program…" : "Choose the program file…"}</button>
-          </div>
+          <ProgramPicker program={program} run={props.run} list={!e} browseLabel={e ? "Change program…" : undefined}
+            onChoose={(p, appName) => {
+              setProgram(p);
+              // An installed app brings its name (unless you typed your own); a file, its file name.
+              const next = appName ?? fileOf(p).replace(/\.(exe|cmd|bat)$/i, "");
+              if (!name.trim() || name === autoName) { setName(next); setAutoName(next); }
+            }} />
         </div>
 
         <label className="form-row">

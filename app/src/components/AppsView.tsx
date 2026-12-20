@@ -145,7 +145,7 @@ export default function AppsView(props: {
       {view === "desktop" ? (
         apps === null ? <div className="apps-desk" /> : apps.length === 0 ? (
           <div className="apps-desk">
-            <AppsEmpty verifier={props.info.verifierName} onPick={pick} onBrowse={browse} />
+            <AppsEmpty verifier={props.info.verifierName} onPick={pick} onBrowse={browse} secrets={props.secrets} />
           </div>
         ) : (
           <AppDesktop apps={apps} usesOf={usesOf} activityOf={activityOf} onOpenActivity={props.onOpenActivity} secrets={props.secrets} verifier={props.info.verifierName} iconSize={size}

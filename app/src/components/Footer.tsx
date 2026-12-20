@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { Activity, FolderTree, KeyRound, RefreshCw, ShieldCheck } from "lucide-react";
 import { api, bandClass, timeAgo, type AppInfo, type PostureReport, type SecurityProfile, type SyncLast, type SyncReport } from "../api";
 import { describe, levelInfo } from "../profile";
+import { scoreWords } from "../posture";
 import Shield from "./Shield";
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -117,7 +118,7 @@ function ProfileChip({ profile, score, verifierName, onBack, onOpen }: {
   return (
     <span className="footer-profile-wrap">
       <button type="button" className={`footer-profile lvl-${profile.level ?? "custom"}`} onClick={() => setOpen(!open)} aria-expanded={open}
-        aria-label={`Security profile ${label}${score !== null ? `, score ${score} of 100` : ""}`} title="Your security profile">
+        aria-label={`Security profile ${label}`} title="Your security profile">
         <Shield level={profile.level} size={12} /> {label}
       </button>
       {open && (
@@ -125,7 +126,7 @@ function ProfileChip({ profile, score, verifierName, onBack, onOpen }: {
           <div className="profile-pop-head">
             <Shield level={profile.level} size={22} />
             <b>{level ? `${level.label} profile` : "Custom profile"}</b>
-            {score !== null && <span className="muted small-text">Score {score}</span>}
+            {score !== null && <span className="muted small-text">Setup score {score}</span>}
           </div>
           <p className="muted small-text">
             {level ? level.blurb
@@ -181,8 +182,8 @@ export default function Footer({ info, posture, profile, secretCount, folderCoun
       {profile && <ProfileChip profile={profile} score={posture?.score ?? null} verifierName={info.verifierName} onBack={onProfileLevel} onOpen={onOpenProfile} />}
       {posture && (
         <button type="button" className={`footer-posture ${bandClass(posture.score)}`} onClick={onOpenSecurity}
-          title={`Security score: ${posture.score}/100 (${posture.band}). Click for details.`}
-          aria-label={`Security score ${posture.score} of 100, ${posture.band}. Open Security.`}>
+          title={`Setup score: ${posture.score}/100, ${scoreWords(posture.score).toLowerCase()}. How well Keylo is set up; open Security for details.`}
+          aria-label={`Setup score ${posture.score} of 100, ${scoreWords(posture.score)}. Open Security.`}>
           <ShieldCheck size={13} aria-hidden /> {posture.score}
         </button>
       )}

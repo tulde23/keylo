@@ -1,14 +1,14 @@
 ---
-title: Egress and command rules
+title: Site and command rules
 description: Limit which sites a secret may be sent to, and which programs may use it.
 ---
 
 A command or API call that gets a secret has the real value. Rules make sure it can only go where
 you meant. Keylo checks them **before it reads the value**, and refuses anything else.
 
-- **Egress rules** (also called **API control**) list the sites a secret may be sent to by
-  `call_with_secrets`. "Egress" means traffic leaving your computer.
-- **Command rules** (**Command control**) list the programs a secret may be given to by
+- **Site rules** (**Where agents can send it** in the app) list the sites a secret may be sent to by
+  `call_with_secrets`. The technical name is egress rules: rules for traffic leaving your computer.
+- **Command rules** (**Which commands can use it**) list the programs a secret may be given to by
   `run_with_secrets` and `keylo run`.
 
 A secret with no rules isn't limited. Rules are signed with your approval, so they can't be quietly
@@ -48,9 +48,9 @@ changed. See [Signed policy](/docs/security/signed-policy/).
 <figcaption>Both checks run before Keylo decrypts the value, so a refused request never touches it.</figcaption>
 </figure>
 
-## Egress rules
+## Site rules
 
-In the app, set a secret's sites on its page, under **API control**. A new secret can also get them
+In the app, open a secret, choose its **Rules** tab, and set its sites under **Where agents can send it**. A new secret can also get them
 while you add it. In the terminal, a rule is a site, with an optional port, path and methods:
 
 ```bash

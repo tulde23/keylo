@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { KeyRound, ScanFace } from "lucide-react";
 import { api, message, type AppInfo } from "../api";
 import VaultRecovery, { type RecoveryReason } from "./VaultRecovery";
@@ -12,6 +12,9 @@ export default function VaultUnlock({ info, onUnlocked }: { info: AppInfo; onUnl
   // "Forgot your passphrase?", or an unlock that found the vault itself in trouble: the ways back.
   const [recovery, setRecovery] = useState<RecoveryReason | null>(null);
   const [canSync, setCanSync] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  // After a wrong passphrase, the field is selected so you can type it again straight away.
+  useEffect(() => { if (error) { field.current?.focus(); field.current?.select(); } }, [error]);
 
   // Offer the biometric unlock (Windows Hello / Touch ID) only when it's set up for this vault.
   useEffect(() => {
@@ -68,9 +71,11 @@ export default function VaultUnlock({ info, onUnlocked }: { info: AppInfo; onUnl
         <img src="/keylo.svg" alt="" className="lock-logo" />
         <h1>Keylo is locked</h1>
         <p className="muted">Enter your master passphrase to open the vault.</p>
-        <form className="form" onSubmit={submit}>
-          <input type="password" autoFocus value={passphrase} onChange={(e) => setPassphrase(e.target.value)}
-            placeholder="Master passphrase" aria-label="Master passphrase" autoComplete="current-password" />
+        <form className="form lock-form" onSubmit={submit}>
+          <input ref={field} type="password" autoFocus value={passphrase} onChange={(e) => { setPassphrase(e.target.value); if (error) setError(null); }}
+            placeholder="Master passphrase" aria-label="Master passphrase" autoComplete="current-password"
+            aria-invalid={!!error || undefined} aria-describedby={error ? "unlock-error" : undefined} />
+          {error && <p id="unlock-error" className="error-text lock-error" role="alert">{error}</p>}
           <button className="button primary large" type="submit" disabled={busy || !passphrase}>
             <KeyRound size={18} /> {busy ? "Unlocking…" : "Unlock"}
           </button>
@@ -80,7 +85,6 @@ export default function VaultUnlock({ info, onUnlocked }: { info: AppInfo; onUnl
             <ScanFace size={18} /> Unlock with {info.verifierName}
           </button>
         )}
-        {error && <p className="error-text">{error}</p>}
         <button className="link-button" type="button" style={{ marginTop: 12 }}
           onClick={() => setRecovery({ kind: "forgot", canRestoreFromSync: canSync })}>
           Forgot your passphrase?

@@ -2,7 +2,10 @@ import { useNavigation, useRoute, type RouteProp } from '@react-navigation/nativ
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { FieldKind, type EarlierValue, type FieldInfo, type ItemStyle, type SecretDetail, type SecretVisibility, type TotpCode } from 'keylo-rn';
 import React, { useCallback, useEffect, useLayoutEffect, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { FormScroll } from '../FormScroll';
+import PhotoViewer from '../PhotoViewer';
 
 import { authenticate, copySecret, errorText, getVault, isLockedError } from '../keylo';
 import type { Routes } from '../navigation';
@@ -45,6 +48,12 @@ export function SecretView({ name, pane }: { name: string; pane?: PaneProps }) {
   /** Its earlier passwords (no values), and the ones revealed, by index. */
   const [earlier, setEarlier] = useState<EarlierValue[]>([]);
   const [shownEarlier, setShownEarlier] = useState<Record<number, string>>({});
+  /** Whether the vault syncs with a computer, where agents and the command line live. */
+  const [withComputer, setWithComputer] = useState(false);
+  /** The in-page title has scrolled away: the header shows it instead (never both at once). */
+  const [titleGone, setTitleGone] = useState(false);
+  /** A revealed photo open full screen. */
+  const [viewing, setViewing] = useState<{ uri: string; title: string }>();
 
   const fail = useCallback(
     (e: unknown) => {
@@ -63,6 +72,7 @@ export function SecretView({ name, pane }: { name: string; pane?: PaneProps }) {
       setPinned(v.pinned().some((n) => n.toLowerCase() === name.toLowerCase()));
       setEarlier(v.earlierValues(name));
       setShownEarlier({});
+      setWithComputer(syncsWithComputer());
     } catch (e) {
       fail(e);
     }
@@ -91,17 +101,17 @@ export function SecretView({ name, pane }: { name: string; pane?: PaneProps }) {
   useLayoutEffect(() => {
     if (pane) return; // the pane has its own buttons; the screen's header is the list's
     nav.setOptions({
-      title: detail?.summary.title ?? '',
+      title: titleGone ? (detail?.summary.title ?? '') : '',
       headerRight: () => (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
           <IconButton name={pinned ? 'unpin' : 'pin'} label={pinned ? 'Unpin' : 'Pin to the top of the list'} onPress={togglePin} color={pinned ? t.accent : t.muted} />
-          <Pressable accessibilityRole="button" onPress={() => nav.navigate('Edit', { name })} hitSlop={10}>
+          <Pressable accessibilityRole="button" onPress={() => nav.navigate('Edit', { name })} hitSlop={10} style={{ minHeight: 44, justifyContent: 'center' }}>
             <Text style={{ color: t.accent, fontSize: 17 }}>Edit</Text>
           </Pressable>
         </View>
       ),
     });
-  }, [nav, pane, detail, name, t.accent, t.muted, pinned, togglePin]);
+  }, [nav, pane, detail, name, t.accent, t.muted, pinned, togglePin, titleGone]);
 
   useEffect(() => {
     if (!toast) return;
@@ -236,7 +246,11 @@ export function SecretView({ name, pane }: { name: string; pane?: PaneProps }) {
 
   return (
     <View style={{ flex: 1, backgroundColor: 'transparent' }}>
-      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
+      <FormScroll contentContainerStyle={styles.content} scrollEventThrottle={32}
+        onScroll={pane ? undefined : (e) => {
+          const gone = e.nativeEvent.contentOffset.y > 70;
+          if (gone !== titleGone) setTitleGone(gone);
+        }}>
         {pane && (
           <View style={styles.paneBar}>
             <TextButton title="Edit" icon="edit" primary onPress={() => nav.navigate('Edit', { name })} testID="pane-edit" />
@@ -251,7 +265,7 @@ export function SecretView({ name, pane }: { name: string; pane?: PaneProps }) {
             <SecretIcon icon={s.icon} color={s.color} size={56} />
           </Pressable>
           <View style={{ flex: 1 }}>
-            <Text style={[styles.title, { color: t.text }]}>{s.title}</Text>
+            <Text style={[styles.title, { color: t.text }]} accessibilityRole="header">{s.title}</Text>
             <Text style={{ color: t.muted, fontSize: 14 }}>{[s.typeName, s.folder].filter(Boolean).join('  ·  ')}</Text>
           </View>
         </View>
@@ -268,12 +282,15 @@ export function SecretView({ name, pane }: { name: string; pane?: PaneProps }) {
                     <Text style={[styles.label, { color: t.muted }]}>{f.def.label}</Text>
                     <Text
                       selectable={!f.def.secret}
+                      accessibilityLabel={f.def.secret && revealed[f.def.id] === undefined ? `${f.def.label}, hidden` : undefined}
                       style={[styles.value, { color: t.text }, f.def.secret && revealed[f.def.id] === undefined && styles.masked, f.def.kind === FieldKind.SecretText && styles.mono]}
                     >
                       {f.def.secret ? (revealed[f.def.id] ?? MASK) : f.value}
                     </Text>
                   </View>
                   {f.def.secret && act(revealed[f.def.id] !== undefined ? 'eyeOff' : 'eye', revealed[f.def.id] !== undefined ? 'Hide' : 'Show', revealed[f.def.id] !== undefined ? `Hide ${f.def.label}` : `Reveal ${f.def.label}`, () => toggle(f), t.muted)}
+                  {f.def.kind === FieldKind.Url && !f.def.secret && !!webAddress(f.value) &&
+                    act('external', 'Open', `Open ${webAddress(f.value)}`, () => void Linking.openURL(webAddress(f.value)!).catch(() => showAlert("Couldn't open it", 'No app on this device opens that address.')), t.accent)}
                   {act('copy', 'Copy', `Copy ${f.def.label}`, () => copy(f), t.accent)}
                 </>
               )}
@@ -290,14 +307,23 @@ export function SecretView({ name, pane }: { name: string; pane?: PaneProps }) {
                 const uri = revealed[field.def.id];
                 return (
                   <View key={field.def.id} style={styles.photoSlot}>
-                    <Pressable accessibilityRole="button" accessibilityLabel={uri ? `Hide ${field.def.label}` : `Show ${field.def.label}`}
-                      onPress={() => toggle(field)}
+                    <Pressable accessibilityRole="button" accessibilityLabel={uri ? `Open ${field.def.label} full screen` : `Show ${field.def.label}`}
+                      onPress={() => (uri ? setViewing({ uri, title: field.def.label }) : toggle(field))}
                       style={[styles.photoCard, { borderColor: t.border, backgroundColor: uri ? '#111' : t.surface }]}>
                       {uri
                         ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
                         : <Text style={{ color: t.accent, fontWeight: '600' }}>Show</Text>}
                     </Pressable>
-                    <Text style={{ color: t.muted, fontSize: 12, fontWeight: '600' }}>{label}</Text>
+                    {(!!label || !!uri) && (
+                      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        <Text style={{ flex: 1, color: t.muted, fontSize: 12, fontWeight: '600' }}>{label}</Text>
+                        {uri && (
+                          <Pressable accessibilityRole="button" accessibilityLabel={`Hide ${field.def.label}`} onPress={() => toggle(field)} hitSlop={8} style={{ minHeight: 32, justifyContent: 'center' }}>
+                            <Text style={{ color: t.accent, fontSize: 13, fontWeight: '600' }}>Hide</Text>
+                          </Pressable>
+                        )}
+                      </View>
+                    )}
                   </View>
                 );
               })}
@@ -343,12 +369,14 @@ export function SecretView({ name, pane }: { name: string; pane?: PaneProps }) {
           <TagEditor tags={s.tags} onSave={saveTags} onOpen={(tag) => nav.navigate('List', { tag })} />
         </View>
 
-        <Group title="LOOK">
+        <Group title="Look">
           <Row first icon="palette" label="Icon and color" value={style?.icon || style?.color ? 'Its own' : 'Default'} onPress={() => setStyling(true)} testID="detail-style" />
         </Group>
 
-        {access && (
-          <Group title="WHO CAN USE IT"
+        {/* Agents and the command line only exist on a computer: the choice shows once this vault
+            syncs with one (or when it's already been made). */}
+        {access && (withComputer || access.choice === 'app') && (
+          <Group title="Who can use it"
             footer={access.locked ?? (access.appOnly
               ? `${access.reason ?? ''} Only the Keylo app shows it: on your computer and here. AI agents, the command line and servers can't use it.`.trim()
               : 'AI agents and the command line can use it too, within their access and the rules you set on your computer.')}>
@@ -357,7 +385,7 @@ export function SecretView({ name, pane }: { name: string; pane?: PaneProps }) {
           </Group>
         )}
 
-        <Group title="DATES">
+        <Group title="Dates">
           {(() => {
             const isPassword = detail.fields.some((f) => f.def.kind === FieldKind.Password);
             const ms = (v: bigint | number | undefined) => (v === undefined ? undefined : Number(v));
@@ -374,7 +402,8 @@ export function SecretView({ name, pane }: { name: string; pane?: PaneProps }) {
           })()}
         </Group>
         {!pane && <Button title="Delete" kind="danger" onPress={remove} />}
-      </ScrollView>
+      </FormScroll>
+      <PhotoViewer uri={viewing?.uri} title={viewing?.title ?? ''} onClose={() => setViewing(undefined)} />
       <StylePicker
         visible={styling}
         title={`Icon and color for ${s.title}`}
@@ -467,10 +496,34 @@ function photoRows(fields: FieldInfo[]): { title: string; items: { field: FieldI
   for (const field of fields) {
     const m = /^(.*?)\s*\(([^)]+)\)$/.exec(field.def.label);
     const title = m ? m[1] : field.def.label;
-    const label = m ? m[2].charAt(0).toUpperCase() + m[2].slice(1) : 'Photo';
+    // A lone photo has no caption: its title above says what it is.
+    const label = m ? m[2].charAt(0).toUpperCase() + m[2].slice(1) : '';
     const row = rows.find((r) => r.title === title);
     if (row) row.items.push({ field, label });
     else rows.push({ title, items: [{ field, label }] });
   }
   return rows;
+}
+
+/** A field's first address, as a link a browser can open (https:// added when it has no scheme). */
+function webAddress(value: string | undefined): string | undefined {
+  const first = value?.split('\n').map((v) => v.trim()).find(Boolean);
+  if (!first) return undefined;
+  if (/^https?:\/\//i.test(first)) return first;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(first)) return undefined; // another kind of link (android://…): not a website
+  return /^[^\s/]+\.[^\s/]+/.test(first) ? `https://${first}` : undefined;
+}
+
+/** Whether this vault syncs with a computer (Windows, macOS or Linux), where agents can use secrets.
+ *  Syncing but with no device list to read (offline): assume it might. */
+const COMPUTERS = /^(windows|macos|linux)/i;
+function syncsWithComputer(): boolean {
+  try {
+    const sync = getVault().syncStatus();
+    if (!sync) return false;
+    if (sync.devices.length === 0) return true;
+    return sync.devices.some((d) => !d.thisDevice && COMPUTERS.test(d.platform));
+  } catch {
+    return false;
+  }
 }

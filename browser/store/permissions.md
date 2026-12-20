@@ -60,7 +60,7 @@ Used in `keylo.js` (`chrome.scripting.executeScript` with the bundled `fillForm`
 
 ## contextMenus
 
-> Adds "Keylo: Suggest a password" and "Keylo: Fill a login" to the right-click menu of text fields.
+> Adds "Suggest a password" and "Fill a login", under "Keylo", to the right-click menu of text fields.
 
 ## Remote code
 

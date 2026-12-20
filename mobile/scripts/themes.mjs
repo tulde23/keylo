@@ -33,7 +33,8 @@ const palette = (v, dark) => {
   for (const k of ['bg', 'surface', 'border', 'text', 'muted', 'accent', 'accent-soft']) {
     if (!v?.[k]) throw new Error(`themes.css is missing --${k} in a ${dark ? 'dark' : 'light'} theme`);
   }
-  const onAccent = contrast('#FFFFFF', v.accent) >= contrast(v.bg, v.accent) ? '#FFFFFF' : v.bg;
+  // themes.css sets --on-accent and --danger (checked for 4.5:1); older files fall back to these.
+  const onAccent = v['on-accent'] ?? (contrast('#FFFFFF', v.accent) >= contrast(v.bg, v.accent) ? '#FFFFFF' : v.bg);
   return {
     dark,
     bg: v.bg,
@@ -44,7 +45,7 @@ const palette = (v, dark) => {
     accent: v.accent,
     accentSoft: v['accent-soft'],
     onAccent,
-    danger: dark ? '#EF5350' : '#C62828',
+    danger: v.danger ?? (dark ? '#EF5350' : '#C62828'),
   };
 };
 

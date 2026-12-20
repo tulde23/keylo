@@ -43,7 +43,7 @@ export const HELP = {
   },
   "security.score": {
     title: "Score",
-    text: "One number for how well your secrets are protected, and the few things that would raise it most.",
+    text: "A setup score: one number for how well Keylo is set up on this computer, and the few changes that would raise it most. Passwords aren't in the number. Check them on Passwords; their problems show here too.",
     doc: "security",
   },
   "security.setup": {
@@ -56,8 +56,13 @@ export const HELP = {
     text: "Passwords that are weak, used in more than one place, not changed in a long time, or (if you turn that on) found in a known data breach, with your most important accounts first. Start at the top. Change walks you through a new password without losing the old one.",
     doc: "desktop-app",
   },
+  "security.leaks": {
+    title: "Leaked passwords",
+    text: "Keylo asks Have I Been Pwned, a free service, whether a password is in a known data breach. It never sends your passwords, usernames or sites: only the first 5 of the 40 characters of each password's hash. The service sees those and your IP address.",
+    doc: "desktop-app",
+  },
   "secret.accountKind": {
-    title: "Kind of account",
+    title: "Account",
     text: "What kind of account this is: email, banking, shopping and so on. Keylo works it out from the type, the website or the name, and you can pick another. The panic button uses it to put the passwords that matter most first. The change-password page is where its Change password button goes.",
     doc: "panic-button",
   },
@@ -94,6 +99,11 @@ export const HELP = {
     title: "Appearance",
     text: "Theme, text size and how lists look.",
     doc: "desktop-app",
+  },
+  "settings.icons": {
+    title: "Website icons",
+    text: "Get each site's own icon for secrets that don't have one. Runs only when you ask, and you look the icons over before any is kept.",
+    doc: "organize",
   },
   "settings.agents": {
     title: "Access keys",

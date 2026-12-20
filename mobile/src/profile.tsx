@@ -1,7 +1,7 @@
 /**
  * The phone's security profile: the same four levels as Keylo on your computer, applied to what the
  * phone has: when Keylo locks, when a copied value is cleared, from Careful on, biometrics only, and
- * at Paranoid, keeping 2FA codes out of logins that have a password.
+ * at Paranoid, keeping one-time codes out of logins that have a password.
  * The level isn't stored: it's read from those settings, and any other mix is Custom.
  */
 import React from 'react';
@@ -14,7 +14,7 @@ export const LEVELS: { id: Level; label: string; sub: string; color: string; loc
   { id: 'relaxed', label: 'Relaxed', sub: 'Locks after 5 minutes. Clears copies after 1 minute.', color: '#16A34A', lockAfterSeconds: 300, clipboardClearSeconds: 60, biometricsOnly: false, keepCodesSeparate: false },
   { id: 'balanced', label: 'Balanced', sub: 'Locks after 1 minute. Clears copies after 30 seconds.', color: '#2563EB', lockAfterSeconds: 60, clipboardClearSeconds: 30, biometricsOnly: false, keepCodesSeparate: false },
   { id: 'careful', label: 'Careful', sub: 'Locks at once. Clears copies after 15 seconds. Biometrics only.', color: '#EA580C', lockAfterSeconds: 0, clipboardClearSeconds: 15, biometricsOnly: true, keepCodesSeparate: false },
-  { id: 'paranoid', label: 'Paranoid', sub: 'Locks at once. Clears copies after 10 seconds. Biometrics only. Keeps 2FA codes separate.', color: '#DC2626', lockAfterSeconds: 0, clipboardClearSeconds: 10, biometricsOnly: true, keepCodesSeparate: true },
+  { id: 'paranoid', label: 'Paranoid', sub: 'Locks at once. Clears copies after 10 seconds. Biometrics only. Keeps one-time codes separate.', color: '#DC2626', lockAfterSeconds: 0, clipboardClearSeconds: 10, biometricsOnly: true, keepCodesSeparate: true },
 ];
 
 export const CUSTOM_COLOR = '#8A8494';

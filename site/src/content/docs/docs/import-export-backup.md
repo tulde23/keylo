@@ -42,7 +42,8 @@ Logins, passkeys, one-time codes and notes move this way. Use an export file ins
 
 1. Export your passwords from the other app. From 1Password, export as 1PUX to keep your vaults
    and your cards, notes and other items. From Bitwarden, export as JSON to bring your passkeys too.
-   Other apps export a CSV file.
+   From KeePass, KeePassXC or KeePassDX, skip this step: Keylo opens the database itself. Other apps
+   export a CSV file.
 2. In Keylo, open **Settings → Backup & import → Import passwords**, or drop the file on the window.
 3. Review what Keylo found, change any choices, then import.
 
@@ -53,7 +54,7 @@ Logins, passkeys, one-time codes and notes move this way. Use an export file ins
 | Bitwarden | Export vault, as `.json` (brings passkeys too; not "JSON (Encrypted)") or `.csv` |
 | 1Password | the desktop app's Export, as `.1pux` (keeps vaults and item kinds) or CSV |
 | LastPass | Advanced options, Export |
-| KeePassXC | Database, Export to CSV |
+| KeePass, KeePassXC, KeePassDX | nothing to export: choose the database itself (the `.kdbx` file) |
 | Apple Passwords | the Passwords app's File menu, export |
 
 - Keylo recognizes the format from what's in the file. Any CSV with a password column works.
@@ -72,7 +73,7 @@ Logins, passkeys, one-time codes and notes move this way. Use an export file ins
   in as secure notes with every field written out. Documents (files) aren't imported. Archived items
   come in tagged `archived`. A 1Password CSV has no vaults, so its first tag is the folder.
 - **Everything you import is tagged with where it came from**: `1password`, `bitwarden`, `lastpass`,
-  `keepassxc`, `apple-passwords`, `firefox`, or `browser` for Chrome, Edge and Brave. The export's
+  `keepass` (or `keepassxc` from a CSV), `apple-passwords`, `firefox`, or `browser` for Chrome, Edge and Brave. The export's
   own tags come along too. Search for `tag:1password` to see everything that came from 1Password.
   Once you've sorted an import, you can rename the tag or delete it from every secret at once: on
   the tag's page in the app, or with `keylo tag delete 1password`. See [Tags](/docs/organize/#tags).
@@ -84,10 +85,18 @@ Logins, passkeys, one-time codes and notes move this way. Use an export file ins
   logins at the top level. If you already have a folder by that name, they go in yours. Logins that
   come with a folder keep it, and nothing you already have moves. On your phone, it happens on its
   own when the export has no folders and you leave the import's folder empty.
+- **A KeePass database** (`.kdbx`, or KeePass 1's `.kdb`) opens with the master password, key file
+  or both that you use in KeePass. Keylo only reads it and never changes it. Each group becomes a
+  folder, with its subgroups, and entries keep their tags. One-time codes come along, however
+  KeePassXC, KeePass or its plugins saved them. KeePassXC's passkeys come along too. Other fields
+  are added to the entry's notes as "Name: value", except hidden (protected) ones, which the review
+  lists as left out, because notes aren't encrypted everywhere. Expired entries are tagged `expired`.
+  The recycle bin, the templates group, attached files and each entry's history aren't imported.
+  Databases unlocked with a YubiKey (challenge-response) can't be opened yet: export a CSV instead.
 - One-time code setups come across where the other app exports them. With
   [Keep 2FA codes separate](/docs/one-time-codes/#keep-2fa-codes-separate) on, a login with a password
   comes in without its code, and the import tells you which ones it left out.
-- Passkeys come across from Bitwarden's JSON export. Each becomes a passkey beside its login, and
+- Passkeys come across from Bitwarden's JSON export and KeePassXC databases. Each becomes a passkey beside its login, and
   works on your phone like one Keylo made. Keylo uses P-256 passkeys, the kind nearly every site
   uses; any other kind is listed as skipped.
 - Rows with nothing to keep (no password, username, website or notes), and cards and identities in
@@ -116,15 +125,27 @@ choice, and a login for a different account never replaces yours, even when the 
 
 :::caution
 The export file holds every password in plain text. Delete it when you're done, and empty the
-recycle bin. Keylo can delete it for you after importing.
+recycle bin. Keylo can delete it for you after importing: tick **Delete the export file** next to
+the import button. It's off until you tick it. A KeePass database is encrypted, so Keylo
+never offers to delete it: keep it until you're sure everything came across.
 :::
+
+### Icons for what you imported
+
+Importing never contacts a website. In the app, if the import added logins with a website, a
+banner at the top of the window offers to get their icons. Click **Get website icons** and Keylo
+starts right away, showing its progress in the banner. When it's done, click **Review icons**, leave
+out any that look wrong, and click **Keep**. Nothing is kept before that. Addresses that look unusual
+are left out; you can include them from **Settings › Website icons**. Or close the banner to skip it.
+See [Icons for many secrets at once](/docs/organize/#icons-for-many-secrets-at-once).
 
 ## Import files
 
 Turn files into secrets, one per file, named after the file. Use **Import → Files…** or
 **Import → Folder…** in the top bar, or drop files on the window. Keylo spots SSH keys, database
 addresses, API tokens and passwords, and lets you change each name, type and folder before
-importing. A file whose value you already have under another name is skipped, and the result says
+importing. An export from a password manager goes to the password import instead, so its logins come
+in one by one. A file whose value you already have under another name is skipped, and the result says
 which secret has it. Links (shortcuts and symbolic links) aren't followed: a folder you import can't
 pull in a file from somewhere else, such as your cloud credentials. They're listed as skipped.
 

@@ -783,6 +783,12 @@ export interface ProposedFolder {
 }
 
 /** How to sort logins with no folder into folders by kind of site. */
+/** What opens a KeePass database for an import: its master password, its key file, or both. */
+export interface KeePassUnlock {
+  password: string | null;
+  keyFile: string | null;
+}
+
 export interface ImportOrganize {
   organize: boolean;
   /** Kind id → your name for its folder. */
@@ -1288,11 +1294,13 @@ export const api = {
   otpCode: (name: string, field: string) => invoke<{ code: string; secondsLeft: number; period: number }>("otp_code", { name, field }),
   pickPasswordExport: () => invoke<string | null>("pick_password_export"),
   passwordExportFormat: (path: string) => invoke<string | null>("password_export_format", { path }),
-  passwordImportPlan: (path: string, category: string | null, organize?: ImportOrganize) =>
-    invoke<PasswordImport>("password_import_plan", { path, category, choices: organize ? { ...organize } : null }),
+  passwordImportPlan: (path: string, category: string | null, organize?: ImportOrganize, keepass?: KeePassUnlock) =>
+    invoke<PasswordImport>("password_import_plan", { path, category, choices: organize ? { ...organize } : null, keepass: keepass ?? null }),
   /** Imports with a choice per row id (rows not listed take their default; a newer password keeps yours). */
-  passwordImport: (path: string, category: string | null, choices: Record<number, ImportChoice>, deleteFile: boolean, organize?: ImportOrganize) =>
-    invoke<PasswordImport>("password_import", { path, category, choices: { rows: choices, updateNewer: false, ...(organize ?? {}) }, deleteFile }),
+  passwordImport: (path: string, category: string | null, choices: Record<number, ImportChoice>, deleteFile: boolean, organize?: ImportOrganize, keepass?: KeePassUnlock) =>
+    invoke<PasswordImport>("password_import", { path, category, choices: { rows: choices, updateNewer: false, ...(organize ?? {}) }, deleteFile, keepass: keepass ?? null }),
+  /** A KeePass database's key file; null when canceled. */
+  pickKeePassKeyFile: () => invoke<string | null>("pick_keepass_key_file"),
   pickPasswordExportSave: (format: ExportFormat) => invoke<string | null>("pick_password_export_save", { format }),
   exportPasswords: (path: string, format: ExportFormat, category: string | null) =>
     invoke<PasswordExport>("export_passwords", { path, format, category }),

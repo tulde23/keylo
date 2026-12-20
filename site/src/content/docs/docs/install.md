@@ -19,11 +19,14 @@ copy is the same file.
 
 ## Windows
 
-You need Windows 10 or 11 on an x64 PC.
+You need Windows 10 or 11 on an x64 PC. There's no build for Windows on ARM yet.
 
 **The installer (recommended).** Run `Keylo-windows-x64-setup.exe`. It installs the app and the
 `keylo` command for your account, adds `keylo` to your PATH and adds Keylo to the Start menu. You
 don't need admin rights. Open a new terminal to use `keylo`.
+
+Windows may warn that the publisher is unknown, because the installer isn't code-signed yet. Choose
+**More info**, then **Run anyway**. To check the file first, see [Verify a download](#verify-a-download).
 
 **With a package manager:**
 
@@ -49,7 +52,9 @@ in `%LOCALAPPDATA%\Keylo` until you delete that folder.
 
 ## macOS
 
-You need a Mac with Apple silicon (M1 or later).
+You need a Mac with Apple silicon (M1 or later). Keylo doesn't run on Intel Macs. To check, open the
+Apple menu → **About This Mac**: it lists a **Chip** such as Apple M1 on Apple silicon, and a
+**Processor** on an Intel Mac.
 
 **With Homebrew (recommended):**
 

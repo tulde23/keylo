@@ -37,7 +37,8 @@ tile with its initials.
 A green dot on an icon means the app is connected right now: its connection to Keylo is running.
 Under its name you see **Connected since 9:12**, or when it last used a secret. A strip at the top,
 **Connected now**, shows every connected app and running sandbox. Click one to see its details.
-**Lock and disconnect agents** is there too (see [See what's running](#see-whats-running)).
+While something is connected, **Lock and disconnect agents** is there too (see [See what's running](#see-whats-running)).
+When nothing is, it's a plain **Lock**.
 
 A program that isn't an AI app but signs in with your credentials, such as a trading tool, goes on
 the **Apps** page instead. See [Apps Keylo starts](/docs/launch-apps/).

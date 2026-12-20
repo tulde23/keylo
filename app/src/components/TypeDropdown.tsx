@@ -4,7 +4,7 @@ import type { SecretType } from "../api";
 import { IconTile } from "./ui";
 
 /** Built-in types listed first; the other built-ins follow under "More". */
-const COMMON = ["login", "api_key", "password", "database", "ssh_key", "note"];
+export const COMMON = ["login", "api_key", "password", "database", "ssh_key", "note"];
 const PLAIN = "";
 
 interface Item {

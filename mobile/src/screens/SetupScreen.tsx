@@ -1,6 +1,6 @@
 /**
  * A short setup, shown once right after the vault is created (and again from Settings → Set up
- * Keylo again). Four steps, each with Skip:
+ * Keylo again). Four steps, each with Not now, and Back to the step before:
  *
  * 1. Unlock with a touch: Keylo's key already takes a strong fingerprint or face as well as the
  *    screen lock, so this only makes sure the phone has one enrolled. Skipped when the phone has no
@@ -32,6 +32,8 @@ import { useSession } from '../session';
 import { useTheme } from '../theme';
 import { Button, Icon, type IconName } from '../ui';
 import { showAlert } from '../Dialog';
+import { useBack } from '../back';
+import { iosAutofillPath, useDeviceWords } from '../deviceWords';
 
 type Step = 'unlock' | 'profile' | 'autofill' | 'passwords';
 type Bio = { hardware: boolean; enrolled: boolean; face: boolean };
@@ -133,37 +135,61 @@ export default function SetupScreen() {
     navigation.reset({ index: to ? 1 : 0, routes: to ? [{ name: 'List' }, { name: to }] : [{ name: 'List' }] });
   }, [again, navigation, session]);
   const next = () => (last ? finish() : setIndex((i) => i + 1));
+  const words = useDeviceWords();
+  const later = () => showAlert('Finish setup later?', 'You can finish it any time in Settings → Set up Keylo again.', [
+    { text: 'Keep going', style: 'cancel' },
+    { text: 'Finish later', onPress: () => finish() },
+  ]);
+  // Android's Back goes to the previous step; on the first step it asks before leaving setup.
+  useBack(() => {
+    if (index > 0) setIndex((i) => i - 1);
+    else if (again) finish();
+    else later();
+    return true;
+  });
 
-  if (bio === null) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
+  // Transparent, so the glow behind shows through (a tablet's narrower column has no hard edge).
+  if (bio === null) return <View style={{ flex: 1 }} />;
 
   const touch = bio.face ? (IOS ? 'Face ID' : 'your face') : IOS ? 'Touch ID' : 'your fingerprint';
+  const Touch = `${touch[0].toUpperCase()}${touch.slice(1)}`;
+  const bioIcon: IconName = bio.face ? 'scanFace' : 'fingerprint';
   return (
-    <SafeAreaView style={[styles.root, { backgroundColor: t.bg }]} edges={['top', 'bottom']}>
+    <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
       <View style={styles.top}>
-        <View style={styles.dots} accessibilityLabel={`Step ${index + 1} of ${steps.length}`}>
+        {index > 0 ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => setIndex((i) => i - 1)} testID="setup-back"
+            style={({ pressed }) => [styles.topButton, { opacity: pressed ? 0.5 : 1 }]}>
+            <Icon name="chevronLeft" size={20} color={t.accent} />
+            <Text style={{ color: t.accent, fontSize: 15 }}>Back</Text>
+          </Pressable>
+        ) : <View style={styles.topButton} />}
+        <View style={styles.dots} accessible accessibilityRole="progressbar" accessibilityLabel="Setup"
+          accessibilityValue={{ min: 1, max: steps.length, now: index + 1, text: `Step ${index + 1} of ${steps.length}` }}>
           {steps.map((s, i) => (
             <View key={s} style={[styles.dot, { backgroundColor: i <= index ? t.accent : t.border }]} />
           ))}
         </View>
-        <Pressable accessibilityRole="button" hitSlop={10} onPress={() => finish()} testID="setup-close">
-          <Text style={{ color: t.muted, fontSize: 15 }}>{again ? 'Close' : 'Skip setup'}</Text>
+        <Pressable accessibilityRole="button" onPress={() => (again ? finish() : later())} testID="setup-close"
+          style={({ pressed }) => [styles.topButton, { justifyContent: 'flex-end', opacity: pressed ? 0.5 : 1 }]}>
+          <Text style={{ color: t.muted, fontSize: 15 }}>{again ? 'Close' : 'Finish later'}</Text>
         </Pressable>
       </View>
 
       <ScrollView contentContainerStyle={styles.body}>
         {step === 'unlock' && (
           <>
-            <Hero icon="fingerprint" title={`Unlock with ${touch}`} />
+            <Hero icon={bioIcon} title={`Unlock with ${touch}`} />
             {bio.enrolled ? (
               <>
                 <Para>Keylo already unlocks with {touch}.{biometricsOnly() ? '' : ` Your ${IOS ? 'passcode' : 'screen lock'} works too, as a backup.`}</Para>
-                <Done text={`${touch[0].toUpperCase()}${touch.slice(1)} is ready`} />
+                <Done text={`${Touch} is ready`} />
               </>
             ) : (
               <>
                 <Para>
-                  Right now you unlock Keylo with your {IOS ? 'passcode' : 'PIN, pattern or password'}. Add {bio.face ? 'your face' : 'a fingerprint'} to
-                  the phone and Keylo unlocks with a touch instead.
+                  Right now you unlock Keylo with your {IOS ? 'passcode' : 'PIN, pattern or password'}. Set up {touch} on
+                  this {words.device} and Keylo unlocks with {bio.face ? 'a glance' : 'a touch'} instead.
                 </Para>
                 {IOS
                   ? <Para small>Open the Settings app → {bio.face ? 'Face ID' : 'Touch ID'} & Passcode, set it up, then come back.</Para>
@@ -186,17 +212,18 @@ export default function SetupScreen() {
                       session.saveSettings({ ...session.settings, lockAfterSeconds: l.lockAfterSeconds, clipboardClearSeconds: l.clipboardClearSeconds });
                       try { getVault().publishProfile(l.id); } catch { /* best effort */ }
                     }}
-                    style={({ pressed }) => [styles.choice, { backgroundColor: on ? t.accentSoft : t.surface, borderColor: on ? t.accent : t.border }, pressed && { backgroundColor: t.accentSoft }]}>
+                    style={({ pressed }) => [styles.choice, { backgroundColor: on ? t.accentSoft : t.surface, borderColor: on ? t.accent : t.border, borderWidth: on ? 2 : StyleSheet.hairlineWidth, padding: on ? 15 : 16 }, pressed && { backgroundColor: t.accentSoft }]}>
                     <Shield level={l.id} size={34} notch={t.surface} />
                     <View style={{ flex: 1 }}>
                       <Text style={{ color: t.text, fontSize: 16, fontWeight: '600' }}>{l.label}</Text>
                       <Text style={{ color: t.muted, fontSize: 14 }}>{l.sub}</Text>
                     </View>
+                    {on && <Icon name="check" size={22} color={t.accent} />}
                   </Pressable>
                 );
               })}
             </View>
-            <Para small>Careful and Paranoid also let only {Platform.OS === 'ios' ? 'Face ID or Touch ID' : 'your fingerprint or face'} open Keylo. Make a backup first, then pick them in Settings → Security profile.</Para>
+            <Para small>Careful and Paranoid also let only {touch} open Keylo. Make a backup first, then pick them in Settings → Security profile.</Para>
           </>
         )}
 
@@ -212,7 +239,7 @@ export default function SetupScreen() {
               ? <Done text="Keylo fills your passwords" />
               : autofill
               ? <Para small>One more setting, in Chrome: it fills with Google's password manager until you choose Autofill using another service. Keylo checks again when you come back.</Para>
-              : <Para small>{IOS ? 'Turn on Keylo in AutoFill & Passwords.' : 'Choose Keylo as the autofill service.'} Keylo checks again when you come back.</Para>}
+              : <Para small>{IOS ? `Turn on Keylo in the Settings app → ${iosAutofillPath()}.` : 'Choose Keylo as the autofill service.'} Keylo checks again when you come back.</Para>}
           </>
         )}
 
@@ -221,7 +248,7 @@ export default function SetupScreen() {
             <Hero icon="folder" title="Where are your passwords now?" />
             <View style={{ gap: 10 }}>
               <Choice icon="sync" title="In Keylo on my computer" sub="Sync this device with it, through a cloud drive." testID="setup-sync" onPress={() => finish('Sync')} />
-              <Choice icon="import" title="In another password manager" sub="Import a CSV export from it." testID="setup-import" onPress={() => finish('Import')} />
+              <Choice icon="import" title="In another password manager" sub="Bring them straight from the app, or from a file." testID="setup-import" onPress={() => finish('Import')} />
               <Choice icon="add" title="Nowhere yet" sub="Add your first password." testID="setup-add" onPress={() => finish('Edit')} />
             </View>
             <View style={[styles.note, { borderColor: t.border }]}>
@@ -236,7 +263,7 @@ export default function SetupScreen() {
 
       <View style={styles.bottom}>
         {step === 'unlock' && !bio.enrolled && !IOS && (
-          <Button title={`Set up ${bio.face ? 'face unlock' : 'a fingerprint'}`} icon="fingerprint" testID="setup-bio"
+          <Button title={`Set up ${bio.face ? 'face unlock' : 'a fingerprint'}`} icon={bioIcon} testID="setup-bio"
             onPress={async () => { leaving(); if (!(await openBiometricSetup())) showAlert('Fingerprint', 'Open Android’s Settings → Security to add one.'); }} />
         )}
         {step === 'autofill' && autofill && chrome === 'off' && (
@@ -252,13 +279,13 @@ export default function SetupScreen() {
             onPress={() => {
               leaving();
               if (KeyloAutofill?.openSettings()) return;
-              showAlert('AutoFill', 'Open the Settings app, go to Passwords → Password Options, and turn on Keylo.');
+              showAlert('AutoFill', `Open the Settings app, go to ${iosAutofillPath()}, and turn on Keylo.`);
             }} />
         )}
         {step === 'passwords' ? (
           <Button title="Not now" kind="secondary" testID="setup-finish" onPress={() => finish()} />
         ) : (
-          <Button title={(step === 'unlock' && bio.enrolled) || (step === 'autofill' && filling) || step === 'profile' ? 'Next' : 'Skip'}
+          <Button title={(step === 'unlock' && bio.enrolled) || (step === 'autofill' && filling) || step === 'profile' ? 'Next' : 'Not now'}
             kind={(step === 'unlock' && bio.enrolled) || (step === 'autofill' && filling) || step === 'profile' ? 'primary' : 'secondary'}
             testID="setup-next" onPress={next} />
         )}
@@ -309,7 +336,8 @@ function Choice({ icon, title, sub, onPress, testID }: { icon: IconName; title: 
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 8, minHeight: 44 },
+  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingTop: 8, minHeight: 48 },
+  topButton: { flexDirection: 'row', alignItems: 'center', gap: 2, minWidth: 96, minHeight: 44, paddingHorizontal: 8 },
   dots: { flexDirection: 'row', gap: 6 },
   dot: { width: 22, height: 4, borderRadius: 2 },
   body: { padding: 24, paddingTop: 36, gap: 16 },

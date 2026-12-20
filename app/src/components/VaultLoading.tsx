@@ -94,7 +94,8 @@ export default function VaultLoading({ info, leaving }: { info: AppInfo | null; 
         <Mark />
         <div className="vi-words">
           <h1>Opening your vault</h1>
-          <p className="muted">Decrypting and loading your secrets…</p>
+          {/* Only the list loads here. Each value is decrypted only when you open, copy or use it. */}
+          <p className="muted">Loading your list. Each secret stays locked until you use it.</p>
         </div>
       </div>
       {info && <p className="vi-version">Keylo {info.version}</p>}

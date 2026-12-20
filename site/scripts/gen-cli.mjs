@@ -34,9 +34,68 @@ for (const m of body.matchAll(token)) {
 if (sections.length === 0) throw new Error('gen-cli: no sections parsed');
 
 const sentence = (t) => t.charAt(0) + t.slice(1).toLowerCase();
-// `{v}` is the platform's identity check (Windows Hello, Touch ID, polkit).
-const desc = (d) => d.replaceAll('{v}', 'your identity check').replaceAll('`', '');
 const code = (s) => '`' + s.replaceAll('`', '') + '`';
+
+// The guide for each section, linked under its heading.
+const GUIDES = {
+  SECRETS: ['Site and command rules', '/docs/egress-and-command-rules/'],
+  TAGS: ['Organize your secrets', '/docs/organize/'],
+  'RUN A COMMAND': ['How agents use secrets', '/docs/agents/'],
+  'TWO-FACTOR': ['One-time codes', '/docs/one-time-codes/'],
+  'LINKED VAULTS': ['Linked vaults', '/docs/linked-vaults/'],
+  'ACCESS KEYS': ['Access keys', '/docs/access-keys/'],
+  'APPS KEYLO STARTS': ['Start apps with secrets', '/docs/launch-apps/'],
+  BACKUP: ['Import, export and backup', '/docs/import-export-backup/'],
+  SYNC: ['Sync', '/docs/sync/'],
+  BROWSER: ['The browser extension', '/docs/browser-extension/'],
+  'HEADLESS / SSH': ['Servers, WSL and containers', '/docs/servers-and-containers/'],
+  'SIGNED POLICY': ['Signed policy', '/docs/security/signed-policy/'],
+};
+// A command whose own guide is worth a link right under it.
+const COMMAND_GUIDES = { shell: ['the Keylo shell guide', '/docs/keylo-shell/'] };
+
+// Command names, so "keylo get" in a description becomes code but "keylo with browsers" doesn't.
+const words = new Set();
+for (const s of sections) for (const e of s.entries) for (const c of e.cmd.split(/[|\s]+/)) if (c) words.add(c);
+const cmdWords = [...words].sort((a, b) => b.length - a.length).map((w) => w.replace(/[-]/g, '\\-')).join('|');
+
+// Code spans in a description: --flags (with a CAPS placeholder after them), 'quoted' examples,
+// keylo commands, the MCP tool names and name:field / name@env references. Markdown's smart
+// punctuation would otherwise turn "--flag" into "–flag", which doesn't work when copied.
+const inlineCode = new RegExp(
+  [
+    String.raw`(?<![\w'])'([^'\n]+?)'(?=[\s,.;:)]|$)`,
+    String.raw`\bkeylo (?:${cmdWords})(?: (?:${cmdWords}))?(?: (?:[A-Z][A-Z]*|[a-z]+:[A-Z]+))?\b`,
+    String.raw`\b(?:git|ssh|npm) --?[a-z][\w-]*(?: [A-Z]\w+)?`,
+    String.raw`(?<![\w-])--[a-z][a-z0-9-]*(?:[ =](?:[A-Z][A-Z_]*(?:\.\.\.)?)(?=[\s,.;:)/]|$))?`,
+    String.raw`\b[a-z]+_with_secrets\b`,
+    String.raw`\b[A-Za-z][\w-]*[:@][A-Za-z0-9][\w-]*\b`,
+  ].join('|'),
+  'g',
+);
+const inline = (text) =>
+  text
+    .split(/(`[^`]*`)/)
+    .map((part, i) => (i % 2 ? part : part.replace(inlineCode, (m, quoted) => code(quoted ?? m))))
+    .join('');
+
+// `{v}` is the platform's identity check (Windows Hello, Touch ID, polkit). Every description ends
+// with a period.
+const finish = (d) => {
+  const t = d.replaceAll('{v}', 'your identity check').trim();
+  return /[.!?]$/.test(t) ? t : `${t}.`;
+};
+// Sentences, split where a period ends one (not after e.g. or i.e.).
+// A setting's name (`app-read-minutes:`) starts a sentence too.
+const sentences = (t) => t.split(/(?<!\b(?:e\.g|i\.e|etc)\.)(?<=[.!?])\s+(?=[A-Z`'-]|[a-z][a-z-]+: )/);
+const item = (p) => inline(p).replace(/^([a-z][a-z-]+):/, (_, k) => `${code(k)}:`);
+// A long description reads better as a short lead and a list.
+const desc = (d) => {
+  const t = finish(d);
+  const parts = sentences(t);
+  if (t.length < 400 || parts.length < 3) return `${inline(t)}\n\n`;
+  return `${inline(parts[0])}\n\n${parts.slice(1).map((p) => `- ${item(p)}`).join('\n')}\n\n`;
+};
 
 let md = `---
 title: Command line
@@ -58,18 +117,31 @@ matches the current release.
 `;
 for (const s of sections) {
   md += `## ${sentence(s.title).replace('Vault · session', 'Vault and session').replace('Headless / ssh', 'Headless and SSH')}\n\n`;
+  const guide = GUIDES[s.title];
+  if (guide) md += `Guide: [${guide[0]}](${guide[1]}).\n\n`;
+  // One heading per command: its forms (get NAME, get NAME... --json) are listed under it, each
+  // with its own description, so "On this page" names each command once.
+  const groups = [];
   for (const e of s.entries) {
-    if (!e.cmd && !e.args) {
-      md += `${desc(e.desc)}\n\n`;
-      continue;
-    }
     if (!e.cmd) {
-      md += `${code(e.args)}\n\n`;
+      const note = e.args ? `${code(e.args)}\n\n` : desc(e.desc);
+      if (groups.length) groups.at(-1).forms.at(-1).notes.push(note);
+      else groups.push({ cmd: '', forms: [{ args: '', desc: '', notes: [note] }] });
       continue;
     }
-    md += `### ${code(`keylo ${e.cmd}`)}\n\n`;
-    if (e.args) md += '```\n' + `keylo ${e.cmd} ${e.args}` + '\n```\n\n';
-    if (e.desc) md += `${desc(e.desc)}\n\n`;
+    let g = groups.find((x) => x.cmd === e.cmd);
+    if (!g) groups.push((g = { cmd: e.cmd, forms: [] }));
+    g.forms.push({ args: e.args, desc: e.desc, notes: [] });
+  }
+  for (const g of groups) {
+    if (g.cmd) md += `### ${code(`keylo ${g.cmd}`)}\n\n`;
+    const own = COMMAND_GUIDES[g.cmd];
+    if (own) md += `See ${`[${own[0]}](${own[1]})`} for what each protection does.\n\n`;
+    for (const f of g.forms) {
+      if (g.cmd && (f.args || g.forms.length > 1)) md += '```\n' + `keylo ${g.cmd} ${f.args}`.trimEnd() + '\n```\n\n';
+      if (f.desc) md += desc(f.desc);
+      md += f.notes.join('');
+    }
   }
 }
 writeFileSync(out, md);

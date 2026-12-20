@@ -46,7 +46,7 @@ title.
 - **Apps**: programs that sign in with your passwords and one-time codes, such as a trading tool.
   They show up as icons on a desktop: double-click one to start it (no prompt: the click is your
   approval), and the dock shows what's running. Keylo starts them with only the secrets you pick. See [Apps Keylo starts](/docs/launch-apps/).
-- **Security**: your score, password checks and activity: a security score, a password check,
+- **Security**: your setup score, password checks and activity: a setup score, a password check,
   duplicates to tidy up, the activity log and a password generator.
 - The **ⓘ** beside a page or section title says what it's for, with a link to its guide here.
 - On the right: the command palette (**Ctrl+K**, or **⌘K** on a Mac), **New**, **Import** (files, a
@@ -56,7 +56,7 @@ title.
 ## Secrets
 
 Type to search names, folders, usernames, notes, tags and other non-secret fields. Values are never
-searched. Your folders are listed beside the search, then your tags, with your pinned folders and
+searched. **All secrets**, at the top of the folder list, lists every secret, with **Sort** and **Select**. Your folders are listed beside the search, then your tags, with your pinned folders and
 secrets and your recent secrets below. Click a tag to show its secrets; right-click it to rename or
 delete it everywhere (see [Tags](/docs/organize/#tags)).
 
@@ -74,15 +74,28 @@ in it last changed, and when one was last used.
 Choose a secret to open its details. In a wide window they show in a panel beside the list, so you
 can choose another secret without closing them. Drag the panel's left edge to make it wider or
 narrower; Keylo remembers the width. Double-click the edge to reset it, and press Esc to close the
-panel. In a narrower window, the details slide in over the list. From the details you can:
+panel. In a narrower window, the details slide in over the list.
+
+A secret opens on its **Details** tab: its fields, notes, tags and dates. The **Use** tab builds
+a `keylo run` command for you to copy: pick the program (an installed app, a program file, or a
+tool like `aws`), add its arguments, and choose the field and variable name. It warns you if the
+secret's command rules would refuse that program. Some secrets offer a one-click start, like **Connect with psql** for a database. With no program picked, it shows a command that checks the value arrives. (The
+tab isn't there if you use Keylo for passwords only.) The
+**Rules** tab holds who can use it, where agents can send it, which commands can use it, and which
+access keys cover it. Its label shows how many limits it has, or **App only**. The **History** tab
+has its earlier passwords and its activity: each use and change, and who made it. From the details you can:
 
 - copy the main value or any field (the clipboard clears itself after 30 seconds);
-- show values, edit, pin, move, push to another vault, or delete;
+- show values, edit or pin it. **More** (**…**) has move, push to another vault and delete;
 - click its icon to change its icon and color;
 - add or remove its tags;
 - see when it was added, when its password last changed, and when it was last used (see
-  [Dates](/docs/organize/#dates));
-- copy ready-made `keylo run` commands under **Use it in a command**.
+  [Dates](/docs/organize/#dates)).
+
+**New secret** (Ctrl+N, or ⌘N on a Mac) opens the editor, with a preview of the secret at the top. Pick a type from
+the tiles (or **Something else?** for the rest), name it, and fill in its fields. A password field
+shows how strong it is and has **Generate**, and a saved one-time code shows its current code.
+The bottom of the editor says where it will be saved.
 
 ## Folders
 
@@ -91,7 +104,8 @@ The **Folders** page is where you organize folders. It has three parts:
 - **The tree**, on the left. Filter it, or choose **New folder**.
 - **What's in the open folder**, in the middle: its subfolders and secrets. Tick secrets to move
   several at once.
-- **Its settings**, on the right, in two tabs:
+- **Its settings**, on the right, in two tabs. In a narrower window, choose **Look and rules** to
+  open them over the list:
   - **Look**: description, color, icon, and **Pin to the top of Secrets**. For the icon, you can
     upload a picture or use the icon of a website in the folder. Keylo contacts the site only when
     you click. See [Icons](/docs/organize/#icons).
@@ -108,7 +122,7 @@ you're in), or right-click a folder in the list on the Secrets page.
 
 | To | Do this |
 | --- | --- |
-| Make a folder | **New folder**, or **Ctrl+Shift+N**. It goes inside the open folder. Type its name. |
+| Make a folder | **New folder**, or **Ctrl+Shift+N**. Name it, choose where it goes (the open folder to start) and a color if you like, then **Create folder**. |
 | Rename a folder | Double-click it, or press **F2**. Press Enter to save, Esc to cancel. |
 | Move a folder or secrets | Drag them onto any folder, in the tree or the middle. The folder you hover over says what will happen, such as "Move 3 secrets here" or "Can't go inside itself". Or choose **Move to…** (**Ctrl+Shift+M**). |
 | Delete a folder | **Delete…**, or the **Delete** key. |
@@ -161,7 +175,7 @@ sure?" first.
 
 The footer shows how many secrets and folders you have, how many were used today, and the
 [sync status](/docs/sync/#the-sync-status). Choose the folder count to open the Folders page. On the right are the version (opens **About**), your
-[security profile](/docs/security-profile/) as a colored shield, and your security score (opens
+[security profile](/docs/security-profile/) as a colored shield, and your setup score (opens
 **Security**). Choose the profile for a short summary; when it's Custom, it shows what differs and
 offers to go back to the closest level.
 
@@ -169,7 +183,8 @@ offers to go back to the closest level.
 
 The **Security** page has six sections, listed down the left side. Score, Setup, Passwords and Doctor show a badge with what needs attention.
 
-- **Score**: a score from 0 to 100, what helps it, and what to fix first. A lower score means a
+- **Score**: a setup score from 0 to 100, what helps it, and what to fix first. Passwords aren't in
+  the number: the ring shows their status beside it. A lower score means a
   wider attack surface, not a mistake: many choices are a fair trade between safety and convenience.
   `keylo audit` shows the same score in a terminal.
 - **Setup**: each setting behind the score, with a **Learn more** explanation.
@@ -204,7 +219,8 @@ The **Security** page has six sections, listed down the left side. Score, Setup,
 - **Right now** shows whether Keylo is unlocked and when it locks again, how many agents are
   connected (with their icons), when this device last synced and with how many devices, and how
   your rules are signed. **Lock now** locks Keylo right away.
-- **The ring** shows your score and its band. The line under it says what you reach by fixing the
+- **The ring** shows your score and what it means (**Strong setup**, **Fair setup** or **Weak
+  setup**), with your password status beside it. The line under it says what you reach by fixing the
   items below.
 - **Fix these first** lists what lowers your score the most, with the points each one adds. Click
   one to open a panel on the right. It says what Keylo found, why it matters and how to fix it.
@@ -308,16 +324,19 @@ sure you don't lose either password along the way:
 </figure>
 
 If the password was shared with other important logins, Keylo offers the next one. To see earlier
-passwords, open the secret and choose **Show earlier passwords**. To use a different
+passwords, open the secret and choose **History** → **Earlier passwords…**. To use a different
 change-password page for a login, set it on the secret's page.
 
 ## Settings
 
-| Tab | What's there |
+Settings' sections are grouped under **You**, **Data**, **Connections** and **Help**.
+
+| Section | What's there |
 |---|---|
 | Security profile | Your [security profile](/docs/security-profile/) (Relaxed to Paranoid) and what it sets, **How will you use Keylo?**, and under **Fine-tune**: when to check it's you, session length, how long changes from the keylo command go through without asking, clipboard timeout, how long to keep the activity log, and whether shortcuts start apps without asking |
 | Passphrase & unlock (Windows, macOS) | The master passphrase and what it does to your score, and unlocking with Windows Hello or Touch ID instead of typing it |
 | Appearance | Light, dark or match your system, and one of ten color themes. With [sync](/docs/sync/), the color theme applies on all your devices; light or dark stays per device. |
+| Website icons | Gets the site's own icon for every secret that has a website and no icon yet. You look them over before any is kept. See [Icons for many secrets at once](/docs/organize/#icons-for-many-secrets-at-once). |
 | Access keys | Keys that let agents use secrets, and how keys work |
 | Secret types | Your own types, icons and colors for built-in ones, and which types are [app only](/docs/app-only/) |
 | Vault providers | Connect another vault (1Password, Bitwarden, AWS, Azure, Google Cloud, HashiCorp Vault, Doppler), and set up AWS or Doppler environments |

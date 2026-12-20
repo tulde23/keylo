@@ -428,6 +428,27 @@ impl Vault {
         Ok(plan_record(pm_import::import_with(Path::new(&path), clean(folder.as_deref()), &import_choices(replace), &self.store)?))
     }
 
+    /// Whether the file is a KeePass database (`.kdbx` or `.kdb`): it opens only with its master
+    /// password or key file, through [`Vault::import_plan_keepass`] and [`Vault::import_run_keepass`].
+    pub fn import_needs_key(&self, path: String) -> bool {
+        pm_import::needs_key(Path::new(&path))
+    }
+
+    /// [`Vault::import_plan`] for a KeePass database, opened with its master password, its key file
+    /// (a path), or both. The database itself isn't changed.
+    pub fn import_plan_keepass(&self, path: String, folder: Option<String>, password: Option<String>, key_file: Option<String>) -> Result<ImportPlan> {
+        ensure_unlocked()?;
+        let key = keepass_key(password, key_file);
+        Ok(plan_record(pm_import::plan_keepass_with(Path::new(&path), &key, clean(folder.as_deref()), &import_choices(false), &self.store)?))
+    }
+
+    /// [`Vault::import_run`] for a KeePass database (see [`Vault::import_plan_keepass`]).
+    pub fn import_run_keepass(&self, path: String, folder: Option<String>, replace: bool, password: Option<String>, key_file: Option<String>) -> Result<ImportPlan> {
+        ensure_unlocked()?;
+        let key = keepass_key(password, key_file);
+        Ok(plan_record(pm_import::import_keepass_with(Path::new(&path), &key, clean(folder.as_deref()), &import_choices(replace), &self.store)?))
+    }
+
     // -- credential exchange (CXF) ----------------------------------------------------------
 
     /// What importing the logins, passkeys and notes another app handed over (CXF JSON, from the
@@ -538,6 +559,13 @@ impl Vault {
 
 /// The phone's import choices: each row's default (a newer password updates yours with `replace`),
 /// and logins sorted into folders by kind of site when the export has no folders of its own.
+fn keepass_key(password: Option<String>, key_file: Option<String>) -> keylo_core::kdbx::KeePassKey {
+    keylo_core::kdbx::KeePassKey {
+        password: password.map(zeroize::Zeroizing::new),
+        key_file: key_file.filter(|k| !k.trim().is_empty()).map(std::path::PathBuf::from),
+    }
+}
+
 fn import_choices(replace: bool) -> pm_import::Choices {
     pm_import::Choices { update_newer: replace, organize: true, organize_unless_foldered: true, ..Default::default() }
 }

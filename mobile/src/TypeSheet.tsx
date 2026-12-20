@@ -8,7 +8,7 @@ import { FlatList, Modal, Platform, Pressable, StyleSheet, Text, View } from 're
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from './theme';
-import { Icon } from './ui';
+import { Icon, SheetHeader } from './ui';
 
 export type TypeRow = { id: string; name: string; n: number };
 
@@ -54,12 +54,8 @@ export default function TypeSheet({ visible, types, total, current, onPick, onCl
   );
 
   const header = (
-    <View style={[styles.header, { borderBottomColor: t.border }]}>
-      <Text style={[styles.title, { color: t.text }]}>Types</Text>
-      <Pressable accessibilityRole="button" onPress={onClose} hitSlop={10} style={styles.close}>
-        <Text style={{ color: t.accent, fontSize: 17 }}>{ios ? 'Cancel' : 'Close'}</Text>
-      </Pressable>
-    </View>
+    <SheetHeader title={'Types'} onClose={onClose}
+      style={{ paddingLeft: 20, paddingRight: 4, paddingTop: 4, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border }} />
   );
 
   if (ios) {
@@ -76,7 +72,6 @@ export default function TypeSheet({ visible, types, total, current, onPick, onCl
     <Modal visible={visible} animationType="slide" transparent statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
       <Pressable accessibilityLabel="Close" style={styles.scrim} onPress={onClose} />
       <View style={[styles.sheet, { backgroundColor: t.bg }]}>
-        <View style={[styles.grabber, { backgroundColor: t.border }]} />
         {header}
         {list}
       </View>
@@ -93,5 +88,4 @@ const styles = StyleSheet.create({
   count: { fontSize: 14, fontVariant: ['tabular-nums'] },
   scrim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0,0,0,0.45)' },
   sheet: { maxHeight: '75%', marginTop: 'auto', width: '100%', maxWidth: 640, alignSelf: 'center', borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: 'hidden' },
-  grabber: { alignSelf: 'center', width: 36, height: 5, borderRadius: 3, marginTop: 8 },
 });

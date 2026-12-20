@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PAGE_PURPOSE } from "./TopBar";
-import { AlertTriangle, AppWindow, Blocks, Bot, Check, Code2, Copy, Cpu, Folder, KeyRound, MessageSquare, Plug, Plus, RefreshCw, SlidersHorizontal, SquareTerminal, Trash2, Unplug } from "lucide-react";
+import { AlertTriangle, AppWindow, Blocks, Bot, Check, Code2, Copy, Cpu, Folder, KeyRound, Lock, MessageSquare, Plug, Plus, RefreshCw, SlidersHorizontal, SquareTerminal, Trash2, Unplug } from "lucide-react";
 import { isUnder } from "../categoryTree";
 import { api, timeAgo, type AccessKey, type AppInfo, type AuditRow, type CategorySummary, type ClaudeStatus, type KeyloProcess, type McpClient, type SandboxDefaults, type SandboxProfile, type SandboxSummary, type Secret, type SecretType } from "../api";
 import type { Run } from "../App";
@@ -579,7 +579,10 @@ function ConnectedNow({ run, onLock, servers, agents, sandboxes, onSelect }: {
           </button>
         ))}
       </div>
-      <LockDisconnect run={run} onLock={onLock} servers={servers} />
+      {/* Cutting agents off matters only while one is connected; otherwise a quiet lock is enough. */}
+      {any || servers > 0
+        ? <LockDisconnect run={run} onLock={onLock} servers={servers} />
+        : <button type="button" className="button small ghost" onClick={() => { onLock().catch(() => {}); }}><Lock size={14} /> Lock</button>}
     </section>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, FileUp, FolderTree, KeyRound } from "lucide-react";
-import { api, type CategorySummary, type ImportChoice, type ImportedLogin, type ImportOrganize, type ImportStatus, type PasswordImport } from "../api";
+import { AlertTriangle, FileKey, FileUp, FolderTree, KeyRound, LockOpen } from "lucide-react";
+import { api, type CategorySummary, type ImportChoice, type ImportedLogin, type ImportOrganize, type ImportStatus, type KeePassUnlock, type PasswordImport } from "../api";
 import CategoryDropdown from "./CategoryDropdown";
 import type { Run } from "../App";
 import { Modal, useToast } from "./ui";
@@ -25,7 +25,8 @@ const CHOICE_LABEL: Record<ImportChoice, string> = {
 
 /**
  * Import another password manager's export (Chrome, Edge, Firefox, Bitwarden, 1Password (CSV or 1PUX),
- * LastPass, KeePassXC, Apple Passwords). Keylo checks every row against the vault first, the way
+ * LastPass, KeePassXC, Apple Passwords), or a KeePass database itself, opened with its master password
+ * or key file first. Keylo checks every row against the vault first, the way
  * Doctor matches (site and username, or the value; never just the name), and you review it: new,
  * already have, a different password, another account with a name you use, or a duplicate inside
  * the export, each with a choice. Nothing of yours is written over without a choice. The review
@@ -36,12 +37,14 @@ export default function PasswordImportDialog({ initialPath, categories, run, onC
   categories: CategorySummary[];
   run: Run;
   onClose: () => void;
-  onImported: () => void;
+  /** How many were added or updated, and the folder they went into if you chose one. */
+  onImported: (count: number, folder: string | null) => void;
 }) {
   const toast = useToast();
   const [path, setPath] = useState<string | null>(initialPath);
   const [category, setCategory] = useState("");
-  const [deleteFile, setDeleteFile] = useState(true);
+  // Off by default, as for files: deleting is your call, made in plain sight beside Import.
+  const [deleteFile, setDeleteFile] = useState(false);
   const [plan, setPlan] = useState<PasswordImport | null>(null);
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState<ImportStatus | "all">("all");
@@ -52,22 +55,49 @@ export default function PasswordImportDialog({ initialPath, categories, run, onC
   const [folderNames, setFolderNames] = useState<Record<string, string>>({});
   const [skipKinds, setSkipKinds] = useState<string[]>([]);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  // A KeePass database: what it is, and what opens it (kept only while this window is open).
+  const [isKeePass, setIsKeePass] = useState(false);
+  const [keepass, setKeepass] = useState<KeePassUnlock | null>(null);
+  const [kpPassword, setKpPassword] = useState("");
+  const [kpKeyFile, setKpKeyFile] = useState<string | null>(null);
+  const [kpFailed, setKpFailed] = useState(false);
   const organize: ImportOrganize | undefined = category.trim() ? undefined : { organize: organizeOn ?? true, folderNames, skipKinds };
   const organizeKey = JSON.stringify(organize ?? null);
 
-  useEffect(() => { setPicks({}); setOrganizeOn(null); setFolderNames({}); setSkipKinds([]); setDrafts({}); }, [path]);
   useEffect(() => {
-    if (!path) return setPlan(null);
+    setPicks({}); setOrganizeOn(null); setFolderNames({}); setSkipKinds([]); setDrafts({});
+    setIsKeePass(false); setKeepass(null); setKpPassword(""); setKpKeyFile(null); setKpFailed(false);
+    if (!path) return;
     let current = true;
-    run(() => api.passwordImportPlan(path, category.trim() || null, organize)).then((p) => {
-      if (!current || !p) return;
+    api.passwordExportFormat(path).then((f) => current && setIsKeePass(f === "KeePass")).catch(() => {});
+    return () => { current = false; };
+  }, [path]);
+  useEffect(() => {
+    if (!path || (isKeePass && !keepass)) return setPlan(null);
+    let current = true;
+    run(() => api.passwordImportPlan(path, category.trim() || null, organize, keepass ?? undefined)).then((p) => {
+      if (!current) return;
+      if (!p) {
+        // The wrong master password or key file: ask again.
+        if (keepass) { setKeepass(null); setKpPassword(""); setKpFailed(true); }
+        return;
+      }
       // An export with its own folders: don't organize unless asked.
       if (organizeOn === null && p.hasFolders && organize?.organize) { setOrganizeOn(false); return; }
       setPlan(p);
     });
     return () => { current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path, category, organizeKey, run]);
+  }, [path, category, organizeKey, run, isKeePass, keepass]);
+  const unlock = () => {
+    if (!kpPassword && !kpKeyFile) return;
+    setKpFailed(false);
+    setKeepass({ password: kpPassword || null, keyFile: kpKeyFile });
+  };
+  const pickKeyFile = async () => {
+    const f = await run(() => api.pickKeePassKeyFile());
+    if (f) setKpKeyFile(f);
+  };
   const organizing = !!organize?.organize && !(organizeOn === null && plan?.hasFolders);
   const renameFolder = (kind: string, suggested: string) => {
     const v = (drafts[kind] ?? "").trim();
@@ -117,13 +147,13 @@ export default function PasswordImportDialog({ initialPath, categories, run, onC
     // Every row's choice, so the import does exactly what the review shows.
     const choices: Record<number, ImportChoice> = {};
     for (const i of items) choices[i.id] = choiceOf(i);
-    const r = await run(() => api.passwordImport(path, category.trim() || null, choices, deleteFile, organize));
+    const r = await run(() => api.passwordImport(path, category.trim() || null, choices, deleteFile && !isKeePass, organize, keepass ?? undefined));
     setBusy(false);
     if (r) {
       const added = r.imported - r.updated;
       const parts = [`Added ${added}`, r.updated ? `updated ${r.updated}` : "", r.skipped.length ? `${r.skipped.length} couldn't be imported` : ""].filter(Boolean);
-      toast(`${parts.join(", ")}.${deleteFile && r.imported ? " The export file was deleted." : ""}`);
-      onImported();
+      toast(`${parts.join(", ")}.${deleteFile && !isKeePass && r.imported ? " The export file was deleted." : ""}`);
+      onImported(r.imported, category.trim() || null);
       onClose();
     }
   };
@@ -131,19 +161,32 @@ export default function PasswordImportDialog({ initialPath, categories, run, onC
   return (
     <Modal title={plan ? `Import from ${plan.format}` : "Import from another password manager"} onClose={onClose} wide
       footer={<>
-        {plan && <span className="import-summary muted small-text">{summary ? `${summary[0].toUpperCase()}${summary.slice(1)}.` : "Nothing to import."} Nothing of yours is written over.</span>}
+        {plan && <span className="import-summary muted small-text">
+          {summary ? `${summary[0].toUpperCase()}${summary.slice(1)}${deleteFile && !isKeePass ? ", then deletes the export file" : ""}.` : "Nothing to import."} Nothing of yours is written over.
+        </span>}
+        {plan && !isKeePass && (
+          <label className="check import-delete" title="The export holds every password in plain text">
+            <input type="checkbox" checked={deleteFile} onChange={(e) => setDeleteFile(e.target.checked)} />
+            <span>Delete the export file</span>
+          </label>
+        )}
         <button className="button" onClick={onClose}>Cancel</button>
-        <button className="button primary" disabled={!plan || busy || writes === 0} onClick={start}>
-          {busy ? "Importing…" : "Import"}
-        </button>
+        {isKeePass && !keepass ? (
+          <button className="button primary" disabled={!kpPassword && !kpKeyFile} onClick={unlock}><LockOpen size={15} /> Open</button>
+        ) : (
+          <button className="button primary" disabled={!plan || busy || writes === 0} onClick={start}>
+            {busy ? "Importing…" : "Import"}
+          </button>
+        )}
       </>}>
-      {!plan && (
+      {!plan && !isKeePass && (
         <p className="muted">
           Export your passwords as CSV from Chrome, Edge, Firefox, Bitwarden, 1Password, LastPass, KeePassXC or Apple Passwords,
           then choose the file. Logins keep their website, username, notes and one-time codes, and their folders.
           An export with no folders (like Chrome's) can be organized into folders by kind of site.
           From 1Password, export as <strong>1PUX</strong> to keep your vaults as folders and your cards, notes and other items as they are.
           To bring your passkeys from Bitwarden too, export as <strong>JSON</strong> (not the encrypted kind).
+          From KeePass or KeePassXC, choose the database itself (the <span className="mono">.kdbx</span> file): no export needed.
           Everything you import is tagged with where it came from (like <span className="mono">1password</span>).
         </p>
       )}
@@ -151,6 +194,33 @@ export default function PasswordImportDialog({ initialPath, categories, run, onC
         <button className="button" onClick={pick}><FileUp size={15} /> {path ? "Choose another file…" : "Choose the export…"}</button>
         {path && <span className="mono small-text" title={path}>{path}</span>}
       </div>
+
+      {isKeePass && !keepass && (
+        <form className="form" onSubmit={(e) => { e.preventDefault(); unlock(); }}>
+          <p className="muted">
+            This is a KeePass database. Open it with its master password, its key file, or both, the way you open it in KeePass.
+            Keylo only reads it: the database stays as it is.
+          </p>
+          {kpFailed && <p className="warning small-text"><AlertTriangle size={12} /> That didn't open it. Check the master password and key file, then try again.</p>}
+          <label className="form-row">
+            <span>Master password</span>
+            <input type="password" value={kpPassword} onChange={(e) => setKpPassword(e.target.value)} autoFocus autoComplete="off" aria-label="Master password" />
+          </label>
+          <div className="form-row">
+            <span>Key file <span className="muted">(if it has one)</span></span>
+            <div className="import-pick">
+              <button type="button" className="button" onClick={pickKeyFile}><FileKey size={15} /> {kpKeyFile ? "Choose another…" : "Choose…"}</button>
+              {kpKeyFile && (
+                <>
+                  <span className="mono small-text" title={kpKeyFile}>{kpKeyFile}</span>
+                  <button type="button" className="button small" onClick={() => setKpKeyFile(null)}>Remove</button>
+                </>
+              )}
+            </div>
+          </div>
+          <button type="submit" hidden />
+        </form>
+      )}
 
       {plan && (
         <>
@@ -254,10 +324,9 @@ export default function PasswordImportDialog({ initialPath, categories, run, onC
             </details>
           )}
 
-          <label className="check">
-            <input type="checkbox" checked={deleteFile} onChange={(e) => setDeleteFile(e.target.checked)} />
-            <span>Delete the export file afterwards: it holds every password in plain text</span>
-          </label>
+          {!isKeePass && (
+            <p className="muted small-text">The export file holds every password in plain text. Delete it once you've checked the import, or tick "Delete the export file" below.</p>
+          )}
         </>
       )}
     </Modal>

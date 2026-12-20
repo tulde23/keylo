@@ -3,7 +3,7 @@
 // one row per login), important accounts first. Reused passwords show as groups, closed until opened.
 // "Change" opens the change-password dialog; "Not important" sets a login aside.
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Check, ChevronDown, KeyRound, RefreshCw, Search } from "lucide-react";
 import InfoTip from "./InfoTip";
 import ChangePasswordDialog from "./ChangePasswordDialog";
@@ -62,10 +62,9 @@ export default function PasswordReview({ leaks, onLeaks, health, checking, onChe
       </div>
       <label className="switch-row card pw-leaks">
         <span className="switch-text">
-          <strong>Look for leaked passwords too</strong>
+          <strong>Look for leaked passwords too <InfoTip topic="security.leaks" /></strong>
           <span className="muted small-text">
-            Asks Have I Been Pwned, a free service, if a password is in a known data breach. Keylo never sends your passwords,
-            usernames or sites: only the first 5 of 40 characters of each password's hash. The service sees those and your IP address.
+            Checks known data breaches. Your passwords never leave this device.
             {health && leaks && !health.leaksChecked ? " Choose Check again to look now." : ""}
           </span>
         </span>
@@ -96,6 +95,12 @@ function Results({ health, view, onView, onOpenSecret, onHealth, run }: {
   const [showSetAside, setShowSetAside] = useState(false);
   const [changing, setChanging] = useState<string | null>(null);
   const showTab = (t: IssueTab) => { onView("issue"); setTab(t); };
+  // One stance on one-time codes, from the profile: keep them in Keylo, or apart (an authenticator app).
+  const [codesApart, setCodesApart] = useState(false);
+  useEffect(() => { api.securityProfile().then((p) => setCodesApart(p.current.keepCodesSeparate)).catch(() => {}); }, []);
+  const codesHint = codesApart
+    ? "Where a site offers two-step sign-in, turn it on and keep its codes in an authenticator app, or add a passkey."
+    : "Where a site offers two-factor codes, add the setup key so Keylo can show them.";
 
   const acc = (name: string) => health.accounts?.[name] ?? OTHER;
   const visible = (name: string) => showSetAside || !acc(name).notImportant;
@@ -197,11 +202,11 @@ function Results({ health, view, onView, onOpenSecret, onHealth, run }: {
     const docs = health.reachableDocuments.filter((n) => !acc(n).notImportant);
     if (docs.length) out.push({ score: 180 * docs.length, title: `${plural(docs.length, "ID document")} agents can use`, detail: "Passports, licenses, cards and bank details are safest set to Keylo app only.", action: "Show them", go: () => showTab("agents"), tone: "warn" });
     const codes = health.noCodes.filter((n) => acc(n).important);
-    if (codes.length) out.push({ score: codes.reduce((n, c) => n + acc(c).weight, 0) * 1.5, title: `${plural(codes.length, "important login")} without one-time codes`, detail: "Where a site offers two-factor codes, add the setup key so Keylo can show them.", action: "Show them", go: () => showTab("codes"), tone: "warn" });
+    if (codes.length) out.push({ score: codes.reduce((n, c) => n + acc(c).weight, 0) * 1.5, title: `${plural(codes.length, "important login")} without one-time codes`, detail: codesHint, action: "Show them", go: () => showTab("codes"), tone: "warn" });
     const old = health.old.filter((f) => acc(f.name).important && !inGroups.has(f.name) && !weakNames.has(f.name));
     if (old.length) out.push({ score: old.reduce((n, f) => n + acc(f.name).weight, 0) * 0.5, title: `${plural(old.length, "important password")} not changed in over a year`, detail: "Change the ones that matter most.", action: "Show them", go: () => showTab("old"), tone: "warn" });
     return out.sort((a, b) => b.score - a.score).slice(0, 3);
-  }, [health]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [health, codesApart]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------------------------------------------------------------- one tab per issue
 
@@ -210,7 +215,7 @@ function Results({ health, view, onView, onOpenSecret, onHealth, run }: {
     ...(health.leaksChecked ? [{ id: "leaked" as const, label: "Leaked", count: health.leaked.filter((f) => visible(f.name)).length, tone: "bad" as const, hint: "In a known data breach, so people who break into accounts try them first. The leak may not be from this site, but the password isn't safe anywhere. Change these first." }] : []),
     { id: "reused", label: "Reused", count: groups.length, tone: "bad", hint: "If one site leaks a password, every login that shares it is exposed. Change the important ones in each group." },
     { id: "weak", label: "Weak", count: health.weak.filter((f) => visible(f.name)).length, tone: "bad", hint: "Easy to guess. Change the important ones; the rest can wait." },
-    { id: "codes", label: "No one-time codes", count: health.noCodes.filter(visible).length, tone: "warn", hint: "Where a site offers two-factor codes, add the setup key so Keylo can show them." },
+    { id: "codes", label: "No one-time codes", count: health.noCodes.filter(visible).length, tone: "warn", hint: codesHint },
     { id: "old", label: "Old", count: health.old.filter((f) => visible(f.name)).length, tone: "soft", hint: "Not changed in over a year. Change the ones that matter most." },
     { id: "agents", label: "Open to agents", count: agents.filter((a) => visible(a.name)).length, tone: "soft", hint: "ID documents are safest set to Keylo app only. Other secrets here have no limit on where agents can send them or which commands get them: fine for some; for the rest, add a limit." },
     { id: "unused", label: "Not used", count: health.unused.filter((f) => visible(f.name)).length, tone: "soft", hint: "Not used in over a year. Delete the ones you no longer need. Not counted as a problem." },

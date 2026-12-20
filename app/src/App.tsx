@@ -17,7 +17,7 @@ import VaultRecovery from "./components/VaultRecovery";
 import VaultLoading from "./components/VaultLoading";
 import HomeView, { type View } from "./components/HomeView";
 import SecretDetail from "./components/SecretDetail";
-import DetailDock, { useDockable } from "./components/DetailDock";
+import DetailDock, { DetailSlideover, useDockable } from "./components/DetailDock";
 import SecretEditor from "./components/SecretEditor";
 import SettingsView from "./components/SettingsView";
 import { pendingText } from "./components/SyncSection";
@@ -26,18 +26,20 @@ import AppsView from "./components/AppsView";
 import type { LaunchRequest } from "./components/SandboxesView";
 import CommandPalette, { type PaletteActions } from "./components/CommandPalette";
 import type { SandboxProfile } from "./api";
+import { iconRun, siteOf, unusualSite, useIconRun } from "./iconRun";
+import WebsiteIconsSection from "./components/WebsiteIconsSection";
 import SecurityView, { type SecurityTab } from "./components/SecurityView";
 import Footer from "./components/Footer";
 import TopBar from "./components/TopBar";
 import MergeConflicts, { conflictPairs } from "./components/MergeConflicts";
 import { PolicyBanner } from "./components/PolicyReview";
 import { CliInstallCard } from "./components/CommandLineSection";
-import { AlertTriangle, X } from "lucide-react";
+import { AlertTriangle, Images, Pause, Play, X } from "lucide-react";
 import UpdateNotice from "./components/UpdateNotice";
 import RekeyDialog from "./components/RekeyDialog";
 import BrowserLinkPrompt from "./components/BrowserLinkPrompt";
 import BrowserConsentPrompt from "./components/BrowserConsentPrompt";
-import { ToastProvider, useToast } from "./components/ui";
+import { Modal, ToastProvider, useToast } from "./components/ui";
 import { tagCounts } from "./tags";
 
 export default function App() {
@@ -79,11 +81,36 @@ function Shell() {
   const [linking, setLinking] = useState(false);
   const [posture, setPosture] = useState<PostureReport | null>(null);
   // Which settings section to open on. The gear opens "profile"; the footer version opens "about".
-  const [settingsTab, setSettingsTab] = useState<"profile" | "general" | "about" | "sync" | "headless">("profile");
+  const [settingsTab, setSettingsTab] = useState<"profile" | "general" | "about" | "sync" | "headless" | "icons">("profile");
+  // Bumped each time Settings is asked to open a tab, so asking again while it's open still switches.
+  const [settingsAsk, setSettingsAsk] = useState(0);
+  // Website icons for just these secrets (the ones an import just added), or null for all.
+  const [iconScope, setIconScope] = useState<string[] | null>(null);
+  // The offer after an import: the secrets it added that have a website and no icon. A banner that
+  // stays until the person takes it or closes it (a toast was too easy to miss).
+  const [iconOffer, setIconOffer] = useState<string[] | null>(null);
+  // A run started from that banner: the banner shows its progress, then opens the review here.
+  const [bannerRun, setBannerRun] = useState(false);
+  const [iconReview, setIconReview] = useState(false);
+  const icons = useIconRun();
+  // Kept or discarded (or cleared in Settings): the banner and its review are done.
+  useEffect(() => { if (icons.phase === "idle") { setBannerRun(false); setIconReview(false); } }, [icons.phase]);
   // The security profile and how you use Keylo: the footer chip, the setup wizard, and which pages show.
   const [profile, setProfile] = useState<SecurityProfile | null>(null);
   const usage = profile?.usage ?? "all";
-  const openSettings = (tab: "profile" | "general" | "about" | "sync" | "headless") => { setSettingsTab(tab); setView("settings"); setQuery(""); setSelected(null); };
+  const openSettings = (tab: "profile" | "general" | "about" | "sync" | "headless" | "icons") => { setSettingsTab(tab); setSettingsAsk((n) => n + 1); setView("settings"); setQuery(""); setSelected(null); };
+  const secretsNow = useRef(secrets);
+  secretsNow.current = secrets;
+  const typesNow = useRef(types);
+  typesNow.current = types;
+  // After an import: if it added secrets with a website and no icon, offer to get their icons.
+  // Only an offer; nothing is fetched unless the person clicks it and confirms on that page.
+  const offerIcons = async () => {
+    const before = new Set(secretsNow.current.map((s) => s.name));
+    const list = await api.secrets().catch(() => [] as Secret[]);
+    const fresh = list.filter((s) => !before.has(s.name) && !s.icon && !s.linked && siteOf(s, typesNow.current));
+    if (fresh.length > 0) setIconOffer(fresh.map((s) => s.name));
+  };
   const [securityTab, setSecurityTab] = useState<SecurityTab>("score");
   const showSecurity = (tab: SecurityTab = "score") => { setSecurityTab(tab); setView("security"); setQuery(""); setSelected(null); };
   // Activity, opened from another page with a search already in it (an app's name, say).
@@ -98,7 +125,12 @@ function Shell() {
   // shows a splash instead of flashing an empty "no secrets" screen.
   const [loaded, setLoaded] = useState(false);
   // First run on an empty vault: the wizard. Someone already using Keylo: a card on the start page.
-  const setup = !profile || profile.setUp || setupClosed || !loaded ? null : secrets.length === 0 ? "wizard" : "card";
+  const shouldSetUp = !profile || profile.setUp || setupClosed || !loaded ? null : secrets.length === 0 ? "wizard" : "card";
+  // Once the wizard is open it stays until it's finished: its own steps save the profile (which
+  // marks it set up) and may import secrets, and neither should close it from under you.
+  const [wizardOpen, setWizardOpen] = useState(false);
+  useEffect(() => { if (shouldSetUp === "wizard") setWizardOpen(true); }, [shouldSetUp]);
+  const setup = wizardOpen && !setupClosed ? "wizard" : shouldSetUp;
   // Just after the first load: the splash stays on top of the app for a moment, fading out.
   const [introLeaving, setIntroLeaving] = useState(false);
 
@@ -415,7 +447,7 @@ function Shell() {
     setStatus(await api.status());
   };
 
-  const openFolders = (path: string, action?: "new" | "rename") => {
+  const openFolders = (path: string, action?: "new" | "rename" | "rules") => {
     setFoldersFocus({ path, action, nonce: Date.now() });
     setView("folders");
     setQuery("");
@@ -438,6 +470,8 @@ function Shell() {
       onMove={() => setMoving({ kind: "secrets", names: [current.name] })}
       allTags={tagList.map((t) => t.tag)}
       onOpenTag={(tag) => openTag(tag)}
+      onOpenKey={usage === "all" ? (keyId) => { setAgentsFocus({ keyId, nonce: Date.now() }); go("agents"); } : undefined}
+      onActivityFor={showActivityFor}
       onChanged={async (name) => {
         await run(refresh);
         setSelected(name === undefined ? current.name : name);
@@ -454,7 +488,7 @@ function Shell() {
   };
   const newSecret = () => setEditing({ secret: null, values: null, folder: railFolder ?? undefined });
   const selectFolder = (path: string | null) => {
-    setView(path ? `cat:${path}` : "home");
+    setView(path ? `cat:${path}` : "all");
     setQuery("");
     setSelected(null);
   };
@@ -536,6 +570,61 @@ function Shell() {
           <span className="conflict-banner-cta">Review</span>
         </button>
       )}
+      {bannerRun && icons.phase !== "idle" && status.unlocked && !(view === "settings" && settingsTab === "icons") && (() => {
+        const through = icons.items.filter((i) => i.status === "done" || i.status === "failed").length;
+        const got = icons.items.filter((i) => i.status === "done").length;
+        return (
+          <div className="offer-banner" role="status">
+            <span className="offer-banner-icon" aria-hidden><Images size={16} /></span>
+            {icons.phase === "review" ? <>
+              <span className="offer-banner-text">
+                <strong>{got === 0 ? "No website icons found." : `${got} website ${got === 1 ? "icon is" : "icons are"} ready.`}</strong>{" "}
+                {got > 0 ? "Look them over; none is kept until you say so." : "These sites didn't have one Keylo could use."}
+              </span>
+              {got > 0
+                ? <button className="button primary small" onClick={() => setIconReview(true)}>Review icons</button>
+                : <button className="button small" onClick={() => { iconRun.clear(); setBannerRun(false); }}>OK</button>}
+            </> : <>
+              <span className="offer-banner-text">
+                <strong>{icons.phase === "paused" ? "Paused" : "Getting website icons…"}</strong> {through} of {icons.items.length}
+                <span className="offer-banner-bar" aria-hidden><span style={{ width: `${(through / Math.max(1, icons.items.length)) * 100}%` }} /></span>
+              </span>
+              {icons.phase === "running"
+                ? <button className="button small" onClick={iconRun.pause}><Pause size={13} /> Pause</button>
+                : <button className="button small" onClick={iconRun.resume}><Play size={13} /> Resume</button>}
+              <button className="button small" onClick={iconRun.stop}>Stop</button>
+            </>}
+          </div>
+        );
+      })()}
+      {iconReview && icons.phase === "review" && (
+        <Modal title="Website icons" wide onClose={() => setIconReview(false)}>
+          <WebsiteIconsSection bare secrets={secrets} types={types} run={run} onDataChanged={() => run(refresh)} />
+        </Modal>
+      )}
+      {iconOffer && status.unlocked && !(view === "settings" && settingsTab === "icons") && (
+        <div className="offer-banner" role="status">
+          <span className="offer-banner-icon" aria-hidden><Images size={16} /></span>
+          <span className="offer-banner-text">
+            <strong>{iconOffer.length === 1 ? "1 new login has" : `${iconOffer.length} new logins have`} a website.</strong>{" "}
+            Keylo can get each site's icon, so they're easier to spot. You'll see them before any is kept.
+          </span>
+          <button className="button primary small" disabled={icons.phase !== "idle"} onClick={() => {
+            // Start right away: the click is the go-ahead. Unusual addresses are left out (Settings ›
+            // Website icons can include them), and nothing is kept until the review.
+            const scope = new Set(iconOffer);
+            const list = secrets.flatMap((s) => {
+              const site = scope.has(s.name) && !s.icon && !s.linked ? siteOf(s, types) : null;
+              return site && !unusualSite(site.raw) ? [{ name: s.name, host: site.host }] : [];
+            });
+            setIconOffer(null);
+            if (list.length) { setBannerRun(true); iconRun.start(list); }
+          }}>
+            Get website icons
+          </button>
+          <button className="icon-button" aria-label="Not now" title="Not now" onClick={() => setIconOffer(null)}><X size={16} /></button>
+        </div>
+      )}
       {conflicts.length > 0 && !mergeOpen && (
         <button className="conflict-banner" onClick={() => setMergeOpen(true)}>
           <AlertTriangle size={16} />
@@ -551,6 +640,7 @@ function Shell() {
             categories={categories}
             totalSecrets={secrets.length}
             selected={railFolder}
+            allActive={view === "all"}
             onSelect={selectFolder}
             onManage={openFolders}
             onTogglePin={toggleFolderPin}
@@ -575,14 +665,17 @@ function Shell() {
             selected={selected}
             onSelectSecret={setSelected}
             onOpenFolder={(path) => { setView(`cat:${path}`); setQuery(""); setSelected(null); }}
-            onClearFolder={() => { setView("home"); setQuery(""); }}
+            onClearFolder={() => { setView("all"); setQuery(""); }}
             onTogglePin={togglePin}
             onToggleFolderPin={toggleFolderPin}
             onNew={newSecret}
             run={run}
             onCategoriesChanged={setCategories}
             onMoveSecrets={(names) => setMoving({ kind: "secrets", names })}
+            onSecretsDeleted={async (names) => { if (selected && names.includes(selected)) setSelected(null); await run(refresh); }}
             onManageFolder={(path) => openFolders(path)}
+            onFolderRules={(path) => openFolders(path, "rules")}
+            onImport={async (folder) => { const picked = await run(() => api.pickImport(folder)); if (picked?.length) addImports(picked); }}
             onOpenTag={(tag) => openTag(tag)}
             onTagsChanged={async () => { await run(refresh); }}
             tagRequest={tagRequest}
@@ -622,21 +715,22 @@ function Shell() {
             run={run}
             onSettingsSaved={async () => { setStatus(await api.status()); api.securityProfile().then(setProfile).catch(() => {}); api.securityPosture().then(setPosture).catch(() => {}); }}
             onDataChanged={() => { run(refresh); api.types().then(setTypes).catch(() => {}); }}
+            onImported={() => { void offerIcons(); run(refresh); }}
+            iconScope={iconScope}
+            onClearIconScope={() => setIconScope(null)}
+            tabAsk={settingsAsk}
             onClose={() => setView("home")}
             onOpenAgents={() => setView("agents")}
             version={dataVersion}
             initialTab={settingsTab}
           />
         ) : null}
-        {docked && current && !editing && <DetailDock onClose={closeDetail}>{detail}</DetailDock>}
+        {docked && current && !editing && <DetailDock name={current.name} onClose={closeDetail}>{detail}</DetailDock>}
       </div>
 
       {current && !editing && !docked && (
         <div className="detail-overlay" onMouseDown={(e) => e.target === e.currentTarget && setSelected(null)}>
-          <aside className="detail-slideover">
-            <button className="detail-close icon-button" onClick={() => setSelected(null)} aria-label="Close"><X size={18} /></button>
-            {detail}
-          </aside>
+          <DetailSlideover name={current.name} onClose={closeDetail}>{detail}</DetailSlideover>
         </div>
       )}
       {!setup && profile?.offer && status.unlocked && (
@@ -688,7 +782,8 @@ function Shell() {
           categories={categories}
           run={run}
           onClose={() => setImporting(null)}
-          onImported={() => run(refresh)}
+          // After an import, show what came in: the folder it went into, else All secrets.
+          onImported={(n, folder) => { if (n > 0) void offerIcons(); run(refresh); if (n > 0) go(folder ? `cat:${folder}` : "all"); }}
         />
       )}
       {linking && (

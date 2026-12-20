@@ -1,9 +1,9 @@
 /** Small shared pieces: icons, buttons, secret icons, the one-time code ring. */
 import React, { useMemo } from 'react';
-import { ActivityIndicator, Image, Pressable, StyleSheet, Switch, Text, View, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, Switch, Text, View, type ViewStyle } from 'react-native';
 import {
   Activity, ArrowDown, Bug, ListFilter, Link as LinkGlyph, Upload, Lightbulb, MessageCircleQuestion, ArrowUp, Archive, BookOpen, Building2, Camera, Check, ChevronDown, FolderTree, Hash, House, Star, ChevronLeft, ChevronRight, Clock, Cloud, Copy, CreditCard, Database, Dices, Eye, EyeOff, FileDown, FileText, FileUp,
-  Fingerprint, Folder, GitMerge, Pencil, Globe, IdCard, Info, Image as ImageGlyph, KeyRound, LayoutGrid, Link2, Lock, Mail, Palette, Pin, PinOff, Plus, QrCode,
+  Fingerprint, ScanFace, Folder, GitMerge, Pencil, Globe, IdCard, Info, Image as ImageGlyph, KeyRound, LayoutGrid, Link2, Lock, Mail, Palette, Pin, PinOff, Plus, QrCode,
   RefreshCw, Server, Settings, Share2, Shield, ShieldCheck, Smartphone, StickyNote, Search, Terminal, Timer, Trash2, TriangleAlert, User, Wallet,
   Wifi, X, Stethoscope, Wrench, Minus, Bot, Laptop, OctagonAlert, Sun, Moon, Shapes, Smartphone as Phone2, Vault, ExternalLink, Square, SquareCheck, type LucideIcon,
 } from 'lucide-react-native';
@@ -59,6 +59,7 @@ const ICONS = {
   folder: Folder,
   timer: Timer,
   fingerprint: Fingerprint,
+  scanFace: ScanFace,
   pin: Pin,
   unpin: PinOff,
   clock: Clock,
@@ -198,6 +199,8 @@ export function Button({
   style,
   testID,
   retryWhileBusy,
+  disabled,
+  disabledReason,
 }: {
   title: string;
   onPress: () => void;
@@ -208,17 +211,23 @@ export function Button({
   testID?: string;
   /** A tap while it spins still calls onPress (to try again when what it waits for never answers). */
   retryWhileBusy?: boolean;
+  /** Can't be used yet: dimmed, takes no taps, and read out as dimmed. */
+  disabled?: boolean;
+  /** Why it's dimmed, shown under it (and read out with it), so a tap that can't work never seems broken. */
+  disabledReason?: string;
 }) {
   const t = useTheme();
   const bg = kind === 'primary' ? t.accent : kind === 'danger' ? 'transparent' : t.accentSoft;
   const fg = kind === 'primary' ? t.onAccent : kind === 'danger' ? t.danger : t.accent;
-  return (
+  const button = (
     <Pressable
       testID={testID}
       accessibilityRole="button"
+      accessibilityState={{ disabled: !!disabled, busy: !!busy }}
+      accessibilityHint={disabled ? disabledReason : undefined}
       onPress={onPress}
-      disabled={busy && !retryWhileBusy}
-      style={({ pressed }) => [styles.button, { backgroundColor: bg, opacity: pressed ? 0.75 : 1 }, kind === 'danger' && { borderWidth: 1, borderColor: t.danger }, style]}
+      disabled={disabled || (busy && !retryWhileBusy)}
+      style={({ pressed }) => [styles.button, { backgroundColor: bg, opacity: disabled ? 0.45 : pressed ? 0.75 : 1 }, kind === 'danger' && { borderWidth: 1, borderColor: t.danger }, style]}
     >
       {busy ? (
         <ActivityIndicator color={fg} />
@@ -230,27 +239,65 @@ export function Button({
       )}
     </Pressable>
   );
+  if (!disabled || !disabledReason) return button;
+  return (
+    <View style={{ gap: 6 }}>
+      {button}
+      <Text style={{ color: t.muted, fontSize: 13, textAlign: 'center' }} importantForAccessibility="no" accessibilityElementsHidden>{disabledReason}</Text>
+    </View>
+  );
 }
 
-export function IconButton({ name, onPress, label, color, testID }: { name: IconName; onPress: () => void; label: string; color?: string; testID?: string }) {
+/** A bare icon you can tap: at least 44 points square, whatever the icon's size. */
+export function IconButton({ name, onPress, label, color, testID, size, disabled }: {
+  name: IconName; onPress: () => void; label: string; color?: string; testID?: string; size?: number; disabled?: boolean;
+}) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} testID={testID} onPress={onPress} hitSlop={10} style={({ pressed }) => ({ padding: 6, opacity: pressed ? 0.5 : 1 })}>
-      <Icon name={name} color={color} />
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} disabled={disabled} testID={testID} onPress={onPress} hitSlop={4}
+      style={({ pressed }) => [styles.iconButton, { opacity: disabled ? 0.4 : pressed ? 0.5 : 1 }]}>
+      <Icon name={name} color={color} size={size} />
     </Pressable>
   );
 }
 
+/**
+ * The top of every bottom sheet, one way everywhere: its title on the left and an X on the right that
+ * closes it (Back, and a tap above the sheet, close it too). No grabber: these sheets don't drag.
+ */
+export function SheetHeader({ title, onClose, right, style }: { title: string; onClose: () => void; right?: React.ReactNode; style?: ViewStyle }) {
+  const t = useTheme();
+  return (
+    <View style={[styles.sheetHeader, style]}>
+      <Text style={{ flex: 1, color: t.text, fontSize: 18, fontWeight: '600' }} accessibilityRole="header" numberOfLines={2}>{title}</Text>
+      {right}
+      <IconButton name="close" label="Close" color={t.muted} onPress={onClose} />
+    </View>
+  );
+}
+
+/** A switch in the theme's colors (Android's own teal thumb clashes with every theme). */
+export function ThemedSwitch({ value, onValueChange, disabled, ...rest }: React.ComponentProps<typeof Switch>) {
+  const t = useTheme();
+  return (
+    <Switch value={value} disabled={disabled} onValueChange={onValueChange}
+      trackColor={{ true: t.accent, false: t.border }}
+      thumbColor={Platform.OS === 'android' ? (value ? t.onAccent : t.dark ? t.muted : '#FFFFFF') : undefined}
+      ios_backgroundColor={t.border}
+      {...rest} />
+  );
+}
+
 /** A small button with words (and an icon, if given): for a tablet, where a bare icon has no hover to name it. */
-export function TextButton({ title, onPress, label, icon, primary, danger, testID }: {
-  title: string; onPress: () => void; label?: string; icon?: IconName; primary?: boolean; danger?: boolean; testID?: string;
+export function TextButton({ title, onPress, label, icon, primary, danger, testID, disabled }: {
+  title: string; onPress: () => void; label?: string; icon?: IconName; primary?: boolean; danger?: boolean; testID?: string; disabled?: boolean;
 }) {
   const t = useTheme();
   // Primary and danger together: filled red, like the desktop's danger-fill button.
   const fill = primary ? (danger ? t.danger : t.accent) : undefined;
   const fg = primary ? (danger ? '#FFFFFF' : t.onAccent) : danger ? t.danger : t.text;
   return (
-    <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label ?? title} onPress={onPress}
-      style={({ pressed }) => [styles.textButton, { backgroundColor: fill ?? (pressed ? t.accentSoft : t.surface), borderColor: fill ?? t.border, opacity: pressed && primary ? 0.8 : 1 }]}>
+    <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label ?? title} onPress={onPress} disabled={disabled} accessibilityState={{ disabled: !!disabled }}
+      style={({ pressed }) => [styles.textButton, { backgroundColor: fill ?? (pressed ? t.accentSoft : t.surface), borderColor: fill ?? t.border, opacity: disabled ? 0.45 : pressed && primary ? 0.8 : 1 }]}>
       {icon && <Icon name={icon} size={16} color={fg} />}
       <Text style={{ color: fg, fontSize: 14, fontWeight: '600' }}>{title}</Text>
     </Pressable>
@@ -318,13 +365,16 @@ export function Row({
       style={({ pressed }) => [styles.row, !first && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border }, pressed && { backgroundColor: t.accentSoft }]}
     >
       {icon && <Icon name={icon} size={20} color={iconColor ?? (danger ? t.danger : t.accent)} />}
-      <View style={{ flex: 1, paddingVertical: sub ? 10 : 0 }}>
+      <View style={{ flex: 1, paddingVertical: sub ? 12 : 0 }}>
         <Text style={{ color: danger ? t.danger : t.text, fontSize: 16 }} numberOfLines={2}>{label}</Text>
         {!!sub && <Text style={{ color: t.muted, fontSize: 13, marginTop: 2 }} numberOfLines={3}>{sub}</Text>}
       </View>
       {!!value && <Text style={{ color: t.muted, fontSize: 15, maxWidth: '45%', textAlign: 'right' }} numberOfLines={2}>{value}</Text>}
       {right}
-      {onPress && !right && <Icon name="chevronRight" size={18} color={t.muted} />}
+      {checked !== undefined && !right && (
+        <ThemedSwitch value={checked} disabled={!onPress} onValueChange={() => onPress?.()} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+      )}
+      {onPress && !right && checked === undefined && <Icon name="chevronRight" size={18} color={t.muted} />}
     </Pressable>
   );
 }
@@ -351,12 +401,12 @@ export function SwitchRow({
       style={({ pressed }) => [styles.row, !first && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border }, pressed && { backgroundColor: t.accentSoft }]}
     >
       {icon && <Icon name={icon} size={20} color={t.accent} />}
-      <View style={{ flex: 1, paddingVertical: sub ? 10 : 0 }}>
+      <View style={{ flex: 1, paddingVertical: sub ? 12 : 0 }}>
         <Text style={{ color: t.text, fontSize: 16 }} numberOfLines={2}>{label}</Text>
         {!!sub && <Text style={{ color: t.muted, fontSize: 13, marginTop: 2 }} numberOfLines={3}>{sub}</Text>}
       </View>
       {/* The row is the control for screen readers; the switch still takes a tap of its own. */}
-      <Switch value={value} disabled={disabled} onValueChange={onValueChange} trackColor={{ true: t.accent }}
+      <ThemedSwitch value={value} disabled={disabled} onValueChange={onValueChange}
         accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
     </Pressable>
   );
@@ -399,11 +449,13 @@ const styles = StyleSheet.create({
   card: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, minHeight: 50 },
   segments: { flexDirection: 'row', borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, padding: 3, gap: 3 },
-  segment: { flex: 1, alignItems: 'center', justifyContent: 'center', height: 38, borderRadius: 9 },
+  segment: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 44, paddingVertical: 6, borderRadius: 9 },
   segmentsCompact: { borderRadius: 9, padding: 2, gap: 2 },
-  segmentCompact: { flex: 0, height: 30, paddingHorizontal: 11, borderRadius: 7 },
+  segmentCompact: { flex: 0, minHeight: 40, paddingHorizontal: 12, borderRadius: 7 },
   button: { minHeight: 48, borderRadius: 12, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center' },
   buttonInner: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   buttonText: { fontSize: 16, fontWeight: '600' },
-  textButton: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, paddingHorizontal: 14, borderRadius: 9, borderWidth: StyleSheet.hairlineWidth },
+  textButton: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 14, borderRadius: 9, borderWidth: StyleSheet.hairlineWidth },
+  iconButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  sheetHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 4, paddingTop: 8, minHeight: 56 },
 });

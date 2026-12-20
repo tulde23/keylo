@@ -1,9 +1,15 @@
-import { useEffect, useState } from "react";
-import { Eye, EyeOff, Wand2 } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { Check, Eye, EyeOff, KeyRound, MonitorSmartphone, PartyPopper, ShieldCheck, Sparkles, Wand2, type LucideIcon } from "lucide-react";
 import { api, type SecurityProfile } from "../api";
 import type { Run } from "../App";
 import { describe, dismissSetup, LEVELS, levelInfo, USAGES, usageInfo, type Level, type Usage } from "../profile";
 import Shield from "./Shield";
+
+/** The wizard's stops, each with a glyph; the passphrase stop only where the vault asks for one. */
+const stops = (askPass: boolean): [string, LucideIcon][] => [
+  ["Welcome", Sparkles], ["Use", MonitorSmartphone], ["Protection", ShieldCheck],
+  ...(askPass ? [["Passphrase", KeyRound] as [string, LucideIcon]] : []), ["Done", PartyPopper],
+];
 
 /**
  * First run, on an empty vault: welcome → "How will you use Keylo?" → "How careful should Keylo
@@ -20,9 +26,14 @@ export function SetupWizard({ profile, verifierName, platform, run, onDone, onIm
   onImport: () => void;
 }) {
   const [step, setStep] = useState(0);
+  // The step before this one, so the next step drifts in from the side you're heading to.
+  const prevStep = useRef(0);
+  useEffect(() => { prevStep.current = step; }, [step]);
   const [usage, setUsage] = useState<Usage>(profile.usage);
   const [level, setLevel] = useState<Level>(profile.level ?? profile.nearest);
   const [saved, setSaved] = useState<SecurityProfile | null>(null);
+  // The level's first few settings say what it means day to day; the rest wait behind "See all".
+  const [allSettings, setAllSettings] = useState(false);
   const idx = LEVELS.findIndex((l) => l.id === level);
   const cur = LEVELS[idx];
   const settings = profile.levels.find((l) => l.id === level)!.settings;
@@ -47,10 +58,21 @@ export function SetupWizard({ profile, verifierName, platform, run, onDone, onIm
   return (
     <div className="setup-backdrop" role="dialog" aria-modal="true" aria-label="Set up Keylo">
       <div className="setup-card">
-        <div className="setup-steps" aria-label={`Step ${step + 1} of ${steps}`}>
-          {Array.from({ length: steps }, (_, i) => <span key={i} className={i <= step ? "on" : undefined} />)}
-        </div>
+        {/* Stops on a track that fills as you go: each has a glyph, done ones show a check, the current one glows. */}
+        <ol className="setup-steps" aria-label={`Step ${step + 1} of ${steps}`}
+          style={{ "--fill": step / (steps - 1) } as CSSProperties}>
+          {stops(askPass).map(([label, Icon], i) => (
+            <li key={label} className={i < step ? "done" : i === step ? "now" : undefined} aria-current={i === step ? "step" : undefined}>
+              <span className="setup-dot" aria-hidden="true">
+                {i < step ? <Check size={15} strokeWidth={3} /> : <Icon size={15} strokeWidth={2.2} />}
+              </span>
+              <span className="setup-label">{label}</span>
+            </li>
+          ))}
+        </ol>
 
+        {/* Keyed by step, so each step fades in, drifting from the side you're heading to. */}
+        <div key={step} className={`setup-stage${step < prevStep.current ? " back" : ""}`}>
         {step === 0 && (
           <div className="setup-center">
             <Shield level={level} size={64} />
@@ -109,12 +131,15 @@ export function SetupWizard({ profile, verifierName, platform, run, onDone, onIm
                   </div>
                 </div>
                 <div className={`setup-rows lvl-${level}`}>
-                  {rows.map((r, i) => (
+                  {rows.map((r, i) => (allSettings || i < 4) && (
                     <div key={r.key} className={level !== "balanced" && r.value !== base[i].value ? "changed" : undefined}>
                       <span className="muted">{r.label}</span><b>{r.value}</b>
                     </div>
                   ))}
                 </div>
+                <button type="button" className="link-button small-text setup-all" aria-expanded={allSettings} onClick={() => setAllSettings((a) => !a)}>
+                  {allSettings ? "Show fewer settings" : `See all ${rows.length} settings`}
+                </button>
               </div>
             </div>
             <p className="muted small-text">Every level keeps your secrets encrypted, unlocks with {verifierName}, and asks you before an agent gets a secret it hasn't had.</p>
@@ -149,6 +174,7 @@ export function SetupWizard({ profile, verifierName, platform, run, onDone, onIm
             <button type="button" className="button primary" onClick={() => (step === 1 ? setStep(2) : finish())}>Continue</button>
           </div>
         )}
+        </div>
       </div>
     </div>
   );
@@ -327,16 +353,22 @@ function PassphraseStep({ verifierName, platform, run, onDone }: {
         <form className="form" onSubmit={(e) => { e.preventDefault(); if (ready && !busy) save(); }}>
           <label className="form-row">
             <span>Passphrase</span>
-            <div style={{ display: "flex", gap: 6 }}>
-              <input style={{ flex: 1 }} type={show ? "text" : "password"} value={next} onChange={(e) => setNext(e.target.value)} autoFocus aria-label="Passphrase" autoComplete="new-password" />
-              <button type="button" className="icon-button" onClick={() => setShow(!show)} title={show ? "Hide" : "Show"} aria-label={show ? "Hide" : "Show"}>{show ? <EyeOff size={16} /> : <Eye size={16} />}</button>
-              <button type="button" className="icon-button" onClick={generate} title="Make a strong, memorable one" aria-label="Make a strong, memorable one"><Wand2 size={16} /></button>
+            {/* The buttons sit inside the field, so both fields line up at full width. */}
+            <div className="pass-input">
+              <input type={show ? "text" : "password"} value={next} onChange={(e) => setNext(e.target.value)} autoFocus aria-label="Passphrase" autoComplete="new-password" />
+              <span className="pass-input-actions">
+                <button type="button" className="icon-button small" onClick={() => setShow(!show)} title={show ? "Hide" : "Show"} aria-label={show ? "Hide" : "Show"}>{show ? <EyeOff size={15} /> : <Eye size={15} />}</button>
+                <button type="button" className="icon-button small" onClick={generate} title="Make a strong, memorable one" aria-label="Make a strong, memorable one"><Wand2 size={15} /></button>
+              </span>
             </div>
           </label>
           {short && <small className="muted">At least 10 characters. A few words work well, or use the wand.</small>}
           <label className="form-row">
             <span>Again</span>
-            <input type="password" value={again} onChange={(e) => setAgain(e.target.value)} aria-label="Confirm passphrase" autoComplete="new-password" />
+            <div className="pass-input">
+              <input type={show ? "text" : "password"} value={again} onChange={(e) => setAgain(e.target.value)} aria-label="Confirm passphrase" autoComplete="new-password"
+                aria-invalid={mismatch || undefined} />
+            </div>
           </label>
           {mismatch && <small className="bad">The passphrases don't match.</small>}
           {helloOk && (

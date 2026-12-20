@@ -100,9 +100,9 @@ export function TabletHome(p: HomeProps) {
           <Icon name="search" size={idle ? 18 : 16} color={t.muted} />
           <TextInput value={p.query} onChangeText={p.onQuery} placeholder="Search secrets" placeholderTextColor={t.muted}
             autoCapitalize="none" autoCorrect={false} returnKeyType="search" accessibilityLabel="Search secrets" testID="home-search"
-            style={[styles.input, { color: t.text }]} />
+            style={[styles.input, { color: t.text, minWidth: 0 }]} />
           {(p.query !== '' || p.typeId) && (
-            <Pressable accessibilityRole="button" accessibilityLabel="Clear search" hitSlop={10} onPress={() => { p.onQuery(''); p.onType(undefined); }}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => { p.onQuery(''); p.onType(undefined); }} style={styles.clear}>
               <Icon name="close" size={16} color={t.muted} />
             </Pressable>
           )}
@@ -229,11 +229,12 @@ const styles = StyleSheet.create({
   mark: { alignItems: 'center', gap: 7, marginBottom: 24 },
   markRow: { flexDirection: 'row', alignItems: 'center', gap: 13 },
   word: { fontSize: 34, fontWeight: '700', letterSpacing: -0.6 },
-  search: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: 11, height: 50, paddingHorizontal: 16, borderRadius: 25, borderWidth: 1,
+  search: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: 11, minHeight: 50, paddingHorizontal: 16, borderRadius: 25, borderWidth: 1,
     shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 3 },
   input: { flex: 1, fontSize: 15, paddingVertical: 0 },
   quick: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 16 },
-  chip: { height: 34, paddingHorizontal: 13, borderRadius: 17, borderWidth: 1, justifyContent: 'center' },
+  chip: { minHeight: 40, paddingVertical: 6, paddingHorizontal: 14, borderRadius: 20, borderWidth: 1, justifyContent: 'center' },
+  clear: { width: 44, height: 44, flexShrink: 0, marginRight: -12, alignItems: 'center', justifyContent: 'center' },
   chipIcon: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   groupRow: { flexDirection: 'row', alignItems: 'center', paddingRight: 4 },
   tick: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },

@@ -9,11 +9,13 @@ import { Modal, useToast } from "./ui";
  * Password-protected backups of every secret, category, custom type and icon, portable to another
  * PC or Mac. Restoring skips secrets that exist unless you choose to replace them.
  */
-export default function BackupSection({ run, verifierName, categories, onRestored }: {
+export default function BackupSection({ run, verifierName, categories, onRestored, onImported }: {
   run: Run;
   verifierName: string;
   categories: CategorySummary[];
   onRestored: () => void;
+  /** A password import finished (the app refreshes, and may offer icons for what it added). */
+  onImported?: () => void;
 }) {
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -75,7 +77,7 @@ export default function BackupSection({ run, verifierName, categories, onRestore
             <small>To a CSV another password manager can import. <span className="warn-text">The file isn't encrypted.</span></small>
           </button>
         </div>
-        {importing && <PasswordImportDialog initialPath={null} categories={categories} run={run} onClose={() => setImporting(false)} onImported={onRestored} />}
+        {importing && <PasswordImportDialog initialPath={null} categories={categories} run={run} onClose={() => setImporting(false)} onImported={onImported ?? onRestored} />}
         {exporting && <PasswordExportDialog categories={categories} run={run} onClose={() => setExporting(false)} />}
       </section>
     </>

@@ -24,14 +24,67 @@ function load(name: string): Promise<string | null> {
 
 /** The data: URL of an icon image (null while loading, or if the file is gone). */
 export function useIconImage(icon: string | null | undefined): string | null {
-  const [url, setUrl] = useState<string | null>(null);
+  return useIconImageInfo(icon).url;
+}
+
+const darkCache = new Map<string, Promise<boolean>>();
+
+/**
+ * Whether a picture is a dark mark on a clear background (most of its edge is see-through and what
+ * it draws is dark), so it would vanish on a dark screen. Looked at once per icon, on a small copy.
+ * The picture is one Keylo made (icons are stored as its own PNGs), not a site's original file.
+ */
+function isDarkMark(name: string, url: string): Promise<boolean> {
+  let p = darkCache.get(name);
+  if (!p) {
+    p = new Promise<boolean>((resolve) => {
+      const img = new Image();
+      img.onerror = () => resolve(false);
+      img.onload = () => {
+        const N = 32;
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = N;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        if (!ctx) return resolve(false);
+        ctx.drawImage(img, 0, 0, N, N);
+        const px = ctx.getImageData(0, 0, N, N).data;
+        let edge = 0, edgeClear = 0, inked = 0, light = 0;
+        for (let y = 0; y < N; y++) {
+          for (let x = 0; x < N; x++) {
+            const i = (y * N + x) * 4;
+            const a = px[i + 3];
+            if (x === 0 || y === 0 || x === N - 1 || y === N - 1) { edge++; if (a < 40) edgeClear++; }
+            if (a >= 40) {
+              inked++;
+              // Relative luminance (0–255), weighted by how solid the pixel is.
+              light += (0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]);
+            }
+          }
+        }
+        resolve(inked > 0 && edgeClear / edge > 0.6 && light / inked < 90);
+      };
+      img.src = url;
+    });
+    darkCache.set(name, p);
+  }
+  return p;
+}
+
+/** An icon image's data: URL, and whether it's a dark mark that needs a light backing in dark mode. */
+export function useIconImageInfo(icon: string | null | undefined): { url: string | null; dark: boolean } {
+  const [info, setInfo] = useState<{ url: string | null; dark: boolean }>({ url: null, dark: false });
   useEffect(() => {
     let live = true;
-    setUrl(null);
-    if (isImageIcon(icon)) load(icon).then((u) => live && setUrl(u));
+    setInfo({ url: null, dark: false });
+    if (isImageIcon(icon)) {
+      load(icon).then(async (url) => {
+        const dark = url ? await isDarkMark(icon, url) : false;
+        if (live) setInfo({ url, dark });
+      });
+    }
     return () => { live = false; };
   }, [icon]);
-  return url;
+  return info;
 }
 
 // ---------------------------------------------------------------------------- import

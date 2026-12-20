@@ -6,8 +6,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { KeyloMark, SPLASH_MARK_SIZE } from '../brand/KeyloMark';
 import { useIntro } from '../brand/Intro';
 import { showAlert } from '../Dialog';
-import { biometricsOnly, errorText, getVault, hasScreenLock, openScreenLockSettings, SCREEN_LOCK_HELP, startNewVault, unlockVault, whenActive } from '../keylo';
-import { useSession } from '../session';
+import { biometricsOnly, errorText, getVault, hasScreenLock, openScreenLockSettings, screenLockHelp, startNewVault, unlockVault, whenActive } from '../keylo';
+import { takeLockedByHand, useSession } from '../session';
+import { useDeviceWords } from '../deviceWords';
 import { useTheme } from '../theme';
 import { Button } from '../ui';
 
@@ -15,9 +16,9 @@ import { Button } from '../ui';
 const MARK_SIZE = SPLASH_MARK_SIZE * 0.55;
 
 const PROTECTION: Record<string, string> = {
-  'android-keystore': "Its key is held in this device's secure hardware (Android Keystore).",
-  'ios-secure-enclave': "Its key is held in this device's Secure Enclave.",
-  'ios-keychain': "Its key is held in this device's Keychain, behind your passcode.",
+  'android-keystore': "Its key is held in this device's security chip.",
+  'ios-secure-enclave': "Its key is held in this device's security chip.",
+  'ios-keychain': 'Its key is held on this device, behind your passcode.',
 };
 
 /** What happened, in plain words, for each way a vault can be lost. */
@@ -55,6 +56,9 @@ export default function LockScreen() {
   // No screen lock: say so up front, with the way to set one, and look again on coming back.
   const [locked, setLocked] = useState(hasScreenLock);
   const tried = useRef(false);
+  // Locked with Lock now: wait for a tap on Unlock, until Keylo has been away and comes back.
+  const [waitForTap, setWaitForTap] = useState(takeLockedByHand);
+  const words = useDeviceWords();
   // Android can only show its prompt while Keylo is in front: this screen may appear while Keylo is in
   // the background (it locked on the way out), or before Android has brought it back after closing it.
   const [active, setActive] = useState(AppState.currentState === 'active');
@@ -66,6 +70,7 @@ export default function LockScreen() {
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => {
       setActive(s === 'active');
+      if (s === 'background') setWaitForTap(false);
       if (s === 'active') {
         const now = hasScreenLock();
         setLocked(now);
@@ -139,11 +144,11 @@ export default function LockScreen() {
   // An existing vault asks at once, as a password manager should: as soon as the cold-start intro
   // has finished or been skipped, never during it, and only once Keylo is in front.
   useEffect(() => {
-    if (status.exists && status.problem === undefined && locked && intro.done && active && !tried.current) {
+    if (status.exists && status.problem === undefined && locked && intro.done && active && !waitForTap && !tried.current) {
       tried.current = true;
       void unlock();
     }
-  }, [status.exists, status.problem, locked, intro.done, active, unlock]);
+  }, [status.exists, status.problem, locked, intro.done, active, waitForTap, unlock]);
 
   // Tell the intro where this mark is, so its lift lands on it.
   const { setLandingMark } = intro;
@@ -166,7 +171,7 @@ export default function LockScreen() {
             If you sync or kept a backup, you can get your secrets back. Whatever you choose, the old file is kept aside, never deleted.
           </Text>
           {!locked && (
-            <Text style={[styles.error, { color: t.danger }]} accessibilityLiveRegion="polite">{SCREEN_LOCK_HELP}</Text>
+            <Text style={[styles.error, { color: t.danger }]} accessibilityLiveRegion="polite">{screenLockHelp()}</Text>
           )}
           {!!error && (
             <Text style={[styles.error, { color: t.danger }]} accessibilityLiveRegion="polite">{error}</Text>
@@ -189,9 +194,7 @@ export default function LockScreen() {
     );
   }
 
-  const how = biometricsOnly()
-    ? Platform.OS === 'ios' ? 'Face ID or Touch ID' : 'your fingerprint or face'
-    : Platform.OS === 'ios' ? 'Face ID or your passcode' : 'your fingerprint or screen lock';
+  const how = biometricsOnly() ? words.biometric : words.unlock;
   return (
     <SafeAreaView style={[styles.root, { backgroundColor: t.bg }]}>
       <View style={styles.center}>
@@ -206,7 +209,7 @@ export default function LockScreen() {
         </Text>
         {!locked && (
           <Text style={[styles.error, { color: t.danger }]} accessibilityLiveRegion="polite">
-            {SCREEN_LOCK_HELP}
+            {screenLockHelp()}
           </Text>
         )}
         {locked && !!error && (
@@ -218,8 +221,11 @@ export default function LockScreen() {
       <View style={styles.bottom}>
         {!locked && Platform.OS === 'android' ? (
           <Button testID="screen-lock" title="Set a screen lock" icon="lock" onPress={() => void openScreenLockSettings()} />
+        ) : !locked ? (
+          // iOS has no link to its passcode settings: the steps are above; this looks again.
+          <Button testID="screen-lock-check" title="Check again" icon="sync" onPress={() => setLocked(hasScreenLock())} />
         ) : (
-          <Button testID="unlock" title={status.exists ? 'Unlock' : 'Create my vault'} icon="fingerprint" onPress={unlock} busy={busy} retryWhileBusy />
+          <Button testID="unlock" title={status.exists ? 'Unlock' : 'Create my vault'} icon={words.icon} onPress={unlock} busy={busy} retryWhileBusy />
         )}
         <Text style={[styles.note, { color: t.muted }]}>{PROTECTION[status.protection] ?? ''}</Text>
       </View>

@@ -89,8 +89,8 @@ name in bold, and how many secrets the group holds. The mark between the names s
 
 Click a group to open it in a wide dialog, so several secrets fit side by side.
 
-On your phone or tablet, open Doctor from **Security → Doctor** on a tablet or **Settings → Clean up
-duplicates** on a phone, then tap a group or **Compare**. A tablet shows the same table as your
+On your phone or tablet, open Doctor from **Security → Doctor** on a tablet or **Settings →
+Doctor** on a phone, then tap a group or **Compare**. A tablet shows the same table as your
 computer. A phone shows what they share once, then a card for each secret with only what differs.
 Everything below works the same way there; tap where it says click.
 
@@ -122,8 +122,9 @@ the same on your computer, phone and tablet.
 - Groups in one folder start ticked.
 - Groups across different folders start unticked. The same value in two folders is often on purpose,
   such as one for each app. Tick them if you're sure.
-- Each group keeps its suggested secret: the one most rules use, then the one used most, then the
-  newest. To keep a different one, open that group from the list instead.
+- Each group keeps its suggested secret: not one named like a copy (`-copy`, `copy of`, `(2)`,
+  `(conflict …)`), then the one most rules use, then the one used most, then the newest. To keep a
+  different one, open that group from the list instead.
 
 A script that asks for a deleted name stops finding it, so check the names first.
 
@@ -139,7 +140,7 @@ When you combine:
 - Notes add up too. If both have notes, the others' notes are added below yours, marked with the
   name they came from.
 - If their passwords differ, the others' passwords are kept in the survivor's **earlier passwords**.
-  Open the secret and choose **Show earlier passwords** to see or copy them.
+  Open the secret and choose **Earlier passwords…** to see or copy them.
 - Agent, app, headless and sandbox rules that named the others now point to the one you keep.
 - If one of them was set to [Keylo app only](/docs/app-only/), the one you keep is too.
 - The combine is one entry in **Security → Activity**.
@@ -162,12 +163,13 @@ Keylo suggests a website from each login's name or folder, using the sites it kn
 - Click **Add websites** to add them all at once. Each login keeps its password, folder and rules;
   only the website changes.
 
-On your phone, **Settings → Check passwords** lists them too. See
+On your phone, **Settings → Passwords** lists them too. See
 [the mobile app](/docs/mobile-app/#check-your-passwords).
 
 ## 2FA codes next to passwords
 
-Doctor lists important logins that keep their one-time code in the same login as the password: email,
+When [Keep 2FA codes separate](/docs/one-time-codes/#keep-2fa-codes-separate) is on, Doctor lists
+important logins that keep their one-time code in the same login as the password: email,
 money, password managers, cloud admin consoles, domains and DNS, code hosting, and cloud storage. If
 someone gets into Keylo, they have both. A login with a passkey for its site isn't listed, and neither
 is one you marked **Not important**.

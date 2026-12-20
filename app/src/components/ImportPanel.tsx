@@ -16,7 +16,8 @@ export default function ImportPanel({ initialPaths, types, categories, run, onCl
   categories: CategorySummary[];
   run: Run;
   onClose: () => void;
-  onImported: () => void;
+  /** How many were imported, and the folder they went into if you chose one. */
+  onImported: (count: number, folder: string | null) => void;
 }) {
   const [paths, setPaths] = useState<string[]>(initialPaths);
   const [category, setCategory] = useState("");
@@ -28,14 +29,16 @@ export default function ImportPanel({ initialPaths, types, categories, run, onCl
   const [chosenTypes, setChosenTypes] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<(ImportResult & { deleted: number }) | null>(null);
-  // One CSV (or Bitwarden JSON) exported from another password manager: offer to import its logins instead.
+  // One export from another password manager (or a KeePass database): offer to import its logins instead.
   const [exportFormat, setExportFormat] = useState<string | null>(null);
   const [passwordImport, setPasswordImport] = useState(false);
   useEffect(() => {
     setExportFormat(null);
-    if (paths.length !== 1 || !/\.(csv|json)$/i.test(paths[0])) return;
+    if (paths.length !== 1 || !/\.(csv|json|1pux|kdbx|kdb)$/i.test(paths[0])) return;
     let current = true;
-    api.passwordExportFormat(paths[0]).then((f) => current && setExportFormat(f)).catch(() => {});
+    // A password manager's export goes straight to the logins import: stored whole, it would be
+    // one secret nobody can use. Closing that leaves this list, with a way back to it.
+    api.passwordExportFormat(paths[0]).then((f) => { if (current) { setExportFormat(f); if (f) setPasswordImport(true); } }).catch(() => {});
     return () => { current = false; };
   }, [paths]);
 
@@ -77,7 +80,7 @@ export default function ImportPanel({ initialPaths, types, categories, run, onCl
     setBusy(false);
     if (result) {
       setDone(result);
-      onImported();
+      onImported(result.imported.length, category.trim() || null);
     }
   };
 
@@ -143,7 +146,7 @@ export default function ImportPanel({ initialPaths, types, categories, run, onCl
             <div className="pm-hint">
               <AlertTriangle size={16} />
               <div>
-                <strong>This looks like a {exportFormat} export.</strong> Importing it here would store the whole file as one
+                <strong>{exportFormat === "KeePass" ? "This is a KeePass database." : `This looks like a ${exportFormat} export.`}</strong> Importing it here would store the whole file as one
                 secret. Import its logins one by one instead?
                 <div className="form-actions start">
                   <button className="button primary small" onClick={() => setPasswordImport(true)}>Import its logins…</button>
@@ -153,14 +156,14 @@ export default function ImportPanel({ initialPaths, types, categories, run, onCl
           )}
           {passwordImport && (
             <PasswordImportDialog initialPath={paths[0]} categories={categories} run={run}
-              onClose={() => setPasswordImport(false)} onImported={() => { onImported(); onClose(); }} />
+              onClose={() => setPasswordImport(false)} onImported={(n, f) => { onImported(n, f); onClose(); }} />
           )}
 
           <div className="form-grid">
             <div className="form-row">
               <span>Folder for everything</span>
               <CategoryDropdown value={category} onChange={setCategory} categories={categories}
-                noneLabel={subfolders ? "From subfolders" : "None"} />
+                noneLabel={subfolders && items.some((i) => i.category) ? "From subfolders" : "No folder"} />
             </div>
           </div>
           <label className="check">
@@ -177,10 +180,13 @@ export default function ImportPanel({ initialPaths, types, categories, run, onCl
                     <td>
                       <input value={nameOf(i.sourcePath, i.name)} aria-label={`Name for ${fileName(i.sourcePath)}`} maxLength={128}
                         onChange={(e) => setNames({ ...names, [i.sourcePath]: e.target.value })} />
-                      <small className="muted" title={i.sourcePath}>
-                        {fileName(i.sourcePath)}
-                        {i.exists && (overwrite ? " · replaces the existing one" : " · exists, skipped")}
-                      </small>
+                      {/* The file only when it isn't what the name already says. */}
+                      {(baseName(i.sourcePath) !== nameOf(i.sourcePath, i.name).split("/").pop() || i.exists) && (
+                        <small className="muted" title={i.sourcePath}>
+                          {[baseName(i.sourcePath) !== nameOf(i.sourcePath, i.name).split("/").pop() ? `From ${fileName(i.sourcePath)}` : "",
+                            i.exists ? (overwrite ? "replaces the existing one" : "exists, skipped") : ""].filter(Boolean).join(" · ")}
+                        </small>
+                      )}
                     </td>
                     <td>
                       <select value={typeOf(i.sourcePath, i.type)} aria-label={`Type for ${fileName(i.sourcePath)}`}
@@ -189,7 +195,7 @@ export default function ImportPanel({ initialPaths, types, categories, run, onCl
                         {types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                       </select>
                     </td>
-                    <td className="muted">{i.category ?? "None"}</td>
+                    <td className="muted">{i.category ?? "No folder"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -222,6 +228,11 @@ export default function ImportPanel({ initialPaths, types, categories, run, onCl
       )}
     </Drawer>
   );
+}
+
+/** The file's name without its extension: what a secret made from it is called by default. */
+function baseName(path: string) {
+  return fileName(path).replace(/\.[^.]+$/, "");
 }
 
 function fileName(path: string) {

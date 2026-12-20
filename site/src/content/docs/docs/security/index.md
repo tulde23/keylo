@@ -11,10 +11,10 @@ Security page in the app (and `keylo audit`) scores how each is set on your mach
 | **Encryption at rest** | A stolen or copied disk, other users on the computer, the sync service | [Encryption at rest](/docs/security/encryption/) |
 | **The identity check** | Someone at your unlocked computer, a background program quietly reading values | [Unlocking and approvals](/docs/security/unlocking/) |
 | **Use-only agent access** | Values reaching an AI agent's context, agents using secrets they shouldn't | [Agent access](/docs/security/agent-access/) |
-| **Egress and command rules** | A used secret being sent to the wrong site or program | [Command isolation](/docs/security/command-isolation/) |
+| **Site and command rules** | A used secret being sent to the wrong site or program | [Site and command rules](/docs/egress-and-command-rules/) |
 | **Signed policy** | Rules and keys changed behind Keylo's back | [Signed policy](/docs/security/signed-policy/) |
 | **The sandbox** | An agent reading your other credentials, or reaching the network freely | [Command isolation](/docs/security/command-isolation/#the-sandbox) |
-| **The activity log** | Uses and changes going unnoticed | [Concepts](/docs/concepts/#the-activity-log) |
+| **The activity log** | Uses and changes going unnoticed | [The activity log](/docs/concepts/#the-activity-log) |
 
 <figure class="diagram" data-diagram="layers">
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 410" role="img" aria-label="Nested layers around your secret values: encryption at rest, the identity check, use-only access keys, egress and command rules, and the sandbox. Signed policy protects the keys and rules, and the activity log records every use and change.">

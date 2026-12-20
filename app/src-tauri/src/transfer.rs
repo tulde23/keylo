@@ -196,22 +196,52 @@ pub async fn pick_password_export(window: WebviewWindow) -> Option<String> {
         .file()
         .set_parent(&window)
         .set_title("Choose the export from your other password manager")
-        .add_filter("Password export (CSV, Bitwarden JSON or 1Password 1PUX)", &["csv", "json", "1pux"])
+        .add_filter("Password export (CSV, Bitwarden JSON, 1Password 1PUX or KeePass)", &["csv", "json", "1pux", "kdbx", "kdb"])
         .blocking_pick_file()
         .and_then(|p| p.into_path().ok())
         .map(|p| p.display().to_string())
 }
 
-/// The app a CSV (or Bitwarden JSON, or 1Password 1PUX) was exported from, if it's a password export
-/// (for the Import panel to offer it).
+/// A KeePass database's key file; None when canceled.
+#[tauri::command]
+pub async fn pick_keepass_key_file(window: WebviewWindow) -> Option<String> {
+    window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Choose the database's key file")
+        .blocking_pick_file()
+        .and_then(|p| p.into_path().ok())
+        .map(|p| p.display().to_string())
+}
+
+/// The app a CSV (or Bitwarden JSON, 1Password 1PUX or KeePass database) came from, if it's a
+/// password export (for the Import panel to offer it). "KeePass" needs a [`KeePassUnlock`].
 #[tauri::command]
 pub async fn password_export_format(path: String) -> Option<String> {
     let path = PathBuf::from(path);
-    let is_export = path.extension().is_some_and(|e| ["csv", "json", "1pux"].iter().any(|x| e.eq_ignore_ascii_case(x)));
+    let is_export = path.extension().is_some_and(|e| ["csv", "json", "1pux", "kdbx", "kdb"].iter().any(|x| e.eq_ignore_ascii_case(x)));
     if !is_export {
         return None;
     }
     tauri::async_runtime::spawn_blocking(move || keylo_core::pm_import::detect(&path)).await.ok().flatten()
+}
+
+/// What opens a KeePass database for an import: its master password, key file or both.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeePassUnlock {
+    password: Option<String>,
+    key_file: Option<String>,
+}
+
+impl KeePassUnlock {
+    fn key(self) -> keylo_core::kdbx::KeePassKey {
+        keylo_core::kdbx::KeePassKey {
+            password: self.password.map(zeroize::Zeroizing::new),
+            key_file: self.key_file.filter(|k| !k.trim().is_empty()).map(PathBuf::from),
+        }
+    }
 }
 
 /// What importing an export would do (names, sites, usernames, categories; never passwords), with
@@ -224,16 +254,25 @@ pub async fn password_import_plan(
     path: String,
     category: Option<String>,
     choices: Option<keylo_core::pm_import::Choices>,
+    keepass: Option<KeePassUnlock>,
 ) -> Res<keylo_core::pm_import::PasswordImport> {
     ensure(&window, &state, "Keylo: check the import against your vault", true).await?;
     let choices = choices.unwrap_or_default();
-    tauri::async_runtime::spawn_blocking(move || keylo_core::pm_import::plan_with(Path::new(&path), category.as_deref(), &choices, &SecretStore::default()))
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = Path::new(&path);
+        let store = SecretStore::default();
+        match keepass {
+            Some(unlock) if keylo_core::pm_import::needs_key(path) => keylo_core::pm_import::plan_keepass_with(path, &unlock.key(), category.as_deref(), &choices, &store),
+            _ => keylo_core::pm_import::plan_with(path, category.as_deref(), &choices, &store),
+        }
+    })
         .await
         .map_err(|e| e.to_string())?
         .map_err(err)
 }
 
-/// Imports an export; with `delete_file`, removes it afterwards (it holds every password in plain text).
+/// Imports an export; with `delete_file`, removes it afterwards (it holds every password in plain
+/// text). A KeePass database is never deleted: it's encrypted, and it may be the only copy.
 #[tauri::command]
 pub async fn password_import(
     window: WebviewWindow,
@@ -242,13 +281,20 @@ pub async fn password_import(
     category: Option<String>,
     choices: Option<keylo_core::pm_import::Choices>,
     delete_file: bool,
+    keepass: Option<KeePassUnlock>,
 ) -> Res<keylo_core::pm_import::PasswordImport> {
     ensure(&window, &state, "Keylo: import passwords", true).await?;
     tauri::async_runtime::spawn_blocking(move || {
         let path = PathBuf::from(path);
         let choices = choices.unwrap_or_default();
-        let result = keylo_core::pm_import::import_with(&path, category.as_deref(), &choices, &SecretStore::default()).map_err(err)?;
-        if delete_file && result.imported > 0 {
+        let store = SecretStore::default();
+        let is_keepass = keylo_core::pm_import::needs_key(&path);
+        let result = match keepass {
+            Some(unlock) if is_keepass => keylo_core::pm_import::import_keepass_with(&path, &unlock.key(), category.as_deref(), &choices, &store),
+            _ => keylo_core::pm_import::import_with(&path, category.as_deref(), &choices, &store),
+        }
+        .map_err(err)?;
+        if delete_file && !is_keepass && result.imported > 0 {
             std::fs::remove_file(&path).map_err(|e| format!("Imported, but couldn't delete {}: {e}", path.display()))?;
         }
         Ok(result)

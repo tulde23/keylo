@@ -36,7 +36,7 @@ Keylo checks these in order. The first one that applies decides.
 
 1. **A folder.** Open a folder and choose **Keylo app only**. Every secret in it and its subfolders
    is app only, whatever the secret says. Use this for a folder like `personal/` or `finance/`.
-2. **A secret.** In a secret's details, choose **Keylo app only** or **Agents can use**. This
+2. **A secret.** On a secret's **Rules** tab, choose **Keylo app only** or **Agents and command line**. This
    overrides its type, either way. On your phone, open the secret and turn **Keylo app only** on or
    off under **Who can use it**.
 3. **A type.** In **Settings → Secret types**, turn **App only** on or off for a type. It applies to
@@ -88,7 +88,7 @@ Moving a secret out of an app-only folder asks too.
 
 ## Why it's safe
 
-The setting is part of each secret's [signed policy](/docs/security/signed-policy/), like its egress
+The setting is part of each secret's [signed policy](/docs/security/signed-policy/), like its site
 and command rules. A program running as you can't quietly make a secret reachable by editing Keylo's
 files. If a secret's signed rules don't check out, Keylo treats it as app only.
 

@@ -1,0 +1,10 @@
+---
+// Starlight's <head>, plus preloads for the two fonts the first screen needs (body text and
+// headings), so text doesn't shift when they arrive. Same files as the @font-face rules use.
+import Default from '@astrojs/starlight/components/Head.astro';
+import inter400 from '@fontsource/inter/files/inter-latin-400-normal.woff2?url';
+import grotesk700 from '@fontsource/space-grotesk/files/space-grotesk-latin-700-normal.woff2?url';
+---
+<link rel="preload" href={inter400} as="font" type="font/woff2" crossorigin />
+<link rel="preload" href={grotesk700} as="font" type="font/woff2" crossorigin />
+<Default />

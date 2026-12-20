@@ -30,7 +30,7 @@ const VERBS: Record<string, string> = {
   'headless-add': 'Added to the headless set', 'headless-remove': 'Removed from the headless set', 'headless-target': 'Headless vault moved to',
 };
 
-interface Entry {
+export interface Entry {
   e: ActivityEntry;
   t: number;
   change: boolean;
@@ -44,7 +44,7 @@ interface Entry {
 }
 
 /** Splits the core's one-line description ("get (2): a, b [field] — via (key) · agent"). */
-function parse(e: ActivityEntry): Entry {
+export function parse(e: ActivityEntry): Entry {
   let head = e.text;
   let actor = '';
   let agent: string | undefined;
@@ -61,7 +61,8 @@ function parse(e: ActivityEntry): Entry {
   let fields: string[] = [];
   const f = head.match(/ \[([^\]]*)\]$/);
   if (f) {
-    fields = f[1].split(', ').filter(Boolean);
+    // Keylo's own bookkeeping fields (_fields_hash…) aren't anything you changed.
+    fields = f[1].split(', ').filter((x) => x && !x.startsWith('_'));
     head = head.slice(0, f.index);
   }
   const colon = head.indexOf(': ');
@@ -81,11 +82,11 @@ function parse(e: ActivityEntry): Entry {
 }
 
 /** You, on this device or another: the app, the phone, the command line as you. */
-const isYou = (actor: string) => /^(you|phone|app|cli)\b/i.test(actor);
+export const isYou = (actor: string) => /^(you|phone|app|cli)\b/i.test(actor);
 /** What the row calls who did it: this phone or tablet's own actions are "you", as on the desktop. */
-const actorName = (actor: string) => (/^phone$/i.test(actor) ? 'you' : actor);
+export const actorName = (actor: string) => (/^phone$/i.test(actor) ? 'you' : actor);
 /** "folder work" (a folder the change touched) shows as "work/", as on the desktop. */
-const folderOf = (s: string) => (s.startsWith('folder ') ? `${s.slice(7)}/` : undefined);
+export const folderOf = (s: string) => (s.startsWith('folder ') ? `${s.slice(7)}/` : undefined);
 
 function dayLabel(t: number): string {
   const d = new Date(t);

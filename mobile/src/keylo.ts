@@ -7,6 +7,7 @@ import { AppState, Linking, Platform } from 'react-native';
 import { KeyError, KeyloError, KeyloError_Tags, Vault, VaultProblem, type PlatformKeys } from 'keylo-rn';
 
 import KeyloKeys from '../modules/keylo-keys';
+import { deviceWords, preloadDeviceWords } from './deviceWords';
 
 // --- base64 <-> ArrayBuffer (Hermes has atob/btoa)
 
@@ -70,15 +71,24 @@ export function hasScreenLock(): boolean {
   return KeyloKeys.isDeviceSecure();
 }
 
-/** Where to set one, in words: the system's Settings, not Keylo's (which is behind the lock). */
-export const SCREEN_LOCK_HELP =
-  Platform.OS === 'ios'
-    ? `Keylo keeps its key behind your ${Platform.isPad ? 'iPad' : 'iPhone'}'s passcode. Set one in the Settings app → Face ID & Passcode, then come back.`
-    : "Keylo keeps its key behind your phone's screen lock. Set a PIN, pattern or password in Android's Settings, then come back.";
+/**
+ * Where to set one, in words: the system's Settings, not Keylo's (which is behind the lock). Names
+ * the device (iPhone, iPad, phone, tablet) and, on iOS, the settings screen its biometrics put the
+ * passcode on (Face ID & Passcode, Touch ID & Passcode).
+ */
+export function screenLockHelp(): string {
+  const w = deviceWords();
+  return Platform.OS === 'ios'
+    ? `Keylo keeps its key behind your ${w.device}'s passcode. Set one in the Settings app → ${w.passcodeSettings}, then come back.`
+    : `Keylo keeps its key behind your ${w.device}'s screen lock. Set a PIN, pattern or password in Android's Settings, then come back.`;
+}
+// Read the biometric kind early, so the words above are right by the time they're shown.
+void preloadDeviceWords().catch(() => {});
+
 
 /**
  * Opens the system screen to set a screen lock (Android; true when it opened). iOS offers no
- * public link to its passcode settings, so it has no button: SCREEN_LOCK_HELP says where.
+ * public link to its passcode settings, so it has no button: screenLockHelp() says where.
  */
 export async function openScreenLockSettings(): Promise<boolean> {
   if (Platform.OS !== 'android') return false;
@@ -106,7 +116,7 @@ export function biometricsOnly(): boolean {
  */
 export async function authenticate(reason: string, strict?: boolean): Promise<AuthResult> {
   if (!hasScreenLock()) {
-    return { ok: false, canceled: false, message: SCREEN_LOCK_HELP, needsScreenLock: true };
+    return { ok: false, canceled: false, message: screenLockHelp(), needsScreenLock: true };
   }
   const onlyBiometrics = strict ?? biometricsOnly();
   if (Platform.OS === 'ios') {
@@ -206,9 +216,9 @@ export function whenActive(): Promise<void> {
 function describeAuthError(code: string, onlyBiometrics: boolean): string {
   switch (code) {
     case 'not_enrolled':
-      return onlyBiometrics ? NO_BIOMETRICS : SCREEN_LOCK_HELP;
+      return onlyBiometrics ? noBiometrics() : screenLockHelp();
     case 'passcode_not_set':
-      return SCREEN_LOCK_HELP;
+      return screenLockHelp();
     case 'lockout':
       return 'Too many attempts. Try again later.';
     default:
@@ -216,10 +226,10 @@ function describeAuthError(code: string, onlyBiometrics: boolean): string {
   }
 }
 
-const NO_BIOMETRICS =
+const noBiometrics = (): string =>
   Platform.OS === 'ios'
-    ? 'Set up Face ID or Touch ID in the Settings app first.'
-    : 'Add a fingerprint or face in Android’s Settings first. Keylo needs one your phone rates as strong (Class 3).';
+    ? `Set up ${deviceWords().biometric} in the Settings app first.`
+    : `Add a fingerprint or face in Android’s Settings first. It has to be one your ${deviceWords().device} counts as strong.`;
 
 /**
  * Whether Require biometrics can be turned on: a fingerprint or face is set up, of the strong kind
@@ -229,10 +239,10 @@ export async function biometricsProblem(): Promise<string | undefined> {
   if (Platform.OS === 'android' && Number(Platform.Version) < 30) return 'Requiring biometrics needs Android 11 or later.';
   if (!KeyloKeys.prepareKey) return 'Update Keylo to use this.';
   const [hardware, level] = await Promise.all([LocalAuthentication.hasHardwareAsync(), LocalAuthentication.getEnrolledLevelAsync()]);
-  if (!hardware) return Platform.OS === 'ios' ? 'This device has no Face ID or Touch ID.' : 'This phone has no fingerprint or face unlock.';
+  if (!hardware) return Platform.OS === 'ios' ? 'This device has no Face ID or Touch ID.' : `This ${deviceWords().device} has no fingerprint or face unlock.`;
   // iOS reports Face ID / Touch ID as "biometric" (BIOMETRIC_WEAK's value); both are strong there.
   const enough = Platform.OS === 'ios' ? LocalAuthentication.SecurityLevel.BIOMETRIC_WEAK : LocalAuthentication.SecurityLevel.BIOMETRIC_STRONG;
-  if (level < enough) return NO_BIOMETRICS;
+  if (level < enough) return noBiometrics();
   return undefined;
 }
 
@@ -246,7 +256,7 @@ export async function setRequireBiometrics(on: boolean): Promise<AuthResult> {
     const problem = await biometricsProblem();
     if (problem) return { ok: false, canceled: false, message: problem };
   }
-  const auth = await authenticate(on ? 'Require your fingerprint or face for Keylo' : 'Let your passcode open Keylo too', true);
+  const auth = await authenticate(on ? 'Require your fingerprint or face for Keylo' : Platform.OS === 'ios' ? 'Let your passcode open Keylo too' : 'Let your screen lock open Keylo too', true);
   if (!auth.ok) return auth;
   let prepared = false;
   try {
@@ -331,6 +341,20 @@ export function errorText(e: unknown): string {
     return (err as unknown as { inner: { message: string } }).inner.message;
   }
   return (e as Error)?.message ?? String(e);
+}
+
+/**
+ * Words for a failed "Choose an app" import, or undefined to say nothing. Backing out of Android's
+ * app list (or the other app) comes back as a cancellation or an "unknown" error with no reason:
+ * both are a change of mind, not a fault. Everything else is a plain sentence, never the exception.
+ */
+export function importFromAppErrorText(e: unknown): string | undefined {
+  const raw = String((e as Error)?.message ?? e);
+  if (/Cancel|UnknownError/i.test(raw)) return undefined;
+  if (raw.includes('NoExportOption')) {
+    return 'No app on this device can share its passwords with Keylo yet. Export them to a file from your old password manager, then choose the file below.';
+  }
+  return "Keylo couldn't bring in the logins from that app. Try again, or export them to a file and choose the file below.";
 }
 
 export function isLockedError(e: unknown): boolean {

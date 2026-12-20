@@ -12,7 +12,11 @@
 //!   [`TIMEOUT`];
 //! - reads a bounded amount: [`MAX_PAGE`] of a site's HTML, and a capped image size;
 //! - keeps only PNG, ICO, JPEG, GIF or WebP, judged by the bytes themselves. SVG is refused: it can
-//!   carry scripts and outside references, and Keylo has no vetted rasterizer for it.
+//!   carry scripts and outside references, and Keylo has no vetted rasterizer for it;
+//! - and is then redrawn ([`redraw`]): decoded here, in memory-safe Rust, within a pixel limit, and
+//!   drawn again as a fresh [`ICON_SIDE`]-pixel PNG. Only that new PNG goes on, so the app's web
+//!   view never decodes bytes a website chose, and nothing else they carried (other frames,
+//!   metadata, data hidden after the picture) is kept.
 
 use std::io::Read;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -34,6 +38,12 @@ pub const MAX_SITE_ICON: u64 = 1024 * 1024;
 pub const MAX_PASTED_IMAGE: u64 = 5 * 1024 * 1024;
 /// Icon links tried before falling back to /favicon.ico.
 const MAX_CANDIDATES: usize = 3;
+/// Icons are drawn into a transparent square this many pixels on a side.
+pub const ICON_SIDE: u32 = 128;
+/// The widest or tallest picture Keylo will decode; a bigger one is refused before it's unpacked.
+pub const MAX_SIDE: u32 = 4096;
+/// The most memory one picture may take while it's decoded.
+const MAX_DECODE: u64 = 64 * 1024 * 1024;
 
 /// A downloaded image, its type judged from its bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,7 +68,7 @@ pub fn fetch_image(url: &str) -> Result<Image, String> {
     let mut response = get(&agent, &target.uri.to_string()).map_err(|e| format!("Couldn't download it: {e}"))?.1;
     let bytes = read_capped(&mut response, MAX_PASTED_IMAGE)
         .map_err(|_| format!("That image is too large (the most is {} MB).", MAX_PASTED_IMAGE / 1024 / 1024))?;
-    sniff(bytes)
+    redraw(&sniff(bytes)?)
 }
 
 /// The website's own icon for `site` (a URL or a bare host name; only its host is used, and Keylo
@@ -104,7 +114,9 @@ fn fetch_icon(agent: &ureq::Agent, url: &str) -> Result<Image, String> {
     let (_, mut response) = get(agent, url)?;
     let bytes = read_capped(&mut response, MAX_SITE_ICON)?;
     let image = sniff(bytes)?;
-    Ok(if image.mime == "image/x-icon" { best_ico_entry(&image.bytes).unwrap_or(image) } else { image })
+    let image = if image.mime == "image/x-icon" { best_ico_entry(&image.bytes).unwrap_or(image) } else { image };
+    // A picture that won't decode cleanly counts as missing, so the next candidate is tried.
+    redraw(&image)
 }
 
 /// The host of a website field: "https://Example.com/login" or "example.com" → "example.com".
@@ -297,6 +309,46 @@ pub fn sniff(bytes: Vec<u8>) -> Result<Image, String> {
     Ok(Image { mime, bytes })
 }
 
+/// Decodes a downloaded picture (its type already judged by [`sniff`]) and draws it again, fitted
+/// into a transparent [`ICON_SIDE`] square (aspect kept, centred, at most 2× enlarged), as a new PNG.
+/// Pictures over [`MAX_SIDE`] pixels a side, or that would take over [`MAX_DECODE`] to unpack (a
+/// "decompression bomb"), are refused before they're decoded. Only the first frame of an
+/// animation is kept.
+pub fn redraw(picture: &Image) -> Result<Image, String> {
+    use image::{imageops, ImageFormat, ImageReader, Limits};
+    let unreadable = || "That picture couldn't be read.".to_string();
+    let format = match picture.mime {
+        "image/png" => ImageFormat::Png,
+        "image/jpeg" => ImageFormat::Jpeg,
+        "image/gif" => ImageFormat::Gif,
+        "image/webp" => ImageFormat::WebP,
+        "image/x-icon" => ImageFormat::Ico,
+        _ => return Err(unreadable()),
+    };
+    let mut reader = ImageReader::with_format(std::io::Cursor::new(&picture.bytes), format);
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(MAX_SIDE);
+    limits.max_image_height = Some(MAX_SIDE);
+    limits.max_alloc = Some(MAX_DECODE);
+    reader.limits(limits);
+    let decoded = reader.decode().map_err(|_| unreadable())?.into_rgba8();
+    let (w, h) = decoded.dimensions();
+    if w == 0 || h == 0 {
+        return Err(unreadable());
+    }
+    let side = ICON_SIDE as f32;
+    let scale = (side / w as f32).min(side / h as f32).min(2.0);
+    let (nw, nh) = (((w as f32 * scale).round() as u32).clamp(1, ICON_SIDE), ((h as f32 * scale).round() as u32).clamp(1, ICON_SIDE));
+    let resized = imageops::resize(&decoded, nw, nh, imageops::FilterType::Lanczos3);
+    let mut canvas = image::RgbaImage::new(ICON_SIDE, ICON_SIDE);
+    imageops::overlay(&mut canvas, &resized, ((ICON_SIDE - nw) / 2) as i64, ((ICON_SIDE - nh) / 2) as i64);
+    let mut out = Vec::new();
+    image::DynamicImage::ImageRgba8(canvas)
+        .write_to(&mut std::io::Cursor::new(&mut out), ImageFormat::Png)
+        .map_err(|_| unreadable())?;
+    Ok(Image { mime: "image/png", bytes: out })
+}
+
 /// From an ICO file, the largest picture: as a PNG when it's stored as one, otherwise as an ICO
 /// holding just that picture (which the app's web view decodes). None if the file is malformed.
 pub fn best_ico_entry(ico: &[u8]) -> Option<Image> {
@@ -467,6 +519,43 @@ pub fn resolve(base: &str, href: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn png_of(w: u32, h: u32) -> Vec<u8> {
+        let mut out = Vec::new();
+        image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(w, h, image::Rgba([200, 30, 30, 255])))
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        out
+    }
+
+    #[test]
+    fn redraws_a_picture_as_a_fresh_square_png() {
+        // A wide picture with junk hidden after its end: it comes back as a new 128×128 PNG, centred,
+        // and the junk is gone.
+        let mut bytes = png_of(64, 32);
+        bytes.extend_from_slice(b"<script>alert(1)</script>");
+        let out = redraw(&sniff(bytes).unwrap()).unwrap();
+        assert_eq!(out.mime, "image/png");
+        assert!(!out.bytes.windows(8).any(|w| w == b"<script>"));
+        let back = image::load_from_memory(&out.bytes).unwrap().into_rgba8();
+        assert_eq!(back.dimensions(), (ICON_SIDE, ICON_SIDE));
+        assert_eq!(back.get_pixel(64, 64)[3], 255, "the picture fills the middle");
+        assert_eq!(back.get_pixel(64, 2)[3], 0, "letterboxed with transparency");
+    }
+
+    #[test]
+    fn refuses_pictures_too_big_to_unpack() {
+        assert!(redraw(&sniff(png_of(MAX_SIDE + 1, 1)).unwrap()).is_err());
+        assert!(redraw(&sniff(png_of(MAX_SIDE, 1)).unwrap()).is_ok());
+    }
+
+    #[test]
+    fn refuses_a_picture_that_only_starts_right() {
+        let mut bytes = png_of(8, 8);
+        bytes.truncate(40);
+        assert!(redraw(&sniff(bytes).unwrap()).is_err());
+    }
+
 
     #[test]
     fn finds_icon_links_best_first() {

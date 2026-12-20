@@ -5,7 +5,10 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { ItemStyle, SecretSummary } from 'keylo-rn';
 import React, { useEffect, useMemo, useState } from 'react';
-import { BackHandler, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+
+import { useBack } from '../back';
+import { useDeviceWords } from '../deviceWords';
 
 import { showAlert } from '../Dialog';
 import FolderSheet, { type FolderRow } from '../FolderSheet';
@@ -58,16 +61,15 @@ export default function FoldersScreen() {
   useEffect(() => {
     if (askedOpen) setOpenSecret(askedOpen);
   }, [askedOpen]);
-  // Android's Back closes an open panel before it leaves the page.
-  useEffect(() => {
-    if (!openSecret && !editing) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (openSecret) setOpenSecret(undefined);
-      else setEditing(undefined);
-      return true;
-    });
-    return () => sub.remove();
-  }, [openSecret, editing]);
+  const words = useDeviceWords();
+  // Android's Back closes an open panel, then goes up a folder, before it leaves the page.
+  useBack(() => {
+    if (openSecret) setOpenSecret(undefined);
+    else if (editing) setEditing(undefined);
+    else if (current) setCurrent(parentOf(current));
+    else return false;
+    return true;
+  });
 
   const fail = (e: unknown, title = 'Keylo') => {
     if (isLockedError(e)) session.lock();
@@ -192,7 +194,7 @@ export default function FoldersScreen() {
       ]);
       return;
     }
-    showAlert(`Delete ${leaf(path)}?`, `It holds ${what}.\n\nKeep what's inside: they move up to ${up}.\nDelete everything: they're deleted on all your devices. This can't be undone, so Keylo asks for ${Platform.OS === 'ios' ? 'Face ID or Touch ID' : 'your fingerprint or face'}.`, [
+    showAlert(`Delete ${leaf(path)}?`, `It holds ${what}.\n\nKeep what's inside: they move up to ${up}.\nDelete everything: they're deleted on all your devices. This can't be undone, so Keylo asks for ${words.biometric}.`, [
       { text: 'Cancel', style: 'cancel' },
       { text: "Keep what's inside", onPress: () => void withRules(path, `Delete ${leaf(path)} and keep what's inside`, () => { getVault().deleteFolder(path, false); after(); }) },
       { text: 'Delete everything', style: 'destructive', onPress: () => void withRules(path, `Delete ${leaf(path)} and everything in it`, () => { getVault().deleteFolder(path, true); after(); }, true) },
@@ -202,20 +204,20 @@ export default function FoldersScreen() {
   const crumbs = current ? current.split('/').map((seg, i, all) => ({ seg, path: all.slice(0, i + 1).join('/') })) : [];
   const actions = (
     <>
-      {current && <TextButton title="Edit folder" icon="edit" onPress={() => setEditing(current)} testID="folders-edit" />}
+      {current && <TextButton title="Folder settings" icon="edit" onPress={() => setEditing(current)} testID="folders-edit" />}
       <TextButton title={current ? 'Add a sub-folder' : 'New folder'} icon="add" primary onPress={newFolder} testID="folders-new" />
     </>
   );
   const content = (
     <ScrollView style={{ flex: 1, backgroundColor: 'transparent' }} contentContainerStyle={styles.content} contentInsetAdjustmentBehavior="automatic">
       <View style={styles.crumbs}>
-        <Pressable accessibilityRole="button" onPress={() => setCurrent(undefined)} hitSlop={6}>
+        <Pressable accessibilityRole="button" onPress={() => setCurrent(undefined)} style={styles.crumb}>
           <Text style={{ color: current ? t.accent : t.text, fontSize: 14, fontWeight: '600' }}>All folders</Text>
         </Pressable>
         {crumbs.map((c) => (
           <React.Fragment key={c.path}>
             <Icon name="chevronRight" size={14} color={t.muted} />
-            <Pressable accessibilityRole="button" onPress={() => setCurrent(c.path)} hitSlop={6}>
+            <Pressable accessibilityRole="button" onPress={() => setCurrent(c.path)} style={styles.crumb}>
               <Text style={{ color: c.path === current ? t.text : t.accent, fontSize: 14, fontWeight: '600' }}>{c.seg}</Text>
             </Pressable>
           </React.Fragment>
@@ -241,15 +243,16 @@ export default function FoldersScreen() {
             const subs = paths.filter((x) => parentOf(x)?.toLowerCase() === p.toLowerCase()).length;
             return (
               <View key={p} style={[styles.row, { borderTopColor: t.border, borderTopWidth: i ? StyleSheet.hairlineWidth : 0 }]}>
-                <Pressable accessibilityRole="link" accessibilityLabel={`Open ${leaf(p)}`} testID={`folder-${p}`} onPress={() => setCurrent(p)}
+                <Pressable accessibilityRole="button" accessibilityLabel={`Open ${leaf(p)}`} testID={`folder-${p}`} onPress={() => setCurrent(p)}
                   style={({ pressed }) => [styles.rowMain, { opacity: pressed ? 0.6 : 1 }]}>
                   <FolderChip look={looks.get(p.toLowerCase())} size={32} />
                   <View style={{ flex: 1 }}>
-                    <Text style={{ color: t.accent, fontSize: 16, fontWeight: '600' }} numberOfLines={1}>{leaf(p)}</Text>
+                    <Text style={{ color: t.text, fontSize: 16, fontWeight: '600' }} numberOfLines={1}>{leaf(p)}</Text>
                     <Text style={{ color: t.muted, fontSize: 13 }}>{[n === 1 ? '1 secret' : `${n} secrets`, subs ? (subs === 1 ? '1 subfolder' : `${subs} subfolders`) : undefined].filter(Boolean).join('  ·  ')}</Text>
                   </View>
+                  <Icon name="chevronRight" size={18} color={t.muted} />
                 </Pressable>
-                <IconButton name="chevronRight" label={`Edit ${leaf(p)}`} onPress={() => setEditing(p)} color={t.muted} testID={`folder-edit-${p}`} />
+                <IconButton name="edit" size={18} label={`Folder settings for ${leaf(p)}`} onPress={() => setEditing(p)} color={t.muted} testID={`folder-edit-${p}`} />
               </View>
             );
           })}
@@ -330,7 +333,7 @@ function NameSheet({ naming, onClose }: { naming?: { title: string; value: strin
           {value.trim() !== '' && problem && <Text style={{ color: t.danger, fontSize: 13 }}>{problem}</Text>}
           <View style={styles.sheetButtons}>
             <TextButton title="Cancel" onPress={onClose} />
-            <TextButton title="Save" primary onPress={save} testID="folder-name-save" />
+            <TextButton title="Save" primary onPress={save} disabled={!!problem} testID="folder-name-save" />
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -340,13 +343,14 @@ function NameSheet({ naming, onClose }: { naming?: { title: string; value: strin
 
 const styles = StyleSheet.create({
   content: { padding: 20, gap: 16, paddingBottom: 48, maxWidth: 820, width: '100%', alignSelf: 'center' },
-  crumbs: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
+  crumbs: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 2 },
+  crumb: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   mark: { width: 48, height: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   toolbar: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   card: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, minHeight: 58 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingLeft: 14, paddingRight: 4, minHeight: 58 },
   backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(6,6,10,0.42)' },
   slideOver: { position: 'absolute', top: 0, right: 0, bottom: 0, width: '60%', maxWidth: 720, borderLeftWidth: StyleSheet.hairlineWidth, elevation: 12, shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 24, shadowOffset: { width: -8, height: 0 } },
   rowMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 58 },

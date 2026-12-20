@@ -1,15 +1,15 @@
 /**
  * Settings → Security profile on a tablet, laid out as the desktop's (SecurityProfileSection): the
  * level with a large shield, the four levels side by side, Custom with the way back to the closest
- * level, a table of what the level sets here, then where to keep 2FA codes.
+ * level, a table of what the level sets here, then where to keep one-time codes.
  */
 import type { MobileSettings } from 'keylo-rn';
 import React from 'react';
-import { Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { CUSTOM_COLOR, LEVELS, Shield, type Level } from './profile';
 import { useTheme } from './theme';
-import { TextButton } from './ui';
+import { TextButton, ThemedSwitch } from './ui';
 
 /** How a device opens Keylo with biometrics only, in its own words. */
 const BIOMETRIC = Platform.OS === 'ios' ? 'Face ID or Touch ID' : 'your fingerprint or face';
@@ -19,7 +19,7 @@ const WORDS: Record<Level, { short: string; blurb: string }> = {
   relaxed: { short: 'Asks least', blurb: 'Asks the least. For a device only you use.' },
   balanced: { short: "Keylo's defaults", blurb: "Keylo's defaults. Good for most people." },
   careful: { short: 'Asks more', blurb: `Locks at once, and only ${BIOMETRIC} opens Keylo.` },
-  paranoid: { short: 'Asks every time', blurb: 'The strictest. Also keeps 2FA codes apart from passwords.' },
+  paranoid: { short: 'Asks every time', blurb: 'The strictest. Also keeps one-time codes apart from passwords.' },
 };
 
 type Values = { lockAfterSeconds: number; clipboardClearSeconds: number; biometricsOnly: boolean; keepCodesSeparate: boolean };
@@ -32,7 +32,7 @@ function rows(v: Values): { key: string; label: string; value: string }[] {
     { key: 'lock', label: 'Lock Keylo', value: v.lockAfterSeconds === 0 ? 'As soon as you leave it' : `After ${time(v.lockAfterSeconds)} away` },
     { key: 'clip', label: 'Clear copied values', value: `After ${time(v.clipboardClearSeconds)}` },
     { key: 'unlock', label: 'Unlock with', value: v.biometricsOnly ? `${face} only` : `${face}, or your ${Platform.OS === 'ios' ? 'passcode' : 'screen lock'}` },
-    { key: 'codes', label: 'Keep 2FA codes separate', value: v.keepCodesSeparate ? 'On' : 'Off' },
+    { key: 'codes', label: 'Keep one-time codes separate', value: v.keepCodesSeparate ? 'On' : 'Off' },
   ];
 }
 
@@ -126,8 +126,8 @@ export function ProfileCard({ settings, biometricsOnly, level, onChoose, onToggl
         </View>
       </View>
 
-      <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border, gap: 10 }]} accessibilityLabel="Where to keep 2FA codes">
-        <Text style={{ color: t.text, fontSize: 17, fontWeight: '600' }}>Where to keep 2FA codes</Text>
+      <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border, gap: 10 }]} accessibilityLabel="Where to keep one-time codes">
+        <Text style={{ color: t.text, fontSize: 17, fontWeight: '600' }}>Where to keep one-time codes</Text>
         <Text style={{ color: t.muted, fontSize: 14, lineHeight: 20 }}>
           Keylo can keep a login's one-time code next to its password. That's handy, but anyone who gets into Keylo then has
           both. For your email, bank and other key accounts, a passkey or a separate authenticator app is safer. Check
@@ -135,15 +135,15 @@ export function ProfileCard({ settings, biometricsOnly, level, onChoose, onToggl
         </Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <View style={{ flex: 1 }}>
-            <Text style={{ color: t.text, fontSize: 15, fontWeight: '600' }}>Keep 2FA codes separate</Text>
+            <Text style={{ color: t.text, fontSize: 15, fontWeight: '600' }}>Keep one-time codes separate</Text>
             <Text style={{ color: t.muted, fontSize: 13 }}>
               {current.keepCodesSeparate
                 ? "Keylo won't save a one-time code in a login that has a password, anywhere. Codes you already saved stay."
                 : 'Off: you can keep a login\'s code with its password. The Paranoid level turns this on.'}
             </Text>
           </View>
-          <Switch value={current.keepCodesSeparate} onValueChange={onToggleCodes} accessibilityLabel="Keep 2FA codes separate"
-            testID="keep-codes-separate" trackColor={{ true: t.accent, false: t.border }} />
+          <ThemedSwitch value={current.keepCodesSeparate} onValueChange={onToggleCodes} accessibilityLabel="Keep one-time codes separate"
+            testID="keep-codes-separate" />
         </View>
       </View>
     </View>

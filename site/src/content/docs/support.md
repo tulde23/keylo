@@ -1,6 +1,6 @@
 ---
 title: Support
-description: Get help with Keylo, send feedback, report a bug, or report a security problem.
+description: Get help with Keylo, join the iPhone beta, send feedback, report a bug, or report a security problem.
 editUrl: false
 ---
 
@@ -17,7 +17,7 @@ never anything from your vault.
 
 - **Desktop app:** **Settings → About → Send feedback**.
 - **Phone or tablet:** **Settings → About**, under **Send feedback**.
-- **Browser extension:** **Feedback** at the top of Keylo's toolbar menu opens this page.
+- **Browser extension:** click the Keylo button in the toolbar, then **⋯** and **Send feedback**.
 - **Command line:** `keylo feedback` prints the links.
 
 Choose what fits:
@@ -44,9 +44,17 @@ Rather not post in public, or don't have a GitHub account? Write to
 [support@keylo.dev](mailto:support@keylo.dev). **Email us** in the app starts the message with your
 Keylo version and system filled in.
 
+## Join the iPhone and iPad beta
+
+The iPhone and iPad app is in beta, through Apple's **TestFlight** app. To join, email
+[support@keylo.dev](mailto:support@keylo.dev?subject=iPhone%20beta%20invite) with the email address
+of your Apple account. We'll send you an invite. Open it on your iPhone or iPad, choose **Accept**,
+then **Install**. More in [The mobile app](/docs/mobile-app/#get-the-app).
+
 ## Rate Keylo
 
-If Keylo works well for you, a rating in Google Play or the App Store helps other people find it.
+If Keylo works well for you, a rating in Google Play helps other people find it. So will one in the
+App Store, once the iPhone app is out of beta.
 Now and then, after you save a secret or finish an import, the phone app may show the store's
 rating prompt. It asks at most once every four months, and never in your first week. The store
 decides whether it shows, and Keylo doesn't learn what you rated. On Android, **Settings → About →

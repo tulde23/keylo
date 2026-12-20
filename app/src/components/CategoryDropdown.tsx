@@ -5,11 +5,22 @@ import { leaf, segments } from "../categoryTree";
 import { IconTile } from "./ui";
 
 type Row =
-  | { kind: "category"; name: string; icon: string | null; color: string | null; count: number | null; depth: number }
+  | { kind: "category"; name: string; icon: string | null; color: string | null; count: number | null; depth: number; isNew?: boolean }
   | { kind: "create"; name: string }
   | { kind: "none" };
 
 const same = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" }) === 0;
+/** Tree order: a folder, then its subfolders, then its next sibling ("Work", "Work/Cloud", "Workshop"). */
+const byPath = (a: string, b: string) => {
+  const x = segments(a), y = segments(b);
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    const c = x[i].localeCompare(y[i], undefined, { sensitivity: "base", numeric: true });
+    if (c) return c;
+  }
+  return x.length - y.length;
+};
+/** "Work/Cloud/AWS" → "Work / Cloud", for "in …" beside a folder's name. */
+const parentOf = (path: string) => segments(path).slice(0, -1).join(" / ");
 
 /**
  * Pick one category, or type a new one: a button with the category's icon, opening a list you can
@@ -38,13 +49,17 @@ export default function CategoryDropdown({ value, onChange, categories, noneLabe
 
   const rows = useMemo<Row[]>(() => {
     const q = query.trim();
-    const all: Row[] = categories
-      .filter((c) => !q || c.name.toLowerCase().includes(q.toLowerCase()))
-      .map((c) => ({ kind: "category" as const, name: c.name, icon: c.icon, color: c.color, count: c.count, depth: segments(c.name).length }));
-    // One typed in this form but not saved yet is still listed (and chosen).
-    if (value && !chosen && (!q || value.toLowerCase().includes(q.toLowerCase()))) {
-      all.unshift({ kind: "category", name: value, icon: null, color: null, count: null, depth: segments(value).length });
-    }
+    // One made in this form but not saved yet is listed (and chosen) in its place in the tree, marked
+    // New; so are any folders on its path that don't exist yet ("Finance/Taxes/2026" under Finance).
+    const pending = value && !chosen
+      ? segments(value).map((_, i, all) => all.slice(0, i + 1).join("/")).filter((p) => !categories.some((c) => same(c.name, p)))
+      : [];
+    const all: Row[] = [
+      ...categories.map((c) => ({ kind: "category" as const, name: c.name, icon: c.icon, color: c.color, count: c.count, depth: segments(c.name).length })),
+      ...pending.map((p) => ({ kind: "category" as const, name: p, icon: null, color: null, count: null, depth: segments(p).length, isNew: true })),
+    ]
+      .sort((a, b) => byPath(a.name, b.name))
+      .filter((c) => !q || c.name.toLowerCase().includes(q.toLowerCase()));
     const createPath = subParent ? `${subParent}/${q}` : q;
     if (q && !categories.some((c) => same(c.name, createPath)) && !(value && same(value, createPath))) all.unshift({ kind: "create", name: q });
     all.push({ kind: "none" });
@@ -108,7 +123,9 @@ export default function CategoryDropdown({ value, onChange, categories, noneLabe
         aria-label={`Folder: ${value || noneLabel}`} onClick={() => (open ? setOpen(false) : show())}>
         {value ? <IconTile icon={chosen?.icon ?? null} color={chosen?.color ?? null} size={18} fallback={Folder} />
           : <span className="dropdown-none-icon"><Folder size={14} /></span>}
-        <span className={value ? undefined : "muted"}>{value || noneLabel}</span>
+        <span className={`dropdown-cat-label${value ? "" : " muted"}`}>
+          {value ? <><span className="dropdown-leaf">{leaf(value)}</span>{parentOf(value) && <span className="dropdown-in">in {parentOf(value)}</span>}</> : noneLabel}
+        </span>
         <ChevronDown size={16} className="muted" />
       </button>
       {open && (
@@ -131,15 +148,21 @@ export default function CategoryDropdown({ value, onChange, categories, noneLabe
               const selected = r.kind === "category" ? same(r.name, value) : r.kind === "none" && !value;
               return (
                 <li key={r.kind === "none" ? "\u0000none" : `${r.kind}:${r.name}`} role="option" aria-selected={selected} data-index={n}
-                  className={`type-dropdown-item${n === active ? " active" : ""}${r.kind === "none" ? " none-row" : ""}`}
+                  className={`type-dropdown-item${n === active ? " active" : ""}${r.kind === "none" ? " none-row" : ""}${r.kind === "category" && !query.trim() && r.depth > 1 ? " nested" : ""}`}
+                  // The tree: each level indented one step, with faint guide lines (not while searching,
+                  // when matches are flat and say where they live instead).
+                  style={r.kind === "category" && !query.trim() && r.depth > 1 ? { "--depth": r.depth - 1 } as React.CSSProperties : undefined}
                   title={r.kind === "category" ? r.name : undefined}
                   onMouseEnter={() => setActive(n)} onMouseDown={(e) => { e.preventDefault(); choose(r); }}>
-                  {r.kind === "category" && r.depth > 1 && <span className="dropdown-indent" style={{ width: (r.depth - 1) * 14 }} />}
                   {r.kind === "category" && <IconTile icon={r.icon} color={r.color} size={18} fallback={Folder} />}
                   {r.kind === "create" && <span className="dropdown-none-icon accent"><Plus size={14} /></span>}
                   {r.kind === "none" && <span className="dropdown-none-icon" />}
                   <span className="dropdown-cat-label">
-                    {r.kind === "category" && leaf(r.name)}
+                    {r.kind === "category" && <>
+                      <span className="dropdown-leaf">{leaf(r.name)}</span>
+                      {query.trim() && parentOf(r.name) && <span className="dropdown-in">in {parentOf(r.name)}</span>}
+                      {r.isNew && <span className="dropdown-new">New</span>}
+                    </>}
                     {r.kind === "create" && (subParent
                       ? <>Create <strong>“{r.name}”</strong> under {leaf(subParent)}</>
                       : <>Create <strong>“{r.name}”</strong></>)}

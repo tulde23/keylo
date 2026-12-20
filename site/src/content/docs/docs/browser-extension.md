@@ -106,8 +106,8 @@ A copy you load yourself doesn't update itself. Load the new zip after each rele
 store version when it's out. Each copy is linked on its own.
 
 Keylo sets up each browser it finds when the app starts, so the extension can reach it. If the
-extension says it can't reach Keylo, open the Keylo app once, or run `keylo browser connect`. Then
-restart the browser.
+extension says **Keylo isn't set up in this browser yet**, open the Keylo app once, or run
+`keylo browser connect`. Then restart the browser and choose **Try again**.
 
 ### Firefox
 
@@ -136,6 +136,9 @@ The first time, you link the browser to Keylo. You do this once for each browser
 
 If the codes don't match, choose **Don't link**. Something other than your browser is asking.
 
+The code works for 5 minutes. Choose **Cancel** in the extension to stop waiting. If the code
+expires, choose **Try again** for a new one.
+
 Keylo keeps a list of linked browsers in **Settings → Browser**, with when each was last used. Choose
 **Unlink** to cut one off. It has to be linked again before it can fill anything.
 
@@ -147,28 +150,36 @@ lately**: unlink it if that browser no longer has the extension.
 ## The Keylo popover
 
 On a sign-in page, the Keylo mark (the Keylo logo) sits inside the username or password field. Click it, or press
-`↓` in the field, and Keylo's popover opens right under it. The mark shows even when the Keylo app isn't running, or
-this browser isn't linked yet: clicking it starts Keylo, or offers **Link this browser**.
+`↓` in the field, and Keylo's popover opens right under it. The mark shows even when the Keylo app isn't open, or
+this browser isn't linked yet: clicking it starts Keylo, or offers **Link this browser**. A small dot on
+the mark means Keylo isn't open, isn't linked yet, or is locked.
+
+The mark stays out of the site's way. It moves aside for the site's own buttons in the field (like
+**Show**), sits on the left in right-to-left languages, and hides when the field scrolls out of view.
+A field too small to hold it gets the mark just outside, while you're in the field. On a site with
+no saved login, the mark shows faintly while you're in the field, so you can still search.
 
 - **The site, checked.** The green pill at the top names the site Keylo checked. Only logins saved
   for that site are listed, so a lookalike page shows none.
 - **Best match first.** The login you used last on this site is at the top and highlighted. A
-  **Code** tag means Keylo fills the one-time code too.
+  **2FA** tag means Keylo fills the one-time code too.
 - **One click fills.** The username, password and code go in together. Keylo may ask for Windows
   Hello, Touch ID or your system password first, as the app does. While it waits, the popover says
   **Confirm with Windows Hello in Keylo…**. The prompt is always in Keylo, never on the page.
 - **Keyboard.** `↑` and `↓` choose a login, `Enter` fills it, and `Esc` closes the popover.
 - **Search.** **Search** finds any of your logins by name, username or site. It's the same forgiving
   search as the app: nicknames like `amex` and small typos still find the login (see
-  [Search](/docs/concepts/#search)). A search result is never filled on a page it isn't saved for. You can only copy its username or password. Keylo puts
+  [Search](/docs/concepts/#search)). A search result is never filled on a page it isn't saved for. You can only copy its username or password: click the result or press `Enter` to copy the password, or use the buttons beside it. Keylo puts
   it on the clipboard and clears it after the usual time (30 seconds unless you changed it).
-- **Light and dark** follow your system.
+- **Light and dark** follow your system, in the same colors as the Keylo app.
 
 The popover also tells you when Keylo is locked (**Unlock with Windows Hello**), when this browser
-isn't linked yet (it shows the link code), when there's no login for the site, and when the Keylo
-app isn't running (it starts Keylo for you; **Open Keylo** tries again if it doesn't start).
+isn't linked yet (it shows the link code), when there's no login for the site (with **Search your
+logins**), and when the Keylo app isn't open (it starts Keylo for you; **Open Keylo** tries again if
+it doesn't start). If something else goes wrong, it says what happened, with **Try again**.
 
-The toolbar button opens the same popover for the tab you're on.
+The toolbar button opens the same popover for the tab you're on. On a tab that isn't a website, like
+a new tab, it says so, and you can still search for a login and copy it.
 
 ## Fill a login
 
@@ -176,10 +187,11 @@ On a sign-in page, use any of these:
 
 - **The Keylo mark** in the username or password field opens the popover. Choose a login.
 - **The Keylo button** in the toolbar opens the same list.
-- **Right-click** a field and choose **Keylo: Fill a login**. This works on any field, even one
-  Keylo didn't recognize.
+- **Right-click** a field and choose **Keylo**, then **Fill a login**. This works on any field, even
+  one Keylo didn't recognize.
 - **The shortcut** `Ctrl+Shift+L` (`Cmd+Shift+L` on a Mac) fills the site's login right away when
-  there's only one. If there are several, it opens the list.
+  there's only one. If there are several, it opens the list. If the browser won't open it, a note on
+  the page asks you to click the Keylo button instead.
 
 If the login has a [one-time code](/docs/one-time-codes/), Keylo fills the current code into the
 page's code field too. On a sign-in that asks for the code on its own page, fill again there.
@@ -195,14 +207,15 @@ doesn't always work, so there are four ways to get one, and three of them work o
 1. **In the field.** When Keylo spots a new-password field, the Keylo mark in it opens the
    suggestion. If Keylo isn't sure whether a field is for signing in or signing up, the popover
    offers both.
-2. **Right-click** any field and choose **Keylo: Suggest a password**.
+2. **Right-click** any field and choose **Keylo**, then **Suggest a password**.
 3. **The shortcut** `Ctrl+Shift+G` (`Cmd+Shift+G` on a Mac) opens the suggestion under the field
-   you're in.
+   you're in. If you're not in a field, a note on the page says to click in one first.
 4. **The toolbar button.** Choose **New password**, then **Fill into this field** (the field you last
-   clicked in on the page) or **Copy**. Keylo clears the clipboard after the usual time.
+   clicked in on the page) or **Copy**. If you haven't clicked in a field yet, it offers only
+   **Copy**. Keylo clears the clipboard after the usual time.
 
 The popover shows the password, how strong it is, and a button for another one. **Use this password**
-fills it into the field and into the confirm field next to it.
+fills it into the field and into the confirm field next to it. **Copy** puts it on the clipboard.
 
 Keylo spots a new-password field when:
 
@@ -235,8 +248,9 @@ Keylo. The popover says **Saved to Keylo as a draft**.
   [Save a login after you sign in](#save-a-login-after-you-sign-in)). It moves out of Drafts, with
   the username. Saving the draft shows in **Activity**.
 
-Keylo saves the draft through the app, like any secret you add. If Keylo is locked, it asks you to
-unlock first.
+Keylo saves the draft through the app, like any secret you add. If it can't save the draft, for
+example because Keylo is locked, the popover stays open and says so. Choose **Unlock and save**, or
+**Copy** the password so you don't lose it.
 
 ## Save a login after you sign in
 
@@ -248,8 +262,14 @@ once the page moves on. Its window opens at the top right of the page:
 - **Update** when Keylo's login for this username has another password. The old one stays in the
   login's history.
 - **Keep it** when you used a password Keylo suggested. The draft becomes a login.
-- **Not now** closes it. **Never for this site** stops the offer there. Keylo doesn't offer when it
-  already has the password.
+- **Not now** (or **×**) closes it. **Never for this site** stops the offer there. Choose **Undo**
+  right after if you didn't mean it. Keylo doesn't offer when it already has the password.
+
+The offer doesn't take the focus from the page, so pressing `Enter` on the next page never saves by
+mistake.
+
+To see the sites where you chose **Never**, click the Keylo button in the toolbar, then **⋯**.
+Choose **Remove** next to a site to get the offer there again.
 
 Keylo compares the password with your saved ones inside the app. Saving asks for your identity check
 unless you've used it recently. On a two-step sign-in, Keylo remembers the username from the first
@@ -260,11 +280,17 @@ never offers on a flagged page.
 
 When a site offers to make a passkey, Keylo's window opens at the top right of the page instead of
 the browser's. Choose **Save in Keylo** and confirm with Windows Hello (or your Mac or Linux identity
-check). Keylo saves it in your **Passkeys** folder and syncs it to your other devices, so it works
-on your phone too.
+check). The window says **Saved in Keylo**, then closes. Keylo saves it in your **Passkeys** folder
+and syncs it to your other devices, so it works on your phone too.
+
+If Keylo already has a passkey for that account, the button says **Save a new one**. Saving makes a
+new passkey, and the site may stop accepting the old one.
 
 When a site asks you to sign in with a passkey and Keylo has one for it, the same window lists them.
 Pick one and confirm it's you. A passkey made on your phone works here too.
+
+Choose **×** or **Cancel**, or press `Esc`, to close Keylo's window. The site then shows its other
+ways to sign in.
 
 - **Use another option** opens the browser's own window, for a passkey on this device, a phone or a
   security key. Keylo stays out of the way when it has no passkey for the site, isn't running, or
@@ -290,8 +316,9 @@ suggested passwords and saving after you sign in all work.
   same rule as on any page.
 - **The toolbar button finds the form,** even when it's in a frame. App Store Connect's sign-in is one
   example. If the page has more than one, Keylo picks the one you last clicked in.
-- **Keylo's window opens at the top right of the page,** not inside the frame, so a small frame
-  doesn't squeeze it. Click anywhere else, press Esc or choose **×** to close it.
+- **Keylo's window opens beside the frame,** not inside it, so a small frame doesn't squeeze it.
+  When there's no room beside it, it opens at the top right of the page. Click anywhere else, press
+  Esc or choose **×** to close it.
 - **A frame from the page's own site** (`login.shop.com` inside `shop.com`) fills like the page
   itself.
 - **A frame from another site asks first.** Keylo shows both sites ("This sign-in form is from
@@ -362,13 +389,15 @@ On such a page, the Keylo logo in the field gets a red frame, and the popover sh
 
 Keylo then refuses every password action there: filling a login, copying from search, and filling
 or saving a suggested password. The popover lists the logins it would have offered, greyed and marked
-**Blocked**. If you're sure, choose **Fill anyway…**. The Keylo app opens its own window,
+**Blocked**. If you're sure, choose one, then **Fill “its name” anyway…**. The Keylo app opens its own window,
 **This site may not be who it says it is**, with the real site in large type. **Don't fill** is the
 default. If you choose to go ahead, Keylo asks for your identity check every time, and allows only
 that one action on that one page, for a minute. Both answers show in **Activity**, like **Filled on
 a flagged site (hacker.com, looks like google.com)**.
 
-You can only approve this in the Keylo app, never in the page or the popover alone.
+You can only approve this in the Keylo app, never in the page or the popover alone. On a page where
+it can't be approved at all, like an address that hides its real site, the popover only says Keylo
+won't fill there.
 
 ## What you'll see in Activity
 
@@ -389,7 +418,7 @@ click, like a click in the Keylo app. Agents and the `keylo` command still can't
 | Talk to programs on your computer (`nativeMessaging`) | To reach the Keylo app, through the `keylo` helper (in Safari, through the app extension inside Keylo.app). |
 | Read and change sites (all `https` and `http` pages) | To find sign-in and sign-up fields and show the Keylo mark in them, and to offer Keylo when a site asks for a passkey. It reads no page content beyond the form fields, their labels and the form's buttons and heading, and, when you send a form with a password, its username and password, so Keylo can offer to save them. On plain `http` pages it fills only your own computer, or your network's devices after you approve it in Keylo. |
 | The active tab, and running a script in it (`activeTab`, `scripting`) | To fill the form on the page you're on, when you ask. |
-| Context menus (`contextMenus`) | For **Keylo: Suggest a password** and **Keylo: Fill a login** when you right-click a field. |
+| Context menus (`contextMenus`) | For **Suggest a password** and **Fill a login**, under **Keylo**, when you right-click a field. |
 | Storage (`storage`) | To keep this browser's link token, and the sites where you chose **Never** for saving logins. While Keylo offers to save a login you just sent, it holds it in the browser's memory for up to two minutes; it's gone when you answer, close the tab or quit the browser. |
 
 The extension doesn't send anything anywhere else. It has no servers, no analytics and no network
@@ -422,6 +451,8 @@ access of its own.
 - **Unlink a browser:** **Settings → Browser → Unlink** in the Keylo app.
 - **Ask again about a sign-in frame:** **Settings → Browser → Sign-in frames from other sites**, then
   **Ask again**.
+- **Offer to save on a site again:** click the Keylo button in the toolbar, then **⋯**, and choose
+  **Remove** next to the site.
 - **Stop a browser from starting `keylo`:** **Settings → Browser**, then **Turn off** next to the
   browser. Or run `keylo browser disconnect chrome`. It stays off until you choose **Set up** or run
   `keylo browser connect chrome`.
@@ -431,8 +462,8 @@ See `keylo browser` in the [CLI reference](/docs/reference/cli/).
 
 ## Send feedback
 
-**Feedback** at the top of the toolbar menu opens [Support](/support/#send-feedback): report a
-problem, suggest an idea, ask a question or email us.
+Click the Keylo button in the toolbar, then **⋯** and **Send feedback**. It opens
+[Support](/support/#send-feedback): report a problem, suggest an idea, ask a question or email us.
 
 ## What Keylo can't see
 
@@ -446,6 +477,7 @@ problem, suggest an idea, ask a question or email us.
 This is the first version. It doesn't yet:
 
 - save this site onto another login you pick;
+- fill credit cards. Copy a card's details from the Keylo app;
 - fill logins that live in [another vault](/docs/linked-vaults/);
 - use passkeys inside frames from another origin than the page;
 - connect to Opera or Vivaldi. They can add the extension from the Chrome Web Store, but Keylo doesn't

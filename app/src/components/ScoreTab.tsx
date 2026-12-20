@@ -11,28 +11,11 @@ import { Markdown } from "./SecuritySection";
 import SlidePanel from "./SlidePanel";
 import type { SecurityTab } from "./SecurityView";
 import { useToast } from "./ui";
+import { PLAIN_CHECK, scoreWords } from "../posture";
 
 type SettingsTab = "general" | "about" | "sync" | "headless";
 
-/** A check, in plain words, for "What's protecting you". */
-const PLAIN: Record<string, string> = {
-  "presence-gate": "Identity check before use",
-  "session-window": "Short unlock window",
-  "program-reads": "Programs ask each time",
-  "at-rest": "Sealed on disk",
-  "master-passphrase": "Master passphrase",
-  "access-keys": "Scoped agent keys",
-  "agent-exposure": "Secrets with limits",
-  "ambient-unlock": "No standing unlock",
-  clipboard: "Clipboard clears itself",
-  "audit-log": "Activity history kept",
-  environment: "Clean environment",
-  "prod-guard": "Production asks first",
-  headless: "Headless access",
-  sync: "Approved devices only",
-  "screen-lock": "Screen lock",
-  quantum: "Ready for quantum computers",
-};
+const PLAIN = PLAIN_CHECK;
 
 /** What a "Fix it" button does: a setting changed in place, or the page where it's fixed. */
 type Fix = { text: string; label: string; settings?: Partial<Settings>; settingsTab?: SettingsTab; tab?: SecurityTab };
@@ -164,7 +147,7 @@ export default function ScoreTab({ report, health, checking, onCheck, onTab, run
     <main className="page wide security-page score-page">
       <div className="security-head">
         <h1 className="page-title"><ShieldCheck size={22} /> Score <InfoTip topic="security.score" /></h1>
-        <p className="muted">How safe your vault is, and what to fix first.</p>
+        <p className="muted">How well Keylo is set up, how your passwords hold up, and what to fix first.</p>
       </div>
 
       <section className="score-now" aria-label="Right now">
@@ -198,15 +181,23 @@ export default function ScoreTab({ report, health, checking, onCheck, onTab, run
           {report ? (
             <>
               <div className={`score-ring ${bandClass(report.score)}`}>
-                <svg width="148" height="148" viewBox="0 0 148 148" role="img" aria-label={`Security score ${report.score} out of 100, ${report.band}`}>
+                <svg width="148" height="148" viewBox="0 0 148 148" role="img" aria-label={`Setup score ${report.score} out of 100, ${scoreWords(report.score)}`}>
                   <circle cx="74" cy="74" r="62" className="score-ring-track" />
                   <circle cx="74" cy="74" r="62" className="score-ring-value" strokeDasharray={`${ring} 400`} transform="rotate(-90 74 74)" />
                 </svg>
-                <div className="score-ring-text"><strong>{report.score}</strong><span>{report.band}</span></div>
+                <div className="score-ring-text"><strong>{report.score}</strong><span>{scoreWords(report.score)}</span></div>
               </div>
+              {/* The score is how Keylo is set up. Passwords are checked apart (it reads them, so it asks first). */}
+              <p className={`score-ring-pw${!health ? " unchecked" : passwordFixes.length ? " bad" : " ok"}`}>
+                <KeyRound size={14} aria-hidden />
+                {!health ? "Passwords not checked yet"
+                  : passwordFixes.length ? `Passwords: ${count(passwordFixes.length, "problem")} to fix`
+                  : "Passwords: nothing to fix"}
+              </p>
               <p className="muted score-ring-line">
-                {fixes.length === 0 ? "Nothing urgent. Nice work."
-                  : <>Fix the {fixes.length === 1 ? "one" : fixes.length} below to reach <strong>{Math.min(100, report.score + gain)}</strong>.</>}
+                {fixes.length === 0
+                  ? (health && passwordFixes.length === 0 ? "Nothing urgent. Nice work." : "Your setup has nothing urgent.")
+                  : <>Fix the {fixes.length === 1 ? "setting" : `${fixes.length} settings`} below to reach <strong>{Math.min(100, report.score + gain)}</strong>.</>}
               </p>
             </>
           ) : <p className="muted">Loading…</p>}
@@ -240,7 +231,7 @@ export default function ScoreTab({ report, health, checking, onCheck, onTab, run
             </ul>
           )}
           {!health && (
-            <button className="button small score-check" disabled={checking} onClick={onCheck}><KeyRound size={14} /> {checking ? "Checking…" : "Check passwords too"}</button>
+            <button className="button small score-check" disabled={checking} onClick={onCheck}><KeyRound size={14} /> {checking ? "Checking…" : "Check passwords"}</button>
           )}
         </section>
       </div>
