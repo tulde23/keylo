@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
-  ArrowRight, ChevronDown, ChevronRight, Folder, FolderInput, FolderPlus, FolderTree, Globe, Monitor, MoreHorizontal,
-  Palette, Pencil, Pin, Plus, Search, ShieldCheck, Star, Trash2, X,
+  ArrowRight, Palette, ChevronDown, ChevronRight, Folder, FolderInput, FolderPlus, FolderTree, Globe, Monitor, MoreHorizontal,
+  Pencil, Pin, Plus, Search, ShieldCheck, Star, Trash2, X,
 } from "lucide-react";
 import {
   api, MAX_FOLDER_DESCRIPTION, message, timeAgo, type AppInfo, type CategorySummary, type MovePlan,
@@ -11,9 +11,10 @@ import {
 import type { Run } from "../App";
 import { ruleHosts, sitesOf } from "../iconImages";
 import { ancestors, buildCategoryTree, isUnder, leaf, parentPath, visibleNodes, type CatNode } from "../categoryTree";
-import ContextMenu, { type MenuItem } from "./ContextMenu";
+import ContextMenu, { MenuButton, type MenuItem } from "./ContextMenu";
 import FolderEgress from "./FolderEgress";
 import EmptyVaultArt from "./EmptyVaultArt";
+import DetailDock, { DetailSlideover, useDockable } from "./DetailDock";
 import { describeReferences } from "./MoveDialog";
 import { PAGE_PURPOSE } from "./TopBar";
 import { ColorPicker, IconPicker, IconTile, IconView, IS_MAC, Modal, SecretIcon, shortcut, TabPanel, Tabs, useToast } from "./ui";
@@ -30,7 +31,7 @@ type Drag = { kind: "folder"; path: string } | { kind: "secrets"; names: string[
 type Picker = { kind: "folder"; path: string } | { kind: "secrets"; names: string[] };
 type Renaming = { path: string; draft: string; isNew: boolean };
 type Undo = { label: string; run: () => Promise<unknown> };
-type Tab = "look" | "rules";
+type Tab = "contents" | "rules";
 /** One folder's rule that a held change would change. */
 type HeldRule = { rule: string; now: string; proposed: string };
 type Held = { from: string | null; byFolder: Map<string, { folder: string; rules: HeldRule[] }> };
@@ -48,9 +49,10 @@ const typingIn = (t: EventTarget | null) =>
   t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || (t instanceof HTMLElement && t.isContentEditable);
 
 /**
- * The Folders screen: the folder tree (left), what's in the open folder (middle) and its settings
- * (right: Look, Rules). Create, rename, move and delete happen here, by click, drag or key, and
- * each reversible change offers Undo instead of asking first.
+ * The Folders screen, laid out like the Secrets page: the folders as one centered list, and the folder
+ * you click in a panel (Contents, Look, Rules) beside the list on wide windows, over it on narrow
+ * ones. Create, rename, move and delete happen here, by click, drag or key, and each reversible
+ * change offers Undo instead of asking first.
  */
 export default function FoldersView(props: {
   info: AppInfo;
@@ -88,10 +90,15 @@ export default function FoldersView(props: {
   const [over, setOver] = useState<string | null>(null);
   const [picker, setPicker] = useState<Picker | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>(props.focus?.action === "rules" ? "rules" : "look");
-  // Narrow windows: Look and Rules open over the page instead of squeezing the tree and list.
-  const [panelOpen, setPanelOpen] = useState(props.focus?.action === "rules");
+  const [tab, setTab] = useState<Tab>(props.focus?.action === "rules" ? "rules" : "contents");
+  // The open folder's panel: `sel` is the folder, or "" for the secrets that aren't in one.
+  const [panelOpen, setPanelOpen] = useState(!!props.focus?.path);
+  // The row that has the keyboard (arrow keys move it; Enter opens it).
+  const [cur, setCur] = useState(props.focus?.path ?? "");
+  const dockable = useDockable();
   const [busy, setBusy] = useState(false);
+  // The open folder's Icon and color dialog (its icon in the panel, with the palette badge).
+  const [styling, setStyling] = useState(false);
   const undos = useRef<Undo[]>([]);
   const rowRefs = useRef(new Map<string, HTMLDivElement>());
 
@@ -118,22 +125,30 @@ export default function FoldersView(props: {
     setSel(p ?? "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodes]);
-  useEffect(() => { props.onSelected(sel); setChecked(new Set()); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [sel]);
+  useEffect(() => { setChecked(new Set()); }, [sel]);
+  // The folder you're in, for New in the top bar and the footer: the open one, or none when it's closed.
+  useEffect(() => { props.onSelected(panelOpen ? sel : ""); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [sel, panelOpen]);
 
-  /** Selects a folder and opens the tree down to it. */
+  /** Opens a folder's panel ("" is the secrets that aren't in a folder) and opens the list down to it. */
   const select = useCallback((path: string) => {
-    setSel(path);
+    setSel((was) => { if (!eq(was, path)) setTab("contents"); return path; });
+    setCur(path);
+    setPanelOpen(true);
     setOpen((o) => { const n = { ...o }; ancestors(path).forEach((a) => { n[a.toLowerCase()] = true; }); return n; });
     setMenu(null);
   }, []);
+  /** Back to a folder's parent, or closes the panel when it was a top-level folder. */
+  const selectUp = (path: string) => { const up = parentPath(path); if (up) select(up); else { setPanelOpen(false); setSel(""); } };
+  const closePanel = useCallback(() => { setPanelOpen(false); setChecked(new Set()); }, []);
 
   // Opened from somewhere else (the footer, the rail's menu): go to that folder, and start what was asked.
   useEffect(() => {
     if (!props.focus) return;
-    select(props.focus.path);
+    if (props.focus.path) select(props.focus.path);
+    else setPanelOpen(false);
     if (props.focus.action === "rename" && props.focus.path) setRenaming({ path: props.focus.path, draft: leaf(props.focus.path), isNew: false });
     if (props.focus.action === "new") void createFolder(props.focus.path);
-    if (props.focus.action === "rules") { setTab("rules"); setPanelOpen(true); }
+    if (props.focus.action === "rules") setTab("rules");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.focus?.nonce]);
 
@@ -209,7 +224,6 @@ export default function FoldersView(props: {
     setNewFolder(null);
     select(path);
     setFilter("");
-    setTab("look");
     focusRow(path);
     done(`Added ${nice(path)}.`, () => removeIfEmpty(path));
   }
@@ -297,26 +311,42 @@ export default function FoldersView(props: {
 
   // ------------------------------------------------------------------ keys
 
+  /** The folder the keys act on: the open one while the panel has focus, else the row with the keyboard. */
+  const keyTarget = () => (panelOpen && document.activeElement?.closest(".fm-pane") ? sel : cur || (panelOpen ? sel : ""));
   const startMove = () => {
     if (checked.size > 0) setPicker({ kind: "secrets", names: [...checked] });
-    else if (sel) setPicker({ kind: "folder", path: sel });
+    else if (keyTarget()) setPicker({ kind: "folder", path: keyTarget() });
   };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
-      if (picker || deleting || menu || newFolder) return; // their own keys
+      if (picker || deleting || menu || newFolder || styling) return; // their own keys
       const typing = typingIn(e.target);
       const k = e.key.toLowerCase();
-      if (modKey(e) && e.shiftKey && k === "n") { e.preventDefault(); void createFolder(sel); return; }
+      if (modKey(e) && e.shiftKey && k === "n") { e.preventDefault(); void createFolder(panelOpen ? sel : ""); return; }
       if (modKey(e) && e.shiftKey && k === "m") { e.preventDefault(); startMove(); return; }
       if (typing) return;
       if (modKey(e) && !e.shiftKey && k === "z") { e.preventDefault(); if (!busy) void doUndo(); return; }
-      if (e.key === "F2" && sel) { e.preventDefault(); setRenaming({ path: sel, draft: leaf(sel), isNew: false }); return; }
-      if ((e.key === "Delete" || (IS_MAC && e.key === "Backspace" && e.metaKey)) && sel) { e.preventDefault(); setDeleting(sel); return; }
-      if (e.key === "Escape" && checked.size > 0) { e.preventDefault(); setChecked(new Set()); }
+      const target = keyTarget();
+      if (e.key === "F2" && target) { e.preventDefault(); setRenaming({ path: target, draft: leaf(target), isNew: false }); return; }
+      if ((e.key === "Delete" || (IS_MAC && e.key === "Backspace" && e.metaKey)) && target) { e.preventDefault(); setDeleting(target); return; }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
+  });
+  // Esc: first clears the chosen secrets, then closes the panel (the docked panel closes itself; the
+  // one over the list closes here). A secret open over the page takes Esc first. Capture runs before
+  // the panel's own listener, so clearing a selection doesn't also close it.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || typingIn(e.target)) return;
+      if (picker || deleting || menu || newFolder || renaming) return;
+      if (document.querySelector(".detail-overlay:not(.fm-overlay), .modal-backdrop, .drawer-backdrop, .context-menu")) return;
+      if (checked.size > 0) { e.preventDefault(); setChecked(new Set()); return; }
+      if (panelOpen && !dockable) { e.preventDefault(); closePanel(); }
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
   });
 
   // ------------------------------------------------------------------ held rule changes
@@ -360,12 +390,15 @@ export default function FoldersView(props: {
   }, [q, nodes]);
   const expanded = (path: string) => (keep ? keep.has(path.toLowerCase()) : !!open[path.toLowerCase()]);
   const visible = visibleNodes(roots, expanded).filter((n) => !keep || keep.has(n.path.toLowerCase()));
-  const order = ["", ...visible.map((n) => n.path)];
+  const loose = secretsIn("");
+  // Everything filed away: the "Not in a folder" panel has nothing left to show.
+  useEffect(() => { if (panelOpen && sel === "" && loose.length === 0) setPanelOpen(false); }, [panelOpen, sel, loose.length]);
+  const order = [...visible.map((n) => n.path), ...(loose.length && !q ? [""] : [])];
 
   const treeKey = (e: React.KeyboardEvent, path: string) => {
     if (typingIn(e.target)) return;
     const i = order.findIndex((p) => eq(p, path));
-    const go = (p: string | undefined) => { if (p === undefined) return; e.preventDefault(); select(p); focusRow(p); };
+    const go = (p: string | undefined) => { if (p === undefined) return; e.preventDefault(); setCur(p); focusRow(p); };
     const n = path ? nodeOf(path) : null;
     switch (e.key) {
       case "ArrowDown": go(order[i + 1]); break;
@@ -380,7 +413,7 @@ export default function FoldersView(props: {
       case "ArrowLeft":
         e.preventDefault();
         if (n && n.children.length && expanded(path) && !keep) setOpen((o) => ({ ...o, [path.toLowerCase()]: false }));
-        else if (path) go(parentPath(path) ?? "");
+        else if (path && parentPath(path)) go(parentPath(path)!);
         break;
       case "Enter": case " ": e.preventDefault(); select(path); break;
       case "ContextMenu": openMenuAtRow(e, path); break;
@@ -391,7 +424,7 @@ export default function FoldersView(props: {
     if (!path) return;
     e.preventDefault();
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    select(path);
+    setCur(path);
     setMenu({ path, x: r.left + 24, y: r.bottom });
   };
 
@@ -446,52 +479,60 @@ export default function FoldersView(props: {
   })() : "";
   const renameOk = renaming ? !nameProblem(parentPath(renaming.path) ?? "", renaming.draft, renaming.path) : false;
 
+  /** The name box while a folder is renamed: in its row, or in the panel's header when it's open there. */
+  const renameBox = (path: string, name: string) => (
+    <span className="fm-rename">
+      <input autoFocus value={renaming!.draft} aria-label={`New name for ${name}`} maxLength={64} spellCheck={false}
+        aria-invalid={!renameOk} aria-describedby="fm-rename-note"
+        onFocus={(e) => e.currentTarget.select()}
+        onClick={(e) => e.stopPropagation()}
+        onChange={(e) => setRenaming({ ...renaming!, draft: e.target.value })}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === "Enter") { e.preventDefault(); void commitRename(); }
+          if (e.key === "Escape") { e.preventDefault(); setRenaming(null); focusRow(path); }
+        }}
+        // Clicking away keeps the old name: only Enter renames.
+        onBlur={() => setRenaming((r) => (r && eq(r.path, path) ? null : r))} />
+      <span id="fm-rename-note" className={`fm-rename-note${renameOk ? "" : " bad"}`}>{renameNote}</span>
+    </span>
+  );
+  const inPanel = (path: string) => panelOpen && eq(sel, path);
+
   const treeRow = (n: CatNode) => {
-    const active = eq(n.path, sel);
+    const active = panelOpen && eq(n.path, sel);
     const kids = n.children.length > 0;
     const isOpen = expanded(n.path);
     const t = tint(n.color);
     const showDrop = drag && over !== null && eq(over, n.path);
     const h = heldFor(n.path);
-    const isRenaming = renaming && eq(renaming.path, n.path);
+    const isRenaming = !!renaming && eq(renaming.path, n.path) && !inPanel(n.path);
     return (
       <div key={n.path}
         ref={(el) => { if (el) rowRefs.current.set(n.path.toLowerCase(), el); else rowRefs.current.delete(n.path.toLowerCase()); }}
         className={`fm-row${active ? " active" : ""}${dropState(n.path)}${drag?.kind === "folder" && eq(drag.path, n.path) ? " dragging" : ""}`}
-        style={{ paddingLeft: 8 + (n.depth - 1) * 16 }}
+        style={{ paddingLeft: 8 + (n.depth - 1) * 20 }}
         role="treeitem" aria-level={n.depth} aria-selected={active} aria-expanded={kids ? isOpen : undefined}
-        tabIndex={active ? 0 : -1}
+        data-folder={n.path} tabIndex={eq(n.path, cur) || (!cur && n === visible[0]) ? 0 : -1}
         title={n.description ? `${n.path}\n${n.description}` : n.path}
         draggable={!isRenaming}
         onDragStart={(e) => startFolderDrag(e, n.path)} onDragEnd={endDrag}
         {...dropProps(n.path)}
         onClick={() => select(n.path)}
+        onFocus={(e) => { if (e.target === e.currentTarget) setCur(n.path); }}
         onDoubleClick={() => setRenaming({ path: n.path, draft: n.name, isNew: false })}
-        onContextMenu={(e) => { e.preventDefault(); select(n.path); setMenu({ path: n.path, x: e.clientX, y: e.clientY }); }}
+        onContextMenu={(e) => { e.preventDefault(); setCur(n.path); setMenu({ path: n.path, x: e.clientX, y: e.clientY }); }}
         onKeyDown={(e) => treeKey(e, n.path)}>
         <button type="button" className="fm-tw" tabIndex={-1} aria-hidden={!kids} aria-label={isOpen ? "Collapse" : "Expand"}
           onClick={(e) => { e.stopPropagation(); if (kids && !keep) setOpen((o) => ({ ...o, [n.path.toLowerCase()]: !isOpen })); }}>
           {kids ? (isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />) : null}
         </button>
         <span className="frow-chip" style={t.box}><IconView icon={n.icon} size={14} fallback={Folder} style={{ color: t.fg }} /></span>
-        {isRenaming ? (
-          <span className="fm-rename">
-            <input autoFocus value={renaming!.draft} aria-label={`New name for ${n.name}`} maxLength={64} spellCheck={false}
-              aria-invalid={!renameOk} aria-describedby="fm-rename-note"
-              onFocus={(e) => e.currentTarget.select()}
-              onClick={(e) => e.stopPropagation()}
-              onChange={(e) => setRenaming({ ...renaming!, draft: e.target.value })}
-              onKeyDown={(e) => {
-                e.stopPropagation();
-                if (e.key === "Enter") { e.preventDefault(); void commitRename(); }
-                if (e.key === "Escape") { e.preventDefault(); setRenaming(null); focusRow(n.path); }
-              }}
-              // Clicking away keeps the old name: only Enter renames.
-              onBlur={() => setRenaming((r) => (r && eq(r.path, n.path) ? null : r))} />
-            <span id="fm-rename-note" className={`fm-rename-note${renameOk ? "" : " bad"}`}>{renameNote}</span>
+        {isRenaming ? renameBox(n.path, n.name) : (
+          <span className="frow-text">
+            <span className="frow-name">{n.name}</span>
+            {n.description && <span className="frow-desc muted">{n.description}</span>}
           </span>
-        ) : (
-          <span className="frow-name">{n.name}</span>
         )}
         {!isRenaming && (
           <span className="fm-marks">
@@ -504,7 +545,7 @@ export default function FoldersView(props: {
         {!isRenaming && <span className={`fm-count${showDrop ? " drop" : ""}`}>{showDrop ? dropText(drag!, n.path) : n.total}</span>}
         {!isRenaming && (
           <button type="button" className="fm-more icon-button small" tabIndex={-1} aria-label={`More for ${n.name}`}
-            onClick={(e) => { e.stopPropagation(); select(n.path); const r = e.currentTarget.getBoundingClientRect(); setMenu({ path: n.path, x: r.left, y: r.bottom + 2 }); }}>
+            onClick={(e) => { e.stopPropagation(); setCur(n.path); const r = e.currentTarget.getBoundingClientRect(); setMenu({ path: n.path, x: r.left, y: r.bottom + 2 }); }}>
             <MoreHorizontal size={14} />
           </button>
         )}
@@ -512,10 +553,10 @@ export default function FoldersView(props: {
     );
   };
 
-  // Opening Look and rules over the page (narrow windows) takes focus to its tabs.
+  // A folder opening over the list (narrow windows) takes focus with it.
   useEffect(() => {
-    if (panelOpen) document.querySelector<HTMLElement>('.fm-panel [role="tab"][tabindex="0"]')?.focus();
-  }, [panelOpen]);
+    if (panelOpen && !dockable) requestAnimationFrame(() => document.querySelector<HTMLElement>(".fm-overlay .fm-pane-head h2, .fm-overlay .detail-close")?.focus());
+  }, [panelOpen, sel, dockable]);
 
   // ------------------------------------------------------------------ middle
 
@@ -545,235 +586,260 @@ export default function FoldersView(props: {
     ? [plural(total(sel), "secret"), plural(subs.length, "subfolder")].join(" · ")
     : [plural(nodes.size, "folder"), plural(secrets.length, "secret")].join(" · ");
 
-  return (
-    <div className={`folders-view${drag ? " is-dragging" : ""}${panelOpen ? " panel-open" : ""}`}>
-      <header className="fm-page-head">
-        <h1><FolderTree size={18} aria-hidden /> Folders</h1>
-        <p className="page-purpose">{PAGE_PURPOSE.folders}</p>
-      </header>
-      <section className="fm-tree" aria-label="Folder tree">
-        <div className="fm-tree-head">
-          {/* With no folders yet, the welcome's New folder tile is the one way in: no filter or button here. */}
-          {nodes.size > 0 && <div className="fm-filter">
-            <Search size={13} />
-            <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter folders…" aria-label="Filter folders" spellCheck={false}
-              onKeyDown={(e) => { if (e.key === "Escape" && filter) { e.preventDefault(); e.stopPropagation(); setFilter(""); } }} />
-            {filter && <button type="button" className="rail-filter-clr" aria-label="Clear filter" onClick={() => setFilter("")}><X size={13} /></button>}
-          </div>}
-          {nodes.size > 0 && <button type="button" className="button small primary" onClick={() => void createFolder(sel)} disabled={busy}
-            title={`New folder ${sel ? `inside ${leaf(sel)}` : "at the top level"} (${shortcut("Shift+N")})`}>
-            <FolderPlus size={14} /> New folder
-          </button>}
+  const appOnly = !!summaryOf(sel)?.appOnly;
+  const pinned = !!summaryOf(sel)?.pinned;
+  const sites = sel ? [...new Set([
+    ...sitesOf(secrets.filter((s) => s.category && isUnder(s.category, sel)).map((s) => s.fields.url)),
+    ...ruleHosts([...(summaryOf(sel)?.ownEgress ?? []), ...(summaryOf(sel)?.inheritedEgress ?? [])]),
+  ])] : [];
+  const contents = (
+    <>
+      {checked.size > 0 && (
+        <div className="select-bar fm-select-bar" role="toolbar" aria-label="Selected secrets">
+          <span className="select-count">{plural(checked.size, "secret")} selected. Drag them onto a folder, or</span>
+          <button type="button" className="button small primary" onClick={startMove}><FolderInput size={14} /> Move to… <kbd>{shortcut("Shift+M")}</kbd></button>
+          <button type="button" className="button small" onClick={() => setChecked(new Set())}>Clear</button>
         </div>
-        <div className="fm-tree-body" role="tree" aria-label="Folders">
-          {!q && (
-            <div ref={(el) => { if (el) rowRefs.current.set("", el); }}
-              className={`fm-row fm-root${sel === "" ? " active" : ""}${dropState("")}`}
-              role="treeitem" aria-level={1} aria-selected={sel === ""} tabIndex={sel === "" ? 0 : -1}
-              {...dropProps("")} onClick={() => select("")} onKeyDown={(e) => treeKey(e, "")}
-              onContextMenu={(e) => e.preventDefault()}>
-              <span className="fm-tw" />
-              <span className="frow-chip" style={tint(null).box}><FolderTree size={14} style={{ color: "var(--accent)" }} /></span>
-              <span className="frow-name">All folders</span>
-              <span className={`fm-count${drag && over === "" ? " drop" : ""}`}>{drag && over === "" ? dropText(drag, "") : secrets.length}</span>
+      )}
+      {(sel ? subs.length : 0) === 0 && here.length === 0 ? (
+        <div className={`fm-empty${dropState(sel)}`} {...dropProps(sel)}>
+          <FolderTree size={28} className="muted" />
+          <p><b>Nothing in {leaf(sel)} yet.</b></p>
+          <p className="muted small-text">Drag secrets or folders onto it in the list, or start one here.</p>
+          <div className="fm-empty-actions">
+            <button type="button" className="button small" onClick={() => props.onNewSecret(sel || undefined)}><Plus size={14} /> New secret here</button>
+            <button type="button" className="button small" onClick={() => void createFolder(sel)}><FolderPlus size={14} /> Add a sub-folder</button>
+          </div>
+          {drag && over !== null && eq(over, sel) && <p className="fm-drop-hint">{dropText(drag, sel)}</p>}
+        </div>
+      ) : (
+        <div className="fm-table" role="table" aria-label={sel ? `Contents of ${leaf(sel)}` : "Secrets not in a folder"} {...dropProps(sel)}>
+          <div className="fm-tr fm-th" role="row">
+            <span role="columnheader" className="fm-check">
+              {here.length > 0 && (
+                <input type="checkbox" checked={allChecked} aria-label="Select every secret here"
+                  onChange={() => setChecked(allChecked ? new Set() : new Set(here.map((s) => s.name)))} />
+              )}
+            </span>
+            <span role="columnheader">Name</span>
+            <span role="columnheader">Type</span>
+            <span role="columnheader">{anyUsed ? "Used" : ""}</span>
+          </div>
+          {sel && subs.map((f) => {
+            const t = tint(f.color);
+            const showDrop = drag && over !== null && eq(over, f.path);
+            return (
+              <div key={f.path} role="row" className={`fm-tr fm-folder-row${dropState(f.path)}`} draggable
+                onDragStart={(e) => startFolderDrag(e, f.path)} onDragEnd={endDrag} {...dropProps(f.path)}
+                onContextMenu={(e) => { e.preventDefault(); setCur(f.path); setMenu({ path: f.path, x: e.clientX, y: e.clientY }); }}>
+                <span role="cell" className="fm-check" />
+                <span role="cell" className="fm-name">
+                  <span className="frow-chip" style={t.box}><IconView icon={f.icon} size={14} fallback={Folder} style={{ color: t.fg }} /></span>
+                  <button type="button" className="linklike plain" onClick={() => select(f.path)} title={`Open ${f.path}`}>{f.name}</button>
+                </span>
+                <span role="cell" className={showDrop ? "fm-drop-label" : "muted"}>{showDrop ? dropText(drag!, f.path) : "Folder"}</span>
+                <span role="cell" className="muted">{plural(f.total, "secret")}</span>
+              </div>
+            );
+          })}
+          {here.map((s) => {
+            const used = lastUsed.get(s.name.toLowerCase());
+            return (
+              <div key={s.name} role="row" className={`fm-tr fm-secret-row${checked.has(s.name) ? " checked" : ""}${drag?.kind === "secrets" && drag.names.includes(s.name) ? " dragging" : ""}`}
+                draggable onDragStart={(e) => startSecretDrag(e, s.name)} onDragEnd={endDrag}
+                onClick={(e) => { if (!(e.target as HTMLElement).closest("button, input")) toggle(s.name); }}>
+                <span role="cell" className="fm-check">
+                  <input type="checkbox" checked={checked.has(s.name)} onChange={() => toggle(s.name)} aria-label={`Select ${leaf(s.name)}`} />
+                </span>
+                <span role="cell" className="fm-name">
+                  <SecretIcon secret={s} type={props.typeOf(s)} category={props.categoryOf(s)} size={22} />
+                  <button type="button" className="linklike plain" onClick={() => props.onOpenSecret(s.name)} title={`Open ${s.name}`}>{leaf(s.name)}</button>
+                </span>
+                <span role="cell" className="muted">{props.typeOf(s)?.name ?? "Secret"}</span>
+                <span role="cell" className="muted">{used ? timeAgo(used) : anyUsed ? "—" : ""}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </>
+  );
+
+  const pane = (
+    <div className="fm-pane">
+      <header className="fm-pane-head">
+        {sel ? (
+          <button type="button" className="detail-icon-button" onClick={() => setStyling(true)}
+            title="Change its icon and color" aria-label={`Change the icon and color of ${leaf(sel)}`}>
+            <span className="fm-head-chip" style={selTint.box}><IconView icon={node?.icon ?? null} size={22} fallback={Folder} style={{ color: selTint.fg }} /></span>
+            <span className="detail-icon-badge" aria-hidden="true"><Palette size={12} /></span>
+          </button>
+        ) : (
+          <span className="fm-head-chip" style={selTint.box}><FolderInput size={22} style={{ color: selTint.fg }} /></span>
+        )}
+        <div className="fm-head-text">
+          {sel && (
+            <nav className="fm-crumbs" aria-label="Folder path">
+              {crumbs.slice(0, -1).map((c, i) => (
+                <span key={c.path || "top"} className="fm-crumb">
+                  {i > 0 && <ChevronRight size={11} className="muted" aria-hidden />}
+                  <button type="button" className="linklike plain" onClick={() => (c.path ? select(c.path) : closePanel())} {...dropProps(c.path)}>
+                    {c.path ? c.name : "Top level"}
+                  </button>
+                </span>
+              ))}
+            </nav>
+          )}
+          {renaming && inPanel(renaming.path) ? renameBox(renaming.path, leaf(renaming.path)) : (
+            <h2 tabIndex={-1} title={sel || undefined}>{sel ? leaf(sel) : "Not in a folder"}</h2>
+          )}
+          <span className="muted small-text fm-pane-meta">
+            {sel ? meta : `${plural(here.length, "secret")}. Drag them onto a folder in the list.`}{appOnly ? " · Keylo app only" : ""}
+          </span>
+        </div>
+        {sel && (
+          <div className="fm-pane-tools" role="toolbar" aria-label={`${leaf(sel)} actions`}>
+            <button type="button" className={`icon-button${pinned ? " on" : ""}`} aria-pressed={pinned} onClick={() => void setPinned(sel, !pinned)}
+              aria-label={pinned ? "Unpin from the top of Secrets" : "Pin to the top of Secrets"} title={pinned ? "Unpin from the top of Secrets" : "Pin to the top of Secrets"}>
+              <Pin size={17} fill={pinned ? "currentColor" : "none"} />
+            </button>
+            <MenuButton className="icon-button" label={`More for ${leaf(sel)}`} title="More" align="right"
+              items={menuItems(sel).filter((i) => i === "separator" || !i.label.startsWith("Pin") && i.label !== "Unpin")}>
+              <MoreHorizontal size={17} />
+            </MenuButton>
+          </div>
+        )}
+      </header>
+      {sel && (
+        <FolderDescription key={sel} path={sel} summary={summaryOf(sel)}
+          onSave={async (text) => {
+            const before = summaryOf(sel)?.description ?? null;
+            const cats = await change(() => api.setCategoryDescription(sel, text));
+            if (cats) { props.onCategoriesChanged(cats); done(text ? "Description saved." : "Description removed.", () => api.setCategoryDescription(sel, before)); }
+          }} />
+      )}
+      {sel ? (
+        <>
+          <Tabs id="fm" label={`${leaf(sel)}`} className="fm-tabs" value={tab} onChange={setTab}
+            tabs={[
+              { id: "contents", label: "Contents" },
+              { id: "rules", label: "Rules", badge: heldFor(sel) ? <span className="fm-held-dot" aria-hidden="true" /> : undefined,
+                ariaLabel: heldFor(sel) ? "Rules, a change is waiting" : undefined },
+            ]} />
+          <TabPanel id="fm" value={tab} className="fm-tabpanel">
+            {tab === "contents" && contents}
+            {tab === "rules" && (
+              <>
+                {heldFor(sel) && <HeldCard folder={sel} held={held!} rules={heldFor(sel)!.rules} busy={busy} onDecide={(a) => void decideHeld(a)} />}
+                <FolderEgress folder={summaryOf(sel) ?? syntheticSummary(sel, categories)} run={run}
+                  onChanged={(cats) => { props.onCategoriesChanged(cats); void run(refresh); }}
+                  categories={categories} onOpenFolder={select} />
+                <p className="muted small-text fm-rules-foot">
+                  Rules apply to everything inside {leaf(sel)}. A secret can add sites or commands, never remove these.
+                  Changing a rule asks for {props.info.verifierName}.
+                </p>
+              </>
+            )}
+          </TabPanel>
+        </>
+      ) : (
+        <div className="fm-tabpanel">{contents}</div>
+      )}
+    </div>
+  );
+
+  return (
+    <div className={`folders-view${drag ? " is-dragging" : ""}`}>
+      <div className="fm-list-pane">
+        <div className="fm-list-col">
+          <header className="fm-page-head">
+            <h1><FolderTree size={18} aria-hidden /> Folders</h1>
+            <p className="page-purpose">{PAGE_PURPOSE.folders}</p>
+          </header>
+          {/* With no folders yet, the welcome's New folder tile is the one way in: no filter or button here. */}
+          {nodes.size > 0 && (
+            <div className="fm-toolbar">
+              <div className="fm-filter">
+                <Search size={14} />
+                <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter folders…" aria-label="Filter folders" spellCheck={false}
+                  onKeyDown={(e) => { if (e.key === "Escape" && filter) { e.preventDefault(); e.stopPropagation(); setFilter(""); } }} />
+                {filter && <button type="button" className="rail-filter-clr" aria-label="Clear filter" onClick={() => setFilter("")}><X size={13} /></button>}
+              </div>
+              <button type="button" className="button primary" onClick={() => void createFolder("")} disabled={busy}
+                title={`New folder at the top level (${shortcut("Shift+N")} makes one inside the open folder)`}>
+                <FolderPlus size={15} /> New folder
+              </button>
             </div>
           )}
-          {visible.map(treeRow)}
-          {q && visible.length === 0 && (
-            <div className="fm-nohits">
-              <p className="muted small-text">No folder matches “{filter.trim()}”.</p>
-              {!nameProblem(sel, filter) && (
-                <button type="button" className="button small" onClick={() => void createFolder(sel, filter)}>
-                  <Plus size={14} /> Create “{filter.trim()}” in {sel ? leaf(sel) : "the top level"}
-                </button>
+          {drag && (
+            <div className={`fm-root-drop${dropState("")}`} {...dropProps("")} role="status">
+              {over === "" ? dropText(drag, "") : "Drop here to move to the top level"}
+            </div>
+          )}
+          {nodes.size > 0 && (
+            <div className="fm-list" role="tree" aria-label="Folders">
+              {visible.map(treeRow)}
+              {q && visible.length === 0 && (
+                <div className="fm-nohits">
+                  <p className="muted small-text">No folder matches “{filter.trim()}”.</p>
+                  {!nameProblem("", filter) && (
+                    <button type="button" className="button small" onClick={() => void createFolder("", filter)}>
+                      <Plus size={14} /> Create “{filter.trim()}”
+                    </button>
+                  )}
+                </div>
+              )}
+              {!q && loose.length > 0 && (
+                <div ref={(el) => { if (el) rowRefs.current.set("", el); else rowRefs.current.delete(""); }}
+                  className={`fm-row fm-loose${panelOpen && sel === "" ? " active" : ""}`}
+                  role="treeitem" aria-level={1} aria-selected={panelOpen && sel === ""} tabIndex={cur === "" && !visible.length ? 0 : -1}
+                  data-folder="" onClick={() => select("")} onFocus={(e) => { if (e.target === e.currentTarget) setCur(""); }}
+                  onKeyDown={(e) => treeKey(e, "")} onContextMenu={(e) => e.preventDefault()}>
+                  <span className="fm-tw" />
+                  <span className="frow-chip" style={tint(null).box}><FolderInput size={14} style={{ color: "var(--accent)" }} /></span>
+                  <span className="frow-text"><span className="frow-name">Not in a folder</span></span>
+                  <span className="fm-count">{loose.length}</span>
+                  <ChevronRight size={14} className="muted fm-go" aria-hidden />
+                </div>
               )}
             </div>
           )}
           {nodes.size === 0 && !q && (
-            <div className="fm-nohits">
-              <p className="muted small-text">No folders yet. Folders keep secrets apart and give them shared rules.</p>
+            // No folders at all: the same welcome as an empty vault on the Secrets page.
+            <div className="home-empty home-start fm-start">
+              <EmptyVaultArt glyph="folder" />
+              <h2 className="home-start-title">No folders yet</h2>
+              <p className="muted home-start-sub">Folders keep secrets apart and give them shared rules, like where agents can send them.</p>
+              <div className="action-tiles home-start-tiles">
+                <button className="action-tile primary" onClick={() => void createFolder("")}>
+                  <span className="action-tile-icon"><FolderPlus size={22} aria-hidden /></span>
+                  <strong>New folder</strong>
+                  <small>Name it, then drag secrets onto it.</small>
+                </button>
+                <button className="action-tile" onClick={() => props.onNewSecret(undefined)}>
+                  <span className="action-tile-icon"><Plus size={22} aria-hidden /></span>
+                  <strong>New secret</strong>
+                  <small>Add a password, an API key or a note.</small>
+                </button>
+              </div>
             </div>
           )}
+          {nodes.size > 0 && (
+            <p className="fm-keys muted" aria-hidden="true">
+              <kbd>Enter</kbd> open <kbd>F2</kbd> rename <kbd>{IS_MAC ? "⌘⌫" : "Del"}</kbd> delete <kbd>{shortcut("Z")}</kbd> undo · Drag to move
+            </p>
+          )}
+          {drag && <div className="fm-drag-hint" role="status">{drag.kind === "secrets" ? `Moving ${plural(drag.names.length, "secret")}: drop on a folder` : `Moving ${leaf(drag.path)}: drop on a folder`}</div>}
         </div>
-        <p className="fm-keys muted" aria-hidden="true">
-          <kbd>F2</kbd> rename <kbd>{IS_MAC ? "⌘⌫" : "Del"}</kbd> delete <kbd>{shortcut("Z")}</kbd> undo <kbd>{shortcut("Shift+N")}</kbd> new · Drag to move
-        </p>
-      </section>
+      </div>
 
-      <section className="fm-main" aria-label={sel ? `Inside ${leaf(sel)}` : "All folders"} {...dropProps(sel)}>
-        <nav className="fm-crumbs" aria-label="Folder path">
-          {crumbs.map((c, i) => (
-            <span key={c.path} className="fm-crumb">
-              {i > 0 && <ChevronRight size={12} className="muted" aria-hidden />}
-              <button type="button" className={`linklike plain${i === crumbs.length - 1 ? " current" : ""}`}
-                aria-current={i === crumbs.length - 1 ? "location" : undefined} onClick={() => select(c.path)} {...dropProps(c.path)}>{c.name}</button>
-            </span>
-          ))}
-        </nav>
-        <header className="fm-head">
-          <span className="fm-head-chip" style={selTint.box}>
-            {sel ? <IconView icon={node?.icon ?? null} size={20} fallback={Folder} style={{ color: selTint.fg }} /> : <FolderTree size={20} style={{ color: selTint.fg }} />}
-          </span>
-          <div className="fm-head-text">
-            <h2>{sel ? leaf(sel) : "All folders"}</h2>
-            <span className="muted small-text">{meta}{summaryOf(sel)?.appOnly ? " · Keylo app only" : ""}</span>
-          </div>
-          <span className="toolbar-gap" />
-          {sel && (
-            <button type="button" className="button small fm-panel-toggle" aria-expanded={panelOpen} onClick={() => setPanelOpen(true)}>
-              <Palette size={14} /> Look and rules
-            </button>
-          )}
-          {nodes.size > 0 && <button type="button" className="button small" onClick={() => void createFolder(sel)} disabled={busy}><FolderPlus size={14} /> {sel ? "Add a sub-folder" : "New folder"}</button>}
-          {sel && (
-            <>
-              <button type="button" className="button small" onClick={() => setRenaming({ path: sel, draft: leaf(sel), isNew: false })}><Pencil size={14} /> Rename</button>
-              <button type="button" className="button small" onClick={() => setPicker({ kind: "folder", path: sel })}><FolderInput size={14} /> Move to…</button>
-              <button type="button" className="button small fm-danger" onClick={() => setDeleting(sel)}><Trash2 size={14} /> Delete…</button>
-            </>
-          )}
-        </header>
-        {sel && summaryOf(sel)?.description && <p className="fm-desc muted">{summaryOf(sel)!.description}</p>}
-
-        {checked.size > 0 && (
-          <div className="select-bar fm-select-bar" role="toolbar" aria-label="Selected secrets">
-            <span className="select-count">{plural(checked.size, "secret")} selected. Drag them onto a folder, or</span>
-            <button type="button" className="button small primary" onClick={startMove}><FolderInput size={14} /> Move to… <kbd>{shortcut("Shift+M")}</kbd></button>
-            <button type="button" className="button small" onClick={() => setChecked(new Set())}>Clear</button>
-          </div>
-        )}
-
-        {!sel && nodes.size === 0 && !q && (
-          // No folders at all: the same welcome as an empty vault on the Secrets page.
-          <div className="home-empty home-start fm-start">
-            <EmptyVaultArt glyph="folder" />
-            <h2 className="home-start-title">No folders yet</h2>
-            <p className="muted home-start-sub">Folders keep secrets apart and give them shared rules, like where agents can send them.</p>
-            <div className="action-tiles home-start-tiles">
-              <button className="action-tile primary" onClick={() => void createFolder("")}>
-                <span className="action-tile-icon"><FolderPlus size={22} aria-hidden /></span>
-                <strong>New folder</strong>
-                <small>Name it, then drag secrets onto it.</small>
-              </button>
-              <button className="action-tile" onClick={() => props.onNewSecret(undefined)}>
-                <span className="action-tile-icon"><Plus size={22} aria-hidden /></span>
-                <strong>New secret</strong>
-                <small>Add a password, an API key or a note.</small>
-              </button>
-            </div>
-          </div>
-        )}
-        {!sel && nodes.size === 0 && !q && here.length === 0 ? null : subs.length === 0 && here.length === 0 ? (
-          <div className={`fm-empty${dropState(sel)}`}>
-            <FolderTree size={28} className="muted" />
-            <p><b>{sel ? `Nothing in ${leaf(sel)} yet.` : "No folders or secrets yet."}</b></p>
-            <p className="muted small-text">Drag secrets or folders here from the tree, or start one.</p>
-            <div className="fm-empty-actions">
-              <button type="button" className="button small" onClick={() => props.onNewSecret(sel || undefined)}><Plus size={14} /> New secret here</button>
-              <button type="button" className="button small" onClick={() => void createFolder(sel)}><FolderPlus size={14} /> {sel ? "Add a sub-folder" : "New folder"}</button>
-            </div>
-            {drag && over !== null && eq(over, sel) && <p className="fm-drop-hint">{dropText(drag, sel)}</p>}
-          </div>
-        ) : (
-          <div className="fm-table" role="table" aria-label={`Contents of ${sel ? leaf(sel) : "All folders"}`}>
-            <div className="fm-tr fm-th" role="row">
-              <span role="columnheader" className="fm-check">
-                {here.length > 0 && (
-                  <input type="checkbox" checked={allChecked} aria-label="Select every secret here"
-                    onChange={() => setChecked(allChecked ? new Set() : new Set(here.map((s) => s.name)))} />
-                )}
-              </span>
-              <span role="columnheader">Name</span>
-              <span role="columnheader">Type</span>
-              <span role="columnheader">{anyUsed ? "Used" : ""}</span>
-            </div>
-            {subs.map((f) => {
-              const t = tint(f.color);
-              const showDrop = drag && over !== null && eq(over, f.path);
-              return (
-                <div key={f.path} role="row" className={`fm-tr fm-folder-row${dropState(f.path)}`} draggable
-                  onDragStart={(e) => startFolderDrag(e, f.path)} onDragEnd={endDrag} {...dropProps(f.path)}
-                  onContextMenu={(e) => { e.preventDefault(); select(f.path); setMenu({ path: f.path, x: e.clientX, y: e.clientY }); }}>
-                  <span role="cell" className="fm-check" />
-                  <span role="cell" className="fm-name">
-                    <span className="frow-chip" style={t.box}><IconView icon={f.icon} size={14} fallback={Folder} style={{ color: t.fg }} /></span>
-                    <button type="button" className="linklike plain" onClick={() => select(f.path)} title={`Open ${f.path}`}>{f.name}</button>
-                    <span className="muted small-text fm-name-count">{[plural(f.total, "secret"), f.children.length ? plural(f.children.length, "subfolder") : ""].filter(Boolean).join(" · ")}</span>
-                  </span>
-                  <span role="cell" className={showDrop ? "fm-drop-label" : "muted"}>{showDrop ? dropText(drag!, f.path) : "Folder"}</span>
-                  <span role="cell" />
-                </div>
-              );
-            })}
-            {here.map((s) => {
-              const used = lastUsed.get(s.name.toLowerCase());
-              return (
-                <div key={s.name} role="row" className={`fm-tr fm-secret-row${checked.has(s.name) ? " checked" : ""}${drag?.kind === "secrets" && drag.names.includes(s.name) ? " dragging" : ""}`}
-                  draggable onDragStart={(e) => startSecretDrag(e, s.name)} onDragEnd={endDrag}
-                  onClick={(e) => { if (!(e.target as HTMLElement).closest("button, input")) toggle(s.name); }}>
-                  <span role="cell" className="fm-check">
-                    <input type="checkbox" checked={checked.has(s.name)} onChange={() => toggle(s.name)} aria-label={`Select ${leaf(s.name)}`} />
-                  </span>
-                  <span role="cell" className="fm-name">
-                    <SecretIcon secret={s} type={props.typeOf(s)} category={props.categoryOf(s)} size={22} />
-                    <button type="button" className="linklike plain" onClick={() => props.onOpenSecret(s.name)} title={`Open ${s.name}`}>{leaf(s.name)}</button>
-                  </span>
-                  <span role="cell" className="muted">{props.typeOf(s)?.name ?? "Secret"}</span>
-                  <span role="cell" className="muted">{used ? timeAgo(used) : anyUsed ? "—" : ""}</span>
-                </div>
-              );
-            })}
-          </div>
-        )}
-        {drag && <div className="fm-drag-hint" role="status">{drag.kind === "secrets" ? `Moving ${plural(drag.names.length, "secret")}: drop on a folder` : `Moving ${leaf(drag.path)}: drop on a folder`}</div>}
-      </section>
-
-      <aside className="fm-panel" aria-label="Folder settings"
-        onKeyDown={(e) => { if (e.key === "Escape" && panelOpen && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); setPanelOpen(false); } }}>
-        <button type="button" className="icon-button fm-panel-close" onClick={() => setPanelOpen(false)} aria-label="Close look and rules" title="Close (Esc)"><X size={16} /></button>
-        {!sel ? (
-          <div className="fm-panel-empty muted">
-            <Palette size={22} />
-            <p>Pick a folder to change its look and rules.</p>
-          </div>
-        ) : (
-          <>
-            <Tabs id="fm" label="Folder settings" className="fm-tabs" value={tab} onChange={setTab}
-              tabs={[
-                { id: "look", label: "Look" },
-                { id: "rules", label: "Rules", badge: heldFor(sel) ? <span className="fm-held-dot" aria-hidden="true" /> : undefined,
-                  ariaLabel: heldFor(sel) ? "Rules, a change is waiting" : undefined },
-              ]} />
-            <TabPanel id="fm" value={tab} className="fm-tabpanel">
-              {tab === "look" && (
-                <LookTab key={sel} path={sel} summary={summaryOf(sel)} node={node ?? null} run={run}
-                  sites={[...new Set([
-                    ...sitesOf(secrets.filter((s) => s.category && isUnder(s.category, sel)).map((s) => s.fields.url)),
-                    ...ruleHosts([...(summaryOf(sel)?.ownEgress ?? []), ...(summaryOf(sel)?.inheritedEgress ?? [])]),
-                  ])]}
-                  onDescription={async (text) => {
-                    const cats = await change(() => api.setCategoryDescription(sel, text));
-                    if (cats) { props.onCategoriesChanged(cats); toast(text ? "Description saved." : "Description removed."); }
-                  }}
-                  onStyle={(icon, color) => void setStyle(sel, icon, color)}
-                  onPinned={(p) => void setPinned(sel, p)} />
-              )}
-              {tab === "rules" && (
-                <>
-                  {heldFor(sel) && <HeldCard folder={sel} held={held!} rules={heldFor(sel)!.rules} busy={busy} onDecide={(a) => void decideHeld(a)} />}
-                  <FolderEgress folder={summaryOf(sel) ?? syntheticSummary(sel, categories)} run={run}
-                    onChanged={(cats) => { props.onCategoriesChanged(cats); void run(refresh); }}
-                    categories={categories} onOpenFolder={select} />
-                  <p className="muted small-text fm-rules-foot">
-                    Rules apply to everything inside {leaf(sel)}. A secret can add sites or commands, never remove these.
-                    Changing a rule asks for {props.info.verifierName}.
-                  </p>
-                </>
-              )}
-            </TabPanel>
-          </>
-        )}
-      </aside>
+      {panelOpen && (dockable ? (
+        <DetailDock name={sel} onClose={closePanel} label={sel ? `Folder ${leaf(sel)}` : "Secrets not in a folder"}>{pane}</DetailDock>
+      ) : (
+        <div className="detail-overlay fm-overlay" onMouseDown={(e) => e.target === e.currentTarget && closePanel()}>
+          <DetailSlideover name={sel} onClose={closePanel} label={sel ? `Folder ${leaf(sel)}` : "Secrets not in a folder"}>{pane}</DetailSlideover>
+        </div>
+      ))}
 
       {menu && <ContextMenu x={menu.x} y={menu.y} label={`Folder ${leaf(menu.path)}`} items={menuItems(menu.path)} onClose={() => setMenu(null)} />}
       {newFolder && (() => {
@@ -815,6 +881,11 @@ export default function FoldersView(props: {
           </Modal>
         );
       })()}
+      {styling && sel && (
+        <FolderStyleDialog path={sel} summary={summaryOf(sel)} node={node ?? null} sites={sites}
+          onClose={() => setStyling(false)}
+          onSave={async (icon, color) => { await setStyle(sel, icon, color); setStyling(false); }} />
+      )}
       {picker && (
         <FolderPicker subject={picker} roots={roots} cannot={(t) => cannot(picker, t)}
           onClose={() => setPicker(null)}
@@ -835,7 +906,7 @@ export default function FoldersView(props: {
             if (!cats) return;
             setDeleting(null);
             props.onCategoriesChanged(cats);
-            select(parentPath(p) ?? "");
+            selectUp(p);
             done(`Deleted ${leaf(p)} and everything in it.`);
           }}
           onKeep={async (merges) => {
@@ -846,7 +917,7 @@ export default function FoldersView(props: {
             setDeleting(null);
             props.onCategoriesChanged(result.categories);
             const up = parentPath(p) ?? "";
-            select(up);
+            selectUp(p);
             const n = result.moved.length;
             const label = n || result.folders.length
               ? `Deleted ${leaf(p)}. Its contents moved to ${nice(up)}.`
@@ -940,54 +1011,91 @@ function HeldCard({ folder, held, rules, busy, onDecide }: {
   );
 }
 
-function LookTab({ path, summary, node, sites, onDescription, onStyle, onPinned }: {
+/**
+ * A folder's description, under its name in the panel: plain text until you click it. Saved when you
+ * leave the box (Esc puts it back). Agents read it, so it's no place for a secret.
+ */
+function FolderDescription({ path, summary, onSave }: {
   path: string;
-  /** Hosts of the websites in the folder and in its rules, for "Use the website's icon". */
-  sites: string[];
   summary: CategorySummary | undefined;
-  node: CatNode | null;
-  run: Run;
-  onDescription: (text: string | null) => Promise<void>;
-  onStyle: (icon: string | null, color: string | null) => void;
-  onPinned: (pinned: boolean) => void;
+  onSave: (text: string | null) => Promise<void>;
 }) {
-  const [description, setDescription] = useState(summary?.description ?? "");
-  useEffect(() => setDescription(summary?.description ?? ""), [summary?.description]);
-  const ownIcon = summary?.ownIcon ?? null;
-  const ownColor = summary?.ownColor ?? null;
-  const pinned = !!summary?.pinned;
+  const saved = summary?.description ?? "";
+  const [text, setText] = useState(saved);
+  const [focused, setFocused] = useState(false);
+  useEffect(() => setText(saved), [saved]);
+  const box = useRef<HTMLTextAreaElement>(null);
+  // Grow with the text, so it reads as a paragraph rather than a form field.
+  useEffect(() => {
+    const el = box.current;
+    if (el) { el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; }
+  }, [text, focused]);
   const save = () => {
-    const text = description.trim();
-    if (text === (summary?.description ?? "")) return;
-    void onDescription(text || null);
+    setFocused(false);
+    const t = text.trim();
+    if (t === saved) return;
+    void onSave(t || null);
   };
   return (
-    <div className="fm-look">
-      <label className="form-row">
-        <span>Description</span>
-        <textarea value={description} rows={3} maxLength={MAX_FOLDER_DESCRIPTION}
-          placeholder={`What's in ${leaf(path)}, e.g. keys for the iOS release`}
-          onChange={(e) => setDescription(e.target.value)} onBlur={save}
-          onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setDescription(summary?.description ?? ""); } }} />
-        <span className="hint muted small-text fm-desc-hint">
+    <div className={`fm-desc-box${focused ? " editing" : ""}`}>
+      <textarea ref={box} value={text} rows={1} maxLength={MAX_FOLDER_DESCRIPTION}
+        aria-label={`Description of ${leaf(path)}`} placeholder="Add a description…"
+        onFocus={() => setFocused(true)} onChange={(e) => setText(e.target.value)} onBlur={save}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setText(saved); e.currentTarget.blur(); }
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.currentTarget.blur(); }
+        }} />
+      {focused && (
+        <span className="muted small-text fm-desc-hint">
           <span>Agents can read this. Don't put secrets in it.</span>
-          <span>{description.trim().length}/{MAX_FOLDER_DESCRIPTION}</span>
+          <span>{text.trim().length}/{MAX_FOLDER_DESCRIPTION}</span>
         </span>
-      </label>
+      )}
+    </div>
+  );
+}
+
+/** Icon and color for a folder: the same dialog as a secret's. Subfolders without their own follow it. */
+function FolderStyleDialog({ path, summary, node, sites, onClose, onSave }: {
+  path: string;
+  summary: CategorySummary | undefined;
+  node: CatNode | null;
+  sites: string[];
+  onClose: () => void;
+  onSave: (icon: string | null, color: string | null) => Promise<void>;
+}) {
+  const [icon, setIcon] = useState<string | null>(summary?.ownIcon ?? null);
+  const [color, setColor] = useState<string | null>(summary?.ownColor ?? null);
+  const [busy, setBusy] = useState(false);
+  const changed = icon !== (summary?.ownIcon ?? null) || color !== (summary?.ownColor ?? null);
+  // Without its own, it shows what it gets from the folder above.
+  const parentColor = !summary?.ownColor ? node?.color ?? null : null;
+  const parentIcon = !summary?.ownIcon ? node?.icon ?? null : null;
+  const t = tint(color ?? parentColor);
+  const save = async () => { setBusy(true); await onSave(icon, color); setBusy(false); };
+  return (
+    <Modal title={`Icon and color for ${leaf(path)}`} onClose={onClose}
+      footer={<>
+        <button className="button" onClick={onClose}>Cancel</button>
+        <button className="button primary" onClick={() => void save()} disabled={!changed || busy}>Save</button>
+      </>}>
+      <div className="style-preview">
+        <span className="fm-head-chip" style={t.box}><IconView icon={icon ?? parentIcon} size={22} fallback={Folder} style={{ color: t.fg }} /></span>
+        <span className="muted small-text">{icon || color ? "Its own" : parentColor || parentIcon ? "From the folder above" : "The default"}</span>
+        {(icon || color) && (
+          <button type="button" className="link-button" onClick={() => { setIcon(null); setColor(null); }}>Use the default</button>
+        )}
+      </div>
       <div className="form-row">
         <span className="form-label">Color</span>
-        <ColorPicker value={ownColor} onChange={(c) => onStyle(ownIcon, c)} />
-        {!ownColor && node?.color && <span className="muted small-text">Uses its parent's color.</span>}
+        <ColorPicker value={color} onChange={setColor} />
       </div>
       <div className="form-row">
         <span className="form-label">Icon</span>
-        <IconPicker value={ownIcon} allowDefault sites={sites} onChange={(i) => onStyle(i, ownColor)} />
+        <IconPicker value={icon} allowDefault sites={sites} onChange={setIcon} />
       </div>
-      <label className="check fm-pin">
-        <input type="checkbox" checked={pinned} onChange={(e) => onPinned(e.target.checked)} />
-        <span><b>Pin to the top of Secrets</b><br /><span className="muted small-text">It shows under Pinned on the Secrets page, and first among its neighbors.</span></span>
-      </label>
-    </div>
+      <p className="muted small-text fm-style-note">Subfolders and secrets without their own icon or color use these.</p>
+    </Modal>
   );
 }
 

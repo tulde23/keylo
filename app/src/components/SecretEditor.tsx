@@ -262,13 +262,16 @@ export default function SecretEditor(props: {
   const save = async () => {
     setBusy(true);
     const ids = new Set(formFields.map((f) => f.id));
+    const urlIds = new Set(formFields.filter((f) => f.kind === "Url" && !f.secret).map((f) => f.id));
     const saved = await props.run(() =>
       api.save({
         originalName: editing?.name ?? null,
         name: name.trim(),
         typeId: typeId || null,
         // A chosen file is the main value: the field's text (if any) doesn't go with it.
-        fields: Object.fromEntries(Object.entries(fields).filter(([k]) => ids.has(k) && !(file && k === mainField?.id))),
+        fields: Object.fromEntries(Object.entries(fields)
+          .filter(([k]) => ids.has(k) && !(file && k === mainField?.id))
+          .map(([k, v]) => [k, urlIds.has(k) ? withHttps(v) : v])),
         category: category.trim() || null,
         notes: notes.trim() || null,
         icon,
@@ -733,4 +736,20 @@ function MfaSetupDialog({ provider, secretName, onClose, onDone }: {
       {error && <p className="update-notice-error">{error}</p>}
     </Modal>
   );
+}
+
+/** Hosts on your own network: a router, a printer, a local tool. */
+const LOCAL_HOST = /^(localhost|\[.*\]|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)|\.(local|lan|home|internal|home\.arpa)$/i;
+
+/** A website typed without its scheme ("netflix.com") gets https:// when saved, line by line. Addresses
+ *  that have one (http://, https://, androidapp://, mailto:), addresses on your own network and text
+ *  that isn't an address stay as typed. */
+function withHttps(value: string): string {
+  return value.split("\n").map((line) => {
+    const a = line.trim();
+    if (!a || /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(a)) return line; // empty, or already has a scheme ("host:8080" doesn't count)
+    const m = /^(\[[0-9a-f:]+\]|[^\s/:@]+\.[^\s/:@]+|localhost)(:\d+)?(\/\S*)?$/i.exec(a);
+    // Something on your own network (a router, a local tool) may only answer on http://: leave it as typed.
+    return m && !LOCAL_HOST.test(m[1]) ? `https://${a}` : line;
+  }).join("\n");
 }

@@ -128,6 +128,16 @@ the same on your computer, phone and tablet.
 
 A script that asks for a deleted name stops finding it, so check the names first.
 
+### Combine secrets you pick
+
+Doctor only suggests secrets that look alike. If you know two secrets are one account, combine them
+yourself: on the Secrets page, choose **Select**, pick them, then **More** → **Merge…**. On your phone
+or tablet, tap **Select**, tick them, then **Merge**. They open side by side, as Doctor's groups do:
+pick the one to keep, choose whose username or password wins, and check **Preview** first.
+
+They can be different types. Then only fields both types have are copied, and the others' main value
+goes into the kept one's earlier passwords.
+
 ### What combining does
 
 When you combine:
@@ -140,7 +150,7 @@ When you combine:
 - Notes add up too. If both have notes, the others' notes are added below yours, marked with the
   name they came from.
 - If their passwords differ, the others' passwords are kept in the survivor's **earlier passwords**.
-  Open the secret and choose **Earlier passwords…** to see or copy them.
+  Open the secret's **History** tab and choose **Earlier passwords…** to see or copy them.
 - Agent, app, headless and sandbox rules that named the others now point to the one you keep.
 - If one of them was set to [Keylo app only](/docs/app-only/), the one you keep is too.
 - The combine is one entry in **Security → Activity**.

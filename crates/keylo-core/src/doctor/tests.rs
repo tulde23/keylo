@@ -306,3 +306,27 @@ fn keeps_the_original_over_a_copy() {
     let g = r.groups.iter().find(|g| names(g) == ["home/wifi-guest", "home/wifi-guest-copy"]).expect("a group");
     assert_eq!(g.keeper, "home/wifi-guest");
 }
+
+#[test]
+fn picked_secrets_group_like_found_ones_and_combine() {
+    let (store, dir) = setup();
+    let types = SecretTypeCatalog::in_dir(&dir);
+    login(&store, "work/github", "https://github.com", "sam", "one", None);
+    login(&store, "personal/gh", "https://gitlab.com", "sam2", "two", None);
+    plain(&store, "misc/note", "three");
+    let picked = vec!["work/github".to_string(), "PERSONAL/GH".to_string()];
+    let g = group_of(&store, &types, &dir, &picked).unwrap();
+    assert_eq!(names(&g), vec!["personal/gh", "work/github"]);
+    assert_eq!(g.kind, Kind::Newer);
+    assert!(g.rows.iter().any(|r| r.label == "Password" && r.differs));
+    assert!(g.why.contains("chose"));
+    // Different types are allowed, and say so.
+    let mixed = group_of(&store, &types, &dir, &["work/github".to_string(), "misc/note".to_string()]).unwrap();
+    assert!(mixed.detail.contains("different types"));
+    // One name, or a missing one, is refused.
+    assert!(group_of(&store, &types, &dir, &["work/github".to_string()]).is_err());
+    assert!(group_of(&store, &types, &dir, &["work/github".to_string(), "gone".to_string()]).is_err());
+    // And they combine the way the Doctor's do.
+    merge(&store, &types, &dir, &g.keeper, &[if g.keeper == "work/github" { "personal/gh" } else { "work/github" }.to_string()], &Choices::default()).unwrap();
+    assert_eq!(store.list().unwrap().len(), 2);
+}

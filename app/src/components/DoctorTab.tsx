@@ -543,15 +543,21 @@ function userText(u: DoctorUser): string {
   return `${what} ${u.direct.length ? "uses" : "can use"} ${names.join(" and ")}`;
 }
 
-function GroupPanel({ g, busy, onClose, onOpenSecret, onCombine, onDismiss, onRename, onRenameOne }: {
+/**
+ * One group side by side: which to keep, whose values win, a preview, then combine. Also opened from
+ * the secrets list for secrets the person picked (`picked`): then there's nothing to dismiss or
+ * rename, only combine or cancel.
+ */
+export function GroupPanel({ g, busy, onClose, onOpenSecret, onCombine, onDismiss, onRename, onRenameOne, picked }: {
   g: DoctorGroup;
   busy: boolean;
   onClose: () => void;
   onOpenSecret: (name: string) => void;
   onCombine: (keeper: string, choices: Record<string, string>) => void;
-  onDismiss: () => void;
-  onRename: () => void;
-  onRenameOne: (from: string, to: string) => Promise<boolean>;
+  onDismiss?: () => void;
+  onRename?: () => void;
+  onRenameOne?: (from: string, to: string) => Promise<boolean>;
+  picked?: boolean;
 }) {
   const [keeper, setKeeper] = useState(g.keeper);
   // The name being edited in the table's header, and its new text.
@@ -561,7 +567,7 @@ function GroupPanel({ g, busy, onClose, onOpenSecret, onCombine, onDismiss, onRe
     const from = editing;
     const to = draft.trim();
     if (!from || !to || to === from) { setEditing(null); return; }
-    if (await onRenameOne(from, to)) setEditing(null);
+    if (await onRenameOne?.(from, to)) setEditing(null);
   };
   const [preview, setPreview] = useState<MergePreview | null>(null);
   const [previewing, setPreviewing] = useState(false);
@@ -587,13 +593,13 @@ function GroupPanel({ g, busy, onClose, onOpenSecret, onCombine, onDismiss, onRe
   // A preview is for one choice of keeper: picking another clears it.
   useEffect(() => { setChoices({}); }, [keeper]);
   useEffect(() => { setPreview(null); setPreviewError(""); }, [keeper, choices]);
-  const picked = Object.fromEntries(Object.entries(choices).filter(([, from]) => from !== keeper));
+  const chosen = Object.fromEntries(Object.entries(choices).filter(([, from]) => from !== keeper));
   const pick = (field: string, from: string) => setChoices((c) => ({ ...c, [field]: from }));
   const showPreview = async () => {
     setPreviewing(true);
     setPreviewError("");
     try {
-      setPreview(await api.doctorMergePreview(keeper, others, picked));
+      setPreview(await api.doctorMergePreview(keeper, others, chosen));
     } catch (e) {
       setPreviewError(String(e));
     } finally {
@@ -635,7 +641,7 @@ function GroupPanel({ g, busy, onClose, onOpenSecret, onCombine, onDismiss, onRe
                         <small>{keeper === m.name ? "Keep" : "Remove"}</small>
                       </label>
                     )}
-                    {!m.linked && (
+                    {!m.linked && onRenameOne && (
                       <button type="button" className="icon-button small doctor-name-pencil" title="Rename" aria-label={`Rename ${m.name}`}
                         disabled={busy} onClick={() => { setEditing(m.name); setDraft(m.name); }}>
                         <Pencil size={13} />
@@ -677,7 +683,7 @@ function GroupPanel({ g, busy, onClose, onOpenSecret, onCombine, onDismiss, onRe
         <div className="apps-info-label">{apart ? "What Keylo suggests" : "If you combine them"}</div>
         <ul>{plan.map((p) => <li key={p}>{p}</li>)}</ul>
         <div className="doctor-actions">
-          <button className="button primary" disabled={busy || (apart && g.renames.length === 0)} onClick={() => (apart ? onRename() : onCombine(keeper, picked))}>
+          <button className="button primary" disabled={busy || (apart && g.renames.length === 0)} onClick={() => (apart ? onRename?.() : onCombine(keeper, chosen))}>
             {busy ? "Working…" : action}
           </button>
           {!apart && (
@@ -690,7 +696,9 @@ function GroupPanel({ g, busy, onClose, onOpenSecret, onCombine, onDismiss, onRe
               {asSame ? "Back to renaming" : "They're one account: combine"}
             </button>
           )}
-          <button className="button" disabled={busy} onClick={onDismiss}>{apart || asSame ? "Leave as is" : "Not duplicates"}</button>
+          {onDismiss
+            ? <button className="button" disabled={busy} onClick={onDismiss}>{apart || asSame ? "Leave as is" : "Not duplicates"}</button>
+            : <button className="button" disabled={busy} onClick={onClose}>Cancel</button>}
         </div>
         {previewError && <p className="small-text error-text">{previewError}</p>}
         {preview && <PreviewView p={preview} />}
@@ -716,7 +724,7 @@ function GroupPanel({ g, busy, onClose, onOpenSecret, onCombine, onDismiss, onRe
   return (
     <Modal title={namesOf(g)} onClose={onClose} wide>
       <div className="doctor-modal">
-        <span className={`doctor-chip ${g.section}`}>{tagOf(g)}</span>
+        <span className={`doctor-chip ${picked ? "check" : g.section}`}>{picked ? "Chosen by you" : tagOf(g)}</span>
         {body}
       </div>
     </Modal>

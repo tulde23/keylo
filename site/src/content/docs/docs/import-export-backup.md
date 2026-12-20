@@ -82,7 +82,9 @@ Logins, passkeys, one-time codes and notes move this way. Use an export file ins
   Password managers, Phone carriers, Government, Health, Work, Shopping, Social or Developer. It's on
   by default when the export has no folders. A site Keylo doesn't know stays at the top level. The
   review lists each folder with how many logins go in it: rename one, or untick it to leave its
-  logins at the top level. If you already have a folder by that name, they go in yours. Logins that
+  logins at the top level. Each new folder gets an icon for its kind, like a bank for Banking or a
+  cart for Shopping; change it like any other. If you already have a folder by that name, they go in
+  yours, and it keeps its look. Logins that
   come with a folder keep it, and nothing you already have moves. On your phone, it happens on its
   own when the export has no folders and you leave the import's folder empty.
 - **A KeePass database** (`.kdbx`, or KeePass 1's `.kdb`) opens with the master password, key file

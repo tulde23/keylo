@@ -1,6 +1,7 @@
 /**
  * A short setup, shown once right after the vault is created (and again from Settings → Set up
- * Keylo again). Four steps, each with Not now, and Back to the step before:
+ * Keylo again). Four steps, each with Not now, and Back to the step before. A row of stops across the
+ * top (an icon each, as on the desktop) shows where you are:
  *
  * 1. Unlock with a touch: Keylo's key already takes a strong fingerprint or face as well as the
  *    screen lock, so this only makes sure the phone has one enrolled. Skipped when the phone has no
@@ -154,6 +155,12 @@ export default function SetupScreen() {
   const touch = bio.face ? (IOS ? 'Face ID' : 'your face') : IOS ? 'Touch ID' : 'your fingerprint';
   const Touch = `${touch[0].toUpperCase()}${touch.slice(1)}`;
   const bioIcon: IconName = bio.face ? 'scanFace' : 'fingerprint';
+  const stopOf = (s: Step): { label: string; icon: IconName } => ({
+    unlock: { label: 'Unlock', icon: bioIcon },
+    profile: { label: 'Protection', icon: 'shieldCheck' as IconName },
+    autofill: { label: 'Autofill', icon: 'key' as IconName },
+    passwords: { label: 'Passwords', icon: 'import' as IconName },
+  })[s];
   return (
     <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
       <View style={styles.top}>
@@ -164,22 +171,41 @@ export default function SetupScreen() {
             <Text style={{ color: t.accent, fontSize: 15 }}>Back</Text>
           </Pressable>
         ) : <View style={styles.topButton} />}
-        <View style={styles.dots} accessible accessibilityRole="progressbar" accessibilityLabel="Setup"
-          accessibilityValue={{ min: 1, max: steps.length, now: index + 1, text: `Step ${index + 1} of ${steps.length}` }}>
-          {steps.map((s, i) => (
-            <View key={s} style={[styles.dot, { backgroundColor: i <= index ? t.accent : t.border }]} />
-          ))}
-        </View>
         <Pressable accessibilityRole="button" onPress={() => (again ? finish() : later())} testID="setup-close"
           style={({ pressed }) => [styles.topButton, { justifyContent: 'flex-end', opacity: pressed ? 0.5 : 1 }]}>
           <Text style={{ color: t.muted, fontSize: 15 }}>{again ? 'Close' : 'Finish later'}</Text>
         </Pressable>
       </View>
 
+      {/* The stops, as on the desktop's setup: an icon on each, a check once done, the current one
+          larger, on a track that fills as you go. Only the steps this device has. */}
+      <View style={styles.stops} accessible accessibilityRole="progressbar" accessibilityLabel="Setup"
+        accessibilityValue={{ min: 1, max: steps.length, now: index + 1, text: `Step ${index + 1} of ${steps.length}: ${stopOf(steps[index]).label}` }}>
+        <View style={[styles.track, { backgroundColor: t.border }]}>
+          <View style={{ height: '100%', width: `${steps.length > 1 ? (index / (steps.length - 1)) * 100 : 0}%`, backgroundColor: t.accent }} />
+        </View>
+        {steps.map((s, i) => {
+          const stop = stopOf(s);
+          const done = i < index, now = i === index;
+          return (
+            <View key={s} style={styles.stop}>
+              <View style={[styles.stopDot, {
+                backgroundColor: done ? t.accent : t.surface,
+                borderColor: done || now ? t.accent : t.border,
+                transform: [{ scale: now ? 1.12 : 1 }],
+              }]}>
+                <Icon name={done ? 'check' : stop.icon} size={15} color={done ? t.onAccent : now ? t.accent : t.muted} />
+              </View>
+              <Text style={{ fontSize: 12, color: now ? t.text : t.muted, fontWeight: now ? '600' : '400' }} numberOfLines={1}>{stop.label}</Text>
+            </View>
+          );
+        })}
+      </View>
+
       <ScrollView contentContainerStyle={styles.body}>
         {step === 'unlock' && (
           <>
-            <Hero icon={bioIcon} title={`Unlock with ${touch}`} />
+            <Hero title={`Unlock with ${touch}`} />
             {bio.enrolled ? (
               <>
                 <Para>Keylo already unlocks with {touch}.{biometricsOnly() ? '' : ` Your ${IOS ? 'passcode' : 'screen lock'} works too, as a backup.`}</Para>
@@ -201,7 +227,7 @@ export default function SetupScreen() {
 
         {step === 'profile' && (
           <>
-            <Hero icon="shieldCheck" title="How careful should Keylo be?" />
+            <Hero title="How careful should Keylo be?" />
             <Para>This sets when Keylo locks and when a copied password is cleared. Balanced suits most people.</Para>
             <View style={{ gap: 10 }}>
               {LEVELS.filter((l) => !l.biometricsOnly).map((l) => {
@@ -229,7 +255,7 @@ export default function SetupScreen() {
 
         {step === 'autofill' && (
           <>
-            <Hero icon="key" title="Fill passwords in other apps" />
+            <Hero title="Fill passwords in other apps" />
             <Para>
               {IOS
                 ? 'Keylo can fill your logins in apps and Safari. You tap a sign-in field, pick the login, and confirm it’s you.'
@@ -245,7 +271,7 @@ export default function SetupScreen() {
 
         {step === 'passwords' && (
           <>
-            <Hero icon="folder" title="Where are your passwords now?" />
+            <Hero title="Where are your passwords now?" />
             <View style={{ gap: 10 }}>
               <Choice icon="sync" title="In Keylo on my computer" sub="Sync this device with it, through a cloud drive." testID="setup-sync" onPress={() => finish('Sync')} />
               <Choice icon="import" title="In another password manager" sub="Bring them straight from the app, or from a file." testID="setup-import" onPress={() => finish('Import')} />
@@ -294,11 +320,11 @@ export default function SetupScreen() {
   );
 }
 
-function Hero({ icon, title }: { icon: IconName; title: string }) {
+/** A step's title. Its icon is on the step's stop above, so it isn't repeated here. */
+function Hero({ title }: { title: string }) {
   const t = useTheme();
   return (
-    <View style={{ gap: 14, marginBottom: 4 }}>
-      <View style={[styles.heroIcon, { backgroundColor: t.accentSoft }]}><Icon name={icon} size={30} color={t.accent} /></View>
+    <View style={{ marginBottom: 4 }}>
       <Text style={[styles.title, { color: t.text }]} accessibilityRole="header">{title}</Text>
     </View>
   );
@@ -338,10 +364,12 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingTop: 8, minHeight: 48 },
   topButton: { flexDirection: 'row', alignItems: 'center', gap: 2, minWidth: 96, minHeight: 44, paddingHorizontal: 8 },
-  dots: { flexDirection: 'row', gap: 6 },
-  dot: { width: 22, height: 4, borderRadius: 2 },
-  body: { padding: 24, paddingTop: 36, gap: 16 },
-  heroIcon: { width: 60, height: 60, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  stops: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 8, maxWidth: 440, width: '100%', alignSelf: 'center' },
+  // From the middle of the first stop to the middle of the last (stops are 72 wide, dots 32 tall).
+  track: { position: 'absolute', top: 8 + 16 - 1.5, left: 20 + 36, right: 20 + 36, height: 3, borderRadius: 1.5, overflow: 'hidden' },
+  stop: { width: 72, alignItems: 'center', gap: 6 },
+  stopDot: { width: 32, height: 32, borderRadius: 16, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  body: { padding: 24, paddingTop: 28, gap: 16 },
   title: { fontSize: 26, fontWeight: '700' },
   done: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, borderRadius: 12 },
   choice: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },

@@ -532,6 +532,11 @@ const DEFINITIONS = {
       ret: FfiType.Void,
       hasRustCallStatus: true,
     },
+    "uniffi_keylo_ffi_fn_method_vault_doctor_group_of": {
+      args: [FfiType.Handle, FfiType.RustBuffer],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
     "uniffi_keylo_ffi_fn_method_vault_doctor_merge": {
       args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer, FfiType.RustBuffer],
       ret: FfiType.RustBuffer,
@@ -620,6 +625,11 @@ const DEFINITIONS = {
     "uniffi_keylo_ffi_fn_method_vault_icon_image": {
       args: [FfiType.Handle, FfiType.RustBuffer],
       ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_icon_is_dark_mark": {
+      args: [FfiType.Handle, FfiType.RustBuffer],
+      ret: FfiType.Int8,
       hasRustCallStatus: true,
     },
     "uniffi_keylo_ffi_fn_method_vault_import_needs_key": {
@@ -1277,6 +1287,11 @@ const DEFINITIONS = {
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
     },
+    "uniffi_keylo_ffi_checksum_method_vault_doctor_group_of": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
     "uniffi_keylo_ffi_checksum_method_vault_doctor_merge": {
       args: [],
       ret: FfiType.UInt16,
@@ -1363,6 +1378,11 @@ const DEFINITIONS = {
       hasRustCallStatus: false,
     },
     "uniffi_keylo_ffi_checksum_method_vault_icon_image": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_icon_is_dark_mark": {
       args: [],
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
@@ -2006,6 +2026,7 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_fn_method_vault_delete_type(uniffiSelf: bigint, id: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_dismiss_profile_offer(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_keylo_ffi_fn_method_vault_doctor_dismiss(uniffiSelf: bigint, names: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
+    uniffi_keylo_ffi_fn_method_vault_doctor_group_of(uniffiSelf: bigint, names: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_doctor_merge(uniffiSelf: bigint, keeper: Uint8Array, others: Uint8Array, choices: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_doctor_merge_preview(uniffiSelf: bigint, keeper: Uint8Array, others: Uint8Array, choices: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_doctor_rename(uniffiSelf: bigint, renames: Uint8Array, uniffi_out_err: UniffiRustCallStatus): number;
@@ -2024,6 +2045,7 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_fn_method_vault_has_shared_activity(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): number;
     uniffi_keylo_ffi_fn_method_vault_held_changes(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_icon_image(uniffiSelf: bigint, name: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_icon_is_dark_mark(uniffiSelf: bigint, name: Uint8Array, uniffi_out_err: UniffiRustCallStatus): number;
     uniffi_keylo_ffi_fn_method_vault_import_needs_key(uniffiSelf: bigint, path: Uint8Array, uniffi_out_err: UniffiRustCallStatus): number;
     uniffi_keylo_ffi_fn_method_vault_import_plan(uniffiSelf: bigint, path: Uint8Array, folder: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_import_plan_keepass(uniffiSelf: bigint, path: Uint8Array, folder: Uint8Array, password: Uint8Array, keyFile: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
@@ -2155,6 +2177,7 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_checksum_method_vault_delete_type(): number;
     uniffi_keylo_ffi_checksum_method_vault_dismiss_profile_offer(): number;
     uniffi_keylo_ffi_checksum_method_vault_doctor_dismiss(): number;
+    uniffi_keylo_ffi_checksum_method_vault_doctor_group_of(): number;
     uniffi_keylo_ffi_checksum_method_vault_doctor_merge(): number;
     uniffi_keylo_ffi_checksum_method_vault_doctor_merge_preview(): number;
     uniffi_keylo_ffi_checksum_method_vault_doctor_rename(): number;
@@ -2173,6 +2196,7 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_checksum_method_vault_has_shared_activity(): number;
     uniffi_keylo_ffi_checksum_method_vault_held_changes(): number;
     uniffi_keylo_ffi_checksum_method_vault_icon_image(): number;
+    uniffi_keylo_ffi_checksum_method_vault_icon_is_dark_mark(): number;
     uniffi_keylo_ffi_checksum_method_vault_import_needs_key(): number;
     uniffi_keylo_ffi_checksum_method_vault_import_plan(): number;
     uniffi_keylo_ffi_checksum_method_vault_import_plan_keepass(): number;

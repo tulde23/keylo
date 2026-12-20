@@ -22,7 +22,7 @@ color**. See [Icons and colors](/docs/mobile-app/#icons-and-colors).
 ## Icons
 
 In the app, click a secret's icon at the top of its page to change its icon and color. When you
-add a new secret, you can pick them under **Icon and color**. A folder's is on the **Look** tab of the Folders page. Pick one of Keylo's icons, or use a picture:
+add a new secret, you can pick them under **Icon and color**. For a folder, open it on the Folders page and click its icon. Pick one of Keylo's icons, or use a picture:
 
 - **Upload image**: choose a picture on your computer, or paste one.
 - **Use the website's icon**: Keylo gets the site's own icon. It shows when the secret has a
@@ -34,6 +34,9 @@ Keylo contacts a site only when you ask. It never fetches icons on its own or on
 `https://` only, and it won't connect to your own computer or your local network. It accepts PNG,
 JPEG, GIF, WebP and ICO pictures, but not SVG. Keylo opens each picture itself and redraws it as a
 new, plain picture, so nothing else a site puts in the file reaches the app.
+
+Some logos are dark on a clear background, so they'd vanish in dark mode. Keylo puts those on a
+light tile in dark mode, on your computer, phone and tablet.
 
 ### Icons for many secrets at once
 
@@ -64,6 +67,10 @@ is on the bar; the rest are under **More**:
 - **Add tag…** and **Remove tag…**.
 - **Copy names**: their full names, folder included, one per line. Paste them into an agent's
   access list or a `keylo run` command. Only the names are copied, never the values.
+- **Merge…**: pick two or more secrets that are really one account, like two logins for the same
+  site. Keylo shows them side by side, the same way [Doctor](/docs/doctor/#combine-secrets-you-pick)
+  does. Pick the one to keep, then **Combine**. On your phone or tablet, tap **Select**, tick them,
+  then **Merge**.
 - **Delete…**: Keylo lists what will go and asks you to confirm. Commands and agents that use them
   stop working, and it can't be undone.
 
@@ -79,7 +86,8 @@ A secret's full name includes its folder, so moving a secret and renaming it are
   folder…**. To gather every passkey in one folder, filter by **Types → Passkey** first.
 - Drag secrets onto a folder in the folder list, or onto **All secrets** to take them out of their
   folder.
-- On the **Folders** page, drag secrets or folders onto any folder, or choose **Move to…**. Press
+- On the **Folders** page, open a folder, then drag secrets from its **Contents** onto any folder in
+  the list. Drag a folder onto another to nest it, or choose **Move to…**. Press
   **F2** to rename. **Ctrl+Z** undoes a move or a rename.
 
 **From a terminal:**
@@ -154,7 +162,7 @@ A folder can have a short description, up to 280 characters, such as "App Store 
 iOS release". It's shown in the app and to agents, which helps them pick the right secret. Don't put
 secrets in it.
 
-- **App:** on the **Folders** page, pick the folder, then **Look → Description**.
+- **App:** on the **Folders** page, open the folder, then click under its name.
 - **Terminal:** `keylo folder describe Work/AWS "Production AWS keys"`.
 
 ## Files as secrets
@@ -221,5 +229,5 @@ over a year, in case you no longer need them.
 ## Pins and recent secrets
 
 Pin a secret or folder to keep it at the top of the Secrets page. To pin a folder, right-click it in
-the folder list, or use **Look → Pin to the top of Secrets** on the Folders page. Pins and recent
+the folder list, or open it on the Folders page and choose the pin at its top. Pins and recent
 secrets are per device and don't sync.

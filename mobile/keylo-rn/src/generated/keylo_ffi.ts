@@ -2502,6 +2502,10 @@ export type HealthReport = {
      */
     unused: Array<HealthFinding>,
     /**
+     * Tokens that have expired or will within two weeks (not counted as a problem).
+     */
+    expiring: Array<HealthFinding>,
+    /**
      * Logins with no one-time code set up.
      */
     noCodes: Array<string>
@@ -2533,6 +2537,7 @@ const FfiConverterTypeHealthReport = (() => {
                 reused: FfiConverterSequenceSequenceTypeHealthFinding.readFromCursor(c), 
                 old: FfiConverterSequenceTypeHealthFinding.readFromCursor(c), 
                 unused: FfiConverterSequenceTypeHealthFinding.readFromCursor(c), 
+                expiring: FfiConverterSequenceTypeHealthFinding.readFromCursor(c), 
                 noCodes: FfiConverterSequenceString.readFromCursor(c)
             };
         }
@@ -2542,6 +2547,7 @@ const FfiConverterTypeHealthReport = (() => {
             FfiConverterSequenceSequenceTypeHealthFinding.writeIntoCursor(value.reused, c);
             FfiConverterSequenceTypeHealthFinding.writeIntoCursor(value.old, c);
             FfiConverterSequenceTypeHealthFinding.writeIntoCursor(value.unused, c);
+            FfiConverterSequenceTypeHealthFinding.writeIntoCursor(value.expiring, c);
             FfiConverterSequenceString.writeIntoCursor(value.noCodes, c);
         }
         allocationSize(value: TypeName): number {
@@ -2550,6 +2556,7 @@ const FfiConverterTypeHealthReport = (() => {
              FfiConverterSequenceSequenceTypeHealthFinding.allocationSize(value.reused) +
              FfiConverterSequenceTypeHealthFinding.allocationSize(value.old) +
              FfiConverterSequenceTypeHealthFinding.allocationSize(value.unused) +
+             FfiConverterSequenceTypeHealthFinding.allocationSize(value.expiring) +
              FfiConverterSequenceString.allocationSize(value.noCodes);
             
         }
@@ -4112,7 +4119,15 @@ export type SecretVisibility = {
      * When it can't be changed here, why, in words: a folder decides, its type always is, or its
      * rules wait for review. None when it can be changed.
      */
-    locked?: string
+    locked?: string,
+    /**
+     * Its own site rules (where agents may send it), set on a computer; shown, not changed, here.
+     */
+    sites: Array<string>,
+    /**
+     * Its own command rules (which programs may get it), set on a computer; shown here.
+     */
+    commands: Array<string>
 }
 
 /**
@@ -4140,7 +4155,9 @@ const FfiConverterTypeSecretVisibility = (() => {
                 reason: FfiConverterOptionalString.readFromCursor(c), 
                 choice: FfiConverterString.readFromCursor(c), 
                 typeAppOnly: FfiConverterBool.readFromCursor(c), 
-                locked: FfiConverterOptionalString.readFromCursor(c)
+                locked: FfiConverterOptionalString.readFromCursor(c), 
+                sites: FfiConverterSequenceString.readFromCursor(c), 
+                commands: FfiConverterSequenceString.readFromCursor(c)
             };
         }
         writeIntoCursor(value: TypeName, c: UniffiCursor): void {
@@ -4149,13 +4166,17 @@ const FfiConverterTypeSecretVisibility = (() => {
             FfiConverterString.writeIntoCursor(value.choice, c);
             FfiConverterBool.writeIntoCursor(value.typeAppOnly, c);
             FfiConverterOptionalString.writeIntoCursor(value.locked, c);
+            FfiConverterSequenceString.writeIntoCursor(value.sites, c);
+            FfiConverterSequenceString.writeIntoCursor(value.commands, c);
         }
         allocationSize(value: TypeName): number {
             return FfiConverterBool.allocationSize(value.appOnly) +
              FfiConverterOptionalString.allocationSize(value.reason) +
              FfiConverterString.allocationSize(value.choice) +
              FfiConverterBool.allocationSize(value.typeAppOnly) +
-             FfiConverterOptionalString.allocationSize(value.locked);
+             FfiConverterOptionalString.allocationSize(value.locked) +
+             FfiConverterSequenceString.allocationSize(value.sites) +
+             FfiConverterSequenceString.allocationSize(value.commands);
             
         }
     };
@@ -6610,6 +6631,11 @@ export interface VaultLike {
  */
     doctorDismiss(names: Array<string>) /*throws*/: void;
 /**
+ * Secrets the person picked in the list, compared side by side like a duplicate group, so they
+ * can be combined with doctor_merge.
+ */
+    doctorGroupOf(names: Array<string>) /*throws*/: DoctorGroup;
+/**
  * Combines `others` into `keeper`: fields only they have are copied in, websites and notes
  * added up, differing passwords kept in its earlier values, every rule and pin repointed, and
  * the others deleted. `choices` as for [`Vault::doctor_merge_preview`].
@@ -6692,6 +6718,11 @@ export interface VaultLike {
  * name "img…". None for any other name, or when the picture hasn't arrived.
  */
     iconImage(name: string): string | undefined;
+/**
+ * Whether an icon picture is a dark mark on a clear background (it gets a light backing in
+ * dark mode, so it doesn't vanish). False when it isn't a stored picture.
+ */
+    iconIsDarkMark(name: string): boolean;
 /**
  * Whether the file is a KeePass database (`.kdbx` or `.kdb`): it opens only with its master
  * password or key file, through [`Vault::import_plan_keepass`] and [`Vault::import_run_keepass`].
@@ -7769,6 +7800,28 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
+ * Secrets the person picked in the list, compared side by side like a duplicate group, so they
+ * can be combined with doctor_merge.
+ */
+    doctorGroupOf(names: Array<string>): DoctorGroup /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_doctor_group_of(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterSequenceString.lower(names, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeDoctorGroup.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
  * Combines `others` into `keeper`: fields only they have are copied in, websites and notes
  * added up, differing passwords kept in its earlier values, every rule and pin repointed, and
  * the others deleted. `choices` as for [`Vault::doctor_merge_preview`].
@@ -8146,6 +8199,22 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     } finally {
         nativeModule().rustbuffer_free(__rb);
     }
+    }
+    
+/**
+ * Whether an icon picture is a dark mark on a clear background (it gets a light backing in
+ * dark mode, so it doesn't vanish). False when it isn't a stored picture.
+ */
+    iconIsDarkMark(name: string): boolean {
+    return FfiConverterBool.lift(uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_icon_is_dark_mark(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterString.lower(name, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
     }
     
 /**
@@ -10191,6 +10260,9 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_doctor_dismiss() !== 30548) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_doctor_dismiss");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_doctor_group_of() !== 7297) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_doctor_group_of");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_doctor_merge() !== 45146) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_doctor_merge");
     }
@@ -10244,6 +10316,9 @@ function uniffiEnsureInitialized() {
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_icon_image() !== 3171) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_icon_image");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_icon_is_dark_mark() !== 33271) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_icon_is_dark_mark");
     }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_import_needs_key() !== 51777) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_import_needs_key");

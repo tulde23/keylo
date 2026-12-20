@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { MenuButton } from "./ContextMenu";
 import { AppWindow, Bot, ChevronDown, Command, FileDown, FolderDown, FolderTree, KeyRound, Link2, Lock, Plus, Settings, ShieldCheck } from "lucide-react";
 import { IS_MAC, shortcut } from "./ui";
+import SyncButton from "./SyncButton";
 
 export const TAGLINE = "Secrets for you. Access for your agents.";
 
@@ -44,6 +45,8 @@ export default function TopBar(props: {
   onLock: () => void;
   settingsActive: boolean;
   lockTitle: string;
+  /** After Sync now: reload what changed. */
+  onSynced: () => void;
 }) {
   const { onNew, onLock } = props;
   // Ctrl+N (⌘N) adds a secret; Ctrl+L locks. (Search focus lives on the Secrets page.) With Shift
@@ -86,6 +89,7 @@ export default function TopBar(props: {
           <FileDown size={16} /><span className="tile-label">Import</span><ChevronDown size={14} className="muted tile-label" />
         </MenuButton>
         <div className="tile-bar" role="group" aria-label="Session">
+          <SyncButton onSynced={props.onSynced} />
           <button className="tile quiet" onClick={props.onLock} title={`${props.lockTitle} (${shortcut("L")})`} aria-label="Lock">
             <Lock size={16} /><span className="tile-label">Lock</span>
           </button>

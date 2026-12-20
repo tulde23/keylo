@@ -33,6 +33,7 @@ pub mod feedback;
 #[doc(hidden)]
 pub mod fuzzing;
 pub mod jsonrpc;
+pub mod jwt;
 pub mod error;
 pub mod gate;
 pub mod headless;

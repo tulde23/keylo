@@ -166,6 +166,21 @@ pub fn built_in() -> Vec<SecretTypeDefinition> {
             vec![f("username", "Username", Username), f("password", "Password", Password), f("url", "Website", Url), f("totp", "One-time code", Totp)],
         ),
         t("api_key", "API key", "Key24", vec![f("key_id", "Key ID", Username), f("secret", "Secret", Password), f("endpoint", "Endpoint", Url)]),
+        // Issuer, audience and expiry are read from the token when it's saved (crate::jwt), so they show
+        // without unlocking and the password check can warn before it runs out.
+        t(
+            crate::jwt::TYPE_ID,
+            "JWT",
+            "Shield24",
+            vec![
+                f("token", "Token", Password),
+                f("refresh_token", "Refresh token", Password),
+                f(crate::jwt::ISSUER_FIELD, "Issuer", Text),
+                f(crate::jwt::AUDIENCE_FIELD, "Audience", Text),
+                f(crate::jwt::EXPIRES_FIELD, "Expires", Text),
+                f("endpoint", "Endpoint", Url),
+            ],
+        ),
         t(
             "database",
             "Database",
@@ -551,6 +566,9 @@ pub fn typed_draft(
         }
     }
 
+    if t.id == crate::jwt::TYPE_ID {
+        fill_from_token(t, &secret, &mut visible);
+    }
     if secret.is_empty() {
         secret.insert(FIELDS_HASH.into(), fields_hash(username.as_deref(), &visible));
     }
@@ -569,6 +587,32 @@ pub fn typed_draft(
         egress: None,
         commands: None,
     })
+}
+
+/// A JWT secret saved with its token: the issuer, audience and expiry the token carries go in its
+/// visible fields (the token's own word beats what was typed, since it's what the token really says).
+/// Saved without the token (an edit that kept it), the fields stay as they were sent.
+fn fill_from_token(t: &SecretTypeDefinition, secret: &BTreeMap<String, String>, visible: &mut BTreeMap<String, String>) {
+    let Some(claims) = t.fields.iter().filter(|f| f.is_secret()).find_map(|f| secret.get(&f.id)).and_then(|v| crate::jwt::claims(v)) else {
+        return;
+    };
+    let mut put = |id: &str, value: Option<String>| {
+        if t.field(id).is_none() {
+            return;
+        }
+        // What the token doesn't say, the person may fill in. A visible field holds at most 256 bytes:
+        // a longer audience list is cut at a character.
+        if let Some(v) = value {
+            let mut end = v.len().min(256);
+            while !v.is_char_boundary(end) {
+                end -= 1;
+            }
+            visible.insert(id.to_string(), v[..end].to_string());
+        }
+    };
+    put(crate::jwt::ISSUER_FIELD, claims.issuer);
+    put(crate::jwt::AUDIENCE_FIELD, claims.audience);
+    put(crate::jwt::EXPIRES_FIELD, claims.expires.map(crate::jwt::format_expiry));
 }
 
 /// The largest photo a Photo field holds (the apps shrink photos well below this).
@@ -859,7 +903,7 @@ mod tests {
             assert!(t.fields.iter().filter(|f| f.kind == FieldKind::Username).count() <= 1, "{}", t.id);
             assert!(!all[..i].iter().any(|u| u.id == t.id), "duplicate {}", t.id);
         }
-        assert!(all.iter().any(|t| t.id == "credit_card") && all.iter().any(|t| t.id == "identity") && all.iter().any(|t| t.id == "web_profile") && all.iter().any(|t| t.id == "passkey") && all.len() == 17);
+        assert!(all.iter().any(|t| t.id == "credit_card") && all.iter().any(|t| t.id == "identity") && all.iter().any(|t| t.id == "web_profile") && all.iter().any(|t| t.id == "passkey") && all.iter().any(|t| t.id == crate::jwt::TYPE_ID) && all.len() == 18);
     }
 
     #[test]

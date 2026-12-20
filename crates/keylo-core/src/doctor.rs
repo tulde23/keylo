@@ -428,6 +428,45 @@ pub fn scan(store: &SecretStore, types: &SecretTypeCatalog, dir: &Path) -> Resul
     Ok(report)
 }
 
+/// A group for secrets the person picked themselves (from a list), compared side by side like the
+/// ones `scan` finds, so they can be combined the same way. Errors when fewer than two of `names`
+/// exist.
+pub fn group_of(store: &SecretStore, types: &SecretTypeCatalog, dir: &Path, names: &[String]) -> Result<Group> {
+    let facts = gather(store, types)?;
+    let mut ix: Vec<usize> = Vec::new();
+    for n in names {
+        match facts.iter().position(|f| eq_ic(&f.info.name, n)) {
+            Some(i) if !ix.contains(&i) => ix.push(i),
+            Some(_) => {}
+            None => bail!("'{n}' isn't in the vault any more."),
+        }
+    }
+    if ix.len() < 2 {
+        bail!("Choose at least two secrets to combine.");
+    }
+    let links = ix.iter().filter(|&&i| facts[i].linked).count();
+    let first = facts[ix[0]].hash;
+    let kind = if links == 1 {
+        Kind::LinkCopy
+    } else if first.is_some() && ix.iter().all(|&i| facts[i].hash == first) {
+        Kind::Same
+    } else {
+        Kind::Newer
+    };
+    let config = KeyloConfig::load_from(dir).unwrap_or_default();
+    let usage = Activity::in_dir(dir).usage();
+    let id = group_id(ix.iter().map(|&i| facts[i].info.name.as_str()));
+    let mut g = build_group(kind, id, &ix, &facts, &config, &usage, dir);
+    let one_type = ix.windows(2).all(|w| facts[w[0]].info.type_id == facts[w[1]].info.type_id);
+    g.why = "You chose these to combine.".into();
+    g.detail = if one_type {
+        "Pick the one to keep. The others are combined into it and deleted.".into()
+    } else {
+        "They're different types. Only fields both types have are copied; the others' main value goes into the kept one's earlier values. Check the preview before you combine.".into()
+    };
+    Ok(g)
+}
+
 /// The id of a set of names: lowercase, sorted, one per line.
 pub fn group_id<'a>(names: impl Iterator<Item = &'a str>) -> String {
     let mut v: Vec<String> = names.map(|n| n.trim().to_lowercase()).collect();

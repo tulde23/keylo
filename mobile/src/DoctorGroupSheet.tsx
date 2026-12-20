@@ -20,15 +20,20 @@ export type Choices = Record<string, string>;
 
 const TAG: Record<string, string> = { same: 'Exact duplicate', newer: 'Same login', linkCopy: 'Copy of a link', apart: 'Look alike' };
 
-export default function DoctorGroupSheet({ group: g, busy, onClose, onCombine, onDismiss, onRename, onRenameOne }: {
+/**
+ * Also opened from the list's Select mode for secrets the person picked (`picked`): then there's
+ * nothing to dismiss or rename, only combine or cancel.
+ */
+export default function DoctorGroupSheet({ group: g, busy, onClose, onCombine, onDismiss, onRename, onRenameOne, picked: chosenByYou }: {
   group: DoctorGroup | undefined;
   busy: boolean;
   onClose: () => void;
   onCombine: (keeper: string, others: string[], choices: Choices) => void;
-  onDismiss: () => void;
-  onRename: () => void;
+  onDismiss?: () => void;
+  onRename?: () => void;
   /** Renames one secret; true when it worked (the group is then scanned again). */
-  onRenameOne: (from: string, to: string) => Promise<boolean>;
+  onRenameOne?: (from: string, to: string) => Promise<boolean>;
+  picked?: boolean;
 }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
@@ -89,7 +94,7 @@ export default function DoctorGroupSheet({ group: g, busy, onClose, onCombine, o
     const from = editing;
     const to = draft.trim();
     if (!from || !to || to === from) return setEditing(undefined);
-    if (await onRenameOne(from, to)) setEditing(undefined);
+    if (await onRenameOne?.(from, to)) setEditing(undefined);
   };
 
   /** A member's name, with Keep / Remove (when combining) and the rename pencil. */
@@ -118,7 +123,7 @@ export default function DoctorGroupSheet({ group: g, busy, onClose, onCombine, o
             </View>
           </Pressable>
         )}
-        {!linked && <IconButton name="edit" label={`Rename ${name}`} color={t.muted} onPress={() => { setEditing(name); setDraft(name); }} />}
+        {!linked && onRenameOne && <IconButton name="edit" label={`Rename ${name}`} color={t.muted} onPress={() => { setEditing(name); setDraft(name); }} />}
       </View>
     );
 
@@ -210,7 +215,7 @@ export default function DoctorGroupSheet({ group: g, busy, onClose, onCombine, o
   const body = (
     // The rename field opens with the keyboard: the form scroll keeps it above it (a Modal doesn't resize).
     <FormScroll inModal contentInsetAdjustmentBehavior="never" contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}>
-      <Text style={[styles.chip, { color: t.accent, backgroundColor: t.accentSoft }]}>{TAG[g.kind] ?? g.section}</Text>
+      <Text style={[styles.chip, { color: t.accent, backgroundColor: t.accentSoft }]}>{chosenByYou ? 'Chosen by you' : TAG[g.kind] ?? g.section}</Text>
       <View style={{ gap: 4 }}>
         {label('Why Keylo matched them')}
         <Text style={{ color: t.text, fontSize: 14, lineHeight: 20 }}>{g.detail || g.why}</Text>
@@ -229,7 +234,7 @@ export default function DoctorGroupSheet({ group: g, busy, onClose, onCombine, o
         {plan.map((p) => <Text key={p} style={{ color: t.text, fontSize: 14, lineHeight: 20 }}>•  {p}</Text>)}
         <View style={styles.actions}>
           <TextButton title={busy ? 'Working…' : action} primary
-            onPress={() => { if (busy) return; if (apart) { if (g.renames.length) onRename(); } else onCombine(keeper, others, picked); }} testID="doctor-act" />
+            onPress={() => { if (busy) return; if (apart) { if (g.renames.length) onRename?.(); } else onCombine(keeper, others, picked); }} testID="doctor-act" />
           {!apart && (
             <TextButton title={previewing ? 'Working it out…' : preview ? 'Hide preview' : 'Preview'} icon="eye"
               onPress={() => (preview ? setPreview(undefined) : void showPreview())} testID="doctor-preview" />
@@ -237,7 +242,9 @@ export default function DoctorGroupSheet({ group: g, busy, onClose, onCombine, o
           {g.section === 'apart' && (
             <TextButton title={asSame ? 'Back to renaming' : 'They’re one account: combine'} onPress={() => setAsSame(!asSame)} />
           )}
-          <TextButton title={apart || asSame ? 'Leave as is' : 'Not duplicates'} onPress={onDismiss} />
+          {onDismiss
+            ? <TextButton title={apart || asSame ? 'Leave as is' : 'Not duplicates'} onPress={onDismiss} />
+            : <TextButton title="Cancel" onPress={onClose} />}
         </View>
         {previewing && <ActivityIndicator color={t.accent} />}
         {!!previewError && <Text style={{ color: t.danger, fontSize: 13 }}>{previewError}</Text>}

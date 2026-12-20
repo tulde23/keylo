@@ -223,42 +223,55 @@ export default function SettingsScreen() {
 
   // The phone's first page: the tools, then one row per section of settings.
   const levelLabel = level ? LEVELS.find((l) => l.id === level)?.label : 'Custom';
+  // Grouped by what you came to do: check, organize, your own settings, your data, help.
+  const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
+    <View style={{ gap: 6 }}>
+      <Text style={[styles.groupTitle, { color: t.muted }]} accessibilityRole="header">{title}</Text>
+      <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border }]}>{children}</View>
+    </View>
+  );
   const home = !wide && !page && (
     <>
-      <View style={{ gap: 6 }}>
-        <Text style={[styles.groupTitle, { color: t.muted }]}>YOUR SECRETS</Text>
-        <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border }]}>
-          <Row first icon="shieldCheck" label="Passwords" sub="Weak, reused and old passwords" onPress={() => navigation.navigate('Health')} testID="settings-health" />
-          <Row icon="doctor" label="Doctor" sub="Secrets saved twice, old copies and look-alikes" onPress={() => navigation.navigate('Doctor')} testID="settings-doctor" />
-          <Row icon="activity" label="Activity" sub={sync ? `This ${words.device} and your other devices` : `Every change on this ${words.device}`} onPress={() => navigation.navigate('Activity')} testID="settings-activity" />
-          <Row icon="folder" label="Folders" sub="Make, rename, move and delete them" onPress={() => navigation.navigate('Folders')} testID="settings-folders" />
-          <Row icon="shapes" label="Secret types" sub="Make your own, or change icons and colors" onPress={() => navigation.navigate('Types')} testID="settings-types" />
-          <Row icon="dice" label="Password generator" sub="Make a strong password to copy" onPress={() => navigation.navigate('PasswordGenerator')} testID="settings-generator" />
-          <Row icon="panic" iconColor={t.danger} label="Panic button" sub="Something was exposed? What to change first" onPress={() => navigation.navigate('Panic')} testID="settings-panic" />
-          {conflicts > 0 && (
-            <Row icon="merge" label="Sync conflicts" value={String(conflicts)} onPress={() => navigation.navigate('Conflicts')} testID="settings-conflicts" />
-          )}
+      {conflicts > 0 && (
+        <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.accent }]}>
+          <Row first icon="merge" label="Sync conflicts" sub="Secrets changed in two places. Choose which to keep." value={String(conflicts)}
+            onPress={() => navigation.navigate('Conflicts')} testID="settings-conflicts" />
         </View>
-      </View>
-      <View style={{ gap: 6 }}>
-        <Text style={[styles.groupTitle, { color: t.muted }]}>SETTINGS</Text>
-        <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.border }]}>
-          <Row first icon="shield" label="Security profile" value={levelLabel} onPress={() => navigation.push('Settings', { section: 'profile' })} testID="settings-section-profile" />
-          <Row icon="lock" label="Unlock & locking" onPress={() => navigation.push('Settings', { section: 'locking' })} testID="settings-section-locking" />
-          {KeyloAutofill?.isSupported() && (
-            <Row icon="key" label="Autofill" value={autofill ? 'On' : 'Off'} onPress={() => navigation.push('Settings', { section: 'autofill' })} testID="settings-section-autofill" />
-          )}
-          <Row icon="palette" label="Appearance" onPress={() => navigation.push('Settings', { section: 'appearance' })} testID="settings-section-appearance" />
-          <Row icon="sync" label="Sync" value={held > 0 ? `${held} to review` : syncLine} onPress={() => navigation.navigate('Sync')} testID="settings-sync" />
-          <Row icon="backup" label="Backup" value={lastBackup === undefined ? 'Never' : when(lastBackup)} onPress={() => navigation.navigate('Backup')} testID="settings-backup" />
-          <Row icon="import" label="Import from another app" onPress={() => navigation.navigate('Import')} testID="settings-import" />
-          {canExportToApp && (
-            <Row icon="export" label="Send to another app" sub="Logins, passkeys and notes, to another password manager" onPress={() => void moveToAnotherApp()} testID="settings-export" />
-          )}
-          <Row icon="settings" label="Set up Keylo again" sub="Unlock, AutoFill and where your passwords are" onPress={() => navigation.navigate('Setup', { again: true })} testID="settings-setup" />
-          <Row icon="info" label="Feedback & about" onPress={() => navigation.push('Settings', { section: 'about' })} testID="settings-section-about" />
-          {__DEV__ && <Row icon="book" label="Developer" onPress={() => navigation.push('Settings', { section: 'dev' })} testID="settings-section-dev" />}
-        </View>
+      )}
+      <Section title="CHECK">
+        <Row first icon="shieldCheck" label="Passwords" sub="Weak, reused and old passwords" onPress={() => navigation.navigate('Health')} testID="settings-health" />
+        <Row icon="doctor" label="Doctor" sub="Secrets saved twice, old copies and look-alikes" onPress={() => navigation.navigate('Doctor')} testID="settings-doctor" />
+        <Row icon="activity" label="Activity" sub={sync ? `This ${words.device} and your other devices` : `Every change on this ${words.device}`} onPress={() => navigation.navigate('Activity')} testID="settings-activity" />
+      </Section>
+      <Section title="ORGANIZE">
+        <Row first icon="folder" label="Folders" sub="Make, rename, move and delete them" onPress={() => navigation.navigate('Folders')} testID="settings-folders" />
+        <Row icon="shapes" label="Secret types" sub="Make your own, or change icons and colors" onPress={() => navigation.navigate('Types')} testID="settings-types" />
+        <Row icon="dice" label="Password generator" sub="Make a strong password to copy" onPress={() => navigation.navigate('PasswordGenerator')} testID="settings-generator" />
+      </Section>
+      <Section title="YOU">
+        <Row first icon="shield" label="Security profile" value={levelLabel} onPress={() => navigation.push('Settings', { section: 'profile' })} testID="settings-section-profile" />
+        <Row icon="lock" label="Unlock & locking" onPress={() => navigation.push('Settings', { section: 'locking' })} testID="settings-section-locking" />
+        {KeyloAutofill?.isSupported() && (
+          <Row icon="key" label="Autofill" value={autofill ? 'On' : 'Off'} onPress={() => navigation.push('Settings', { section: 'autofill' })} testID="settings-section-autofill" />
+        )}
+        <Row icon="palette" label="Appearance" onPress={() => navigation.push('Settings', { section: 'appearance' })} testID="settings-section-appearance" />
+      </Section>
+      <Section title="DATA">
+        <Row first icon="sync" label="Sync" value={held > 0 ? `${held} to review` : syncLine} onPress={() => navigation.navigate('Sync')} testID="settings-sync" />
+        <Row icon="backup" label="Backup" value={lastBackup === undefined ? 'Never' : when(lastBackup)} onPress={() => navigation.navigate('Backup')} testID="settings-backup" />
+        <Row icon="import" label="Import from another app" onPress={() => navigation.navigate('Import')} testID="settings-import" />
+        {canExportToApp && (
+          <Row icon="export" label="Send to another app" sub="Logins, passkeys and notes, to another password manager" onPress={() => void moveToAnotherApp()} testID="settings-export" />
+        )}
+      </Section>
+      <Section title="HELP">
+        <Row first icon="info" label="Feedback & about" onPress={() => navigation.push('Settings', { section: 'about' })} testID="settings-section-about" />
+        <Row icon="settings" label="Set up Keylo again" sub="Unlock, AutoFill and where your passwords are" onPress={() => navigation.navigate('Setup', { again: true })} testID="settings-setup" />
+        {__DEV__ && <Row icon="book" label="Developer" onPress={() => navigation.push('Settings', { section: 'dev' })} testID="settings-section-dev" />}
+      </Section>
+      {/* On its own, in red, so it's easy to find in a hurry. */}
+      <View style={[styles.card, { backgroundColor: t.surface, borderColor: t.danger }]}>
+        <Row first icon="panic" iconColor={t.danger} label="Panic button" sub="Something was exposed? What to change first" onPress={() => navigation.navigate('Panic')} testID="settings-panic" />
       </View>
     </>
   );

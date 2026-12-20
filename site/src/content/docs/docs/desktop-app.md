@@ -99,21 +99,25 @@ The bottom of the editor says where it will be saved.
 
 ## Folders
 
-The **Folders** page is where you organize folders. It has three parts:
+The **Folders** page works like the Secrets page. Your folders are one list in the middle, with
+subfolders under their parent. Filter it, or choose **New folder**. Secrets that aren't in a folder
+are at the end, under **Not in a folder**.
 
-- **The tree**, on the left. Filter it, or choose **New folder**.
-- **What's in the open folder**, in the middle: its subfolders and secrets. Tick secrets to move
-  several at once.
-- **Its settings**, on the right, in two tabs. In a narrower window, choose **Look and rules** to
-  open them over the list:
-  - **Look**: description, color, icon, and **Pin to the top of Secrets**. For the icon, you can
-    upload a picture or use the icon of a website in the folder. Keylo contacts the site only when
-    you click. See [Icons](/docs/organize/#icons).
-  - **Rules**: who can use the secrets, where agents can send them, and which commands can use them.
-    A rule set on a folder above says which folder, with a link to it. See
-    [Rules for a whole folder](/docs/egress-and-command-rules/#rules-for-a-whole-folder).
-    If another device sent a change that gives agents more room, it waits here until you choose
-    **Allow** or **Turn down**.
+Click a folder to open it. On a wide window it opens beside the list, and you can drag its edge to
+resize it. On a narrower window it opens over the list. Press **Esc** to close it. At its top,
+the pin keeps the folder at the top of the Secrets page, and **More** (**…**) has **Add a
+sub-folder**, **Rename**, **Move to…** and **Delete…**. Click the folder's icon to change its icon
+and color. For the icon, you can upload a picture or use the icon of a website in the folder. Keylo
+contacts the site only when you click. See [Icons](/docs/organize/#icons). Click under its name to
+add a description. It has two tabs:
+
+- **Contents**: its subfolders and secrets. Tick secrets to move several at once, or drag them onto
+  a folder in the list. While a folder is open, **New** in the top bar adds the secret to it.
+- **Rules**: who can use the secrets, where agents can send them, and which commands can use them.
+  A rule set on a folder above says which folder, with a link to it. See
+  [Rules for a whole folder](/docs/egress-and-command-rules/#rules-for-a-whole-folder).
+  If another device sent a change that gives agents more room, it waits here until you choose
+  **Allow** or **Turn down**.
 
 Folders sync with the rest of your vault. You set up sync in **Settings**. See [Sync](/docs/sync/).
 
@@ -122,12 +126,13 @@ you're in), or right-click a folder in the list on the Secrets page.
 
 | To | Do this |
 | --- | --- |
-| Make a folder | **New folder**, or **Ctrl+Shift+N**. Name it, choose where it goes (the open folder to start) and a color if you like, then **Create folder**. |
+| Make a folder | **New folder** above the list, or **More → Add a sub-folder** in an open folder. **Ctrl+Shift+N** makes one inside the open folder. Name it, choose where it goes and a color if you like, then **Create folder**. |
+| Open a folder | Click it, or use the arrow keys and press **Enter**. |
 | Rename a folder | Double-click it, or press **F2**. Press Enter to save, Esc to cancel. |
-| Move a folder or secrets | Drag them onto any folder, in the tree or the middle. The folder you hover over says what will happen, such as "Move 3 secrets here" or "Can't go inside itself". Or choose **Move to…** (**Ctrl+Shift+M**). |
+| Move a folder or secrets | Drag them onto any folder in the list, or onto a subfolder in an open folder's **Contents**. While you drag, drop on the bar above the list to move to the top level. The folder you hover over says what will happen, such as "Move 3 secrets here" or "Can't go inside itself". Or choose **Move to…** (**Ctrl+Shift+M**). |
 | Delete a folder | **Delete…**, or the **Delete** key. |
 | Undo | **Undo** on the message that appears, or **Ctrl+Z**. |
-| Close a menu or dialog | **Esc** |
+| Close a menu, dialog or the open folder | **Esc** |
 
 On a Mac, use **⌘** for **Ctrl**, and **⌘⌫** to delete.
 

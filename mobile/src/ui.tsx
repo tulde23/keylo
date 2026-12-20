@@ -6,6 +6,7 @@ import {
   Fingerprint, ScanFace, Folder, GitMerge, Pencil, Globe, IdCard, Info, Image as ImageGlyph, KeyRound, LayoutGrid, Link2, Lock, Mail, Palette, Pin, PinOff, Plus, QrCode,
   RefreshCw, Server, Settings, Share2, Shield, ShieldCheck, Smartphone, StickyNote, Search, Terminal, Timer, Trash2, TriangleAlert, User, Wallet,
   Wifi, X, Stethoscope, Wrench, Minus, Bot, Laptop, OctagonAlert, Sun, Moon, Shapes, Smartphone as Phone2, Vault, ExternalLink, Square, SquareCheck, type LucideIcon,
+  Briefcase, HeartPulse, Landmark, Scale, ShoppingCart, TrendingUp, Users, Ellipsis,
 } from 'lucide-react-native';
 import Svg, { Circle } from 'react-native-svg';
 
@@ -83,6 +84,7 @@ const ICONS = {
   arrowUp: ArrowUp,
   arrowDown: ArrowDown,
   doctor: Stethoscope,
+  more: Ellipsis,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;
@@ -100,12 +102,14 @@ const SECRET_ICONS: Record<string, LucideIcon> = {
   Payment: CreditCard, Wallet, Document: FileText, Code: Terminal, WindowConsole: Terminal, Link: Link2,
   Apps: LayoutGrid, LockClosed: Lock, Building: Building2, Phone: Smartphone, Wifi1: Wifi, Wifi,
   ContactCard: IdCard, Fingerprint,
+  BuildingBank: Landmark, BuildingGovernment: Scale, ArrowTrending: TrendingUp, Heart: HeartPulse, Briefcase, Cart: ShoppingCart, People: Users,
 };
 
 /** Icons to choose for a secret, folder or type, by their stored Fluent names (ICON_CHOICES on the desktop). */
 export const ICON_CHOICES = [
   'Key24', 'Person24', 'Database24', 'Server24', 'Cloud24', 'Globe24', 'Mail24', 'LockClosed24', 'Shield24',
   'Payment24', 'Wallet24', 'ContactCard24', 'Document24', 'Code24', 'Building24', 'Phone24', 'Wifi24', 'Note24', 'Apps24',
+  'BuildingBank24', 'BuildingGovernment24', 'ArrowTrending24', 'Heart24', 'Briefcase24', 'Cart24', 'People24',
 ];
 
 /** Colours to choose, stored as #RRGGBB (COLOR_CHOICES on the desktop). */
@@ -118,6 +122,37 @@ function secretIcon(name: string | undefined): LucideIcon {
 
 export const isImageIcon = (icon: string | undefined): icon is string => !!icon && /^img[0-9a-f]{32}$/i.test(icon);
 const images = new Map<string, string | null>();
+const darkMarks = new Map<string, boolean>();
+
+/**
+ * Whether a picture is a dark mark on a clear background (the core looks, once per picture). Those
+ * get a light backing in dark mode so they don't vanish, as on the desktop.
+ */
+function isDarkMark(icon: string): boolean {
+  if (!darkMarks.has(icon)) {
+    let dark = false;
+    try {
+      dark = getVault().iconIsDarkMark(icon);
+    } catch {
+      // Unreadable: no backing.
+    }
+    darkMarks.set(icon, dark);
+  }
+  return darkMarks.get(icon) ?? false;
+}
+
+/** A picture icon, on a soft light plate in dark mode when it's a dark mark (else bare). */
+function PictureIcon({ icon, uri, size, radius }: { icon: string; uri: string; size: number; radius: number }) {
+  const t = useTheme();
+  const img = <Image source={{ uri }} style={{ width: size, height: size, borderRadius: radius }} resizeMode="contain" accessibilityIgnoresInvertColors />;
+  if (!t.dark || !isDarkMark(icon)) return img;
+  const pad = Math.round(size * 0.12);
+  return (
+    <View style={{ width: size, height: size, borderRadius: radius, backgroundColor: '#F4F2F7', padding: pad }}>
+      <Image source={{ uri }} style={{ width: size - pad * 2, height: size - pad * 2 }} resizeMode="contain" accessibilityIgnoresInvertColors />
+    </View>
+  );
+}
 
 /** An icon picture (made here, or synced from another device) as a data: URL; null if it hasn't arrived. */
 function iconImage(icon: string): string | null {
@@ -148,9 +183,7 @@ export function FolderChip({ look, size = 24, glyph }: { look?: { icon?: string;
   const t = useTheme();
   const radius = size * 0.3;
   const image = isImageIcon(look?.icon) ? iconImage(look.icon) : null;
-  if (image) {
-    return <Image source={{ uri: image }} style={{ width: size, height: size, borderRadius: radius }} resizeMode="contain" accessibilityIgnoresInvertColors />;
-  }
+  if (image) return <PictureIcon icon={look!.icon!} uri={image} size={size} radius={radius} />;
   const fg = look?.color ?? t.accent;
   const Glyph = glyph ? ICONS[glyph] : look?.icon && !isImageIcon(look.icon) ? secretIcon(look.icon) : Folder;
   return (
@@ -179,9 +212,7 @@ export function SecretIcon({ icon, color, size = 40 }: { icon?: string; color?: 
   const t = useTheme();
   const radius = size * 0.25;
   const image = isImageIcon(icon) ? iconImage(icon) : null;
-  if (image) {
-    return <Image source={{ uri: image }} style={{ width: size, height: size, borderRadius: radius }} resizeMode="contain" accessibilityIgnoresInvertColors />;
-  }
+  if (image) return <PictureIcon icon={icon!} uri={image} size={size} radius={radius} />;
   const Glyph = isImageIcon(icon) ? KeyRound : secretIcon(icon);
   return (
     <View style={{ width: size, height: size, borderRadius: radius, backgroundColor: color ?? t.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
@@ -288,16 +319,18 @@ export function ThemedSwitch({ value, onValueChange, disabled, ...rest }: React.
 }
 
 /** A small button with words (and an icon, if given): for a tablet, where a bare icon has no hover to name it. */
-export function TextButton({ title, onPress, label, icon, primary, danger, testID, disabled }: {
+export function TextButton({ title, onPress, label, icon, primary, danger, quiet, testID, disabled }: {
   title: string; onPress: () => void; label?: string; icon?: IconName; primary?: boolean; danger?: boolean; testID?: string; disabled?: boolean;
+  /** No box until pressed, like the desktop's ghost buttons: for a row of secondary actions. */
+  quiet?: boolean;
 }) {
   const t = useTheme();
   // Primary and danger together: filled red, like the desktop's danger-fill button.
   const fill = primary ? (danger ? t.danger : t.accent) : undefined;
-  const fg = primary ? (danger ? '#FFFFFF' : t.onAccent) : danger ? t.danger : t.text;
+  const fg = primary ? (danger ? '#FFFFFF' : t.onAccent) : danger ? t.danger : quiet ? t.muted : t.text;
   return (
     <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label ?? title} onPress={onPress} disabled={disabled} accessibilityState={{ disabled: !!disabled }}
-      style={({ pressed }) => [styles.textButton, { backgroundColor: fill ?? (pressed ? t.accentSoft : t.surface), borderColor: fill ?? t.border, opacity: disabled ? 0.45 : pressed && primary ? 0.8 : 1 }]}>
+      style={({ pressed }) => [styles.textButton, quiet && styles.quietButton, { backgroundColor: fill ?? (pressed ? t.accentSoft : quiet ? 'transparent' : t.surface), borderColor: fill ?? (quiet ? 'transparent' : t.border), opacity: disabled ? 0.45 : pressed && primary ? 0.8 : 1 }]}>
       {icon && <Icon name={icon} size={16} color={fg} />}
       <Text style={{ color: fg, fontSize: 14, fontWeight: '600' }}>{title}</Text>
     </Pressable>
@@ -419,15 +452,30 @@ export function Para({ children, small, danger }: { children: React.ReactNode; s
 }
 
 /** A two-or-more way switch, as pills: "Password | Passphrase". */
-export function Segmented<T extends string>({ options, value, onChange, compact, label }: {
+export function Segmented<T extends string>({ options, value, onChange, compact, label, tabs }: {
   options: { value: T; label: string }[];
   value: T;
   onChange: (v: T) => void;
   /** Sized to its labels, as in the desktop's toolbars, instead of filling the row. */
   compact?: boolean;
   label?: string;
+  /** Text tabs with an underline, as the desktop's secret tabs, instead of a filled block. */
+  tabs?: boolean;
 }) {
   const t = useTheme();
+  if (tabs) return (
+    <View accessibilityRole="tablist" accessibilityLabel={label} style={[styles.underTabs, { borderBottomColor: t.border }]}>
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <Pressable key={o.value} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => onChange(o.value)}
+            style={[styles.underTab, { borderBottomColor: on ? t.accent : 'transparent' }]}>
+            <Text style={{ color: on ? t.accent : t.muted, fontWeight: on ? '600' : '500', fontSize: 15 }}>{o.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
   return (
     <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.segments, compact && styles.segmentsCompact, { backgroundColor: t.surface, borderColor: t.border }]}>
       {options.map((o) => {
@@ -448,6 +496,8 @@ const styles = StyleSheet.create({
   footer: { fontSize: 13, marginHorizontal: 16, lineHeight: 18 },
   card: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, minHeight: 50 },
+  underTabs: { flexDirection: 'row', gap: 22, borderBottomWidth: StyleSheet.hairlineWidth },
+  underTab: { minHeight: 44, justifyContent: 'center', borderBottomWidth: 2, marginBottom: -StyleSheet.hairlineWidth },
   segments: { flexDirection: 'row', borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, padding: 3, gap: 3 },
   segment: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 44, paddingVertical: 6, borderRadius: 9 },
   segmentsCompact: { borderRadius: 9, padding: 2, gap: 2 },
@@ -456,6 +506,7 @@ const styles = StyleSheet.create({
   buttonInner: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   buttonText: { fontSize: 16, fontWeight: '600' },
   textButton: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 14, borderRadius: 9, borderWidth: StyleSheet.hairlineWidth },
+  quietButton: { paddingHorizontal: 10 },
   iconButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   sheetHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 4, paddingTop: 8, minHeight: 56 },
 });

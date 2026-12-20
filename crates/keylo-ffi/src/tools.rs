@@ -58,6 +58,8 @@ pub struct HealthReport {
     pub old: Vec<HealthFinding>,
     /// Not used in over a year: candidates to delete (not a problem as such).
     pub unused: Vec<HealthFinding>,
+    /// Tokens that have expired or will within two weeks (not counted as a problem).
+    pub expiring: Vec<HealthFinding>,
     /// Logins with no one-time code set up.
     pub no_codes: Vec<String>,
 }
@@ -366,6 +368,7 @@ impl Vault {
             reused: r.reused.into_iter().map(|g| g.into_iter().map(finding).collect()).collect(),
             old: r.old.into_iter().map(finding).collect(),
             unused: r.unused.into_iter().map(finding).collect(),
+            expiring: r.expiring.into_iter().map(finding).collect(),
             no_codes: r.no_codes,
         })
     }

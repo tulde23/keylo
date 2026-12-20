@@ -486,7 +486,8 @@ function Shell() {
     setSelected(null);
     setTagRequest(action ? { action, nonce: Date.now() } : null);
   };
-  const newSecret = () => setEditing({ secret: null, values: null, folder: railFolder ?? undefined });
+  // New adds to the folder you're in: the one picked on the Secrets page, or the one open on Folders.
+  const newSecret = () => setEditing({ secret: null, values: null, folder: (view === "folders" ? foldersSel || null : railFolder) ?? undefined });
   const selectFolder = (path: string | null) => {
     setView(path ? `cat:${path}` : "all");
     setQuery("");
@@ -550,6 +551,7 @@ function Shell() {
         onLock={lock}
         settingsActive={view === "settings"}
         lockTitle={lockTitle}
+        onSynced={() => run(refresh)}
       />
       <PolicyBanner run={run} onOpenSecret={paletteActions.openSecret} />
       {view === "home" && info && <CliInstallCard run={run} platform={info.platform} />}
