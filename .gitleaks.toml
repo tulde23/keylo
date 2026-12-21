@@ -40,3 +40,10 @@ condition = "AND"
 paths = ['''^crates/keylo-core/src/kdbx\.rs$''']
 regexTarget = "match"
 regexes = ['''JBSWY3DPEHPK3PXP''', '''JBSWY3DPEFEGK3DM''']
+
+[[allowlists]]
+description = "The KeePass export's PEM armor around a key it encodes at run time (no key in the source)"
+condition = "AND"
+paths = ['''^crates/keylo-core/src/kdbx_export\.rs$''']
+regexTarget = "match"
+regexes = ['''-----BEGIN PRIVATE KEY-----\\n"\)\);\s+for chunk in b64\.as_bytes\(\)''']
