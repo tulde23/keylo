@@ -192,11 +192,43 @@ types and icons. It opens on any computer, on Windows, macOS or Linux, and in th
 
 :::danger[There's no recovery]
 If you lose the backup's password, the backup can't be opened. Keep the password somewhere other
-than Keylo.
+than Keylo. On your phone you can [print it](#print-your-master-passphrase) right after making the
+backup.
 :::
 
 A backup is your recovery kit if you forget your master passphrase or lose a computer. If you
 [sync](/docs/sync/), your other devices are a second copy.
+
+## Print a paper copy
+
+For the passwords you can't afford to lose, keep a copy on paper, in a safe or a fire box, where no
+lost phone or broken computer can take it with it.
+
+- **App:** **Settings → Backup & import → Print a paper copy**.
+- **Mobile app:** **Settings → Paper copy**.
+
+Your pinned secrets and important accounts (email, bank and others, as the
+[password check](/docs/desktop-app/#the-passwords-page) rates them) start ticked. Tick anything else you want on
+the page, or untick what you don't. A login prints its website, username, password and one-time code
+setup key, plus its notes, where recovery codes usually are. Other types print their own fields, such
+as a Wi-Fi network's name and password. Photos and linked secrets are left out.
+
+- Printing always asks for your identity check first, like a plain-text export.
+- Keylo opens your computer's or phone's print dialog and saves no file. If you choose **Save as
+  PDF** there, that file isn't encrypted: print it, then delete it.
+- Each printed secret shows **printed** in its activity.
+
+:::caution
+Anyone who reads the paper can sign in as you. Keep it locked away. When you change one of those
+passwords, print a new copy and shred the old one.
+:::
+
+## Print your master passphrase
+
+When you set or change your master passphrase in the desktop app, Keylo offers to print it before
+you go on. When you make a backup on your phone, **The backup you just made** has **Print the
+password**. The page holds only that one password, with the date, so you can keep it apart from the
+computer or the backup file.
 
 ### Restore onto a fresh vault
 

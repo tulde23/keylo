@@ -64,6 +64,45 @@ pub struct HealthReport {
     pub no_codes: Vec<String>,
 }
 
+/// A secret that could go on a paper copy. No values.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PaperCandidate {
+    pub name: String,
+    pub type_label: String,
+    pub website: Option<String>,
+    pub pinned: bool,
+    pub important: bool,
+    /// Ticked when the paper copy screen opens.
+    pub suggested: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PaperField {
+    pub label: String,
+    pub value: String,
+    /// A password, key or code (printed in a typewriter font).
+    pub secret: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PaperEntry {
+    pub name: String,
+    pub type_label: String,
+    pub fields: Vec<PaperField>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PaperSkip {
+    pub name: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PaperSheet {
+    pub entries: Vec<PaperEntry>,
+    pub skipped: Vec<PaperSkip>,
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct BackupResult {
     pub secrets: u32,
@@ -370,6 +409,41 @@ impl Vault {
             unused: r.unused.into_iter().map(finding).collect(),
             expiring: r.expiring.into_iter().map(finding).collect(),
             no_codes: r.no_codes,
+        })
+    }
+
+    // -- paper copy -------------------------------------------------------------------------
+
+    /// What could go on a paper copy: pinned secrets and important accounts first (ticked). No values.
+    pub fn paper_candidates(&self) -> Result<Vec<PaperCandidate>> {
+        ensure_unlocked()?;
+        let settings = keylo_core::account_kind::AccountSettings::load(&self.dir);
+        let pins = self.lists().pinned;
+        Ok(keylo_core::paper::candidates(&self.store, &self.catalog(), &settings, &pins)?
+            .into_iter()
+            .map(|c| PaperCandidate { name: c.name, type_label: c.type_label, website: c.website, pinned: c.pinned, important: c.important, suggested: c.suggested })
+            .collect())
+    }
+
+    /// The chosen secrets' values, to print. Reads every value, so the app asks the person to
+    /// authenticate first. Each one printed is recorded in the audit log.
+    pub fn paper_sheet(&self, names: Vec<String>) -> Result<PaperSheet> {
+        ensure_unlocked()?;
+        let sheet = keylo_core::paper::collect(&names, &self.store, &self.catalog())?;
+        for e in &sheet.entries {
+            self.note_read("printed", &e.name);
+        }
+        Ok(PaperSheet {
+            entries: sheet
+                .entries
+                .iter()
+                .map(|e| PaperEntry {
+                    name: e.name.clone(),
+                    type_label: e.type_label.clone(),
+                    fields: e.fields.iter().map(|f| PaperField { label: f.label.clone(), value: f.value.clone(), secret: f.secret }).collect(),
+                })
+                .collect(),
+            skipped: sheet.skipped.into_iter().map(|s| PaperSkip { name: s.name, reason: s.reason }).collect(),
         })
     }
 

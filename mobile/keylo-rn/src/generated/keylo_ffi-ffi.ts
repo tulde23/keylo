@@ -727,6 +727,16 @@ const DEFINITIONS = {
       ret: FfiType.RustBuffer,
       hasRustCallStatus: true,
     },
+    "uniffi_keylo_ffi_fn_method_vault_paper_candidates": {
+      args: [FfiType.Handle],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
+    "uniffi_keylo_ffi_fn_method_vault_paper_sheet": {
+      args: [FfiType.Handle, FfiType.RustBuffer],
+      ret: FfiType.RustBuffer,
+      hasRustCallStatus: true,
+    },
     "uniffi_keylo_ffi_fn_method_vault_passkey_assert": {
       args: [FfiType.Handle, FfiType.RustBuffer, FfiType.RustBuffer, FfiType.RustBuffer, FfiType.RustBuffer],
       ret: FfiType.RustBuffer,
@@ -1482,6 +1492,16 @@ const DEFINITIONS = {
       ret: FfiType.UInt16,
       hasRustCallStatus: false,
     },
+    "uniffi_keylo_ffi_checksum_method_vault_paper_candidates": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
+    "uniffi_keylo_ffi_checksum_method_vault_paper_sheet": {
+      args: [],
+      ret: FfiType.UInt16,
+      hasRustCallStatus: false,
+    },
     "uniffi_keylo_ffi_checksum_method_vault_passkey_assert": {
       args: [],
       ret: FfiType.UInt16,
@@ -2065,6 +2085,8 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_fn_method_vault_panic_preview(uniffiSelf: bigint, kind: Uint8Array, value: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_panic_set_kind(uniffiSelf: bigint, name: Uint8Array, kind: Uint8Array, uniffi_out_err: UniffiRustCallStatus): void;
     uniffi_keylo_ffi_fn_method_vault_panic_start(uniffiSelf: bigint, kind: Uint8Array, value: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_paper_candidates(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    uniffi_keylo_ffi_fn_method_vault_paper_sheet(uniffiSelf: bigint, names: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_passkey_assert(uniffiSelf: bigint, name: Uint8Array, rpId: Uint8Array, clientDataHash: Uint8Array, allow: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     uniffi_keylo_ffi_fn_method_vault_passkey_caller_trusted(uniffiSelf: bigint, rpId: Uint8Array, caller: Uint8Array, uniffi_out_err: UniffiRustCallStatus): number;
     uniffi_keylo_ffi_fn_method_vault_passkey_create(uniffiSelf: bigint, requestJson: Uint8Array, caller: Uint8Array, folder: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
@@ -2216,6 +2238,8 @@ interface NativeModuleInterface {
     uniffi_keylo_ffi_checksum_method_vault_panic_preview(): number;
     uniffi_keylo_ffi_checksum_method_vault_panic_set_kind(): number;
     uniffi_keylo_ffi_checksum_method_vault_panic_start(): number;
+    uniffi_keylo_ffi_checksum_method_vault_paper_candidates(): number;
+    uniffi_keylo_ffi_checksum_method_vault_paper_sheet(): number;
     uniffi_keylo_ffi_checksum_method_vault_passkey_assert(): number;
     uniffi_keylo_ffi_checksum_method_vault_passkey_caller_trusted(): number;
     uniffi_keylo_ffi_checksum_method_vault_passkey_create(): number;

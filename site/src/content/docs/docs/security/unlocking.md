@@ -74,7 +74,8 @@ except Never:
 - **Changes to secrets**: adding, editing, moving or deleting one. These ask too, but a few in a row
   ask only once (see below).
 - **Bulk export and import** are in the desktop app only, behind its check. A whole-vault plain-text
-  dump is never one command away.
+  dump is never one command away. A [paper copy](/docs/import-export-backup/#print-a-paper-copy)
+  asks too, on the desktop and on a phone.
 
 On Windows and macOS, the approval for a rule change is also what [signs it](/docs/security/signed-policy/).
 

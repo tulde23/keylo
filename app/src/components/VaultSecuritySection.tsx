@@ -3,6 +3,7 @@ import { Eye, EyeOff, KeyRound, LifeBuoy, LockKeyhole, ScanFace, ShieldPlus, Tra
 import { api } from "../api";
 import type { Run } from "../App";
 import { BackupDialog } from "./BackupSection";
+import { PrintPassphraseButton } from "./PaperExport";
 import { Modal, useToast } from "./ui";
 
 /**
@@ -159,6 +160,7 @@ function PassphraseDialog({ mode, run, score, helloOn, verifier, onClose, onDone
   const [again, setAgain] = useState("");
   const [busy, setBusy] = useState(false);
   const [show, setShow] = useState(false);
+  const [saved, setSaved] = useState(false);
 
   const generate = async () => {
     const p = await run(() => api.generatePassphrase(6));
@@ -177,9 +179,27 @@ function PassphraseDialog({ mode, run, score, helloOn, verifier, onClose, onDone
     setBusy(false);
     if (ok !== undefined) {
       toast(mode === "set" ? "Master passphrase set." : mode === "change" ? "Master passphrase changed." : "Master passphrase removed.");
-      onDone(mode);
+      // A new passphrase: offer to put it on paper before closing, since nobody can recover it.
+      if (needsNew) setSaved(true);
+      else onDone(mode);
     }
   };
+
+  if (saved) {
+    return (
+      <Modal title="Keep a copy of your passphrase" onClose={() => onDone(mode)}
+        footer={<>
+          <PrintPassphraseButton passphrase={next} label="Print it" />
+          <button className="button primary" onClick={() => onDone(mode)}>I've saved it</button>
+        </>}>
+        <p>
+          Keylo can't recover your passphrase. If you forget it, the vault can't be opened. Print it or write it down,
+          and keep the paper somewhere safe, like a locked safe, away from this computer.
+        </p>
+        {mode === "change" && <p className="muted small-text">Shred any paper with your old passphrase.</p>}
+      </Modal>
+    );
+  }
 
   const title = mode === "set" ? "Set a master passphrase" : mode === "change" ? "Change the master passphrase" : "Remove the master passphrase";
   return (

@@ -339,3 +339,54 @@ pub async fn export_passwords(
     .await
     .map_err(|e| e.to_string())?
 }
+
+// ---------------------------------------------------------------------------- paper export
+
+/// What could go on a paper copy, pinned and important accounts first (ticked). No values.
+#[tauri::command]
+pub async fn paper_candidates(state: State<'_, AppState>) -> Res<Vec<keylo_core::paper::PaperCandidate>> {
+    require_unlocked(&state)?;
+    tauri::async_runtime::spawn_blocking(|| {
+        let dir = paths::data_dir();
+        keylo_core::paper::candidates(
+            &SecretStore::default(),
+            &SecretTypeCatalog::default(),
+            &keylo_core::account_kind::AccountSettings::load(&dir),
+            &keylo_core::activity::Activity::in_dir(&dir).pins(),
+        )
+        .map_err(err)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The chosen secrets' values, for the printable page. Always asks (Windows Hello / Touch ID) first,
+/// like the plain-text export: the page shows every value.
+#[tauri::command]
+pub async fn paper_sheet(window: WebviewWindow, state: State<'_, AppState>, names: Vec<String>) -> Res<keylo_core::paper::PaperSheet> {
+    require_unlocked(&state)?;
+    if names.is_empty() {
+        return Err("Pick at least one secret to print.".into());
+    }
+    confirm(&window, "Keylo: print passwords on paper").await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = paths::data_dir();
+        let sheet = keylo_core::paper::collect(&names, &SecretStore::default(), &SecretTypeCatalog::default()).map_err(err)?;
+        let printed: Vec<String> = sheet.entries.iter().map(|e| e.name.clone()).collect();
+        let activity = keylo_core::activity::Activity::in_dir(&dir);
+        for name in &printed {
+            let _ = activity.record_use(name, "printed");
+        }
+        let _ = keylo_core::access::audit("printed", &printed, None, "you (app)");
+        Ok(sheet)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Opens the system print dialog for the window (a web view's own window.print() does nothing on
+/// macOS). The page's print styles show only the sheet; "Save as PDF" is in that dialog.
+#[tauri::command]
+pub fn print_page(window: WebviewWindow) -> Res<()> {
+    window.print().map_err(|e| e.to_string())
+}

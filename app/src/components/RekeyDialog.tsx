@@ -2,6 +2,7 @@ import { useState } from "react";
 import { KeyRound } from "lucide-react";
 import { api, message } from "../api";
 import { Modal } from "./ui";
+import { PrintPassphraseButton } from "./PaperExport";
 
 /**
  * The panic button's last step: a new vault key under a new passphrase, then Keylo locks. Opens when
@@ -41,6 +42,7 @@ export default function RekeyDialog({ required, onDone, onCancel }: {
     <Modal title="Replace the vault key" onClose={() => !required && !busy && onCancel()}
       footer={<>
         {!required && <button className="button" disabled={busy} onClick={onCancel}>Not now</button>}
+        <PrintPassphraseButton passphrase={ready ? pass : ""} label="Print it first" />
         <button className="button primary" disabled={!ready} onClick={submit}>
           <KeyRound size={15} /> {busy ? "Replacing…" : "Replace and lock"}
         </button>
@@ -62,7 +64,7 @@ export default function RekeyDialog({ required, onDone, onCancel }: {
           onKeyDown={(e) => e.key === "Enter" && submit()} />
         {mismatch && <small className="field-error">The two don't match.</small>}
       </label>
-      <p className="muted">If you forget it, the vault can't be opened. Make a new backup afterward.</p>
+      <p className="muted">If you forget it, the vault can't be opened. Print it before you replace the key, since Keylo locks right after, and make a new backup once you unlock.</p>
       {error && <p className="field-error">{error}</p>}
     </Modal>
   );

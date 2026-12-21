@@ -6,7 +6,7 @@ import {
   Fingerprint, ScanFace, Folder, GitMerge, Pencil, Globe, IdCard, Info, Image as ImageGlyph, KeyRound, LayoutGrid, Link2, Lock, Mail, Palette, Pin, PinOff, Plus, QrCode,
   RefreshCw, Server, Settings, Share2, Shield, ShieldCheck, Smartphone, StickyNote, Search, Terminal, Timer, Trash2, TriangleAlert, User, Wallet,
   Wifi, X, Stethoscope, Wrench, Minus, Bot, Laptop, OctagonAlert, Sun, Moon, Shapes, Smartphone as Phone2, Vault, ExternalLink, Square, SquareCheck, type LucideIcon,
-  Briefcase, HeartPulse, Landmark, Scale, ShoppingCart, TrendingUp, Users, Ellipsis,
+  Briefcase, HeartPulse, Landmark, Scale, ShoppingCart, TrendingUp, Users, Ellipsis, Printer,
 } from 'lucide-react-native';
 import Svg, { Circle } from 'react-native-svg';
 
@@ -70,6 +70,7 @@ const ICONS = {
   dice: Dices,
   warning: TriangleAlert,
   backup: Archive,
+  print: Printer,
   import: FileUp,
   export: FileDown,
   share: Share2,

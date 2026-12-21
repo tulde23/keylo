@@ -1016,6 +1016,16 @@ RustBuffer uniffi_keylo_ffi_fn_method_vault_logins_without_website(uint64_t ptr,
 void uniffi_keylo_ffi_fn_method_vault_opened(uint64_t ptr, RustBuffer name, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PAPER_CANDIDATES
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PAPER_CANDIDATES
+RustBuffer uniffi_keylo_ffi_fn_method_vault_paper_candidates(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PAPER_SHEET
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PAPER_SHEET
+RustBuffer uniffi_keylo_ffi_fn_method_vault_paper_sheet(uint64_t ptr, RustBuffer names, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSWORD_CHECK
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_FN_METHOD_VAULT_PASSWORD_CHECK
 RustBuffer uniffi_keylo_ffi_fn_method_vault_password_check(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -2200,6 +2210,18 @@ uint16_t uniffi_keylo_ffi_checksum_method_vault_logins_without_website(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_OPENED
 #define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_OPENED
 uint16_t uniffi_keylo_ffi_checksum_method_vault_opened(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PAPER_CANDIDATES
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PAPER_CANDIDATES
+uint16_t uniffi_keylo_ffi_checksum_method_vault_paper_candidates(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PAPER_SHEET
+#define UNIFFI_FFIDEF_UNIFFI_KEYLO_FFI_CHECKSUM_METHOD_VAULT_PAPER_SHEET
+uint16_t uniffi_keylo_ffi_checksum_method_vault_paper_sheet(void
     
 );
 #endif

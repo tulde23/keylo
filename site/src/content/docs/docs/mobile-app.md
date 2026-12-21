@@ -510,12 +510,16 @@ one somewhere else too. After you make a backup, Keylo shows it under **The back
 so you can save or share it again. It's the same kind of backup as on your computer, so it restores
 there too. See [Backups](/docs/import-export-backup/#backups).
 
-- The password needs at least 10 characters. Keylo can't recover it, so write it down. Until both
+- The password needs at least 10 characters. Keylo can't recover it, so print it or write it down:
+  **Print the password**, under **The backup you just made**, prints it on its own page. Until both
   password fields match, the buttons are dimmed and say what's missing.
 - Making a backup asks for your fingerprint, face or screen lock.
 - **Restore a backup** opens a backup file, from this device or your computer. Keylo shows what's in it
   first. It adds what's missing, and replaces what you already have only if you choose to.
 - If you don't sync and haven't made a backup in 30 days, your list shows a reminder.
+
+**Settings → Paper copy** prints your most important passwords to keep in a safe. See
+[Print a paper copy](/docs/import-export-backup/#print-a-paper-copy).
 
 ## Import from another password manager
 
@@ -779,6 +783,7 @@ screen is for, with a link to its part of this guide.
 | Panic button | Something was exposed? The passwords to change, most important first. See [Panic button](/docs/panic-button/#on-a-phone-or-tablet) |
 | Activity | What happened on this phone, and with sync on your other devices. See [Activity](#activity) |
 | Backup | Make an encrypted backup, or restore one. Shows when you last made one |
+| Paper copy | Print your most important passwords to keep in a safe |
 | Import from another app | Bring in passwords from another app on your phone, or from an export file |
 | Secret types | Make your own types, change their fields, and change any type's icon and color. See [Secret types](#secret-types) |
 | Send to another app | iOS 26 and later: send your logins, passkeys and notes to another password manager |

@@ -348,7 +348,7 @@ Settings' sections are grouped under **You**, **Data**, **Connections** and **He
 | Sync | [Sync your devices](/docs/sync/), and **Keep activity on this device** (don't [share it with your other devices](/docs/sync/#shared-activity)) |
 | Headless access | Secrets and folders you publish for servers, WSL, containers and SSH sessions. See [Servers, WSL and containers](/docs/servers-and-containers/) |
 | Command line (macOS) | Whether the `keylo` command is on your PATH, and **Install the keylo command** or **Remove**. See [Install](/docs/install/#macos) |
-| Backup & import | Backups, and importing or exporting passwords |
+| Backup & import | Backups, a printed paper copy of your most important passwords, and importing or exporting passwords |
 | Diagnostics | Keylo's own error log (never values), with a summary of the last 24 hours, search and filters |
 | Help | How Keylo works, in short topics that link to the right setting |
 | About | Version, updates, build details, where your data is, and **Send feedback**: report a problem, suggest an idea, ask a question or email us. See [Support](/support/) |

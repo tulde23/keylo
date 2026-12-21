@@ -12,6 +12,8 @@ export type Routes = {
   Sync: { code?: string } | undefined;
   /** Make an encrypted backup file, or restore one. */
   Backup: undefined;
+  /** Print chosen passwords on paper, for a safe. */
+  Paper: undefined;
   /** Weak, reused and old passwords, and logins without a one-time code. */
   Health: undefined;
   /** Bring in an export from another password manager. `fromApp`: when another app handed Keylo its logins (iOS 26). */

@@ -4,6 +4,7 @@ import { api, type SecurityProfile } from "../api";
 import type { Run } from "../App";
 import { describe, dismissSetup, LEVELS, levelInfo, USAGES, usageInfo, type Level, type Usage } from "../profile";
 import Shield from "./Shield";
+import { PrintPassphraseButton } from "./PaperExport";
 
 /** The wizard's stops, each with a glyph; the passphrase stop only where the vault asks for one. */
 const stops = (askPass: boolean): [string, LucideIcon][] => [
@@ -321,6 +322,7 @@ function PassphraseStep({ verifierName, platform, run, onDone }: {
   const [busy, setBusy] = useState(false);
   const [helloOk, setHelloOk] = useState(false);
   const [hello, setHello] = useState(true);
+  const [saved, setSaved] = useState(false);
   useEffect(() => { api.helloAvailable().then(setHelloOk).catch(() => setHelloOk(false)); }, []);
 
   const generate = async () => {
@@ -339,8 +341,33 @@ function PassphraseStep({ verifierName, platform, run, onDone }: {
       await run(() => api.setVaultHello(true, next));
     }
     setBusy(false);
-    if (ok !== undefined) onDone(true);
+    // Before moving on: a nudge to put it on paper, since nobody can recover it.
+    if (ok !== undefined) setSaved(true);
   };
+
+  if (saved) {
+    return (
+      <>
+        <div className="setup-body">
+          <h1>Keep a copy of your passphrase</h1>
+          <p className="muted">
+            Keylo can't recover your passphrase. If you forget it, the vault can't be opened. Print it or
+            write it down, and keep the paper somewhere safe, like a locked safe, away from this computer.
+          </p>
+          <div className="pass-input">
+            <input type={show ? "text" : "password"} value={next} readOnly aria-label="Your passphrase" className="mono" />
+            <span className="pass-input-actions">
+              <button type="button" className="icon-button small" onClick={() => setShow(!show)} title={show ? "Hide" : "Show"} aria-label={show ? "Hide" : "Show"}>{show ? <EyeOff size={15} /> : <Eye size={15} />}</button>
+            </span>
+          </div>
+        </div>
+        <div className="setup-nav">
+          <PrintPassphraseButton passphrase={next} label="Print it" />
+          <button type="button" className="button primary" onClick={() => onDone(true)}>I've saved it</button>
+        </div>
+      </>
+    );
+  }
 
   return (
     <>
@@ -379,7 +406,7 @@ function PassphraseStep({ verifierName, platform, run, onDone }: {
           )}
           <button type="submit" hidden />
         </form>
-        <p className="muted small-text">If you forget it, the vault can't be opened. Write it down somewhere safe, or keep a backup.</p>
+        <p className="muted small-text">If you forget it, the vault can't be opened. Next, you can print it to keep somewhere safe.</p>
       </div>
       <div className="setup-nav">
         <button type="button" className="button" onClick={() => onDone(false)}>Skip for now</button>

@@ -3376,3 +3376,26 @@ button.tag-chip-label:hover { text-decoration: underline; }
 .nf-preview-text { display: flex; flex-direction: column; min-width: 0; }
 .nf-preview-text strong { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nf-problem { color: var(--danger); }
+
+/* ---------------------------------------------------------------- paper export (printing) */
+/* The sheet is on the page only while printing, hidden on screen; on paper it's all there is. */
+.print-sheet { display: none; }
+@media print {
+  @page { margin: 16mm; }
+  html, body { background: #fff !important; color: #000 !important; height: auto !important; overflow: visible !important; }
+  body > :not(.print-sheet) { display: none !important; }
+  .print-sheet { display: block; font: 11pt/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: #000; }
+  .print-head { border-bottom: 2px solid #000; padding-bottom: 8pt; margin-bottom: 12pt; }
+  .print-head h1 { font-size: 18pt; margin: 0 0 4pt; }
+  .print-head p { margin: 2pt 0; }
+  .print-entry { break-inside: avoid; border: 1px solid #000; border-radius: 4pt; padding: 8pt 10pt; margin: 0 0 10pt; }
+  .print-entry h2 { font-size: 13pt; margin: 0 0 6pt; }
+  .print-entry h2 span { font-size: 9pt; font-weight: 400; margin-left: 6pt; }
+  .print-entry dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 3pt 12pt; }
+  .print-entry dl > div { display: contents; }
+  .print-entry dt { font-weight: 600; }
+  .print-entry dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .print-secret { font-family: "Cascadia Mono", Consolas, Menlo, monospace; font-size: 11.5pt; letter-spacing: 0.04em; }
+  .print-big { font-size: 16pt; }
+  .print-note { margin-top: 12pt; }
+}
