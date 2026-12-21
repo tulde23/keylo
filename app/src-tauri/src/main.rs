@@ -238,6 +238,7 @@ fn main() {
             transfer::pick_keepass_key_file,
             transfer::pick_password_export_save,
             transfer::export_passwords,
+            transfer::export_keepass,
             transfer::paper_candidates,
             transfer::paper_sheet,
             transfer::print_page,

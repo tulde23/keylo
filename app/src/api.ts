@@ -934,7 +934,7 @@ export interface EarlierValue {
   from: string | null;
 }
 
-export type ExportFormat = "bitwarden" | "browser";
+export type ExportFormat = "bitwarden" | "browser" | "keepass";
 export interface PasswordExport {
   path: string;
   format: string;
@@ -1320,6 +1320,9 @@ export const api = {
   pickPasswordExportSave: (format: ExportFormat) => invoke<string | null>("pick_password_export_save", { format }),
   exportPasswords: (path: string, format: ExportFormat, category: string | null) =>
     invoke<PasswordExport>("export_passwords", { path, format, category }),
+  /** A KeePass database (.kdbx) locked with `password`; asks for the identity check. */
+  exportKeePass: (path: string, password: string, category: string | null) =>
+    invoke<PasswordExport>("export_keepass", { path, password, category }),
   paperCandidates: () => invoke<PaperCandidate[]>("paper_candidates"),
   /** Asks for Windows Hello / Touch ID, then returns the chosen secrets' values to print. */
   paperSheet: (names: string[]) => invoke<PaperSheet>("paper_sheet", { names }),

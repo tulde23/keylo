@@ -306,13 +306,16 @@ pub async fn password_import(
 /// Where to save a password export; None when canceled.
 #[tauri::command]
 pub async fn pick_password_export_save(window: WebviewWindow, format: String) -> Option<String> {
-    let name = format!("keylo-{}-{}.csv", format.to_lowercase(), chrono::Local::now().format("%Y-%m-%d"));
+    let keepass = format.eq_ignore_ascii_case("keepass");
+    let date = chrono::Local::now().format("%Y-%m-%d");
+    let name = if keepass { format!("keylo-{date}.kdbx") } else { format!("keylo-{}-{date}.csv", format.to_lowercase()) };
+    let (filter, ext) = if keepass { ("KeePass database", "kdbx") } else { ("CSV", "csv") };
     window
         .dialog()
         .file()
         .set_parent(&window)
         .set_title("Export passwords")
-        .add_filter("CSV", &["csv"])
+        .add_filter(filter, &[ext])
         .set_file_name(name)
         .blocking_save_file()
         .and_then(|p| p.into_path().ok())
@@ -340,6 +343,22 @@ pub async fn export_passwords(
     .map_err(|e| e.to_string())?
 }
 
+/// Writes secrets to a new KeePass database locked with `password`. Encrypted, but it holds every
+/// value, so it asks for the identity check like the CSV export.
+#[tauri::command]
+pub async fn export_keepass(window: WebviewWindow, state: State<'_, AppState>, path: String, password: String, category: Option<String>) -> Res<keylo_core::pm_export::PasswordExport> {
+    require_unlocked(&state)?;
+    let password = Zeroizing::new(password);
+    if let Some(problem) = backup::check_password(&password) {
+        return Err(problem);
+    }
+    confirm(&window, "Keylo: export passwords to a KeePass database").await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        keylo_core::kdbx_export::export(Path::new(&path), &password, category.as_deref(), &SecretStore::default(), &SecretTypeCatalog::default()).map_err(err)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
 // ---------------------------------------------------------------------------- paper export
 
 /// What could go on a paper copy, pinned and important accounts first (ticked). No values.

@@ -164,7 +164,7 @@ fn csv_err(e: csv::Error) -> Error {
     Error::msg(format!("Couldn't write the export: {e}"))
 }
 
-fn write_private(path: &Path, data: &[u8]) -> Result<()> {
+pub(crate) fn write_private(path: &Path, data: &[u8]) -> Result<()> {
     let mut options = fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
