@@ -5,6 +5,7 @@
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use crate::{Error, Result};
@@ -46,9 +47,15 @@ impl Default for SystemRunner {
 
 impl Runner for SystemRunner {
     fn run(&self, program: &str, args: &[String], stdin: Option<&str>) -> Result<Output> {
-        // Windows only finds .exe programs by bare name; `az`, `gcloud` and npm's `bw` are .cmd files.
-        let path: PathBuf = if cfg!(windows) { which(program).unwrap_or_else(|| program.into()) } else { program.into() };
+        // Found on the full search path: Windows only finds .exe programs by bare name (`az`, `gcloud`
+        // and npm's `bw` are .cmd files), and an app opened from the Dock or a desktop menu has a
+        // PATH without Homebrew's or npm's folders.
+        let path: PathBuf = which(program).unwrap_or_else(|| program.into());
         let mut command = Command::new(&path);
+        if let Some(search) = search_path() {
+            // So a CLI that's a script (Homebrew's `bw` runs on `#!/usr/bin/env node`) finds what it runs on.
+            command.env("PATH", search);
+        }
         command
             .args(args)
             .stdin(Stdio::piped())
@@ -108,7 +115,56 @@ impl Runner for SystemRunner {
     }
 }
 
-/// Finds a program on PATH (to say whether a CLI is installed without running it).
+/// Where to look for programs beyond this process's own PATH: the desktop app sets it to your login
+/// shell's PATH (asked once, when first needed), since an app opened from the Dock, Finder or a
+/// desktop menu doesn't get it. Unset in the CLI, which runs in your shell.
+static LOGIN_PATH: OnceLock<fn() -> Option<String>> = OnceLock::new();
+
+/// Sets where the login shell's PATH comes from (the desktop app, at startup). Called at most once.
+pub fn set_login_path(source: fn() -> Option<String>) {
+    let _ = LOGIN_PATH.set(source);
+}
+
+/// Common install folders on macOS and Linux, after everything else, for when the login shell
+/// didn't answer.
+#[cfg(unix)]
+fn usual_dirs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = ["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "/home/linuxbrew/.linuxbrew/bin"].iter().map(PathBuf::from).collect();
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        dirs.extend([".local/bin", ".npm-global/bin", ".volta/bin", "bin"].iter().map(|d| home.join(d)));
+    }
+    dirs
+}
+
+/// This process's PATH, then the login shell's, then (on macOS and Linux) the usual install
+/// folders, without repeats. None when that adds nothing to PATH.
+pub fn search_path() -> Option<std::ffi::OsString> {
+    let own = std::env::var_os("PATH").unwrap_or_default();
+    let mut dirs: Vec<PathBuf> = std::env::split_paths(&own).collect();
+    let before = dirs.len();
+    let mut add = |d: PathBuf| {
+        if !d.as_os_str().is_empty() && !dirs.contains(&d) {
+            dirs.push(d);
+        }
+    };
+    if let Some(login) = LOGIN_PATH.get().and_then(|f| f()) {
+        for d in std::env::split_paths(&login) {
+            add(d);
+        }
+    }
+    #[cfg(unix)]
+    for d in usual_dirs() {
+        if d.is_dir() {
+            add(d);
+        }
+    }
+    if dirs.len() == before {
+        return None;
+    }
+    std::env::join_paths(dirs).ok()
+}
+
+/// Finds a program on the search path (to say whether a CLI is installed without running it).
 pub fn which(program: &str) -> Option<std::path::PathBuf> {
     let exts: Vec<String> = if cfg!(windows) {
         std::env::var("PATHEXT")
@@ -119,7 +175,7 @@ pub fn which(program: &str) -> Option<std::path::PathBuf> {
     } else {
         vec![String::new()]
     };
-    let path = std::env::var_os("PATH")?;
+    let path = search_path().or_else(|| std::env::var_os("PATH"))?;
     std::env::split_paths(&path).find_map(|dir| {
         exts.iter().map(|e| dir.join(format!("{program}{e}"))).find(|p| p.is_file())
     })
@@ -158,6 +214,30 @@ impl Drop for TempValue {
     }
 }
 
+#[cfg(test)]
+mod search_path_tests {
+    use super::*;
+
+    static DIR: OnceLock<String> = OnceLock::new();
+
+    // An app opened from the Dock has a PATH without Homebrew: a CLI on the login shell's PATH
+    // (here a made-up folder) is still found, and handed to the CLI it runs.
+    #[test]
+    fn a_program_on_the_login_path_is_found() {
+        let dir = std::env::temp_dir().join(format!("keylo-login-path-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let name = format!("keylo-fake-cli-{}", uuid::Uuid::new_v4().simple());
+        let file = dir.join(if cfg!(windows) { format!("{name}.cmd") } else { name.clone() });
+        std::fs::write(&file, "").unwrap();
+        assert!(which(&name).is_none());
+        DIR.set(dir.display().to_string()).unwrap();
+        set_login_path(|| DIR.get().cloned());
+        assert_eq!(which(&name), Some(file));
+        let search = search_path().expect("the login folder is added");
+        assert!(std::env::split_paths(&search).any(|d| d == dir));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
 /// A stand-in for a vault CLI in tests: answers from a function and records every call.
 #[cfg(test)]
 pub(crate) mod fake {

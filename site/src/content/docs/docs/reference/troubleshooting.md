@@ -29,6 +29,7 @@ Start with these two commands:
 | The mobile app won't unlock | Keylo needs a screen lock. Set a PIN, pattern, password or passcode in your device's settings. |
 | Android: the Unlock button keeps spinning | Update Keylo. Older versions could wait for a fingerprint prompt that Android never showed after the app came back from the background. Now Keylo asks only when it's on screen, and a tap on **Unlock** always asks again. |
 | "1Password CLI (op) isn't installed" or "isn't signed in" | Install `op`, then turn on **Integrate with 1Password CLI** in the 1Password app. |
+| macOS or Linux: the app says a vault's command-line tool (`bw`, `op`, `aws`…) isn't installed, but it works in Terminal | Update Keylo. Older versions opened from the Dock, Finder or a desktop menu didn't look in Homebrew's or npm's folders. Now Keylo also looks where your login shell does. If it's still not found, check that `which bw` (or the tool's name) prints a path in a new Terminal window, then quit and reopen Keylo. |
 | AWS: "no region chosen" | Pass `--region`, set one (`keylo provider set aws region …`), or give your profile a region. |
 | AWS: credentials expired | `aws sso login --profile NAME`. |
 | "Keylo's vault is locked" | Open the app and unlock it, or run `keylo unlock`. For unattended use, set `KEYLO_PASSPHRASE_FILE`. |

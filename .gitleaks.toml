@@ -33,3 +33,10 @@ condition = "AND"
 paths = ['''^crates/keylo-platform/src/processes\.rs$''']
 regexTarget = "line"
 regexes = ['''^\s*for other in \["notkeylo\.exe\.20261217161921\.old", "keylo\.exe\.2026\.old", ''']
+
+[[allowlists]]
+description = "Made-up one-time-code keys (the well-known JBSWY3DPE… demo keys) in the KeePass import's tests"
+condition = "AND"
+paths = ['''^crates/keylo-core/src/kdbx\.rs$''']
+regexTarget = "match"
+regexes = ['''JBSWY3DPEHPK3PXP''', '''JBSWY3DPEFEGK3DM''']
