@@ -3,7 +3,7 @@
 // Runs after `astro build`. The Content Security Policy allows scripts only from keylo.dev itself,
 // plus the inline scripts the build actually produced, each by its SHA-256 hash. The hashes are
 // read from the built pages every time, so a new Astro or Starlight version can't break the site
-// by changing an inline script: it just gets a new hash here.
+// by changing an inline script: it just gets a new hash here. WebAssembly may compile, for search.
 //
 // Styles may be inline ('unsafe-inline'): the docs' diagrams are inline SVG with style attributes,
 // which hashes can't cover. Inline styles can't run code.
@@ -38,7 +38,8 @@ for (const page of pages(dist)) {
     if (type && type !== 'module' && type !== 'text/javascript') {
       continue;
     }
-    hashes.add(`'sha256-${createHash('sha256').update(body, 'utf8').digest('base64')}'`);
+    // Browsers hash the script as parsed, with CRLF turned into LF (a Windows checkout has CRLF).
+    hashes.add(`'sha256-${createHash('sha256').update(body.replace(/\r\n?/g, '\n'), 'utf8').digest('base64')}'`);
   }
 }
 if (count === 0) {
@@ -47,7 +48,9 @@ if (count === 0) {
 
 const csp = [
   "default-src 'self'",
-  `script-src 'self' ${[...hashes].sort().join(' ')}`,
+  // 'wasm-unsafe-eval': the docs' search (Pagefind) runs as WebAssembly, which browsers block
+  // without it. It allows compiling WebAssembly only, not eval() or new Function().
+  `script-src 'self' 'wasm-unsafe-eval' ${[...hashes].sort().join(' ')}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
   "font-src 'self' data:",
