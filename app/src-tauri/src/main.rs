@@ -50,6 +50,9 @@ fn main() {
     keylo_core::diag::install_panic_hook();
     // Who the audit log says made this process's changes (a sync names its devices itself).
     keylo_core::changes::set_actor("you (app)");
+    // Opened from the Dock, Finder or a desktop menu, the app's PATH lacks Homebrew's and npm's
+    // folders: vault CLIs (`bw`, `op`, `aws`…) are looked up on the login shell's PATH too.
+    keylo_core::links::process::set_login_path(sandboxes::login_path);
     keylo_platform::install();
     // Before the updater plugin's first request: it installs ring (no post-quantum key exchange)
     // as rustls' default when none is set, and Keylo wants aws-lc-rs's hybrid X25519MLKEM768.
