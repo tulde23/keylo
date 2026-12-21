@@ -38,8 +38,10 @@ see [Things that lose your vault's key](/docs/reference/troubleshooting/#things-
   and close the vault.
 
 :::danger
-If you forget the passphrase, the vault can't be opened. Keep a [backup](/docs/import-export-backup/#backups)
-or use [sync](/docs/sync/). The unlock screen's **Forgot your passphrase?** link shows the ways back.
+If you forget the passphrase, the vault can't be opened. When you set or change it, Keylo offers to
+[print it](/docs/import-export-backup/#print-your-master-passphrase): keep the page somewhere safe.
+Keep a [backup](/docs/import-export-backup/#backups) or use [sync](/docs/sync/) too. The unlock
+screen's **Forgot your passphrase?** link shows the ways back.
 :::
 
 ## Environment variables

@@ -2040,6 +2040,17 @@ public protocol VaultProtocol: AnyObject, Sendable {
     func opened(name: String) throws 
     
     /**
+     * What could go on a paper copy: pinned secrets and important accounts first (ticked). No values.
+     */
+    func paperCandidates() throws  -> [PaperCandidate]
+    
+    /**
+     * The chosen secrets' values, to print. Reads every value, so the app asks the person to
+     * authenticate first. Each one printed is recorded in the audit log.
+     */
+    func paperSheet(names: [String]) throws  -> PaperSheet
+    
+    /**
      * Checks every saved password: weak, reused, old, and logins without one-time codes. Reads every
      * value, so the app asks the person to authenticate first. Runs on the phone; nothing is sent.
      */
@@ -3810,6 +3821,30 @@ open func opened(name: String)throws   {try rustCallWithError(FfiConverterTypeKe
         FfiConverterString.lower(name),$0
     )
 }
+}
+    
+    /**
+     * What could go on a paper copy: pinned secrets and important accounts first (ticked). No values.
+     */
+open func paperCandidates()throws  -> [PaperCandidate]  {
+    return try  FfiConverterSequenceTypePaperCandidate.lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_paper_candidates(
+            self.uniffiCloneHandle(),$0
+    )
+})
+}
+    
+    /**
+     * The chosen secrets' values, to print. Reads every value, so the app asks the person to
+     * authenticate first. Each one printed is recorded in the audit log.
+     */
+open func paperSheet(names: [String])throws  -> PaperSheet  {
+    return try  FfiConverterTypePaperSheet_lift(try rustCallWithError(FfiConverterTypeKeyloError_lift) {
+    uniffi_keylo_ffi_fn_method_vault_paper_sheet(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceString.lower(names),$0
+    )
+})
 }
     
     /**
@@ -7805,6 +7840,315 @@ public func FfiConverterTypePanicPlanView_lower(_ value: PanicPlanView) -> RustB
 
 
 /**
+ * A secret that could go on a paper copy. No values.
+ */
+public struct PaperCandidate: Equatable, Hashable {
+    public var name: String
+    public var typeLabel: String
+    public var website: String?
+    public var pinned: Bool
+    public var important: Bool
+    /**
+     * Ticked when the paper copy screen opens.
+     */
+    public var suggested: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(name: String, typeLabel: String, website: String?, pinned: Bool, important: Bool, 
+        /**
+         * Ticked when the paper copy screen opens.
+         */suggested: Bool) {
+        self.name = name
+        self.typeLabel = typeLabel
+        self.website = website
+        self.pinned = pinned
+        self.important = important
+        self.suggested = suggested
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PaperCandidate: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePaperCandidate: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PaperCandidate {
+        return
+            try PaperCandidate(
+                name: FfiConverterString.read(from: &buf), 
+                typeLabel: FfiConverterString.read(from: &buf), 
+                website: FfiConverterOptionString.read(from: &buf), 
+                pinned: FfiConverterBool.read(from: &buf), 
+                important: FfiConverterBool.read(from: &buf), 
+                suggested: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PaperCandidate, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.typeLabel, into: &buf)
+        FfiConverterOptionString.write(value.website, into: &buf)
+        FfiConverterBool.write(value.pinned, into: &buf)
+        FfiConverterBool.write(value.important, into: &buf)
+        FfiConverterBool.write(value.suggested, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePaperCandidate_lift(_ buf: RustBuffer) throws -> PaperCandidate {
+    return try FfiConverterTypePaperCandidate.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePaperCandidate_lower(_ value: PaperCandidate) -> RustBuffer {
+    return FfiConverterTypePaperCandidate.lower(value)
+}
+
+
+public struct PaperEntry: Equatable, Hashable {
+    public var name: String
+    public var typeLabel: String
+    public var fields: [PaperField]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(name: String, typeLabel: String, fields: [PaperField]) {
+        self.name = name
+        self.typeLabel = typeLabel
+        self.fields = fields
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PaperEntry: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePaperEntry: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PaperEntry {
+        return
+            try PaperEntry(
+                name: FfiConverterString.read(from: &buf), 
+                typeLabel: FfiConverterString.read(from: &buf), 
+                fields: FfiConverterSequenceTypePaperField.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PaperEntry, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.typeLabel, into: &buf)
+        FfiConverterSequenceTypePaperField.write(value.fields, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePaperEntry_lift(_ buf: RustBuffer) throws -> PaperEntry {
+    return try FfiConverterTypePaperEntry.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePaperEntry_lower(_ value: PaperEntry) -> RustBuffer {
+    return FfiConverterTypePaperEntry.lower(value)
+}
+
+
+public struct PaperField: Equatable, Hashable {
+    public var label: String
+    public var value: String
+    /**
+     * A password, key or code (printed in a typewriter font).
+     */
+    public var secret: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(label: String, value: String, 
+        /**
+         * A password, key or code (printed in a typewriter font).
+         */secret: Bool) {
+        self.label = label
+        self.value = value
+        self.secret = secret
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PaperField: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePaperField: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PaperField {
+        return
+            try PaperField(
+                label: FfiConverterString.read(from: &buf), 
+                value: FfiConverterString.read(from: &buf), 
+                secret: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PaperField, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterString.write(value.value, into: &buf)
+        FfiConverterBool.write(value.secret, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePaperField_lift(_ buf: RustBuffer) throws -> PaperField {
+    return try FfiConverterTypePaperField.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePaperField_lower(_ value: PaperField) -> RustBuffer {
+    return FfiConverterTypePaperField.lower(value)
+}
+
+
+public struct PaperSheet: Equatable, Hashable {
+    public var entries: [PaperEntry]
+    public var skipped: [PaperSkip]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(entries: [PaperEntry], skipped: [PaperSkip]) {
+        self.entries = entries
+        self.skipped = skipped
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PaperSheet: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePaperSheet: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PaperSheet {
+        return
+            try PaperSheet(
+                entries: FfiConverterSequenceTypePaperEntry.read(from: &buf), 
+                skipped: FfiConverterSequenceTypePaperSkip.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PaperSheet, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypePaperEntry.write(value.entries, into: &buf)
+        FfiConverterSequenceTypePaperSkip.write(value.skipped, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePaperSheet_lift(_ buf: RustBuffer) throws -> PaperSheet {
+    return try FfiConverterTypePaperSheet.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePaperSheet_lower(_ value: PaperSheet) -> RustBuffer {
+    return FfiConverterTypePaperSheet.lower(value)
+}
+
+
+public struct PaperSkip: Equatable, Hashable {
+    public var name: String
+    public var reason: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(name: String, reason: String) {
+        self.name = name
+        self.reason = reason
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PaperSkip: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePaperSkip: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PaperSkip {
+        return
+            try PaperSkip(
+                name: FfiConverterString.read(from: &buf), 
+                reason: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PaperSkip, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.reason, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePaperSkip_lift(_ buf: RustBuffer) throws -> PaperSkip {
+    return try FfiConverterTypePaperSkip.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePaperSkip_lower(_ value: PaperSkip) -> RustBuffer {
+    return FfiConverterTypePaperSkip.lower(value)
+}
+
+
+/**
  * A sign-in for iOS: the raw parts of the assertion.
  */
 public struct PasskeyAssertion: Equatable, Hashable {
@@ -11623,6 +11967,106 @@ fileprivate struct FfiConverterSequenceTypePanicKind: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypePaperCandidate: FfiConverterRustBuffer {
+    typealias SwiftType = [PaperCandidate]
+
+    public static func write(_ value: [PaperCandidate], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePaperCandidate.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PaperCandidate] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PaperCandidate]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePaperCandidate.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypePaperEntry: FfiConverterRustBuffer {
+    typealias SwiftType = [PaperEntry]
+
+    public static func write(_ value: [PaperEntry], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePaperEntry.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PaperEntry] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PaperEntry]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePaperEntry.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypePaperField: FfiConverterRustBuffer {
+    typealias SwiftType = [PaperField]
+
+    public static func write(_ value: [PaperField], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePaperField.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PaperField] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PaperField]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePaperField.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypePaperSkip: FfiConverterRustBuffer {
+    typealias SwiftType = [PaperSkip]
+
+    public static func write(_ value: [PaperSkip], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePaperSkip.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PaperSkip] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PaperSkip]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePaperSkip.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypePasskeyEntry: FfiConverterRustBuffer {
     typealias SwiftType = [PasskeyEntry]
 
@@ -12471,6 +12915,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_opened() != 77) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_paper_candidates() != 44348) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_keylo_ffi_checksum_method_vault_paper_sheet() != 502) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_keylo_ffi_checksum_method_vault_password_check() != 61881) {

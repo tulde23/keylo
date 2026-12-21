@@ -13,6 +13,7 @@ import { useDeviceWords } from '../deviceWords';
 
 import { cacheFile, forget, pickFile, SAVE_TO_PHONE, saveFile, shareFile } from '../files';
 import { authenticate, errorText, getVault, isLockedError } from '../keylo';
+import { backupPasswordHtml, printHtml } from '../print';
 import { useSession } from '../session';
 import { useTheme } from '../theme';
 import { Button, Group, Para, Row } from '../ui';
@@ -48,7 +49,9 @@ export default function BackupScreen() {
   /** The backup just made (in Keylo's cache), to save or share again. */
   const [made, setMade] = useState<{ uri: string; name: string; secrets: number }>();
   const madeUri = useRef<string | undefined>(undefined);
-  useEffect(() => () => forget(madeUri.current), []);
+  /** The password of the backup just made, kept in memory only while this screen is open, to print it. */
+  const madePassword = useRef<string | undefined>(undefined);
+  useEffect(() => () => { forget(madeUri.current); madePassword.current = undefined; }, []);
   const problem = password ? backupPasswordProblem(password) : undefined;
   const mismatch = !!again && again !== password;
   const words = useDeviceWords();
@@ -67,18 +70,29 @@ export default function BackupScreen() {
     else showAlert('Keylo', errorText(e));
   };
 
+  /** The backup's password on paper, to keep apart from the file. */
+  const printPassword = async (name: string) => {
+    if (!madePassword.current) return;
+    try {
+      await printHtml(backupPasswordHtml(madePassword.current, name));
+    } catch (e) {
+      fail(e);
+    }
+  };
+
   /** Saves the backup to a folder on the phone, or hands it to the share sheet. Same encrypted file either way. */
   const deliver = async (to: 'phone' | 'share', b: { uri: string; name: string; secrets: number }) => {
     const what = `${b.secrets === 1 ? '1 secret' : `${b.secrets} secrets`} in one encrypted file`;
-    const keep = "Don't lose the password: without it, the backup can't be opened.";
+    const keep = "Don't lose the password: without it, the backup can't be opened. Print it or write it down, and keep it apart from the file.";
+    const buttons = [{ text: 'Print the password', onPress: () => void printPassword(b.name) }, { text: 'OK' }];
     try {
       if (to === 'phone') {
         const saved = await saveFile(b.uri, b.name);
         if (!saved) return;
-        showAlert('Backup saved', `${what}, saved as ${saved}. If you lose this ${words.device}, you lose that copy too: share one somewhere else as well. ${keep}`);
+        showAlert('Backup saved', `${what}, saved as ${saved}. If you lose this ${words.device}, you lose that copy too: share one somewhere else as well. ${keep}`, buttons);
       } else {
         await shareFile(b.uri, 'Save your Keylo backup');
-        showAlert('Backup made', `${what}. Keep it somewhere other than this device. ${keep}`);
+        showAlert('Backup made', `${what}. Keep it somewhere other than this device. ${keep}`, buttons);
       }
     } catch (e) {
       fail(e);
@@ -100,6 +114,7 @@ export default function BackupScreen() {
       const r = v.backupCreate(out.path, password);
       forget(madeUri.current !== out.uri ? madeUri.current : undefined);
       madeUri.current = out.uri;
+      madePassword.current = password;
       const b = { uri: out.uri, name, secrets: r.secrets };
       setMade(b);
       setLast(v.lastBackupMs());
@@ -178,7 +193,7 @@ export default function BackupScreen() {
 
       <View style={{ gap: 8 }}>
         <Text style={[styles.heading, { color: t.text }]}>Make a backup</Text>
-        <Para small>Pick a password for the file. Keylo can't recover it, so write it down somewhere safe.</Para>
+        <Para small>Pick a password for the file. Keylo can't recover it. Once the backup is made, you can print the password to keep somewhere safe.</Para>
         <Text style={[styles.label, { color: t.muted }]} importantForAccessibility="no">Backup password</Text>
         <TextInput testID="backup-password" accessibilityLabel="Backup password" style={input} value={password} onChangeText={setPassword} placeholder="Backup password" placeholderTextColor={t.muted}
           secureTextEntry autoCapitalize="none" autoCorrect={false} textContentType="newPassword" />
@@ -194,6 +209,7 @@ export default function BackupScreen() {
           <Group title="THE BACKUP YOU JUST MADE" footer="The same encrypted file, in another place. It opens with the password you picked.">
             <Row first icon="export" label={SAVE_TO_PHONE} sub={made.name} onPress={() => void deliver('phone', made)} testID="backup-made-save" />
             <Row icon="share" label="Share" onPress={() => void deliver('share', made)} testID="backup-made-share" />
+            <Row icon="print" label="Print the password" sub="To keep somewhere safe, apart from the file" onPress={() => void printPassword(made.name)} testID="backup-made-print" />
           </Group>
         )}
       </View>

@@ -942,6 +942,22 @@ export interface PasswordExport {
   skipped: { name: string; reason: string }[];
 }
 
+/** A secret that could go on a paper copy (no values). */
+export interface PaperCandidate {
+  name: string;
+  typeLabel: string;
+  website: string | null;
+  pinned: boolean;
+  important: boolean;
+  /** Ticked when the paper export opens. */
+  suggested: boolean;
+}
+
+export interface PaperSheet {
+  entries: { name: string; typeLabel: string; fields: { label: string; value: string; secret: boolean }[] }[];
+  skipped: { name: string; reason: string }[];
+}
+
 /** Where a device stands with the vault: approved, asking to join, or removed. */
 export type SyncStanding = "trusted" | "waiting" | "removed";
 
@@ -1304,6 +1320,11 @@ export const api = {
   pickPasswordExportSave: (format: ExportFormat) => invoke<string | null>("pick_password_export_save", { format }),
   exportPasswords: (path: string, format: ExportFormat, category: string | null) =>
     invoke<PasswordExport>("export_passwords", { path, format, category }),
+  paperCandidates: () => invoke<PaperCandidate[]>("paper_candidates"),
+  /** Asks for Windows Hello / Touch ID, then returns the chosen secrets' values to print. */
+  paperSheet: (names: string[]) => invoke<PaperSheet>("paper_sheet", { names }),
+  /** The system print dialog for this window (it has Save as PDF). */
+  printPage: () => invoke<void>("print_page"),
   browserStatus: () => invoke<BrowserStatus[]>("browser_status"),
   browserConnect: (id: string) => invoke<BrowserStatus[]>("browser_connect", { id }),
   browserDisconnect: (id: string) => invoke<BrowserStatus[]>("browser_disconnect", { id }),

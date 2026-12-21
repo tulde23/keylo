@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { ArchiveRestore, ArrowLeftRight, Check, Eye, EyeOff, FileDown, FileUp, HardDriveDownload, KeyRound, Laptop, LockKeyhole, Wand2 } from "lucide-react";
+import { ArchiveRestore, ArrowLeftRight, Check, Eye, EyeOff, FileDown, FileUp, HardDriveDownload, KeyRound, Laptop, LockKeyhole, Printer, Wand2 } from "lucide-react";
 import { api, type BackupPreview, type CategorySummary, type ExportFormat, type PasswordExport } from "../api";
 import PasswordImportDialog from "./PasswordImportDialog";
+import { PaperExportDialog } from "./PaperExport";
 import type { Run } from "../App";
 import { Modal, useToast } from "./ui";
 
@@ -21,6 +22,7 @@ export default function BackupSection({ run, verifierName, categories, onRestore
   const [exporting, setExporting] = useState(false);
   const [backingUp, setBackingUp] = useState<string | null>(null);
   const [restoring, setRestoring] = useState<string | null>(null);
+  const [printing, setPrinting] = useState(false);
 
   const backUp = async () => {
     const path = await run(() => api.pickBackup(true));
@@ -47,6 +49,11 @@ export default function BackupSection({ run, verifierName, categories, onRestore
             <strong>Restore</strong>
             <small>Bring secrets back from a backup file. Nothing is replaced unless you say so.</small>
           </button>
+          <button className="action-tile" onClick={() => setPrinting(true)}>
+            <span className="action-tile-icon"><Printer size={22} aria-hidden /></span>
+            <strong>Print a paper copy</strong>
+            <small>Your most important passwords on paper, for a safe. <span className="warn-text">Anyone who reads it can sign in.</span></small>
+          </button>
         </div>
         <ul className="fact-row">
           <li><LockKeyhole size={15} aria-hidden /> Encrypted with your password</li>
@@ -54,6 +61,7 @@ export default function BackupSection({ run, verifierName, categories, onRestore
           <li><KeyRound size={15} aria-hidden /> Keep the password somewhere other than Keylo</li>
         </ul>
         {backingUp && <BackupDialog path={backingUp} run={run} onClose={() => setBackingUp(null)} />}
+        {printing && <PaperExportDialog run={run} onClose={() => setPrinting(false)} />}
         {restoring && <RestoreDialog path={restoring} run={run} onClose={() => setRestoring(null)} onRestored={onRestored} />}
       </section>
 

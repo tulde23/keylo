@@ -3460,6 +3460,254 @@ const FfiConverterTypePanicPlanView = (() => {
 })();
 
 /**
+ * A secret that could go on a paper copy. No values.
+ */
+export type PaperCandidate = {
+    name: string,
+    typeLabel: string,
+    website?: string,
+    pinned: boolean,
+    important: boolean,
+    /**
+     * Ticked when the paper copy screen opens.
+     */
+    suggested: boolean
+}
+
+/**
+ * Generated factory for {@link PaperCandidate} record objects.
+ */
+export const PaperCandidate = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<PaperCandidate, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<PaperCandidate>,
+    });
+})();
+
+const FfiConverterTypePaperCandidate = (() => {
+    type TypeName = PaperCandidate;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                name: FfiConverterString.readFromCursor(c), 
+                typeLabel: FfiConverterString.readFromCursor(c), 
+                website: FfiConverterOptionalString.readFromCursor(c), 
+                pinned: FfiConverterBool.readFromCursor(c), 
+                important: FfiConverterBool.readFromCursor(c), 
+                suggested: FfiConverterBool.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.name, c);
+            FfiConverterString.writeIntoCursor(value.typeLabel, c);
+            FfiConverterOptionalString.writeIntoCursor(value.website, c);
+            FfiConverterBool.writeIntoCursor(value.pinned, c);
+            FfiConverterBool.writeIntoCursor(value.important, c);
+            FfiConverterBool.writeIntoCursor(value.suggested, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.name) +
+             FfiConverterString.allocationSize(value.typeLabel) +
+             FfiConverterOptionalString.allocationSize(value.website) +
+             FfiConverterBool.allocationSize(value.pinned) +
+             FfiConverterBool.allocationSize(value.important) +
+             FfiConverterBool.allocationSize(value.suggested);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+export type PaperField = {
+    label: string,
+    value: string,
+    /**
+     * A password, key or code (printed in a typewriter font).
+     */
+    secret: boolean
+}
+
+/**
+ * Generated factory for {@link PaperField} record objects.
+ */
+export const PaperField = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<PaperField, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<PaperField>,
+    });
+})();
+
+const FfiConverterTypePaperField = (() => {
+    type TypeName = PaperField;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                label: FfiConverterString.readFromCursor(c), 
+                value: FfiConverterString.readFromCursor(c), 
+                secret: FfiConverterBool.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.label, c);
+            FfiConverterString.writeIntoCursor(value.value, c);
+            FfiConverterBool.writeIntoCursor(value.secret, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.label) +
+             FfiConverterString.allocationSize(value.value) +
+             FfiConverterBool.allocationSize(value.secret);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+export type PaperEntry = {
+    name: string,
+    typeLabel: string,
+    fields: Array<PaperField>
+}
+
+/**
+ * Generated factory for {@link PaperEntry} record objects.
+ */
+export const PaperEntry = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<PaperEntry, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<PaperEntry>,
+    });
+})();
+
+const FfiConverterTypePaperEntry = (() => {
+    type TypeName = PaperEntry;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                name: FfiConverterString.readFromCursor(c), 
+                typeLabel: FfiConverterString.readFromCursor(c), 
+                fields: FfiConverterSequenceTypePaperField.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.name, c);
+            FfiConverterString.writeIntoCursor(value.typeLabel, c);
+            FfiConverterSequenceTypePaperField.writeIntoCursor(value.fields, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.name) +
+             FfiConverterString.allocationSize(value.typeLabel) +
+             FfiConverterSequenceTypePaperField.allocationSize(value.fields);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+export type PaperSkip = {
+    name: string,
+    reason: string
+}
+
+/**
+ * Generated factory for {@link PaperSkip} record objects.
+ */
+export const PaperSkip = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<PaperSkip, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<PaperSkip>,
+    });
+})();
+
+const FfiConverterTypePaperSkip = (() => {
+    type TypeName = PaperSkip;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                name: FfiConverterString.readFromCursor(c), 
+                reason: FfiConverterString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterString.writeIntoCursor(value.name, c);
+            FfiConverterString.writeIntoCursor(value.reason, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.name) +
+             FfiConverterString.allocationSize(value.reason);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+export type PaperSheet = {
+    entries: Array<PaperEntry>,
+    skipped: Array<PaperSkip>
+}
+
+/**
+ * Generated factory for {@link PaperSheet} record objects.
+ */
+export const PaperSheet = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<PaperSheet, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<PaperSheet>,
+    });
+})();
+
+const FfiConverterTypePaperSheet = (() => {
+    type TypeName = PaperSheet;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: UniffiCursor): TypeName {
+            return {
+                entries: FfiConverterSequenceTypePaperEntry.readFromCursor(c), 
+                skipped: FfiConverterSequenceTypePaperSkip.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
+            FfiConverterSequenceTypePaperEntry.writeIntoCursor(value.entries, c);
+            FfiConverterSequenceTypePaperSkip.writeIntoCursor(value.skipped, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterSequenceTypePaperEntry.allocationSize(value.entries) +
+             FfiConverterSequenceTypePaperSkip.allocationSize(value.skipped);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
  * A sign-in for iOS: the raw parts of the assertion.
  */
 export type PasskeyAssertion = {
@@ -6810,6 +7058,15 @@ export interface VaultLike {
  */
     panicStart(kind: string, value: string | undefined) /*throws*/: PanicPlanView;
 /**
+ * What could go on a paper copy: pinned secrets and important accounts first (ticked). No values.
+ */
+    paperCandidates() /*throws*/: Array<PaperCandidate>;
+/**
+ * The chosen secrets' values, to print. Reads every value, so the app asks the person to
+ * authenticate first. Each one printed is recorded in the audit log.
+ */
+    paperSheet(names: Array<string>) /*throws*/: PaperSheet;
+/**
  * iOS's sign-in with the passkey `name`, for `rp_id`; `allow` is the site's list of passkeys it
  * will take (empty: any of its own).
  */
@@ -8585,6 +8842,48 @@ export class Vault extends UniffiAbstractObject implements VaultLike {
     }
     
 /**
+ * What could go on a paper copy: pinned secrets and important accounts first (ticked). No values.
+ */
+    paperCandidates(): Array<PaperCandidate> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_paper_candidates(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterSequenceTypePaperCandidate.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * The chosen secrets' values, to print. Reads every value, so the app asks the person to
+ * authenticate first. Each one printed is recorded in the audit log.
+ */
+    paperSheet(names: Array<string>): PaperSheet /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeKeyloError.lift.bind(FfiConverterTypeKeyloError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().uniffi_keylo_ffi_fn_method_vault_paper_sheet(
+                uniffiTypeVaultObjectFactory.clonePointer(this),
+        FfiConverterSequenceString.lower(names, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypePaperSheet.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
  * iOS's sign-in with the passkey `name`, for `rp_id`; `allow` is the site's list of passkeys it
  * will take (empty: any of its own).
  */
@@ -10010,6 +10309,15 @@ const FfiConverterSequenceTypePanicAccount = new FfiConverterArray(FfiConverterT
 // FfiConverter for Array<PanicKey>
 const FfiConverterSequenceTypePanicKey = new FfiConverterArray(FfiConverterTypePanicKey);
 
+// FfiConverter for Array<PaperField>
+const FfiConverterSequenceTypePaperField = new FfiConverterArray(FfiConverterTypePaperField);
+
+// FfiConverter for Array<PaperEntry>
+const FfiConverterSequenceTypePaperEntry = new FfiConverterArray(FfiConverterTypePaperEntry);
+
+// FfiConverter for Array<PaperSkip>
+const FfiConverterSequenceTypePaperSkip = new FfiConverterArray(FfiConverterTypePaperSkip);
+
 // FfiConverter for Array<FieldInfo>
 const FfiConverterSequenceTypeFieldInfo = new FfiConverterArray(FfiConverterTypeFieldInfo);
 
@@ -10087,6 +10395,9 @@ const FfiConverterSequenceTypePanicKind = new FfiConverterArray(FfiConverterType
 
 // FfiConverter for PanicPlanView | undefined
 const FfiConverterOptionalTypePanicPlanView = new FfiConverterOptional(FfiConverterTypePanicPlanView);
+
+// FfiConverter for Array<PaperCandidate>
+const FfiConverterSequenceTypePaperCandidate = new FfiConverterArray(FfiConverterTypePaperCandidate);
 
 // FfiConverter for Array<ArrayBuffer>
 const FfiConverterSequenceBytes = new FfiConverterArray(FfiConverterArrayBuffer);
@@ -10377,6 +10688,12 @@ function uniffiEnsureInitialized() {
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_panic_start() !== 18800) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_panic_start");
     }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_paper_candidates() !== 44348) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_paper_candidates");
+    }
+    if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_paper_sheet() !== 502) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_paper_sheet");
+    }
     if (nativeModule().uniffi_keylo_ffi_checksum_method_vault_passkey_assert() !== 30052) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_keylo_ffi_checksum_method_vault_passkey_assert");
     }
@@ -10630,6 +10947,11 @@ export default Object.freeze({
     FfiConverterTypePanicKey,
     FfiConverterTypePanicKind,
     FfiConverterTypePanicPlanView,
+    FfiConverterTypePaperCandidate,
+    FfiConverterTypePaperEntry,
+    FfiConverterTypePaperField,
+    FfiConverterTypePaperSheet,
+    FfiConverterTypePaperSkip,
     FfiConverterTypePasskeyAssertion,
     FfiConverterTypePasskeyCaller,
     FfiConverterTypePasskeyCreated,

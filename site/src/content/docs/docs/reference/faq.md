@@ -77,7 +77,9 @@ because it never has them.
 
 ## What if I forget my master passphrase?
 
-The vault can't be opened without it. Restore from a backup, or from another synced device.
+The vault can't be opened without it. Restore from a backup, or from another synced device. To
+avoid getting there, print it when you set it: Keylo offers to, and you can
+[print your most important passwords](/docs/import-export-backup/#print-a-paper-copy) too.
 
 ## Where do I report a bug or a security problem?
 

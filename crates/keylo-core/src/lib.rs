@@ -52,6 +52,7 @@ pub mod migrate;
 pub mod panic_plan;
 pub mod password;
 pub mod password_change;
+pub mod paper;
 pub mod password_health;
 pub mod passkey;
 pub mod panic;

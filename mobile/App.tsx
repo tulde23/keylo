@@ -11,6 +11,7 @@ import HelpButton from './src/HelpButton';
 import { linkTarget, type LinkTarget } from './src/links';
 import type { Routes } from './src/navigation';
 import BackupScreen from './src/screens/BackupScreen';
+import PaperScreen from './src/screens/PaperScreen';
 import ConflictsScreen from './src/screens/ConflictsScreen';
 import HeldChangesScreen from './src/screens/HeldChangesScreen';
 import ActivityScreen from './src/screens/ActivityScreen';
@@ -182,6 +183,7 @@ function Main() {
             <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: 'Settings', headerRight: () => <HelpButton topic="Settings" /> }} />
             <Stack.Screen name="Sync" component={SyncScreen} options={{ title: 'Sync', headerRight: () => <HelpButton topic="Sync" /> }} />
             <Stack.Screen name="Backup" component={BackupScreen} options={{ title: 'Backup', headerRight: () => <HelpButton topic="Backup" /> }} />
+            <Stack.Screen name="Paper" component={PaperScreen} options={{ title: 'Paper copy' }} />
             <Stack.Screen name="Health" component={HealthScreen} options={{ title: 'Passwords', headerRight: () => <HelpButton topic="Health" /> }} />
             <Stack.Screen name="Import" component={ImportScreen} options={{ title: 'Import', headerRight: () => <HelpButton topic="Import" /> }} />
             <Stack.Screen name="Setup" component={SetupScreen} options={{ headerShown: false, gestureEnabled: false }} />

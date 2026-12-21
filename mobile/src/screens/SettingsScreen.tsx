@@ -259,6 +259,7 @@ export default function SettingsScreen() {
       <Section title="DATA">
         <Row first icon="sync" label="Sync" value={held > 0 ? `${held} to review` : syncLine} onPress={() => navigation.navigate('Sync')} testID="settings-sync" />
         <Row icon="backup" label="Backup" value={lastBackup === undefined ? 'Never' : when(lastBackup)} onPress={() => navigation.navigate('Backup')} testID="settings-backup" />
+        <Row icon="print" label="Paper copy" sub="Print your most important passwords for a safe" onPress={() => navigation.navigate('Paper')} testID="settings-paper" />
         <Row icon="import" label="Import from another app" onPress={() => navigation.navigate('Import')} testID="settings-import" />
         {canExportToApp && (
           <Row icon="export" label="Send to another app" sub="Logins, passkeys and notes, to another password manager" onPress={() => void moveToAnotherApp()} testID="settings-export" />
@@ -285,6 +286,7 @@ export default function SettingsScreen() {
         <>
           <Group title="BACKUP & IMPORT" footer="A backup is one encrypted file with everything in your vault. Keep it somewhere safe, away from this device.">
             <Row first icon="backup" label="Backup" value={lastBackup === undefined ? 'Never' : when(lastBackup)} onPress={() => navigation.navigate('Backup')} testID="settings-backup" />
+            <Row icon="print" label="Paper copy" sub="Print your most important passwords for a safe" onPress={() => navigation.navigate('Paper')} testID="settings-paper" />
             <Row icon="import" label="Import from another app" onPress={() => navigation.navigate('Import')} testID="settings-import" />
             {canExportToApp && (
               <Row icon="export" label="Send to another app" sub="Logins, passkeys and notes, to another password manager" onPress={() => void moveToAnotherApp()} testID="settings-export" />
