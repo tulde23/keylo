@@ -93,6 +93,9 @@ Logins, passkeys, one-time codes and notes move this way. Use an export file ins
   KeePassXC, KeePass or its plugins saved them. KeePassXC's passkeys come along too. Other fields
   are added to the entry's notes as "Name: value", except hidden (protected) ones, which the review
   lists as left out, because notes aren't encrypted everywhere. Expired entries are tagged `expired`.
+  An entry that uses another entry's password or username (a `{REF:…}` field reference) gets the
+  value itself. If the entry it points to isn't in the database, the review says so, and the
+  password is left empty rather than imported as the reference's text.
   The recycle bin, the templates group, attached files and each entry's history aren't imported.
   Databases unlocked with a YubiKey (challenge-response) can't be opened yet: export a CSV instead.
 - One-time code setups come across where the other app exports them. With
