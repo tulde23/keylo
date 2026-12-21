@@ -93,6 +93,8 @@ Logins, passkeys, one-time codes and notes move this way. Use an export file ins
   KeePassXC, KeePass or its plugins saved them. KeePassXC's passkeys come along too. Other fields
   are added to the entry's notes as "Name: value", except hidden (protected) ones, which the review
   lists as left out, because notes aren't encrypted everywhere. Expired entries are tagged `expired`.
+  An entry that uses another entry's password or username gets the value itself: see
+  [KeePass field references](#keepass-field-references).
   The recycle bin, the templates group, attached files and each entry's history aren't imported.
   Databases unlocked with a YubiKey (challenge-response) can't be opened yet: export a CSV instead.
 - One-time code setups come across where the other app exports them. With
@@ -107,6 +109,28 @@ Logins, passkeys, one-time codes and notes move this way. Use an export file ins
   and notes straight from another password manager. See
   [Move between apps on your phone](/docs/mobile-app/#move-between-apps-on-your-phone).
 
+### KeePass field references
+
+In KeePass, an entry can use another entry's value instead of its own copy, with a field reference
+such as `{REF:P@I:46C9B1FFBD4ABC4BBB260C6190BAD20C}`. KeePassXC makes one when you clone an entry
+and choose to reference the username and password. Keylo has no references, so the import copies
+the value in. The two entries don't stay linked: change the password in one place in Keylo, and
+change it in the other too.
+
+The import follows references the way KeePass does:
+
+- **What a reference can bring in:** the title (`T`), username (`U`), password (`P`), website (`A`)
+  or notes (`N`).
+- **How it finds the other entry:** by its ID (`I`, the usual kind), or by the first entry whose
+  title, username, password, website, notes or other field (`T`, `U`, `P`, `A`, `N`, `O`) contains the text.
+- **Anywhere in a field:** a reference can be part of a longer value, like `{REF:U@I:…}@example.com`,
+  and a reference to an entry that itself uses a reference works too.
+- **Entries in the recycle bin** can be the target, though they aren't imported themselves.
+
+If Keylo can't find the entry a reference points to, the review says so. A password is then left
+empty, so you can type it in, rather than saved as the reference's text. Any other field keeps the
+text as it was. Other KeePass placeholders, such as `{USERNAME}` or `{S:Field}`, aren't filled in: they
+come across as written.
 ### The review
 
 Before anything is written, Keylo checks every row against your vault the way
@@ -153,16 +177,44 @@ pull in a file from somewhere else, such as your cloud credentials. They're list
 
 ## Export to another password manager
 
-**Settings → Backup & import → Export passwords** writes a CSV in one of two formats:
+**Settings → Backup & import → Export passwords** writes a file in one of three formats. You can
+export everything or one folder (with its subfolders).
 
 | Format | For |
 |---|---|
-| Bitwarden | Bitwarden, and other apps that import a Bitwarden CSV. Keeps folders, one-time codes, notes and other fields. |
-| Browser | Chrome, Edge, Firefox, Apple Passwords, KeePassXC and most other password managers. Name, website, username and password, with other details in the note. |
+| Bitwarden | A CSV for Bitwarden, and other apps that import a Bitwarden CSV. Keeps folders, one-time codes, notes and other fields. |
+| Browser | A CSV for Chrome, Edge, Firefox, Apple Passwords, KeePassXC and most other password managers. Name, website, username and password, with other details in the note. |
+| KeePass database | An encrypted `.kdbx` file for KeePassXC, KeePass, KeePassDX, Strongbox and other KeePass apps. Keeps the most: see below. |
 
-A login with more than one website exports the first as its website and lists the others with its
-other details. Linked secrets and files aren't exported. The export holds every value in plain text, so save it
-somewhere that doesn't sync, and delete it after importing.
+The two CSV formats hold every value in plain text. Save the file somewhere that doesn't sync, and
+delete it after importing. In a CSV, a login with more than one website exports the first as its
+website and lists the others with its other details. Linked secrets and files aren't exported.
+
+### Export to KeePass
+
+The KeePass format is the one to choose if you're leaving Keylo, or want a copy you can open
+without it. The file is encrypted, so it's safe to keep.
+
+1. Choose **KeePass database**, and type a password for the file, twice. It needs at least 10
+   characters. The wand makes a memorable passphrase for you.
+2. Choose where to save it. Keylo checks it's you (Windows Hello, Touch ID or your passphrase)
+   before writing it.
+3. Open the file in your KeePass app with that password. Keylo can't recover the password, so keep
+   it somewhere safe: a [paper copy](#print-a-paper-copy) works well.
+
+What goes in:
+
+- Each folder becomes a group, with its subfolders inside.
+- A login's username, password, website, notes and tags go in KeePass's own fields. Its other
+  websites become `KP2A_URL_1`, `KP2A_URL_2` and so on, which KeePassXC and Keepass2Android use.
+- One-time codes go in the `otp` field, where KeePassXC and KeePassDX show the code.
+- Every other field keeps its name, such as a card's number or a server's host. Secret fields stay
+  hidden.
+- Passkeys use KeePassXC's passkey fields, so KeePassXC can sign in with them.
+- Photos and files (a keystore, a `.p12`) become attachments.
+
+Linked secrets (1Password, AWS and other vaults) and each secret's history aren't exported. The
+file uses KDBX 4 with Argon2id, which every current KeePass app opens.
 
 A name, username, website, note or folder that starts like a spreadsheet formula (`=`, `+`, `-`, `@`)
 gets a `'` in front, so opening the file in Excel or Google Sheets can't run it. Keylo's import takes

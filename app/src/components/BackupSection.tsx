@@ -158,6 +158,11 @@ const EXPORT_FORMATS: { value: ExportFormat; label: string; description: string 
     label: "Browser and others",
     description: "The CSV Chrome exports: for Chrome, Edge, Brave, Firefox, Apple Passwords, KeePassXC and most password managers. Passwords only: keys and notes are left out, and one-time codes and extra fields go in the note.",
   },
+  {
+    value: "keepass",
+    label: "KeePass database",
+    description: "An encrypted .kdbx file for KeePassXC, KeePass, KeePassDX and Strongbox, locked with a password you choose. Keeps folders, one-time codes, passkeys, every field and files.",
+  },
 ];
 
 function PasswordExportDialog({ categories, run, onClose }: { categories: CategorySummary[]; run: Run; onClose: () => void }) {
@@ -166,17 +171,32 @@ function PasswordExportDialog({ categories, run, onClose }: { categories: Catego
   const [category, setCategory] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<PasswordExport | null>(null);
+  // A KeePass database's password.
+  const [password, setPassword] = useState("");
+  const [again, setAgain] = useState("");
+  const [show, setShow] = useState(false);
+  const keepass = format === "keepass";
+  const short = password.length > 0 && password.length < 10;
+  const mismatch = again.length > 0 && again !== password;
+  const ready = !keepass || (password.length >= 10 && again === password);
+
+  const generate = async () => {
+    const p = await run(() => api.generatePassphrase(6));
+    if (p) { setPassword(p); setAgain(p); setShow(true); }
+  };
 
   const save = async () => {
     const path = await run(() => api.pickPasswordExportSave(format));
     if (!path) return;
     setBusy(true);
-    const r = await run(() => api.exportPasswords(path, format, category || null));
+    const r = await run(() => keepass ? api.exportKeePass(path, password, category || null) : api.exportPasswords(path, format, category || null));
     setBusy(false);
     if (!r) return;
     if (r.skipped.length) setResult(r);
     else {
-      toast(`Exported ${plural(r.exported, "secret")} to ${fileName(r.path)}. Delete it once it's imported.`);
+      toast(keepass
+        ? `Exported ${plural(r.exported, "secret")} to ${fileName(r.path)}. It opens with the password you chose.`
+        : `Exported ${plural(r.exported, "secret")} to ${fileName(r.path)}. Delete it once it's imported.`);
       onClose();
     }
   };
@@ -187,7 +207,9 @@ function PasswordExportDialog({ categories, run, onClose }: { categories: Catego
         <p>Exported {plural(result.exported, "secret")} to <span className="mono small-text">{result.path}</span>.</p>
         <p>Left out:</p>
         <ul className="import-results">{result.skipped.map((s) => <li key={s.name}><strong>{s.name}</strong>: {s.reason}</li>)}</ul>
-        <p className="muted small-text">The file holds every exported password in plain text. Delete it once it's imported, and empty the recycle bin.</p>
+        {result.format === "KeePass"
+          ? <p className="muted small-text">The file is encrypted, and opens with the password you chose. Keylo can't recover that password.</p>
+          : <p className="muted small-text">The file holds every exported password in plain text. Delete it once it's imported, and empty the recycle bin.</p>}
       </Modal>
     );
   }
@@ -196,7 +218,7 @@ function PasswordExportDialog({ categories, run, onClose }: { categories: Catego
     <Modal title="Export passwords" onClose={onClose}
       footer={<>
         <button className="button" onClick={onClose}>Cancel</button>
-        <button className="button primary" disabled={busy} onClick={save}>{busy ? "Exporting…" : "Export…"}</button>
+        <button className="button primary" disabled={busy || !ready} onClick={save}>{busy ? (keepass ? "Encrypting…" : "Exporting…") : "Export…"}</button>
       </>}>
       <div className="form">
         <div className="choice-tiles export-formats" role="radiogroup" aria-label="Format">
@@ -218,10 +240,33 @@ function PasswordExportDialog({ categories, run, onClose }: { categories: Catego
             {categories.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
           </select>
         </label>
-        <p className="notice small-text">
-          The file holds the passwords in <strong>plain text</strong>, readable by anyone who gets it. Save it somewhere that
-          doesn't sync, import it, then delete it. Linked secrets (1Password, AWS) are left out.
-        </p>
+        {keepass ? (
+          <>
+            <label className="form-row">
+              <span>Database password</span>
+              <div style={{ display: "flex", gap: 6 }}>
+                <input style={{ flex: 1 }} type={show ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" aria-label="Database password" />
+                <button type="button" className="icon-button" onClick={() => setShow(!show)} title={show ? "Hide" : "Show"} aria-label={show ? "Hide" : "Show"}>{show ? <EyeOff size={16} /> : <Eye size={16} />}</button>
+                <button type="button" className="icon-button" onClick={generate} title="Generate a memorable passphrase" aria-label="Generate a memorable passphrase"><Wand2 size={16} /></button>
+              </div>
+            </label>
+            {short && <small className="muted">At least 10 characters. A few words work well, or use the wand.</small>}
+            <label className="form-row">
+              <span>Again</span>
+              <input type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" aria-label="Confirm database password" />
+            </label>
+            {mismatch && <small className="bad">The passwords don't match.</small>}
+            <p className="notice small-text">
+              The database is <strong>encrypted</strong> with this password, and opens in any KeePass app. Keylo can't recover
+              the password, so keep it somewhere safe. Linked secrets (1Password, AWS) are left out.
+            </p>
+          </>
+        ) : (
+          <p className="notice small-text">
+            The file holds the passwords in <strong>plain text</strong>, readable by anyone who gets it. Save it somewhere that
+            doesn't sync, import it, then delete it. Linked secrets (1Password, AWS) are left out.
+          </p>
+        )}
       </div>
     </Modal>
   );

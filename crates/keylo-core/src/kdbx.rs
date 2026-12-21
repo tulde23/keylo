@@ -12,6 +12,9 @@
 //! - Other fields: plain ones are added to the notes as "Name: value". Hidden (protected) ones
 //!   aren't, because notes aren't encrypted everywhere: they're named as left out.
 //! - Expired entries are tagged "expired".
+//! - Field references (`{REF:P@I:…}`, one entry using another's password or user name) are
+//!   followed, so the value comes over rather than the reference. One Keylo can't follow leaves the
+//!   field empty (a password) or as it is (other fields), and says so.
 //!
 //! Left out: the recycle bin (KeePass 1's "Backup" group), the entry templates group, KeePass 1's
 //! own settings (its "Meta-Info" entries), attached files (named as left out) and each entry's
@@ -99,10 +102,11 @@ pub(crate) fn read(path: &Path, key: &KeePassKey) -> Result<(String, Vec<Entry>,
         leave_out.extend(db.root().groups().filter(|g| g.name == "Backup").map(|g| g.id().uuid()));
     }
 
+    let refs = Refs::of(&db);
     let mut entries = Vec::new();
     let skipped = Vec::new();
     let mut row = 0;
-    walk(db.root(), "", &leave_out, &mut row, &mut entries);
+    walk(db.root(), "", &leave_out, &refs, &mut row, &mut entries);
     if kdb {
         // KeePass 1's own settings, stored as entries.
         entries.retain(|e| !(e.title == "Meta-Info" && e.username == "SYSTEM" && e.url == "$"));
@@ -110,10 +114,10 @@ pub(crate) fn read(path: &Path, key: &KeePassKey) -> Result<(String, Vec<Entry>,
     Ok(("KeePass".into(), entries, skipped))
 }
 
-fn walk(group: GroupRef<'_>, path: &str, leave_out: &[uuid::Uuid], row: &mut usize, out: &mut Vec<Entry>) {
+fn walk(group: GroupRef<'_>, path: &str, leave_out: &[uuid::Uuid], refs: &Refs, row: &mut usize, out: &mut Vec<Entry>) {
     for entry in group.entries() {
         *row += 1;
-        out.push(entry_of(&entry, path, *row));
+        out.push(entry_of(&entry, path, refs, *row));
     }
     for child in group.groups() {
         if leave_out.contains(&child.id().uuid()) {
@@ -126,7 +130,7 @@ fn walk(group: GroupRef<'_>, path: &str, leave_out: &[uuid::Uuid], row: &mut usi
             (true, false) => name,
             (false, false) => format!("{path}/{name}"),
         };
-        walk(child, &child_path, leave_out, row, out);
+        walk(child, &child_path, leave_out, refs, row, out);
     }
 }
 
@@ -145,8 +149,16 @@ const ONE_TIME_CODE_FIELDS: &[&str] = &[
 ];
 const PASSKEY_PREFIX: &str = "KPEX_PASSKEY_";
 
-fn entry_of(entry: &EntryRef<'_>, folder: &str, row: usize) -> Entry {
-    let get = |name: &str| entry.get(name).unwrap_or("").to_string();
+fn entry_of(entry: &EntryRef<'_>, folder: &str, refs: &Refs, row: usize) -> Entry {
+    // Each field with its references followed; the names of those with one Keylo couldn't follow.
+    let unresolved = std::cell::RefCell::new(Vec::<String>::new());
+    let get = |name: &str| {
+        let (value, ok) = refs.resolve(entry.get(name).unwrap_or(""));
+        if !ok {
+            unresolved.borrow_mut().push(name.to_string());
+        }
+        value
+    };
     let mut e = Entry {
         title: get(fields::TITLE).trim().to_string(),
         url: get(fields::URL).trim().to_string(),
@@ -173,7 +185,7 @@ fn entry_of(entry: &EntryRef<'_>, folder: &str, row: usize) -> Entry {
     }
 
     // The other fields: plain ones into the notes; hidden ones named as left out.
-    let mut extra: Vec<(&str, &str)> = Vec::new();
+    let mut extra: Vec<(&str, String)> = Vec::new();
     let mut hidden: Vec<&str> = Vec::new();
     let mut names: Vec<&String> = entry.fields.keys().collect();
     names.sort();
@@ -188,7 +200,7 @@ fn entry_of(entry: &EntryRef<'_>, folder: &str, row: usize) -> Entry {
         if value.is_protected() {
             hidden.push(name);
         } else {
-            extra.push((name, value.get()));
+            extra.push((name, get(name)));
         }
     }
     if !extra.is_empty() {
@@ -207,11 +219,164 @@ fn entry_of(entry: &EntryRef<'_>, folder: &str, row: usize) -> Entry {
         e.warnings.push(format!("Attached files weren't imported: {}. Add them to Keylo yourself.", files.join(", ")));
     }
 
+    let unresolved = unresolved.into_inner();
+    let password_lost = unresolved.iter().any(|n| n == fields::PASSWORD);
+    if password_lost {
+        // The reference itself isn't the password: better none than a wrong one.
+        e.password = Zeroizing::new(String::new());
+    }
+    if !unresolved.is_empty() {
+        let mut named: Vec<String> = unresolved.iter().map(|n| field_label(n)).collect();
+        named.dedup();
+        e.warnings.push(format!(
+            "Refers to another entry Keylo couldn't find ({}). {}",
+            named.join(", "),
+            if password_lost { "Its password was left empty: add it yourself." } else { "The reference was kept as text." }
+        ));
+    }
+
     // A bare note: nothing to sign in with.
     if e.password.is_empty() && e.totp.is_empty() && e.username.is_empty() && e.url.is_empty() && e.passkeys.is_empty() && !e.notes.trim().is_empty() {
         e.note_only = true;
     }
     e
+}
+
+/// A KeePass field's name as people see it.
+fn field_label(name: &str) -> String {
+    match name {
+        fields::TITLE => "title".into(),
+        fields::USERNAME => "user name".into(),
+        fields::PASSWORD => "password".into(),
+        fields::URL => "website".into(),
+        fields::NOTES => "notes".into(),
+        other => other.to_string(),
+    }
+}
+
+/// How deep references may chain (one entry's password from another's, which is itself a
+/// reference…). It also ends a loop of references.
+const MAX_REF_DEPTH: usize = 10;
+
+/// The most references followed for one field, all levels together, so a database can't make
+/// a field grow without end (many references, each to a field of many references).
+const MAX_REF_LOOKUPS: usize = 64;
+
+/// Every entry's fields as stored, to follow `{REF:…}` with. Includes the recycle bin and other
+/// groups that aren't imported: a reference may point there.
+struct Refs {
+    entries: Vec<RefEntry>,
+}
+
+struct RefEntry {
+    /// The entry's UUID as a reference writes it: 32 hex digits.
+    uuid: String,
+    fields: Vec<(String, Zeroizing<String>)>,
+}
+
+impl RefEntry {
+    fn field(&self, name: &str) -> &str {
+        self.fields.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str()).unwrap_or("")
+    }
+}
+
+impl Refs {
+    fn of(db: &Database) -> Refs {
+        fn collect(group: GroupRef<'_>, out: &mut Vec<RefEntry>) {
+            for entry in group.entries() {
+                let fields = entry.fields.iter().map(|(n, v)| (n.clone(), Zeroizing::new(v.get().to_string()))).collect();
+                out.push(RefEntry { uuid: entry.id().uuid().simple().to_string(), fields });
+            }
+            for child in group.groups() {
+                collect(child, out);
+            }
+        }
+        let mut entries = Vec::new();
+        collect(db.root(), &mut entries);
+        Refs { entries }
+    }
+
+    /// `text` with each `{REF:<wanted>@<search in>:<text>}` replaced by the field it points to, and
+    /// false when one couldn't be followed (no such entry, a form Keylo doesn't know, or a chain
+    /// too deep); that one stays as it is.
+    fn resolve(&self, text: &str) -> (String, bool) {
+        let mut budget = MAX_REF_LOOKUPS;
+        self.resolve_at(text, 0, &mut budget)
+    }
+
+    fn resolve_at(&self, text: &str, depth: usize, budget: &mut usize) -> (String, bool) {
+        const OPEN: &str = "{ref:";
+        if !text.to_ascii_lowercase().contains(OPEN) {
+            return (text.to_string(), true);
+        }
+        let mut out = String::new();
+        let mut ok = true;
+        let mut rest = text;
+        // ASCII lowercasing keeps every byte offset, so positions found in it hold in `rest`.
+        while let Some(start) = rest.to_ascii_lowercase().find(OPEN) {
+            out.push_str(&rest[..start]);
+            let after = &rest[start..];
+            let Some(end) = after.find('}') else {
+                out.push_str(after);
+                rest = "";
+                ok = false;
+                break;
+            };
+            let token = &after[..=end];
+            let target = if *budget > 0 && depth < MAX_REF_DEPTH {
+                *budget -= 1;
+                self.target(&token[OPEN.len()..token.len() - 1])
+            } else {
+                None
+            };
+            match target {
+                Some(value) => {
+                    let (value, inner_ok) = self.resolve_at(value, depth + 1, budget);
+                    ok &= inner_ok;
+                    out.push_str(&value);
+                }
+                _ => {
+                    out.push_str(token);
+                    ok = false;
+                }
+            }
+            rest = &after[end + 1..];
+        }
+        out.push_str(rest);
+        (out, ok)
+    }
+
+    /// The value `<wanted>@<search in>:<text>` points to: from the first entry whose UUID is
+    /// `<text>` (`I`), or whose `<search in>` field contains it (case ignored; `O` is any other
+    /// field), as KeePass looks them up.
+    fn target(&self, spec: &str) -> Option<&str> {
+        let (wanted, rest) = spec.split_once('@')?;
+        let (search_in, needle) = rest.split_once(':')?;
+        let std_field = |c: &str| match c.to_ascii_uppercase().as_str() {
+            "T" => Some(fields::TITLE),
+            "U" => Some(fields::USERNAME),
+            "P" => Some(fields::PASSWORD),
+            "A" => Some(fields::URL),
+            "N" => Some(fields::NOTES),
+            _ => None,
+        };
+        let needle_lower = needle.to_lowercase();
+        let found = match search_in.to_ascii_uppercase().as_str() {
+            "I" => {
+                let id = needle.replace('-', "").to_ascii_lowercase();
+                self.entries.iter().find(|e| e.uuid == id)
+            }
+            "O" => self.entries.iter().find(|e| e.fields.iter().any(|(n, v)| !fields::KNOWN_FIELDS.contains(&n.as_str()) && v.to_lowercase().contains(&needle_lower))),
+            other => {
+                let field = std_field(other)?;
+                self.entries.iter().find(|e| e.field(field).to_lowercase().contains(&needle_lower))
+            }
+        }?;
+        if wanted.eq_ignore_ascii_case("I") {
+            return Some(found.uuid.as_str());
+        }
+        Some(found.field(std_field(wanted)?))
+    }
 }
 
 /// The entry's one-time code setup, as an `otpauth://` link.
@@ -425,6 +590,63 @@ pub(crate) mod tests {
         assert!(!bank.notes.contains("blue"), "a hidden field never goes into the notes");
         assert!(bank.warnings.iter().any(|w| w.contains("Security answer")));
         assert_eq!(bank.tags, vec!["money".to_string()]);
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn references_bring_the_value_over() {
+        let path = temp("db.kdbx");
+        sample(&path, "p", |db| {
+            let mut root = db.root_mut();
+            let mut shared = root.add_entry();
+            let shared_id = shared.id().uuid().simple().to_string().to_uppercase();
+            shared.edit(|e| {
+                e.set_unprotected(fields::TITLE, "Office account");
+                e.set_unprotected(fields::USERNAME, "pat.sample");
+                e.set_protected(fields::PASSWORD, "Shared-Sample-1");
+            });
+            let mut services = root.add_group();
+            services.name = "Services".into();
+            services.add_entry().edit(|e| {
+                e.set_unprotected(fields::TITLE, "Mail");
+                e.set_unprotected(fields::USERNAME, "{REF:U@T:office account}");
+                e.set_protected(fields::PASSWORD, format!("{{REF:P@I:{shared_id}}}"));
+                e.set_unprotected(fields::NOTES, "Same as {ref:t@i:");
+            });
+            services.add_entry().edit(|e| {
+                e.set_unprotected(fields::TITLE, "Chained");
+                e.set_protected(fields::PASSWORD, "{REF:P@T:Mail}");
+            });
+            services.add_entry().edit(|e| {
+                e.set_unprotected(fields::TITLE, "Broken");
+                e.set_unprotected(fields::USERNAME, "kept");
+                e.set_protected(fields::PASSWORD, "{REF:P@I:00000000000000000000000000000000}");
+            });
+            services.add_entry().edit(|e| {
+                e.set_unprotected(fields::TITLE, "Loop");
+                e.set_protected(fields::PASSWORD, "{REF:P@T:Loop}".repeat(20));
+            });
+        });
+        let (_, entries, _) = read(&path, &key("p")).unwrap();
+        let get = |t: &str| entries.iter().find(|e| e.title == t).unwrap();
+
+        let mail = get("Mail");
+        assert_eq!(mail.username, "pat.sample");
+        assert_eq!(mail.password.as_str(), "Shared-Sample-1");
+        assert_eq!(get("Chained").password.as_str(), "Shared-Sample-1", "a reference to a reference");
+        assert!(mail.warnings.iter().any(|w| w.contains("notes")), "an unfinished reference is kept as text: {:?}", mail.warnings);
+        assert_eq!(mail.notes.as_str(), "Same as {ref:t@i:");
+
+        let broken = get("Broken");
+        assert!(broken.password.is_empty(), "never the reference as the password");
+        assert_eq!(broken.username, "kept");
+        assert!(broken.warnings.iter().any(|w| w.contains("password was left empty")));
+
+        // Attack: a field of references to itself, to loop or grow without end. Defense: the
+        // depth and lookup limits end it; the password is left empty.
+        let looped = get("Loop");
+        assert!(looped.password.is_empty());
+        assert!(looped.warnings.iter().any(|w| w.contains("password")));
         std::fs::remove_file(&path).ok();
     }
 
